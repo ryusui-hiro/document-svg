@@ -57,6 +57,7 @@ mod model;
 #[cfg(not(target_arch = "wasm32"))]
 mod render;
 
+pub(crate) use bind::placeholders;
 pub use bind::{
     Binding, CopyProvider, CopySet, Dropped, FieldValue, Filled, Instance, NoCopy, Truncated,
     ValueSource, fill, instantiate, record_id, sample_record,

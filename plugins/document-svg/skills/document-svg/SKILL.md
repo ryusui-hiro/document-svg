@@ -173,6 +173,20 @@ when the status is `accepted`; stop when `goal history` says so; end with a
 pull request draft holding `goal table`. Details:
 [references/improvement-goals.md](references/improvement-goals.md).
 
+## Approval slides
+
+When the user wants approval (稟議) slides whose numbers must match their data,
+write a deck file (`scripts/run-docsvg.sh compose deck --schema`) with the
+pages and data fields, write each page as a visual spec whose every number is a
+`{{field}}` binding, and check it with `scripts/run-docsvg.sh compose deck
+deck.json --data data.json --page ID --check page.json --png page.png`; fix
+what it sends back (numbers typed into text, overflow, overlap, margins,
+alignment, glyphs no font draws) and look at the PNG. Save the passing answers
+as `{"pages": {"ID": [spec, ...]}}` and run with `--answers FILE --output DIR`
+for `deck.pptx`, `deck.pdf` and `deck.report.json`. Report what the report says
+stayed editable and became a picture, and its `known_limits` (PPTX connectors
+are not glued). Details: `docs/guide/en/approval-decks.md`.
+
 ## Agents over MCP
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,

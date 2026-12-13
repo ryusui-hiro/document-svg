@@ -26,6 +26,7 @@ src/
     sdk/compare.rs  compare_cli.rs            several models' annotations compared by place
     sdk/remarks.rs  remarks_cli.rs            meeting recording remarks placed by frames and quotes
     binding/  binding_cli.rs                  field observations bound to drawing elements
+    deck/  deck_cli.rs                        approval decks checked page by page
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
@@ -136,6 +137,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/code/` | SVG into React (JSX or TSX), Vue, Svelte and HTML code, or a data URI |
 | `src/visual_spec/` | Diagrams from a visual spec behind `docsvg compose`: the versioned model, validation with reasons, layout, compilation into the page model, the sidecar, changes, the model-provider seam, and the PNG, PDF and PPTX export report |
 | `src/templates/` | Production templates behind `docsvg template`: the template model, CSV and JSON records, typed values written by locale (numbers, money, dates), bindings, visibility and repeat rules, per-channel specs, and the run that draws every record and writes the manifest |
+| `src/deck/` | Approval decks behind `docsvg compose deck`: the deck model and recorded answers, the page kinds and their starter pages, the number-literal check, the page check (bindings filled as a template fills them, the drawn text, workspace overlap, margin and alignment queries), the run through the visual spec's retry loop, the deck PPTX and PDF with the editable-or-picture report, and colours and fonts read out of a converted slide |
+| `src/deck_cli.rs` | The `docsvg compose deck` subcommand |
 | `src/web/` | `docsvg web`: one document page into a responsive web project. `scene.rs` lists what the page holds, `structure.rs` finds headings, paragraphs, figures, panels, links and actions, `assets.rs` cuts figures out as SVG, `html.rs` is the built-in adapter, `layout.rs` checks the layout at each width and `validate.rs` checks any HTML against the page |
 | `src/workspace/` | The visual workspace behind `docsvg workspace`: a visual-spec scene with revisions, typed operations and their diff, conflicts, snapshots, forks and replay, exact geometry queries with their exactness, the sheet task, cropped and bounded views, and the agent seam with a fake agent and run metrics |
 | `src/work_ir/` | `docsvg work`: an SVG's lines, shapes and curves as a work plan (MotionRecipe) for a calibrated two-axis machine, with explicit frames from SVG to surface to machine, flattening to a physical tolerance, refusals before any output, runs keyed by run, operation and input digest that resume without doing anything twice, a simulated machine with a trace and overlay, and G-code from the machine profile |

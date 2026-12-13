@@ -118,7 +118,8 @@
             "action_sketch",
             "grounded_answer",
             "annotation_compare",
-            "meeting_remarks"
+            "meeting_remarks",
+            "compose_deck"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

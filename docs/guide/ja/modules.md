@@ -26,6 +26,7 @@ src/
     sdk/compare.rs  compare_cli.rs            several models' annotations compared by place
     sdk/remarks.rs  remarks_cli.rs            meeting recording remarks placed by frames and quotes
     binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
+    deck/  deck_cli.rs                        approval decks checked page by page
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
@@ -136,6 +137,8 @@ src/
 | `src/code/` | SVG を React（JSX または TSX）、Vue、Svelte、HTML のコードや、データ URI にします |
 | `src/visual_spec/` | `docsvg compose` のビジュアル仕様からの作図：版付きのモデル、理由付きの検査、レイアウト、ページモデルへの変換、サイドカー、変更の適用、モデル接続の境界、PNG・PDF・PPTX 出力のレポート |
 | `src/templates/` | `docsvg template` の制作テンプレート：テンプレートのモデル、CSV と JSON のレコード、ロケールに従って書く型付きの値（数値・金額・日付）、差し込み、表示と繰り返しのルール、チャネルごとの仕様、全レコードを描いてマニフェストを書く処理 |
+| `src/deck/` | `docsvg compose deck` の稟議スライド：デッキのモデルと記録した答え、ページの種類とひな形、数値の直書きの検査、ページの検査（テンプレートと同じ差し込み、描いた文字、ワークスペースの重なり・余白・そろいのクエリ）、visual spec のやり直しの流れでの実行、デッキの PPTX と PDF と編集できるもの・絵になったもののレポート、変換したスライドからの色とフォントの読み出し |
+| `src/deck_cli.rs` | `docsvg compose deck` サブコマンド |
 | `src/web/` | `docsvg web`。文書の 1 ページをレスポンシブな Web のプロジェクトにします。`scene.rs` がページの中身を一覧にし、`structure.rs` が見出し、段落、図、パネル、リンク、操作を見つけ、`assets.rs` が図を SVG として切り出し、`html.rs` が組み込みのアダプター、`layout.rs` が各幅でのレイアウトを確かめ、`validate.rs` が任意の HTML をページと照らし合わせます |
 | `src/workspace/` | `docsvg workspace` の視覚ワークスペース：revision 付きのビジュアル仕様シーン、型付き操作とその差分、競合、スナップショット、分岐、再現、exactness 付きの正確な幾何クエリ、台紙への配置課題、切り抜きと上限付きのビュー、フェイクエージェントと実行指標を備えたエージェント接続の境界 |
 | `src/work_ir/` | `docsvg work`。SVG の線、図形、曲線を、校正済みの 2 軸の機械の作業計画（MotionRecipe）にします。SVG から作業面、機械への明示的な座標変換、物理的な許容差での平坦化、書き出す前の拒否、実行 ID・操作 ID・入力ダイジェストで識別して二度実行しない再開、トレースとオーバーレイ付きのシミュレーション、機械プロファイルに従う G-code |

@@ -26,6 +26,7 @@ src/
     sdk/compare.rs  compare_cli.rs            several models' annotations compared by place
     sdk/remarks.rs  remarks_cli.rs            meeting recording remarks placed by frames and quotes
     binding/  binding_cli.rs                  绑定到图纸元素的现场观测
+    deck/  deck_cli.rs                        approval decks checked page by page
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
@@ -136,6 +137,8 @@ src/
 | `src/code/` | 把 SVG 转为 React（JSX 或 TSX）、Vue、Svelte 和 HTML 代码，或一个 data URI |
 | `src/visual_spec/` | `docsvg compose` 背后的可视化规格作图：带版本的模型、附原因的检查、布局、编译为页面模型、旁注文件、变更、模型提供方接口，以及 PNG、PDF、PPTX 导出报告 |
 | `src/templates/` | `docsvg template` 背后的制作模板：模板模型、CSV 和 JSON 记录、按区域设置书写的类型化值（数字、金额、日期）、绑定、显示和重复规则、每个渠道的规格，以及绘制所有记录并写出清单的运行流程 |
+| `src/deck/` | `docsvg compose deck` 背后的审批幻灯片：deck 模型和记录的回答、页面种类及其起始页、直接写出数字的检查、页面检查（与模板相同的绑定填入、画出的文字、工作区的重叠、留白和对齐查询）、经由 visual spec 重试循环的运行、整套 PPTX 和 PDF 以及可编辑或成为图片的报告，以及从转换后的幻灯片读出颜色和字体 |
+| `src/deck_cli.rs` | `docsvg compose deck` 子命令 |
 | `src/web/` | `docsvg web`：把文档的一页变成响应式网页项目。`scene.rs` 列出页面内容，`structure.rs` 找出标题、段落、图、面板、链接和操作，`assets.rs` 把图裁成 SVG，`html.rs` 是内置适配器，`layout.rs` 检查各宽度下的布局，`validate.rs` 把任意 HTML 与页面对照 |
 | `src/workspace/` | `docsvg workspace` 背后的可视化工作区：带 revision 的可视化规格场景、带类型的操作及其差异、冲突、快照、分支与重放、附 exactness 的精确几何查询、纸张排布任务、可裁剪且有上限的视图，以及带假代理和运行指标的代理接口 |
 | `src/work_ir/` | `docsvg work`：把 SVG 的线条、图形和曲线变成已校准双轴机器的作业计划（MotionRecipe），包括从 SVG 到工作面再到机器的显式坐标变换、按物理容差展平、输出前的拒绝、以运行 ID、操作 ID 和输入摘要为键且不重复执行的恢复、带轨迹和叠加图的模拟机器，以及按机器配置生成的 G-code |

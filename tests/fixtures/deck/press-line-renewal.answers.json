@@ -1,0 +1,1456 @@
+{
+  "provider": "fake model (hand-written answers)",
+  "pages": {
+    "purpose": [
+      {
+        "version": "1.0",
+        "canvas": {
+          "width": 960,
+          "height": 540
+        },
+        "meta": {
+          "lang": "en"
+        },
+        "elements": [
+          {
+            "id": "band",
+            "type": "shape",
+            "shape": "rect",
+            "style": {
+              "fill": "primary",
+              "stroke": "none"
+            }
+          },
+          {
+            "id": "title",
+            "type": "text",
+            "text": "{{page_title}}",
+            "style": {
+              "font_size": 26,
+              "font_weight": "bold",
+              "text_color": "on_primary",
+              "valign": "middle"
+            }
+          },
+          {
+            "id": "why",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "Why\n{{line}}: the presses are {{press_age}} old. Unplanned stops took {{downtime_now}} and repairs cost {{repair_cost_last_year}} last year.",
+            "style": {
+              "fill": "surface",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "ask",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "What we ask\nApprove {{request_amount}} to {{recommended}} the presses of {{line}}, decided by {{decision_date}}.",
+            "style": {
+              "fill": "surface",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "footer",
+            "type": "text",
+            "text": "{{deck_title}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted"
+            }
+          },
+          {
+            "id": "page-number",
+            "type": "text",
+            "text": "{{page}} / {{pages}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted",
+              "align": "end"
+            }
+          }
+        ],
+        "placement": {
+          "band": {
+            "x": 0,
+            "y": 0,
+            "width": 960,
+            "height": 96
+          },
+          "title": {
+            "x": 32,
+            "y": 32,
+            "width": 896,
+            "height": 40
+          },
+          "why": {
+            "x": 32,
+            "y": 120,
+            "width": 436,
+            "height": 352
+          },
+          "ask": {
+            "x": 492,
+            "y": 120,
+            "width": 436,
+            "height": 352
+          },
+          "footer": {
+            "x": 32,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          },
+          "page-number": {
+            "x": 480,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          }
+        }
+      }
+    ],
+    "options": [
+      {
+        "version": "1.0",
+        "canvas": {
+          "width": 960,
+          "height": 540
+        },
+        "meta": {
+          "lang": "en"
+        },
+        "elements": [
+          {
+            "id": "band",
+            "type": "shape",
+            "shape": "rect",
+            "style": {
+              "fill": "primary",
+              "stroke": "none"
+            }
+          },
+          {
+            "id": "title",
+            "type": "text",
+            "text": "{{page_title}}",
+            "style": {
+              "font_size": 26,
+              "font_weight": "bold",
+              "text_color": "on_primary",
+              "valign": "middle"
+            }
+          },
+          {
+            "id": "option-a",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "{{a_name}}\nInitial {{a_initial}}\nRunning {{a_running}} a year",
+            "style": {
+              "fill": "surface",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "option-b",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "{{b_name}}\nInitial {{b_initial}}\nRunning {{b_running}} a year",
+            "style": {
+              "fill": "surface",
+              "stroke": "accent",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "option-c",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "{{c_name}}\nInitial {{c_initial}}\nRunning {{c_running}} a year",
+            "style": {
+              "fill": "surface",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "pick",
+            "type": "text",
+            "text": "Proposed: {{recommended}}, the lowest total over {{period}}.",
+            "style": {
+              "font_size": 20,
+              "font_weight": "bold",
+              "text_color": "accent"
+            }
+          },
+          {
+            "id": "footer",
+            "type": "text",
+            "text": "{{deck_title}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted"
+            }
+          },
+          {
+            "id": "page-number",
+            "type": "text",
+            "text": "{{page}} / {{pages}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted",
+              "align": "end"
+            }
+          }
+        ],
+        "placement": {
+          "band": {
+            "x": 0,
+            "y": 0,
+            "width": 960,
+            "height": 96
+          },
+          "title": {
+            "x": 32,
+            "y": 32,
+            "width": 896,
+            "height": 40
+          },
+          "option-a": {
+            "x": 32,
+            "y": 120,
+            "width": 282,
+            "height": 272
+          },
+          "option-b": {
+            "x": 300,
+            "y": 120,
+            "width": 282,
+            "height": 272
+          },
+          "option-c": {
+            "x": 646,
+            "y": 120,
+            "width": 282,
+            "height": 272
+          },
+          "pick": {
+            "x": 32,
+            "y": 416,
+            "width": 896,
+            "height": 40
+          },
+          "footer": {
+            "x": 32,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          },
+          "page-number": {
+            "x": 480,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          }
+        }
+      },
+      {
+        "version": "1.0",
+        "canvas": {
+          "width": 960,
+          "height": 540
+        },
+        "meta": {
+          "lang": "en"
+        },
+        "elements": [
+          {
+            "id": "band",
+            "type": "shape",
+            "shape": "rect",
+            "style": {
+              "fill": "primary",
+              "stroke": "none"
+            }
+          },
+          {
+            "id": "title",
+            "type": "text",
+            "text": "{{page_title}}",
+            "style": {
+              "font_size": 26,
+              "font_weight": "bold",
+              "text_color": "on_primary",
+              "valign": "middle"
+            }
+          },
+          {
+            "id": "option-a",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "{{a_name}}\nInitial {{a_initial}}\nRunning {{a_running}} a year",
+            "style": {
+              "fill": "surface",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "option-b",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "{{b_name}}\nInitial {{b_initial}}\nRunning {{b_running}} a year",
+            "style": {
+              "fill": "surface",
+              "stroke": "accent",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "option-c",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "{{c_name}}\nInitial {{c_initial}}\nRunning {{c_running}} a year",
+            "style": {
+              "fill": "surface",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "pick",
+            "type": "text",
+            "text": "Proposed: {{recommended}}, the lowest total over {{period}}.",
+            "style": {
+              "font_size": 20,
+              "font_weight": "bold",
+              "text_color": "accent"
+            }
+          },
+          {
+            "id": "footer",
+            "type": "text",
+            "text": "{{deck_title}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted"
+            }
+          },
+          {
+            "id": "page-number",
+            "type": "text",
+            "text": "{{page}} / {{pages}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted",
+              "align": "end"
+            }
+          }
+        ],
+        "placement": {
+          "band": {
+            "x": 0,
+            "y": 0,
+            "width": 960,
+            "height": 96
+          },
+          "title": {
+            "x": 32,
+            "y": 32,
+            "width": 896,
+            "height": 40
+          },
+          "option-a": {
+            "x": 32,
+            "y": 120,
+            "width": 282,
+            "height": 272
+          },
+          "option-b": {
+            "x": 339,
+            "y": 120,
+            "width": 282,
+            "height": 272
+          },
+          "option-c": {
+            "x": 646,
+            "y": 120,
+            "width": 282,
+            "height": 272
+          },
+          "pick": {
+            "x": 32,
+            "y": 416,
+            "width": 896,
+            "height": 40
+          },
+          "footer": {
+            "x": 32,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          },
+          "page-number": {
+            "x": 480,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          }
+        }
+      }
+    ],
+    "cost": [
+      {
+        "version": "1.0",
+        "canvas": {
+          "width": 960,
+          "height": 540
+        },
+        "meta": {
+          "lang": "en"
+        },
+        "elements": [
+          {
+            "id": "band",
+            "type": "shape",
+            "shape": "rect",
+            "style": {
+              "fill": "primary",
+              "stroke": "none"
+            }
+          },
+          {
+            "id": "title",
+            "type": "text",
+            "text": "{{page_title}}",
+            "style": {
+              "font_size": 26,
+              "font_weight": "bold",
+              "text_color": "on_primary",
+              "valign": "middle"
+            }
+          },
+          {
+            "id": "table",
+            "type": "group",
+            "children": [
+              {
+                "id": "head-1",
+                "type": "shape",
+                "shape": "rect",
+                "text": "Option",
+                "style": {
+                  "fill": "primary",
+                  "stroke": "border",
+                  "text_color": "on_primary",
+                  "font_size": 16,
+                  "font_weight": "bold"
+                }
+              },
+              {
+                "id": "head-2",
+                "type": "shape",
+                "shape": "rect",
+                "text": "Initial cost",
+                "style": {
+                  "fill": "primary",
+                  "stroke": "border",
+                  "text_color": "on_primary",
+                  "font_size": 16,
+                  "font_weight": "bold"
+                }
+              },
+              {
+                "id": "head-3",
+                "type": "shape",
+                "shape": "rect",
+                "text": "Running cost a year",
+                "style": {
+                  "fill": "primary",
+                  "stroke": "border",
+                  "text_color": "on_primary",
+                  "font_size": 16,
+                  "font_weight": "bold"
+                }
+              },
+              {
+                "id": "head-4",
+                "type": "shape",
+                "shape": "rect",
+                "text": "Total over the period",
+                "style": {
+                  "fill": "primary",
+                  "stroke": "border",
+                  "text_color": "on_primary",
+                  "font_size": 16,
+                  "font_weight": "bold"
+                }
+              },
+              {
+                "id": "cell-1-1",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{a_name}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "start"
+                }
+              },
+              {
+                "id": "cell-1-2",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{a_initial}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-1-3",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{a_running}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-1-4",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{a_total}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-2-1",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{b_name}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "start"
+                }
+              },
+              {
+                "id": "cell-2-2",
+                "type": "shape",
+                "shape": "rect",
+                "text": "¥64,000,000",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-2-3",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{b_running}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-2-4",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{b_total}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-3-1",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{c_name}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "start"
+                }
+              },
+              {
+                "id": "cell-3-2",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{c_initial}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-3-3",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{c_running}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-3-4",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{c_total}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              }
+            ]
+          },
+          {
+            "id": "note",
+            "type": "text",
+            "text": "{{recommended}} costs the least over {{period}}: {{b_total}}, against {{a_total}} and {{c_total}}.",
+            "style": {
+              "font_size": 18
+            }
+          },
+          {
+            "id": "footer",
+            "type": "text",
+            "text": "{{deck_title}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted"
+            }
+          },
+          {
+            "id": "page-number",
+            "type": "text",
+            "text": "{{page}} / {{pages}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted",
+              "align": "end"
+            }
+          }
+        ],
+        "placement": {
+          "band": {
+            "x": 0,
+            "y": 0,
+            "width": 960,
+            "height": 96
+          },
+          "title": {
+            "x": 32,
+            "y": 32,
+            "width": 896,
+            "height": 40
+          },
+          "head-1": {
+            "width": 224,
+            "height": 56
+          },
+          "head-2": {
+            "width": 224,
+            "height": 56
+          },
+          "head-3": {
+            "width": 224,
+            "height": 56
+          },
+          "head-4": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-1-1": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-1-2": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-1-3": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-1-4": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-2-1": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-2-2": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-2-3": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-2-4": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-3-1": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-3-2": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-3-3": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-3-4": {
+            "width": 224,
+            "height": 56
+          },
+          "table": {
+            "x": 32,
+            "y": 120,
+            "layout": {
+              "direction": "grid",
+              "columns": 4,
+              "gap": 0,
+              "padding": 0
+            }
+          },
+          "note": {
+            "x": 32,
+            "y": 368,
+            "width": 896,
+            "height": 64
+          },
+          "footer": {
+            "x": 32,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          },
+          "page-number": {
+            "x": 480,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          }
+        }
+      },
+      {
+        "version": "1.0",
+        "canvas": {
+          "width": 960,
+          "height": 540
+        },
+        "meta": {
+          "lang": "en"
+        },
+        "elements": [
+          {
+            "id": "band",
+            "type": "shape",
+            "shape": "rect",
+            "style": {
+              "fill": "primary",
+              "stroke": "none"
+            }
+          },
+          {
+            "id": "title",
+            "type": "text",
+            "text": "{{page_title}}",
+            "style": {
+              "font_size": 26,
+              "font_weight": "bold",
+              "text_color": "on_primary",
+              "valign": "middle"
+            }
+          },
+          {
+            "id": "table",
+            "type": "group",
+            "children": [
+              {
+                "id": "head-1",
+                "type": "shape",
+                "shape": "rect",
+                "text": "Option",
+                "style": {
+                  "fill": "primary",
+                  "stroke": "border",
+                  "text_color": "on_primary",
+                  "font_size": 16,
+                  "font_weight": "bold"
+                }
+              },
+              {
+                "id": "head-2",
+                "type": "shape",
+                "shape": "rect",
+                "text": "Initial cost",
+                "style": {
+                  "fill": "primary",
+                  "stroke": "border",
+                  "text_color": "on_primary",
+                  "font_size": 16,
+                  "font_weight": "bold"
+                }
+              },
+              {
+                "id": "head-3",
+                "type": "shape",
+                "shape": "rect",
+                "text": "Running cost a year",
+                "style": {
+                  "fill": "primary",
+                  "stroke": "border",
+                  "text_color": "on_primary",
+                  "font_size": 16,
+                  "font_weight": "bold"
+                }
+              },
+              {
+                "id": "head-4",
+                "type": "shape",
+                "shape": "rect",
+                "text": "Total over the period",
+                "style": {
+                  "fill": "primary",
+                  "stroke": "border",
+                  "text_color": "on_primary",
+                  "font_size": 16,
+                  "font_weight": "bold"
+                }
+              },
+              {
+                "id": "cell-1-1",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{a_name}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "start"
+                }
+              },
+              {
+                "id": "cell-1-2",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{a_initial}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-1-3",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{a_running}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-1-4",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{a_total}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-2-1",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{b_name}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "start"
+                }
+              },
+              {
+                "id": "cell-2-2",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{b_initial}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-2-3",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{b_running}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-2-4",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{b_total}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-3-1",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{c_name}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "start"
+                }
+              },
+              {
+                "id": "cell-3-2",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{c_initial}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-3-3",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{c_running}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              },
+              {
+                "id": "cell-3-4",
+                "type": "shape",
+                "shape": "rect",
+                "text": "{{c_total}}",
+                "style": {
+                  "fill": "background",
+                  "stroke": "border",
+                  "font_size": 16,
+                  "align": "end"
+                }
+              }
+            ]
+          },
+          {
+            "id": "note",
+            "type": "text",
+            "text": "{{recommended}} costs the least over {{period}}: {{b_total}}, against {{a_total}} and {{c_total}}.",
+            "style": {
+              "font_size": 18
+            }
+          },
+          {
+            "id": "footer",
+            "type": "text",
+            "text": "{{deck_title}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted"
+            }
+          },
+          {
+            "id": "page-number",
+            "type": "text",
+            "text": "{{page}} / {{pages}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted",
+              "align": "end"
+            }
+          }
+        ],
+        "placement": {
+          "band": {
+            "x": 0,
+            "y": 0,
+            "width": 960,
+            "height": 96
+          },
+          "title": {
+            "x": 32,
+            "y": 32,
+            "width": 896,
+            "height": 40
+          },
+          "head-1": {
+            "width": 224,
+            "height": 56
+          },
+          "head-2": {
+            "width": 224,
+            "height": 56
+          },
+          "head-3": {
+            "width": 224,
+            "height": 56
+          },
+          "head-4": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-1-1": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-1-2": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-1-3": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-1-4": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-2-1": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-2-2": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-2-3": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-2-4": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-3-1": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-3-2": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-3-3": {
+            "width": 224,
+            "height": 56
+          },
+          "cell-3-4": {
+            "width": 224,
+            "height": 56
+          },
+          "table": {
+            "x": 32,
+            "y": 120,
+            "layout": {
+              "direction": "grid",
+              "columns": 4,
+              "gap": 0,
+              "padding": 0
+            }
+          },
+          "note": {
+            "x": 32,
+            "y": 368,
+            "width": 896,
+            "height": 64
+          },
+          "footer": {
+            "x": 32,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          },
+          "page-number": {
+            "x": 480,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          }
+        }
+      }
+    ],
+    "effect": [
+      {
+        "version": "1.0",
+        "canvas": {
+          "width": 960,
+          "height": 540
+        },
+        "meta": {
+          "lang": "en"
+        },
+        "elements": [
+          {
+            "id": "band",
+            "type": "shape",
+            "shape": "rect",
+            "style": {
+              "fill": "primary",
+              "stroke": "none"
+            }
+          },
+          {
+            "id": "title",
+            "type": "text",
+            "text": "{{page_title}}",
+            "style": {
+              "font_size": 26,
+              "font_weight": "bold",
+              "text_color": "on_primary",
+              "valign": "middle"
+            }
+          },
+          {
+            "id": "before",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "Now\nDowntime {{downtime_now}}\nRepairs {{repair_cost_last_year}} last year",
+            "style": {
+              "fill": "surface",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "after",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "After: {{recommended}}\nDowntime {{downtime_after}}\nSaving {{saving}} over {{period}}\nPaid back in {{payback}}",
+            "style": {
+              "fill": "surface",
+              "stroke": "accent",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "change",
+            "type": "connector",
+            "from": "before",
+            "to": "after",
+            "style": {
+              "stroke": "accent",
+              "stroke_width": 3
+            }
+          },
+          {
+            "id": "footer",
+            "type": "text",
+            "text": "{{deck_title}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted"
+            }
+          },
+          {
+            "id": "page-number",
+            "type": "text",
+            "text": "{{page}} / {{pages}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted",
+              "align": "end"
+            }
+          }
+        ],
+        "placement": {
+          "band": {
+            "x": 0,
+            "y": 0,
+            "width": 960,
+            "height": 96
+          },
+          "title": {
+            "x": 32,
+            "y": 32,
+            "width": 896,
+            "height": 40
+          },
+          "before": {
+            "x": 32,
+            "y": 120,
+            "width": 400,
+            "height": 300
+          },
+          "after": {
+            "x": 528,
+            "y": 120,
+            "width": 400,
+            "height": 300
+          },
+          "footer": {
+            "x": 32,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          },
+          "page-number": {
+            "x": 480,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          }
+        }
+      }
+    ],
+    "approval": [
+      {
+        "version": "1.0",
+        "canvas": {
+          "width": 960,
+          "height": 540
+        },
+        "meta": {
+          "lang": "en"
+        },
+        "elements": [
+          {
+            "id": "band",
+            "type": "shape",
+            "shape": "rect",
+            "style": {
+              "fill": "primary",
+              "stroke": "none"
+            }
+          },
+          {
+            "id": "title",
+            "type": "text",
+            "text": "{{page_title}}",
+            "style": {
+              "font_size": 26,
+              "font_weight": "bold",
+              "text_color": "on_primary",
+              "valign": "middle"
+            }
+          },
+          {
+            "id": "decision",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "Decision requested\nApprove {{request_amount}} for the {{recommended}} option.\nBudget {{budget_code}}\nDecide by {{decision_date}}",
+            "style": {
+              "fill": "surface",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "requested",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "Requested by",
+            "style": {
+              "fill": "background",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "reviewed",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "Reviewed by",
+            "style": {
+              "fill": "background",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "approved",
+            "type": "shape",
+            "shape": "rounded_rect",
+            "text": "Approved by",
+            "style": {
+              "fill": "background",
+              "stroke": "border",
+              "font_size": 18,
+              "align": "start",
+              "valign": "top",
+              "padding": 16
+            }
+          },
+          {
+            "id": "footer",
+            "type": "text",
+            "text": "{{deck_title}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted"
+            }
+          },
+          {
+            "id": "page-number",
+            "type": "text",
+            "text": "{{page}} / {{pages}}",
+            "style": {
+              "font_size": 12,
+              "text_color": "muted",
+              "align": "end"
+            }
+          }
+        ],
+        "placement": {
+          "band": {
+            "x": 0,
+            "y": 0,
+            "width": 960,
+            "height": 96
+          },
+          "title": {
+            "x": 32,
+            "y": 32,
+            "width": 896,
+            "height": 40
+          },
+          "decision": {
+            "x": 32,
+            "y": 120,
+            "width": 560,
+            "height": 352
+          },
+          "requested": {
+            "x": 616,
+            "y": 120,
+            "width": 312,
+            "height": 104
+          },
+          "reviewed": {
+            "x": 616,
+            "y": 244,
+            "width": 312,
+            "height": 104
+          },
+          "approved": {
+            "x": 616,
+            "y": 368,
+            "width": 312,
+            "height": 104
+          },
+          "footer": {
+            "x": 32,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          },
+          "page-number": {
+            "x": 480,
+            "y": 488,
+            "width": 448,
+            "height": 20
+          }
+        }
+      }
+    ]
+  }
+}

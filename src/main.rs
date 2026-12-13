@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 mod binding_cli;
 mod compare_cli;
 mod counterexample_cli;
+mod deck_cli;
 mod fwtrace_cli;
 mod goal_cli;
 mod grounding_cli;
@@ -308,7 +309,7 @@ enum LibraryCommand {
 #[command(
     name = "docsvg compose",
     about = "Draw a visual spec (a one-page diagram as JSON) into SVG, PNG, PDF and PPTX, with a sidecar of its ids, relations and data and a report of what each format keeps editable",
-    after_help = "Examples:\n  docsvg compose diagram.json --output out\n  docsvg compose diagram.json --output out --format svg,pptx --change edits.json\n  docsvg compose diagram.json --check\n  docsvg compose --schema > visual-spec-1.0.schema.json\n\nPictures named by path are read from the spec's folder; nothing is fetched."
+    after_help = "Examples:\n  docsvg compose diagram.json --output out\n  docsvg compose diagram.json --output out --format svg,pptx --change edits.json\n  docsvg compose diagram.json --check\n  docsvg compose --schema > visual-spec-1.0.schema.json\n  docsvg compose deck deck.json --data data.json --answers answers.json --output out\n\nPictures named by path are read from the spec's folder; nothing is fetched.\n`docsvg compose deck --help` covers approval decks (name a spec file called deck as ./deck)."
 )]
 struct ComposeCli {
     /// Visual spec JSON file.
@@ -1019,6 +1020,12 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
         return formats(FormatsCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "compose")
+        && arguments.get(2).is_some_and(|arg| arg == "deck")
+    {
+        arguments.drain(1..3);
+        arguments[0] = "docsvg compose deck".into();
+        return deck_cli::run(deck_cli::DeckCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "compose") {
         arguments.remove(1);
         arguments[0] = "docsvg compose".into();

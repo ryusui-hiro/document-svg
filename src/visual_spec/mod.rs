@@ -64,6 +64,8 @@ pub use compile::{
     SIDECAR_FORMAT, SOURCE_FORMAT, Sidecar, SidecarAsset, SidecarCanvas, SidecarElement,
 };
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) use export::check_text;
+#[cfg(not(target_arch = "wasm32"))]
 pub use export::{
     EditableCounts, ExportOptions, ExportReport, MissingGlyphs, OutputFormat, OutputReport,
     TextFinding, TextReport, compose_files, compose_spec_files, export,
@@ -78,6 +80,8 @@ pub use provider::{
     FakeProvider, GenerateFailure, GenerateOptions, Generated, ProviderRequest, SpecProvider,
     generate,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use provider::{Verdict, attempt_loop};
 pub use theme::COLOR_NAMES;
 pub use validate::{
     Diagnostic, MAX_CANVAS_POINTS, MAX_COORDINATE_POINTS, MAX_DEPTH, MAX_ELEMENTS, MAX_TEXT_CHARS,

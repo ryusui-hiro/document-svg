@@ -105,6 +105,8 @@ at "Closed".
 - **Shrink, but keep ids.** Ids such as `bpmn-shape-Validate_Order` tell the model what each element is; `--remove-metadata` keeps them.
 - **Ask for SVG only**, then check it (next section) before you use it.
 
+For slides, examples can also be company slides converted to SVG, or only the colours and fonts read out of them when the slides cannot leave: `docsvg compose deck` gives a model each page's examples, a starter page and the data fields, and takes numbers from the data, not from the model. See [Approval decks](approval-decks.md).
+
 ## Check what the model wrote {#check}
 
 Generated SVG goes wrong in the same few ways: labels longer than their boxes, labels drawn over each other, shapes placed off the page, markup that does not parse, and now and then a script. `docsvg check` finds those and draws the result:

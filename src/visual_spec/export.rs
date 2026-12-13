@@ -524,7 +524,7 @@ fn pptx_report(composition: &Composition, reverse: &crate::ReverseReport) -> Out
 
 /// Draws the SVG's text with the installed fonts and reports characters no
 /// font has and lines that run out of their frame.
-fn check_text(composition: &Composition) -> TextReport {
+pub(crate) fn check_text(composition: &Composition) -> TextReport {
     let options = crate::reverse::system_render_options();
     let mut report = TextReport {
         font_faces: options.fontdb.len(),
