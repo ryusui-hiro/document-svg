@@ -133,6 +133,11 @@ pub(crate) fn convert_bytes(
                 .into(),
         );
     }
+    if has_catalog_embedded_file(&document) {
+        warnings.push(
+            "PDF contains one or more embedded files. Their contents are not converted or included in page text.".into(),
+        );
+    }
     let labels = labels::read(&document, pages.len(), &mut warnings);
     let mut consume = |mut page: Page| {
         if let Some(label) = labels.get(page.number - 1) {
@@ -13335,6 +13340,85 @@ fn synthesized_annotation_appearance(
     dictionary.set("Resources", Object::Dictionary(resources));
     let content = format!("q\n/A0 gs\n{content}Q\n");
     Some((Stream::new(dictionary, content.into_bytes()), rect))
+}
+
+/// Check document-level associations and the EmbeddedFiles name tree.
+/// A file specification can point outside the PDF. Require an actual
+/// embedded stream, but never decode it or expose a filename or payload.
+fn has_catalog_embedded_file(document: &Document) -> bool {
+    const LIMIT: usize = 4096;
+    let Ok(catalog) = document.catalog() else {
+        return false;
+    };
+    let embedded = |entry: &Object| {
+        let Ok(files) = document
+            .dereference(entry)
+            .and_then(|(_, object)| object.as_dict())
+            .and_then(|spec| spec.get_deref(b"EF", document))
+            .and_then(Object::as_dict)
+        else {
+            return false;
+        };
+        [b"F".as_slice(), b"UF", b"DOS", b"Mac", b"Unix"]
+            .iter()
+            .any(|key| {
+                let Ok(Object::Stream(stream)) = files.get_deref(key, document) else {
+                    return false;
+                };
+                !stream.dict.has(b"Type")
+                    || stream
+                        .dict
+                        .get_deref(b"Type", document)
+                        .and_then(Object::as_name)
+                        .is_ok_and(|name| name == b"EmbeddedFile")
+            })
+    };
+    if let Ok(Object::Array(associated)) = catalog.get_deref(b"AF", document)
+        && associated.iter().take(LIMIT).any(embedded)
+    {
+        return true;
+    }
+
+    let Ok(root) = catalog
+        .get_deref(b"Names", document)
+        .and_then(Object::as_dict)
+        .and_then(|names| names.get(b"EmbeddedFiles"))
+    else {
+        return false;
+    };
+    // Bound both queued nodes and the total number of name/value pairs.
+    // A repeated leaf or a cycle cannot cause unbounded work.
+    let mut stack = vec![root];
+    let mut seen = HashSet::new();
+    let mut nodes_left = LIMIT - 1;
+    let mut pairs_left = LIMIT;
+    while let Some(object) = stack.pop() {
+        let Ok((id, Object::Dictionary(node))) = document.dereference(object) else {
+            continue;
+        };
+        if id.is_some_and(|id| !seen.insert(id)) {
+            continue;
+        }
+        if let Ok(Object::Array(names)) = node.get_deref(b"Names", document) {
+            for pair in names.chunks_exact(2).take(pairs_left) {
+                pairs_left -= 1;
+                if matches!(document.dereference(&pair[0]), Ok((_, Object::String(..))))
+                    && embedded(&pair[1])
+                {
+                    return true;
+                }
+            }
+            if pairs_left == 0 {
+                break;
+            }
+        }
+        if let Ok(Object::Array(kids)) = node.get_deref(b"Kids", document) {
+            let n = kids.len().min(nodes_left);
+            stack.extend(kids[..n].iter().rev());
+            nodes_left -= n;
+        }
+    }
+    false
 }
 
 /// XFA may be the only representation of the form, or it may accompany
