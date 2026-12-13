@@ -33,6 +33,11 @@
 //! on other documents of the same family: validate, plan or dry-run, then
 //! apply its proposals under the caller's permissions.
 //!
+//! [`grounding`] (native builds only) checks a model's answer about a
+//! document claim by claim: each citation's page, quote, elements and box
+//! are resolved on the revision at hand, and evidence that is not there is
+//! dropped with its reason.
+//!
 //! [`media`] (experimental, native builds only) anchors to moments and
 //! layers of SVG that moves and plays sound as code.
 //!
@@ -47,6 +52,8 @@ pub mod annotation;
 pub mod bench;
 pub mod export;
 pub mod geometry;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod grounding;
 pub mod json;
 pub mod locator;
 pub mod manifest;

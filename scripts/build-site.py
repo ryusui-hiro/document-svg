@@ -682,6 +682,7 @@ GUIDE_GROUPS = [
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
                 ("ai", "guide-ai.html"), ("responses-api", "guide-responses-api.html"), ("annotations", "guide-annotations.html"), ("bindings", "guide-bindings.html"),
                 ("sessions", "guide-sessions.html"),
+                ("grounded-answers", "guide-grounded-answers.html"),
                 ("inspection-recipes", "guide-inspection-recipes.html"),
                 ("work-cards", "guide-work-cards.html"),
                 ("motion", "guide-motion.html"), ("layered", "guide-layered.html"),

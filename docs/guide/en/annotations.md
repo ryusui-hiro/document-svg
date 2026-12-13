@@ -234,3 +234,4 @@ Runs `docsvg annotate bench` on `tests/fixtures/sdk`: explicit-id accuracy, coor
 - [Keep and find converted files](library.md): The library the agent tools use.
 - [Annotation sessions](sessions.md): What an app or MCP host keeps around a viewer: selections, decisions and unsaved changes.
 - [Inspection recipes](inspection-recipes.md): Repeat a demonstrated check on documents of the same family.
+- [Grounded answers](grounded-answers.md): Check a model's answer claim by claim against the cited pages, quotes and elements.

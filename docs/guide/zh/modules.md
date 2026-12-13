@@ -22,6 +22,7 @@ src/
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs  mcp/  mcp_cli.rs  for AI: prompt pages, check SVG, MCP server and its transports
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
+    sdk/grounding/  grounding_cli.rs          grounded answers checked against documents
     binding/  binding_cli.rs                  绑定到图纸元素的现场观测
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
@@ -100,6 +101,8 @@ src/
 | `src/mcp_cli.rs` | `docsvg mcp` 的传输方式选项 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
+| `src/sdk/grounding/` | `docsvg annotate verify-answer` 背后的有据回答核验：回答和报告的类型、引文规范化的层级（exact、whitespace、NFKC、hyphenation）及其到页面文本的映射、数值和单位、computed 主张的公式，以及用标注解析器查找每条引用、判定每条主张并保留或剔除其依据的核验器 |
+| `src/grounding_cli.rs` | `docsvg annotate verify-answer` 和 `answer-schema` 子命令 |
 | `src/recipe_cli.rs` | `docsvg recipe` 子命令：检查、计划、试运行、应用和重放检查配方 |
 | `src/workcard/` | `docsvg workcard` 背后的机器人作业卡：卡片与规格模型、根据配方和标注生成、在当前修订版上验证每条依据、绑定内容摘要的审阅与签核、依据观测的判定、通过 `RobotAdapter` 边界和假适配器的可恢复运行，以及可打印的卡片（`card.template.json`） |
 | `src/workcard_cli.rs` | `docsvg workcard` 子命令 |

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+  <text id="title" x="20" y="30" font-size="16">Pump P-7 data sheet</text>
+  <text id="line-1" x="20" y="60" font-size="12">The pump meets the conditions of speci-</text>
+  <text id="line-2" x="20" y="76" font-size="12">fication DS-12 at 50 Hz.</text>
+  <text id="line-3" x="20" y="100" font-size="12">Rated ﬂow: 12.5 m³/h</text>
+</svg>

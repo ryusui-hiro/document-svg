@@ -1402,6 +1402,33 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
             ],
         },
+        OperationSpec {
+            id: "grounded_answer",
+            inputs: &["grounded_answer", "manifest", "element_index"],
+            outputs: &["grounding_report", "grounded_answer", "annotations"],
+            entry: [
+                Some(
+                    "document_svg::sdk::grounding::verify / verify_value / kept_answer / evidence_annotations (GroundedAnswer, GroundingReport)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg annotate verify-answer|answer-schema"),
+                Some("verify_answer"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "checks that each cited quote, element and box exists where cited in this revision and that the claim's numbers are in the cited text, by string and number comparison only; supported does not mean the claim is true, and cited boxes are compared with text boxes estimated from font sizes",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
     ]
 }
 
@@ -2284,6 +2311,7 @@ mod tests {
             "firmware_trace",
             "kernel_eval",
             "action_sketch",
+            "grounded_answer",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "1.0",
+  "question": "電圧と制御盤の金額は？",
+  "answerStatus": "answered",
+  "answer": null,
+  "document": {
+    "documentId": "fixture-estimate",
+    "revision": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68"
+  },
+  "claims": [
+    {
+      "id": "voltage",
+      "text": "定格電圧は三相 200 V です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "documentId": null,
+          "revision": null,
+          "pageId": null,
+          "page": 1,
+          "quote": {
+            "exact": "定格電圧は三相 200 V",
+            "prefix": null,
+            "suffix": null
+          },
+          "elementIds": [],
+          "bbox": null
+        }
+      ],
+      "values": [
+        {
+          "value": 200,
+          "unit": "V",
+          "text": "200 V"
+        }
+      ],
+      "computation": null
+    },
+    {
+      "id": "total",
+      "text": "制御盤 A-1 の金額は 2 台 × 1,200,000 円 = 2,400,000 円です。",
+      "kind": "computed",
+      "citations": [],
+      "values": [],
+      "computation": {
+        "formula": "count * price",
+        "inputs": [
+          {
+            "name": "count",
+            "value": 2,
+            "unit": "台",
+            "citation": {
+              "documentId": null,
+              "revision": null,
+              "pageId": null,
+              "page": 1,
+              "quote": {
+                "exact": "2 台",
+                "prefix": null,
+                "suffix": null
+              },
+              "elementIds": [
+                "tbl_cell_1_13"
+              ],
+              "bbox": null
+            }
+          },
+          {
+            "name": "price",
+            "value": 1200000,
+            "unit": "円",
+            "citation": {
+              "documentId": null,
+              "revision": null,
+              "pageId": null,
+              "page": 1,
+              "quote": {
+                "exact": "1,200,000 円",
+                "prefix": null,
+                "suffix": null
+              },
+              "elementIds": [],
+              "bbox": null
+            }
+          }
+        ],
+        "result": {
+          "value": 2400000,
+          "unit": "円",
+          "decimals": null
+        }
+      }
+    }
+  ]
+}

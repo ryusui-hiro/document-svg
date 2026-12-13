@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "question": "この盤の重量は何 kg ですか。",
+  "answerStatus": "not_in_document",
+  "answer": "文書に記載なし。",
+  "document": {
+    "documentId": "fixture-estimate",
+    "revision": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68"
+  },
+  "claims": [],
+  "origin": {
+    "provider": "fixture",
+    "model": "hand-written-fake",
+    "runId": "fixture-1",
+    "promptVersion": "p1"
+  }
+}

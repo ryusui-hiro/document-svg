@@ -22,6 +22,7 @@ src/
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs  mcp/  mcp_cli.rs  for AI: prompt pages, check SVG, MCP server and its transports
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
+    sdk/grounding/  grounding_cli.rs          grounded answers checked against documents
     binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
@@ -100,6 +101,8 @@ src/
 | `src/mcp_cli.rs` | `docsvg mcp` の経路のオプション |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
+| `src/sdk/grounding/` | `docsvg annotate verify-answer` の土台になる根拠つき回答の検証。答えと報告の型、引用の正規化の段階（exact、whitespace、NFKC、hyphenation）とページ本文への対応、数値と単位、computed の主張の式、注釈と同じ解決器で引用を引いて主張を判定し根拠を残すか落とす照合 |
+| `src/grounding_cli.rs` | `docsvg annotate verify-answer` と `answer-schema` のサブコマンド |
 | `src/recipe_cli.rs` | `docsvg recipe` サブコマンド。点検レシピの検証、計画、ドライラン、適用、再実行 |
 | `src/workcard/` | `docsvg workcard` のロボット作業カード。カードと仕様のモデル、レシピと注釈からの生成、今の版でのすべての根拠の検証、内容のダイジェストに結び付いたレビューと署名、観察結果による判定、`RobotAdapter` の境界とフェイクアダプターによる再開できる実行、印刷用のカード（`card.template.json`） |
 | `src/workcard_cli.rs` | `docsvg workcard` サブコマンド |

@@ -1,0 +1,512 @@
+{
+  "schemaVersion": "1.0",
+  "question": "見積の条件と仕様を教えてください。",
+  "answerStatus": "answered",
+  "answer": "端子台の単価は 1,200 円で、納期は受注後 45 日以内です。",
+  "document": {
+    "documentId": "fixture-estimate",
+    "revision": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68"
+  },
+  "claims": [
+    {
+      "id": "table-cell",
+      "text": "端子台の単価は 1,200 円です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1,200 円"
+          },
+          "elementIds": [
+            "tbl_cell_1_29"
+          ]
+        }
+      ],
+      "values": [
+        {
+          "value": 1200,
+          "unit": "円"
+        }
+      ]
+    },
+    {
+      "id": "wrapped-line",
+      "text": "見積の有効期限は発行日から 30 日間です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "本見積の有効期限は発行日から30日間です"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 30,
+          "unit": "日"
+        }
+      ]
+    },
+    {
+      "id": "full-width",
+      "text": "納期は受注後 45 日以内です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "納期は受注後45日以内"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 45,
+          "unit": "日"
+        }
+      ]
+    },
+    {
+      "id": "date",
+      "text": "発行日は 2026 年 12 月 1 日です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "発行日：2026年12月1日"
+          }
+        }
+      ]
+    },
+    {
+      "id": "element-only",
+      "text": "制御盤 A-1 の数量は 2 台です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "pageId": "page-0001",
+          "elementIds": [
+            "tbl_cell_1_13"
+          ]
+        }
+      ],
+      "values": [
+        {
+          "value": 2,
+          "unit": "台"
+        }
+      ]
+    },
+    {
+      "id": "computed",
+      "text": "端子台の金額は 40 個 × 1,200 円 = 48,000 円です。",
+      "kind": "computed",
+      "citations": [],
+      "computation": {
+        "formula": "qty * unit_price",
+        "inputs": [
+          {
+            "name": "qty",
+            "value": 40,
+            "unit": "個",
+            "citation": {
+              "page": 1,
+              "quote": {
+                "exact": "40 個"
+              },
+              "elementIds": [
+                "tbl_cell_1_28"
+              ]
+            }
+          },
+          {
+            "name": "unit_price",
+            "value": 1200,
+            "unit": "円",
+            "citation": {
+              "page": 1,
+              "quote": {
+                "exact": "1,200 円"
+              }
+            }
+          }
+        ],
+        "result": {
+          "value": 48000,
+          "unit": "円"
+        }
+      }
+    },
+    {
+      "id": "prefix",
+      "text": "試運転調整の数量は 1 式です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1 式",
+            "prefix": "試運転調整"
+          }
+        }
+      ]
+    },
+    {
+      "id": "element-narrows",
+      "text": "配線工事の数量は 1 式です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1 式"
+          },
+          "elementIds": [
+            "tbl_cell_1_18"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "box",
+      "text": "最大消費電力は 3.5 kW です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "最大消費電力は 3.5 kW"
+          },
+          "bbox": {
+            "x": 54,
+            "y": 720,
+            "width": 170,
+            "height": 18
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 3.5,
+          "unit": "kW"
+        }
+      ]
+    },
+    {
+      "id": "misquoted",
+      "text": "定格電圧は単相 100 V です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "定格電圧は単相 100 V"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 100,
+          "unit": "V"
+        }
+      ]
+    },
+    {
+      "id": "fabricated",
+      "text": "盤内には冷却ファンを設けます。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 2,
+          "quote": {
+            "exact": "盤内には冷却ファンを設ける。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "wrong-page",
+      "text": "保証期間は引渡し後 1 年間です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "保証期間は引渡し後 1 年間とする。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "number-changed",
+      "text": "端子台の単価は 12,000 円です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1,200 円"
+          },
+          "elementIds": [
+            "tbl_cell_1_29"
+          ]
+        }
+      ],
+      "values": [
+        {
+          "value": 12000,
+          "unit": "円"
+        }
+      ]
+    },
+    {
+      "id": "number-in-text",
+      "text": "制御盤 A-1 の単価は 12,000,000 円です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1,200,000 円"
+          }
+        }
+      ]
+    },
+    {
+      "id": "wrong-unit",
+      "text": "最大消費電力は 3.5 W です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "最大消費電力は 3.5 kW とする。"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 3.5,
+          "unit": "W"
+        }
+      ]
+    },
+    {
+      "id": "uncited",
+      "text": "支払条件は月末締めです。",
+      "kind": "quoted",
+      "citations": []
+    },
+    {
+      "id": "inferred",
+      "text": "納期は 2027 年 1 月中旬になる見込みです。",
+      "kind": "inferred",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "納期は受注後45日以内"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ambiguous",
+      "text": "配線工事の数量は 1 式です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1 式"
+          }
+        }
+      ]
+    },
+    {
+      "id": "other-cell",
+      "text": "端子台の単価は 1,200 円です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1,200 円"
+          },
+          "elementIds": [
+            "tbl_cell_1_30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other-box",
+      "text": "最大消費電力は 3.5 kW です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "最大消費電力は 3.5 kW"
+          },
+          "bbox": {
+            "x": 54,
+            "y": 80,
+            "width": 100,
+            "height": 15
+          }
+        }
+      ]
+    },
+    {
+      "id": "no-element",
+      "text": "端子台の単価は 1,200 円です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1,200 円"
+          },
+          "elementIds": [
+            "tbl_cell_9_99"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-page",
+      "text": "保証期間は引渡し後 1 年間です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 9,
+          "quote": {
+            "exact": "保証期間は引渡し後 1 年間とする。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "other-document",
+      "text": "納期は受注後 45 日以内です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "納期は受注後45日以内"
+          },
+          "documentId": "another-estimate"
+        }
+      ]
+    },
+    {
+      "id": "old-revision",
+      "text": "端子台の単価は 1,300 円です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1,300 円"
+          },
+          "revision": "29eac78701bec92a72b892463ad562530a89a7739cedc58f7a6618f4421c92b1"
+        }
+      ]
+    },
+    {
+      "id": "bad-sum",
+      "text": "合計は 3,500,000 円です。",
+      "kind": "computed",
+      "citations": [],
+      "computation": {
+        "formula": "a + b + c + d",
+        "inputs": [
+          {
+            "name": "a",
+            "value": 2400000,
+            "unit": "円",
+            "citation": {
+              "page": 1,
+              "quote": {
+                "exact": "2,400,000 円"
+              }
+            }
+          },
+          {
+            "name": "b",
+            "value": 850000,
+            "unit": "円",
+            "citation": {
+              "page": 1,
+              "quote": {
+                "exact": "850,000 円"
+              },
+              "elementIds": [
+                "tbl_cell_1_20"
+              ]
+            }
+          },
+          {
+            "name": "c",
+            "value": 150000,
+            "unit": "円",
+            "citation": {
+              "page": 1,
+              "quote": {
+                "exact": "150,000 円"
+              },
+              "elementIds": [
+                "tbl_cell_1_25"
+              ]
+            }
+          },
+          {
+            "name": "d",
+            "value": 48000,
+            "unit": "円",
+            "citation": {
+              "page": 1,
+              "quote": {
+                "exact": "48,000 円"
+              }
+            }
+          }
+        ],
+        "result": {
+          "value": 3500000,
+          "unit": "円"
+        }
+      }
+    },
+    {
+      "id": "half-cited",
+      "text": "保証期間は 1 年間で、塗装は半艶仕上げです。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 2,
+          "quote": {
+            "exact": "保証期間は引渡し後 1 年間とする。"
+          }
+        },
+        {
+          "page": 2,
+          "quote": {
+            "exact": "全艶仕上げとする。"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "provider": "fixture",
+    "model": "hand-written-fake",
+    "runId": "fixture-1",
+    "promptVersion": "p1"
+  }
+}
