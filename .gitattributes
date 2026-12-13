@@ -21,3 +21,7 @@ tests/fixtures/spatial/*.dxf -text
 tests/fixtures/binding/*.svg -text
 # The work card fixtures' provenance.json records the SHA-256 of these documents.
 tests/fixtures/workcard/documents/* -text
+# The SDK annotation fixtures (tests/fixtures/sdk) record the SHA-256 of these
+# documents and sidecars; a Windows line-ending conversion makes them stale
+# and fails the Node annotation tests in the Windows release builds.
+tests/fixtures/sdk/** -text
