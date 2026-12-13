@@ -706,16 +706,17 @@ impl Builder<'_> {
         };
         let [x, y, height, width, spacing, angle, slant, base, direction] =
             [v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]];
-        let alignment = match base as i64 {
-            1 => "bottom left",
-            2 => "bottom centre",
-            3 => "bottom right",
-            4 => "centre left",
-            5 => "centre centre",
-            6 => "centre right",
-            7 => "top left",
-            8 => "top centre",
-            9 => "top right",
+        // These are integer codes, not coordinates. A cast would accept 1.9 as 1.
+        let alignment = match base {
+            1.0 => "bottom left",
+            2.0 => "bottom centre",
+            3.0 => "bottom right",
+            4.0 => "centre left",
+            5.0 => "centre centre",
+            6.0 => "centre right",
+            7.0 => "top left",
+            8.0 => "top centre",
+            9.0 => "top right",
             _ => {
                 self.problem(format!(
                     "{} #{}: base point {base} is not 1 to 9; not drawn",
@@ -724,9 +725,9 @@ impl Builder<'_> {
                 return;
             }
         };
-        let path = match direction as i64 {
-            1 => "RIGHT",
-            2 => "DOWN",
+        let path = match direction {
+            1.0 => "RIGHT",
+            2.0 => "DOWN",
             _ => {
                 self.problem(format!(
                     "{} #{}: direction {direction} is neither 1 (horizontal) nor 2 (vertical); not drawn",
