@@ -269,6 +269,24 @@ fn w3c_selector(
     }
 }
 
+/// A warning naming the annotations no person has decided on, for a format
+/// that cannot say so.
+fn unconfirmed_warning(set: &AnnotationSet, format: &str) -> Option<String> {
+    let unconfirmed: Vec<&str> = set
+        .annotations
+        .iter()
+        .filter(|annotation| !annotation.review.status.is_decided())
+        .map(|annotation| annotation.id.as_str())
+        .collect();
+    (!unconfirmed.is_empty()).then(|| {
+        format!(
+            "{} annotation(s) are unconfirmed (proposed or needs_review, no person has decided): {}; {format} has no review state, so they look like confirmed ones there",
+            unconfirmed.len(),
+            unconfirmed.join(", ")
+        )
+    })
+}
+
 /// COCO detection JSON: one image per page (in points), one category per
 /// label, one annotation per resolved annotation with its box and, for
 /// regions, its polygon.
@@ -282,6 +300,7 @@ pub fn to_coco(
         "COCO keeps boxes, polygons and labels; comments, review state and provenance stay in the sidecar".into(),
         "COCO coordinates are page points: scale by the rendering's pixels per point to match an image".into(),
     ];
+    warnings.extend(unconfirmed_warning(set, "COCO"));
     let (categories, category_of) = categories(set);
     let images: Vec<Value> = manifest
         .pages
@@ -393,6 +412,7 @@ pub fn to_yolo(
     let mut warnings = vec![
         "YOLO keeps a class and a box; polygons, comments, review state and provenance stay in the sidecar".into(),
     ];
+    warnings.extend(unconfirmed_warning(set, "YOLO"));
     let mut classes: Vec<String> = Vec::new();
     let mut files: BTreeMap<String, String> = BTreeMap::new();
     for annotation in &set.annotations {

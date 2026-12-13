@@ -1084,6 +1084,7 @@ impl Exec<'_, '_> {
                                 .map(|note| format!(": {note}"))
                                 .unwrap_or_default()
                         )),
+                        ..Default::default()
                     })
                     .collect(),
             },

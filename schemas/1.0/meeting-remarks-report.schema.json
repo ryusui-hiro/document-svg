@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/meeting-remarks-report.schema.json",
+  "title": "docsvg meeting remark import report",
+  "description": "What docsvg annotate import-remarks did with a model's remark candidates: which page each frame of the recording shows, the remarks that became annotations (all needs_review) and the remarks kept without one, with the reason. Holds no recording, transcript or time of day.",
+  "type": "object",
+  "required": ["report", "schemaVersion", "status", "meaning", "document", "recordingSha256", "inputsDigest", "origin", "options", "summary", "frames", "annotated", "unplaced", "annotations"],
+  "properties": {
+    "report": {"const": "document-svg/meeting-remarks-import"},
+    "schemaVersion": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "status": {"enum": ["accepted", "partial", "none", "refused"]},
+    "meaning": {"type": "string"},
+    "refused": {"type": "array", "items": {"type": "string"}},
+    "document": {
+      "type": "object",
+      "required": ["documentId", "sourceSha256", "renditionId"],
+      "properties": {
+        "documentId": {"type": "string"},
+        "sourceSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "renditionId": {"type": "string"}
+      }
+    },
+    "recordingSha256": {"type": "string"},
+    "inputsDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "sha256 of the canonical JSON of the candidates, the document identity, the frames' seconds, hashes and crops, the pages' sizes and pixels and the options."},
+    "origin": {
+      "type": "object",
+      "properties": {
+        "provider": {"type": "string"},
+        "model": {"type": "string"},
+        "runId": {"type": "string"},
+        "promptVersion": {"type": "string"}
+      }
+    },
+    "options": {
+      "type": "object",
+      "required": ["minScore", "minMargin", "slackSeconds"],
+      "properties": {
+        "minScore": {"type": "number"},
+        "minMargin": {"type": "number"},
+        "slackSeconds": {"type": "number", "minimum": 0}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["remarks", "annotated", "flagged", "unplaced", "frames"],
+      "properties": {
+        "remarks": {"type": "integer", "minimum": 0},
+        "annotated": {"type": "integer", "minimum": 0},
+        "flagged": {"type": "integer", "minimum": 0},
+        "unplaced": {"type": "integer", "minimum": 0},
+        "frames": {"type": "integer", "minimum": 0}
+      }
+    },
+    "frames": {"type": "array", "items": {"$ref": "#/$defs/frame"}},
+    "annotated": {"type": "array", "items": {"$ref": "#/$defs/placed"}},
+    "unplaced": {"type": "array", "items": {"$ref": "#/$defs/unplaced"}},
+    "annotations": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "annotation.schema.json"}
+      ]
+    }
+  },
+  "$defs": {
+    "box": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4},
+    "frame": {
+      "type": "object",
+      "required": ["seconds", "sha256", "width", "height", "cropMethod", "decision", "pageIds", "scores"],
+      "properties": {
+        "seconds": {"type": "number"},
+        "sha256": {"type": "string"},
+        "width": {"type": "integer", "minimum": 0},
+        "height": {"type": "integer", "minimum": 0},
+        "crop": {"$ref": "#/$defs/box", "description": "The part compared, [x, y, width, height] in pixels from the top left."},
+        "cropMethod": {"enum": ["given", "trimmed", "empty", "invalid"]},
+        "decision": {"enum": ["matched", "ambiguous", "no_match"], "description": "ambiguous: two or more pages within minMargin of each other; none is chosen."},
+        "pageIds": {"type": "array", "items": {"type": "string"}},
+        "scores": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["pageId", "score"],
+            "properties": {
+              "pageId": {"type": "string"},
+              "score": {"type": "number", "minimum": 0, "maximum": 1}
+            }
+          }
+        }
+      }
+    },
+    "flag": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {"enum": ["page_claim_mismatch", "inferred"]},
+        "message": {"type": "string"}
+      }
+    },
+    "placed": {
+      "type": "object",
+      "required": ["remarkId", "annotationId", "pageId", "frames", "matchLevel", "documentText", "textRange"],
+      "properties": {
+        "remarkId": {"type": "string"},
+        "annotationId": {"type": "string"},
+        "pageId": {"type": "string"},
+        "frames": {"type": "array", "items": {"type": "number"}},
+        "matchLevel": {"enum": ["exact", "whitespace", "nfkc", "hyphenation"]},
+        "documentText": {"type": "string"},
+        "textRange": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/flag"}}
+      }
+    },
+    "unplaced": {
+      "type": "object",
+      "required": ["remarkId", "reason", "message", "startSeconds", "endSeconds", "summary", "observation", "confidence"],
+      "properties": {
+        "remarkId": {"type": "string"},
+        "reason": {
+          "enum": ["invalid", "duplicate_id", "outside_recording", "stale_revision", "page_not_found", "no_frame", "frame_unmatched", "ambiguous_page", "no_quote", "quote_not_found", "quote_not_on_page", "quote_ambiguous"]
+        },
+        "message": {"type": "string"},
+        "startSeconds": {"type": ["number", "null"]},
+        "endSeconds": {"type": ["number", "null"]},
+        "summary": {"type": "string"},
+        "quote": {"type": "string"},
+        "observation": {"enum": ["observed", "inferred"]},
+        "confidence": {"type": ["number", "null"]},
+        "pageId": {"type": "string", "description": "The page the frames show, when they decided one."},
+        "candidates": {"type": "array", "items": {"type": "string"}, "description": "The pages the frames could not tell apart."},
+        "foundOn": {"type": "array", "items": {"type": "string"}, "description": "Where the quote is instead."},
+        "frames": {"type": "array", "items": {"type": "number"}}
+      }
+    }
+  }
+}

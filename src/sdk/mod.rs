@@ -44,6 +44,11 @@
 //! revision); only the disagreements and one-sided findings go to a
 //! session's review queue, and nothing is decided by majority.
 //!
+//! [`remarks`] (native builds only) turns a model's remarks from a meeting
+//! recording into annotations: the page is decided by comparing the
+//! recording's frames with the pages' drawings, the place by finding the
+//! quote, and what neither confirms is kept apart with the reason.
+//!
 //! [`media`] (experimental, native builds only) anchors to moments and
 //! layers of SVG that moves and plays sound as code.
 //!
@@ -69,6 +74,8 @@ pub mod manifest;
 pub mod media;
 pub mod overlay;
 pub mod recipe;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod remarks;
 pub mod resolve;
 pub mod selector;
 pub mod session;

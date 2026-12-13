@@ -1068,7 +1068,7 @@ fn old_anchor<'a>(
 }
 
 /// A quote for `range` of `text` with up to 32 code points of context.
-fn quote_for(text: &str, range: [usize; 2]) -> Option<TextQuoteSelector> {
+pub(crate) fn quote_for(text: &str, range: [usize; 2]) -> Option<TextQuoteSelector> {
     let chars: Vec<char> = text.chars().collect();
     if range[0] >= range[1] || range[1] > chars.len() {
         return None;

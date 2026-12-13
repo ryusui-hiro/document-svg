@@ -1501,6 +1501,46 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "meeting_remarks",
+            inputs: &[
+                "meeting_remarks",
+                "png",
+                "jpeg",
+                "video_read_record",
+                "manifest",
+                "element_index",
+                "session",
+            ],
+            outputs: &[
+                "meeting_remarks_report",
+                "annotations",
+                "commands",
+                "overlay_svg",
+            ],
+            entry: [
+                Some(
+                    "document_svg::sdk::remarks::import_remarks / page_images / merge_into / review_commands (ImportReport)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg annotate import-remarks"),
+                None,
+            ],
+            temporary_files: [true, false, false, false, true, false],
+            approximate: Some(
+                "the page is decided by comparing the frames given with each page's drawing (structure and edge similarity after cutting the frame to what differs from its corner colour) at given thresholds, and the place by finding the quote; neither tells whether the model heard the remark right, and no recording is decoded: the caller gives the frames",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some(NOT_A_TOOL),
+            ],
+        },
+        OperationSpec {
             id: "compose_deck",
             inputs: &["deck", "json", "csv", "visual_spec", "svg"],
             outputs: &[
@@ -2422,6 +2462,7 @@ mod tests {
             "action_sketch",
             "grounded_answer",
             "annotation_compare",
+            "meeting_remarks",
             "compose_deck",
             "convert_path",
         ] {

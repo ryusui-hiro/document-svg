@@ -18,6 +18,7 @@ mod layered_cli;
 mod mcp_cli;
 mod motion_cli;
 mod recipe_cli;
+mod remarks_cli;
 mod sdk_cli;
 mod simtest_cli;
 mod sketch_cli;

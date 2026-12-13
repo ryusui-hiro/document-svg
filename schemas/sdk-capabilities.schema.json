@@ -118,6 +118,7 @@
             "action_sketch",
             "grounded_answer",
             "annotation_compare",
+            "meeting_remarks",
             "compose_deck"
           ]
         },

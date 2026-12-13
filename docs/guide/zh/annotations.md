@@ -236,3 +236,4 @@ python3 scripts/benchmark-annotations.py
 - [检查配方](inspection-recipes.md)：在同一类文档上重复演示过的检查。
 - [有据回答的核验](grounded-answers.md)：按所引的页、原文和元素逐条核验模型的回答。
 - [多个模型标注的比对](model-comparison.md)：按位置对齐多个模型的标注，只把分歧交给人看。
+- [把会议录像中的意见变成标注](meeting-remarks.md)：把模型从录像中提取的意见变成标注，页面由帧决定，位置由引文决定。
