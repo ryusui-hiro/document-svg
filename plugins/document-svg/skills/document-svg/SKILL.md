@@ -100,7 +100,8 @@ folder of pages or one SVG.
   questions about layout, colour, charts or shapes; use it on the few pages
   that need it. `--pages 1,3-5` and `--max-tokens N` bound the size; pages
   that do not fit are named in `<omitted>`, never cut in half.
-- A `<warnings>` tag means the conversion was approximate: say so.
+- A `<warnings>` tag means the conversion was approximate (a `Page N:` line
+  names the page): say so.
 
 ## Checking generated SVG
 

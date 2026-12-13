@@ -107,7 +107,7 @@ at &quot;Closed&quot;.</code></pre></div>
 &lt;/text&gt;
 &lt;/page&gt;
 &lt;/document&gt;</code></pre></div>
-<ul class="bullets"><li>每行是 <code>(x, y) 文本</code>，单位为页面单位，原点在左上角，按阅读顺序排列。有了位置，模型就能分清表格的列和标题，并说明答案来自哪里。</li><li><code>--mode both</code> 在文本之后加入压缩过的页面 SVG；<code>--mode svg</code> 只发送 SVG。请用于图形重要的页面。</li><li><code>--pages 1,3-5</code> 选择页面。<code>--max-tokens N</code> 在估算值超过 N 之前停止；放不下的页面写在 <code>&lt;omitted&gt;</code> 标签中，不会被截断成半页。</li><li><code>--format markdown</code> 或 <code>--format json</code> 把同样的页面写成其他提示词格式，或供你自己的代码使用。</li><li>输入可以是 docsvg 能转换的文件、页面文件夹、库条目文件夹（<code>docsvg library path ID</code>）或单个 SVG。转换警告放在开头的 <code>&lt;warnings&gt;</code> 标签中：请告诉模型这些页面是近似的。</li></ul>
+<ul class="bullets"><li>每行是 <code>(x, y) 文本</code>，单位为页面单位，原点在左上角，按阅读顺序排列。有了位置，模型就能分清表格的列和标题，并说明答案来自哪里。</li><li><code>--mode both</code> 在文本之后加入压缩过的页面 SVG；<code>--mode svg</code> 只发送 SVG。请用于图形重要的页面。</li><li><code>--pages 1,3-5</code> 选择页面。<code>--max-tokens N</code> 在估算值超过 N 之前停止；放不下的页面写在 <code>&lt;omitted&gt;</code> 标签中，不会被截断成半页。</li><li><code>--format markdown</code> 或 <code>--format json</code> 把同样的页面写成其他提示词格式，或供你自己的代码使用。</li><li>输入可以是 docsvg 能转换的文件、页面文件夹、库条目文件夹（<code>docsvg library path ID</code>）或单个 SVG。转换警告放在开头的 <code>&lt;warnings&gt;</code> 标签中：请告诉模型这些页面是近似的。整个文档的警告在前，随后是所发送页面的警告，并标明页码（<code>Page 3: …</code>，按指定的页面顺序，每页一次）；未发送的页面不加入警告，警告也计入 <code>--max-tokens</code> 的估算。</li></ul>
 <p>在 Python 中，可以用 <code>preview()</code> 和 <code>transform()</code> 手动构建同样的内容：</p>
 <div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview, transform
 

@@ -238,6 +238,304 @@ fn prompt_selection_preserves_manifest_identity_for_cli_sdk_and_mcp() {
     assert_eq!(replies[0]["result"]["isError"], true);
 }
 
+/// The `Page N: …` lines a prompt should carry for `numbers`, from the
+/// per-page warnings of a conversion manifest.
+fn page_warnings(manifest: &Value, numbers: &[usize]) -> Vec<String> {
+    numbers
+        .iter()
+        .flat_map(|number| {
+            manifest["pages"][number - 1]["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(move |warning| format!("Page {number}: {}", warning.as_str().unwrap()))
+        })
+        .collect()
+}
+
+fn prompt_formats(arguments: &[&str], directory: &Path) -> (Value, String, String) {
+    let run = |format: &str| {
+        let mut all = arguments.to_vec();
+        all.extend(["--format", format]);
+        let output = docsvg(&all, directory);
+        assert!(
+            output.status.success(),
+            "{arguments:?} {format}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    (
+        serde_json::from_str(&run("json")).unwrap(),
+        run("xml"),
+        run("markdown"),
+    )
+}
+
+#[test]
+fn prompt_keeps_the_page_warnings_of_a_partial_drawing_everywhere() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    std::fs::copy(
+        repository().join("tests/fixtures/sxf/partial.p21"),
+        path.join("partial.p21"),
+    )
+    .unwrap();
+    for (output, extra) in [("out", None), ("bare", Some("--no-metadata"))] {
+        let mut arguments = vec!["partial.p21", "--output", output, "--json"];
+        arguments.extend(extra);
+        let converted = docsvg(&arguments, path);
+        assert!(converted.status.success(), "{:?}", converted.stderr);
+    }
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(path.join("out/conversion.json")).unwrap()).unwrap();
+    assert_eq!(manifest["warnings"], json!([]));
+    let expected = page_warnings(&manifest, &[1]);
+    assert_eq!(expected.len(), 6, "{expected:?}");
+    assert!(
+        expected
+            .iter()
+            .any(|warning| warning.contains("ELLIPSE x1"))
+    );
+    assert!(expected.iter().any(|warning| warning.contains("#999")));
+    let ellipse = expected
+        .iter()
+        .find(|warning| warning.contains("ELLIPSE x1"))
+        .unwrap();
+    let font = expected
+        .iter()
+        .find(|warning| warning.contains("external MS Gothic"))
+        .unwrap();
+
+    let cases: [(&str, &[&str]); 4] = [
+        ("partial.p21", &[]),
+        ("partial.p21", &["--no-metadata"]),
+        ("out", &[]),
+        ("bare", &[]),
+    ];
+    for (input, extra) in cases {
+        let mut arguments = vec!["prompt", input, "--pages", "1", "--mode", "text"];
+        arguments.extend(extra);
+        let (json, xml, markdown) = prompt_formats(&arguments, path);
+        assert_eq!(json["warnings"], json!(expected), "{input} {extra:?}");
+        assert_eq!(json["pages"][0]["number"], 1);
+        assert!(
+            xml.contains(&format!(
+                "<warnings>\n{}\n",
+                expected
+                    .iter()
+                    .map(|warning| warning
+                        .replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;")
+                        .replace('"', "&quot;"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )),
+            "{input} {extra:?}:\n{xml}"
+        );
+        assert!(xml.contains("&quot;external MS Gothic&quot;"), "{xml}");
+        assert!(
+            !xml.contains(font.as_str()),
+            "the quotes are escaped: {xml}"
+        );
+        assert!(
+            markdown.contains(&format!("- {ellipse}\n")),
+            "{input} {extra:?}:\n{markdown}"
+        );
+
+        let sdk = document_svg::review::prompt(
+            &path.join(input),
+            &document_svg::ConvertOptions {
+                include_metadata: extra.is_empty(),
+                ..Default::default()
+            },
+            &document_svg::prompt::PromptOptions {
+                mode: document_svg::prompt::PromptMode::Text,
+                pages: Some(vec![1]),
+                ..Default::default()
+            },
+            Some(document_svg::prompt::PromptFormat::Xml),
+        )
+        .unwrap();
+        assert_eq!(serde_json::to_value(&sdk.bundle).unwrap(), json, "{input}");
+        assert_eq!(sdk.text.as_deref(), Some(xml.as_str()), "{input}");
+        if extra.is_empty() {
+            let read = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
+                "params":{"name":"read_pages",
+                          "arguments":{"input":input, "mode":"text", "pages":"1"}}});
+            let replies = mcp_replies(path, &[read]);
+            let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(&ellipse.replace('"', "&quot;")), "{text}");
+            assert!(
+                text.contains("Page 1: SXF sheet #150: 2 reference(s)"),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn prompt_page_warnings_follow_the_selection_and_the_budget() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("reports");
+    std::fs::create_dir(&path).unwrap();
+    let svg = |label: &str| {
+        format!(r#"<svg width="180" height="60"><text x="3" y="20">{label}</text></svg>"#)
+    };
+    std::fs::write(path.join("z.svg"), svg("First")).unwrap();
+    std::fs::write(path.join("b.svg"), svg("Skipped")).unwrap();
+    std::fs::write(path.join("a.svg"), svg("Third")).unwrap();
+    // A warning-heavy third page: its warnings cost far more than its text.
+    let long = "partly drawn ".repeat(60);
+    let manifest = json!({
+        "source_format":"pdf", "page_count":3, "warnings":["Approximate"],
+        "pages":[
+            {"number":1,"svg":"z.svg","warnings":["First <odd> & \"quoted\""]},
+            {"number":2,"svg":"b.svg","warnings":["Skipped secret"]},
+            {"number":3,"svg":"a.svg","warnings":["Third A", "Third\nB", long.trim()]}
+        ]
+    });
+    std::fs::write(path.join("conversion.json"), manifest.to_string()).unwrap();
+    let third = [
+        "Page 3: Third A".to_string(),
+        "Page 3: Third B".to_string(),
+        format!("Page 3: {}", long.trim()),
+    ];
+    let first = "Page 1: First <odd> & \"quoted\"".to_string();
+    let all: Vec<String> = std::iter::once("Approximate".to_string())
+        .chain(third.iter().cloned())
+        .chain(std::iter::once(first.clone()))
+        .collect();
+
+    let base = ["prompt", "reports", "--pages", "3,1,3", "--mode", "text"];
+    let (json, xml, markdown) = prompt_formats(&base, folder.path());
+    assert_eq!(json["warnings"], json!(all));
+    assert_eq!(json["omitted"], json!([]));
+    let numbers: Vec<_> = json["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| page["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(numbers, [3, 1]);
+    // The warnings are part of what the selected pages cost.
+    let page_three = json["pages"][0]["approx_tokens"].as_u64().unwrap() as usize;
+    assert!(page_three > long.len() / 3, "{page_three}");
+    assert_eq!(
+        json["approx_tokens"].as_u64().unwrap() as usize,
+        page_three + json["pages"][1]["approx_tokens"].as_u64().unwrap() as usize
+    );
+    assert!(xml.contains("<warnings>\nApproximate\nPage 3: Third A\nPage 3: Third B\n"));
+    assert!(xml.contains("Page 1: First &lt;odd&gt; &amp; &quot;quoted&quot;\n</warnings>"));
+    assert!(markdown.contains("- Page 3: Third B\n"), "{markdown}");
+    assert!(markdown.contains("- Page 1: First <odd> & \"quoted\"\n"));
+    for text in [json.to_string(), xml.clone(), markdown.clone()] {
+        assert!(!text.contains("Skipped"), "{text}");
+        assert_eq!(text.matches("Third A").count(), 1, "{text}");
+    }
+
+    // A budget of exactly the third page keeps its warnings only.
+    let budget = page_three.to_string();
+    let mut arguments = base.to_vec();
+    arguments.extend(["--max-tokens", &budget]);
+    let (json, xml, markdown) = prompt_formats(&arguments, folder.path());
+    let mut expected = vec!["Approximate".to_string()];
+    expected.extend(third.iter().cloned());
+    assert_eq!(json["warnings"], json!(expected));
+    assert_eq!(json["omitted"], json!([1]));
+    for text in [json.to_string(), xml.clone(), markdown.clone()] {
+        assert!(!text.contains("First"), "{text}");
+        assert!(!text.contains("Skipped"), "{text}");
+    }
+    let read = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
+        "params":{"name":"read_pages", "arguments":{
+            "input":"reports", "mode":"text", "pages":"3,1,3", "max_tokens": page_three}}});
+    let replies = mcp_replies(folder.path(), &[read]);
+    assert_eq!(replies[0]["result"]["content"][0]["text"], xml);
+
+    // One token less leaves out the third page and its warnings too.
+    for budget in [page_three - 1, 0] {
+        let budget = budget.to_string();
+        let mut arguments = base.to_vec();
+        arguments.extend(["--max-tokens", &budget]);
+        let (json, xml, markdown) = prompt_formats(&arguments, folder.path());
+        assert_eq!(json["warnings"], json!(["Approximate"]), "{budget}");
+        assert_eq!(json["omitted"], json!([3, 1]));
+        assert_eq!(json["pages"], json!([]));
+        for text in [json.to_string(), xml, markdown] {
+            assert!(
+                !text.contains("Page 3:") && !text.contains("Page 1:"),
+                "{text}"
+            );
+        }
+    }
+
+    // The Rust API keeps an explicit repeat, but not its warnings twice.
+    let sdk = document_svg::review::prompt(
+        &path,
+        &Default::default(),
+        &document_svg::prompt::PromptOptions {
+            mode: document_svg::prompt::PromptMode::Text,
+            pages: Some(vec![3, 1, 3]),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(sdk.bundle.pages.len(), 3);
+    assert_eq!(sdk.bundle.warnings, all);
+    assert_eq!(sdk.bundle.pages[0].approx_tokens, page_three);
+    assert!(sdk.bundle.pages[2].approx_tokens < page_three);
+
+    // Compressed pages carry their warnings the same way.
+    let compressed = document_svg::svgz::compress(svg("Third").as_bytes()).unwrap();
+    std::fs::write(path.join("a.svgz"), compressed).unwrap();
+    std::fs::remove_file(path.join("a.svg")).unwrap();
+    let mut manifest = manifest;
+    manifest["pages"][2]["svg"] = json!("a.svgz");
+    std::fs::write(path.join("conversion.json"), manifest.to_string()).unwrap();
+    let (json, _, _) = prompt_formats(&base, folder.path());
+    assert_eq!(json["warnings"], json!(all));
+
+    // A page folder without a manifest has no page warnings to give.
+    std::fs::remove_file(path.join("conversion.json")).unwrap();
+    let (json, _, _) = prompt_formats(&base, folder.path());
+    assert_eq!(json["warnings"], json!([]));
+}
+
+#[test]
+fn prompt_adds_no_page_warnings_for_a_clean_document() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    let converted = docsvg(
+        &[
+            "samples/source/sample.pdf",
+            "--output",
+            path.join("out").to_str().unwrap(),
+            "--json",
+        ],
+        repository(),
+    );
+    assert!(converted.status.success(), "{:?}", converted.stderr);
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(path.join("out/conversion.json")).unwrap()).unwrap();
+    assert!(page_warnings(&manifest, &[1, 2]).is_empty());
+    let (json, xml, _) = prompt_formats(
+        &[
+            "prompt",
+            "samples/source/sample.pdf",
+            "--pages",
+            "2,1",
+            "--mode",
+            "text",
+        ],
+        repository(),
+    );
+    assert_eq!(json["warnings"], manifest["warnings"]);
+    assert!(!xml.contains("Page 1:") && !xml.contains("Page 2:"));
+}
+
 #[test]
 fn check_reports_and_exits_by_result() {
     let folder = tempfile::tempdir().unwrap();

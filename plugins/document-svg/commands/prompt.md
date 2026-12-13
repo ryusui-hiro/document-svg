@@ -26,5 +26,6 @@ ${CLAUDE_PLUGIN_ROOT}/skills/document-svg/scripts/run-docsvg.sh prompt <input> -
 - Standard error ends with `N of M page(s), about T tokens`. If pages were
   left out to fit `--max-tokens`, say which and offer to read them next.
 - A `<warnings>` tag means the conversion was approximate: say so before
-  relying on exact positions or drawing.
+  relying on exact positions or drawing. A `Page N:` line says which page is
+  partial or approximate.
 - Token counts are estimates (characters / 3), not a bill.
