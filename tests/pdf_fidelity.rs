@@ -695,6 +695,66 @@ fn uses_the_first_known_entry_of_a_blend_mode_array() {
 /// A 2 x 2 RGB image: red, green on top; blue, white below.
 const FOUR_PIXELS: &[u8] = b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\xff";
 
+/// The same input byte is repeated in opposite order, and a colour-key
+/// mask still refers to the input tint, not its transformed RGB value.
+#[test]
+fn single_ink_images_keep_all_tints_and_their_colour_key() {
+    use std::io::Write as _;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(b"{ 1 exch sub dup dup }").unwrap();
+    let function = encoder.finish().unwrap();
+    let samples: Vec<_> = (0..=255).chain((0..=255).rev()).collect();
+    for space in ["DeviceN [/Ink]", "Separation /Spot"] {
+        let mut pdf = PdfBuilder::new();
+        let tint = pdf.stream(
+            "/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1] /Filter /FlateDecode",
+            &function,
+        );
+        let image = pdf.stream(
+            &format!("/Type /XObject /Subtype /Image /Width 256 /Height 2 /BitsPerComponent 8 /ColorSpace [/{space} /DeviceRGB {tint} 0 R] /Mask [10 10]"),
+            &samples,
+        );
+        let converted = convert(&pdf.finish_page(
+            "q 200 0 0 100 0 0 cm /Im Do Q",
+            &format!("/XObject << /Im {image} 0 R >>"),
+            "",
+            "",
+        ));
+        assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+        let png = first_png(&converted.svg).to_rgba8();
+        assert_eq!(png.dimensions(), (256, 2));
+        for (pixel, &sample) in png.pixels().zip(&samples) {
+            let gray = 255 - sample;
+            let alpha = if sample == 10 { 0 } else { 255 };
+            assert_eq!(pixel.0, [gray, gray, gray, alpha], "{space} {sample}");
+        }
+    }
+}
+
+#[test]
+fn two_ink_devicen_does_not_reuse_the_first_channel_alone() {
+    let mut pdf = PdfBuilder::new();
+    let tint = pdf.stream(
+        "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]",
+        b"{ 0 }",
+    );
+    let image = pdf.stream(
+        &format!("/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/DeviceN [/A /B] /DeviceRGB {tint} 0 R]"),
+        &[42, 5, 42, 180],
+    );
+    let converted = convert(&pdf.finish_page(
+        "q 200 0 0 100 0 0 cm /Im Do Q",
+        &format!("/XObject << /Im {image} 0 R >>"),
+        "",
+        "",
+    ));
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    assert_eq!(
+        first_png(&converted.svg).to_rgb8().as_raw(),
+        &[42, 5, 0, 42, 180, 0]
+    );
+}
+
 fn masked_image_page(mask: &str, extra: Option<(&str, &[u8])>) -> Vec<u8> {
     let mut pdf = PdfBuilder::new();
     let mask = match extra {
