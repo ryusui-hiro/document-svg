@@ -118,6 +118,8 @@ A quote is looked for at four levels and the first that finds it is reported as 
 
 At every level a match may not cut a number: `48,000 円` is not found inside `3,448,000 円`. Case, other dashes, quotation marks and digit grouping are never equated. Numbers are read after the `hyphenation` level: digits with optional thousands commas and a decimal part; digits inside identifiers such as `A-1`, `IP54` or `Q-2026-0042` are not numbers. A unit belongs to a number when it follows it (past spaces) and does not go on with a letter (`kW` is not `W`), or precedes it for a currency sign.
 
+For percentages only, a single comma with one or two fractional digits and no spaces within the number is read as a decimal: cite `0,25 %` exactly and supply `value: 0.25`, `unit: "%"`. Three-digit grouping still applies (`1,250 %` means 1250 %). This is a notation rule, not locale detection; keep separate values in separate cells or use a space after a list comma.
+
 ## Prompting the model {#prompting}
 
 Give the model the pages as text with their ids and positions, ask for the schema, and make "not in the document" an allowed answer:
