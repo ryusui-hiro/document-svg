@@ -209,6 +209,8 @@ enum AnnotateCommand {
     VerifyAnswer(crate::grounding_cli::VerifyAnswerArgs),
     /// Print the JSON Schema of grounded answers (--strict for Structured Outputs) or of the report (--report).
     AnswerSchema(crate::grounding_cli::AnswerSchemaArgs),
+    /// Compare several models' sidecars or grounded answers at the same places: agree, disagree, only in some, unresolved, set apart. Nothing is decided by majority; disagreements go to a person.
+    Compare(crate::compare_cli::CompareArgs),
     /// Measure anchoring on the repository's fixtures: explicit-id accuracy,
     /// coordinate round trips, re-anchoring, unintended edits.
     Bench {
@@ -223,6 +225,7 @@ pub fn annotate(cli: AnnotateCli) -> anyhow::Result<()> {
     match cli.command {
         AnnotateCommand::VerifyAnswer(args) => return crate::grounding_cli::verify_answer(args),
         AnnotateCommand::AnswerSchema(args) => return crate::grounding_cli::answer_schema(args),
+        AnnotateCommand::Compare(args) => return crate::compare_cli::compare(args),
         AnnotateCommand::Validate {
             sidecar,
             manifest,

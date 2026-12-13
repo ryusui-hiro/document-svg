@@ -196,6 +196,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 
 そのあと `docsvg annotate verify-answer answer.json --input estimate.pdf`（または読み取り専用の `verify_answer` ツール）が引用をすべて引き、そこにないものを落とします。[根拠つき回答の検証](grounded-answers.md)を見てください。`supported` は引用した文言がその位置にあるという意味で、主張が正しいという意味ではありません。
 
+2 つのモデルの回答や注釈を並べて見るには、`docsvg annotate compare a.json b.json --input estimate.pdf`（または読み取り専用の `compare_annotations` ツール）が位置で対応を取り、食い違ったところと片方だけが言っているところだけを示します。多数決では決めません。[モデル間の注釈の突き合わせ](model-comparison.md)を見てください。
+
 ## エージェント: Claude Code、Codex、GitHub Copilot {#assistants}
 
 `docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは次のツールを使えます。
@@ -224,6 +226,7 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | ページの部分を指し、モデルを使わずに注釈を確認する。[アンカーと注釈](annotations.md)を見てください |
 | `verify_answer` | モデルの根拠つき回答を、文書上で主張ごとに照合し（引用したページ、文言、要素、矩形、数値）、そこにない根拠を落とす。読み取り専用。supported は引用が実在するという意味で、主張が正しいという意味ではない。[根拠つき回答の検証](grounded-answers.md)を見てください |
+| `compare_annotations` | 複数のモデルのサイドカーや根拠つき回答を文書上の位置で対応させ、一致・食い違い・片方だけ・解決できない・別の版に分け、誰が何を言ったかを保つ。人のレビュー待ちに入れるのは食い違いと片方だけの指摘のみ。読み取り専用。[モデル間の注釈の突き合わせ](model-comparison.md)を見てください |
 | `evaluate_bindings` | binding 文書が指す設備図の要素に記録済みの現場観測を表示し、古い・無い・読めない・単位が合わない・見つからない計測点を値と区別して、再観測要求を挙げる。[設備図に現場の観測を重ねる](bindings.md)を見てください |
 | `read_session`、`validate_session` | アプリがビューアのまわりで持つセッションを読んで確かめ、書き込まずにコピーの上でコマンドを試す。[注釈セッション](sessions.md)を見てください |
 | `web_page` | 文書の 1 ページからレスポンシブな Web ページを作り、構造と未解決の項目を `web.json` に残す |

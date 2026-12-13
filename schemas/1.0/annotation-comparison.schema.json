@@ -1,0 +1,533 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/annotation-comparison.schema.json",
+  "title": "docsvg annotation comparison",
+  "description": "What docsvg annotate compare found for several annotation sidecars and grounded answers of one document on one revision: items matched by place (text range, elements, box overlap) and put in agree, disagree or only_in, with the annotations that did not resolve and the inputs and annotations set apart because they were made on another document, revision or rendition. agree means the inputs say the same thing about the same place, not that it is right; nothing is adopted or rejected, and only disagree and only_in go to the review queue.",
+  "type": "object",
+  "required": [
+    "report",
+    "schemaVersion",
+    "document",
+    "options",
+    "meaning",
+    "inputs",
+    "agree",
+    "disagree",
+    "onlyIn",
+    "unresolved",
+    "setApart",
+    "reviewQueue",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "report": {
+      "const": "document-svg/annotation-comparison"
+    },
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "document": {
+      "type": "object",
+      "required": [
+        "documentId",
+        "sourceSha256",
+        "renditionId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "documentId": {
+          "type": "string"
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "renditionId": {
+          "type": "string"
+        }
+      }
+    },
+    "options": {
+      "type": "object",
+      "required": [
+        "iou",
+        "textOverlap"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "iou": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Least box intersection over union for a region match."
+        },
+        "textOverlap": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Least text range intersection over union for a text match."
+        }
+      }
+    },
+    "meaning": {
+      "type": "string"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "input",
+          "name",
+          "sha256",
+          "kind",
+          "origins",
+          "annotations",
+          "compared"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Its number, from 1, in the order of sha256: the order the inputs were given does not matter."
+          },
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 of the input's JSON written compactly."
+          },
+          "kind": {
+            "enum": [
+              "annotations",
+              "grounded_answer",
+              "unreadable"
+            ]
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "sourceSha256": {
+            "type": "string"
+          },
+          "origins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/originRef"
+            }
+          },
+          "annotations": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "compared": {
+            "type": "boolean"
+          },
+          "setApart": {
+            "$ref": "#/$defs/setApartCode"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "agree": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "disagree": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "onlyIn": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "input",
+          "annotationId",
+          "status",
+          "origin"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "annotationId": {
+            "type": "string",
+            "description": "For a grounded answer, the claim id."
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "orphaned, ambiguous, invalid or unsupported; for a claim its grounding status (quote_not_found, wrong_page, ...)."
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "origin": {
+            "$ref": "#/$defs/originRef"
+          }
+        }
+      }
+    },
+    "setApart": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "input",
+          "code",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "annotationId": {
+            "type": "string",
+            "description": "Absent when the whole input was set apart."
+          },
+          "code": {
+            "$ref": "#/$defs/setApartCode"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "reviewQueue": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Ids of the proposals for a person, disagree first."
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "inputs",
+        "compared",
+        "items",
+        "agree",
+        "disagree",
+        "onlyIn",
+        "unresolved",
+        "setApart",
+        "review"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "compared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agree": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "disagree": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "onlyIn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "setApart": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "review": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "$defs": {
+    "rect": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "description": "Page points from the top left, y down."
+    },
+    "range": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "Code points of the page text, [start, end)."
+    },
+    "originRef": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "manual",
+            "ai",
+            "imported",
+            "rule"
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        }
+      }
+    },
+    "setApartCode": {
+      "enum": [
+        "wrong_document",
+        "stale_revision",
+        "stale_rendition",
+        "duplicate",
+        "unreadable"
+      ]
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "input",
+        "annotationId",
+        "pageId",
+        "origin",
+        "body",
+        "selectors",
+        "statement"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The input's number in inputs."
+        },
+        "annotationId": {
+          "type": "string",
+          "description": "The annotation's id in its input; for a grounded answer the claim's evidence, claim-evidence-1."
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "annotation.schema.json#/$defs/annotation/properties/origin",
+          "description": "As the input gave it: who said this (provider, model, runId)."
+        },
+        "body": {
+          "$ref": "annotation.schema.json#/$defs/annotation/properties/body"
+        },
+        "selectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "selector.schema.json"
+          }
+        },
+        "bbox": {
+          "$ref": "#/$defs/rect"
+        },
+        "elementIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "textRange": {
+          "$ref": "#/$defs/range"
+        },
+        "text": {
+          "type": "string",
+          "description": "The document's own text in textRange (at most 400 characters)."
+        },
+        "statement": {
+          "type": "object",
+          "description": "What is compared: label and value, or comment when the body has neither. A grounded answer's claim says its values (numbers and units), or else its text."
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "id",
+        "group",
+        "pageId",
+        "inputs",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^cmp-[0-9a-f]{16}$",
+          "description": "From the page and its items' input SHA-256 and annotation ids: the same for the same inputs in any order."
+        },
+        "group": {
+          "enum": [
+            "agree",
+            "disagree",
+            "only_in"
+          ]
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "bbox": {
+          "$ref": "#/$defs/rect"
+        },
+        "statement": {
+          "enum": [
+            "exact",
+            "normalized",
+            "mismatch"
+          ],
+          "description": "How the items' statements compare; absent with one item."
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "Compared inputs with nothing here."
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        },
+        "pairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "items",
+              "method",
+              "score"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "method": {
+                "enum": [
+                  "text",
+                  "element",
+                  "region"
+                ]
+              },
+              "score": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        "review": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids of its items' proposals in the review queue (disagree and only_in only)."
+        }
+      }
+    }
+  }
+}

@@ -116,7 +116,8 @@
             "firmware_trace",
             "kernel_eval",
             "action_sketch",
-            "grounded_answer"
+            "grounded_answer",
+            "annotation_compare"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

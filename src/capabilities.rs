@@ -1462,6 +1462,44 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
             ],
         },
+        OperationSpec {
+            id: "annotation_compare",
+            inputs: &[
+                "annotations",
+                "grounded_answer",
+                "manifest",
+                "element_index",
+                "session",
+            ],
+            outputs: &[
+                "comparison_report",
+                "annotations",
+                "commands",
+                "overlay_svg",
+            ],
+            entry: [
+                Some(
+                    "document_svg::sdk::compare::compare / review_set / review_commands / overlay (ComparisonReport)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg annotate compare"),
+                Some("compare_annotations"),
+            ],
+            temporary_files: [false, false, false, false, false, true],
+            approximate: Some(
+                "matches by text range overlap, the same elements or box overlap at given thresholds and compares labels, values and comments as strings and numbers; agree means the inputs say the same thing at the same place, not that it is right, and text boxes are estimated from font sizes",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
     ]
 }
 
@@ -2346,6 +2384,7 @@ mod tests {
             "kernel_eval",
             "action_sketch",
             "grounded_answer",
+            "annotation_compare",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

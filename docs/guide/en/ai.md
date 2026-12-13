@@ -196,6 +196,8 @@ answer the question, return answerStatus "not_in_document" and no claims.
 
 `docsvg annotate verify-answer answer.json --input estimate.pdf` (or the read-only `verify_answer` tool) then looks every citation up and drops the ones that are not there; see [Grounded answers](grounded-answers.md). `supported` means the cited words exist where cited, not that the claim is true.
 
+To set two models' answers or annotations side by side, `docsvg annotate compare a.json b.json --input estimate.pdf` (or the read-only `compare_annotations` tool) matches them by place and shows only where they disagree or one of them is silent; nothing is decided by majority. See [Comparing models' annotations](model-comparison.md).
+
 ## Agents: Claude Code, Codex and GitHub Copilot {#assistants}
 
 `docsvg mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. An agent that connects to it gets these tools:
@@ -224,6 +226,7 @@ answer the question, return answerStatus "not_in_document" and no claims.
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
 | `index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`, `draw_annotations`, `reanchor_annotations` | Points at parts of a page and checks annotations without a model: see [Anchors and annotations](annotations.md) |
 | `verify_answer` | Checks a model's grounded answer claim by claim on the document (cited page, quote, elements, box, numbers) and drops the evidence that is not there, read-only; supported means the cited text exists, not that the claim is true: see [Grounded answers](grounded-answers.md) |
+| `compare_annotations` | Matches several models' sidecars or grounded answers by place on the document and sorts them into agree, disagree, only in some, unresolved and set apart (another revision), keeping who said what; only disagreements and one-sided findings are queued for a person, read-only: see [Comparing models' annotations](model-comparison.md) |
 | `evaluate_bindings` | Shows recorded field observations on the equipment drawing elements a binding document names, with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests: see [Observations on equipment drawings](bindings.md) |
 | `read_session`, `validate_session` | Reads and checks the session an app keeps around a viewer, and dry-runs commands on a copy without writing: see [Annotation sessions](sessions.md) |
 | `web_page` | Builds a responsive web page from one page of a document, with the structure and what is left open in `web.json` |

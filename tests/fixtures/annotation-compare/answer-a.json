@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "1.0",
+  "question": "支払条件と端子台の単価は？",
+  "answerStatus": "answered",
+  "document": {
+    "documentId": "fixture-estimate",
+    "revision": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68"
+  },
+  "claims": [
+    {
+      "id": "unit",
+      "text": "端子台の単価は 1,200 円です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1,200 円"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 1200,
+          "unit": "円"
+        }
+      ]
+    },
+    {
+      "id": "payment",
+      "text": "支払は翌月末です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "翌月末払い"
+          }
+        }
+      ]
+    },
+    {
+      "id": "validity",
+      "text": "有効期限は 60 日間です。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "有効期限は発行日から６０日間"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 60,
+          "unit": "日"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "provider": "fixture",
+    "model": "fake-model-a",
+    "runId": "run-a",
+    "promptVersion": "p1"
+  }
+}

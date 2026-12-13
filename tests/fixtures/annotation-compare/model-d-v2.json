@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "fixture-estimate",
+  "sourceSha256": "29eac78701bec92a72b892463ad562530a89a7739cedc58f7a6618f4421c92b1",
+  "revision": 1,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "d1",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "29eac78701bec92a72b892463ad562530a89a7739cedc58f7a6618f4421c92b1",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "tbl_cell_1_35"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-d",
+        "runId": "run-d",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "fixture-estimate",
+  "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+  "revision": 1,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "c-total",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "tbl_cell_1_35"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-c",
+        "runId": "run-c",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "c-commissioning",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "RectSelector",
+            "x": 386,
+            "y": 310,
+            "width": 52,
+            "height": 16
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "error"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-c",
+        "runId": "run-c",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    }
+  ]
+}

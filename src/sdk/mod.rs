@@ -38,6 +38,12 @@
 //! are resolved on the revision at hand, and evidence that is not there is
 //! dropped with its reason.
 //!
+//! [`compare`] (native builds only) matches the annotations and grounded
+//! answers of several models by place on one revision and sorts them into
+//! agree, disagree, only in some inputs, unresolved and set apart (another
+//! revision); only the disagreements and one-sided findings go to a
+//! session's review queue, and nothing is decided by majority.
+//!
 //! [`media`] (experimental, native builds only) anchors to moments and
 //! layers of SVG that moves and plays sound as code.
 //!
@@ -50,6 +56,8 @@
 pub mod annotation;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bench;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod compare;
 pub mod export;
 pub mod geometry;
 #[cfg(not(target_arch = "wasm32"))]

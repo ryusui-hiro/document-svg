@@ -23,6 +23,7 @@ src/
     prompt.rs  check.rs  mcp.rs  mcp/  mcp_cli.rs  for AI: prompt pages, check SVG, MCP server and its transports
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     sdk/grounding/  grounding_cli.rs          grounded answers checked against documents
+    sdk/compare.rs  compare_cli.rs            several models' annotations compared by place
     binding/  binding_cli.rs                  field observations bound to drawing elements
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
@@ -106,6 +107,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
 | `src/sdk/grounding/` | Grounded answers behind `docsvg annotate verify-answer`: the answer and report model, the quote normalisation levels (exact, whitespace, NFKC, hyphenation) with a map back to the page text, numbers and units, the formula of computed claims, and the verifier that resolves each citation with the annotation resolver, judges each claim and keeps or drops its evidence |
 | `src/grounding_cli.rs` | The `docsvg annotate verify-answer` and `answer-schema` subcommands |
+| `src/sdk/compare.rs` | Comparing several models' sidecars and grounded answers behind `docsvg annotate compare`: resolution on one revision, matching by text range, elements and box overlap, exact and normalised statements, the agree, disagree, only_in, unresolved and set-apart groups, the review queue and its session commands, and the colour-coded overlay |
+| `src/compare_cli.rs` | The `docsvg annotate compare` subcommand |
 | `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |
 | `src/workcard/` | Robot work cards behind `docsvg workcard`: the card and spec model, generation from a recipe and annotations, validation of every piece of evidence on the current revision, review and sign-off bound to the content digest, evaluation on observations, resumable runs through the `RobotAdapter` boundary with a fake adapter, and the printable card (`card.template.json`) |
 | `src/workcard_cli.rs` | The `docsvg workcard` subcommands |

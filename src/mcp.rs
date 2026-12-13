@@ -194,6 +194,7 @@ impl Server {
             "draw_annotations" => self.draw_annotations(arguments),
             "reanchor_annotations" => self.reanchor_annotations(arguments),
             "verify_answer" => self.verify_answer(arguments),
+            "compare_annotations" => self.compare_annotations(arguments),
             "evaluate_bindings" => self.evaluate_bindings(arguments),
             "read_session" => self.read_session(arguments),
             "validate_session" => self.validate_session(arguments),
@@ -3419,6 +3420,141 @@ impl Server {
         )}]))
     }
 
+    /// Compare several models' sidecars or grounded answers on one revision
+    /// of a document. Nothing is written, decided or sent to a model.
+    fn compare_annotations(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::sdk::compare;
+        let mut inputs = Vec::new();
+        for (position, value) in arguments["sidecars"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let value = match value {
+                Value::String(text) => serde_json::from_str(text)
+                    .map_err(|problem| format!("sidecars[{position}] is not JSON: {problem}"))?,
+                other => other.clone(),
+            };
+            let bytes = serde_json::to_vec(&value).unwrap_or_default();
+            let name = format!("inline-{}", &crate::sdk::manifest::sha256_hex(&bytes)[..12]);
+            inputs.push(compare::CompareInput { name, value });
+        }
+        for path in arguments["sidecar_paths"].as_array().into_iter().flatten() {
+            let path = path
+                .as_str()
+                .ok_or("sidecar_paths holds paths as strings")?;
+            let full = self.allowed(path)?;
+            let bytes = crate::convert::read_limited_file(&full, MAX_LINE_BYTES as u64, "sidecar")
+                .map_err(|problem| problem.to_string())?;
+            let value = serde_json::from_slice(&bytes)
+                .map_err(|problem| format!("{}: {problem}", full.display()))?;
+            inputs.push(compare::CompareInput {
+                name: path.to_string(),
+                value,
+            });
+        }
+        if inputs.len() < 2 {
+            return Err(
+                "give two or more sidecars or grounded answers in sidecars or sidecar_paths".into(),
+            );
+        }
+        let options = compare::CompareOptions {
+            iou: arguments["iou"].as_f64().unwrap_or(compare::DEFAULT_IOU),
+            text_overlap: arguments["text_overlap"]
+                .as_f64()
+                .unwrap_or(compare::DEFAULT_TEXT_OVERLAP),
+        };
+        let page = arguments["page"].as_str();
+        let (manifest, indexes, page_svg) = match arguments["manifest"].as_str() {
+            Some(path) => {
+                let path = self.allowed(path)?;
+                let (manifest, indexes) = crate::sdk::manifest::read_indexed(&path)
+                    .map_err(|problem| format!("could not read {}: {problem}", path.display()))?;
+                let svg = page
+                    .and_then(|page| manifest.page(page))
+                    .filter(|page| !page.svg.contains(['/', '\\']) && !page.svg.starts_with('.'))
+                    .and_then(|page| {
+                        std::fs::read(path.parent().unwrap_or(Path::new(".")).join(&page.svg)).ok()
+                    });
+                (manifest, indexes, svg)
+            }
+            None => {
+                let mut ids: Vec<&str> = inputs
+                    .iter()
+                    .filter_map(|input| {
+                        input.value["documentId"]
+                            .as_str()
+                            .or_else(|| input.value["document"]["documentId"].as_str())
+                    })
+                    .collect();
+                ids.sort_unstable();
+                ids.dedup();
+                if ids.len() > 1 && arguments["document_id"].is_null() {
+                    return Err(format!(
+                        "the inputs name different documents ({}); give document_id",
+                        ids.join(", ")
+                    ));
+                }
+                let id = ids.first().map(|id| json!({"documentId": id}));
+                let indexed = self.indexed(arguments, "input", id.as_ref(), page.is_some())?;
+                let indexes = indexed.indexes();
+                let svg = page.and_then(|page| {
+                    indexed
+                        .pages
+                        .iter()
+                        .find(|indexed| indexed.elements.page_id == page)
+                        .and_then(|indexed| indexed.svg.clone())
+                        .map(String::into_bytes)
+                });
+                (indexed.manifest, indexes, svg)
+            }
+        };
+        let report = compare::compare(&inputs, &manifest, &indexes, &options)?;
+        let mut result = json!({"report": report});
+        if arguments["review"].as_bool() == Some(true) {
+            result["review"] = json!(compare::review_set(&report));
+        }
+        if !arguments["session"].is_null() || arguments["session_path"].is_string() {
+            let value = self.json_argument(arguments, "session", "session_path")?;
+            let session: crate::sdk::DocumentSession = serde_json::from_value(value)
+                .map_err(|problem| format!("not a session: {problem}"))?;
+            result["commands"] = json!(compare::review_commands(&report, &session)?);
+        }
+        let summary = &report.summary;
+        let text = format!(
+            "{} agree, {} disagree, {} only in some inputs, {} unresolved, {} set apart; {} of {} input(s) compared; {} item(s) for a person to review. {}\n{}",
+            summary.agree,
+            summary.disagree,
+            summary.only_in,
+            summary.unresolved,
+            summary.set_apart,
+            summary.compared,
+            summary.inputs,
+            summary.review,
+            compare::MEANING,
+            serde_json::to_string_pretty(&result).unwrap_or_default()
+        );
+        let Some(page) = page else {
+            return Ok(json!([{"type": "text", "text": text}]));
+        };
+        let composed = compare::overlay(&report, &manifest, &indexes, page, page_svg.as_deref())?;
+        let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
+        let svg = folder.path().join("overlay.svg");
+        let png = folder.path().join("overlay.png");
+        std::fs::write(&svg, &composed).map_err(|problem| problem.to_string())?;
+        crate::svg_to_document(&svg, &png, &crate::ReverseOptions::default())
+            .map_err(|problem| format!("could not draw the overlay: {problem}"))?;
+        let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
+        Ok(json!([
+            {"type": "image", "mimeType": "image/png",
+             "data": base64::engine::general_purpose::STANDARD.encode(image)},
+            {"type": "text", "text": format!(
+                "{page} with the findings over it: agree in green, disagree in red, only in some inputs in dark yellow, all dashed (none is decided).\n{text}"
+            )}
+        ]))
+    }
+
     fn validate_work_card(&self, arguments: &Value) -> Result<Value, String> {
         use crate::workcard;
         let card = self.json_argument(arguments, "card", "card_path")?;
@@ -3645,6 +3781,8 @@ To annotate a document: index_document gives page sizes, coordinate matrices and
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
 verify_answer checks a grounded answer (claims with cited pages, quotes, element ids and boxes) on the document and \
 drops evidence that is not where it is cited; supported means the text exists, not that the claim is true. \
+compare_annotations matches several models' sidecars or grounded answers by place and returns agree, disagree, only_in, \
+unresolved and set apart (another revision); nothing is decided by majority, and only disagree and only_in are queued for a person. \
 evaluate_bindings shows recorded field observations on the equipment drawing elements a binding document names, \
 with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests. \
 read_session and validate_session read and check an annotation session a host keeps, and dry-run commands on it without writing. \
@@ -4272,6 +4410,7 @@ fn tools() -> Value {
         .position(|tool| tool["name"] == "reanchor_annotations")
         .map_or(list.len(), |index| index + 1);
     list.insert(after_reanchor, verify_answer_tool(&read_only));
+    list.insert(after_reanchor + 1, compare_annotations_tool(&read_only));
     let after = list
         .iter()
         .position(|tool| tool["name"] == "compose_visual")
@@ -4301,6 +4440,32 @@ fn plan_work_tool(read_only: &Value) -> Value {
                 "document_id": {"type": "string"}
             },
             "required": ["input"]
+        },
+        "annotations": read_only
+    })
+}
+
+/// The comparison tool, listed after verify_answer.
+fn compare_annotations_tool(read_only: &Value) -> Value {
+    json!({
+        "name": "compare_annotations",
+        "title": "Compare several models' annotations at the same places",
+        "description": "Compare two or more annotation sidecars or grounded answers (from different models, runs or people) about one document. Each is resolved on the document as it is now; grounded answers are verified first and their found evidence compared. Items of different inputs are matched by place: overlapping text ranges (text_overlap), otherwise the same elements, otherwise overlapping boxes (iou). What they say (label and value, or comment; a claim's values or text) is compared exactly, then normalised. Findings are agree (every input says the same there), disagree, or only_in (some inputs have nothing there); annotations that do not resolve are unresolved, and inputs or annotations made on another document, revision or rendition are set apart with the reason (reanchor_annotations first). Every item keeps its origin (provider, model, runId). Nothing is adopted or rejected and no majority is taken: with review, the disagree and only_in items come back as undecided proposals (an annotation sidecar); with a session, as propose commands for the session's review queue, which a host applies and a person decides. With page, the page is drawn with agree in green, disagree in red and only_in in dark yellow. The order of the inputs does not change the result. No model is called and nothing is written.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "sidecars": {"type": "array", "items": {"type": ["object", "string"]}, "description": "Annotation sidecars or grounded answers as JSON."},
+                "sidecar_paths": {"type": "array", "items": {"type": "string"}, "description": "Or paths to them."},
+                "input": {"type": "string", "description": "The document, indexed under the inputs' document id."},
+                "manifest": {"type": "string", "description": "Or the manifest.json docsvg manifest --output wrote, with the element indexes beside it."},
+                "document_id": {"type": "string"},
+                "iou": {"type": "number", "minimum": 0, "maximum": 1, "description": "Least box intersection over union for a region match. Default 0.5."},
+                "text_overlap": {"type": "number", "minimum": 0, "maximum": 1, "description": "Least text range intersection over union for a text match. Default 0.5."},
+                "review": {"type": "boolean", "description": "Also return the review queue as an annotation sidecar of undecided proposals."},
+                "session": {"type": ["object", "string"], "description": "A session: also return propose commands that queue the disagree and only_in items in it."},
+                "session_path": {"type": "string"},
+                "page": {"type": "string", "description": "Also draw this page with the findings over it, as a PNG."}
+            }
         },
         "annotations": read_only
     })
@@ -4519,6 +4684,7 @@ mod tests {
                 "draw_annotations",
                 "reanchor_annotations",
                 "verify_answer",
+                "compare_annotations",
                 "evaluate_bindings",
                 "read_session",
                 "validate_session",
@@ -5790,6 +5956,79 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["answer.json", "estimate.md"]);
+    }
+
+    #[test]
+    fn compare_annotations_sorts_findings_queues_disagreements_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixtures = root.join("tests/fixtures/annotation-compare");
+        std::fs::copy(
+            root.join("tests/fixtures/grounding/documents/estimate-v1.md"),
+            folder.path().join("estimate.md"),
+        )
+        .unwrap();
+        for name in ["model-a.json", "model-b.json"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let inline: Value =
+            serde_json::from_slice(&std::fs::read(fixtures.join("model-c.json")).unwrap()).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "compare_annotations",
+                    json!({"sidecar_paths": ["model-a.json", "model-b.json"], "input": "estimate.md", "review": true}),
+                ),
+                call(
+                    2,
+                    "compare_annotations",
+                    json!({"sidecar_paths": ["model-b.json", "model-a.json"], "sidecars": [inline], "input": "estimate.md", "page": "page-0001"}),
+                ),
+                call(
+                    3,
+                    "compare_annotations",
+                    json!({"sidecar_paths": ["model-a.json"], "input": "estimate.md"}),
+                ),
+            ],
+        );
+        let body = |index: usize, part: usize| -> Value {
+            let text = replies[index]["result"]["content"][part]["text"]
+                .as_str()
+                .unwrap();
+            serde_json::from_str(&text[text.find("\n{").unwrap() + 1..]).unwrap()
+        };
+        let first = body(0, 0);
+        assert_eq!(first["report"]["summary"]["disagree"], 1);
+        assert_eq!(first["report"]["summary"]["agree"], 2);
+        assert_eq!(first["review"]["annotations"].as_array().unwrap().len(), 6);
+        assert!(
+            first["review"]["annotations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|annotation| annotation["review"]["status"] == "needs_review")
+        );
+        assert_eq!(replies[1]["result"]["content"][0]["type"], "image");
+        let second = body(1, 1);
+        assert_eq!(second["report"]["summary"]["compared"], 3);
+        assert_eq!(
+            second["report"]["disagree"][0]["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        let mut names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "library")
+            .collect();
+        names.sort();
+        assert_eq!(names, ["estimate.md", "model-a.json", "model-b.json"]);
     }
 
     #[test]

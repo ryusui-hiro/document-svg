@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.0",
+  "question": "支払条件と端子台の単価は？",
+  "answerStatus": "answered",
+  "document": {
+    "documentId": "fixture-estimate",
+    "revision": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68"
+  },
+  "claims": [
+    {
+      "id": "price",
+      "text": "端子台は単価 1,200 円。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "1,200 円"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 1200,
+          "unit": "円"
+        }
+      ]
+    },
+    {
+      "id": "terms",
+      "text": "支払は検収月末締め翌月末払いです。",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "月末締め翌月末払い"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "provider": "fixture",
+    "model": "fake-model-b",
+    "runId": "run-b",
+    "promptVersion": "p1"
+  }
+}
