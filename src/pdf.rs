@@ -26,6 +26,8 @@ use crate::ir::{
 use crate::jpeg2000::{jpx_media_type, parse_jpx_header};
 use crate::pdf_base14::standard_metrics;
 
+pub(crate) mod labels;
+
 const MAX_GRAPHICS_STACK: usize = 256;
 const MAX_FORM_DEPTH: usize = 32;
 /// Work one page may do, counted in content operators across every nested
@@ -131,6 +133,13 @@ pub(crate) fn convert_bytes(
                 .into(),
         );
     }
+    let labels = labels::read(&document, pages.len(), &mut warnings);
+    let mut consume = |mut page: Page| {
+        if let Some(label) = labels.get(page.number - 1) {
+            page.source_report = Some(serde_json::json!({"page_label": label}));
+        }
+        sink.consume(page)
+    };
     let mut work = PageWork::default();
     #[cfg(not(target_arch = "wasm32"))]
     if options.jobs > 1 && pages.len() > 1 {
@@ -160,7 +169,7 @@ pub(crate) fn convert_bytes(
                 let (page, page_work) = page?;
                 work.add(page_work)?;
                 warnings.extend(page.warnings.iter().cloned());
-                sink.consume(page)?;
+                consume(page)?;
             }
         }
         return Ok(deduplicate(warnings));
@@ -176,7 +185,7 @@ pub(crate) fn convert_bytes(
         )?;
         work.add(page_work)?;
         warnings.extend(page.warnings.iter().cloned());
-        sink.consume(page)?;
+        consume(page)?;
     }
     Ok(deduplicate(warnings))
 }
