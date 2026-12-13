@@ -151,6 +151,7 @@ pub fn evidence_crop(
             labels: false,
             stroke_width: 1.5,
             precision: 2,
+            ..OverlayOptions::default()
         },
     );
     let width = (bbox.width + 2.0 * CROP_MARGIN).max(160.0).min(page.width);

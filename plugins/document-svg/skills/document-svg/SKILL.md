@@ -171,7 +171,9 @@ ids; `validate_annotations`, `resolve_annotations`, `hit_test`,
 `draw_annotations`, `reanchor_annotations`; `verify_answer` checks a model's
 grounded answer claim by claim against the cited pages, quotes and elements and
 drops evidence that is not there, where supported means the text exists, not
-that the claim is true; `read_session` and
+that the claim is true; `compare_annotations` matches several models' sidecars
+or grounded answers by place and returns agree, disagree, only_in, unresolved
+and set apart, never deciding by majority; `read_session` and
 `validate_session` read and dry-run an annotation session without writing), `evaluate_bindings` for field observations on
 equipment drawings, `condition_export` and
 `condition_composite`, which turn an SVG layout into outline and mask pictures

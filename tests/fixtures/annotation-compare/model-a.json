@@ -1,0 +1,243 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "fixture-estimate",
+  "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+  "revision": 1,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "unit-price",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "tbl_cell_1_29"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "price",
+        "value": "1,200",
+        "comment": "端子台の単価"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-a",
+        "runId": "run-a",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "total",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "RectSelector",
+            "x": 384,
+            "y": 357,
+            "width": 66,
+            "height": 18
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok",
+        "comment": "合計は各行の和"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-a",
+        "runId": "run-a",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "commissioning",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "RectSelector",
+            "x": 384,
+            "y": 309,
+            "width": 54,
+            "height": 18
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok",
+        "comment": "試運転調整の金額"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-a",
+        "runId": "run-a",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "removal",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "既設盤の撤去および産業廃棄物の処分費用は本見積に含みません"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "warning",
+        "comment": "撤去と処分は別途"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-a",
+        "runId": "run-a",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "delivery",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "受注後４５日以内"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-a",
+        "runId": "run-a",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "lump-sum",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "1 式"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-a",
+        "runId": "run-a",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "old-revision",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "29eac78701bec92a72b892463ad562530a89a7739cedc58f7a6618f4421c92b1",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "受注後４５日以内"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-a",
+        "runId": "run-a",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    }
+  ]
+}

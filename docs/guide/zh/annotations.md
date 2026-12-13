@@ -235,3 +235,4 @@ python3 scripts/benchmark-annotations.py
 - [标注会话](sessions.md)：应用或 MCP 宿主在查看器周围保存的选区、决定和未保存的更改。
 - [检查配方](inspection-recipes.md)：在同一类文档上重复演示过的检查。
 - [有据回答的核验](grounded-answers.md)：按所引的页、原文和元素逐条核验模型的回答。
+- [多个模型标注的比对](model-comparison.md)：按位置对齐多个模型的标注，只把分歧交给人看。

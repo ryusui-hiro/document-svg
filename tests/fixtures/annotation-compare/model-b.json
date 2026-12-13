@@ -1,0 +1,206 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "fixture-estimate",
+  "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+  "revision": 1,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "b1",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "1,200 円"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "Price",
+        "value": 1200
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-b",
+        "runId": "run-b",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "b2",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "tbl_cell_1_35"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-b",
+        "runId": "run-b",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "b3",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "RectSelector",
+            "x": 390,
+            "y": 312,
+            "width": 54,
+            "height": 18
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "error",
+        "comment": "金額が単価と数量に合わない"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-b",
+        "runId": "run-b",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "b4",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "p_1_39"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "warning",
+        "comment": "支払条件の確認"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-b",
+        "runId": "run-b",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "b5",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "設置作業は平日の日中"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "ok"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-b",
+        "runId": "run-b",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "b6",
+      "target": {
+        "documentId": "fixture-estimate",
+        "sourceSha256": "b952dadf6cb0c21ab2b9c7d44c6663771830ba61bdd1f9c2eead74835f12cb68",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "有効期限は発行日から６０日間"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "warning"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-model-b",
+        "runId": "run-b",
+        "promptVersion": "p1",
+        "confidence": null
+      },
+      "review": {
+        "status": "proposed",
+        "requiresReview": true
+      },
+      "revision": 1
+    }
+  ]
+}

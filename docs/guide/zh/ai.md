@@ -195,6 +195,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 
 然后 `docsvg annotate verify-answer answer.json --input estimate.pdf`（或只读的 `verify_answer` 工具）逐一查找每条引用，剔除找不到的；参见[有据回答的核验](grounded-answers.md)。`supported` 表示引用的原文在所引位置存在，不表示主张正确。
 
+要把两个模型的回答或标注放在一起看，`docsvg annotate compare a.json b.json --input estimate.pdf`（或只读的 `compare_annotations` 工具）按位置建立对应，只显示存在分歧或只有一方提到的地方；不按多数表决。参见[多个模型标注的比对](model-comparison.md)。
+
 ## 代理：Claude Code、Codex 和 GitHub Copilot {#assistants}
 
 `docsvg mcp` 是一个 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。连接它的代理可以使用以下工具：
@@ -222,6 +224,7 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
 | `verify_answer` | 在文档上逐条核验模型的有据回答（所引的页、原文、元素、矩形、数值），剔除找不到的依据，只读；supported 表示引文存在，不表示主张正确：参见[有据回答的核验](grounded-answers.md) |
+| `compare_annotations` | 按文档上的位置对应多个模型的 sidecar 或有据回答，分为一致、分歧、仅部分输入有、无法解析和单独列出（其他版本），并保留谁说了什么；只有分歧和单方面的发现进入人的审阅队列，只读：参见[多个模型标注的比对](model-comparison.md) |
 | `evaluate_bindings` | 在 binding 文档指定的设备图元素上显示记录的现场观测，把过旧、缺失、无法读取、单位不符和未解析的测点与数值区分开，并列出重新观测请求：参见[在设备图上显示现场观测](bindings.md) |
 | `read_session`、`validate_session` | 读取并检查应用在查看器周围保存的会话，在副本上试运行命令而不写入：参见[标注会话](sessions.md) |
 | `web_page` | 根据文档的一页生成响应式网页，并把结构和未解决的项目写入 `web.json` |

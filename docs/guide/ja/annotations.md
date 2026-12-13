@@ -235,3 +235,4 @@ python3 scripts/benchmark-annotations.py
 - [注釈セッション](sessions.md)：アプリや MCP ホストがビューアのまわりで持つ選択・判断・未保存の変更。
 - [点検レシピ](inspection-recipes.md)：実演した点検を同じ種類の文書で繰り返す。
 - [根拠つき回答の検証](grounded-answers.md)：モデルの答えを、引用したページ・文言・要素と主張ごとに照合する。
+- [モデル間の注釈の突き合わせ](model-comparison.md)：複数のモデルの注釈を位置でそろえ、食い違いだけを人に見せる。

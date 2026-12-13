@@ -6,6 +6,7 @@
 //! embedding the page's bytes unchanged as a picture, so removing the
 //! overlay group gives back exactly the original drawing.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use base64::Engine;
@@ -24,6 +25,9 @@ pub struct OverlayOptions {
     pub stroke_width: f64,
     /// Decimal places in coordinates.
     pub precision: usize,
+    /// Outline colours by annotation id, as `#rgb` or `#rrggbb`, in place
+    /// of the colour of its origin; other values are ignored.
+    pub colors: BTreeMap<String, String>,
 }
 
 impl Default for OverlayOptions {
@@ -32,6 +36,7 @@ impl Default for OverlayOptions {
             labels: true,
             stroke_width: 1.5,
             precision: 2,
+            colors: BTreeMap::new(),
         }
     }
 }
@@ -92,6 +97,13 @@ fn overlay_group(
         };
         let color = match (annotation.review.status, annotation.origin.origin_type) {
             (ReviewStatus::Rejected, _) => "#8c959f",
+            _ if options
+                .colors
+                .get(&annotation.id)
+                .is_some_and(|color| is_hex_color(color)) =>
+            {
+                options.colors[&annotation.id].as_str()
+            }
             (_, OriginType::Manual) => "#1f6feb",
             (_, OriginType::Ai) => "#d97706",
             (_, OriginType::Rule) => "#7c3aed",
@@ -240,6 +252,13 @@ fn number(value: f64, precision: usize) -> String {
     if text == "-0" { "0".into() } else { text }
 }
 
+/// `#rgb` or `#rrggbb`: the only colours written from options.
+fn is_hex_color(color: &str) -> bool {
+    color
+        .strip_prefix('#')
+        .is_some_and(|hex| matches!(hex.len(), 3 | 6) && hex.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
 /// Escapes text for an attribute or element content, dropping characters
 /// XML does not allow.
 fn escape(value: &str) -> String {
@@ -271,5 +290,7 @@ mod tests {
         );
         assert_eq!(number(1.250, 2), "1.25");
         assert_eq!(number(-0.0001, 2), "0");
+        assert!(is_hex_color("#1a7f37") && is_hex_color("#abc"));
+        assert!(!is_hex_color("red\" onload=\"x") && !is_hex_color("#12345g"));
     }
 }
