@@ -462,3 +462,126 @@ SXF*/
     assert_eq!(source["sfc"]["not_drawn"]["line_feature"], 2);
     assert_eq!(source["partial"], true);
 }
+
+#[test]
+fn sfc_colour_codes_do_not_depend_on_pre_defined_declarations() {
+    let directory = tempfile::tempdir().unwrap();
+    let paints = [
+        "#000000", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
+        "#000000", // named white on a white sheet, with a note below
+        "#C00080", "#C08040", "#FF8000", "#80C080", "#0080FF", "#8040FF", "#C0C0C0", "#808080",
+        "#182262", "#656667", "#FFFFFF", // explicit RGB, including white
+    ];
+    for (case, names) in [
+        "red yellow white",
+        "yellow red white",
+        "white white red",
+        "",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut body = String::from("/*SXF\n");
+        for (i, name) in names.split_whitespace().enumerate() {
+            let id = i + 1;
+            body.push_str(&format!(
+                "#{id} = pre_defined_colour_feature(\\'{name}\\')\n"
+            ));
+        }
+        body.push_str(
+            r"#40 = user_defined_colour_feature('24','34','98')
+#50 = user_defined_colour_feature('101','102','103')
+#60 = user_defined_colour_feature('255','255','255')
+#70 = layer_feature(\'colours\','1')
+#80 = text_font_feature(\'ISO 3098\')
+",
+        );
+        for code in 1..=paints.len() {
+            let id = 100 + code;
+            body.push_str(&format!(
+                "#{id} = line_feature('1','{code}','1','4','10','{code}','20','{code}')\n"
+            ));
+        }
+        body.push_str(
+            r"#120 = arc_feature('1','5','1','4','30','30','5','0','0','90')
+#121 = text_string_feature('1','2','1',\'red\','10','40','3','7','0','0','0','1','1')
+#122 = drawing_sheet_feature(\'paper\','3','1','0','0')
+SXF*/
+",
+        );
+        let input = sfc("SXF_Ver3.1", &body);
+        let out = format!("case-{case}");
+        let result = converted(directory.path(), "codes.sfc", &input, &out);
+        let element = |id: usize| {
+            let key = format!("data-source-id=\"#{id}\"");
+            result.svg.lines().find(|line| line.contains(&key)).unwrap()
+        };
+        for (i, paint) in paints.iter().enumerate() {
+            let line = element(101 + i);
+            let expected = format!("stroke=\"{paint}\"");
+            assert!(line.contains(&expected), "{names}: {line} expected {paint}");
+        }
+        assert!(element(120).contains("stroke=\"#FFFF00\""));
+        assert!(element(121).contains("fill=\"#FF0000\""));
+        let source = &page(&result.manifest)["source_report"];
+        assert_eq!(source["sfc"]["problem_count"], 0, "{source}");
+        let notes = source["notes"].to_string();
+        assert!(notes.contains("pre-defined colour 'white' is drawn black"));
+    }
+}
+
+#[test]
+fn sfc_bad_colour_references_do_not_alias_valid_codes() {
+    let directory = tempfile::tempdir().unwrap();
+    let body = r"/*SXF
+#10 = layer_feature(\'a\','1')
+#20 = pre_defined_colour_feature(\'unknown\')
+#30 = user_defined_colour_feature('24','34','98')
+#40 = user_defined_colour_feature('101','102','103')
+#101 = line_feature('1','0','1','4','10','10','20','10')
+#102 = line_feature('1','19','1','4','10','20','20','20')
+#103 = line_feature('1','2','1','4','10','30','20','30')
+#104 = drawing_sheet_feature(\'paper\','3','1','0','0')
+SXF*/
+";
+    let input = sfc("SXF_Ver3.1", body);
+    let result = converted(directory.path(), "bad.sfc", &input, "bad");
+    let source = &page(&result.manifest)["source_report"];
+    let problems = source["sfc"]["problems"].to_string();
+    assert_eq!(source["partial"], true);
+    for expected in [
+        "pre_defined_colour_feature #20",
+        "line_feature #101: argument 2 is not a colour number",
+        "line_feature #102: colour 19 is not declared",
+    ] {
+        assert!(problems.contains(expected), "{problems}");
+    }
+    assert_eq!(result.svg.matches("stroke=\"#000000\"").count(), 2);
+    assert_eq!(result.svg.matches("stroke=\"#FF0000\"").count(), 1);
+}
+
+#[test]
+fn sfc_user_colour_palette_ends_at_256() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut body = String::from("/*SXF\n#1 = layer_feature(\\'a\\','1')\n");
+    for code in 17..=257 {
+        let red = code - 17;
+        body.push_str(&format!(
+            "#{code} = user_defined_colour_feature('{red}','12','34')\n"
+        ));
+    }
+    body.push_str(
+        r"#301 = line_feature('1','256','1','4','10','10','20','10')
+#302 = line_feature('1','257','1','4','10','20','20','20')
+#303 = drawing_sheet_feature(\'paper\','3','1','0','0')
+SXF*/
+",
+    );
+    let input = sfc("SXF_Ver3.1", &body);
+    let result = converted(directory.path(), "limit.sfc", &input, "limit");
+    let problems = page(&result.manifest)["source_report"]["sfc"]["problems"].to_string();
+    assert!(problems.contains("user_defined_colour_feature #257"));
+    assert!(problems.contains("colour 257 is not declared"));
+    assert!(result.svg.contains("stroke=\"#EF0C22\""));
+    assert!(result.svg.contains("stroke=\"#000000\""));
+}

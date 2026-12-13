@@ -115,8 +115,8 @@ SFC is the other SXF physical file: a Part 21 exchange structure whose DATA sect
 |---|---|
 | `drawing_sheet_feature(name, type, orientation, x, y)` | sheet: type 0–4 = A0–A4 (orientation 0 portrait, 1 landscape), 9 = free size `x` × `y` mm |
 | `layer_feature(name, flag)` | `PRESENTATION_LAYER_ASSIGNMENT`; flag 0 adds `INVISIBILITY` |
-| `pre_defined_colour_feature`, `user_defined_colour_feature(r, g, b)` | colour codes 1–16: the declared pre-defined colours in order, or the 16 SXF colours in their usual order when none is declared; 17 on: user colours (0–255) |
-| `pre_defined_font_feature`, `user_defined_font_feature(name, segments, pitches)` | line type codes 1–16 and 17 on, the same way; user pitches become `CURVE_STYLE_FONT` patterns |
+| `pre_defined_colour_feature`, `user_defined_colour_feature(r, g, b)` | 1–16: fixed SXF colours, regardless of declaration order, repeats or omissions; 17–256: user colours in registration order (channels 0–255) |
+| `pre_defined_font_feature`, `user_defined_font_feature(name, segments, pitches)` | 1–16: declared line types in order, or the default table when none are declared; 17 on: user line types; user pitches become `CURVE_STYLE_FONT` patterns |
 | line width code | 1–9 = 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0 mm; 10 on: `width_feature(width)` in order |
 | `text_font_feature(name)` | text font codes from 1, drawn with a substitute font (reported) |
 | `line_feature`, `polyline_feature(…, n, xs, ys)`, `circle_feature`, `arc_feature(…, cx, cy, r, direction, start, end)` | `POLYLINE`, `CIRCLE`, `TRIMMED_CURVE` by `PARAMETER_VALUE` in degrees (direction 0 counter-clockwise, 1 clockwise) |
@@ -125,6 +125,8 @@ SFC is the other SXF physical file: a Part 21 exchange structure whose DATA sect
 | `ellipse_feature` | `ELLIPSE`, counted as unsupported like in P21 |
 
 Ellipse arcs, point markers, splines, clothoids, dimensions, labels, balloons, hatching and fill, externally defined symbols, images and any unknown feature are placed as entities of their own name, so `unsupported` lists them and the page is partial. Features whose name ends in `attribute_feature` are counted in `source_report.sfc.not_read` and a document warning.
+
+**Source colour vs preview paint.** [SXF Ver.3.1](https://www.cals-ed.go.jp/sxf_ver3-1_specification_draft/), SFC §§1-2-6 and 1-2-7 (tables 6–7) assign fixed codes, e.g. 2 = red, 5 = yellow, 8 = white. The RGB values in the common pre-defined elements §1-3 are reference values. As in P21, named white is drawn black for contrast on white paper, with a note in `source_report.notes`. Explicit user RGB (255, 255, 255) stays white. An undeclared user colour instead falls back to black with a problem in `source_report.sfc.problems`.
 
 **Report.** The page's `source_report` is the P21 sheet report plus `sfc`: `version` (stated in the header), `features`, `by_feature`, `not_drawn`, `not_read`, `problems` (first 50, `problem_count` counts all) and `notes`. A problem (an undeclared layer, colour, line type, width or text font; a malformed number or point list; an unknown base point or direction; an undefined or survey-coordinate subfigure; a string that is neither Shift_JIS nor UTF-8; Part 21 instances outside feature comments) is also a document warning and makes the page partial. Backslash-quoted SFC strings are decoded as Shift_JIS. Only legacy plain-quoted strings try UTF-8 first.
 
@@ -145,9 +147,9 @@ Ellipse arcs, point markers, splines, clothoids, dimensions, labels, balloons, h
 | D1SW002Z | 5 | 929 | 35 | 27 | 639 |
 | D2VP001Z | 2 | 672 | 14 | 27 | 177 |
 
-All 12 view transforms (origin, scale, rotation) agreed. Counting duplicate SVG elements separately, the 3,093 basic paths matched by role and `d`, and the 971 ordinary text contents matched. Only **730** of those paths matched by `d` and `stroke`, and only **738** ordinary texts by content and SVG `transform`. These are differences between two conversions, not a judgement about which file is visually correct. SFC omits leaders and dimensions; do not use the preview for measurements or colour checks.
+All 12 view transforms (origin, scale, rotation) agreed. Counting duplicate SVG elements separately, the 3,093 basic paths matched by role and `d`, and the 971 ordinary text contents matched. After resolving fixed colour codes, **3,093** basic paths matched by role, `d` and `stroke` (previously 730); only **738** ordinary texts matched by content and SVG `transform`. These are differences between two conversions, not a judgement about which file is visually correct. SFC omits leaders and dimensions; do not use the preview for measurements or colour checks.
 
-**Remaining limits.** Not a full grammar validator. The reader accepts hand-written compatibility forms; feature availability is not gated by minor version. Exact palette and dash/width tables, text metrics and font substitution, nested groups, unsupported callouts and hatches still need separate checks. Not an SXF conformance check, OCF certification or electronic-delivery check; P2Z/SFZ, SAF attributes, raster images, writing SFC and the library `convert_bytes` path are not supported.
+**Remaining limits.** Not a full grammar validator. The reader accepts hand-written compatibility forms; feature availability is not gated by minor version. Colour fidelity in CAD, dash/width tables, text metrics and font substitution, nested groups, unsupported callouts and hatches still need separate checks. Not an SXF conformance check, OCF certification or electronic-delivery check; P2Z/SFZ, SAF attributes, raster images, writing SFC and the library `convert_bytes` path are not supported.
 
 ## Optional source text inspection
 

@@ -9,14 +9,13 @@
 //! feature id, so `data-source-id` and the report point back into the SFC
 //! file; helper instances are numbered above every feature id.
 //!
-//! Table references follow the SXF numbering as this module understands it
-//! (not checked against the specification text): colours 1–16 are the
-//! pre-defined colours (the declared `pre_defined_colour_feature`s in order
-//! when there are any, else the fixed SXF order) and 17 on the
-//! `user_defined_colour_feature`s; line types 1–16 likewise with
-//! `pre_defined_font_feature` and 17 on `user_defined_font_feature`; line
-//! widths 1–9 are the fixed SXF widths and 10 on `width_feature`; layers and
-//! text fonts count their declarations from 1.
+//! SXF Ver.3.1, SFC §§1-2-6/7: colours 1–16 are fixed even for a sparse
+//! list of declarations; 17–256 index user colours in registration order.
+//! Other table references as understood by this reader: line types 1–16
+//! use declared pre-defined line types in order, or the fixed list when
+//! none are declared; 17 on use `user_defined_font_feature`. Line widths
+//! 1–9 are fixed and 10 on use `width_feature`; layers and text fonts
+//! count their declarations from 1.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -145,7 +144,6 @@ struct Builder<'a> {
     report: SfcReport,
     features: &'a [Feature],
     layers: Vec<(u64, Vec<u8>, bool, Vec<u64>)>,
-    pre_colours: Vec<String>,
     user_colours: Vec<[f64; 3]>,
     pre_fonts: Vec<String>,
     user_fonts: Vec<(Vec<u8>, Vec<f64>)>,
@@ -338,47 +336,21 @@ impl Builder<'_> {
         if let Some(id) = self.colour_ids.get(&code) {
             return Some(*id);
         }
-        let instance = if code <= 16 {
-            let name = if self.pre_colours.is_empty() {
-                PRE_DEFINED_COLOURS
-                    .get(code - 1)
-                    .map(|(name, _)| name.to_string())
+        let instance = if let Some(&(name, [r, g, b])) = PRE_DEFINED_COLOURS.get(code - 1) {
+            if code <= 8 {
+                // Preserve named white: the shared renderer applies paper contrast
+                // and reports it, unlike an explicit RGB white.
+                simple("DRAUGHTING_PRE_DEFINED_COLOUR", vec![str_param(name)])
             } else {
-                self.pre_colours.get(code - 1).cloned()
-            };
-            let Some(name) = name else {
-                self.problem(format!(
-                    "{} #{}: colour {code} is not declared; drawn black",
-                    feature.name, feature.id
-                ));
-                return None;
-            };
-            match PRE_DEFINED_COLOURS
-                .iter()
-                .position(|(known, _)| *known == name)
-            {
-                Some(index) if index < 8 => {
-                    simple("DRAUGHTING_PRE_DEFINED_COLOUR", vec![str_param(&name)])
-                }
-                Some(index) => {
-                    let [r, g, b] = PRE_DEFINED_COLOURS[index].1;
-                    simple(
-                        "COLOUR_RGB",
-                        vec![
-                            str_param(&name),
-                            real(f64::from(r) / 255.0),
-                            real(f64::from(g) / 255.0),
-                            real(f64::from(b) / 255.0),
-                        ],
-                    )
-                }
-                None => {
-                    self.problem(format!(
-                        "{} #{}: pre-defined colour {name:?} is not an SXF colour; drawn black",
-                        feature.name, feature.id
-                    ));
-                    return None;
-                }
+                simple(
+                    "COLOUR_RGB",
+                    vec![
+                        str_param(name),
+                        real(f64::from(r) / 255.0),
+                        real(f64::from(g) / 255.0),
+                        real(f64::from(b) / 255.0),
+                    ],
+                )
             }
         } else if let Some([r, g, b]) = self.user_colours.get(code - 17).copied() {
             simple(
@@ -948,7 +920,6 @@ pub(crate) fn build(
         },
         features,
         layers: Vec::new(),
-        pre_colours: Vec::new(),
         user_colours: Vec::new(),
         pre_fonts: Vec::new(),
         user_fonts: Vec::new(),
@@ -990,11 +961,26 @@ pub(crate) fn build(
                 builder.layers.push((feature.id, name, visible, Vec::new()));
             }
             "pre_defined_colour_feature" => {
-                builder
-                    .pre_colours
-                    .push(text(args.first()).to_ascii_lowercase());
+                // Validate the declaration without allocating a palette slot.
+                let name = text(args.first());
+                if !PRE_DEFINED_COLOURS
+                    .iter()
+                    .any(|(known, _)| known.eq_ignore_ascii_case(&name))
+                {
+                    builder.problem(format!(
+                        "pre_defined_colour_feature #{}: {name:?} is not an SXF colour; declaration ignored",
+                        feature.id
+                    ));
+                }
             }
             "user_defined_colour_feature" => {
+                if builder.user_colours.len() >= 240 {
+                    builder.problem(format!(
+                        "user_defined_colour_feature #{}: only codes 17–256 are available; declaration ignored",
+                        feature.id
+                    ));
+                    continue;
+                }
                 let channels: Option<Vec<f64>> =
                     (0..3).map(|i| args.get(i).and_then(Arg::number)).collect();
                 match channels {
