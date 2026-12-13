@@ -2599,3 +2599,92 @@ fn actual_text_warning_is_page_scoped_and_skips_hidden_layers() {
         }
     }
 }
+
+#[test]
+fn bare_japan1_cff_labels_use_cids_not_gids_or_utf16() {
+    // Synthetic triangular GID 1, in a CID-keyed CFF with ROS Adobe-Japan1-6.
+    // Unlike a font name, the PDF collection AND CFF collection must agree.
+    fn sample(orientation: &str, cid: u16, ordering: &str, extra: &str) -> Converted {
+        let [hi, lo] = cid.to_be_bytes();
+        let program = [
+            1, 0, 4, 4, 0, 1, 1, 1, 5, b'T', b'e', b's', b't', 0, 1, 1, 1, 26, 248, 27, 248, 28,
+            145, 12, 30, // ROS 391 392 6
+            28, 0, 80, 15, 28, 0, 62, 17, 28, 0, 83, 12, 36, 28, 0, 88, 12, 37, 0, 2, 1, 1, 6, 12,
+            b'A', b'd', b'o', b'b', b'e', b'J', b'a', b'p', b'a', b'n', b'1', 0,
+            0, // Global Subrs
+            0, 2, 1, 1, 2, 13, 14, 139, 139, 21, 239, 139, 89, 239, 89, 39, 5, 14, 0, hi,
+            lo, // charset
+            0, 1, 1, 1, 1, 0, 0, 0, // FDArray, FDSelect
+        ];
+        let mut pdf = PdfBuilder::new();
+        let file = pdf.stream("/Subtype /CIDFontType0C", &program);
+        let descriptor = pdf.add(format!(
+            "<< /Type /FontDescriptor /FontName /Test /FontFile3 {file} 0 R >>"
+        ));
+        let descendant=pdf.add(format!("<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 6 >> /FontDescriptor {descriptor} 0 R >>"));
+        let to_unicode = match extra {
+            "none" => String::new(),
+            "invalid" => "/ToUnicode /Unknown".into(),
+            _ => {
+                let stream = pdf.stream("", extra.as_bytes());
+                format!("/ToUnicode {stream} 0 R")
+            }
+        };
+        let font=pdf.add(format!("<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-{orientation} /DescendantFonts [{descendant} 0 R] {to_unicode} >>"));
+        convert(&pdf.finish_page(
+            &format!("BT /F1 20 Tf 50 100 Td <{cid:04X}> Tj ET"),
+            &format!("/Font << /F1 {font} 0 R >>"),
+            "",
+            "",
+        ))
+    }
+    for direction in ["H", "V"] {
+        let result = sample(direction, 1193, "Japan1", "none");
+        assert!(result.svg.contains("aria-label=\"医\""), "{}", result.svg);
+        assert!(result.svg.contains("without variation selectors"));
+        let explicit = sample(
+            direction,
+            1193,
+            "Japan1",
+            "1 beginbfchar\n<04A9> <E88A>\nendbfchar",
+        );
+        assert!(
+            explicit.svg.contains("aria-label=\"\u{e88a}\""),
+            "{}",
+            explicit.svg
+        );
+        let drawing = |svg: &str| {
+            svg.lines()
+                .filter(|s| s.contains("pdf-text-outline"))
+                .map(|line| line.split("aria-label=").next().unwrap())
+                .collect::<String>()
+        };
+        assert!(!drawing(&result.svg).is_empty());
+        assert_eq!(drawing(&result.svg), drawing(&explicit.svg));
+        for (collection, map) in [
+            ("Npb1", "none"),
+            ("Identity", "none"),
+            ("Japan1", "invalid"),
+            ("Japan1", ""),
+        ] {
+            let control = sample(direction, 1193, collection, map);
+            assert!(!control.svg.contains("aria-label=\"医\""));
+            assert!(!control.svg.contains("without variation selectors"));
+        }
+    }
+    for (cid, expected) in [
+        (780, '０'),
+        (842, 'ぁ'),
+        (926, 'ア'),
+        (3981, '療'),
+        (4090, '弌'),
+        (7887, '\u{fffd}'),
+    ] {
+        let result = sample("V", cid, "Japan1", "none");
+        assert!(
+            result.svg.contains(&format!("aria-label=\"{expected}\"")),
+            "{}",
+            result.svg
+        );
+    }
+}
