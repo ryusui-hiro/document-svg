@@ -166,6 +166,7 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 | `docsvg workspace init\|apply\|query\|render\|replay\|fork\|run\|schema` | 推論のための視覚ワークスペース。型付きの幾何操作を revision の上で適用し（古い revision への呼び出しは競合、終了コード 3）、重なり・余白・距離・角度を exactness 付きで計測し、切り抜いた SVG か PNG を描き、ログを再現する。[視覚ワークスペース](workspace.md)を参照。 |
 | `docsvg condition export FILE.svg --output DIR [--select IDS] [--region NAME=X,Y,W,H] [--protect IDS] [--size WxH]` と `docsvg condition composite IMAGE --conditions DIR --output FILE.png [--fit contain\|cover\|stretch]` | SVG のレイアウトを画像生成モデル向けの輪郭・マスク・ID マスク画像として描き、生成結果の上に保護した文字とロゴを戻す。[レイアウトを画像生成の条件にする](conditions.md)を見てください。 |
 | `docsvg mcp [--root DIR] [--library DIR]` | 変換、読み取り、確認、描画、ライブラリ検索を MCP で AI エージェントに提供する |
+| `docsvg mcp --transport http`, `--transport responses` | オプトイン。同じツールを `127.0.0.1` の Streamable HTTP（ベアラートークン必須）で、または OpenAI Responses API を呼ぶアプリ向けの関数ツールとして提供する。[Responses API](responses-api.md) を参照 |
 
 例は [AI プロンプト向けの SVG](ai.md) に、エージェントの接続は[インストール](installation.md#mcp)にあります。
 

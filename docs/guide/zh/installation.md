@@ -195,6 +195,8 @@ cargo add document-svg
 
 服务器只在启动时所在的文件夹和库中工作。要允许其他文件夹，加上 `--root DIR`（可重复）；要使用另一个库，加上 `--library DIR`。
 
+调用 OpenAI Responses API 的应用无法启动本机的 MCP 服务器；`docsvg mcp --transport responses`（函数工具）和 `--transport http`（`127.0.0.1` 上的 Streamable HTTP）就是为此准备的，参见 [Responses API](responses-api.md)。
+
 ## 从源码安装 {#source}
 
 当你需要尚未发布的改动，或要开发 document-svg 本身时，从源码构建。

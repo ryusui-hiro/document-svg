@@ -20,7 +20,7 @@ src/
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
-    prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
+    prompt.rs  check.rs  mcp.rs  mcp/  mcp_cli.rs  for AI: prompt pages, check SVG, MCP server and its transports
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     binding/  binding_cli.rs                  field observations bound to drawing elements
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
@@ -96,6 +96,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/sketch_cli.rs` | The `docsvg sketch` subcommands |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
+| `src/mcp/` | The other ways to reach those tools: `policy.rs` (which tools are offered, `--read-only` and `--allow-tool`, and the size of a result), `http.rs` (Streamable HTTP on loopback with a bearer token, Origin and Host checks and limits), `responses.rs` (the Responses API function-tool bridge with its call log) |
+| `src/mcp_cli.rs` | The transport options of `docsvg mcp` |
 | `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
 | `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
 | `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |

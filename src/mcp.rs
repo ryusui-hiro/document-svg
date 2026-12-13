@@ -10,6 +10,11 @@
 //! (`--root`, by default the folder it starts in) and the library. Agents
 //! call tools without asking a person each time, so a path outside those
 //! folders is refused rather than trusted.
+//!
+//! The same tools can also be served over Streamable HTTP on a loopback
+//! address ([`http`]) or to an app that talks to the OpenAI Responses API as
+//! function tools ([`responses`]). Both go through the dispatch below, so
+//! the folders, the library and the [`ToolPolicy`] are the same everywhere.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -30,6 +35,12 @@ const KNOWN_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /// The longest request line read, so a runaway client cannot exhaust memory.
 const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
 
+pub mod http;
+mod policy;
+pub mod responses;
+
+pub use policy::ToolPolicy;
+
 /// Where the server may read and write.
 #[derive(Clone, Debug)]
 pub struct McpOptions {
@@ -38,6 +49,8 @@ pub struct McpOptions {
     pub library: Library,
     /// Conversion options for `convert_document`.
     pub convert: ConvertOptions,
+    /// Which tools are offered, and whether results say how much they send.
+    pub policy: ToolPolicy,
 }
 
 /// Serve requests from `input` until it closes, writing replies to `output`.
@@ -46,15 +59,7 @@ pub fn serve(
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> crate::Result<()> {
-    let roots: Vec<PathBuf> = options
-        .roots
-        .iter()
-        .filter_map(|root| root.canonicalize().ok())
-        .collect();
-    let server = Server {
-        roots,
-        options: options.clone(),
-    };
+    let server = Server::new(options);
     let mut line = String::new();
     loop {
         line.clear();
@@ -117,6 +122,18 @@ struct Server {
 }
 
 impl Server {
+    fn new(options: &McpOptions) -> Self {
+        let roots = options
+            .roots
+            .iter()
+            .filter_map(|root| root.canonicalize().ok())
+            .collect();
+        Server {
+            roots,
+            options: options.clone(),
+        }
+    }
+
     /// Answer one message; notifications get no answer.
     fn handle(&self, message: Value) -> Option<Value> {
         let id = message.get("id").cloned();
@@ -141,8 +158,11 @@ impl Server {
                 }))
             }
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tools()})),
-            "tools/call" => Ok(self.call(&params)),
+            "tools/list" => Ok(json!({"tools": self.options.policy.offered(tools())})),
+            "tools/call" => Ok(self
+                .options
+                .policy
+                .call(&params, |params| self.call(params))),
             _ => Err((-32601, format!("method not found: {method}"))),
         };
         Some(match result {
@@ -4163,6 +4183,7 @@ mod tests {
                 roots: vec![root.to_path_buf()],
                 library: Library::open(library),
                 convert: ConvertOptions::default(),
+                policy: ToolPolicy::default(),
             },
             input.as_bytes(),
             &mut output,
@@ -5659,6 +5680,7 @@ mod tests {
                 roots: Vec::new(),
                 library: Library::open("unused"),
                 convert: ConvertOptions::default(),
+                policy: ToolPolicy::default(),
             },
             "{not json\n".as_bytes(),
             &mut output,

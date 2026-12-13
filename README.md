@@ -151,6 +151,14 @@ docsvg check answer.svg --png answer.png
 claude mcp add docsvg -- docsvg mcp
 ```
 
+Apps on the OpenAI Responses API can use the same tools with the opt-in
+`docsvg mcp --transport responses` (function tools) or `--transport http`
+(Streamable HTTP on `127.0.0.1` with a bearer token). The tools still run on
+your computer, but whatever the app puts in its requests is sent to OpenAI: by
+default only read-only tools and the text of their results (`read_pages` stops
+at 20,000 estimated tokens), no pictures, with the size of each output reported
+first. See the [Responses API guide](https://ryusui-hiro.github.io/document-svg/guide-responses-api.html).
+
 Add `--json` to conversion or `reverse` commands to receive the complete
 report on standard output for scripts and CI.
 

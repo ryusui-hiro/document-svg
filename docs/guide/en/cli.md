@@ -166,6 +166,7 @@ The page renders the same. Use it when uncompressed size matters, for example SV
 | `docsvg workspace init\|apply\|query\|render\|replay\|fork\|run\|schema` | A visual workspace for reasoning: applies typed geometry operations on a revision (a call on an older one is a conflict, exit status 3), measures overlaps, margins, distances and angles with their exactness, draws a cropped SVG or PNG and replays the log. See [Visual workspace](workspace.md). |
 | `docsvg condition export FILE.svg --output DIR [--select IDS] [--region NAME=X,Y,W,H] [--protect IDS] [--size WxH]` and `docsvg condition composite IMAGE --conditions DIR --output FILE.png [--fit contain\|cover\|stretch]` | Draws an SVG layout as outline, mask and ID mask pictures for an image generation model, and lays the protected text and logos back over what it generates. See [Layouts as conditions for image generation](conditions.md). |
 | `docsvg mcp [--root DIR] [--library DIR]` | Serves convert, read, check, draw and library search to an AI agent over MCP |
+| `docsvg mcp --transport http`, `--transport responses` | Opt-in: the same tools over Streamable HTTP on `127.0.0.1` with a bearer token, or as function tools for an app that calls the OpenAI Responses API; see [Responses API](responses-api.md) |
 
 See [SVG for AI prompts](ai.md) for examples and [Installation](installation.md#mcp) to connect an agent.
 

@@ -166,6 +166,7 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 | `docsvg workspace init\|apply\|query\|render\|replay\|fork\|run\|schema` | 用于推理的可视化工作区：在 revision 上执行带类型的几何操作（基于旧 revision 的调用会冲突，退出码 3），附 exactness 测量重叠、边距、距离和角度，绘制裁剪后的 SVG 或 PNG，并重放日志。见[可视化工作区](workspace.md)。 |
 | `docsvg condition export FILE.svg --output DIR [--select IDS] [--region NAME=X,Y,W,H] [--protect IDS] [--size WxH]` 和 `docsvg condition composite IMAGE --conditions DIR --output FILE.png [--fit contain\|cover\|stretch]` | 把 SVG 版式绘制成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上。参见[把版式用作图像生成的条件](conditions.md)。 |
 | `docsvg mcp [--root DIR] [--library DIR]` | 通过 MCP 向 AI 代理提供转换、阅读、检查、绘制和库搜索 |
+| `docsvg mcp --transport http`, `--transport responses` | 可选：在 `127.0.0.1` 上以 Streamable HTTP（需要 Bearer 令牌）提供同样的工具，或作为调用 OpenAI Responses API 的应用的函数工具提供；参见 [Responses API](responses-api.md) |
 
 示例见[用于 AI 提示词的 SVG](ai.md)，连接代理的方法见[安装](installation.md#mcp)。
 
