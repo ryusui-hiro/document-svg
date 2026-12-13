@@ -50,6 +50,17 @@ let options = PlanOptions {
 let document = fabricate(Path::new("plate.svg"), Path::new("out"), &options, None)?;
 ```
 
+## Blender に部品を読み込む {#glb}
+
+```bash
+docsvg fabricate plate.svg --thickness 3 --formats glb --output prop
+docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6mm
+```
+
+Blender の「ファイル → インポート → glTF 2.0」で `prop/part.glb` を開きます。配置後の点 `(x, y, z)` を `(x, z, -y)` に回転してメートルに換算し、鏡像化や原点の移動はしません。読み戻し時は逆変換し、単精度のメッシュを元の許容差で検査します。既定の出力は STL、DXF、SVG のままです。
+
+ノードの `extras` には元図面の SHA-256 と `fabrication.json` 内の輪郭・作成操作への参照を記録し、ローカルパスや図面本体は含めません。単一部品の `partId` はパラメーターを変えても同じですが、図面のバイト列が変わると変わります。GLB 自体はパラメトリック CAD ではないので、再生成用に作成履歴を残してください。
+
 ## 寸法、単位、軸 {#units}
 
 SVG の `px`、`pt`、単位なしの長さは画面やページの単位で、物理的な寸法ではありません。docsvg はこれを寸法として扱いません。寸法の出どころは `frame.scale_status` に記録します。
@@ -101,6 +112,7 @@ SVG の `px`、`pt`、単位なしの長さは画面やページの単位で、�
 |---|---|---|
 | `fabrication.json` | `operation-history` | 作成操作とパラメーター。編集してもう一度実行できます。スキーマは `schemas/fabrication-1.0.schema.json` |
 | `part.stl`、`part.ascii.stl`、`part.obj` | `mesh` | 部品の単位で配置済みの閉じた三角形メッシュ。印刷できますが、作成操作やパラメーターは持ちません |
+| `part.glb` | `mesh` | メートル単位、Y 軸が上の閉じたメッシュ。glTF 2.0 として読み込みます。 |
 | `profile.dxf` | `profile2d` | 配置前の 2D 切断輪郭（DXF R12。`$INSUNITS` を設定し、穴はレイヤー `CUT_INNER`、丸穴は円） |
 | `preview.svg` | `visual-preview` | 見るための上面図。製作用のファイルではありません |
 

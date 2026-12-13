@@ -257,7 +257,12 @@ pub fn check_mesh_file(path: &Path, expected: &Expected) -> Readback {
     let is_obj = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("obj"));
-    let reader = if is_obj {
+    let is_glb = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("glb"));
+    let reader = if is_glb {
+        "document_svg glTF reader (single placed mesh, metres)"
+    } else if is_obj {
         "OBJ reader of the read-back check"
     } else {
         "document_svg STL reader (ASCII and binary)"
@@ -271,7 +276,18 @@ pub fn check_mesh_file(path: &Path, expected: &Expected) -> Readback {
             return report.finish(reader, None, None);
         }
     };
-    let triangles = if is_obj {
+    let triangles = if is_glb {
+        let units_per_metre = 1000.0 / expected.unit.millimetres();
+        crate::cad::gltf::fabrication_triangles(&bytes)
+            .map(|mut triangles| {
+                for v in triangles.iter_mut().flatten() {
+                    let [x, y, z] = *v;
+                    *v = [x, -z, y].map(|n| n * units_per_metre);
+                }
+                triangles
+            })
+            .map_err(|e| e.to_string())
+    } else if is_obj {
         read_obj(&String::from_utf8_lossy(&bytes))
     } else {
         crate::cad::stl::read_triangles(&bytes).map_err(|problem| problem.to_string())

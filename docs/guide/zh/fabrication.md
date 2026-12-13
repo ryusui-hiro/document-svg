@@ -50,6 +50,17 @@ let options = PlanOptions {
 let document = fabricate(Path::new("plate.svg"), Path::new("out"), &options, None)?;
 ```
 
+## 将零件导入 Blender {#glb}
+
+```bash
+docsvg fabricate plate.svg --thickness 3 --formats glb --output prop
+docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6mm
+```
+
+在 Blender 中选择“文件 → 导入 → glTF 2.0”，打开 `prop/part.glb`。将放置后的点 `(x, y, z)` 旋转为 `(x, z, -y)` 并换算成米，不镜像也不改变原点。回读时执行逆变换，按原公差检查单精度网格。默认仍导出 STL、DXF 和 SVG。
+
+节点的 `extras` 记录源图纸的 SHA-256 和对 `fabrication.json` 中轮廓及操作的引用，不含本地路径或图纸原文。修改参数不会改变单个零件的 `partId`，但图纸字节改变时会更新。GLB 本身不是参数化 CAD，请保留操作记录以便重新生成。
+
 ## 尺寸、单位与坐标轴 {#units}
 
 SVG 的 `px`、`pt` 和无单位长度是屏幕或页面单位，不是物理尺寸，因此 docsvg 不把它们当作尺寸。尺寸的来源记录在 `frame.scale_status` 中：
@@ -101,6 +112,7 @@ SVG 的 `px`、`pt` 和无单位长度是屏幕或页面单位，不是物理尺
 |---|---|---|
 | `fabrication.json` | `operation-history` | 操作和参数：可编辑并再次运行。模式为 `schemas/fabrication-1.0.schema.json` |
 | `part.stl`、`part.ascii.stl`、`part.obj` | `mesh` | 以零件单位、已放置好的闭合三角网格。可以打印，但不含操作和参数 |
+| `part.glb` | `mesh` | 以米为单位、Y 轴向上的闭合网格。按 glTF 2.0 导入。 |
 | `profile.dxf` | `profile2d` | 放置前的 2D 切割轮廓（DXF R12，设置了 `$INSUNITS`，孔在 `CUT_INNER` 图层，圆孔写为圆） |
 | `preview.svg` | `visual-preview` | 用于查看的俯视图，不是制造文件 |
 

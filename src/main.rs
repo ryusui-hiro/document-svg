@@ -605,7 +605,7 @@ const MAX_FRAMES: usize = 600;
 #[derive(Debug, Parser)]
 #[command(
     name = "docsvg fabricate",
-    about = "Make a plate with through holes from the closed outlines of an SVG or DXF drawing, in real units: the operation history (fabrication.json), a mesh (STL, OBJ), a DXF cutting profile and a preview, each read back and checked",
+    about = "Make a plate with through holes from the closed outlines of an SVG or DXF drawing, in real units: the operation history (fabrication.json), a mesh (STL, OBJ, GLB), a DXF cutting profile and a preview, each read back and checked",
     after_help = "Examples:\n  docsvg fabricate plate.svg --output out --thickness 3 --hole 20,20,6\n  docsvg fabricate logo.svg --output out --width 120 --thickness 5 --formats stl,obj,dxf\n  docsvg fabricate part.dxf --output out --thickness 2 --unit mm\n  docsvg fabricate --plan out/fabrication.json --set thickness=5 --output out-5mm\n\nThe size comes from the drawing only when it declares one (an SVG root width in mm,\ncm or in; DXF $INSUNITS). Otherwise give --scale or --width: px and pt are not\ntaken as physical lengths unless --assume-css-units, which marks the size estimated.\nOpen contours, self-intersections, crossing contours, holes off the material and\nwalls thinner than --min-feature stop the part, with the reason in fabrication.json.\nA proposal is data (profile, extrude, hole and placement operations); code in it is\nnever run.\n\nExit status 0 when every file was written and read back within the tolerance,\n1 when the part was refused or a read-back failed."
 )]
 struct FabricateCli {
@@ -677,7 +677,7 @@ struct FabricateCli {
     #[arg(long, conflicts_with = "plan")]
     skip_unusable: bool,
 
-    /// Files to write: stl, stl-ascii, obj, dxf, svg. Default stl,dxf,svg.
+    /// Files to write: stl, stl-ascii, obj, dxf, svg, glb. Default stl,dxf,svg.
     #[arg(long, value_delimiter = ',',
           value_parser = clap::builder::PossibleValuesParser::new(document_svg::fabrication::ExportFormat::NAMES))]
     formats: Vec<String>,

@@ -199,6 +199,68 @@ struct GlbParts<'a> {
     warnings: Vec<String>,
 }
 
+/// Read only the identity, single-primitive scene emitted by fabrication.
+/// Never resolve a URI, apply preview scaling or silently skip a mesh.
+pub(crate) fn fabrication_triangles(bytes: &[u8]) -> Result<Vec<[[f64; 3]; 3]>> {
+    let parts = parse_glb(bytes)?;
+    let root: Value = serde_json::from_slice(parts.json)?;
+    let bin = parts
+        .binary
+        .ok_or_else(|| Error::InvalidInput("missing GLB data".into()))?;
+    let node = &root["nodes"][0];
+    if !parts.warnings.is_empty()
+        || root["asset"]["version"] != "2.0"
+        || root["scene"] != 0
+        || root["scenes"] != serde_json::json!([{"nodes":[0]}])
+        || root["nodes"].as_array().map(Vec::len) != Some(1)
+        || node["mesh"] != 0
+        || node.as_object().is_some_and(|obj| {
+            obj.keys()
+                .any(|k| !matches!(k.as_str(), "mesh" | "extras" | "name"))
+        })
+        || root["buffers"] != serde_json::json!([{"byteLength":bin.len()}])
+        || root["meshes"]
+            != serde_json::json!([{"primitives":[{"attributes":{"POSITION":0},"indices":1,"mode":4}]}])
+    {
+        return Err(Error::InvalidInput(
+            "expected a single untransformed fabrication GLB mesh".into(),
+        ));
+    }
+    let views = parse_buffer_views(&root)?;
+    let accessors = parse_accessors(&root)?;
+    let buffers = [bin.to_vec()];
+    let positions = read_float_vec3_accessor(0, &buffers, &views, &accessors)?;
+    let indices = read_indices_accessor(1, &buffers, &views, &accessors)?;
+    if !indices.len().is_multiple_of(3) || indices.iter().any(|&i| i >= positions.len()) {
+        return Err(Error::InvalidInput("invalid GLB triangle indices".into()));
+    }
+    for (key, initial, reduce) in [
+        ("min", f64::INFINITY, f64::min as fn(f64, f64) -> f64),
+        ("max", f64::NEG_INFINITY, f64::max),
+    ] {
+        let mut extrema = [initial; 3];
+        for v in &positions {
+            for (a, b) in extrema.iter_mut().zip([v.x, v.y, v.z]) {
+                *a = reduce(*a, b);
+            }
+        }
+        for (i, v) in extrema.iter().enumerate() {
+            if root["accessors"][0][key][i].as_f64().map(|n| n as f32) != Some(*v as f32) {
+                return Err(Error::InvalidInput(format!("GLB POSITION {key} mismatch")));
+            }
+        }
+    }
+    Ok(indices
+        .chunks_exact(3)
+        .map(|t| {
+            [t[0], t[1], t[2]].map(|i| {
+                let v = positions[i];
+                [v.x, v.y, v.z]
+            })
+        })
+        .collect())
+}
+
 fn parse_glb(bytes: &[u8]) -> Result<GlbParts<'_>> {
     if bytes.len() < 12 || &bytes[..4] != b"glTF" {
         return Err(Error::InvalidInput("invalid GLB header".into()));
