@@ -1500,6 +1500,43 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
             ],
         },
+        OperationSpec {
+            id: "compose_deck",
+            inputs: &["deck", "json", "csv", "visual_spec", "svg"],
+            outputs: &[
+                "svg",
+                "png",
+                "pdf",
+                "pptx",
+                "visual_spec",
+                "visual_spec_sidecar",
+                "deck_report",
+            ],
+            entry: [
+                Some(
+                    "document_svg::deck::compose_deck / check_page / page_request / extract_style (DeckReport)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg compose deck"),
+                None,
+            ],
+            temporary_files: [true, false, false, false, true, false],
+            approximate: Some(
+                "the checks measure the layout (overlaps, margins, alignment, text drawn with the installed fonts) and find numbers typed into text; they do not judge whether a statement is true, and numbers spelled out in words are not found",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some(
+                    "not offered as an MCP tool: the deck asks a model through the app's SpecProvider; an agent checks one page with docsvg compose deck --page ID --check FILE",
+                ),
+            ],
+        },
     ]
 }
 
@@ -2385,6 +2422,7 @@ mod tests {
             "action_sketch",
             "grounded_answer",
             "annotation_compare",
+            "compose_deck",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

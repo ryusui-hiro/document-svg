@@ -5,15 +5,23 @@
 //! the structured output; [`generate`] checks it and, when it is not usable,
 //! passes the findings back for another attempt. [`FakeProvider`] answers
 //! from a list, so the whole loop runs offline in tests and CI.
+//!
+//! The same loop drives other checks than [`super::validate`]: the slide
+//! deck flow ([`crate::deck`]) sends back measured findings with the page
+//! drawn as a PNG, through [`ProviderRequest::context`] and
+//! [`ProviderRequest::rendered_png`].
 
 use std::collections::VecDeque;
+
+use serde::Serialize;
+use serde_json::Value;
 
 use super::assets::AssetResolver;
 use super::model::VisualSpec;
 use super::validate::{Diagnostic, has_errors, parse_spec};
 
 /// What the core asks a provider for.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ProviderRequest {
     /// The app's own instruction, passed through unchanged.
     pub instruction: String,
@@ -21,8 +29,18 @@ pub struct ProviderRequest {
     pub attempt: u32,
     /// The previous attempt's output, when it was refused.
     pub previous_output: Option<String>,
-    /// Why the previous output was refused.
+    /// Why the previous output was refused, each with what to do about it
+    /// in `hint`.
     pub diagnostics: Vec<Diagnostic>,
+    /// Facts the caller of the loop gives with every attempt, such as the
+    /// page, the canvas and the data fields of a deck page. `None` for
+    /// [`generate`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<Value>,
+    /// The previous attempt drawn as a PNG, when it could be drawn, for a
+    /// provider whose model reads pictures. `None` for [`generate`].
+    #[serde(skip)]
+    pub rendered_png: Option<Vec<u8>>,
 }
 
 /// Turns a request into a visual spec as JSON text: the app's model call.
@@ -118,21 +136,47 @@ impl std::fmt::Display for GenerateFailure {
 
 impl std::error::Error for GenerateFailure {}
 
-/// Asks `provider` for a spec until one passes [`super::validate`], at most
-/// `options.max_attempts` times, sending back each refusal's findings.
-pub fn generate(
+/// What a check decided about one output of the provider.
+pub(crate) enum Verdict<T> {
+    /// Usable; the findings are warnings.
+    Accept {
+        value: T,
+        diagnostics: Vec<Diagnostic>,
+    },
+    /// Not usable: the findings go back with the next request.
+    Refuse {
+        diagnostics: Vec<Diagnostic>,
+        rendered_png: Option<Vec<u8>>,
+    },
+}
+
+/// A usable value, the attempt it came from and its warnings.
+pub(crate) struct Accepted<T> {
+    pub value: T,
+    pub attempts: u32,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The retry loop every provider-driven flow shares: asks `provider`,
+/// checks each output with `check`, and sends a refusal's findings (and
+/// the drawing, when the check made one) back with the next request, at
+/// most `max_attempts` times.
+pub(crate) fn attempt_loop<T>(
     provider: &mut dyn SpecProvider,
     instruction: &str,
-    resolver: &dyn AssetResolver,
-    options: &GenerateOptions,
-) -> Result<Generated, GenerateFailure> {
+    context: Option<Value>,
+    max_attempts: u32,
+    mut check: impl FnMut(&str, u32) -> Verdict<T>,
+) -> Result<Accepted<T>, GenerateFailure> {
     let mut request = ProviderRequest {
         instruction: instruction.to_owned(),
         attempt: 1,
         previous_output: None,
         diagnostics: Vec::new(),
+        context: context.clone(),
+        rendered_png: None,
     };
-    let attempts = options.max_attempts.max(1);
+    let attempts = max_attempts.max(1);
     loop {
         let output = match provider.propose(&request) {
             Ok(output) => output,
@@ -151,26 +195,18 @@ pub fn generate(
                 });
             }
         };
-        let diagnostics = match parse_spec(&output) {
-            Ok(spec) => {
-                let diagnostics = super::validate(
-                    &spec,
-                    resolver,
-                    &super::ComposeOptions {
-                        allow_missing_assets: options.allow_missing_assets,
-                        ..super::ComposeOptions::default()
-                    },
-                );
-                if !has_errors(&diagnostics) {
-                    return Ok(Generated {
-                        spec,
-                        attempts: request.attempt,
-                        diagnostics,
-                    });
-                }
-                diagnostics
+        let (diagnostics, rendered_png) = match check(&output, request.attempt) {
+            Verdict::Accept { value, diagnostics } => {
+                return Ok(Accepted {
+                    value,
+                    attempts: request.attempt,
+                    diagnostics,
+                });
             }
-            Err(diagnostics) => diagnostics,
+            Verdict::Refuse {
+                diagnostics,
+                rendered_png,
+            } => (diagnostics, rendered_png),
         };
         if request.attempt >= attempts {
             return Err(GenerateFailure {
@@ -184,6 +220,56 @@ pub fn generate(
             attempt: request.attempt + 1,
             previous_output: Some(output),
             diagnostics,
+            context: context.clone(),
+            rendered_png,
         };
     }
+}
+
+/// Asks `provider` for a spec until one passes [`super::validate`], at most
+/// `options.max_attempts` times, sending back each refusal's findings.
+pub fn generate(
+    provider: &mut dyn SpecProvider,
+    instruction: &str,
+    resolver: &dyn AssetResolver,
+    options: &GenerateOptions,
+) -> Result<Generated, GenerateFailure> {
+    let accepted = attempt_loop(
+        provider,
+        instruction,
+        None,
+        options.max_attempts,
+        |output, _| match parse_spec(output) {
+            Ok(spec) => {
+                let diagnostics = super::validate(
+                    &spec,
+                    resolver,
+                    &super::ComposeOptions {
+                        allow_missing_assets: options.allow_missing_assets,
+                        ..super::ComposeOptions::default()
+                    },
+                );
+                if has_errors(&diagnostics) {
+                    Verdict::Refuse {
+                        diagnostics,
+                        rendered_png: None,
+                    }
+                } else {
+                    Verdict::Accept {
+                        value: spec,
+                        diagnostics,
+                    }
+                }
+            }
+            Err(diagnostics) => Verdict::Refuse {
+                diagnostics,
+                rendered_png: None,
+            },
+        },
+    )?;
+    Ok(Generated {
+        spec: accepted.value,
+        attempts: accepted.attempts,
+        diagnostics: accepted.diagnostics,
+    })
 }

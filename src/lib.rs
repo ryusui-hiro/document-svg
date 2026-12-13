@@ -36,6 +36,8 @@ pub mod condition;
 mod convert;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod counterexample;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod deck;
 pub mod diagram;
 pub mod document;
 mod drawio;
