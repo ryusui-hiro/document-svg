@@ -440,3 +440,253 @@ fn what_cannot_be_drawn_whole_is_reported_not_dropped() {
         "{styled_notes}"
     );
 }
+
+/// Add AP202 value partners to our own single-owner examples. The drawing
+/// should be identical whether the value precedes or follows the dimension.
+fn primary_fixture() -> String {
+    fixture("dimensions.p21")
+        .replace("#204,#210,#240", "#204,#710,#210,#240,#720")
+        .replace("#313,#320,#340", "#313,#320,#740,#340")
+        .replace("#284,#340", "#284,#340,#710,#720,#740")
+        .replace("#227=ANNOTATION_TEXT_OCCURRENCE('',(#50),#228);",
+            "#227=(ANNOTATION_OCCURRENCE()ANNOTATION_TEXT_OCCURRENCE()DRAUGHTING_ANNOTATION_OCCURRENCE()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('dimension value')STYLED_ITEM((#50),#228));")
+        .replace("#243=ANNOTATION_TEXT_OCCURRENCE(''", "#243=ANNOTATION_TEXT_OCCURRENCE('dimension value'")
+        .replace("#343=ANNOTATION_TEXT_OCCURRENCE(''", "#343=ANNOTATION_TEXT_OCCURRENCE('dimension value'")
+        .replace("#650=DRAWING_SHEET_REVISION", "\
+#710=(DRAUGHTING_CALLOUT((#227))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STRUCTURED_DIMENSION_CALLOUT());\n\
+#711=DIMENSION_CALLOUT_RELATIONSHIP('primary',' ',#210,#710);\n\
+#720=(DRAUGHTING_CALLOUT((#243))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STRUCTURED_DIMENSION_CALLOUT());\n\
+#721=DIMENSION_CALLOUT_RELATIONSHIP('primary',' ',#240,#720);\n\
+#740=(DRAUGHTING_CALLOUT((#343))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STRUCTURED_DIMENSION_CALLOUT());\n\
+#741=DIMENSION_CALLOUT_RELATIONSHIP('primary',' ',#340,#740);\n\
+#650=DRAWING_SHEET_REVISION")
+}
+
+#[test]
+fn primary_pairs_draw_the_same_lines_labels_and_terminators_once_per_placement() {
+    let control = convert(&fixture("dimensions.p21"), "control");
+    let paired = convert(&primary_fixture(), "paired");
+    assert_eq!(control.svg, paired.svg);
+    let page = report(&paired);
+    assert_eq!(page["drawn"], report(&control)["drawn"]);
+    assert_eq!(page["unsupported"], report(&control)["unsupported"]);
+    let items = page["callouts"]["items"].as_array().unwrap();
+    assert_eq!(
+        items
+            .iter()
+            .filter(|item| item.get("primary").is_some())
+            .count(),
+        4
+    );
+    let plan = callout(page, "#210", &["#303"]);
+    assert_eq!(
+        plan["primary"],
+        serde_json::json!({"relationship":"#711","structured_callout":"#710"})
+    );
+    assert_eq!(plan["curves"], 3);
+    assert_eq!(plan["terminators"]["drawn_approximate"], 2);
+    assert_eq!(plan["texts"], serde_json::json!(["12,500"]));
+    assert_eq!(plan["dimension_line"]["length_mm"], 12500.0);
+    assert_eq!(plan["check"], "agrees");
+    // Use the normal SXF trimmed line too, not just the simple POLYLINE
+    // fallback. No span check is claimed for this representation.
+    // The POLYLINE renderer can infer the tip direction from the
+    // nearest end; trimmed lines use the explicit symbol target axis.
+    let trimmed = convert(&primary_fixture()
+        .replace("#220=AXIS2_PLACEMENT_2D('',#230,#21);",
+            "#714=DIRECTION('',(-1.,0.));\n#220=AXIS2_PLACEMENT_2D('',#230,#714);")
+        .replace("#212=POLYLINE('',(#230,#231));",
+        "#712=VECTOR('',#21,1.);\n#713=LINE('',#230,#712);\n#212=TRIMMED_CURVE('',#713,(#230),(#231),.T.,.CARTESIAN.);"), "trim");
+    assert_eq!(trimmed.svg, control.svg);
+    assert!(
+        callout(report(&trimmed), "#210", &["#303"])["check"]
+            .as_str()
+            .unwrap()
+            .starts_with("not compared:")
+    );
+    let labels = page["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["callout"] == "#340")
+        .collect::<Vec<_>>();
+    assert_eq!(labels.len(), 2);
+    for (i, placement, x, y, height, turn) in [
+        (0, "#359", 269.8205, 205.6699, 5.0, 30.0),
+        (1, "#364", 260.0, 57.5, 2.5, 0.0),
+    ] {
+        let local = callout(page, "#340", &[placement]);
+        assert_eq!(local["primary"]["structured_callout"], "#740");
+        assert_eq!(local["dimension_line"]["length_mm"], 20.0);
+        assert_eq!(labels[i]["x_mm"], x);
+        assert_eq!(labels[i]["y_mm"], y);
+        assert_eq!(labels[i]["height_mm"], height);
+        assert_eq!(labels[i]["rotation_degrees"], turn);
+        let links = page["callout_text_references"]["references"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["occurrence"] == "#343" && r["placement"][0] == placement)
+            .unwrap();
+        assert_eq!(links["callouts"][0]["id"], "#740");
+        assert_eq!(links["callouts"][1]["id"], "#340");
+    }
+    // The other unlinked, shared occurrence in the same file stays ambiguous.
+    assert!(!paired.svg.contains("SHARED-999"));
+    let same = convert(&primary_fixture().replace("'12,500'", "'5000'"), "same");
+    let ids: Vec<_> = svg_texts(&same.svg, CALLOUT_TEXT)
+        .into_iter()
+        .filter(|(_, _, s)| s == "5000")
+        .map(|(id, _, _)| id)
+        .collect();
+    assert_eq!(ids, ["#227", "#243"]);
+}
+
+#[test]
+fn angular_primary_keeps_the_arc_and_displayed_angle_without_a_length_check() {
+    let input = primary_fixture()
+        .replace("#240=(DIMENSION_CURVE_DIRECTED_CALLOUT()", "#240=(ANGULAR_DIMENSION()DIMENSION_CURVE_DIRECTED_CALLOUT()")
+        .replace("#241,#243))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()LINEAR_DIMENSION()", "#241,#243))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()")
+        .replace("#242=POLYLINE('',(#244,#245));", "#242=TRIMMED_CURVE('',#282,(PARAMETER_VALUE(0.)),(PARAMETER_VALUE(90.)),.T.,.PARAMETER.);")
+        .replace("'5000'", r"'90\X2\00B0\X0\'");
+    let angle = convert(&input, "angle");
+    let item = callout(report(&angle), "#240", &["#303"]);
+    assert_eq!(item["entity"], "ANGULAR_DIMENSION");
+    assert_eq!(item["texts"], serde_json::json!(["90°"]));
+    assert!(
+        item["check"]
+            .as_str()
+            .unwrap()
+            .starts_with("not compared: ANGULAR_DIMENSION")
+    );
+    assert!(item.get("dimension_line").is_none() && item.get("value").is_none());
+    assert_eq!(angle.svg.matches("90°").count(), 1);
+    let arc = angle
+        .svg
+        .split("<path ")
+        .skip(1)
+        .map(|s| s.split('>').next().unwrap())
+        .find(|p| p.contains(r##"data-source-id="#241""##))
+        .unwrap();
+    assert!(
+        arc.contains('A') && arc.contains("sxf:dimension-curve"),
+        "{arc}"
+    );
+}
+
+#[test]
+fn radius_primary_inside_styled_wrappers_is_not_a_line_length() {
+    let input = primary_fixture()
+        .replace("#421,#500,#501", "#421,#792,#793")
+        .replace("#501=(DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#502))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()LINEAR_DIMENSION()",
+          "#501=(DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#790,#502))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()RADIUS_DIMENSION()")
+        .replace("#502=ANNOTATION_TEXT_OCCURRENCE(''", "#502=ANNOTATION_TEXT_OCCURRENCE('dimension value'")
+        .replace("SHARED-999", "R25")
+        .replace("#650=DRAWING_SHEET_REVISION", "\
+#790=DIMENSION_CURVE('',(#38),#791);\n\
+#791=POLYLINE('',(#344,#345));\n\
+#792=STYLED_ITEM('',(#358),#500);\n\
+#793=STYLED_ITEM('',(#358),#501);\n\
+#794=DIMENSION_CALLOUT_RELATIONSHIP('primary',' ',#501,#500);\n\
+#650=DRAWING_SHEET_REVISION");
+    let radius = convert(&input, "radius");
+    let item = callout(report(&radius), "#501", &[]);
+    assert_eq!(item["primary"]["relationship"], "#794");
+    assert_eq!(item["texts"], serde_json::json!(["R25"]));
+    assert!(
+        item["check"]
+            .as_str()
+            .unwrap()
+            .starts_with("not compared: RADIUS_DIMENSION")
+    );
+    assert!(item.get("dimension_line").is_none() && item.get("value").is_none());
+    assert_eq!(radius.svg.matches("R25").count(), 1);
+    assert_eq!(radius.svg.matches(r##"data-source-id="#790""##).count(), 1);
+    let hidden = convert(
+        &input.replace("#794=", "#795=INVISIBILITY((#792));\n#794="),
+        "hidden",
+    );
+    assert!(!hidden.svg.contains("R25"));
+    assert_eq!(callout(report(&hidden), "#501", &[])["drawn"], false);
+}
+
+#[test]
+fn broken_ambiguous_or_separated_primary_links_cannot_authorize_a_label_or_line() {
+    let input = primary_fixture();
+    for (from, to) in [
+        (
+            "#741=DIMENSION_CALLOUT_RELATIONSHIP('primary',' ',#340,#740);",
+            "",
+        ),
+        ("'primary',' ',#340,#740", "'secondary',' ',#340,#740"),
+        ("#340,#740);", "#740,#340);"),
+        ("#340,#740);", "#340,#930);"),
+        (
+            "#741=",
+            "#747=DIMENSION_CALLOUT_RELATIONSHIP('primary',' ',#340,#740);\n#741=",
+        ),
+        (
+            "#741=",
+            "#747=DIMENSION_CALLOUT_RELATIONSHIP('secondary',' ',#340,#930);\n#741=",
+        ),
+        ("#741=", "#747=DRAUGHTING_CALLOUT('',(#343));\n#741="),
+        (
+            "#741=",
+            "#747=ANNOTATION_TEXT_OCCURRENCE('',(#52),#346);\n#741=",
+        ),
+        ("#741=", "#747=INVISIBILITY((#740));\n#741="),
+        (
+            "#740=(DRAUGHTING_CALLOUT((#343))",
+            "#740=(DRAUGHTING_CALLOUT((#326))",
+        ),
+        (
+            "#740=(DRAUGHTING_CALLOUT((#343))",
+            "#740=(DRAUGHTING_CALLOUT((#343,#326))",
+        ),
+        (
+            "#740=(DRAUGHTING_CALLOUT",
+            "#740=(LINEAR_DIMENSION()DRAUGHTING_CALLOUT",
+        ),
+        ("#320,#740,#340", "#320,#740,#740,#340"),
+        ("#320,#740,#340", "#320,#740,#340,#343"),
+        ("#341,#343", "#341,#343,#343"),
+        ("#341,#343", "#343"),
+        (
+            "#342=POLYLINE('',(#344,#345))",
+            "#342=POLYLINE('',(#344,#930))",
+        ),
+        (
+            "#342=POLYLINE('',(#344,#345))",
+            "#342=TRIMMED_CURVE('',#930,(#344),(#345),.T.,.CARTESIAN.)",
+        ),
+        ("#284,#340,#710,#720,#740", "#284,#340,#710,#720"),
+        (
+            "#343=ANNOTATION_TEXT_OCCURRENCE('dimension value'",
+            "#343=ANNOTATION_TEXT_OCCURRENCE('note'",
+        ),
+        (
+            "#347=AXIS2_PLACEMENT_2D('',#348",
+            "#347=AXIS2_PLACEMENT_2D('',#930",
+        ),
+    ] {
+        let altered = input.replace(from, to);
+        assert_ne!(altered, input, "{from}");
+        let result = convert(&altered, "bad");
+        assert!(
+            !result.svg.contains(r##"data-source-id="#341""##),
+            "{from} -> {to}"
+        );
+        for placement in ["#359", "#364"] {
+            let item = callout(report(&result), "#340", &[placement]);
+            assert_eq!(item["drawn"], false, "{from} -> {to}");
+            assert!(item["reason"].is_string() && item.get("value").is_none());
+        }
+    }
+    let split = input
+        .replace("#320,#740,#340", "#320,#340")
+        .replace("#421,#500", "#421,#740,#500");
+    let result = convert(&split, "split");
+    assert_eq!(callout(report(&result), "#740", &[])["drawn"], false);
+    assert_eq!(callout(report(&result), "#340", &["#359"])["drawn"], false);
+    assert!(!result.svg.contains(r##"data-source-id="#343""##));
+}

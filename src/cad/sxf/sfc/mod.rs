@@ -22,6 +22,13 @@ use crate::error::{Error, Result};
 
 const REFUSAL: &str = "SXF (SFC) drawing was not converted";
 
+// The shared renderer reports what it can draw from AP202. Only a subset
+// of those entities can be produced by the SFC feature mapping.
+const VERIFIED_SCOPE: &str = "SFC feature comments checked against hand-written fixtures: \
+    sheet size, layers, lines, polylines, circles, arcs, text and selected subfigure placements; \
+    dimensions and leaders are not drawn (see sfc.not_drawn for omissions); \
+    not CAD visual fidelity, SXF conformance or OCF certification";
+
 /// SXF major versions whose SFC files this reader accepts.
 const VERSIONS: &[u32] = &[2, 3];
 
@@ -158,6 +165,7 @@ pub(crate) fn convert_bytes(bytes: &[u8], sink: &mut dyn PageConsumer) -> Result
                         .to_string(),
                 );
             }
+            map.insert("verified_scope".into(), VERIFIED_SCOPE.into());
             map.insert("sfc".into(), report_value.clone());
         }
         if let Some(sheet) = newly_partial {

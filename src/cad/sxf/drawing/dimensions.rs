@@ -1,8 +1,9 @@
-//! Dimension and leader callouts whose text has one owner.
+//! Dimension and leader callouts whose text has one logical owner.
 //!
 //! #388 records which callouts refer to which text occurrence without
 //! drawing anything. This pass draws a callout only when that record is
-//! unambiguous: every text of the callout is owned by this callout alone,
+//! unambiguous: every text belongs to this callout alone (or to it and
+//! its explicitly paired structured dimension value in this placement),
 //! its literal is used by no other text occurrence, and the occurrence is
 //! not also placed directly on a sheet or view. Its dimension, leader and
 //! projection curves are then drawn with their own styles, pre-defined
@@ -13,6 +14,8 @@
 //! unit, tolerances) is reported beside it, and for a dimension inside a
 //! view or subfigure the value is compared with the length of the drawn
 //! dimension line; a difference is a warning, not a correction.
+
+mod primary;
 
 use std::collections::{HashMap, HashSet};
 
@@ -62,6 +65,7 @@ const TERMINATORS: &[&str] = &[
 /// File-wide facts that decide whether a callout text has one owner.
 #[derive(Default)]
 pub(super) struct Ownership {
+    links: HashMap<u64, Option<primary::Pair>>,
     /// Text occurrence → callouts that list it.
     owners: HashMap<u64, usize>,
     /// Text literal or composite text → text occurrences that use it.
@@ -71,7 +75,10 @@ pub(super) struct Ownership {
 }
 
 pub(super) fn ownership(ex: &Exchange) -> Ownership {
-    let mut result = Ownership::default();
+    let mut result = Ownership {
+        links: primary::index(ex),
+        ..Ownership::default()
+    };
     for id in &ex.order {
         let instance = &ex.instances[id];
         if let Some(record) = instance.record("DRAUGHTING_CALLOUT") {
@@ -315,7 +322,21 @@ pub(super) struct TerminatorCounts {
 }
 
 #[derive(Clone, Debug, Serialize)]
+struct PrimarySource {
+    relationship: String,
+    structured_callout: String,
+}
+
+pub(super) struct Placement {
+    pairs: HashMap<u64, primary::Pair>,
+    drawn_members: HashSet<u64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub(super) struct CalloutReport {
+    /// A single graphical report; the raw reference list retains both ids.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    primary: Option<PrimarySource>,
     pub(super) id: String,
     pub(super) entity: &'static str,
     pub(super) kind: &'static str,
@@ -392,6 +413,18 @@ enum Member {
 }
 
 impl Walk<'_> {
+    pub(super) fn dimension_placement(
+        &self,
+        items: &[u64],
+        units: &Units,
+        inherited: Option<usize>,
+    ) -> Placement {
+        Placement {
+            pairs: self.primary_pairs(items, units, inherited),
+            drawn_members: HashSet::new(),
+        }
+    }
+
     fn classify(&self, member: u64) -> Member {
         let Ok(instance) = self.r.get(member) else {
             return Member::Other(format!("#{member} (not defined)"));
@@ -438,8 +471,15 @@ impl Walk<'_> {
         bucket: usize,
         inherited: Option<usize>,
         depth: usize,
-        drawn_members: &mut HashSet<u64>,
+        drawing: &mut Placement,
     ) -> Found<()> {
+        // callout_links records both references in source order. Only the
+        // graphical half emits a report and draws the common value.
+        let pair = drawing.pairs.get(&id);
+        if pair.is_some_and(|pair| id == pair.structured) {
+            return Ok(());
+        }
+        let drawn_members = &mut drawing.drawn_members;
         let entity = CALLOUTS
             .iter()
             .rev()
@@ -470,7 +510,9 @@ impl Walk<'_> {
             })
             .collect();
         let ownership = &self.index.ownership;
-        let reason = if NOT_DRAWN_CALLOUTS.contains(&entity) {
+        let reason = if pair.is_none() && ownership.links.contains_key(&id) {
+            Some("no unambiguous primary dimension and structured value in this placement".into())
+        } else if NOT_DRAWN_CALLOUTS.contains(&entity) {
             Some(format!("{entity} frames and datum symbols are not drawn"))
         } else if texts.is_empty() {
             Some("no text occurrence among its contents".to_string())
@@ -478,7 +520,7 @@ impl Walk<'_> {
             texts.iter().find_map(|(occurrence, literal)| {
                 let owners = ownership.owners.get(occurrence).copied().unwrap_or(0);
                 let users = ownership.users.get(literal).copied().unwrap_or(0);
-                if owners > 1 {
+                if owners > 1 && pair.is_none() {
                     Some(format!(
                         "text occurrence #{occurrence} belongs to {owners} callouts"
                     ))
@@ -497,6 +539,7 @@ impl Walk<'_> {
         };
         if let Some(reason) = reason {
             self.report_callout(CalloutReport {
+                primary: None,
                 id: format!("#{id}"),
                 entity,
                 kind,
@@ -519,6 +562,10 @@ impl Walk<'_> {
             return Ok(());
         }
         let mut report = CalloutReport {
+            primary: pair.map(|pair| PrimarySource {
+                relationship: format!("#{}", pair.relationship),
+                structured_callout: format!("#{}", pair.structured),
+            }),
             id: format!("#{id}"),
             entity,
             kind,
@@ -536,6 +583,9 @@ impl Walk<'_> {
         let mut dimension_curve = None;
         let mut typed_dimension_curve = false;
         let mut terminators = Vec::new();
+        // Reached styled occurrences are not orphans (the page still
+        // reports any unsupported member or symbol separately).
+        self.visited.extend(members);
         for member in classified {
             match member {
                 Member::Text(occurrence, _) => {
@@ -651,7 +701,13 @@ impl Walk<'_> {
                 }
             }
         }
-        if kind == "dimension" {
+        if pair.is_some() && matches!(entity, "ANGULAR_DIMENSION" | "RADIUS_DIMENSION") {
+            // A displayed angle may be sexagesimal and a radius line need
+            // not run from the centre. Keep the label, not a guessed value.
+            report.check = Some(format!(
+                "not compared: {entity} does not measure the line span"
+            ));
+        } else if kind == "dimension" {
             report.value = displayed_value(&report.texts);
             report.dimension_line = dimension_curve.and_then(|curve| {
                 self.polyline_span(curve).map(|length| DimensionLine {
@@ -693,7 +749,7 @@ impl Walk<'_> {
         };
         if matches!(
             entity,
-            "ANGULAR_DIMENSION" | "ORDINATE_DIMENSION" | "CURVE_DIMENSION"
+            "ANGULAR_DIMENSION" | "RADIUS_DIMENSION" | "ORDINATE_DIMENSION" | "CURVE_DIMENSION"
         ) {
             return format!("not compared: {entity} is not a straight length");
         }

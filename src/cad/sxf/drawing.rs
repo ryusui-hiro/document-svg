@@ -50,7 +50,7 @@ const FALLBACK_TEXT_HEIGHT_MM: f64 = 2.5;
 const DEFAULT_LINE_WIDTH_MM: f64 = 0.25;
 
 /// What this reader has checked, stated in every sheet report.
-pub(crate) const VERIFIED_SCOPE: &str = "checked against hand-written fixtures; local CALS/EC checks cover sheet size and selected placements and vertices, not CAD visual fidelity, SXF conformance or OCF test data: sheet size from PRESENTATION_SIZE/PLANAR_BOX, SI and conversion-based length units, views as MAPPED_ITEM with AXIS2_PLACEMENT_2D or CARTESIAN_TRANSFORMATION_OPERATOR_2D, subfigures with uniform 2D SYMBOL_TARGET, layers, INVISIBILITY, POLYLINE, LINE and CIRCLE trimmed by points or parameters, CIRCLE, COMPOSITE_CURVE, TEXT_LITERAL and COMPOSITE_TEXT with box height, alignment and Part 21 string escapes, dimension and leader callouts whose text has one owner (pre-defined terminators approximated)";
+pub(crate) const VERIFIED_SCOPE: &str = "checked against hand-written fixtures; local CALS/EC checks cover sheet size and selected placements and vertices, not CAD visual fidelity, SXF conformance or OCF test data: sheet size from PRESENTATION_SIZE/PLANAR_BOX, SI and conversion-based length units, views as MAPPED_ITEM with AXIS2_PLACEMENT_2D or CARTESIAN_TRANSFORMATION_OPERATOR_2D, subfigures with uniform 2D SYMBOL_TARGET, layers, INVISIBILITY, POLYLINE, LINE and CIRCLE trimmed by points or parameters, CIRCLE, COMPOSITE_CURVE, TEXT_LITERAL and COMPOSITE_TEXT with box height, alignment and Part 21 string escapes, dimension and leader callouts with one owner or a unique primary linear/angular/radius dimension and its structured value in the same placement (pre-defined terminators approximated)";
 
 const REPRESENTATIONS: &[&str] = &[
     "DRAWING_SHEET_REVISION",
@@ -265,7 +265,7 @@ pub(crate) struct SheetReport {
     /// Source links only; not drawn text, dimensions, or measurements.
     #[serde(skip_serializing_if = "CalloutText::is_empty")]
     callout_text_references: CalloutText,
-    /// Dimension and leader callouts: drawn (text with one owner) or why not.
+    /// Dimension and leader callouts: drawn (one logical owner) or why not.
     #[serde(skip_serializing_if = "dimensions::Callouts::is_empty")]
     callouts: dimensions::Callouts,
     pub(crate) unsupported: Vec<UnsupportedReport>,
@@ -1072,7 +1072,7 @@ impl<'a> Walk<'a> {
         // A structured and a directed callout can own the same text.
         // This index lives for one placement, never a whole definition.
         let mut placed = HashMap::new();
-        let mut drawn_members = HashSet::new();
+        let mut dimensions = self.dimension_placement(&items, units, inherited);
         for item in items {
             if self.stack.contains(&item) {
                 self.issue(Issue::Unresolved(format!(
@@ -1090,7 +1090,7 @@ impl<'a> Walk<'a> {
                 inherited,
                 depth,
                 &mut placed,
-                &mut drawn_members,
+                &mut dimensions,
             ) {
                 self.issue(issue);
             }
@@ -1109,21 +1109,13 @@ impl<'a> Walk<'a> {
         inherited: Option<usize>,
         depth: usize,
         placed: &mut HashMap<u64, usize>,
-        drawn_members: &mut HashSet<u64>,
+        dimensions: &mut dimensions::Placement,
     ) -> Found<()> {
         let instance = self.r.get(id)?;
         if let Some(name) = name_in(instance, CALLOUTS) {
             self.callout_links(id, instance, inherited, placed);
             return self.callout(
-                id,
-                instance,
-                name,
-                to_mm,
-                units,
-                bucket,
-                inherited,
-                depth,
-                drawn_members,
+                id, instance, name, to_mm, units, bucket, inherited, depth, dimensions,
             );
         }
         // A complex occurrence also contains ANNOTATION_SYMBOL_OCCURRENCE.
@@ -1202,15 +1194,7 @@ impl<'a> Walk<'a> {
                 self.callout_links(geometry, child, layer, placed);
                 let name = name_in(child, CALLOUTS).unwrap_or("DRAUGHTING_CALLOUT");
                 return self.callout(
-                    geometry,
-                    child,
-                    name,
-                    to_mm,
-                    units,
-                    bucket,
-                    layer,
-                    depth,
-                    drawn_members,
+                    geometry, child, name, to_mm, units, bucket, layer, depth, dimensions,
                 );
             }
             let style_ids = self.style_ids(styles);
@@ -1794,7 +1778,7 @@ impl<'a> Walk<'a> {
     }
 
     fn trimmed(
-        &mut self,
+        &self,
         id: u64,
         params: &[Param],
         to_page: Matrix,
