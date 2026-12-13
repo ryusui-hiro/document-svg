@@ -127,6 +127,74 @@ fn convert(pdf: &[u8]) -> Converted {
     }
 }
 
+/// XFA can coexist with real, usable static page content. Its absence or
+/// presence cannot be inferred from the language of a viewer placeholder.
+#[test]
+fn reports_xfa_once_without_expanding_the_packets_or_changing_the_static_page() {
+    use document_svg::prompt::{PreparedPrompt, PromptOptions};
+    let make = |kind: &str| {
+        let mut pdf = PdfBuilder::new();
+        let packet = pdf.stream("/Filter /FlateDecode", b"not compressed: packet-marker");
+        let array = pdf.add(format!("[(template) {packet} 0 R]"));
+        let form = match kind {
+            "stream" => format!("/AcroForm << /Fields [] /XFA {packet} 0 R >>"),
+            "array" => {
+                let id = pdf.add(format!("<< /Fields [] /XFA {array} 0 R >>"));
+                format!("/AcroForm {id} 0 R")
+            }
+            "inline" => format!("/AcroForm << /Fields [] /XFA [(template) {packet} 0 R] >>"),
+            "null" => "/AcroForm << /Fields [] /XFA null >>".to_owned(),
+            "unrelated" => format!("/XFA {packet} 0 R"),
+            _ => String::new(),
+        };
+        pdf.finish_page(
+            "BT /F1 10 Tf 12 160 Td (Please wait...) Tj ET",
+            "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
+            "",
+            &form,
+        )
+    };
+    let control = convert(&make("plain"));
+    assert!(control.svg.contains("Please wait..."));
+    for kind in ["plain", "null", "unrelated", "stream", "array", "inline"] {
+        let input = make(kind);
+        let converted = convert(&input);
+        let expected = usize::from(matches!(kind, "stream" | "array" | "inline"));
+        assert_eq!(converted.svg, control.svg, "{kind}");
+        let warnings = |list: &[String]| list.iter().filter(|s| s.contains("XFA")).count();
+        assert_eq!(warnings(&converted.warnings), expected, "{kind}");
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("form.pdf");
+        fs::write(&path, &input).unwrap();
+        let prompt =
+            PreparedPrompt::load(&path, &ConvertOptions::default(), &PromptOptions::default())
+                .unwrap()
+                .build()
+                .unwrap();
+        assert_eq!(warnings(&prompt.warnings), expected, "{kind}");
+        assert_eq!(prompt.pages[0].text[0].text, "Please wait...");
+        assert!(
+            !serde_json::to_string(&prompt)
+                .unwrap()
+                .contains("packet-marker")
+        );
+    }
+}
+
+#[test]
+fn an_ordinary_acroform_widget_does_not_signal_xfa() {
+    let mut pdf = PdfBuilder::new();
+    let widget = pdf
+        .add("<< /Type /Annot /Subtype /Widget /FT /Tx /T (ordinary) /Rect [10 10 60 30] /F 4 >>");
+    let result = convert(&pdf.finish_page(
+        "",
+        "",
+        &format!("/Annots [{widget} 0 R]"),
+        &format!("/AcroForm << /Fields [{widget} 0 R] >>"),
+    ));
+    assert!(!result.warnings.iter().any(|s| s.contains("XFA")));
+}
+
 fn annotation_page(annotations: &[&str], catalog_extra: &str) -> Vec<u8> {
     let mut pdf = PdfBuilder::new();
     let ids = annotations
