@@ -230,6 +230,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 
 服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
 
+对于调用 OpenAI Responses API 的应用，`docsvg mcp --transport responses` 把同样的工具作为函数工具提供，并在你的电脑上执行每次调用；`--transport http` 则在 `127.0.0.1` 上以 Streamable HTTP 并配合 Bearer 令牌提供它们。在这些方式下，应用放进请求的内容会发送给 OpenAI：默认只有只读工具、每个结果的文字（`read_pages` 在估计 20,000 个 token 处停止，桥接每个输出最多 100,000 个），不发送图片和声音，并先向应用报告每个输出的估计 token 数、页数和图片。默认仍是标准输入输出。参见 [Responses API](responses-api.md)。
+
 连接之后，可以这样请代理做事：
 
 - "阅读 `docs/specs/` 中的规格说明，列出所有提到延迟的需求，并注明所在页。"

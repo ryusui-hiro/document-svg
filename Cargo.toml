@@ -70,6 +70,9 @@ getrandom = { version = "0.4.3", features = ["wasm_js"] }
 web-time = "1.1.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Bearer tokens and session ids for `docsvg mcp --transport http`; already
+# in the build through tempfile.
+getrandom = "0.4.3"
 rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"] }
 rayon = "1.12.0"
 dicom-encoding = "0.10.0"

@@ -20,7 +20,7 @@ src/
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
-    prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
+    prompt.rs  check.rs  mcp.rs  mcp/  mcp_cli.rs  for AI: prompt pages, check SVG, MCP server and its transports
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     sdk/grounding/  grounding_cli.rs          grounded answers checked against documents
     binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
@@ -97,6 +97,8 @@ src/
 | `src/sketch_cli.rs` | コマンドラインの `docsvg sketch` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
+| `src/mcp/` | 同じツールへのほかの経路。`policy.rs`（提供するツール、`--read-only` と `--allow-tool`、結果の量）、`http.rs`（ループバックの Streamable HTTP。ベアラートークン、Origin と Host の確認、各種の上限）、`responses.rs`（呼び出しログ付きの Responses API 関数ツールの橋渡し） |
+| `src/mcp_cli.rs` | `docsvg mcp` の経路のオプション |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
 | `src/sdk/grounding/` | `docsvg annotate verify-answer` の土台になる根拠つき回答の検証。答えと報告の型、引用の正規化の段階（exact、whitespace、NFKC、hyphenation）とページ本文への対応、数値と単位、computed の主張の式、注釈と同じ解決器で引用を引いて主張を判定し根拠を残すか落とす照合 |

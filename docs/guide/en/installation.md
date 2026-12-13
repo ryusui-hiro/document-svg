@@ -195,6 +195,8 @@ The installers use the release download when Rust is not installed and check its
 
 The server works only inside the folder it starts in and the library. Add `--root DIR` (repeatable) to allow other folders, and `--library DIR` to use another library.
 
+An app that calls the OpenAI Responses API cannot start a local MCP server; `docsvg mcp --transport responses` (function tools) and `--transport http` (Streamable HTTP on `127.0.0.1`) are for it, see [Responses API](responses-api.md).
+
 ## Install from source {#source}
 
 Build from source when you want a change that is not released yet, or to work on document-svg itself.

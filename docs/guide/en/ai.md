@@ -231,6 +231,8 @@ answer the question, return answerStatus "not_in_document" and no claims.
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
 
+For an app that calls the OpenAI Responses API, `docsvg mcp --transport responses` offers the same tools as function tools and runs each call on your computer, and `--transport http` serves them over Streamable HTTP on `127.0.0.1` with a bearer token. On these paths, whatever your app puts in its requests is sent to OpenAI: by default only read-only tools, the text of each result (`read_pages` stops at 20,000 estimated tokens, the bridge at 100,000 per output) and no pictures or sound, with each output's estimated tokens, pages and pictures reported to the app first. Standard input and output stays the default. See [Responses API](responses-api.md).
+
 Things to ask an agent once it is connected:
 
 - "Read the specs in `docs/specs/` and list every requirement that mentions latency, with the page it is on."

@@ -12,6 +12,7 @@ mod fwtrace_cli;
 mod grounding_cli;
 mod kernel_eval_cli;
 mod layered_cli;
+mod mcp_cli;
 mod motion_cli;
 mod recipe_cli;
 mod sdk_cli;
@@ -430,8 +431,8 @@ enum TemplateCommand {
 #[derive(Debug, Parser)]
 #[command(
     name = "docsvg mcp",
-    about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, simtest, counterexample, firmware_trace, kernel_eval, spatial_map, plan_work, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, verify_answer, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply, validate_work_card, validate_action_sketch.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output, or opt-in Streamable HTTP on loopback and a Responses API function-tool bridge)",
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, simtest, counterexample, firmware_trace, kernel_eval, spatial_map, plan_work, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, verify_answer, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply, validate_work_card, validate_action_sketch.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp\n\nOpt-in transports (standard input and output stays the default):\n  DOCSVG_MCP_TOKEN=... docsvg mcp --transport http --read-only\n    Streamable HTTP at http://127.0.0.1:8765/mcp. Loopback only unless\n    --allow-non-loopback; every request needs the bearer token (a new one is\n    printed when neither DOCSVG_MCP_TOKEN nor --token-file gives one).\n  docsvg mcp --transport responses [--allow-tool NAME --call-log calls.jsonl]\n    JSON Lines for an app that calls the OpenAI Responses API itself:\n    {\"op\":\"tools\"} gives function tools, {\"op\":\"call\",\"items\":[...]} runs\n    function_call items and gives function_call_output items. Read-only\n    tools only unless --allow-tool; pictures stay behind unless --send-images.\nWhat an app sends from these outputs leaves this computer; docsvg itself\nnever calls a model or holds an API key."
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -444,6 +445,9 @@ struct McpCli {
 
     #[command(flatten)]
     convert: ConvertArgs,
+
+    #[command(flatten)]
+    transport: mcp_cli::TransportArgs,
 }
 
 #[derive(Debug, Parser)]
@@ -1823,17 +1827,13 @@ fn mcp(cli: McpCli) -> anyhow::Result<()> {
         Some(root) => root,
         None => document_svg::library::Library::default_root()?,
     };
-    let stdin = std::io::stdin();
-    document_svg::mcp::serve(
-        &document_svg::mcp::McpOptions {
-            roots,
-            library: document_svg::library::Library::open(library),
-            convert: cli.convert.options(),
-        },
-        stdin.lock(),
-        std::io::stdout().lock(),
-    )?;
-    Ok(())
+    let options = document_svg::mcp::McpOptions {
+        roots,
+        library: document_svg::library::Library::open(library),
+        convert: cli.convert.options(),
+        policy: cli.transport.policy(),
+    };
+    mcp_cli::run(&options, cli.transport)
 }
 
 fn prompt(cli: PromptCli) -> anyhow::Result<()> {

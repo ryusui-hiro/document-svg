@@ -231,6 +231,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。
 
+OpenAI Responses API を呼ぶアプリには、`docsvg mcp --transport responses` が同じツールを関数ツールとして提供し、呼び出しを手元で実行します。`--transport http` は `127.0.0.1` の Streamable HTTP でベアラートークン付きで提供します。この経路では、アプリがリクエストに入れたものが OpenAI に送られます。既定では読み取り専用のツールだけ、各結果の文字（`read_pages` は推定 20,000 トークン、橋渡しは出力 1 つにつき 100,000 トークンまで）で、画像と音声は送りません。出力ごとの推定トークン数、ページ、画像は先にアプリに報告します。標準入出力が既定のままです。[Responses API](responses-api.md) を見てください。
+
 接続したら、たとえば次のように頼めます。
 
 - 「`docs/specs/` の仕様書を読んで、レイテンシに触れている要件をページ番号付きで一覧にして」
