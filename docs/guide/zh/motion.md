@@ -122,6 +122,23 @@ Rust 中对应 `Motion::set_speed`、`Motion::set_amplitude`、`recolor` 和 `re
 
 文件名中的秒数已舍入。请使用每帧的 `sequence`（从 1 开始）、`seconds`（秒数）、`png`（相对路径）和 `sha256`（文件哈希）。`--at` 保留指定顺序和重复时刻。否则使用动作文件的帧率，或通过 `--fps 24` 覆盖（与 `--at` 互斥）。这些是编辑后状态的采样时刻，不是视频的 PTS 或显示区间。索引还包括两个输入文件的哈希、状态、循环、画布、包含替换文本的渲染设置和说明。共享前请检查内容。不会编码视频或上传文件。
 
+### 对照帧索引检查意见 {#review}
+
+用上面的索引生成模板。将以下对象放进空的 `observations` 数组，再运行第二条命令。
+
+```bash
+docsvg motion review caption.svg caption.motion.json review/frames.index.json --template > notes.json
+docsvg motion review caption.svg caption.motion.json review/frames.index.json notes.json
+```
+
+```json
+{"start_seconds":0.4001,"end_seconds":0.4002,"element_id":"label","evidence":"姓名超出底板","review_state":"pending"}
+```
+
+区间包含起点，不包含终点，因此示例只匹配第 1 帧。保留顺序与重复项，不推算最近帧、循环或帧率。匹配仅表示源 SVG 有唯一受支持的 ID 且区间内有采样，不保证可见。缺失、重复、未知的 ID，定义内的元素或无采样的区间均标记为 `unresolved`。索引、SVG 或动作文件字节改变会返回 `stale`，不建立关联。两种情况均以 1 退出。
+
+仅支持 `index_sample_seconds`，不接受视频 PTS。SHA-256 用来比对版本，不验证真实性或 PNG、视频内容，也不打开索引中的路径。意见（1–128 条，文件不超过 1 MiB）与可选的 `suggested_edit` 文本分开。`review_state` 可为 `pending`、`accepted` 或 `rejected`，均不会应用修改。仅在本地向标准输出写入 JSON。
+
 ## 导出：动画 SVG 与 Lottie {#export}
 
 每次导出一个状态，并报告移动了什么、丢弃了什么、哪些以不同方式绘制。两者都不声称完整再现。

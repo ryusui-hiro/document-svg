@@ -122,6 +122,23 @@ Rust では `Motion::set_speed`、`Motion::set_amplitude`、`recolor`、`replace
 
 ファイル名は秒数を丸めます。各コマの `sequence`（1 始まり）、`seconds`（秒数）、`png`（相対パス）、`sha256`（ファイルのハッシュ）を使ってください。`--at` は指定順と重複を保ちます。省略するとモーションの fps を使い、`--fps 24` などで変更できます（`--at` と併用不可）。時刻は編集後の状態を描いた瞬間であり、動画の PTS や表示区間ではありません。索引には入力 2 ファイルのハッシュ、状態、ループ、キャンバス、置換した文字を含む描画設定と注意事項が入ります。共有前に内容を確認してください。動画のエンコードや外部への送信は行いません。
 
+### 指摘をフレーム索引と照合する {#review}
+
+上の索引からひな形を作ります。空の `observations` 配列に次のオブジェクトを入れてから、2 つ目のコマンドを実行します。
+
+```bash
+docsvg motion review caption.svg caption.motion.json review/frames.index.json --template > notes.json
+docsvg motion review caption.svg caption.motion.json review/frames.index.json notes.json
+```
+
+```json
+{"start_seconds":0.4001,"end_seconds":0.4002,"element_id":"label","evidence":"名前がプレートからはみ出す","review_state":"pending"}
+```
+
+開始時刻を含み、終了時刻は含めないため、例では 1 コマ目だけが一致します。順序と重複を保ち、最寄りのコマ、ループ、フレームレートからの推定はしません。一致とは元の SVG に対応可能な ID が一つあり、区間にサンプルがあることです。実際に見えるとは限りません。ID の省略・重複・不一致、定義内の要素、サンプルのない区間は `unresolved`、索引・SVG・モーションのバイト列の変更は `stale` とし、古い版にはリンクしません。いずれも終了コードは 1 です。
+
+扱う時刻は `index_sample_seconds` のみで、動画の PTS は使えません。SHA-256 で照合しますが、真正性や PNG・動画本体は検査せず、索引のパスも開きません。指摘（1～128 件、ファイル全体で 1 MiB 以下）と任意の修正案 `suggested_edit` は分けます。`review_state` は `pending`、`accepted`、`rejected` のいずれでも変更を適用しません。ローカルで JSON を標準出力に返します。
+
 ## 書き出し: アニメーション SVG と Lottie {#export}
 
 書き出しは 1 回に 1 つの状態です。動かしたもの、落としたもの、違う描き方にしたものを報告します。どちらも完全な再現とは言いません。
