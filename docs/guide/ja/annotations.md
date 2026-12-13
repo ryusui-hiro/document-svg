@@ -202,7 +202,7 @@ const { hits } = hitTest(document, 'page-0001', 0.5, 0.5, { space: 'normalized' 
 docsvg annotate media scene.svg --start 1 --end 3 --id kite
 ```
 
-実験的機能です。動きと音をコードとして持つ SVG（Qwen-SVG 形式）では、`TimeRangeSelector` と `LayerSelector` で秒数と、画像・言語・動き・音のレイヤーを指せます。結果には、その範囲で表示される字幕、指定した要素の開始時と終了時の位置、静止画のプレビューで失われるものが入ります。2 つの時点のあいだの動きは調べず、スクリプトも実行しません。
+実験的機能です。動きと音をコードとして持つ SVG（Qwen-SVG 形式）では、`TimeRangeSelector` と `LayerSelector` で秒数と、画像・言語・動き・音のレイヤーを指せます。結果には、その範囲で表示される字幕、指定した要素の開始時と終了時の位置、静止画のプレビューで失われるものが入ります。2 つの時点のあいだの動きは調べず、スクリプトも実行しません。モデルが見たコマについての時刻付きの指摘は、`docsvg motion findings` で `TimeRangeSelector` の注釈として受け取れます。[SVG のモーションを動画としてモデルに見せる](video-read.md#findings)を見てください。
 
 ## 計測する {#bench}
 

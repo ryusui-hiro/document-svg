@@ -686,7 +686,7 @@ GUIDE_GROUPS = [
                 ("model-comparison", "guide-model-comparison.html"),
                 ("inspection-recipes", "guide-inspection-recipes.html"),
                 ("work-cards", "guide-work-cards.html"),
-                ("motion", "guide-motion.html"), ("layered", "guide-layered.html"),
+                ("motion", "guide-motion.html"), ("video-read", "guide-video-read.html"), ("layered", "guide-layered.html"),
                 ("compose", "guide-compose.html"), ("workspace", "guide-workspace.html"), ("simtest", "guide-simtest.html"),
                 ("counterexample", "guide-counterexample.html"),
                 ("firmware-trace", "guide-firmware-trace.html"),

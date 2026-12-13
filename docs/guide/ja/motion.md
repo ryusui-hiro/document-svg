@@ -203,6 +203,8 @@ motion::render_frames(&motion, &asset, &FrameOptions::default(), &Limits::defaul
 
 MCP では `animate_svg` ツールが `action`（`validate`、`sample`、`frames`、`export`）、素材の `svg` か `path`、動きの `motion` か `motion_path`、それに速さ・動きの大きさ・色・文字の変更を受け取ります。ディスクには何も書かず、書き出しはテキストで返します。
 
+モデル自身に秒・fps・サイズ・切り出しを選ばせて動きを見せるには、`docsvg motion read` か `read_motion_video` ツールで状態を動画として読ませます。[SVG のモーションを動画としてモデルに見せる](video-read.md)を見てください。
+
 ## つまずきやすい点 {#pitfalls}
 
 > [!WARNING]
@@ -219,6 +221,7 @@ MCP では `animate_svg` ツールが `action`（`validate`、`sample`、`frames
 
 ## 関連ページ {#related}
 
+- [SVG のモーションを動画としてモデルに見せる](video-read.md): 状態をエンコードせずに動画としてモデルに読ませる。
 - [AI プロンプト向けの SVG](ai.md#code-media): すでに動く SVG を `docsvg media` と `check --at` で再生する。
 - [コマンドライン](cli.md#ai): エージェント向けのコマンド一覧。
 - [Web で SVG を使う](web.md): ページで SVG を安全に表示する。

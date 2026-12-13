@@ -213,6 +213,7 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 | `workspace_render`、`workspace_query`、`workspace_apply` | シーンを見て、正確に計測し、読んだ revision の上で変更する。上書きせず競合を返す：[視覚ワークスペース](workspace.md)を参照 |
 | `render_template` | [制作テンプレート](templates.md)に CSV か JSON の行を流し込んで全レコードを各チャネルのサイズで描き、各出力で欠けたものと編集できるまま残ったものをマニフェストに書く |
 | `condition_export`、`condition_composite` | SVG のレイアウトを画像生成モデル向けの輪郭・マスク・ID マスク画像にし、生成結果に保護した文字とロゴを戻す。[レイアウトを画像生成の条件にする](conditions.md)を参照 |
+| `read_motion_video` | 動く SVG を、秒・fps・サイズ・切り出しをモデルが選ぶ動画として読ませます。フレーム、区間の音、記録を返し、時刻付きの指摘を注釈にします。読み取り専用です。[SVG のモーションを動画としてモデルに見せる](video-read.md)を見てください |
 | `layered_asset` | レイヤーに分けた画像を検査・プレビュー・編集・部品の取り出し・書き出しし、画像のまま残るレイヤーを報告する。[画像から作るレイヤー素材](layered.md)を参照 |
 | `fabricate_profile` | SVG や DXF の輪郭から貫通穴のある板を実寸で作り、ファイルを読み戻して確かめる。[製作](fabrication.md)を見てください |
 | `simtest` | シミュレーションテスト契約を実行前に検査し、内蔵の疑似運動学アダプターで実行するか記録済みトレースを判定する（読み取りのみ）。[図面からのシミュレーションテスト](simtest.md)を見てください |
@@ -300,7 +301,7 @@ drew 2 frame(s) in frames
 - `caption-audio` は音を聞いて判定するようになりました。窓が書かれていないかどうかではなく、字幕の時間に -45 dBFS を超える音がデコード結果にないときに報告します。
 - `--json` は、字幕、音が聞こえる区間、音声コードの問題、再生しなかったもの（`animateMotion`、`begin="click"`、疑似クラス付きの CSS セレクターなど）の注記を返します。
 
-MCP では `play_media` が同じ一覧と、最大8つの秒のコマを画像で、`audio` を付ければ最大60秒の音を WAV で返します。`render_svg` は `at` を受け取ります。`docsvg prompt` は `<media>` の行に音が聞こえる区間を足します。
+MCP では `play_media` が同じ一覧と、最大8つの秒のコマを画像で、`audio` を付ければ最大60秒の音を WAV で返します。`render_svg` は `at` を受け取ります。`docsvg prompt` は `<media>` の行に音が聞こえる区間を足します。モデル自身が秒・fps・サイズ・切り出しを選び、区間の音も聞くなら、`docsvg motion read` と `read_motion_video` ツールがエンコードなしの動画として答えます。[SVG のモーションを動画としてモデルに見せる](video-read.md)を見てください。
 
 ### check がファイルの中で調べるもの {#media-security}
 

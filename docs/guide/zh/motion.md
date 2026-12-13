@@ -203,6 +203,8 @@ motion::render_frames(&motion, &asset, &FrameOptions::default(), &Limits::defaul
 
 通过 MCP，`animate_svg` 工具接受 `action`（`validate`、`sample`、`frames` 或 `export`）、素材的 `svg` 或 `path`、动效的 `motion` 或 `motion_path`，以及同样的速度、幅度、换色和文字修改。它不向磁盘写入任何内容：导出以文本返回。
 
+要让模型自己选择秒数、帧率、尺寸和裁剪来查看动效，用 `docsvg motion read` 或 `read_motion_video` 工具把状态作为视频读取：参见[把 SVG 动效作为视频给模型看](video-read.md)。
+
 ## 常见问题 {#pitfalls}
 
 > [!WARNING]
@@ -219,6 +221,7 @@ motion::render_frames(&motion, &asset, &FrameOptions::default(), &Limits::defaul
 
 ## 相关页面 {#related}
 
+- [把 SVG 动效作为视频给模型看](video-read.md)：不编码视频，把状态作为视频让模型读取。
 - [面向 AI 提示词的 SVG](ai.md#code-media)：用 `docsvg media` 和 `check --at` 回放已经会动的 SVG。
 - [命令行](cli.md#ai)：面向智能体的全部命令。
 - [在网页中使用 SVG](web.md)：在页面中安全显示 SVG。

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/motion-video-findings-1.0.schema.json",
+  "title": "Timed findings about an SVG read as a video",
+  "description": "What a model reports after reading an SVG that moves through docsvg motion read or the read_motion_video tool: each finding with its own [start_seconds, end_seconds) in the video's seconds. docsvg motion findings keeps a finding as an annotation (TimeRangeSelector, origin ai, needs_review) only when a returned frame or sound falls in its interval, and applies none when video_id or revision is not the source's current one. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "video_id", "revision", "origin", "findings"],
+  "properties": {
+    "schema": {"const": "document-svg/motion-video-findings"},
+    "schema_version": {"const": "1.0"},
+    "video_id": {"type": "string", "description": "The video_id the reads returned."},
+    "revision": {"type": "string", "description": "The revision (SHA-256) the reads returned."},
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model", "run_id", "prompt_version"],
+      "properties": {
+        "provider": {"type": ["string", "null"]},
+        "model": {"type": ["string", "null"]},
+        "run_id": {"type": ["string", "null"]},
+        "prompt_version": {"type": ["string", "null"]}
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "start_seconds", "end_seconds", "text", "label", "element_id", "confidence"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "start_seconds": {"type": "number", "minimum": 0},
+          "end_seconds": {"type": "number", "description": "Exclusive; above start_seconds."},
+          "text": {"type": "string", "minLength": 1},
+          "label": {"type": ["string", "null"]},
+          "element_id": {"type": ["string", "null"], "description": "An id of the SVG the finding is about."},
+          "confidence": {"type": ["number", "null"], "description": "As the model gives it; not a probability."}
+        }
+      }
+    }
+  }
+}
