@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="255pt" height="60pt" viewBox="0 0 255 60" data-source-format="drawio" data-source-page="1">
+  <title>Flow</title>
+  <rect width="255" height="60" fill="#FFFFFF" data-role="page-background"/>
+  <g id="drawio-page" transform="matrix(.75 0 0 .75 -7.5 -7.5)" data-content-kind="drawio-page">
+    <path id="drawio-a" d="M20 20h80v60H20Z" fill="#DAE8FC" stroke="#6C8EBF" data-content-kind="drawio-shape" data-source-id="a" data-semantic-role="rectangle"/>
+    <path id="drawio-b" d="M160 20h60v60h-60Z" fill="#ED7100" data-content-kind="drawio-shape" data-source-id="b" data-semantic-role="mxgraph.aws4.lambda"/>
+    <path d="M174 72l13-42h8l13 42h-8l-9-28-9 28Z" fill="#FFFFFF"/>
+    <path id="drawio-c" d="M280 20h60v60h-60Z" fill="#7AA116" data-content-kind="drawio-shape" data-source-id="c" data-semantic-role="mxgraph.aws4.s3"/>
+    <path d="M292 34h36l-5 34h-26Z" fill="#FFFFFF"/>
+    <path id="drawio-e1" d="M100 50h51.882" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e1"/>
+    <path id="drawio-e1-end-0" d="M158.882 50l-7 3.5v-7Z" fill="#000000" stroke="#000000" data-content-kind="drawio-edge-marker" data-source-id="e1"/>
+    <path id="drawio-e2" d="M220 50h51.882" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e2"/>
+    <path id="drawio-e2-end-0" d="M278.882 50l-7 3.5v-7Z" fill="#000000" stroke="#000000" data-content-kind="drawio-edge-marker" data-source-id="e2"/>
+  </g>
+</svg>

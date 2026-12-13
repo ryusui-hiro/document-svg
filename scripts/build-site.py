@@ -690,6 +690,7 @@ GUIDE_GROUPS = [
                 ("counterexample", "guide-counterexample.html"),
                 ("firmware-trace", "guide-firmware-trace.html"),
                 ("kernel-eval", "guide-kernel-eval.html"),
+                ("improvement-goals", "guide-improvement-goals.html"),
                 ("action-sketches", "guide-action-sketches.html"),
                 ("conditions", "guide-conditions.html"),
                 ("templates", "guide-templates.html"), ("ci", "guide-ci.html")]),

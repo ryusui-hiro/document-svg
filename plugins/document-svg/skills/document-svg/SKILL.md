@@ -149,6 +149,18 @@ ignore.
   change only the ids asked for, then `check NEW.svg --before OLD.svg --allow
   ID,ID` and undo any `unexpected-edit`.
 
+## Long runs against a goal
+
+When the user asks to improve conversion fidelity or a kernel over a long
+(for example Persistent mode) run, work only against a goal file a person
+wrote, on a dedicated branch: never push to main or merge, never edit the
+goal, corpus or references, run the required checks yourself and score every
+change with `scripts/run-docsvg.sh goal score GOAL --baseline LAST_KEPT.json
+--check ID=passed --tokens N --output cards/NNNN.json`. Keep a change only
+when the status is `accepted`; stop when `goal history` says so; end with a
+pull request draft holding `goal table`. Details:
+[references/improvement-goals.md](references/improvement-goals.md).
+
 ## Agents over MCP
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,
