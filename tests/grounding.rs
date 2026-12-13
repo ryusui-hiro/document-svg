@@ -626,3 +626,87 @@ fn the_command_line_verifies_keeps_and_draws_the_evidence() {
             .starts_with("abstained")
     );
 }
+
+#[test]
+fn quotes_cannot_bridge_uncited_text_elements() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("lines.svg");
+    std::fs::write(
+        &input,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="220" height="160">
+            <text x="10" y="20">上段</text>
+            <text x="10" y="70">中</text>
+            <text x="10" y="120">下段</text>
+        </svg>"#,
+    )
+    .unwrap();
+    let indexed = index(&input, "lines");
+    let indexes = indexed.indexes();
+    let ids: Vec<_> = indexes[0]
+        .elements
+        .iter()
+        .filter(|e| e.text_range.is_some())
+        .map(|e| e.element_id.as_str())
+        .collect();
+    let [a, b, c] = ids[..] else {
+        panic!("expected three text elements")
+    };
+    let claim = |id: &str, exact: &str, elements: &[&str]| {
+        json!({
+            "id":id, "kind":"quoted", "text":exact,
+            "citations":[{"page":1, "quote":{"exact":exact}, "elementIds":elements}]
+        })
+    };
+    let answer = json!({
+        "schemaVersion":"1.0", "answerStatus":"answered",
+        "document":{"documentId":"lines", "revision":indexed.manifest.source_sha256},
+        "claims":[
+            claim("gap","中",&[a,c]),
+            claim("skipped","段\n中\n下",&[a,c]),
+            claim("partial","上段中",&[a,c]),
+            claim("wrapped","段\n中\n下",&[c,a,b]),
+            claim("normalized","上段中",&[a,b]),
+            claim("unrestricted","中",&[]),
+        ]
+    });
+    let path = dir.path().join("answer.json");
+    std::fs::write(&path, answer.to_string()).unwrap();
+    let kept = dir.path().join("kept.json");
+    let output = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["annotate", "verify-answer"])
+        .arg(&path)
+        .arg("--input")
+        .arg(&input)
+        .arg("--json")
+        .arg("--kept")
+        .arg(&kept)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let statuses: Vec<_> = report["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            "location_mismatch",
+            "location_mismatch",
+            "location_mismatch",
+            "supported",
+            "supported",
+            "supported"
+        ]
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let kept = read(&kept);
+    let retained: Vec<_> = kept["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(retained, ["wrapped", "normalized", "unrestricted"]);
+}
