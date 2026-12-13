@@ -195,6 +195,8 @@ cargo add document-svg
 
 サーバーが使うのは、起動したフォルダーとライブラリの中だけです。ほかのフォルダーを許すには `--root DIR`（繰り返し可）を、別のライブラリを使うには `--library DIR` を付けます。
 
+OpenAI Responses API を呼ぶアプリは手元の MCP サーバーを起動できません。そのためには `docsvg mcp --transport responses`（関数ツール）と `--transport http`（`127.0.0.1` の Streamable HTTP）があります。[Responses API](responses-api.md) を見てください。
+
 ## ソースからインストールする {#source}
 
 まだリリースされていない変更を使いたいときや、document-svg 自体を開発するときは、ソースからビルドします。

@@ -680,7 +680,7 @@ GUIDE_GROUPS = [
                ("quickstart", "quickstart.html")]),
     ("guides", [("cli", "guide-cli.html"), ("library", "guide-library.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
-                ("ai", "guide-ai.html"), ("annotations", "guide-annotations.html"), ("bindings", "guide-bindings.html"),
+                ("ai", "guide-ai.html"), ("responses-api", "guide-responses-api.html"), ("annotations", "guide-annotations.html"), ("bindings", "guide-bindings.html"),
                 ("sessions", "guide-sessions.html"),
                 ("inspection-recipes", "guide-inspection-recipes.html"),
                 ("work-cards", "guide-work-cards.html"),

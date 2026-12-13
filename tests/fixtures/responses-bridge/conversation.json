@@ -1,0 +1,48 @@
+{
+  "about": "A Responses API conversation with function calls, written by hand in the shape the API documents (response objects with output items). No API was called to make it. tests/mcp_responses.rs plays it back through docsvg mcp --transport responses as a fake client.",
+  "model": "gpt-6.3-astra",
+  "user": "Convert deck.pptx, read its first slide, show me pic.svg and check ../outside.svg.",
+  "responses": [
+    {
+      "id": "resp_fake_1",
+      "object": "response",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "output": [
+        {"type": "reasoning", "id": "rs_fake_1", "summary": []},
+        {"type": "function_call", "id": "fc_fake_1", "call_id": "call_convert", "name": "convert_document", "arguments": "{\"input\":\"deck.pptx\",\"tags\":[\"q3\"]}", "status": "completed"},
+        {"type": "function_call", "id": "fc_fake_2", "call_id": "call_calendar", "name": "lookup_calendar", "arguments": "{\"day\":\"today\"}", "status": "completed"}
+      ]
+    },
+    {
+      "id": "resp_fake_2",
+      "object": "response",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "output": [
+        {"type": "function_call", "id": "fc_fake_3", "call_id": "call_read", "name": "read_pages", "arguments": "{\"input\":\"deck.pptx\",\"pages\":\"1\",\"mode\":\"text\"}", "status": "completed"},
+        {"type": "function_call", "id": "fc_fake_4", "call_id": "call_render", "name": "render_svg", "arguments": "{\"path\":\"pic.svg\"}", "status": "completed"},
+        {"type": "function_call", "id": "fc_fake_5", "call_id": "call_compose", "name": "compose_visual", "arguments": "{\"spec\":{}}", "status": "completed"}
+      ]
+    },
+    {
+      "id": "resp_fake_3",
+      "object": "response",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "output": [
+        {"type": "function_call", "id": "fc_fake_1", "call_id": "call_convert", "name": "convert_document", "arguments": "{\"input\":\"deck.pptx\",\"tags\":[\"q3\"]}", "status": "completed"},
+        {"type": "function_call", "id": "fc_fake_6", "call_id": "call_outside", "name": "check_svg", "arguments": "{\"path\":\"../outside.svg\"}", "status": "completed"}
+      ]
+    },
+    {
+      "id": "resp_fake_4",
+      "object": "response",
+      "status": "completed",
+      "model": "gpt-6.3-astra",
+      "output": [
+        {"type": "message", "id": "msg_fake_1", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "deck.pptx is converted; slide 1 is read, the picture stayed on your computer and ../outside.svg is outside the folders docsvg may use.", "annotations": []}]}
+      ]
+    }
+  ]
+}
