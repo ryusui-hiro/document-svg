@@ -26,6 +26,7 @@ use crate::ir::{
 use crate::jpeg2000::{jpx_media_type, parse_jpx_header};
 use crate::pdf_base14::standard_metrics;
 
+mod japan1;
 pub(crate) mod labels;
 
 const MAX_GRAPHICS_STACK: usize = 256;
@@ -1938,6 +1939,8 @@ struct FontDecoder {
     /// each to its CID. Text is translated to two-byte CIDs before it is
     /// drawn, so the rest of the decoder reads it as Identity.
     cid_cmap: Option<Arc<CidCMap>>,
+    /// Approximate alternative text for successfully drawn outlines only.
+    japan1_labels: Option<japan1::Labels>,
     /// The character set of a Type0 font whose /Encoding is a predefined
     /// CMap over a legacy multi-byte encoding (`90ms-RKSJ-H` is Shift_JIS,
     /// `GBK-EUC-H` is GBK), when the font is not embedded and has no
@@ -4566,7 +4569,9 @@ impl Interpreter<'_, '_> {
                         String::from_utf8_lossy(&self.text.font_name)
                     ),
                     semantic_role: "text".into(),
-                    alt_text: text.clone(),
+                    alt_text: decoder
+                        .and_then(|font| font.japan1_labels.as_ref())
+                        .map_or_else(|| text.clone(), |labels| labels.decode(bytes)),
                     blend_mode: self.state.blend_mode.clone(),
                     mask_id: self.state.mask_id.clone().unwrap_or_default(),
                     alpha_is_shape: self.state.alpha_is_shape,
@@ -8839,6 +8844,7 @@ fn build_font_decoder(
             .collect();
         code_lengths = vec![2];
     }
+    let mut japan1_labels = None;
     // An embedded CID font shown through Identity-H/V with no usable
     // ToUnicode map: its codes are CIDs, i.e. glyph indices, not UTF-16, so
     // reading them as text in the named family drew unrelated characters
@@ -8851,6 +8857,9 @@ fn build_font_decoder(
     {
         requires_outline = true;
         unicode_map = embedded_cid_unicode_map(data, cid_to_gid_map.as_deref());
+        if unicode_map.is_empty() {
+            japan1_labels = japan1::Labels::from_font(document, dictionary, data);
+        }
         if !unicode_map.is_empty() {
             code_lengths = vec![2];
         }
@@ -8871,7 +8880,12 @@ fn build_font_decoder(
         widths = decoded_cjk_widths(charset, proportional, &widths, default_width);
     }
     let byte_charset = byte_charset.map(|(charset, _)| charset);
-    if unicode_map.is_empty() && subtype == b"Type0" && byte_charset.is_none() {
+    if japan1_labels.is_some() {
+        page.warn(format!(
+            "Type0 font {} has no ToUnicode map; Adobe-Japan1 outline labels approximate JIS kana, kanji and fullwidth alphanumerics without variation selectors; other CIDs use U+FFFD",
+            String::from_utf8_lossy(name)
+        ));
+    } else if unicode_map.is_empty() && subtype == b"Type0" && byte_charset.is_none() {
         page.warn(format!(
             "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
             String::from_utf8_lossy(name)
@@ -8925,6 +8939,7 @@ fn build_font_decoder(
         identity_cid: identity_cid || cid_cmap.is_some(),
         cid_to_gid_map,
         cid_cmap,
+        japan1_labels,
         byte_charset,
     }
 }
@@ -15344,6 +15359,7 @@ mod tests {
             identity_cid: false,
             cid_to_gid_map: None,
             cid_cmap: None,
+            japan1_labels: None,
             byte_charset: None,
         }
     }
@@ -15697,6 +15713,7 @@ mod tests {
             identity_cid: false,
             cid_to_gid_map: None,
             cid_cmap: None,
+            japan1_labels: None,
             byte_charset: None,
         };
         let path = decoder
@@ -15735,6 +15752,7 @@ mod tests {
             identity_cid: false,
             cid_to_gid_map: None,
             cid_cmap: None,
+            japan1_labels: None,
             byte_charset: None,
         };
         let path = decoder
@@ -15774,6 +15792,7 @@ mod tests {
             identity_cid: true,
             cid_to_gid_map: None,
             cid_cmap: None,
+            japan1_labels: None,
             byte_charset: None,
         };
         let path = decoder
@@ -15816,6 +15835,7 @@ mod tests {
             identity_cid: false,
             cid_to_gid_map: None,
             cid_cmap: None,
+            japan1_labels: None,
             byte_charset: None,
         };
         let path = decoder
