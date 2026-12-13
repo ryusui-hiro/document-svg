@@ -829,13 +829,15 @@ fn documents_follow_the_schema() {
     let proposal: Value =
         serde_json::from_str(&std::fs::read_to_string(fixture("proposal-plate.json")).unwrap())
             .unwrap();
+    let mut glb = options();
+    glb.exports.push(ExportFormat::Glb);
     let runs = [
         (
             "plate-mm.svg",
             None,
             PlanOptions {
                 rotate_deg: Some(15.0),
-                ..options()
+                ..glb
             },
         ),
         ("plate-mm.svg", Some((&proposal, true)), options()),
@@ -945,4 +947,160 @@ fn the_command_makes_regenerates_and_refuses() {
         .unwrap();
     assert_eq!(unknown.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&unknown.stdout).contains("scale-required"));
+}
+
+/// Decode the two tightly packed accessors without using the production reader.
+fn glb_plate(bytes: &[u8], height: f64) -> Value {
+    let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[..4], b"glTF");
+    assert_eq!(u32_at(4), 2);
+    assert_eq!(u32_at(8), bytes.len());
+    let end = 20 + u32_at(12);
+    assert_eq!(end % 4, 0);
+    assert_eq!(&bytes[16..20], b"JSON");
+    let root: Value = serde_json::from_slice(&bytes[20..end]).unwrap();
+    assert_eq!(&bytes[end + 4..end + 8], b"BIN\0");
+    let start = end + 8;
+    assert_eq!(start + u32_at(end), bytes.len());
+    assert_eq!(root["buffers"][0]["byteLength"], u32_at(end));
+    assert!(root["buffers"][0].get("uri").is_none());
+    assert!(!root.to_string().contains("plate-mm.svg"));
+    let indices = start + root["bufferViews"][1]["byteOffset"].as_u64().unwrap() as usize;
+    assert_eq!(
+        indices - start,
+        12 * root["accessors"][0]["count"].as_u64().unwrap() as usize
+    );
+    assert_eq!(
+        bytes.len() - indices,
+        4 * root["accessors"][1]["count"].as_u64().unwrap() as usize
+    );
+    let triangles: Vec<_> = (indices..bytes.len())
+        .step_by(12)
+        .map(|i| {
+            [i, i + 4, i + 8].map(|j| {
+                let pos = start + 12 * u32_at(j);
+                assert!(pos + 12 <= indices);
+                [pos, pos + 4, pos + 8].map(|k| f32::from_bits(u32_at(k) as u32) as f64)
+            })
+        })
+        .collect();
+    let (min, max) = bounds(&triangles);
+    for (name, actual, want) in [
+        ("min", min, [0., 0., -0.060]),
+        ("max", max, [0.120, height / 1000., 0.]),
+    ] {
+        for k in 0..3 {
+            assert!((actual[k] - want[k]).abs() < 1e-8);
+            assert_eq!(
+                root["accessors"][0][name][k].as_f64().unwrap() as f32,
+                actual[k] as f32
+            );
+        }
+    }
+    // Inverse rotation, in mm. Reflection or reversed winding negates volume.
+    let mm: Vec<_> = triangles
+        .iter()
+        .map(|t| t.map(|[x, y, z]| [x * 1000., -z * 1000., y * 1000.]))
+        .collect();
+    let (lo, hi) = hole_radius(&mm, [100., 20.], 5.);
+    assert!(close(lo, 4.) && close(hi, 4.));
+    let volume = mm
+        .iter()
+        .map(|[a, b, c]| {
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+                + a[1] * (b[2] * c[0] - b[0] * c[2])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])
+        })
+        .sum::<f64>()
+        / 6.;
+    assert!((volume / height - (7200. - 16. * std::f64::consts::PI)).abs() < 0.3);
+    root["nodes"][0]["extras"].clone()
+}
+
+#[test]
+fn glb_cli_keeps_dimensions_orientation_and_recipe_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixture("plate-mm.svg");
+    let original = std::fs::read(&source).unwrap();
+    for (unit, thickness) in [("mm", 3.), ("in", 3. / 25.4)] {
+        let out = dir.path().join(unit);
+        let made = docsvg()
+            .arg("fabricate")
+            .arg(&source)
+            .args([
+                "--unit",
+                unit,
+                "--thickness",
+                &thickness.to_string(),
+                "--formats",
+                "glb",
+                "--output",
+            ])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let recipe = out.join("fabrication.json");
+        let saved = std::fs::read(&recipe).unwrap();
+        let document: FabricationDocument = serde_json::from_slice(&saved).unwrap();
+        let file = &result(&document).outputs[1];
+        assert!(file.readback.as_ref().unwrap().passed && file.dimensional && !file.editable);
+        let bytes = std::fs::read(out.join("part.glb")).unwrap();
+        let extras = glb_plate(&bytes, 3.);
+        assert_eq!(extras["frameUnit"], unit);
+        assert_eq!(extras["sourceSha256"], document.source.sha256);
+        assert_eq!(
+            extras["partId"],
+            format!("sha256:{}#part", document.source.sha256)
+        );
+        if unit == "mm" {
+            for h in [3, 6] {
+                let next = dir.path().join(h.to_string());
+                let again = docsvg()
+                    .args(["fabricate", "--plan"])
+                    .arg(&recipe)
+                    .args(["--set", &format!("thickness={h}"), "--output"])
+                    .arg(&next)
+                    .output()
+                    .unwrap();
+                assert!(again.status.success(), "{again:?}");
+                let replay = std::fs::read(next.join("part.glb")).unwrap();
+                assert_eq!(glb_plate(&replay, h.into()), extras);
+                assert_eq!(replay == bytes, h == 3);
+                assert_eq!(saved, std::fs::read(&recipe).unwrap());
+            }
+        }
+        let model = fabrication::evaluate(&document).model.unwrap();
+        let expected = readback::Expected::from_document(&document, &model);
+        let damaged = out.join("damaged.glb");
+        let mut corrupt = bytes;
+        let n = corrupt.len();
+        corrupt[n - 4..].fill(255);
+        std::fs::write(&damaged, corrupt).unwrap();
+        assert!(!readback::check_mesh_file(&damaged, &expected).passed);
+    }
+    assert_eq!(original, std::fs::read(&source).unwrap());
+}
+
+#[test]
+fn glb_is_opt_in_and_refuses_open_or_uncalibrated_outlines() {
+    let dir = tempfile::tempdir().unwrap();
+    let default = run("plate-mm.svg", &PlanOptions::default(), dir.path());
+    assert_eq!(result(&default).status, Status::Ok);
+    assert!(!dir.path().join("part.glb").exists());
+    for name in ["open-contour.svg", "scaled-rotated.svg"] {
+        let out = dir.path().join(name);
+        let refused = docsvg()
+            .arg("fabricate")
+            .arg(fixture(name))
+            .args(["--formats", "glb", "--output"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(!out.join("part.glb").exists());
+        let doc: Value =
+            serde_json::from_slice(&std::fs::read(out.join("fabrication.json")).unwrap()).unwrap();
+        assert_eq!(doc["result"]["status"], "refused");
+    }
 }

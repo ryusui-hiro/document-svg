@@ -39,6 +39,7 @@ mod evaluate;
 mod export;
 mod extract;
 pub mod geometry;
+mod glb;
 pub mod readback;
 mod triangulate;
 
@@ -463,10 +464,12 @@ pub enum ExportFormat {
     Dxf,
     /// A top view as SVG, to look at only.
     Svg,
+    /// Binary glTF in metres, Y up.
+    Glb,
 }
 
 impl ExportFormat {
-    pub const NAMES: [&'static str; 5] = ["stl", "stl-ascii", "obj", "dxf", "svg"];
+    pub const NAMES: [&'static str; 6] = ["stl", "stl-ascii", "obj", "dxf", "svg", "glb"];
 
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
@@ -476,6 +479,7 @@ impl ExportFormat {
             "obj" => Some(Self::Obj),
             "dxf" => Some(Self::Dxf),
             "svg" => Some(Self::Svg),
+            "glb" => Some(Self::Glb),
             _ => None,
         }
     }
@@ -487,12 +491,13 @@ impl ExportFormat {
             Self::Obj => "part.obj",
             Self::Dxf => "profile.dxf",
             Self::Svg => "preview.svg",
+            Self::Glb => "part.glb",
         }
     }
 
     fn capability(self) -> Capability {
         match self {
-            Self::Stl | Self::StlAscii | Self::Obj => Capability::Mesh,
+            Self::Stl | Self::StlAscii | Self::Obj | Self::Glb => Capability::Mesh,
             Self::Dxf => Capability::Profile2d,
             Self::Svg => Capability::VisualPreview,
         }
@@ -625,7 +630,7 @@ pub struct OutputFile {
     pub capability: Capability,
     /// Whether changing it changes the part: only the operation history is.
     pub editable: bool,
-    /// Whether its coordinates are real lengths in the frame's unit.
+    /// Whether its coordinates are real lengths (metres in GLB, the frame’s unit otherwise).
     pub dimensional: bool,
     /// The independent read-back check; absent for files not checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1275,14 +1280,16 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
             match format {
                 ExportFormat::Stl => std::fs::write(&path, mesh.to_binary_stl())?,
                 ExportFormat::StlAscii => std::fs::write(&path, mesh.to_ascii_stl())?,
+                ExportFormat::Glb => std::fs::write(&path, glb::encode(&mesh, &document)?)?,
                 ExportFormat::Obj => std::fs::write(&path, mesh.to_obj())?,
                 ExportFormat::Dxf => std::fs::write(&path, export::profile_dxf(model))?,
                 ExportFormat::Svg => std::fs::write(&path, export::preview_svg(model))?,
             }
             let readback = match format {
-                ExportFormat::Stl | ExportFormat::StlAscii | ExportFormat::Obj => {
-                    Some(readback::check_mesh_file(&path, &expected))
-                }
+                ExportFormat::Stl
+                | ExportFormat::StlAscii
+                | ExportFormat::Obj
+                | ExportFormat::Glb => Some(readback::check_mesh_file(&path, &expected)),
                 ExportFormat::Dxf => Some(readback::check_dxf_file(&path, &expected)),
                 ExportFormat::Svg => None,
             };
@@ -1312,7 +1319,7 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
         }
     }
     let has = |capability: Capability| outputs.iter().any(|out| out.capability == capability);
-    let capabilities = OutputCapabilities {
+    let mut capabilities = OutputCapabilities {
         operation_history: true,
         mesh: has(Capability::Mesh),
         profile_2d: has(Capability::Profile2d),
@@ -1326,6 +1333,9 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
             "No STEP or other B-rep solid is written.".to_string(),
         ],
     };
+    if document.exports.contains(&ExportFormat::Glb) {
+        capabilities.notes.push("GLB is a non-parametric mesh in metres, Y up: placed (x, y, z) maps to (x, z, -y) before unit conversion.".into());
+    }
     document.result = Some(FabricationResult {
         status,
         reasons,

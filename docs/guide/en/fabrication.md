@@ -50,6 +50,17 @@ let options = PlanOptions {
 let document = fabricate(Path::new("plate.svg"), Path::new("out"), &options, None)?;
 ```
 
+## Import a part into Blender {#glb}
+
+```bash
+docsvg fabricate plate.svg --thickness 3 --formats glb --output prop
+docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6mm
+```
+
+Open `prop/part.glb` in Blender using **File → Import → glTF 2.0**. The placed point `(x, y, z)` becomes `(x, z, -y)` in metres, without mirroring or recentering. Read-back reverses this rotation and checks the float32 mesh against the original tolerance. The default exports remain STL, DXF and SVG.
+
+The node’s `extras` identify the source revision by SHA-256 and point to the contours and operations in `fabrication.json`, not a local path or embedded drawing. The single part’s `partId` stays the same for edits to this recipe, not for different drawing bytes. Keep the recipe to regenerate the part; GLB itself is not parametric CAD.
+
 ## Size, units and axes {#units}
 
 An SVG `px`, `pt` or unitless length is a screen or page unit, not a physical one, so docsvg does not take it as a size. Where the size comes from is recorded as `frame.scale_status`:
@@ -101,6 +112,7 @@ A number may be a value or `{"param": "thickness"}`, the name of an entry in `pa
 |---|---|---|
 | `fabrication.json` | `operation-history` | The operations and parameters: edit and run again. Schema: `schemas/fabrication-1.0.schema.json` |
 | `part.stl`, `part.ascii.stl`, `part.obj` | `mesh` | A closed triangle mesh in the part's unit, placed. Printable, but without operations or parameters |
+| `part.glb` | `mesh` | Closed mesh in metres, Y up. Import it as glTF 2.0. |
 | `profile.dxf` | `profile2d` | The 2D cutting outline (DXF R12, `$INSUNITS` set, holes on layer `CUT_INNER`, round holes as circles), before placement |
 | `preview.svg` | `visual-preview` | A top view to look at; not a manufacturing file |
 
