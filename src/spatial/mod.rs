@@ -557,7 +557,7 @@ fn validate_spec(spec: &Spec, checks: &mut Vec<Check>) {
         checks.push(Check::error(
             "out-of-range",
             format!(
-                "no 8-bit pixel reads as {} under free_thresh {} and occupied_thresh {} with negate {}: Nav2 Jazzy's map_server compares the pixel's occupancy (v / 255 as a float, 1 - that unless negate) with the thresholds as floats, occupied when >= occupied_thresh and free when <= free_thresh",
+                "no 8-bit pixel reads as {} under both Nav2 Jazzy's and Humble's map_server with free_thresh {}, occupied_thresh {} and negate {}: Jazzy compares the pixel's occupancy (v / 255 as a float, 1 - that unless negate) with the thresholds as floats, occupied when >= occupied_thresh and free when <= free_thresh; Humble compares it as a double, occupied when > occupied_thresh and free when < free_thresh",
                 state.name(),
                 map.free_thresh,
                 map.occupied_thresh,

@@ -9,6 +9,12 @@
 //! otherwise. The thresholds are read as doubles and compared as floats.
 //! [`decode`] is that rule. Written from the source, not checked against a
 //! running map_server.
+//!
+//! The writer also requires each grey to read as its state under Humble's
+//! map_server, which compares `1.0 - v / 255.0` (`v / 255.0` with
+//! `negate: 1`) in double precision, occupied when `> occupied_thresh` and
+//! free when `< free_thresh` (`decode_humble`), so a grey on a boundary
+//! cannot change state between the two versions.
 
 use std::fmt::Write as _;
 
@@ -72,12 +78,32 @@ pub fn decode(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> Oc
     }
 }
 
+/// Nav2 Humble map_server's trinary reading of pixel `v`: the occupancy
+/// in double precision, occupied when strictly above `occupied_thresh`,
+/// free when strictly below `free_thresh`. Only the writer uses it, so that
+/// a written grey means the same state under Humble as under [`decode`].
+fn decode_humble(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> Occupancy {
+    let shade = f64::from(v) / 255.0;
+    let occupancy = if negate { shade } else { 1.0 - shade };
+    if occupancy > occupied_thresh {
+        Occupancy::Occupied
+    } else if occupancy < free_thresh {
+        Occupancy::Free
+    } else {
+        Occupancy::Unknown
+    }
+}
+
 /// The pixel written for each state (free, occupied, unknown): 254, 0 and
-/// 205 (map_saver's values; 0, 254 and 50 with `negate`) when [`decode`]
-/// reads them back as meant, otherwise the nearest values that do. The
-/// error is the first state no 8-bit value reads as.
+/// 205 (map_saver's values; 0, 254 and 50 with `negate`) when both
+/// [`decode`] (Jazzy) and Humble's strict double rule read them back as
+/// meant, otherwise the nearest values that do. The error is the first
+/// state no 8-bit value reads as under both.
 pub fn pixels(negate: bool, occupied_thresh: f64, free_thresh: f64) -> Result<[u8; 3], Occupancy> {
-    let reads = |v: u8, want: Occupancy| decode(v, negate, occupied_thresh, free_thresh) == want;
+    let reads = |v: u8, want: Occupancy| {
+        decode(v, negate, occupied_thresh, free_thresh) == want
+            && decode_humble(v, negate, occupied_thresh, free_thresh) == want
+    };
     let pick = |preferred: u8, want: Occupancy| {
         if reads(preferred, want) {
             return Ok(preferred);
@@ -358,6 +384,27 @@ mod tests {
         cell
     }
 
+    /// Nav2 Humble's map_server in trinary mode, from the same file before
+    /// Jazzy, sharing nothing with [`decode_humble`]:
+    ///
+    /// ```text
+    /// double occ = (negate ? shade : 1.0 - shade);   // shade = v / 255.0
+    /// if (occupied_thresh < occ) value = OCCUPIED;
+    /// else if (occ < free_thresh) value = FREE;
+    /// else value = UNKNOWN;
+    /// ```
+    fn humble(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> i8 {
+        let shade = f64::from(v) / 255.0;
+        let occ = if negate { shade } else { 1.0 - shade };
+        if occupied_thresh < occ {
+            100
+        } else if occ < free_thresh {
+            0
+        } else {
+            -1
+        }
+    }
+
     /// Thresholds worth trying: the defaults, both ends, round decimals and
     /// every k/255, where a pixel lands exactly on a threshold.
     fn thresholds() -> Vec<f64> {
@@ -443,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn written_pixels_read_back_under_jazzy_or_are_refused() {
+    fn written_pixels_read_back_under_jazzy_and_humble_or_are_refused() {
         let list = thresholds();
         for negate in [false, true] {
             for &free in &list {
@@ -451,25 +498,27 @@ mod tests {
                     if free >= occupied {
                         continue;
                     }
-                    let exists =
-                        |want: i8| (0..=255u8).any(|v| jazzy(v, negate, occupied, free) == want);
+                    let both = |v: u8| {
+                        let cell = jazzy(v, negate, occupied, free);
+                        (cell == humble(v, negate, occupied, free)).then_some(cell)
+                    };
+                    let exists = |want: i8| (0..=255u8).any(|v| both(v) == Some(want));
                     let all = exists(0) && exists(100) && exists(-1);
                     let at =
                         format!("negate {negate} occupied_thresh {occupied} free_thresh {free}");
                     match pixels(negate, occupied, free) {
                         Ok([fp, op, up]) => {
-                            assert!(all, "written although Jazzy has no pixel for a state: {at}");
-                            assert_eq!(jazzy(fp, negate, occupied, free), 0, "free {fp}: {at}");
-                            assert_eq!(
-                                jazzy(op, negate, occupied, free),
-                                100,
-                                "occupied {op}: {at}"
+                            assert!(
+                                all,
+                                "written although no grey reads as a state under both: {at}"
                             );
-                            assert_eq!(jazzy(up, negate, occupied, free), -1, "unknown {up}: {at}");
+                            assert_eq!(both(fp), Some(0), "free {fp}: {at}");
+                            assert_eq!(both(op), Some(100), "occupied {op}: {at}");
+                            assert_eq!(both(up), Some(-1), "unknown {up}: {at}");
                         }
                         Err(state) => assert!(
                             !exists(state.value()),
-                            "refused for {} although Jazzy reads a grey so: {at}",
+                            "refused for {} although a grey reads so under both: {at}",
                             state.name()
                         ),
                     }
@@ -479,7 +528,25 @@ mod tests {
     }
 
     #[test]
-    fn custom_thresholds_pick_greys_jazzy_reads_as_meant() {
+    fn decode_humble_matches_humble_for_every_pixel() {
+        let list = thresholds();
+        for negate in [false, true] {
+            for &free in &list {
+                for &occupied in &list {
+                    for v in 0..=255u8 {
+                        assert_eq!(
+                            decode_humble(v, negate, occupied, free).value(),
+                            humble(v, negate, occupied, free),
+                            "{v} negate {negate} occupied_thresh {occupied} free_thresh {free}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn custom_thresholds_pick_greys_jazzy_and_humble_read_as_meant() {
         // Defaults: map_saver's values, whatever the fix.
         assert_eq!(pixels(false, 0.65, 0.196), Ok([254, 0, 205]));
         assert_eq!(pixels(true, 0.65, 0.196), Ok([0, 254, 50]));
@@ -489,9 +556,13 @@ mod tests {
         assert_eq!(pixels(false, 0.65, 0.4), Ok([254, 0, 152]));
         // 50 is occupied under Jazzy with occupied_thresh 50/255.
         assert_eq!(pixels(true, 50.0 / 255.0, 0.1), Ok([0, 254, 49]));
-        // The ends can be written.
-        assert_eq!(pixels(false, 1.0, 0.0), Ok([255, 0, 205]));
-        assert_eq!(pixels(true, 1.0, 0.0), Ok([0, 255, 50]));
+        // Jazzy reads 255 as free at free_thresh 0 and 0 as occupied at
+        // occupied_thresh 1, but Humble's strict comparisons read nothing
+        // as free below 0 or occupied above 1: the ends are refused.
+        assert_eq!(pixels(false, 1.0, 0.0), Err(Occupancy::Free));
+        assert_eq!(pixels(true, 1.0, 0.0), Err(Occupancy::Free));
+        assert_eq!(pixels(false, 1.0, 0.196), Err(Occupancy::Occupied));
+        assert_eq!(pixels(true, 1.0, 0.196), Err(Occupancy::Occupied));
         // 0.2 and 0.2000001 are apart as doubles, but 51 is the only grey
         // between them and Jazzy reads it as free: nothing is unknown.
         assert_eq!(pixels(true, 0.2000001, 0.2), Err(Occupancy::Unknown));
@@ -508,6 +579,33 @@ mod tests {
         assert_eq!(decode(unknown, false, 0.65, 0.25), Occupancy::Unknown);
         // Thresholds that leave no band for unknown cannot be written.
         assert!(pixels(false, 0.2, 0.3).is_err());
+    }
+
+    #[test]
+    fn jazzy_trinary_includes_thresholds_after_float_conversion() {
+        use Occupancy::{Free, Occupied, Unknown};
+        // Independent Eigen results: negate 1 at 51/255 and 204/255,
+        // and negate 0 with the same bytes in reverse.
+        for negate in [false, true] {
+            for (v, want) in [
+                (50, Free),
+                (51, Free),
+                (52, Unknown),
+                (203, Unknown),
+                (204, Occupied),
+                (205, Occupied),
+            ] {
+                let byte = if negate { v } else { 255 - v };
+                assert_eq!(decode(byte, negate, 0.8, 0.2), want);
+            }
+        }
+        // A double comparison or (255 - v) / 255 changes this result.
+        assert_eq!(decode(153, false, 0.65, 0.39999999), Free);
+        // No 8-bit grey satisfies both readers inside this narrow band.
+        assert_eq!(pixels(true, 0.200000001, 0.2), Err(Unknown));
+        // Legacy strict readers still need a genuinely free/occupied byte.
+        assert_eq!(pixels(false, 0.65, 0.0), Err(Free));
+        assert_eq!(pixels(true, 1.0, 0.2), Err(Occupied));
     }
 
     #[test]

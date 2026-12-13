@@ -62,6 +62,13 @@ struct ReadMap {
 }
 
 impl ReadMap {
+    /// [`ReadMap::load`], also checking the YAML's `negate`.
+    fn load_with_negate(dir: &Path, yaml: &str, negate: bool) -> Self {
+        let map = Self::load(dir, yaml);
+        assert_eq!(map.negate, negate, "{yaml} negate");
+        map
+    }
+
     fn load(dir: &Path, yaml: &str) -> Self {
         let text = std::fs::read_to_string(dir.join(yaml)).unwrap();
         let field = |key: &str| {
@@ -140,6 +147,22 @@ fn jazzy_trinary(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) ->
         state = "free";
     }
     state
+}
+
+/// nav2_map_server/src/map_io.cpp (Humble), `loadMapFromFile`, trinary
+/// mode: `occ` is the grey level over 255.0 in double, `1.0 - ` it unless
+/// negate, occupied when `occupied_thresh < occ`, free when
+/// `occ < free_thresh`, unknown otherwise.
+fn humble_trinary(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> &'static str {
+    let shade = f64::from(v) / 255.0;
+    let occ = if negate { shade } else { 1.0 - shade };
+    if occupied_thresh < occ {
+        "occupied"
+    } else if occ < free_thresh {
+        "free"
+    } else {
+        "unknown"
+    }
 }
 
 /// The distinct pixel values of a binary PGM written as "P5\n<w> <h>\n255\n".
@@ -437,6 +460,16 @@ fn bad_calibrations_and_regions_are_refused_with_reasons() {
             Box::new(|v| v["map"]["free_thresh"] = json!(0.9)),
         ),
         (
+            "out-of-range",
+            Box::new(|v| {
+                // 51/255 is in the legacy band, but the two limits round
+                // to the same float in Jazzy. No unknown pixel exists.
+                v["map"]["negate"] = json!(1);
+                v["map"]["free_thresh"] = json!(0.2);
+                v["map"]["occupied_thresh"] = json!(0.200000001);
+            }),
+        ),
+        (
             "open-region",
             Box::new(|v| v["rules"] = json!([{"class": "keepout", "ids": ["wp-1"]}])),
         ),
@@ -589,19 +622,16 @@ fn custom_thresholds_read_back_under_nav2_jazzy_rules() {
     let folder = tempfile::tempdir().unwrap();
     // (negate, occupied_thresh, free_thresh, map greys, mask greys)
     type Case = (u8, f64, f64, &'static [u8], &'static [u8]);
-    let cases: [Case; 7] = [
+    let cases: [Case; 5] = [
         // #422: 51 = 0.2 x 255 is free under Jazzy, not unknown.
         (1, 0.65, 0.2, &[0, 52, 254], &[0, 254]),
         // 153 = (1 - 0.4) x 255 is free under Jazzy.
         (0, 0.65, 0.4, &[0, 152, 254], &[0, 254]),
         // 50 with negate is occupied under Jazzy at 50/255.
         (1, 50.0 / 255.0, 0.1, &[0, 49, 254], &[0, 254]),
-        // 254 with negate is occupied at 254/255: the mask keeps 254.
-        (1, 254.0 / 255.0, 0.1, &[0, 50, 254], &[0, 254]),
-        // The ends: free only at 255 (0 with negate), occupied only at 0
-        // (255 with negate).
-        (0, 1.0, 0.0, &[0, 205, 255], &[0, 255]),
-        (1, 1.0, 0.0, &[0, 50, 255], &[0, 255]),
+        // 254 with negate is occupied at 254/255 under Jazzy, but Humble
+        // needs more than 254/255: occupied is 255, in the mask as well.
+        (1, 254.0 / 255.0, 0.1, &[0, 50, 255], &[0, 255]),
         (0, 0.8, 0.2, &[0, 203, 254], &[0, 254]),
     ];
     for (index, (negate, occupied, free, map_values, mask_values)) in cases.into_iter().enumerate()
@@ -630,6 +660,11 @@ fn custom_thresholds_read_back_under_nav2_jazzy_rules() {
                 jazzy_trinary(pixel, negate == 1, occupied, free),
                 want,
                 "{at}: {pixel}"
+            );
+            assert_eq!(
+                humble_trinary(pixel, negate == 1, occupied, free),
+                want,
+                "Humble {at}: {pixel}"
             );
         }
         let map = ReadMap::load(&out, "map.yaml");
@@ -766,12 +801,17 @@ fn verify_reads_a_grey_on_the_free_boundary_as_free() {
 #[test]
 fn thresholds_no_grey_can_meet_after_float_rounding_are_refused() {
     let folder = tempfile::tempdir().unwrap();
-    for (index, (negate, occupied, free)) in [
+    for (index, (negate, occupied, free, state)) in [
         // Apart as doubles, but the only grey between them, 51, is free
         // under Jazzy's float comparison.
-        (1, 0.2000001, 0.2),
+        (1, 0.2000001, 0.2, "unknown"),
         // No grey lies strictly between 0.4 and 0.403.
-        (0, 0.403, 0.4),
+        (0, 0.403, 0.4, "unknown"),
+        // The ends: Jazzy reads 255 (0 with negate) as free at 0, but
+        // Humble reads nothing as free below 0 or occupied above 1.
+        (0, 1.0, 0.0, "free"),
+        (1, 1.0, 0.0, "free"),
+        (0, 1.0, 0.196, "occupied"),
     ]
     .into_iter()
     .enumerate()
@@ -788,8 +828,9 @@ fn thresholds_no_grey_can_meet_after_float_rounding_are_refused() {
             .iter()
             .find(|r| r.starts_with("out-of-range"))
             .unwrap_or_else(|| panic!("{:?}", manifest.reasons));
-        assert!(reason.contains("unknown"), "{reason}");
+        assert!(reason.contains(state), "{reason}");
         assert!(reason.contains("Jazzy"), "{reason}");
+        assert!(reason.contains("Humble"), "{reason}");
         assert!(!out.join("map.pgm").exists());
         assert!(!out.join("map.yaml").exists());
     }
@@ -1179,6 +1220,66 @@ fn documents_follow_the_schema() {
     let bad = json!({"schema": "document-svg/spatial-spec", "schema_version": "1.0", "calibration": {"revision": "r", "map_unit": "px"}});
     validate(&schema, &schema, &bad, "$", &mut problems);
     assert!(!problems.is_empty());
+}
+
+#[test]
+fn command_line_keeps_unknown_cells_off_jazzy_thresholds() {
+    // Expected bytes independently evaluated with Jazzy's Eigen masks.
+    // Before: 153 and 51 read as free, 50 as occupied.
+    for (negate, free, occupied, unknown) in [
+        (false, 0.4, 0.65, 152),
+        (true, 0.2, 0.65, 52),
+        (true, 0.05, 50.0 / 255.0, 49),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let out = folder.path().join("map");
+        let path = folder.path().join("custom.json");
+        let mut value = spec_value("floor-mm.spec.json");
+        value["map"]["negate"] = json!(u8::from(negate));
+        value["map"]["free_thresh"] = json!(free);
+        value["map"]["occupied_thresh"] = json!(occupied);
+        std::fs::write(&path, value.to_string()).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .args(["spatial", "map"])
+            .arg(fixture("floor-mm.svg"))
+            .arg("--spec")
+            .arg(path)
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let map = ReadMap::load_with_negate(&out, "map.yaml", negate);
+        let mask = ReadMap::load_with_negate(&out, "keepout_mask.yaml", negate);
+        for image in [&map, &mask] {
+            assert_eq!(image.free_thresh, free);
+            assert!((image.occupied_thresh - occupied).abs() < f64::EPSILON);
+        }
+        // Check the entire palette as well as the floor's known world points.
+        let palette = |image: &ReadMap| {
+            let mut bytes = image.pixels.clone();
+            bytes.sort_unstable();
+            bytes.dedup();
+            bytes
+        };
+        assert_eq!(palette(&map), [0, unknown, 254]);
+        assert_eq!(palette(&mask), [0, 254]);
+        // Every written grey means the same state under Jazzy and Humble.
+        for v in palette(&map) {
+            assert_eq!(
+                jazzy_trinary(v, negate, occupied, free),
+                humble_trinary(v, negate, occupied, free),
+                "{v} negate {negate} occupied_thresh {occupied} free_thresh {free}"
+            );
+        }
+        check_floor(&map, &mask, |b| to_map(b, 30.0, [2.0, -3.0]));
+        let verify = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .args(["spatial", "verify"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(verify.status.success(), "{verify:?}");
+    }
 }
 
 #[test]
