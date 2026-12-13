@@ -113,6 +113,10 @@ if (result.needsReview) {
 每一页也有自己的 `page.warnings`。重要文档请先和原件对照再使用。
 即使没有警告，也不保证和用 Office 打开时逐像素一致。比如文字会使用显示环境中已有的字体。
 
+对于 SXF 图纸，可通过 `page.sourceReport?.partial` 判断是否有未绘制的元素。
+该报告并非所有格式都有，内部字段名（如 `unresolved_references`）与 `conversion.json` 一致。
+`result.partial` 则仅在请求 `textSpans` 时表示文本范围是否因达到上限而被截断。
+
 ## 添加复制按钮
 
 ```js

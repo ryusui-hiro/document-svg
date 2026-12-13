@@ -432,6 +432,11 @@ export interface PageReport {
   warningCount: number
   warnings: Array<string>
   estimatedIrBytes: number
+  /**
+   * Optional source diagnostics, with the same keys as conversion.json's
+   * source_report. For SXF, partial means drawing elements were left out.
+   */
+  sourceReport?: Record<string, unknown> & { kind?: string; partial?: boolean }
 }
 
 /** Options for `hitTest` and `mapPoint`. */
@@ -512,6 +517,11 @@ export interface PreviewPage {
   warningCount: number
   warnings: Array<string>
   estimatedIrBytes: number
+  /**
+   * Optional source diagnostics, with the same keys as conversion.json's
+   * source_report. For SXF, partial means drawing elements were left out.
+   */
+  sourceReport?: Record<string, unknown> & { kind?: string; partial?: boolean }
   /**
    * Present when `textSpans` was set: text boxes read back from the SVG,
    * with estimated widths.

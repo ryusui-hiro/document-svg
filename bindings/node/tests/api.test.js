@@ -220,7 +220,45 @@ test('converts a PDF and returns the JavaScript report shape', async () => {
 
   assert.equal(report.sourceFormat, 'pdf')
   assert.equal(report.pageCount, 1)
+  assert.equal(Object.hasOwn(report.pages[0], 'sourceReport'), false)
+  const pdf = await preview(input)
+  assert.equal(Object.hasOwn(pdf.pages[0], 'sourceReport'), false)
   await access(path.join(output, report.pages[0].svg))
+})
+
+test('convert and preview preserve SXF reports independently of span truncation', async (t) => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), 'document-svg-sxf-'))
+  t.after(() => rm(temporary, { recursive: true, force: true }))
+  for (const name of ['partial.p21', 'sheet_views.p21', 'pair.sfc']) {
+    const input = path.resolve(__dirname, '../../../tests/fixtures/sxf', name)
+    const output = path.join(temporary, name)
+    const converted = await convert(input, output)
+    const manifest = JSON.parse(await readFile(path.join(output, 'conversion.json'), 'utf8'))
+    const expected = manifest.pages[0].source_report
+    assert.equal(expected.kind, 'sxf-sheet')
+    assert.deepEqual(converted.pages[0].sourceReport, expected)
+    const plain = await preview(input)
+    assert.deepEqual(plain.pages[0].sourceReport, expected)
+    assert.equal(plain.partial, undefined)
+    assert.deepEqual(plain.pages[0].warnings, manifest.pages[0].warnings)
+    const warned = manifest.warnings.length > 0 || manifest.pages.some((page) => page.warnings.length > 0)
+    assert.equal(plain.needsReview, warned)
+
+    // An incomplete drawing can have all its spans, and vice versa.
+    const truncate = name === 'sheet_views.p21'
+    const withSpans = await preview(input, { textSpans: true, maxPageTextSpans: truncate ? 1 : 100 })
+    assert.deepEqual(withSpans.pages[0].sourceReport, expected)
+    assert.equal(withSpans.partial, truncate)
+    assert.equal(withSpans.pages[0].textSpansTruncated, truncate)
+    if (name === 'partial.p21') {
+      assert.equal(withSpans.pages[0].sourceReport.partial, true)
+      assert.equal(expected.sheet.id, '#150')
+      assert.ok(expected.unsupported.some((item) => item.entity === 'ELLIPSE' && item.count === 1))
+      assert.ok(expected.unresolved_references.some((message) => message.includes('#999')))
+    } else if (truncate) {
+      assert.equal(withSpans.pages[0].sourceReport.partial, false)
+    }
+  }
 })
 
 test('previews PDF JPX embedded alpha through the Node.js API', async () => {
