@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 mod binding_cli;
 mod counterexample_cli;
 mod fwtrace_cli;
+mod grounding_cli;
 mod kernel_eval_cli;
 mod layered_cli;
 mod motion_cli;
@@ -430,7 +431,7 @@ enum TemplateCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, simtest, counterexample, firmware_trace, kernel_eval, spatial_map, plan_work, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply, validate_work_card, validate_action_sketch.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, simtest, counterexample, firmware_trace, kernel_eval, spatial_map, plan_work, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, verify_answer, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply, validate_work_card, validate_action_sketch.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.

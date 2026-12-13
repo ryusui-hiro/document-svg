@@ -1,0 +1,210 @@
+//! Numbers and units read from claims and from the document's text.
+//!
+//! Text is read after the `hyphenation` normalisation (see
+//! [`super::normalize`]), so full-width digits count as digits. A number is
+//! ASCII digits, optionally grouped in threes by commas (`1,200,000`), with
+//! an optional decimal part (`3.5`). A minus sign (U+002D or U+2212) right
+//! before it, after a space, an opening bracket or the start, makes it
+//! negative. Digits that are part of an identifier are not numbers: right
+//! after an ASCII letter (`IP54`, `A1`), or after `-`, `_` or `/` that
+//! follows a letter or digit (`A-1`, `Q-2026-0042`, `5Y7/1`), or right
+//! before `-`, `_` or `/` and a letter or digit (`2026-12`).
+//!
+//! A unit belongs to a number when the text right after it (past spaces)
+//! starts with the unit and does not go on with an ASCII letter, or the
+//! text right before it (past spaces) ends with the unit, for currency
+//! signs such as `¥` and `$`.
+
+use super::normalize::{MatchLevel, normalize_str};
+
+/// One number found in text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NumberToken {
+    pub value: f64,
+    /// As written, after normalisation.
+    pub text: String,
+    /// `[start, end)` in the normalised text, in characters.
+    pub range: [usize; 2],
+}
+
+fn is_separator(c: char) -> bool {
+    matches!(c, '-' | '_' | '/')
+}
+
+/// The numbers in `text`, which must already be normalised.
+#[must_use]
+pub fn numbers_in(chars: &[char]) -> Vec<NumberToken> {
+    let mut found = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        if !chars[index].is_ascii_digit()
+            || (index > 0 && (chars[index - 1].is_ascii_digit() || chars[index - 1] == '.'))
+        {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        let mut end = index;
+        while end < chars.len() && chars[end].is_ascii_digit() {
+            end += 1;
+        }
+        let first_group = end - start;
+        if first_group <= 3 {
+            while end + 4 <= chars.len()
+                && chars[end] == ','
+                && chars[end + 1..end + 4].iter().all(char::is_ascii_digit)
+                && chars.get(end + 4).is_none_or(|c| !c.is_ascii_digit())
+            {
+                end += 4;
+            }
+        }
+        if end + 1 < chars.len() && chars[end] == '.' && chars[end + 1].is_ascii_digit() {
+            end += 1;
+            while end < chars.len() && chars[end].is_ascii_digit() {
+                end += 1;
+            }
+        }
+        index = end;
+        let before = start.checked_sub(1).map(|i| chars[i]);
+        let before2 = start.checked_sub(2).map(|i| chars[i]);
+        let after = chars.get(end).copied();
+        let after2 = chars.get(end + 1).copied();
+        let identifier = before.is_some_and(|c| c.is_ascii_alphabetic())
+            || (before.is_some_and(is_separator)
+                && before2.is_some_and(|c| c.is_ascii_alphanumeric()))
+            || (after.is_some_and(is_separator)
+                && after2.is_some_and(|c| c.is_ascii_alphanumeric()));
+        if identifier {
+            continue;
+        }
+        let text: String = chars[start..end].iter().collect();
+        let Ok(mut value) = text.replace(',', "").parse::<f64>() else {
+            continue;
+        };
+        let mut range_start = start;
+        if matches!(before, Some('-' | '\u{2212}'))
+            && before2
+                .is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '[' | '（' | ':' | '：'))
+        {
+            value = -value;
+            range_start -= 1;
+        }
+        found.push(NumberToken {
+            value,
+            text: chars[range_start..end].iter().collect(),
+            range: [range_start, end],
+        });
+    }
+    found
+}
+
+/// The numbers in `text`, normalised first.
+#[must_use]
+pub fn numbers(text: &str) -> Vec<NumberToken> {
+    let chars: Vec<char> = normalize_str(text, MatchLevel::Hyphenation)
+        .chars()
+        .collect();
+    numbers_in(&chars)
+}
+
+/// Whether two numbers are the same: equal to one part in 10^9.
+#[must_use]
+pub fn same_number(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
+}
+
+/// Whether `unit` is written next to the number at `range` in `chars`
+/// (normalised text): after it, or before it for a currency sign.
+#[must_use]
+pub fn unit_next_to(chars: &[char], range: [usize; 2], unit: &str) -> bool {
+    let unit: Vec<char> = normalize_str(unit, MatchLevel::Hyphenation)
+        .chars()
+        .collect();
+    if unit.is_empty() {
+        return true;
+    }
+    let mut after = range[1];
+    while after < chars.len() && chars[after] == ' ' {
+        after += 1;
+    }
+    if chars.len() >= after + unit.len()
+        && chars[after..after + unit.len()] == unit[..]
+        && chars
+            .get(after + unit.len())
+            .is_none_or(|c| !c.is_ascii_alphabetic())
+    {
+        return true;
+    }
+    let mut before = range[0];
+    while before > 0 && chars[before - 1] == ' ' {
+        before -= 1;
+    }
+    before >= unit.len()
+        && chars[before - unit.len()..before] == unit[..]
+        && (before == unit.len() || !chars[before - unit.len() - 1].is_ascii_alphabetic())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn values(text: &str) -> Vec<f64> {
+        numbers(text).into_iter().map(|token| token.value).collect()
+    }
+
+    #[test]
+    fn reads_grouped_decimal_and_full_width_numbers() {
+        assert_eq!(values("1,200 円"), [1200.0]);
+        assert_eq!(values("1,200,000 円と 12,000"), [1_200_000.0, 12_000.0]);
+        assert_eq!(values("3.5 kW"), [3.5]);
+        assert_eq!(values("受注後４５日"), [45.0]);
+        assert_eq!(values("２０２６年１２月１日"), [2026.0, 12.0, 1.0]);
+        // Commas that are not thousands separators.
+        assert_eq!(values("1234,567"), [1234.0, 567.0]);
+        assert_eq!(values("1,23"), [1.0, 23.0]);
+        assert_eq!(values("total 1,200"), [1200.0]);
+    }
+
+    #[test]
+    fn identifiers_are_not_numbers() {
+        assert_eq!(values("制御盤 A-1"), Vec::<f64>::new());
+        assert_eq!(values("Q-2026-0042"), Vec::<f64>::new());
+        assert_eq!(values("IP54 以上"), Vec::<f64>::new());
+        assert_eq!(values("Pump P-7: vibration"), Vec::<f64>::new());
+        assert_eq!(values("2026-12-01"), Vec::<f64>::new());
+    }
+
+    #[test]
+    fn a_minus_sign_after_a_space_is_negative() {
+        assert_eq!(values("−5 ℃ から 40 ℃"), [-5.0, 40.0]);
+        assert_eq!(values("range -10 to 10"), [-10.0, 10.0]);
+    }
+
+    #[test]
+    fn units_are_read_next_to_the_number() {
+        let check = |text: &str, unit: &str| {
+            let chars: Vec<char> = normalize_str(text, MatchLevel::Hyphenation)
+                .chars()
+                .collect();
+            let token = &numbers_in(&chars)[0];
+            unit_next_to(&chars, token.range, unit)
+        };
+        assert!(check("3.5 kW とする", "kW"));
+        assert!(!check("3.5 kW とする", "W"));
+        assert!(!check("3.5 kW とする", "k"));
+        assert!(check("1,200 円", "円"));
+        assert!(check("1,200円", "円"));
+        assert!(check("40 ℃", "℃"));
+        assert!(check("40 ℃", "°C"));
+        assert!(check("¥1,200", "¥"));
+        assert!(check("85 % 以下", "%"));
+        assert!(!check("85 % 以下", "mm"));
+    }
+
+    #[test]
+    fn numbers_are_compared_to_one_part_in_a_billion() {
+        assert!(same_number(1200.0, 1200.0000000001));
+        assert!(!same_number(1200.0, 12000.0));
+        assert!(same_number(0.1 + 0.2, 0.3));
+    }
+}

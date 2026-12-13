@@ -1,0 +1,49 @@
+{
+  "description": "The status tests/grounding.rs expects for every claim of every answer, and the document each answer is checked against.",
+  "documents": {
+    "answers/estimate-mixed.json": "documents/estimate-v1.md",
+    "answers/estimate-abstain.json": "documents/estimate-v1.md",
+    "answers/estimate-strict.json": "documents/estimate-v1.md",
+    "answers/datasheet.json": "documents/datasheet.svg"
+  },
+  "claims": {
+    "answers/estimate-mixed.json": {
+      "table-cell": "supported",
+      "wrapped-line": "supported",
+      "full-width": "supported",
+      "date": "supported",
+      "element-only": "supported",
+      "computed": "supported",
+      "prefix": "supported",
+      "element-narrows": "supported",
+      "box": "supported",
+      "misquoted": "quote_not_found",
+      "fabricated": "quote_not_found",
+      "wrong-page": "wrong_page",
+      "number-changed": "number_mismatch",
+      "number-in-text": "number_mismatch",
+      "wrong-unit": "unit_mismatch",
+      "uncited": "uncited",
+      "inferred": "inferred_only",
+      "ambiguous": "ambiguous",
+      "other-cell": "location_mismatch",
+      "other-box": "location_mismatch",
+      "no-element": "element_not_found",
+      "no-page": "page_not_found",
+      "other-document": "wrong_document",
+      "old-revision": "stale_revision",
+      "bad-sum": "computation_mismatch",
+      "half-cited": "quote_not_found"
+    },
+    "answers/estimate-abstain.json": {},
+    "answers/estimate-strict.json": {
+      "voltage": "supported",
+      "total": "supported"
+    },
+    "answers/datasheet.json": {
+      "hyphenated": "supported",
+      "ligature": "supported",
+      "frequency": "number_mismatch"
+    }
+  }
+}

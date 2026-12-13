@@ -177,6 +177,24 @@ result = preview("q3-review.pptx", max_pages=20)
 pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for p in result["pages"]]
 ```
 
+### 让模型给出带依据的回答 {#grounded}
+
+要把回答与文档核对，而不是直接相信它，请要求模型给出带位置的主张，并允许“文档中没有记载”作为回答：
+
+```bash
+docsvg prompt estimate.pdf --mode outline --format json > pages.json
+docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
+```
+
+```text
+只依据下面的页面回答，返回符合 schema 的 JSON。
+把回答拆成主张。每条主张写上给出的页码，把页面上的原文照抄到 quote.exact，
+原文在表格单元格中时同时写上 outline 中的元素 id。如果页面无法回答该问题，
+返回 answerStatus "not_in_document"，不写任何主张。
+```
+
+然后 `docsvg annotate verify-answer answer.json --input estimate.pdf`（或只读的 `verify_answer` 工具）逐一查找每条引用，剔除找不到的；参见[有据回答的核验](grounded-answers.md)。`supported` 表示引用的原文在所引位置存在，不表示主张正确。
+
 ## 代理：Claude Code、Codex 和 GitHub Copilot {#assistants}
 
 `docsvg mcp` 是一个 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。连接它的代理可以使用以下工具：
@@ -203,6 +221,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `plan_work` | 根据 SVG 为已校准的双轴机器计划绘制与拍摄作业，并对照机器检查，不发送也不写入任何内容；参见[作业计划](work-plans.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
+| `verify_answer` | 在文档上逐条核验模型的有据回答（所引的页、原文、元素、矩形、数值），剔除找不到的依据，只读；supported 表示引文存在，不表示主张正确：参见[有据回答的核验](grounded-answers.md) |
 | `evaluate_bindings` | 在 binding 文档指定的设备图元素上显示记录的现场观测，把过旧、缺失、无法读取、单位不符和未解析的测点与数值区分开，并列出重新观测请求：参见[在设备图上显示现场观测](bindings.md) |
 | `read_session`、`validate_session` | 读取并检查应用在查看器周围保存的会话，在副本上试运行命令而不写入：参见[标注会话](sessions.md) |
 | `web_page` | 根据文档的一页生成响应式网页，并把结构和未解决的项目写入 `web.json` |

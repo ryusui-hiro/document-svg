@@ -156,7 +156,10 @@ ignore.
 `fabricate_profile`, `simtest`, `counterexample`, `firmware_trace`, `kernel_eval`, `spatial_map`, `plan_work`, `validate_action_sketch`, `library_search`, `capabilities`) to any MCP client, and annotation tools that
 need no model (`index_document` for page sizes, coordinate matrices and element
 ids; `validate_annotations`, `resolve_annotations`, `hit_test`,
-`draw_annotations`, `reanchor_annotations`; `read_session` and
+`draw_annotations`, `reanchor_annotations`; `verify_answer` checks a model's
+grounded answer claim by claim against the cited pages, quotes and elements and
+drops evidence that is not there, where supported means the text exists, not
+that the claim is true; `read_session` and
 `validate_session` read and dry-run an annotation session without writing), `evaluate_bindings` for field observations on
 equipment drawings, `condition_export` and
 `condition_composite`, which turn an SVG layout into outline and mask pictures

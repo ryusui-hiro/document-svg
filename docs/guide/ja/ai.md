@@ -177,6 +177,25 @@ result = preview("q3-review.pptx", max_pages=20)
 pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for p in result["pages"]]
 ```
 
+### 根拠つきで答えさせる {#grounded}
+
+答えを信じるのではなく文書と照合するには、位置つきの主張で答えさせ、「文書に記載なし」も答えとして許します。
+
+```bash
+docsvg prompt estimate.pdf --mode outline --format json > pages.json
+docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
+```
+
+```text
+次のページだけを根拠に答え、スキーマに合う JSON を返してください。
+答えを主張に分け、各主張に示されたとおりのページ番号を付け、ページの文言を
+そのまま quote.exact に写してください。文言が表のセルにあるときは outline の
+要素 id も付けます。ページに答えがなければ、answerStatus を "not_in_document" にして
+主張を空にしてください。
+```
+
+そのあと `docsvg annotate verify-answer answer.json --input estimate.pdf`（または読み取り専用の `verify_answer` ツール）が引用をすべて引き、そこにないものを落とします。[根拠つき回答の検証](grounded-answers.md)を見てください。`supported` は引用した文言がその位置にあるという意味で、主張が正しいという意味ではありません。
+
 ## エージェント: Claude Code、Codex、GitHub Copilot {#assistants}
 
 `docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは次のツールを使えます。
@@ -203,6 +222,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `plan_work` | SVG から、校正済みの 2 軸の機械で描画と撮影をする作業を計画し、機械と照らし合わせて検査する。送信も書き込みもしない。[作業計画](work-plans.md)を見てください |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | ページの部分を指し、モデルを使わずに注釈を確認する。[アンカーと注釈](annotations.md)を見てください |
+| `verify_answer` | モデルの根拠つき回答を、文書上で主張ごとに照合し（引用したページ、文言、要素、矩形、数値）、そこにない根拠を落とす。読み取り専用。supported は引用が実在するという意味で、主張が正しいという意味ではない。[根拠つき回答の検証](grounded-answers.md)を見てください |
 | `evaluate_bindings` | binding 文書が指す設備図の要素に記録済みの現場観測を表示し、古い・無い・読めない・単位が合わない・見つからない計測点を値と区別して、再観測要求を挙げる。[設備図に現場の観測を重ねる](bindings.md)を見てください |
 | `read_session`、`validate_session` | アプリがビューアのまわりで持つセッションを読んで確かめ、書き込まずにコピーの上でコマンドを試す。[注釈セッション](sessions.md)を見てください |
 | `web_page` | 文書の 1 ページからレスポンシブな Web ページを作り、構造と未解決の項目を `web.json` に残す |

@@ -675,6 +675,7 @@ dependencies = [
  "tempfile",
  "tiff",
  "toml",
+ "unicode-normalization",
  "url",
  "web-time",
  "yaml-rust2",

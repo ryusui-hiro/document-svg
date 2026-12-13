@@ -1,0 +1,348 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/grounded-answer.strict.schema.json",
+  "title": "docsvg grounded answer (strict, for Structured Outputs)",
+  "description": "grounded-answer.schema.json narrowed for strict Structured Outputs: every field required, optional ones null, citations without the selector union, no pattern or length keywords. docsvg annotate verify-answer reads both. Whether a given model accepts this schema in strict mode has not been verified.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "question",
+    "answerStatus",
+    "answer",
+    "document",
+    "claims"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "description": "1.0",
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
+    "question": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "answerStatus": {
+      "description": "answered, or not_in_document when the document does not say (then claims is []).",
+      "type": "string",
+      "enum": [
+        "answered",
+        "not_in_document"
+      ]
+    },
+    "answer": {
+      "description": "The answer as prose. Not verified: the claims are.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "document": {
+      "$ref": "#/$defs/document"
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/claim"
+      }
+    }
+  },
+  "$defs": {
+    "document": {
+      "type": "object",
+      "required": [
+        "documentId",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "documentId": {
+          "description": "The manifest's documentId.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The manifest's sourceSha256, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "kind",
+        "citations",
+        "values",
+        "computation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "quoted: says what the cited text says. computed: a number calculated from quoted numbers. inferred: the model's own conclusion.",
+          "type": "string",
+          "enum": [
+            "quoted",
+            "computed",
+            "inferred"
+          ]
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/citation"
+          }
+        },
+        "values": {
+          "description": "The numbers the claim states, with their units; [] when none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        "computation": {
+          "$ref": "#/$defs/computation"
+        }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "description": "Where the evidence is: a page (pageId or page, the other null) and a quote, elementIds or bbox.",
+      "required": [
+        "documentId",
+        "revision",
+        "pageId",
+        "page",
+        "quote",
+        "elementIds",
+        "bbox"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "documentId": {
+          "description": "null: the answer's document.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "description": "null: the answer's revision (source SHA-256).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageId": {
+          "description": "page-0001 for page 1, or null when page is given.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page": {
+          "description": "The physical page number from 1, as docsvg prompt numbers pages; not a number printed on the page. Null when pageId is given.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "quote": {
+          "$ref": "#/$defs/quote"
+        },
+        "elementIds": {
+          "description": "Element ids the evidence is inside, such as a table cell; [] when none.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bbox": {
+          "$ref": "#/$defs/rect"
+        }
+      }
+    },
+    "quote": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The words quoted, copied from the page text; prefix and suffix tell repeated words apart (null when not needed).",
+      "required": [
+        "exact",
+        "prefix",
+        "suffix"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "exact": {
+          "type": "string"
+        },
+        "prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "suffix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "rect": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Page points from the top-left corner, y down; null when no box is given.",
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        }
+      }
+    },
+    "value": {
+      "type": "object",
+      "required": [
+        "value",
+        "unit",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "As written in the claim.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "computation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Required (not null) for computed claims, null otherwise.",
+      "required": [
+        "formula",
+        "inputs",
+        "result"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "formula": {
+          "description": "Input names, numbers, + - * / and brackets.",
+          "type": "string"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/input"
+          }
+        },
+        "result": {
+          "$ref": "#/$defs/result"
+        }
+      }
+    },
+    "input": {
+      "type": "object",
+      "required": [
+        "name",
+        "value",
+        "unit",
+        "citation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "A name the formula uses: letters, digits and _.",
+          "type": "string"
+        },
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "citation": {
+          "$ref": "#/$defs/citation"
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "value",
+        "unit",
+        "decimals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decimals": {
+          "description": "Decimal places the result was rounded to, or null.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

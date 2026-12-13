@@ -177,6 +177,25 @@ result = preview("q3-review.pptx", max_pages=20)
 pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for p in result["pages"]]
 ```
 
+### Ask for answers with evidence {#grounded}
+
+To check an answer against the document instead of trusting it, ask for claims with locations, and allow "not in the document" as an answer:
+
+```bash
+docsvg prompt estimate.pdf --mode outline --format json > pages.json
+docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
+```
+
+```text
+Answer only from the pages below and return JSON that matches the schema.
+Split the answer into claims. For every claim give the page number as shown,
+copy the exact words from the page text into quote.exact, and add the element
+id from the outline when the words are in a table cell. If the pages do not
+answer the question, return answerStatus "not_in_document" and no claims.
+```
+
+`docsvg annotate verify-answer answer.json --input estimate.pdf` (or the read-only `verify_answer` tool) then looks every citation up and drops the ones that are not there; see [Grounded answers](grounded-answers.md). `supported` means the cited words exist where cited, not that the claim is true.
+
 ## Agents: Claude Code, Codex and GitHub Copilot {#assistants}
 
 `docsvg mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. An agent that connects to it gets these tools:
@@ -203,6 +222,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `plan_work` | Plans drawing and capture work from an SVG for a calibrated two-axis machine and checks it against the machine, without sending or writing anything; see [Work plans](work-plans.md) |
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
 | `index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`, `draw_annotations`, `reanchor_annotations` | Points at parts of a page and checks annotations without a model: see [Anchors and annotations](annotations.md) |
+| `verify_answer` | Checks a model's grounded answer claim by claim on the document (cited page, quote, elements, box, numbers) and drops the evidence that is not there, read-only; supported means the cited text exists, not that the claim is true: see [Grounded answers](grounded-answers.md) |
 | `evaluate_bindings` | Shows recorded field observations on the equipment drawing elements a binding document names, with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests: see [Observations on equipment drawings](bindings.md) |
 | `read_session`, `validate_session` | Reads and checks the session an app keeps around a viewer, and dry-runs commands on a copy without writing: see [Annotation sessions](sessions.md) |
 | `web_page` | Builds a responsive web page from one page of a document, with the structure and what is left open in `web.json` |

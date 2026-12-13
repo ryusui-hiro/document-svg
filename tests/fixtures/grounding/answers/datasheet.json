@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "1.0",
+  "question": "What does the data sheet say?",
+  "answerStatus": "answered",
+  "document": {
+    "documentId": "fixture-datasheet",
+    "revision": "f62914a4cbb5a1c2de05163d6eaf10be14d296910e4e5e1debb9be110c329f8e"
+  },
+  "claims": [
+    {
+      "id": "hyphenated",
+      "text": "The pump meets the conditions of specification DS-12.",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "conditions of specification DS-12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ligature",
+      "text": "The rated flow is 12.5 m³/h.",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "Rated flow: 12.5 m3/h"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 12.5,
+          "unit": "m³/h"
+        }
+      ]
+    },
+    {
+      "id": "frequency",
+      "text": "It runs at 60 Hz.",
+      "kind": "quoted",
+      "citations": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "at 50 Hz"
+          }
+        }
+      ],
+      "values": [
+        {
+          "value": 60,
+          "unit": "Hz"
+        }
+      ]
+    }
+  ],
+  "origin": {
+    "provider": "fixture",
+    "model": "hand-written-fake",
+    "runId": "fixture-1",
+    "promptVersion": "p1"
+  }
+}

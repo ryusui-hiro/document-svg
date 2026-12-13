@@ -86,7 +86,7 @@ pub fn manifest(cli: ManifestCli) -> anyhow::Result<()> {
 #[command(
     name = "docsvg annotate",
     about = "Check, resolve, draw and export annotations made on a document's manifest, without any model",
-    after_help = "Examples:\n  docsvg annotate validate notes.json --manifest anchors/report/manifest.json\n  docsvg annotate resolve notes.json --manifest anchors/report/manifest.json --json\n  docsvg annotate hit-test --manifest anchors/report/manifest.json --page page-0001 --x 120 --y 80\n  docsvg annotate overlay notes.json --manifest anchors/report/manifest.json --page page-0001 --output overlay.svg\n  docsvg annotate reanchor notes.json --from old/manifest.json --to new/manifest.json --output moved.json\n  docsvg annotate export notes.json --manifest anchors/report/manifest.json --format w3c --output notes.w3c.json\n\nThe element indexes are read from beside the manifest (docsvg manifest --output).\nExit status 0 means valid or everything resolved, 1 means errors or unresolved\nannotations, 2 means a file could not be read."
+    after_help = "Examples:\n  docsvg annotate validate notes.json --manifest anchors/report/manifest.json\n  docsvg annotate resolve notes.json --manifest anchors/report/manifest.json --json\n  docsvg annotate hit-test --manifest anchors/report/manifest.json --page page-0001 --x 120 --y 80\n  docsvg annotate overlay notes.json --manifest anchors/report/manifest.json --page page-0001 --output overlay.svg\n  docsvg annotate reanchor notes.json --from old/manifest.json --to new/manifest.json --output moved.json\n  docsvg annotate export notes.json --manifest anchors/report/manifest.json --format w3c --output notes.w3c.json\n  docsvg annotate verify-answer answer.json --manifest anchors/report/manifest.json --kept kept.json\n\nThe element indexes are read from beside the manifest (docsvg manifest --output).\nExit status 0 means valid or everything resolved, 1 means errors or unresolved\nannotations, 2 means a file could not be read."
 )]
 pub struct AnnotateCli {
     #[command(subcommand)]
@@ -205,6 +205,10 @@ enum AnnotateCommand {
         #[arg(long = "id", value_name = "ID")]
         ids: Vec<String>,
     },
+    /// Check a model's grounded answer: each claim's cited page, quote, elements and box on this revision, without any model.
+    VerifyAnswer(crate::grounding_cli::VerifyAnswerArgs),
+    /// Print the JSON Schema of grounded answers (--strict for Structured Outputs) or of the report (--report).
+    AnswerSchema(crate::grounding_cli::AnswerSchemaArgs),
     /// Measure anchoring on the repository's fixtures: explicit-id accuracy,
     /// coordinate round trips, re-anchoring, unintended edits.
     Bench {
@@ -217,6 +221,8 @@ enum AnnotateCommand {
 
 pub fn annotate(cli: AnnotateCli) -> anyhow::Result<()> {
     match cli.command {
+        AnnotateCommand::VerifyAnswer(args) => return crate::grounding_cli::verify_answer(args),
+        AnnotateCommand::AnswerSchema(args) => return crate::grounding_cli::answer_schema(args),
         AnnotateCommand::Validate {
             sidecar,
             manifest,

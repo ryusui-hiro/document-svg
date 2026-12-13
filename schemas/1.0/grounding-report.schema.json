@@ -1,0 +1,474 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/grounding-report.schema.json",
+  "title": "docsvg grounding report",
+  "description": "What docsvg annotate verify-answer found for one grounded answer on one revision of a document: a status per claim with reasons, the evidence kept and the citations dropped. supported means the cited text exists where cited and holds the claim's numbers; it does not mean the claim is true.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "report",
+    "documentId",
+    "sourceSha256",
+    "renditionId",
+    "answerStatus",
+    "status",
+    "meaning",
+    "normalization",
+    "summary",
+    "claims"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "report": {
+      "const": "document-svg/grounding-report"
+    },
+    "documentId": {
+      "type": "string"
+    },
+    "sourceSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "renditionId": {
+      "type": "string"
+    },
+    "answerStatus": {
+      "enum": [
+        "answered",
+        "not_in_document"
+      ]
+    },
+    "status": {
+      "enum": [
+        "supported",
+        "unsupported",
+        "abstained",
+        "invalid"
+      ]
+    },
+    "meaning": {
+      "type": "string"
+    },
+    "normalization": {
+      "type": "object",
+      "required": [
+        "version",
+        "unicodeVersion",
+        "levels",
+        "numbers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "unicodeVersion": {
+          "type": "string"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "level",
+              "rule"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "level": {
+                "enum": [
+                  "exact",
+                  "whitespace",
+                  "nfkc",
+                  "hyphenation"
+                ]
+              },
+              "rule": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "numbers": {
+          "type": "string"
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "claims",
+        "supported",
+        "inferredOnly",
+        "unsupported",
+        "citations",
+        "citationsFound",
+        "citationsDropped",
+        "byStatus"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "claims": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "supported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inferredOnly": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unsupported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "citations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "citationsFound": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "citationsDropped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "byStatus": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/claim"
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    }
+  },
+  "$defs": {
+    "claim": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "quoted",
+            "computed",
+            "inferred"
+          ]
+        },
+        "status": {
+          "enum": [
+            "supported",
+            "inferred_only",
+            "uncited",
+            "wrong_document",
+            "stale_revision",
+            "invalid",
+            "page_not_found",
+            "quote_not_found",
+            "wrong_page",
+            "element_not_found",
+            "location_mismatch",
+            "ambiguous",
+            "number_mismatch",
+            "unit_mismatch",
+            "computation_mismatch"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reason"
+          }
+        },
+        "evidence": {
+          "description": "Citations found as cited.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/citation"
+          }
+        },
+        "dropped": {
+          "description": "Citations that were not, with why.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/citation"
+          }
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/valueCheck"
+          }
+        },
+        "computation": {
+          "$ref": "#/$defs/computationCheck"
+        }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "required": [
+        "path",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "citations[0], computation.inputs[1].citation",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "found",
+            "wrong_document",
+            "stale_revision",
+            "invalid",
+            "page_not_found",
+            "quote_not_found",
+            "wrong_page",
+            "element_not_found",
+            "location_mismatch",
+            "ambiguous"
+          ]
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "quote": {
+          "description": "The quote as the answer gave it, never changed.",
+          "type": "string"
+        },
+        "matchLevel": {
+          "description": "How much normalisation the quote needed to be found.",
+          "enum": [
+            "exact",
+            "whitespace",
+            "nfkc",
+            "hyphenation"
+          ]
+        },
+        "documentText": {
+          "description": "The document's own words where it was found.",
+          "type": "string"
+        },
+        "textRange": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "bbox": {
+          "$ref": "grounded-answer.schema.json#/$defs/rect"
+        },
+        "elementIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "foundOn": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "required": [
+        "pageId",
+        "textRange",
+        "documentText"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string"
+        },
+        "textRange": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "documentText": {
+          "type": "string"
+        },
+        "bbox": {
+          "$ref": "grounded-answer.schema.json#/$defs/rect"
+        },
+        "elementIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "reason": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "supported",
+            "inferred_only",
+            "uncited",
+            "wrong_document",
+            "stale_revision",
+            "invalid",
+            "page_not_found",
+            "quote_not_found",
+            "wrong_page",
+            "element_not_found",
+            "location_mismatch",
+            "ambiguous",
+            "number_mismatch",
+            "unit_mismatch",
+            "computation_mismatch"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "valueCheck": {
+      "type": "object",
+      "required": [
+        "path",
+        "value",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "found",
+            "number_missing",
+            "unit_missing"
+          ]
+        },
+        "foundIn": {
+          "type": "string"
+        }
+      }
+    },
+    "computationCheck": {
+      "type": "object",
+      "required": [
+        "formula",
+        "status",
+        "stated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "formula": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "matches",
+            "mismatch",
+            "invalid"
+          ]
+        },
+        "computed": {
+          "type": "number"
+        },
+        "stated": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "required": [
+        "severity",
+        "path",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

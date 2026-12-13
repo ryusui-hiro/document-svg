@@ -172,6 +172,7 @@ impl Server {
             "hit_test" => self.hit_test(arguments),
             "draw_annotations" => self.draw_annotations(arguments),
             "reanchor_annotations" => self.reanchor_annotations(arguments),
+            "verify_answer" => self.verify_answer(arguments),
             "evaluate_bindings" => self.evaluate_bindings(arguments),
             "read_session" => self.read_session(arguments),
             "validate_session" => self.validate_session(arguments),
@@ -3198,6 +3199,46 @@ impl Server {
         Ok(json!([{"type": "text", "text": text}]))
     }
 
+    /// Check a model's grounded answer claim by claim on a document as it
+    /// is now. Nothing is written and no model is called.
+    fn verify_answer(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::sdk::grounding;
+        let value = self.json_argument(arguments, "answer", "answer_path")?;
+        let (manifest, indexes) = match arguments["manifest"].as_str() {
+            Some(path) => {
+                let path = self.allowed(path)?;
+                crate::sdk::manifest::read_indexed(&path)
+                    .map_err(|problem| format!("could not read {}: {problem}", path.display()))?
+            }
+            None => {
+                let id = value["document"]["documentId"]
+                    .as_str()
+                    .map(|id| json!({"documentId": id}));
+                let indexed = self.indexed(arguments, "input", id.as_ref(), false)?;
+                let indexes = indexed.indexes();
+                (indexed.manifest, indexes)
+            }
+        };
+        let report = grounding::verify_value(&value, &manifest, &indexes);
+        let mut result = json!({"report": report});
+        if arguments["kept"].as_bool() == Some(true)
+            && let Ok(answer) = serde_json::from_value::<grounding::GroundedAnswer>(value)
+        {
+            result["kept"] = json!(grounding::kept_answer(&answer, &report));
+            result["annotations"] =
+                json!(grounding::evidence_annotations(&answer, &report, &manifest));
+        }
+        Ok(json!([{"type": "text", "text": format!(
+            "{} of {} claim(s) supported, {} inferred only, {} not; {} citation(s) dropped. Supported means the cited text exists where cited in this revision, not that the claim is true.\n{}",
+            report.summary.supported,
+            report.summary.claims,
+            report.summary.inferred_only,
+            report.summary.unsupported,
+            report.summary.citations_dropped,
+            serde_json::to_string_pretty(&result).unwrap_or_default()
+        )}]))
+    }
+
     fn validate_work_card(&self, arguments: &Value) -> Result<Value, String> {
         use crate::workcard;
         let card = self.json_argument(arguments, "card", "card_path")?;
@@ -3420,6 +3461,8 @@ play_media shows frames at given seconds and when captions and sound happen. To 
 For a picture split into layers (a layer document), layered_asset checks, previews, edits, extracts and exports it and says which layers stay pictures. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
+verify_answer checks a grounded answer (claims with cited pages, quotes, element ids and boxes) on the document and \
+drops evidence that is not where it is cited; supported means the text exists, not that the claim is true. \
 evaluate_bindings shows recorded field observations on the equipment drawing elements a binding document names, \
 with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests. \
 read_session and validate_session read and check an annotation session a host keeps, and dry-run commands on it without writing. \
@@ -4041,6 +4084,11 @@ fn tools() -> Value {
         .map_or(list.len(), |index| index + 1);
     list.insert(after_spatial, plan_work_tool(&read_only));
     list.insert(after_spatial + 1, action_sketch_tool(&read_only));
+    let after_reanchor = list
+        .iter()
+        .position(|tool| tool["name"] == "reanchor_annotations")
+        .map_or(list.len(), |index| index + 1);
+    list.insert(after_reanchor, verify_answer_tool(&read_only));
     let after = list
         .iter()
         .position(|tool| tool["name"] == "compose_visual")
@@ -4070,6 +4118,27 @@ fn plan_work_tool(read_only: &Value) -> Value {
                 "document_id": {"type": "string"}
             },
             "required": ["input"]
+        },
+        "annotations": read_only
+    })
+}
+
+/// The grounded answer tool, listed after reanchor_annotations.
+fn verify_answer_tool(read_only: &Value) -> Value {
+    json!({
+        "name": "verify_answer",
+        "title": "Check a grounded answer against its document",
+        "description": "Check a model's answer about a document claim by claim (schemas/1.0/grounded-answer.schema.json or its strict form for Structured Outputs; `docsvg annotate answer-schema` prints them). Each claim is quoted, computed or inferred and cites the document id, revision (source SHA-256), page (page-0001 or the physical number from 1, as read_pages numbers pages) and a quote, element ids, a box in page points or SDK selectors. Every citation is resolved on the document as it is now: wrong_document, stale_revision, page_not_found, quote_not_found, wrong_page (with where the quote is), ambiguous, element_not_found or location_mismatch; quotes are compared exactly, then after whitespace, NFKC and hyphenation rules, and the document's own words are returned, never a corrected quote. A claim's numbers and units must be in its cited text (number_mismatch, unit_mismatch) and a computed claim's formula must give its result (computation_mismatch); quoted claims without citations are uncited and inferred claims at best inferred_only. supported means the cited text exists where cited, not that the claim is true. With kept, also returns the answer with only the kept claims and their evidence as an annotation sidecar for draw_annotations. No model is called and nothing is written.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "answer": {"type": ["object", "string"], "description": "The grounded answer JSON."},
+                "answer_path": {"type": "string", "description": "Or a path to it."},
+                "input": {"type": "string", "description": "The document, indexed under the answer's document id."},
+                "manifest": {"type": "string", "description": "Or the manifest.json docsvg manifest --output wrote, with the element indexes beside it."},
+                "document_id": {"type": "string"},
+                "kept": {"type": "boolean", "description": "Also return the kept answer and the evidence annotations."}
+            }
         },
         "annotations": read_only
     })
@@ -4226,6 +4295,7 @@ mod tests {
                 "hit_test",
                 "draw_annotations",
                 "reanchor_annotations",
+                "verify_answer",
                 "evaluate_bindings",
                 "read_session",
                 "validate_session",
@@ -5297,6 +5367,81 @@ mod tests {
         assert_eq!(replies[3]["result"]["isError"], true);
         // Nothing was written.
         assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn verify_answer_checks_claims_on_the_document_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grounding");
+        std::fs::copy(
+            fixtures.join("documents/estimate-v1.md"),
+            folder.path().join("estimate.md"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixtures.join("answers/estimate-mixed.json"),
+            folder.path().join("answer.json"),
+        )
+        .unwrap();
+        let strict: Value = serde_json::from_slice(
+            &std::fs::read(fixtures.join("answers/estimate-strict.json")).unwrap(),
+        )
+        .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "verify_answer",
+                    json!({"answer_path": "answer.json", "input": "estimate.md"}),
+                ),
+                call(
+                    2,
+                    "verify_answer",
+                    json!({"answer": strict, "input": "estimate.md", "kept": true}),
+                ),
+                call(3, "verify_answer", json!({"input": "estimate.md"})),
+            ],
+        );
+        let body = |index: usize| -> Value {
+            let text = replies[index]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap();
+            serde_json::from_str(&text[text.find('\n').unwrap() + 1..]).unwrap()
+        };
+        let first = body(0);
+        assert_eq!(first["report"]["status"], "unsupported");
+        assert_eq!(first["report"]["summary"]["supported"], 9);
+        let wrong_page = first["report"]["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|claim| claim["id"] == "wrong-page")
+            .unwrap();
+        assert_eq!(wrong_page["status"], "wrong_page");
+        assert_eq!(
+            wrong_page["dropped"][0]["foundOn"][0]["pageId"],
+            "page-0002"
+        );
+        let second = body(1);
+        assert_eq!(second["report"]["status"], "supported");
+        assert_eq!(second["kept"]["claims"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            second["annotations"]["annotations"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        let mut names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "library")
+            .collect();
+        names.sort();
+        assert_eq!(names, ["answer.json", "estimate.md"]);
     }
 
     #[test]

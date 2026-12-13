@@ -1,0 +1,628 @@
+//! Grounded answers checked against their documents without any model:
+//! the fake answers in tests/fixtures/grounding (written by
+//! scripts/generate-grounding-fixtures.py), the PDF report of the SDK
+//! fixtures, the JSON Schemas and the command line.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use document_svg::ConvertOptions;
+use document_svg::sdk::grounding::{
+    self, CitationStatus, ClaimStatus, GroundedAnswer, GroundingReport, MatchLevel, ReportStatus,
+};
+use document_svg::sdk::{self, IndexOptions, IndexedDocument, ResolutionStatus};
+use serde_json::{Value, json};
+
+#[path = "support/json_schema.rs"]
+mod json_schema;
+use json_schema::Schemas;
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grounding")
+}
+
+fn read(path: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+fn expected() -> Value {
+    read(&fixtures().join("expected.json"))
+}
+
+fn index(path: &Path, document_id: &str) -> IndexedDocument {
+    sdk::index_path(
+        path,
+        &ConvertOptions::default(),
+        IndexOptions {
+            document_id: Some(document_id.into()),
+            include_svg: true,
+            ..IndexOptions::default()
+        },
+    )
+    .unwrap()
+}
+
+fn answer(name: &str) -> GroundedAnswer {
+    serde_json::from_value(read(&fixtures().join(name))).unwrap()
+}
+
+fn verify_fixture(name: &str) -> (GroundedAnswer, IndexedDocument, GroundingReport) {
+    let expected = expected();
+    let document = expected["documents"][name].as_str().unwrap();
+    let answer = answer(name);
+    let indexed = index(&fixtures().join(document), &answer.document.document_id);
+    let report = grounding::verify(&answer, &indexed.manifest, &indexed.indexes());
+    (answer, indexed, report)
+}
+
+fn schemas() -> Schemas {
+    Schemas {
+        root: Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas/1.0"),
+    }
+}
+
+#[test]
+fn the_fixture_documents_are_the_ones_the_answers_were_written_for() {
+    // The answers name the documents' SHA-256; a changed document must be
+    // regenerated with scripts/generate-grounding-fixtures.py.
+    for (name, document) in expected()["documents"].as_object().unwrap() {
+        let answer = answer(name);
+        let bytes = std::fs::read(fixtures().join(document.as_str().unwrap())).unwrap();
+        let sha = sdk::manifest::sha256_hex(&bytes);
+        assert_eq!(
+            answer.document.revision.as_deref(),
+            Some(sha.as_str()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn every_claim_of_every_fake_answer_gets_its_expected_status() {
+    let expected = expected();
+    for (name, claims) in expected["claims"].as_object().unwrap() {
+        let (answer, _, report) = verify_fixture(name);
+        let statuses: Vec<(String, String)> = report
+            .claims
+            .iter()
+            .map(|claim| (claim.id.clone(), claim.status.name().to_string()))
+            .collect();
+        let wanted: Vec<(String, String)> = claims
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(id, status)| (id.clone(), status.as_str().unwrap().to_string()))
+            .collect();
+        assert_eq!(statuses.len(), answer.claims.len(), "{name}");
+        for pair in &wanted {
+            assert!(
+                statuses.contains(pair),
+                "{name}: wanted {pair:?}, got {statuses:?}"
+            );
+        }
+        assert_eq!(statuses.len(), wanted.len(), "{name}");
+    }
+}
+
+#[test]
+fn quotes_are_found_through_line_breaks_full_width_digits_and_table_cells() {
+    let (answer, _, report) = verify_fixture("answers/estimate-mixed.json");
+    let evidence = |id: &str| report.claim(id).unwrap().evidence[0].clone();
+
+    // A quote across a line break, in half-width digits where the document
+    // has full-width ones: found at the nfkc level, reported in the
+    // document's own words, the answer's quote left as it was.
+    let wrapped = evidence("wrapped-line");
+    assert_eq!(wrapped.match_level, Some(MatchLevel::Nfkc));
+    assert_eq!(
+        wrapped.document_text.as_deref(),
+        Some("本見積の有\n効期限は発行日から３０日間です")
+    );
+    assert_eq!(
+        wrapped.quote.as_deref(),
+        Some("本見積の有効期限は発行日から30日間です")
+    );
+    assert_eq!(wrapped.element_ids, ["p_1_37", "p_1_38"]);
+    let quoted = &answer
+        .claims
+        .iter()
+        .find(|c| c.id == "wrapped-line")
+        .unwrap()
+        .citations[0];
+    assert_eq!(
+        quoted.quote.as_ref().unwrap().exact,
+        "本見積の有効期限は発行日から30日間です"
+    );
+
+    let full_width = evidence("full-width");
+    assert_eq!(full_width.match_level, Some(MatchLevel::Nfkc));
+    assert_eq!(
+        full_width.document_text.as_deref(),
+        Some("納期は受注後４５日以内")
+    );
+
+    // A table cell, named by its element id.
+    let cell = evidence("table-cell");
+    assert_eq!(cell.match_level, Some(MatchLevel::Exact));
+    assert_eq!(cell.element_ids, ["tbl_cell_1_29"]);
+    assert_eq!(cell.page, Some(1));
+    let bbox = cell.bbox.unwrap();
+    assert!(bbox.y > 300.0 && bbox.y < 360.0, "{bbox:?}");
+
+    // An element without a quote is evidence for what it holds.
+    let element = evidence("element-only");
+    assert_eq!(element.document_text.as_deref(), Some("2 台"));
+
+    // A quote of a number does not match inside a longer one.
+    let sum = report.claim("bad-sum").unwrap();
+    assert_eq!(sum.evidence.len(), 4);
+    assert_eq!(sum.evidence[3].document_text.as_deref(), Some("48,000 円"));
+    assert_eq!(sum.evidence[3].element_ids, ["tbl_cell_1_30"]);
+    let computation = sum.computation.as_ref().unwrap();
+    assert_eq!(computation.computed, Some(3_448_000.0));
+    assert_eq!(computation.stated, 3_500_000.0);
+}
+
+#[test]
+fn what_is_not_found_is_dropped_with_its_reason_and_never_moved() {
+    let (_, _, report) = verify_fixture("answers/estimate-mixed.json");
+    let claim = |id: &str| report.claim(id).unwrap().clone();
+
+    let wrong_page = claim("wrong-page");
+    assert!(wrong_page.evidence.is_empty());
+    let dropped = &wrong_page.dropped[0];
+    assert_eq!(dropped.status, CitationStatus::WrongPage);
+    assert_eq!(dropped.page_id.as_deref(), Some("page-0001"));
+    assert_eq!(dropped.found_on.len(), 1);
+    assert_eq!(dropped.found_on[0].page_id, "page-0002");
+    assert_eq!(
+        dropped.found_on[0].document_text,
+        "保証期間は引渡し後 1 年間とする。"
+    );
+
+    let ambiguous = claim("ambiguous");
+    assert_eq!(ambiguous.dropped[0].status, CitationStatus::Ambiguous);
+    assert_eq!(ambiguous.dropped[0].candidates.len(), 2);
+
+    // One of two citations is invented: the claim is not supported, the
+    // found citation is kept as evidence and the other dropped.
+    let half = claim("half-cited");
+    assert_eq!(half.status, ClaimStatus::QuoteNotFound);
+    assert_eq!(half.evidence.len(), 1);
+    assert_eq!(half.dropped.len(), 1);
+    assert_eq!(half.dropped[0].path, "citations[1]");
+
+    let renumbered = claim("number-changed");
+    assert_eq!(renumbered.values[0].value, 12_000.0);
+    assert_eq!(
+        renumbered.values[0].status,
+        grounding::model::ValueStatus::NumberMissing
+    );
+    let unit = claim("wrong-unit");
+    assert_eq!(
+        unit.values[0].status,
+        grounding::model::ValueStatus::UnitMissing
+    );
+    assert_eq!(claim("inferred").status, ClaimStatus::InferredOnly);
+    assert_eq!(claim("inferred").evidence.len(), 1);
+
+    assert_eq!(report.status, ReportStatus::Unsupported);
+    assert_eq!(report.summary.claims, 26);
+    assert_eq!(report.summary.supported, 9);
+    assert_eq!(report.summary.inferred_only, 1);
+    assert_eq!(report.summary.unsupported, 16);
+    assert!(report.meaning.contains("does not mean the claim is true"));
+    assert_eq!(report.normalization.levels.len(), 4);
+}
+
+#[test]
+fn an_answer_made_on_another_revision_is_stale_and_abstaining_is_an_answer() {
+    let answer = answer("answers/estimate-mixed.json");
+    let v2 = index(
+        &fixtures().join("documents/estimate-v2.md"),
+        "fixture-estimate",
+    );
+    let report = grounding::verify(&answer, &v2.manifest, &v2.indexes());
+    for claim in &report.claims {
+        if claim.id == "uncited" {
+            assert_eq!(claim.status, ClaimStatus::Uncited);
+        } else if claim.id == "other-document" {
+            assert_eq!(claim.status, ClaimStatus::WrongDocument);
+        } else if claim.id == "old-revision" {
+            // Its citation names the second revision, where 1,300 is.
+            assert_eq!(claim.status, ClaimStatus::Supported);
+        } else {
+            assert_eq!(claim.status, ClaimStatus::StaleRevision, "{}", claim.id);
+        }
+    }
+    // Without a revision the quotes are looked for on the new text: the
+    // changed price is gone, the unchanged one still there.
+    let mut unpinned = answer.clone();
+    unpinned.document.revision = None;
+    let report = grounding::verify(&unpinned, &v2.manifest, &v2.indexes());
+    assert_eq!(
+        report.claim("table-cell").unwrap().status,
+        ClaimStatus::QuoteNotFound
+    );
+    assert_eq!(
+        report.claim("old-revision").unwrap().status,
+        ClaimStatus::Supported
+    );
+    assert_eq!(
+        report.claim("full-width").unwrap().status,
+        ClaimStatus::Supported
+    );
+
+    let (_, _, abstained) = verify_fixture("answers/estimate-abstain.json");
+    assert_eq!(abstained.status, ReportStatus::Abstained);
+    assert!(abstained.claims.is_empty());
+}
+
+#[test]
+fn a_pdf_report_is_checked_against_its_revisions() {
+    let sdk_fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk/documents");
+    let v1 = index(&sdk_fixtures.join("report-v1.pdf"), "fixture-report");
+    let v2 = index(&sdk_fixtures.join("report-v2.pdf"), "fixture-report");
+    let answer: GroundedAnswer = serde_json::from_value(json!({
+        "schemaVersion": "1.0",
+        "document": {"documentId": "fixture-report", "revision": v1.manifest.source_sha256},
+        "claims": [
+            {"id": "valve", "text": "Valve V-101 is leaking.", "kind": "quoted",
+             "citations": [{"page": 1, "quote": {"exact": "Valve V-101: leaking"}}]},
+            {"id": "total", "text": "There are 2 findings.", "kind": "quoted",
+             "citations": [{"page": 1, "quote": {"exact": "Total findings: 2"}}],
+             "values": [{"value": 2}]}
+        ]
+    }))
+    .unwrap();
+    let on_v1 = grounding::verify(&answer, &v1.manifest, &v1.indexes());
+    assert_eq!(on_v1.status, ReportStatus::Supported, "{on_v1:#?}");
+    let on_v2 = grounding::verify(&answer, &v2.manifest, &v2.indexes());
+    assert!(
+        on_v2
+            .claims
+            .iter()
+            .all(|claim| claim.status == ClaimStatus::StaleRevision)
+    );
+    let mut unpinned = answer.clone();
+    unpinned.document.revision = None;
+    let on_v2 = grounding::verify(&unpinned, &v2.manifest, &v2.indexes());
+    assert_eq!(
+        on_v2.claim("valve").unwrap().status,
+        ClaimStatus::QuoteNotFound
+    );
+    // The second revision repeats the line.
+    assert_eq!(on_v2.claim("total").unwrap().status, ClaimStatus::Ambiguous);
+}
+
+#[test]
+fn kept_claims_become_annotations_that_resolve() {
+    let (answer, indexed, report) = verify_fixture("answers/estimate-mixed.json");
+    let kept = grounding::kept_answer(&answer, &report);
+    let ids: Vec<&str> = kept.claims.iter().map(|claim| claim.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "table-cell",
+            "wrapped-line",
+            "full-width",
+            "date",
+            "element-only",
+            "computed",
+            "prefix",
+            "element-narrows",
+            "box",
+            "inferred"
+        ]
+    );
+    assert_eq!(kept.answer, answer.answer);
+    let again = grounding::verify(&kept, &indexed.manifest, &indexed.indexes());
+    assert_eq!(again.status, ReportStatus::Supported);
+
+    let set = grounding::evidence_annotations(&answer, &report, &indexed.manifest);
+    assert_eq!(set.annotations.len(), 11);
+    let value = serde_json::to_value(&set).unwrap();
+    assert_eq!(
+        schemas().check("annotation.schema.json", &value),
+        Vec::<String>::new()
+    );
+    let validation = sdk::validate(&value, Some(&indexed.manifest), &indexed.indexes());
+    assert_eq!(validation.errors, 0, "{validation:#?}");
+    let resolutions = sdk::resolve_all(&set, &indexed.manifest, &indexed.indexes());
+    assert!(
+        resolutions
+            .iter()
+            .all(|resolution| resolution.status == ResolutionStatus::Resolved),
+        "{resolutions:#?}"
+    );
+}
+
+#[test]
+fn answers_and_reports_match_their_schemas() {
+    let schemas = schemas();
+    for name in expected()["documents"].as_object().unwrap().keys() {
+        let value = read(&fixtures().join(name));
+        assert_eq!(
+            schemas.check("grounded-answer.schema.json", &value),
+            Vec::<String>::new(),
+            "{name}"
+        );
+        let (_, _, report) = verify_fixture(name);
+        let report = serde_json::to_value(&report).unwrap();
+        assert_eq!(
+            schemas.check("grounding-report.schema.json", &report),
+            Vec::<String>::new(),
+            "{name}"
+        );
+    }
+    let strict = read(&fixtures().join("answers/estimate-strict.json"));
+    assert_eq!(
+        schemas.check("grounded-answer.strict.schema.json", &strict),
+        Vec::<String>::new()
+    );
+    // The full answer is not in the strict shape: fields are left out.
+    let full = read(&fixtures().join("answers/estimate-mixed.json"));
+    assert!(
+        !schemas
+            .check("grounded-answer.strict.schema.json", &full)
+            .is_empty()
+    );
+    // A computed claim needs its computation; a quote needs its words.
+    let mut broken = strict.clone();
+    broken["claims"][1]["computation"] = Value::Null;
+    assert!(
+        !schemas
+            .check("grounded-answer.schema.json", &broken)
+            .is_empty()
+    );
+    let mut broken = full.clone();
+    broken["claims"][0]["citations"][0]["quote"]["exact"] = json!("");
+    assert!(
+        !schemas
+            .check("grounded-answer.schema.json", &broken)
+            .is_empty()
+    );
+    // The schemas the crate carries are the files.
+    for (embedded, file) in [
+        (grounding::ANSWER_SCHEMA, "grounded-answer.schema.json"),
+        (
+            grounding::STRICT_ANSWER_SCHEMA,
+            "grounded-answer.strict.schema.json",
+        ),
+        (grounding::REPORT_SCHEMA, "grounding-report.schema.json"),
+    ] {
+        let on_disk = std::fs::read_to_string(schemas.root.join(file)).unwrap();
+        assert_eq!(embedded, on_disk, "{file}");
+    }
+}
+
+/// Structured Outputs in strict mode wants every property required, no
+/// additional properties and only plain keywords. Whether a given model
+/// accepts the schema is not verified here.
+#[test]
+fn the_strict_schema_keeps_to_strict_mode_rules() {
+    fn walk(node: &Value, path: &str) {
+        match node {
+            Value::Object(map) => {
+                for keyword in [
+                    "oneOf",
+                    "anyOf",
+                    "allOf",
+                    "not",
+                    "pattern",
+                    "minLength",
+                    "maxLength",
+                    "minItems",
+                    "maxItems",
+                    "minimum",
+                    "maximum",
+                    "format",
+                ] {
+                    assert!(!map.contains_key(keyword), "{path}: {keyword}");
+                }
+                if let Some(properties) = map.get("properties").and_then(Value::as_object) {
+                    let mut required: Vec<&str> = map["required"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|key| key.as_str().unwrap())
+                        .collect();
+                    required.sort_unstable();
+                    let mut keys: Vec<&str> = properties.keys().map(String::as_str).collect();
+                    keys.sort_unstable();
+                    assert_eq!(required, keys, "{path}");
+                    assert_eq!(map["additionalProperties"], json!(false), "{path}");
+                }
+                for (key, value) in map {
+                    walk(value, &format!("{path}.{key}"));
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    walk(item, path);
+                }
+            }
+            _ => {}
+        }
+    }
+    let schema: Value = serde_json::from_str(grounding::STRICT_ANSWER_SCHEMA).unwrap();
+    assert_eq!(schema["type"], "object");
+    walk(&schema, "$");
+}
+
+#[test]
+fn verification_is_deterministic_and_the_same_from_a_written_manifest() {
+    let (answer, indexed, report) = verify_fixture("answers/estimate-mixed.json");
+    let again = grounding::verify(&answer, &indexed.manifest, &indexed.indexes());
+    assert_eq!(
+        serde_json::to_string(&report).unwrap(),
+        serde_json::to_string(&again).unwrap()
+    );
+    let folder = tempfile::tempdir().unwrap();
+    let output = folder.path().join("anchors");
+    sdk::manifest::write_indexed(&indexed, &output).unwrap();
+    let (manifest, indexes) = sdk::manifest::read_indexed(&output.join("manifest.json")).unwrap();
+    let from_files = grounding::verify(&answer, &manifest, &indexes);
+    // The written element index rounds boxes; everything else is the same.
+    type Place = (String, String, Vec<Option<[usize; 2]>>);
+    let places = |report: &GroundingReport| -> Vec<Place> {
+        report
+            .claims
+            .iter()
+            .map(|claim| {
+                (
+                    claim.id.clone(),
+                    claim.status.name().to_string(),
+                    claim
+                        .evidence
+                        .iter()
+                        .map(|citation| citation.text_range)
+                        .collect(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(places(&report), places(&from_files));
+    assert_eq!(report.summary, from_files.summary);
+}
+
+#[test]
+fn malformed_answers_are_reported_not_guessed() {
+    let indexed = index(
+        &fixtures().join("documents/estimate-v1.md"),
+        "fixture-estimate",
+    );
+    let indexes = indexed.indexes();
+    let report = grounding::verify_value(&json!({"claims": "no"}), &indexed.manifest, &indexes);
+    assert_eq!(report.status, ReportStatus::Invalid);
+    assert!(
+        report.issues[0]
+            .message
+            .starts_with("not a grounded answer")
+    );
+
+    let mut value = read(&fixtures().join("answers/estimate-strict.json"));
+    value["schemaVersion"] = json!("2.0");
+    let report = grounding::verify_value(&value, &indexed.manifest, &indexes);
+    assert_eq!(report.status, ReportStatus::Invalid);
+
+    let report = grounding::verify_value(
+        &json!({
+            "schemaVersion": "1.0",
+            "document": {"documentId": "fixture-estimate"},
+            "claims": [
+                {"id": "a", "text": "x", "kind": "quoted", "citations": [{"quote": {"exact": "仕様書"}}]},
+                {"id": "b", "text": "x", "kind": "quoted", "citations": [{"pageId": "page-0002", "page": 1, "quote": {"exact": "仕様書"}}]},
+                {"id": "c", "text": "x", "kind": "quoted", "citations": [{"page": 1}]},
+                {"id": "d", "text": "x", "kind": "quoted", "citations": [{"page": 1, "quote": {"exact": "  "}}]},
+                {"id": "e", "text": "x", "kind": "computed", "citations": []},
+                {"id": "f", "text": "1 + 1 = 3", "kind": "computed", "citations": [],
+                 "computation": {"formula": "a + ", "inputs": [{"name": "a", "value": 1, "citation": {"page": 1, "quote": {"exact": "1 式"}, "elementIds": ["tbl_cell_1_18"]}}], "result": {"value": 3}}},
+                {"id": "a", "text": "x", "kind": "inferred", "citations": []}
+            ]
+        }),
+        &indexed.manifest,
+        &indexes,
+    );
+    let statuses: Vec<&str> = report
+        .claims
+        .iter()
+        .map(|claim| claim.status.name())
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            "invalid",
+            "invalid",
+            "invalid",
+            "invalid",
+            "invalid",
+            "invalid",
+            "inferred_only"
+        ]
+    );
+    assert_eq!(report.issues.len(), 1, "{:?}", report.issues);
+    assert!(report.issues[0].message.contains("also the id"));
+}
+
+#[test]
+fn the_command_line_verifies_keeps_and_draws_the_evidence() {
+    let folder = tempfile::tempdir().unwrap();
+    let docsvg = env!("CARGO_BIN_EXE_docsvg");
+    let output = Command::new(docsvg)
+        .args(["annotate", "verify-answer"])
+        .arg(fixtures().join("answers/estimate-mixed.json"))
+        .arg("--input")
+        .arg(fixtures().join("documents/estimate-v1.md"))
+        .arg("--json")
+        .arg("--kept")
+        .arg(folder.path().join("kept.json"))
+        .arg("--annotations")
+        .arg(folder.path().join("evidence.json"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["status"], "unsupported");
+    assert_eq!(report["summary"]["supported"], 9);
+
+    // Index once, then check the kept answer against the written manifest.
+    let anchors = folder.path().join("anchors");
+    let status = Command::new(docsvg)
+        .arg("manifest")
+        .arg(fixtures().join("documents/estimate-v1.md"))
+        .args(["--document-id", "fixture-estimate", "--output"])
+        .arg(&anchors)
+        .output()
+        .unwrap();
+    assert!(status.status.success(), "{status:?}");
+    let output = Command::new(docsvg)
+        .args(["annotate", "verify-answer"])
+        .arg(folder.path().join("kept.json"))
+        .arg("--manifest")
+        .arg(anchors.join("manifest.json"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("wrapped-line supported"), "{text}");
+    assert!(text.contains("matched at level nfkc"), "{text}");
+    assert!(text.contains("does not mean the claim is true"), "{text}");
+
+    let overlay = folder.path().join("overlay.svg");
+    let output = Command::new(docsvg)
+        .args(["annotate", "overlay"])
+        .arg(folder.path().join("evidence.json"))
+        .arg("--manifest")
+        .arg(anchors.join("manifest.json"))
+        .args(["--page", "page-0001", "--output"])
+        .arg(&overlay)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let svg = std::fs::read_to_string(&overlay).unwrap();
+    assert!(svg.contains("table-cell-evidence-1"), "{svg}");
+
+    let output = Command::new(docsvg)
+        .args(["annotate", "answer-schema", "--strict"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        grounding::STRICT_ANSWER_SCHEMA
+    );
+    let output = Command::new(docsvg)
+        .args(["annotate", "verify-answer"])
+        .arg(fixtures().join("answers/estimate-abstain.json"))
+        .arg("--input")
+        .arg(fixtures().join("documents/estimate-v1.md"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .starts_with("abstained")
+    );
+}
