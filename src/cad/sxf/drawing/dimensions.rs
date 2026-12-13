@@ -824,17 +824,24 @@ impl Walk<'_> {
             .and_then(Param::reference)
             .ok_or_else(|| Issue::Unresolved(format!("target of DEFINED_SYMBOL #{item}")))?;
         let (frame, size) = self.r.symbol_target(target)?;
-        let paper_per_unit = g::similarity_scale(to_mm)
-            .ok_or_else(|| Issue::Unsupported("non-uniform mapping".into()))?;
-        let tip = g::apply(to_mm, g::apply(frame, (0.0, 0.0)));
-        let length = size * paper_per_unit;
+        let placed = g::compose(to_mm, frame);
+        let tip = g::apply(placed, (0.0, 0.0));
+        // The size is a paper size: subfigure scales do not apply (SXF
+        // Ver.3.1 AP202 subset 3-2-23(B)), only the tip and direction
+        // follow the placement.
+        let length = size * self.symbol_mm;
         // Outward along the annotated curve's nearest end, else the
         // target's x axis.
         let direction = annotated_curve(instance)
             .and_then(|curve| self.curve_end_direction(curve, to_mm, tip))
-            .or_else(|| g::normalize(g::apply_vector(g::compose(to_mm, frame), (1.0, 0.0))))
+            .or_else(|| g::normalize(g::apply_vector(placed, (1.0, 0.0))))
             .ok_or_else(|| Issue::Unresolved(format!("direction of terminator #{occurrence}")))?;
-        let normal = (-direction.1, direction.0);
+        // A mirrored placement turns the symbol's other axis over.
+        let normal = if g::determinant(placed) < 0.0 {
+            (direction.1, -direction.0)
+        } else {
+            (-direction.1, direction.0)
+        };
         let at = |along: f64, across: f64| {
             g::apply(
                 self.to_page,
@@ -889,7 +896,7 @@ impl Walk<'_> {
         let style = self.curve_style(&self.style_ids(styles));
         push_unique(
             &mut self.notes,
-            "pre-defined terminator symbols (arrows, dots, slashes) are drawn at fixed proportions (arrow 1:3, dot diameter half the size) from the symbol target's size, not the producer's glyphs".into(),
+            "pre-defined terminator symbols (arrows, dots, slashes) are drawn at fixed proportions (arrow 1:3, dot diameter half the size) from the symbol target's size, a paper size that subfigure scales do not change, not the producer's glyphs".into(),
         );
         self.drawn.terminators += 1;
         let fill = match filled {

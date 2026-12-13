@@ -690,3 +690,250 @@ fn broken_ambiguous_or_separated_primary_links_cannot_authorize_a_label_or_line(
     assert_eq!(callout(report(&result), "#340", &["#359"])["drawn"], false);
     assert!(!result.svg.contains(r##"data-source-id="#343""##));
 }
+
+/// A path drawn for one of `roles`, read from the SVG alone: source id,
+/// role, stroke width and the numbers of its `d`, in page points.
+struct SvgPath {
+    source: String,
+    role: String,
+    stroke_width: String,
+    numbers: Vec<f64>,
+}
+
+fn svg_paths(svg: &str, roles: &[&str]) -> Vec<SvgPath> {
+    let mut found = Vec::new();
+    for chunk in svg.split("<path ").skip(1) {
+        let head = chunk.split('>').next().unwrap();
+        let attribute = |name: &str| {
+            head.split(&format!("{name}=\""))
+                .nth(1)
+                .and_then(|value| value.split('"').next())
+                .unwrap_or("")
+                .to_string()
+        };
+        let role = attribute(" data-semantic-role");
+        if !roles.contains(&role.as_str()) {
+            continue;
+        }
+        let d = attribute(" d");
+        let numbers = d
+            .replace(['M', 'L', 'A', 'Z'], " ")
+            .split_whitespace()
+            .map(|n| n.parse().unwrap())
+            .collect();
+        found.push(SvgPath {
+            source: attribute(" data-source-id"),
+            role,
+            stroke_width: attribute(" stroke-width"),
+            numbers,
+        });
+    }
+    found
+}
+
+/// A point on the sheet in millimetres, y up.
+type Mm = (f64, f64);
+
+/// A4 landscape page points (y down) to sheet millimetres (y up).
+fn sheet_mm(x: f64, y: f64) -> Mm {
+    let mm = 25.4 / 72.0;
+    (x * mm, 210.0 - y * mm)
+}
+
+fn near(a: Mm, b: Mm) -> bool {
+    (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
+}
+
+#[test]
+fn predefined_terminators_keep_their_paper_size_in_scaled_turned_and_mirrored_subfigures() {
+    let converted = convert(&fixture("terminators.p21"), "out");
+    let page = report(&converted);
+    assert_eq!(page["partial"], false, "{page}");
+    let paths = svg_paths(&converted.svg, &["sxf:terminator", "sxf:dimension-curve"]);
+
+    // Open arrows: the tip is the middle vertex. Every arrow is 3 mm long
+    // and 1 mm across on paper (the symbol size of 3 sheet mm, a third of
+    // it wide), whatever the subfigure scale, while the tip and direction
+    // follow the placement: on the sheet, at 1:50, at 1:200, at 1:100
+    // turned 90 degrees, and at 1:100 turned inside a mirroring view.
+    // (source, tip, length, width, direction)
+    let arrows: Vec<(String, Mm, f64, f64, Mm)> = paths
+        .iter()
+        .filter(|p| p.role == "sxf:terminator" && p.numbers.len() == 6)
+        .map(|p| {
+            let n = &p.numbers;
+            let first = sheet_mm(n[0], n[1]);
+            let tip = sheet_mm(n[2], n[3]);
+            let last = sheet_mm(n[4], n[5]);
+            let back = ((first.0 + last.0) / 2.0, (first.1 + last.1) / 2.0);
+            let length = (tip.0 - back.0).hypot(tip.1 - back.1);
+            let width = (first.0 - last.0).hypot(first.1 - last.1);
+            let direction = ((tip.0 - back.0) / length, (tip.1 - back.1) / length);
+            (p.source.clone(), tip, length, width, direction)
+        })
+        .collect();
+    let expected_arrows = [
+        ("#203", (150.0, 150.0), (-1.0, 0.0)),
+        ("#207", (180.0, 150.0), (1.0, 0.0)),
+        ("#103", (40.0, 150.0), (-1.0, 0.0)),
+        ("#107", (80.0, 150.0), (1.0, 0.0)),
+        ("#103", (40.0, 100.0), (-1.0, 0.0)),
+        ("#107", (50.0, 100.0), (1.0, 0.0)),
+        ("#103", (200.0, 60.0), (0.0, -1.0)),
+        ("#107", (200.0, 80.0), (0.0, 1.0)),
+        // Mirrored: the dimension runs down from (120, 50), so the origin
+        // arrow points up and the target arrow down.
+        ("#103", (120.0, 50.0), (0.0, 1.0)),
+        ("#107", (120.0, 30.0), (0.0, -1.0)),
+    ];
+    assert_eq!(arrows.len(), expected_arrows.len(), "{}", converted.svg);
+    for (source, tip, direction) in expected_arrows {
+        let arrow = arrows
+            .iter()
+            .find(|a| a.0 == source && near(a.1, tip))
+            .unwrap_or_else(|| panic!("no arrow {source} at {tip:?}: {arrows:?}"));
+        assert!(
+            (arrow.2 - 3.0).abs() < 1e-3,
+            "{source} at {tip:?}: {arrow:?}"
+        );
+        assert!(
+            (arrow.3 - 1.0).abs() < 1e-3,
+            "{source} at {tip:?}: {arrow:?}"
+        );
+        assert!(near(arrow.4, direction), "{source} at {tip:?}: {arrow:?}");
+    }
+
+    // Filled dots: `M c+r y A r r 0 1 0 c-r y ...`, centred on the leader
+    // start, 1 mm across (half the symbol size of 2) everywhere.
+    let dots: Vec<(String, Mm, f64)> = paths
+        .iter()
+        .filter(|p| p.role == "sxf:terminator" && p.numbers.len() == 16)
+        .map(|p| {
+            let n = &p.numbers;
+            let centre = sheet_mm((n[0] + n[7]) / 2.0, n[1]);
+            (p.source.clone(), centre, (n[0] - n[7]) * 25.4 / 72.0)
+        })
+        .collect();
+    let expected_dots = [
+        ("#224", (150.0, 130.0)),
+        ("#124", (50.0, 150.0)),
+        ("#124", (42.5, 100.0)),
+        ("#124", (200.0, 65.0)),
+        ("#124", (120.0, 45.0)),
+    ];
+    assert_eq!(dots.len(), expected_dots.len(), "{}", converted.svg);
+    for (source, centre) in expected_dots {
+        let dot = dots
+            .iter()
+            .find(|d| d.0 == source && near(d.1, centre))
+            .unwrap_or_else(|| panic!("no dot {source} at {centre:?}: {dots:?}"));
+        assert!(
+            (dot.2 - 1.0).abs() < 1e-3,
+            "{source} at {centre:?}: {dot:?}"
+        );
+    }
+    assert_eq!(page["drawn"]["terminators"], 15);
+
+    // Line widths stay the style's 0.25 mm on every terminator.
+    for path in paths.iter().filter(|p| p.role == "sxf:terminator") {
+        assert_eq!(path.stroke_width, "0.70866", "{}", path.source);
+    }
+
+    // Controls: dimension lines still scale and turn with the placement,
+    // and so does the dimension without terminators.
+    let lines: Vec<(&str, Mm, Mm)> = paths
+        .iter()
+        .filter(|p| p.role == "sxf:dimension-curve")
+        .map(|p| {
+            let n = &p.numbers;
+            (
+                p.source.as_str(),
+                sheet_mm(n[0], n[1]),
+                sheet_mm(n[2], n[3]),
+            )
+        })
+        .collect();
+    for (source, from, to) in [
+        ("#201", (150.0, 150.0), (180.0, 150.0)),
+        ("#101", (40.0, 150.0), (80.0, 150.0)),
+        ("#141", (40.0, 140.0), (60.0, 140.0)),
+        ("#101", (40.0, 100.0), (50.0, 100.0)),
+        ("#141", (40.0, 97.5), (45.0, 97.5)),
+        ("#101", (200.0, 60.0), (200.0, 80.0)),
+        ("#141", (205.0, 60.0), (205.0, 70.0)),
+        ("#101", (120.0, 50.0), (120.0, 30.0)),
+        ("#141", (125.0, 50.0), (125.0, 40.0)),
+    ] {
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.0 == source && near(l.1, from) && near(l.2, to)),
+            "no dimension line {source} {from:?}-{to:?}: {lines:?}"
+        );
+    }
+    assert_eq!(lines.len(), 9);
+
+    // Values and terminator counts per placement.
+    let sheet = callout(page, "#200", &[]);
+    assert_eq!(sheet["texts"], serde_json::json!(["30"]));
+    assert_eq!(sheet["terminators"]["drawn_approximate"], 2);
+    assert!(
+        sheet["check"]
+            .as_str()
+            .unwrap()
+            .starts_with("not compared: on sheet paper")
+    );
+    assert_eq!(
+        callout(page, "#220", &[])["terminators"]["drawn_approximate"],
+        1
+    );
+    for placement in [
+        vec!["#165"],
+        vec!["#175"],
+        vec!["#185"],
+        vec!["#188", "#195"],
+    ] {
+        let dimension = callout(page, "#100", &placement);
+        assert_eq!(dimension["texts"], serde_json::json!(["2000"]));
+        assert_eq!(dimension["dimension_line"]["length_mm"], 2000.0);
+        assert_eq!(dimension["check"], "agrees");
+        assert_eq!(dimension["terminators"]["drawn_approximate"], 2);
+        let leader = callout(page, "#120", &placement);
+        assert_eq!(leader["terminators"]["drawn_approximate"], 1);
+        let control = callout(page, "#140", &placement);
+        assert_eq!(control["drawn"], true);
+        assert_eq!(control["texts"], serde_json::json!(["1000"]));
+        assert_eq!(control["check"], "agrees");
+        assert_eq!(
+            control["terminators"],
+            serde_json::json!({"drawn_approximate": 0, "not_drawn": 0})
+        );
+    }
+
+    // A slash is not symmetric: the mirroring view turns it over, and it
+    // keeps its 3 mm paper size too (each end 1.5 mm along and across).
+    let slashes = convert(
+        &fixture("terminators.p21").replace("'open arrow'", "'slash'"),
+        "slash",
+    );
+    let ends: Vec<(String, Mm, Mm)> = svg_paths(&slashes.svg, &["sxf:terminator"])
+        .into_iter()
+        .filter(|p| p.numbers.len() == 4)
+        .map(|p| {
+            let n = &p.numbers;
+            (p.source, sheet_mm(n[0], n[1]), sheet_mm(n[2], n[3]))
+        })
+        .collect();
+    assert_eq!(ends.len(), 10);
+    for (source, from, to) in [
+        ("#203", (151.5, 151.5), (148.5, 148.5)),
+        ("#103", (198.5, 61.5), (201.5, 58.5)),
+        ("#103", (118.5, 48.5), (121.5, 51.5)),
+    ] {
+        assert!(
+            ends.iter()
+                .any(|e| e.0 == source && near(e.1, from) && near(e.2, to)),
+            "no slash {source} {from:?}-{to:?}: {ends:?}"
+        );
+    }
+}

@@ -914,6 +914,12 @@ struct Walk<'a> {
     index: &'a Index,
     sheet_id: u64,
     sheet_unit_mm: f64,
+    /// Paper millimetres per unit of a pre-defined symbol size in the
+    /// representation being drawn: the sheet unit times every view
+    /// mapping's scale, but no subfigure scale. SXF Ver.3.1 AP202 subset
+    /// 3-2-23(B): a pre-defined terminator's size is not affected by the
+    /// subfigure scale.
+    symbol_mm: f64,
     /// Box millimetres (y up) to page points (y down).
     to_page: Matrix,
     buckets: Vec<Bucket>,
@@ -1358,6 +1364,16 @@ impl<'a> Walk<'a> {
         }
         let paper_per_unit = g::similarity_scale(child_to_mm)
             .ok_or_else(|| Issue::Unsupported("non-uniform or sheared mapping".to_string()))?;
+        // A subfigure moves, turns and mirrors pre-defined symbols but does
+        // not resize them; a view's scale still applies.
+        let symbol_mm = if symbol {
+            self.symbol_mm
+        } else {
+            self.symbol_mm
+                * g::similarity_scale(child_to_parent).ok_or_else(|| {
+                    Issue::Unsupported("non-uniform or sheared mapping".to_string())
+                })?
+        };
         let layer = self.layer_for(&[id], inherited);
         if self.hidden_by(&[id], layer) {
             self.hidden += 1;
@@ -1404,6 +1420,7 @@ impl<'a> Walk<'a> {
             bucket
         };
         self.representations.push(child);
+        let parent_symbol_mm = std::mem::replace(&mut self.symbol_mm, symbol_mm);
         self.walk(
             child,
             child_to_mm,
@@ -1412,6 +1429,7 @@ impl<'a> Walk<'a> {
             layer,
             depth + 1,
         );
+        self.symbol_mm = parent_symbol_mm;
         self.representations.pop();
         Ok(())
     }
@@ -2383,6 +2401,7 @@ fn draw_sheet(
         index,
         sheet_id: id,
         sheet_unit_mm: units.length_mm,
+        symbol_mm: g::similarity_scale(sheet_to_mm).unwrap_or(units.length_mm),
         to_page,
         buckets: vec![Bucket {
             view: None,
