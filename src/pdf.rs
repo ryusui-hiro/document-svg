@@ -125,6 +125,12 @@ pub(crate) fn convert_bytes(
         .min(usize::MAX / 2);
     let mut warnings = Vec::new();
     warnings.extend(recovery_warning);
+    if has_xfa_form(&document) {
+        warnings.push(
+            "PDF contains an XFA form. Only static PDF content is converted; XFA layout and fields are not evaluated. The result may show only a viewer notice."
+                .into(),
+        );
+    }
     let mut work = PageWork::default();
     #[cfg(not(target_arch = "wasm32"))]
     if options.jobs > 1 && pages.len() > 1 {
@@ -3237,22 +3243,25 @@ impl Interpreter<'_, '_> {
             "T_s" | "T_w" | "T_L" | "T_c" => {}
             "BDC" => {
                 let tag = name(operands.first()).unwrap_or_default();
-                let hidden_here = if tag == b"OC" {
-                    match operands.get(1) {
-                        Some(Object::Name(property_name)) => self
-                            .lookup_named_resource_with_id(b"Properties", property_name)
-                            .is_some_and(|(object_id, object)| {
-                                !self.is_oc_visible(object_id, &object)
-                            }),
-                        Some(dictionary_operand @ Object::Dictionary(_)) => {
-                            !self.is_oc_visible(None, dictionary_operand)
-                        }
-                        _ => false,
-                    }
-                } else {
-                    false
+                let properties = match operands.get(1) {
+                    Some(Object::Name(key)) => self.named_resource_ref(b"Properties", key),
+                    Some(dict @ Object::Dictionary(_)) => Some((None, dict)),
+                    _ => None,
                 };
-                let now_hidden = self.marked_content_hidden || hidden_here;
+                let now_hidden = self.marked_content_hidden
+                    || (tag == b"OC"
+                        && properties.is_some_and(|(id, object)| !self.is_oc_visible(id, object)));
+                // ISO 32000-1 §14.9.4: ActualText replaces the entire marked
+                // sequence. Do not apply it per glyph or change the drawing.
+                if !now_hidden
+                    && properties.is_some_and(|(_, object)| {
+                        object.as_dict().is_ok_and(|dict| dict.has(b"ActualText"))
+                    })
+                {
+                    self.page.warn(
+                        "PDF marked-content /ActualText replacement is not applied; extracted text may differ from the intended replacement",
+                    );
+                }
                 self.marked_content_stack.push(now_hidden);
                 self.marked_content_hidden = now_hidden;
             }
@@ -6945,6 +6954,20 @@ impl Interpreter<'_, '_> {
                 (png::ColorType::Rgb, cmyk_samples_to_rgb(&pixels))
             }
             Some(Object::Array(array))
+                if matches!(
+                    array.first().and_then(|value| value.as_name().ok()),
+                    Some(b"Separation" | b"DeviceN")
+                ) && pdf_color_component_count(self.document, color_space.as_ref()) == 1
+                    && pixels.len() == pixel_count =>
+            {
+                let rgb = expand_single_ink_tints(&pixels, |sample| {
+                    let tint = f64::from(sample) / 255.0;
+                    components_to_rgb(self.document, color_space.as_ref(), &[tint], 0)
+                        .map(rgb_to_bytes)
+                });
+                (png::ColorType::Rgb, rgb)
+            }
+            Some(Object::Array(array))
                 if array.first().and_then(|value| value.as_name().ok()) == Some(b"Indexed") =>
             {
                 let base = array.get(1);
@@ -7908,6 +7931,17 @@ impl Interpreter<'_, '_> {
         category: &[u8],
         name: &[u8],
     ) -> Option<(Option<ObjectId>, Object)> {
+        self.named_resource_ref(category, name)
+            .map(|(id, object)| (id, object.clone()))
+    }
+
+    // Inspect marked-content properties without cloning a potentially large
+    // resource for each occurrence on the page.
+    fn named_resource_ref(
+        &self,
+        category: &[u8],
+        name: &[u8],
+    ) -> Option<(Option<ObjectId>, &Object)> {
         for resources in self
             .resources
             .iter()
@@ -7923,7 +7957,7 @@ impl Interpreter<'_, '_> {
             if let Ok(object) = values.get(name)
                 && let Ok((_, resolved)) = self.document.dereference(object)
             {
-                return Some((object.as_reference().ok(), resolved.clone()));
+                return Some((object.as_reference().ok(), resolved));
             }
         }
         None
@@ -11845,6 +11879,23 @@ fn cmyk_components_to_rgb(components: &[f64]) -> [f64; 3] {
     ]
 }
 
+/// A single-ink image has at most 256 distinct normalized samples. Reuse
+/// their RGB values only within this image: evaluating a tint can decompress
+/// and parse a PDF calculator function. Keep the existing black fallback.
+fn expand_single_ink_tints(
+    samples: &[u8],
+    mut convert: impl FnMut(u8) -> Option<[u8; 3]>,
+) -> Vec<u8> {
+    let mut palette = [None; 256];
+    let mut rgb = Vec::with_capacity(samples.len().saturating_mul(3));
+    for &sample in samples {
+        let color =
+            palette[usize::from(sample)].get_or_insert_with(|| convert(sample).unwrap_or([0; 3]));
+        rgb.extend_from_slice(color);
+    }
+    rgb
+}
+
 fn rgb_to_bytes(rgb: [f64; 3]) -> [u8; 3] {
     rgb.map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
@@ -13275,6 +13326,21 @@ fn synthesized_annotation_appearance(
     dictionary.set("Resources", Object::Dictionary(resources));
     let content = format!("q\n/A0 gs\n{content}Q\n");
     Some((Stream::new(dictionary, content.into_bytes()), rect))
+}
+
+/// XFA may be the only representation of the form, or it may accompany
+/// usable static pages. Inspect the container only, never its XML packets.
+fn has_xfa_form(document: &Document) -> bool {
+    let xfa = document
+        .catalog()
+        .and_then(|catalog| catalog.get_deref(b"AcroForm", document))
+        .and_then(Object::as_dict)
+        .and_then(|form| form.get_deref(b"XFA", document));
+    match xfa {
+        Ok(Object::Stream(_)) => true,
+        Ok(Object::Array(packets)) => !packets.is_empty(),
+        _ => false,
+    }
 }
 
 fn acroform_default_appearance(document: &Document) -> Option<&[u8]> {
@@ -15018,6 +15084,28 @@ mod font_test_data;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_ink_tint_evaluation_is_lazy_bounded_and_local() {
+        let mut calls = [0_u32; 256];
+        let rgb = expand_single_ink_tints(&[7, 7, 255, 7, 255], |sample| {
+            calls[usize::from(sample)] += 1;
+            (sample != 255).then_some([sample, 2, 3])
+        });
+        assert_eq!(calls.iter().sum::<u32>(), 2);
+        assert_eq!(rgb, [7, 2, 3, 7, 2, 3, 0, 0, 0, 7, 2, 3, 0, 0, 0]);
+
+        let mut calls = 0;
+        let samples: Vec<_> = (0..=255).chain((0..=255).rev()).collect();
+        let rgb = expand_single_ink_tints(&samples, |sample| {
+            calls += 1;
+            Some([sample, 255 - sample, 9])
+        });
+        assert_eq!(calls, 256);
+        for (&sample, pixel) in samples.iter().zip(rgb.chunks_exact(3)) {
+            assert_eq!(pixel, [sample, 255 - sample, 9]);
+        }
+    }
 
     /// Thousands of pages sharing one heavy content stream each stay inside
     /// the per-page budgets; the document totals are what stop them.

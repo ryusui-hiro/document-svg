@@ -127,6 +127,74 @@ fn convert(pdf: &[u8]) -> Converted {
     }
 }
 
+/// XFA can coexist with real, usable static page content. Its absence or
+/// presence cannot be inferred from the language of a viewer placeholder.
+#[test]
+fn reports_xfa_once_without_expanding_the_packets_or_changing_the_static_page() {
+    use document_svg::prompt::{PreparedPrompt, PromptOptions};
+    let make = |kind: &str| {
+        let mut pdf = PdfBuilder::new();
+        let packet = pdf.stream("/Filter /FlateDecode", b"not compressed: packet-marker");
+        let array = pdf.add(format!("[(template) {packet} 0 R]"));
+        let form = match kind {
+            "stream" => format!("/AcroForm << /Fields [] /XFA {packet} 0 R >>"),
+            "array" => {
+                let id = pdf.add(format!("<< /Fields [] /XFA {array} 0 R >>"));
+                format!("/AcroForm {id} 0 R")
+            }
+            "inline" => format!("/AcroForm << /Fields [] /XFA [(template) {packet} 0 R] >>"),
+            "null" => "/AcroForm << /Fields [] /XFA null >>".to_owned(),
+            "unrelated" => format!("/XFA {packet} 0 R"),
+            _ => String::new(),
+        };
+        pdf.finish_page(
+            "BT /F1 10 Tf 12 160 Td (Please wait...) Tj ET",
+            "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
+            "",
+            &form,
+        )
+    };
+    let control = convert(&make("plain"));
+    assert!(control.svg.contains("Please wait..."));
+    for kind in ["plain", "null", "unrelated", "stream", "array", "inline"] {
+        let input = make(kind);
+        let converted = convert(&input);
+        let expected = usize::from(matches!(kind, "stream" | "array" | "inline"));
+        assert_eq!(converted.svg, control.svg, "{kind}");
+        let warnings = |list: &[String]| list.iter().filter(|s| s.contains("XFA")).count();
+        assert_eq!(warnings(&converted.warnings), expected, "{kind}");
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("form.pdf");
+        fs::write(&path, &input).unwrap();
+        let prompt =
+            PreparedPrompt::load(&path, &ConvertOptions::default(), &PromptOptions::default())
+                .unwrap()
+                .build()
+                .unwrap();
+        assert_eq!(warnings(&prompt.warnings), expected, "{kind}");
+        assert_eq!(prompt.pages[0].text[0].text, "Please wait...");
+        assert!(
+            !serde_json::to_string(&prompt)
+                .unwrap()
+                .contains("packet-marker")
+        );
+    }
+}
+
+#[test]
+fn an_ordinary_acroform_widget_does_not_signal_xfa() {
+    let mut pdf = PdfBuilder::new();
+    let widget = pdf
+        .add("<< /Type /Annot /Subtype /Widget /FT /Tx /T (ordinary) /Rect [10 10 60 30] /F 4 >>");
+    let result = convert(&pdf.finish_page(
+        "",
+        "",
+        &format!("/Annots [{widget} 0 R]"),
+        &format!("/AcroForm << /Fields [{widget} 0 R] >>"),
+    ));
+    assert!(!result.warnings.iter().any(|s| s.contains("XFA")));
+}
+
 fn annotation_page(annotations: &[&str], catalog_extra: &str) -> Vec<u8> {
     let mut pdf = PdfBuilder::new();
     let ids = annotations
@@ -694,6 +762,66 @@ fn uses_the_first_known_entry_of_a_blend_mode_array() {
 
 /// A 2 x 2 RGB image: red, green on top; blue, white below.
 const FOUR_PIXELS: &[u8] = b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\xff";
+
+/// The same input byte is repeated in opposite order, and a colour-key
+/// mask still refers to the input tint, not its transformed RGB value.
+#[test]
+fn single_ink_images_keep_all_tints_and_their_colour_key() {
+    use std::io::Write as _;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(b"{ 1 exch sub dup dup }").unwrap();
+    let function = encoder.finish().unwrap();
+    let samples: Vec<_> = (0..=255).chain((0..=255).rev()).collect();
+    for space in ["DeviceN [/Ink]", "Separation /Spot"] {
+        let mut pdf = PdfBuilder::new();
+        let tint = pdf.stream(
+            "/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1] /Filter /FlateDecode",
+            &function,
+        );
+        let image = pdf.stream(
+            &format!("/Type /XObject /Subtype /Image /Width 256 /Height 2 /BitsPerComponent 8 /ColorSpace [/{space} /DeviceRGB {tint} 0 R] /Mask [10 10]"),
+            &samples,
+        );
+        let converted = convert(&pdf.finish_page(
+            "q 200 0 0 100 0 0 cm /Im Do Q",
+            &format!("/XObject << /Im {image} 0 R >>"),
+            "",
+            "",
+        ));
+        assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+        let png = first_png(&converted.svg).to_rgba8();
+        assert_eq!(png.dimensions(), (256, 2));
+        for (pixel, &sample) in png.pixels().zip(&samples) {
+            let gray = 255 - sample;
+            let alpha = if sample == 10 { 0 } else { 255 };
+            assert_eq!(pixel.0, [gray, gray, gray, alpha], "{space} {sample}");
+        }
+    }
+}
+
+#[test]
+fn two_ink_devicen_does_not_reuse_the_first_channel_alone() {
+    let mut pdf = PdfBuilder::new();
+    let tint = pdf.stream(
+        "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]",
+        b"{ 0 }",
+    );
+    let image = pdf.stream(
+        &format!("/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/DeviceN [/A /B] /DeviceRGB {tint} 0 R]"),
+        &[42, 5, 42, 180],
+    );
+    let converted = convert(&pdf.finish_page(
+        "q 200 0 0 100 0 0 cm /Im Do Q",
+        &format!("/XObject << /Im {image} 0 R >>"),
+        "",
+        "",
+    ));
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    assert_eq!(
+        first_png(&converted.svg).to_rgb8().as_raw(),
+        &[42, 5, 0, 42, 180, 0]
+    );
+}
 
 fn masked_image_page(mask: &str, extra: Option<(&str, &[u8])>) -> Vec<u8> {
     let mut pdf = PdfBuilder::new();
@@ -2295,6 +2423,91 @@ fn draws_a_link_appearance_without_its_target_or_action() {
             "<script",
         ] {
             assert!(!svg.contains(absent), "{absent} in {link}: {svg}");
+        }
+    }
+}
+
+#[test]
+fn reports_unapplied_marked_content_actual_text_without_substituting_it() {
+    // The visible source decodes to U+FF0D; marked content supplies U+2212
+    // instead. A replacement belongs to a whole span, not to each glyph.
+    let make = |begin: &str| {
+        let mut pdf = PdfBuilder::new();
+        let cmap = pdf.stream("", b"1 beginbfchar\n<2D> <FF0D>\nendbfchar");
+        let font = pdf.add(format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {cmap} 0 R >>"
+        ));
+        let property = pdf.add("<< /ActualText <FEFF2212> >>");
+        let span = format!("{begin} (-) Tj EMC");
+        pdf.finish_page(
+            &format!("BT /F1 12 Tf 10 150 Td {span} {span} ET"),
+            &format!("/Font << /F1 {font} 0 R >> /Properties << /P {property} 0 R >>"),
+            "",
+            "",
+        )
+    };
+    let control = convert(&make("/Span BMC"));
+    assert!(control.svg.contains('－'), "{}", control.svg);
+    let drawing = |s: &str| {
+        s.lines()
+            .filter(|line| !line.contains("<metadata"))
+            .collect::<String>()
+    };
+    for (begin, expected) in [
+        ("/Span << /ActualText <FEFF2212> >> BDC", 1),
+        ("/Span /P BDC", 1),
+        ("/Span << /Alt (description) >> BDC", 0),
+        ("/Span BMC", 0),
+    ] {
+        let converted = convert(&make(begin));
+        assert_eq!(
+            converted
+                .warnings
+                .iter()
+                .filter(|w| w.contains("ActualText"))
+                .count(),
+            expected,
+            "{begin}: {:?}",
+            converted.warnings
+        );
+        assert_eq!(drawing(&converted.svg), drawing(&control.svg));
+        assert!(!converted.svg.contains('−'));
+    }
+}
+
+#[test]
+fn actual_text_warning_is_page_scoped_and_skips_hidden_layers() {
+    use document_svg::prompt::{PreparedPrompt, PromptOptions};
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("example.pdf");
+    for hidden in [true, false] {
+        let mut pdf = PdfBuilder::new();
+        let layer = pdf.add("<< /Type /OCG /Name (Layer) >>");
+        let state = if hidden { "OFF" } else { "ON" };
+        let bytes = pdf.finish_page(
+            "/OC /Layer BDC /Span << /ActualText (replacement) >> BDC BT /F1 10 Tf 20 20 Td (printed) Tj ET EMC EMC",
+            &format!("/Properties << /Layer {layer} 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"),
+            "",
+            &format!("/OCProperties << /OCGs [{layer} 0 R] /D << /{state} [{layer} 0 R] >> >>"),
+        );
+        fs::write(&path, bytes).unwrap();
+        let prompt =
+            PreparedPrompt::load(&path, &ConvertOptions::default(), &PromptOptions::default())
+                .unwrap()
+                .build()
+                .unwrap();
+        assert_eq!(
+            prompt
+                .warnings
+                .iter()
+                .any(|w| w.starts_with("Page 1: ") && w.contains("ActualText")),
+            !hidden,
+            "{:?}",
+            prompt.warnings
+        );
+        assert_eq!(prompt.pages[0].text.is_empty(), hidden);
+        if !hidden {
+            assert_eq!(prompt.pages[0].text[0].text, "printed");
         }
     }
 }

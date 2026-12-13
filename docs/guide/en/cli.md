@@ -38,7 +38,7 @@ docsvg formats "visio" --lang ja
 | Option | Use it when |
 |---|---|
 | `--jobs 4` | A PDF has many pages. Converts that many pages at once; other formats are converted page by page. |
-| `--max-pages 20` | You only need the first pages, for example for a thumbnail. |
+| `--max-pages 20` | Reject a PDF with more than 20 pages. This does not convert just the first 20. To select pages for an AI prompt, use `docsvg prompt report.pdf --pages 1-3`. |
 | `--precision 2` | You want smaller files. Positions on the page keep 2 decimal places instead of 5. Inside a group that is drawn enlarged or reduced, numbers keep more or fewer places to match, so what is drawn is just as exact. |
 | `--no-metadata` | You do not want the source file name and converter version stored in each SVG. |
 | `--svgz` | You want gzip-compressed `page-NNNN.svgz` files, about a third of the size. |

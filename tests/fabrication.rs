@@ -1104,3 +1104,115 @@ fn glb_is_opt_in_and_refuses_open_or_uncalibrated_outlines() {
         assert_eq!(doc["result"]["status"], "refused");
     }
 }
+
+#[test]
+fn glb_readback_detects_a_shift_even_when_every_dimension_is_preserved() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("rect.svg");
+    std::fs::write(&source, r#"<svg xmlns="http://www.w3.org/2000/svg" width="125mm" height="62.5mm" viewBox="0 0 125 62.5"><rect width="125" height="62.5"/></svg>"#).unwrap();
+    let seed = dir.path().join("seed");
+    let made = docsvg()
+        .arg("fabricate")
+        .arg(&source)
+        .args([
+            "--formats",
+            "glb",
+            "--rotate",
+            "0",
+            "--thickness",
+            "3.125",
+            "--tolerance",
+            "0.01",
+            "--output",
+        ])
+        .arg(&seed)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let original = std::fs::read(seed.join("fabrication.json")).unwrap();
+    // At 2^17 metres, f32 positions are 15.625 mm apart. Both ends
+    // round the same way: the size, volume and topology still match.
+    for (name, origin, shift, axis, expected, measured) in [
+        (
+            "x",
+            "bbox-min",
+            [131_072_007., 0., 0.],
+            "x_min",
+            0.0_f64,
+            -7.,
+        ),
+        ("y", "bbox-min", [0., -131_072_069.5, 0.], "y_min", 0., 7.),
+        (
+            "near",
+            "bbox-min",
+            [131_072_000.005, 0., 0.],
+            "x_min",
+            0.,
+            -0.005,
+        ),
+        (
+            "center",
+            "bbox-center",
+            [31.25, -12.5, 0.],
+            "y_min",
+            -31.25,
+            -31.25,
+        ),
+    ] {
+        let mut plan: Value = serde_json::from_slice(&original).unwrap();
+        plan["frame"]["origin"] = origin.into();
+        let placement = plan["operations"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap();
+        assert_eq!(placement["op"], "placement");
+        placement["translate"] = serde_json::json!(shift);
+        let copy = dir.path().join(format!("{name}.json"));
+        std::fs::write(&copy, serde_json::to_vec(&plan).unwrap()).unwrap();
+        let out = dir.path().join(name);
+        let replay = docsvg()
+            .args(["fabricate", "--plan"])
+            .arg(copy)
+            .args(["--json", "--output"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let pass = (measured - expected).abs() <= TOLERANCE;
+        assert_eq!(
+            replay.status.code(),
+            Some(if pass { 0 } else { 1 }),
+            "{name}"
+        );
+        assert!(out.join("part.glb").is_file());
+        let doc: FabricationDocument = serde_json::from_slice(&replay.stdout).unwrap();
+        let outcome = result(&doc);
+        assert_eq!(
+            outcome.status,
+            if pass {
+                Status::Ok
+            } else {
+                Status::ReadbackFailed
+            }
+        );
+        let file = outcome.outputs.iter().find(|o| o.format == "glb").unwrap();
+        let check = file.readback.as_ref().unwrap();
+        assert_eq!(check.passed, pass);
+        assert_eq!(check.watertight, Some(true));
+        let min = check
+            .comparisons
+            .iter()
+            .find(|c| c.quantity == axis)
+            .unwrap();
+        assert_eq!(min.expected, expected);
+        assert!((min.measured - measured).abs() < 1e-6);
+        assert_eq!(min.allowed, TOLERANCE);
+        assert_eq!(min.within_tolerance, pass);
+        assert!(
+            check
+                .comparisons
+                .iter()
+                .all(|c| c.quantity == axis || c.within_tolerance)
+        );
+    }
+}
