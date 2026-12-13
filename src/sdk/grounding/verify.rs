@@ -524,6 +524,34 @@ fn candidate(
     }
 }
 
+/// Check the union of the cited text ranges, not the interval enclosing
+/// them. Offsets count Unicode code points in the original page text, even
+/// for a normalized match. Between adjacent text entries the index inserts
+/// one newline which belongs to neither entry.
+fn covered_by_elements(place: &QuoteCandidate, sorted_ranges: &[[usize; 2]]) -> bool {
+    let [start, end] = place.text_range;
+    let mut ranges = sorted_ranges.iter().peekable();
+    let mut covered_until = start;
+    for (offset, ch) in place.document_text.chars().enumerate() {
+        let pos = start + offset;
+        while let Some(&[_, right]) = ranges.next_if(|r| r[0] <= pos) {
+            covered_until = covered_until.max(right);
+        }
+        if pos < covered_until {
+            continue;
+        }
+        let separator = ch == '\n'
+            && pos > start
+            && pos + 1 < end
+            && covered_until == pos
+            && ranges.peek().is_some_and(|r| r[0] == pos + 1);
+        if !separator {
+            return false;
+        }
+    }
+    true
+}
+
 fn resolve_citation(
     answer: &GroundedAnswer,
     path: &str,
@@ -758,19 +786,9 @@ fn resolve_citation(
         .iter()
         .map(|range| candidate(page, index, &page_id, *range))
         .collect();
+    element_ranges.sort_unstable();
     let in_elements = |place: &QuoteCandidate| {
-        element_ranges.is_empty()
-            || element_ranges
-                .iter()
-                .any(|range| range[0] <= place.text_range[0] && place.text_range[1] <= range[1])
-            || {
-                // A quote across several cited elements (a wrapped line).
-                let start = element_ranges.iter().map(|r| r[0]).min().unwrap_or(0);
-                let end = element_ranges.iter().map(|r| r[1]).max().unwrap_or(0);
-                element_ranges.len() > 1
-                    && start <= place.text_range[0]
-                    && place.text_range[1] <= end
-            }
+        element_ids.is_empty() || covered_by_elements(place, &element_ranges)
     };
     let in_boxes = |place: &QuoteCandidate| {
         boxes.iter().all(|(_, bbox)| {
