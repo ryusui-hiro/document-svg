@@ -178,3 +178,194 @@ fn frames_sample_draft_and_schema() {
     let schema: Value = serde_json::from_str(&ok(&docsvg(&["motion", "schema"]))).unwrap();
     assert_eq!(schema["properties"]["motion"]["const"], "1.0");
 }
+
+fn frames(dir: &Path, asset: &str, recipe: &str, extra: &[&str]) -> Output {
+    let mut args = vec![
+        "motion",
+        "frames",
+        asset,
+        recipe,
+        "--output",
+        dir.to_str().unwrap(),
+    ];
+    args.extend_from_slice(extra);
+    docsvg(&args)
+}
+
+fn frame_index(dir: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(dir.join("frames.index.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn frame_index_preserves_explicit_seconds_edits_and_source_bytes() {
+    use document_svg::motion::sha256_hex;
+    let folder = tempfile::tempdir().unwrap();
+    let asset = fixture("caption.svg");
+    let recipe = fixture("caption.motion.json");
+    let edits = [
+        "--speed",
+        "2",
+        "--amplitude",
+        "0.5",
+        "--width",
+        "240",
+        "--text",
+        "name=佐藤 太郎",
+        "--recolor",
+        "#14213d=#7b1e3c",
+    ];
+    let mut args = edits.to_vec();
+    args.extend(["--at", "0.4001,0.4002,0.05,0.4001", "--index", "--json"]);
+    let dir = path(&folder, "first");
+    let report: Value = serde_json::from_str(&ok(&frames(&dir, &asset, &recipe, &args))).unwrap();
+    let index = frame_index(&dir);
+    assert_eq!(index["schema"], "document-svg/motion-frame-index");
+    assert_eq!(index["schema_version"], "1.0");
+    assert_eq!(
+        index["source"]["asset_sha256"],
+        sha256_hex(&std::fs::read(&asset).unwrap())
+    );
+    assert_eq!(
+        index["source"]["motion_sha256"],
+        sha256_hex(&std::fs::read(&recipe).unwrap())
+    );
+    assert_eq!(index["sampling"], serde_json::json!({"mode":"explicit"}));
+    assert_eq!(index["state"], "in");
+    assert_eq!(index["state_duration_seconds"], 0.6);
+    assert_eq!(index["loop"], false);
+    assert_eq!(
+        index["canvas"],
+        serde_json::json!({"width":240,"height":60,"background":"transparent"})
+    );
+    assert_eq!(
+        index["render"],
+        serde_json::json!({"speed":2.0,"amplitude":0.5,"width":240,
+       "text":[["name","佐藤 太郎"]],"recolor":[["#14213d","#7b1e3c"]]})
+    );
+    let other = path(&folder, "repeat");
+    ok(&frames(&other, &asset, &recipe, &args));
+    assert_eq!(
+        std::fs::read(dir.join("frames.index.json")).unwrap(),
+        std::fs::read(other.join("frames.index.json")).unwrap()
+    );
+    for (i, seconds) in [0.4001, 0.4002, 0.05, 0.4001].into_iter().enumerate() {
+        let row = &index["frames"][i];
+        assert_eq!(row["seconds"], seconds);
+        assert_eq!(row["sequence"], i + 1);
+        let filename = format!("frame-{:04}-{seconds:.3}s.png", i + 1);
+        assert_eq!(row["png"], filename);
+        assert_eq!(report["frames"][i]["seconds"], seconds);
+        let bytes = std::fs::read(dir.join(&filename)).unwrap();
+        assert_eq!(row["sha256"], sha256_hex(&bytes));
+        assert_eq!(bytes, std::fs::read(other.join(&filename)).unwrap());
+    }
+    // Re-render a selected time with the existing interface, without an index.
+    let single = path(&folder, "single");
+    let mut one = edits.to_vec();
+    let selected = &index["frames"][1];
+    let at = selected["seconds"].to_string();
+    one.extend(["--at", &at]);
+    ok(&frames(&single, &asset, &recipe, &one));
+    let png = std::fs::read(single.join("frame-0001-0.400s.png")).unwrap();
+    assert_eq!(sha256_hex(&png), selected["sha256"]);
+    assert!(!single.join("frames.index.json").exists());
+    let pixels = image::load_from_memory(&png).unwrap().to_rgba8();
+    assert_eq!(pixels.dimensions(), (240, 60));
+    assert!(pixels.pixels().any(|p| p[3] == 0));
+    assert!(pixels.pixels().any(|p| p[3] > 0));
+}
+
+#[test]
+fn frame_index_reports_sampling_source_loop_and_diagnostics() {
+    let folder = tempfile::tempdir().unwrap();
+    let asset = fixture("icon.svg");
+    let recipe = fixture("icon.motion.json");
+    let dir = path(&folder, "loop");
+    ok(&frames(&dir, &asset, &recipe, &["--index", "--fps", "2"]));
+    let index = frame_index(&dir);
+    assert_eq!(
+        index["sampling"],
+        serde_json::json!({"mode":"fps","fps":2.0,"source":"override"})
+    );
+    assert_eq!(index["loop"], true);
+    assert_eq!(index["frames"].as_array().unwrap().len(), 4);
+    assert_eq!(index["frames"][3]["seconds"], 1.5);
+    let explicit = path(&folder, "endpoints");
+    ok(&frames(
+        &explicit,
+        &asset,
+        &recipe,
+        &["--index", "--at", "0,2"],
+    ));
+    let rows = &frame_index(&explicit)["frames"];
+    assert_eq!(rows[1]["seconds"], 2.0);
+    assert_eq!(rows[0]["sha256"], rows[1]["sha256"]);
+    let edited = path(&folder, "script.svg");
+    let svg = std::fs::read_to_string(asset)
+        .unwrap()
+        .replace("</svg>", "<script>ignored()</script></svg>");
+    std::fs::write(&edited, svg).unwrap();
+    let dir = path(&folder, "notes");
+    ok(&frames(
+        &dir,
+        edited.to_str().unwrap(),
+        &recipe,
+        &["--index", "--state", "success", "--width", "32"],
+    ));
+    let index = frame_index(&dir);
+    assert_eq!(index["state"], "success");
+    assert_eq!(
+        index["sampling"],
+        serde_json::json!({"mode":"fps","fps":20.0,"source":"motion"})
+    );
+    assert_eq!(index["frames"].as_array().unwrap().len(), 13);
+    assert!(
+        index["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_str().unwrap().contains("script(s)"))
+    );
+}
+
+#[test]
+fn failed_frames_do_not_publish_an_index_or_overwrite_a_previous_run() {
+    let folder = tempfile::tempdir().unwrap();
+    let asset = fixture("icon.svg");
+    let recipe = fixture("icon.motion.json");
+    let dir = path(&folder, "bad");
+    for args in [
+        &["--index", "--at", "0", "--fps", "25"][..],
+        &["--index", "--fps", "121"],
+        &["--index", "--width", "0"],
+        &["--index", "--at", "0,NaN"],
+    ] {
+        assert!(!frames(&dir, &asset, &recipe, args).status.success());
+        assert!(!dir.join("frames.index.json").exists());
+    }
+    let dir = path(&folder, "prior");
+    ok(&frames(&dir, &asset, &recipe, &["--index", "--at", "0"]));
+    let png = dir.join("frame-0001-0.000s.png");
+    let old = std::fs::read(&png).unwrap();
+    let index = frame_index(&dir);
+    for args in [
+        &["--at", "0", "--width", "20", "--index"][..],
+        &["--at", "0", "--width", "20"],
+    ] {
+        assert!(!frames(&dir, &asset, &recipe, args).status.success());
+        assert_eq!(std::fs::read(&png).unwrap(), old);
+        assert_eq!(frame_index(&dir), index);
+    }
+    let dir = path(&folder, "unrelated");
+    std::fs::create_dir(&dir).unwrap();
+    let user_file = dir.join("frame-0002-1.000s.png");
+    std::fs::write(&user_file, b"do not replace").unwrap();
+    assert!(
+        !frames(&dir, &asset, &recipe, &["--index", "--at", "0,1"])
+            .status
+            .success()
+    );
+    assert_eq!(std::fs::read(user_file).unwrap(), b"do not replace");
+    assert!(!dir.join("frames.index.json").exists());
+    assert!(!dir.join("frame-0001-0.000s.png").exists());
+}

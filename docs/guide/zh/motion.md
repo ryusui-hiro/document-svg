@@ -114,6 +114,14 @@ Rust 中对应 `Motion::set_speed`、`Motion::set_amplitude`、`recolor` 和 `re
 
 帧由导出写出的同一个动画 SVG 绘制，使用 `docsvg media` 和 `docsvg check --at` 的求值器。播放该 SVG 的浏览器与 docsvg 绘制的帧以相同的边界规则和缓动曲线读取同样的关键帧，因此预览与渲染帧一致。帧使用绘制所在机器上安装的字体：要绘制日文或中文，请安装 CJK 字体（例如 Noto Sans CJK）。
 
+### 为编辑或审阅生成帧索引 {#frame-index}
+
+`docsvg motion frames caption.svg caption.motion.json --output review --at 0.4001,0.4002,1 --index`
+
+请使用新目录或空目录。仅当所有 PNG 写入成功后，`--index` 才会生成 `frames.index.json`（架构 `document-svg/motion-frame-index`，版本 `1.0`）。中断时可能留下部分 PNG，请换用空目录重试。即使不加此选项，也不会覆盖已有索引目录中的帧。
+
+文件名中的秒数已舍入。请使用每帧的 `sequence`（从 1 开始）、`seconds`（秒数）、`png`（相对路径）和 `sha256`（文件哈希）。`--at` 保留指定顺序和重复时刻。否则使用动作文件的帧率，或通过 `--fps 24` 覆盖（与 `--at` 互斥）。这些是编辑后状态的采样时刻，不是视频的 PTS 或显示区间。索引还包括两个输入文件的哈希、状态、循环、画布、包含替换文本的渲染设置和说明。共享前请检查内容。不会编码视频或上传文件。
+
 ## 导出：动画 SVG 与 Lottie {#export}
 
 每次导出一个状态，并报告移动了什么、丢弃了什么、哪些以不同方式绘制。两者都不声称完整再现。
