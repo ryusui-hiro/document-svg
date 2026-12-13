@@ -2298,3 +2298,88 @@ fn draws_a_link_appearance_without_its_target_or_action() {
         }
     }
 }
+
+#[test]
+fn reports_unapplied_marked_content_actual_text_without_substituting_it() {
+    // The visible source decodes to U+FF0D; marked content supplies U+2212
+    // instead. A replacement belongs to a whole span, not to each glyph.
+    let make = |begin: &str| {
+        let mut pdf = PdfBuilder::new();
+        let cmap = pdf.stream("", b"1 beginbfchar\n<2D> <FF0D>\nendbfchar");
+        let font = pdf.add(format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {cmap} 0 R >>"
+        ));
+        let property = pdf.add("<< /ActualText <FEFF2212> >>");
+        let span = format!("{begin} (-) Tj EMC");
+        pdf.finish_page(
+            &format!("BT /F1 12 Tf 10 150 Td {span} {span} ET"),
+            &format!("/Font << /F1 {font} 0 R >> /Properties << /P {property} 0 R >>"),
+            "",
+            "",
+        )
+    };
+    let control = convert(&make("/Span BMC"));
+    assert!(control.svg.contains('－'), "{}", control.svg);
+    let drawing = |s: &str| {
+        s.lines()
+            .filter(|line| !line.contains("<metadata"))
+            .collect::<String>()
+    };
+    for (begin, expected) in [
+        ("/Span << /ActualText <FEFF2212> >> BDC", 1),
+        ("/Span /P BDC", 1),
+        ("/Span << /Alt (description) >> BDC", 0),
+        ("/Span BMC", 0),
+    ] {
+        let converted = convert(&make(begin));
+        assert_eq!(
+            converted
+                .warnings
+                .iter()
+                .filter(|w| w.contains("ActualText"))
+                .count(),
+            expected,
+            "{begin}: {:?}",
+            converted.warnings
+        );
+        assert_eq!(drawing(&converted.svg), drawing(&control.svg));
+        assert!(!converted.svg.contains('−'));
+    }
+}
+
+#[test]
+fn actual_text_warning_is_page_scoped_and_skips_hidden_layers() {
+    use document_svg::prompt::{PreparedPrompt, PromptOptions};
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("example.pdf");
+    for hidden in [true, false] {
+        let mut pdf = PdfBuilder::new();
+        let layer = pdf.add("<< /Type /OCG /Name (Layer) >>");
+        let state = if hidden { "OFF" } else { "ON" };
+        let bytes = pdf.finish_page(
+            "/OC /Layer BDC /Span << /ActualText (replacement) >> BDC BT /F1 10 Tf 20 20 Td (printed) Tj ET EMC EMC",
+            &format!("/Properties << /Layer {layer} 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"),
+            "",
+            &format!("/OCProperties << /OCGs [{layer} 0 R] /D << /{state} [{layer} 0 R] >> >>"),
+        );
+        fs::write(&path, bytes).unwrap();
+        let prompt =
+            PreparedPrompt::load(&path, &ConvertOptions::default(), &PromptOptions::default())
+                .unwrap()
+                .build()
+                .unwrap();
+        assert_eq!(
+            prompt
+                .warnings
+                .iter()
+                .any(|w| w.starts_with("Page 1: ") && w.contains("ActualText")),
+            !hidden,
+            "{:?}",
+            prompt.warnings
+        );
+        assert_eq!(prompt.pages[0].text.is_empty(), hidden);
+        if !hidden {
+            assert_eq!(prompt.pages[0].text[0].text, "printed");
+        }
+    }
+}

@@ -3237,22 +3237,25 @@ impl Interpreter<'_, '_> {
             "T_s" | "T_w" | "T_L" | "T_c" => {}
             "BDC" => {
                 let tag = name(operands.first()).unwrap_or_default();
-                let hidden_here = if tag == b"OC" {
-                    match operands.get(1) {
-                        Some(Object::Name(property_name)) => self
-                            .lookup_named_resource_with_id(b"Properties", property_name)
-                            .is_some_and(|(object_id, object)| {
-                                !self.is_oc_visible(object_id, &object)
-                            }),
-                        Some(dictionary_operand @ Object::Dictionary(_)) => {
-                            !self.is_oc_visible(None, dictionary_operand)
-                        }
-                        _ => false,
-                    }
-                } else {
-                    false
+                let properties = match operands.get(1) {
+                    Some(Object::Name(key)) => self.named_resource_ref(b"Properties", key),
+                    Some(dict @ Object::Dictionary(_)) => Some((None, dict)),
+                    _ => None,
                 };
-                let now_hidden = self.marked_content_hidden || hidden_here;
+                let now_hidden = self.marked_content_hidden
+                    || (tag == b"OC"
+                        && properties.is_some_and(|(id, object)| !self.is_oc_visible(id, object)));
+                // ISO 32000-1 §14.9.4: ActualText replaces the entire marked
+                // sequence. Do not apply it per glyph or change the drawing.
+                if !now_hidden
+                    && properties.is_some_and(|(_, object)| {
+                        object.as_dict().is_ok_and(|dict| dict.has(b"ActualText"))
+                    })
+                {
+                    self.page.warn(
+                        "PDF marked-content /ActualText replacement is not applied; extracted text may differ from the intended replacement",
+                    );
+                }
                 self.marked_content_stack.push(now_hidden);
                 self.marked_content_hidden = now_hidden;
             }
@@ -7908,6 +7911,17 @@ impl Interpreter<'_, '_> {
         category: &[u8],
         name: &[u8],
     ) -> Option<(Option<ObjectId>, Object)> {
+        self.named_resource_ref(category, name)
+            .map(|(id, object)| (id, object.clone()))
+    }
+
+    // Inspect marked-content properties without cloning a potentially large
+    // resource for each occurrence on the page.
+    fn named_resource_ref(
+        &self,
+        category: &[u8],
+        name: &[u8],
+    ) -> Option<(Option<ObjectId>, &Object)> {
         for resources in self
             .resources
             .iter()
@@ -7923,7 +7937,7 @@ impl Interpreter<'_, '_> {
             if let Ok(object) = values.get(name)
                 && let Ok((_, resolved)) = self.document.dereference(object)
             {
-                return Some((object.as_reference().ok(), resolved.clone()));
+                return Some((object.as_reference().ok(), resolved));
             }
         }
         None
