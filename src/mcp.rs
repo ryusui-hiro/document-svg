@@ -20,9 +20,7 @@ use serde_json::{Value, json};
 use crate::ConvertOptions;
 use crate::check::check_svg;
 use crate::library::{AddOptions, EntryLabels, Library};
-use crate::prompt::{
-    PromptFormat, PromptMode, PromptOptions, build, load_pages, parse_pages, render,
-};
+use crate::prompt::{PreparedPrompt, PromptFormat, PromptMode, PromptOptions, parse_pages, render};
 
 /// The protocol version this server speaks unless the client asks for an
 /// older one it also knows.
@@ -391,22 +389,16 @@ impl Server {
             .as_u64()
             .map(|value| value as usize)
             .or(Some(20_000));
-        let loaded =
-            load_pages(&input, &self.options.convert).map_err(|problem| problem.to_string())?;
-        let bundle = build(
-            &loaded.source,
-            loaded.source_format,
-            &loaded.pages,
-            loaded.warnings,
-            &PromptOptions {
-                mode,
-                precision: arguments["precision"].as_u64().unwrap_or(1).min(6) as usize,
-                pages,
-                max_tokens,
-                keep_audio: arguments["keep_audio"].as_bool().unwrap_or(false),
-            },
-        )
-        .map_err(|problem| problem.to_string())?;
+        let options = PromptOptions {
+            mode,
+            precision: arguments["precision"].as_u64().unwrap_or(1).min(6) as usize,
+            pages,
+            max_tokens,
+            keep_audio: arguments["keep_audio"].as_bool().unwrap_or(false),
+        };
+        let bundle = PreparedPrompt::load(&input, &self.options.convert, &options)
+            .and_then(PreparedPrompt::build)
+            .map_err(|problem| problem.to_string())?;
         let text = render(&bundle, PromptFormat::Xml).map_err(|problem| problem.to_string())?;
         Ok(json!([{"type": "text", "text": text}]))
     }

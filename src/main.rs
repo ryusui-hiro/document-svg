@@ -1837,14 +1837,12 @@ fn mcp(cli: McpCli) -> anyhow::Result<()> {
 
 fn prompt(cli: PromptCli) -> anyhow::Result<()> {
     use document_svg::prompt::{
-        PromptFormat, PromptMode, PromptOptions, build, load_pages, parse_pages, render,
+        PreparedPrompt, PromptFormat, PromptMode, PromptOptions, parse_pages, render,
     };
     if cli.prompt_precision > 6 {
         anyhow::bail!("--prompt-precision must be between 0 and 6");
     }
     let pages = cli.pages.as_deref().map(parse_pages).transpose()?;
-    let loaded = load_pages(&cli.input, &cli.convert.options())
-        .with_context(|| format!("failed to read {}", cli.input.display()))?;
     let options = PromptOptions {
         mode: PromptMode::from_name(&cli.mode)
             .expect("the argument parser accepts only known modes"),
@@ -1853,13 +1851,9 @@ fn prompt(cli: PromptCli) -> anyhow::Result<()> {
         max_tokens: cli.max_tokens,
         keep_audio: cli.keep_audio,
     };
-    let bundle = build(
-        &loaded.source,
-        loaded.source_format,
-        &loaded.pages,
-        loaded.warnings,
-        &options,
-    )?;
+    let bundle = PreparedPrompt::load(&cli.input, &cli.convert.options(), &options)
+        .with_context(|| format!("failed to read {}", cli.input.display()))?
+        .build()?;
     let text = render(
         &bundle,
         PromptFormat::from_name(&cli.format)

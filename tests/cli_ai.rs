@@ -178,6 +178,67 @@ fn prompt_directory_rejects_missing_manifest_page_instead_of_relabeling() {
 }
 
 #[test]
+fn prompt_selection_preserves_manifest_identity_for_cli_sdk_and_mcp() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("reports");
+    std::fs::create_dir(&path).unwrap();
+    let svg = |label: &str| {
+        format!(r#"<svg width="180" height="60"><text x="3" y="20">{label}</text></svg>"#)
+    };
+    std::fs::write(path.join("z.svg"), svg("First")).unwrap();
+    std::fs::write(path.join("b.svg"), svg("Skipped")).unwrap();
+    std::fs::write(path.join("a.svg"), svg("Third")).unwrap();
+    std::fs::write(path.join("entry.json"), r#"{"title":"Maintenance"}"#).unwrap();
+    std::fs::write(path.join("conversion.json"), json!({
+        "source_format":"pdf", "page_count":3, "warnings":["Approximate"],
+        "pages":[{"number":1,"svg":"z.svg"},{"number":2,"svg":"b.svg"},{"number":3,"svg":"a.svg"}]
+    }).to_string()).unwrap();
+    let arguments = [
+        "prompt", "reports", "--pages", "3,1,3", "--mode", "text", "--format", "json",
+    ];
+    let output = docsvg(&arguments, folder.path());
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let bundle: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(bundle["source"], "Maintenance");
+    assert_eq!(bundle["source_format"], "pdf");
+    assert_eq!(bundle["page_count"], 3);
+    assert_eq!(bundle["warnings"], json!(["Approximate"]));
+    assert_eq!(bundle["pages"].as_array().unwrap().len(), 2);
+    for (i, number, label) in [(0, 3, "Third"), (1, 1, "First")] {
+        assert_eq!(bundle["pages"][i]["number"], number);
+        assert_eq!(bundle["pages"][i]["text"][0]["text"], label);
+    }
+    let sdk = document_svg::review::prompt(
+        &path,
+        &Default::default(),
+        &document_svg::prompt::PromptOptions {
+            mode: document_svg::prompt::PromptMode::Text,
+            pages: Some(vec![3, 1]),
+            ..Default::default()
+        },
+        Some(document_svg::prompt::PromptFormat::Xml),
+    )
+    .unwrap();
+    assert_eq!(serde_json::to_value(sdk.bundle).unwrap(), bundle);
+    let read = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
+        "params":{"name":"read_pages", "arguments":{"input":"reports","pages":"3,1,3"}}});
+    let replies = mcp_replies(folder.path(), std::slice::from_ref(&read));
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        sdk.text.unwrap()
+    );
+
+    // A missing unselected page still invalidates the entire manifest.
+    std::fs::remove_file(path.join("b.svg")).unwrap();
+    let error = docsvg(&arguments, folder.path());
+    assert!(!error.status.success());
+    assert!(error.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&error.stderr).contains("page 2 SVG file"));
+    let replies = mcp_replies(folder.path(), &[read]);
+    assert_eq!(replies[0]["result"]["isError"], true);
+}
+
+#[test]
 fn check_reports_and_exits_by_result() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(

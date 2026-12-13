@@ -442,14 +442,7 @@ pub fn prompt(
     options: &PromptOptions,
     format: Option<PromptFormat>,
 ) -> Result<PromptResult> {
-    let loaded = crate::prompt::load_pages(input, convert)?;
-    let bundle = crate::prompt::build(
-        &loaded.source,
-        loaded.source_format,
-        &loaded.pages,
-        loaded.warnings,
-        options,
-    )?;
+    let bundle = crate::prompt::PreparedPrompt::load(input, convert, options)?.build()?;
     let text = format
         .map(|format| crate::prompt::render(&bundle, format))
         .transpose()?;
