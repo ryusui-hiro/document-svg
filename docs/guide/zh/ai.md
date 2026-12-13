@@ -166,7 +166,7 @@ docsvg prompt q3-review.pptx --mode text --max-tokens 20000 > pages.txt
 - `--mode both` 在文本之后加入压缩过的页面 SVG；`--mode svg` 只发送 SVG。请用于图形重要的页面。
 - `--pages 1,3-5` 选择页面。`--max-tokens N` 在估算值超过 N 之前停止；放不下的页面写在 `<omitted>` 标签中，不会被截断成半页。
 - `--format markdown` 或 `--format json` 把同样的页面写成其他提示词格式，或供你自己的代码使用。
-- 输入可以是 docsvg 能转换的文件、页面文件夹、库条目文件夹（`docsvg library path ID`）或单个 SVG。转换警告放在开头的 `<warnings>` 标签中：请告诉模型这些页面是近似的。
+- 输入可以是 docsvg 能转换的文件、页面文件夹、库条目文件夹（`docsvg library path ID`）或单个 SVG。转换警告放在开头的 `<warnings>` 标签中：请告诉模型这些页面是近似的。整个文档的警告在前，随后是所发送页面的警告，并标明页码（`Page 3: …`，按指定的页面顺序，每页一次）；未发送的页面不加入警告，警告也计入 `--max-tokens` 的估算。
 
 在 Python 中，可以用 `preview()` 和 `transform()` 手动构建同样的内容：
 

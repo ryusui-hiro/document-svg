@@ -166,7 +166,7 @@ docsvg prompt q3-review.pptx --mode text --max-tokens 20000 > pages.txt
 - `--mode both` adds the page as compact SVG after its text; `--mode svg` sends only the SVG. Use them for the pages whose drawing matters.
 - `--pages 1,3-5` picks pages. `--max-tokens N` stops before the estimate passes N; pages that do not fit are named in an `<omitted>` tag, never cut in half.
 - `--format markdown` or `--format json` write the same pages for other prompt styles or your own code.
-- The input can be a file docsvg converts, a folder of pages, a library entry folder (`docsvg library path ID`) or one SVG. Conversion warnings come first in a `<warnings>` tag: tell the model the pages are approximate.
+- The input can be a file docsvg converts, a folder of pages, a library entry folder (`docsvg library path ID`) or one SVG. Conversion warnings come first in a `<warnings>` tag: tell the model the pages are approximate. The document's own warnings come before those of the pages sent, which name their page (`Page 3: …`, in the order the pages are given, once each); pages that are not sent add none, and the warnings count toward `--max-tokens`.
 
 From Python, `preview()` and `transform()` build the same thing by hand:
 
