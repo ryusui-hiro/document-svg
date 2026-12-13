@@ -553,10 +553,16 @@ fn validate_spec(spec: &Spec, checks: &mut Vec<Check>) {
                 map.free_thresh, map.occupied_thresh
             ),
         ));
-    } else if nav2::pixels(map.negate == 1, map.occupied_thresh, map.free_thresh).is_none() {
+    } else if let Err(state) = nav2::pixels(map.negate == 1, map.occupied_thresh, map.free_thresh) {
         checks.push(Check::error(
             "out-of-range",
-            "no 8-bit pixel reads as free, occupied and unknown under these thresholds",
+            format!(
+                "no 8-bit pixel reads as {} under free_thresh {} and occupied_thresh {} with negate {}: Nav2 Jazzy's map_server compares the pixel's occupancy (v / 255 as a float, 1 - that unless negate) with the thresholds as floats, occupied when >= occupied_thresh and free when <= free_thresh",
+                state.name(),
+                map.free_thresh,
+                map.occupied_thresh,
+                map.negate
+            ),
         ));
     }
     if map.negate > 1 {

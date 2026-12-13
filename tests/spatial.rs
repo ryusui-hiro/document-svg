@@ -13,8 +13,9 @@
 //! from (4.5, 6.5) towards +x.
 //!
 //! Every map is read here with a PGM and YAML reader written for the test,
-//! and cells are looked up from points worked out from the floor's own
-//! dimensions, not from the crate.
+//! under Nav2 Jazzy's trinary rule written from its map_io.cpp, and cells
+//! are looked up from points worked out from the floor's own dimensions,
+//! not from the crate.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,6 +56,7 @@ struct ReadMap {
     width: usize,
     height: usize,
     pixels: Vec<u8>,
+    negate: bool,
     occupied_thresh: f64,
     free_thresh: f64,
 }
@@ -76,7 +78,11 @@ impl ReadMap {
         assert_eq!(origin.len(), 3);
         assert_eq!(origin[2], 0.0);
         assert_eq!(field("mode"), "trinary");
-        assert_eq!(field("negate"), "0");
+        let negate = match field("negate").as_str() {
+            "0" => false,
+            "1" => true,
+            other => panic!("negate {other}"),
+        };
         let bytes = std::fs::read(dir.join(field("image"))).unwrap();
         // "P5\n<w> <h>\n255\n" then the pixels, top row first.
         let mut parts = bytes.splitn(4, |b| *b == b'\n');
@@ -93,12 +99,14 @@ impl ReadMap {
             width,
             height,
             pixels,
+            negate,
             occupied_thresh: field("occupied_thresh").parse().unwrap(),
             free_thresh: field("free_thresh").parse().unwrap(),
         }
     }
 
-    /// map_server's trinary reading of the pixel under map point `p`.
+    /// Nav2 Jazzy map_server's trinary reading of the pixel under map
+    /// point `p`.
     fn state(&self, p: [f64; 2]) -> &'static str {
         let col = ((p[0] - self.origin[0]) / self.resolution).floor();
         let up = ((p[1] - self.origin[1]) / self.resolution).floor();
@@ -106,16 +114,45 @@ impl ReadMap {
             return "outside";
         }
         let row = self.height - 1 - up as usize;
-        let v = self.pixels[row * self.width + col as usize];
-        let occupied = (255.0 - f64::from(v)) / 255.0;
-        if occupied > self.occupied_thresh {
-            "occupied"
-        } else if occupied < self.free_thresh {
-            "free"
-        } else {
-            "unknown"
-        }
+        jazzy_trinary(
+            self.pixels[row * self.width + col as usize],
+            self.negate,
+            self.occupied_thresh,
+            self.free_thresh,
+        )
     }
+}
+
+/// nav2_map_server/src/map_io.cpp (Jazzy), `loadMapFromFile`, trinary
+/// mode: the grey level over 255.0f in float, `1.0f - ` it unless negate,
+/// occupied when `>= occupied_thresh`, then free when `<= free_thresh`
+/// (applied last), unknown otherwise. The thresholds are compared as float.
+fn jazzy_trinary(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> &'static str {
+    let mut normalized = f32::from(v) / 255.0f32;
+    if !negate {
+        normalized = 1.0f32 - normalized;
+    }
+    let mut state = "unknown";
+    if normalized >= occupied_thresh as f32 {
+        state = "occupied";
+    }
+    if normalized <= free_thresh as f32 {
+        state = "free";
+    }
+    state
+}
+
+/// The distinct pixel values of a binary PGM written as "P5\n<w> <h>\n255\n".
+fn pgm_values(path: &Path) -> Vec<u8> {
+    let bytes = std::fs::read(path).unwrap();
+    let mut parts = bytes.splitn(4, |b| *b == b'\n');
+    assert_eq!(parts.next().unwrap(), b"P5");
+    parts.next().unwrap();
+    assert_eq!(parts.next().unwrap(), b"255");
+    let mut values = parts.next().unwrap().to_vec();
+    values.sort_unstable();
+    values.dedup();
+    values
 }
 
 fn build(drawing: &str, spec: &Spec, output: &Path) -> Manifest {
@@ -535,6 +572,226 @@ fn output_is_byte_for_byte_deterministic() {
                 "{name:?} differs"
             );
         }
+    }
+}
+
+/// floor-mm.spec.json with other map_server settings.
+fn with_thresholds(negate: u8, occupied_thresh: f64, free_thresh: f64) -> Spec {
+    let mut value = spec_value("floor-mm.spec.json");
+    value["map"]["negate"] = json!(negate);
+    value["map"]["occupied_thresh"] = json!(occupied_thresh);
+    value["map"]["free_thresh"] = json!(free_thresh);
+    spec_from(&value)
+}
+
+#[test]
+fn custom_thresholds_read_back_under_nav2_jazzy_rules() {
+    let folder = tempfile::tempdir().unwrap();
+    // (negate, occupied_thresh, free_thresh, map greys, mask greys)
+    type Case = (u8, f64, f64, &'static [u8], &'static [u8]);
+    let cases: [Case; 7] = [
+        // #422: 51 = 0.2 x 255 is free under Jazzy, not unknown.
+        (1, 0.65, 0.2, &[0, 52, 254], &[0, 254]),
+        // 153 = (1 - 0.4) x 255 is free under Jazzy.
+        (0, 0.65, 0.4, &[0, 152, 254], &[0, 254]),
+        // 50 with negate is occupied under Jazzy at 50/255.
+        (1, 50.0 / 255.0, 0.1, &[0, 49, 254], &[0, 254]),
+        // 254 with negate is occupied at 254/255: the mask keeps 254.
+        (1, 254.0 / 255.0, 0.1, &[0, 50, 254], &[0, 254]),
+        // The ends: free only at 255 (0 with negate), occupied only at 0
+        // (255 with negate).
+        (0, 1.0, 0.0, &[0, 205, 255], &[0, 255]),
+        (1, 1.0, 0.0, &[0, 50, 255], &[0, 255]),
+        (0, 0.8, 0.2, &[0, 203, 254], &[0, 254]),
+    ];
+    for (index, (negate, occupied, free, map_values, mask_values)) in cases.into_iter().enumerate()
+    {
+        let at = format!("negate {negate} occupied_thresh {occupied} free_thresh {free}");
+        let out = folder.path().join(index.to_string());
+        let manifest = build(
+            "floor-mm.svg",
+            &with_thresholds(negate, occupied, free),
+            &out,
+        );
+        assert_eq!(manifest.status, Status::Ok, "{at}: {:#?}", manifest.checks);
+        assert_eq!(pgm_values(&out.join("map.pgm")), map_values, "{at}");
+        assert_eq!(
+            pgm_values(&out.join("keepout_mask.pgm")),
+            mask_values,
+            "{at}"
+        );
+        let values = manifest.raster.as_ref().unwrap().values;
+        for (pixel, want) in [
+            (values.free.pixel, "free"),
+            (values.occupied.pixel, "occupied"),
+            (values.unknown.pixel, "unknown"),
+        ] {
+            assert_eq!(
+                jazzy_trinary(pixel, negate == 1, occupied, free),
+                want,
+                "{at}: {pixel}"
+            );
+        }
+        let map = ReadMap::load(&out, "map.yaml");
+        let mask = ReadMap::load(&out, "keepout_mask.yaml");
+        assert_eq!(map.negate, negate == 1);
+        check_floor(&map, &mask, |b| to_map(b, 30.0, [2.0, -3.0]));
+        assert!(
+            manifest.readback.as_ref().unwrap().passed,
+            "{at}: {:#?}",
+            manifest.readback.as_ref().unwrap().failures()
+        );
+        assert!(spatial::verify(&out).unwrap().passed, "{at}");
+    }
+}
+
+#[test]
+fn default_thresholds_write_the_same_bytes_as_before() {
+    // SHA-256 of what docsvg wrote before #422 (main at 4b06d934) for the
+    // fixtures with the default thresholds: the Jazzy boundaries change no
+    // default output.
+    let folder = tempfile::tempdir().unwrap();
+    for (drawing, spec_name, expected) in [
+        (
+            "floor-mm.svg",
+            "floor-mm.spec.json",
+            [
+                (
+                    "map.pgm",
+                    "9bcc99fb611eb31cf5223d13dcb1ea8cf6823fd92c29fd5ba66204731aeeb817",
+                ),
+                (
+                    "map.yaml",
+                    "469481442199d2c785da181628f1681072f6d735e0b40139fb59e596248e4633",
+                ),
+                (
+                    "keepout_mask.pgm",
+                    "1357c595d5828b53db92f3ff8d5dbf856920e146f224a94a1f11fb850724b0c7",
+                ),
+                (
+                    "keepout_mask.yaml",
+                    "df50ba2bcfb05a50f7ef819c471526c6b4648da59034b03e0f09de5d5b4ea84f",
+                ),
+            ],
+        ),
+        (
+            "floor-m.dxf",
+            "floor-m.spec.json",
+            [
+                (
+                    "map.pgm",
+                    "053a93d762b03bf9b5c94a146bab1102b6d25d085da5846d12f19f61031dda23",
+                ),
+                (
+                    "map.yaml",
+                    "9a557b39a24a434a7e6690d9f20473bc3bc68cda6f7af0be577b969fbec851e6",
+                ),
+                (
+                    "keepout_mask.pgm",
+                    "e8816c105551508f2c2ed5db39b6fc47dacd3a73868afa630724b877a12f782e",
+                ),
+                (
+                    "keepout_mask.yaml",
+                    "34cf4abf7096754f238050bb228bc1f71f6ec00857acb7c5489bf236c030f6ca",
+                ),
+            ],
+        ),
+    ] {
+        let out = folder.path().join(drawing);
+        let manifest = build(drawing, &spec(spec_name), &out);
+        assert_eq!(manifest.status, Status::Ok);
+        for (name, sha256) in expected {
+            let file = manifest.files.iter().find(|f| f.path == name).unwrap();
+            assert_eq!(file.sha256, sha256, "{drawing} {name}");
+        }
+        assert_eq!(pgm_values(&out.join("map.pgm")), [0, 205, 254]);
+        assert_eq!(pgm_values(&out.join("keepout_mask.pgm")), [0, 254]);
+    }
+    // With negate 1: map_saver's 0, 254 and 50.
+    let out = folder.path().join("negate");
+    let manifest = build("floor-mm.svg", &with_thresholds(1, 0.65, 0.196), &out);
+    assert_eq!(manifest.status, Status::Ok);
+    assert_eq!(pgm_values(&out.join("map.pgm")), [0, 50, 254]);
+    assert_eq!(pgm_values(&out.join("keepout_mask.pgm")), [0, 254]);
+    for (name, sha256) in [
+        (
+            "map.pgm",
+            "b0c562c90dbc4dab2cb5c5cffffbacf4e7e1c13bd92c7229d5c8e1dd3825e5aa",
+        ),
+        (
+            "keepout_mask.pgm",
+            "fb3c52cd33d4cee34c10b2a2496e256c9533f2f165be55036cb93e2229157c64",
+        ),
+    ] {
+        let file = manifest.files.iter().find(|f| f.path == name).unwrap();
+        assert_eq!(file.sha256, sha256, "negate {name}");
+    }
+}
+
+#[test]
+fn verify_reads_a_grey_on_the_free_boundary_as_free() {
+    // Before #422, negate 1 with free_thresh 0.2 wrote 51 for unknown.
+    // Jazzy reads 51 as free, and so must the read-back.
+    let folder = tempfile::tempdir().unwrap();
+    build(
+        "floor-mm.svg",
+        &with_thresholds(1, 0.65, 0.2),
+        folder.path(),
+    );
+    assert!(spatial::verify(folder.path()).unwrap().passed);
+    let image = folder.path().join("map.pgm");
+    let bytes = std::fs::read(&image).unwrap();
+    let header = bytes.len() - bytes.splitn(4, |b| *b == b'\n').last().unwrap().len();
+    let mut changed = bytes.clone();
+    for v in &mut changed[header..] {
+        if *v == 52 {
+            *v = 51;
+        }
+    }
+    assert_ne!(changed, bytes);
+    std::fs::write(&image, changed).unwrap();
+    let map = ReadMap::load(folder.path(), "map.yaml");
+    let store = to_map([10.5, 6.5], 30.0, [2.0, -3.0]);
+    assert_eq!(map.state(store), "free");
+    let readback = spatial::verify(folder.path()).unwrap();
+    assert!(!readback.passed);
+    let failed: Vec<&str> = readback
+        .failures()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert!(failed.contains(&"probe storage: state"), "{failed:?}");
+}
+
+#[test]
+fn thresholds_no_grey_can_meet_after_float_rounding_are_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    for (index, (negate, occupied, free)) in [
+        // Apart as doubles, but the only grey between them, 51, is free
+        // under Jazzy's float comparison.
+        (1, 0.2000001, 0.2),
+        // No grey lies strictly between 0.4 and 0.403.
+        (0, 0.403, 0.4),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = folder.path().join(index.to_string());
+        let manifest = build(
+            "floor-mm.svg",
+            &with_thresholds(negate, occupied, free),
+            &out,
+        );
+        assert_eq!(manifest.status, Status::Refused, "{:#?}", manifest.checks);
+        let reason = manifest
+            .reasons
+            .iter()
+            .find(|r| r.starts_with("out-of-range"))
+            .unwrap_or_else(|| panic!("{:?}", manifest.reasons));
+        assert!(reason.contains("unknown"), "{reason}");
+        assert!(reason.contains("Jazzy"), "{reason}");
+        assert!(!out.join("map.pgm").exists());
+        assert!(!out.join("map.yaml").exists());
     }
 }
 

@@ -1,10 +1,14 @@
 //! Nav2 map_server files: a binary PGM and its YAML, written in one fixed
 //! form, and read back by a parser that shares nothing with the writer.
 //!
-//! The map_server loads a pixel `v` as `p = (255 - v) / 255` (`v / 255`
-//! with `negate: 1`) and, in `trinary` mode, makes it occupied (100) when
-//! `p > occupied_thresh`, free (0) when `p < free_thresh` and unknown (-1)
-//! otherwise. [`decode`] is that rule.
+//! The reading follows Nav2 Jazzy's map_server
+//! (`nav2_map_server/src/map_io.cpp`, `loadMapFromFile`, trinary mode):
+//! a pixel `v` becomes the float `v / 255.0f`, turned into `1.0f - v /
+//! 255.0f` unless `negate: 1`, and is occupied (100) when it is `>=
+//! occupied_thresh`, free (0) when it is `<= free_thresh` and unknown (-1)
+//! otherwise. The thresholds are read as doubles and compared as floats.
+//! [`decode`] is that rule. Written from the source, not checked against a
+//! running map_server.
 
 use std::fmt::Write as _;
 
@@ -37,36 +41,54 @@ impl Occupancy {
     }
 }
 
-/// The map_server's trinary reading of pixel `v`.
+/// Nav2 Jazzy map_server's trinary reading of pixel `v`.
+///
+/// `nav2_map_server/src/map_io.cpp` (Jazzy), `loadMapFromFile`:
+///
+/// ```text
+/// normalized = gray_matrix.cast<float>() / 255.0f;
+/// if (!load_parameters.negate) normalized = 1.0f - normalized;
+/// occupied = normalized >= load_parameters.occupied_thresh;
+/// free = normalized <= load_parameters.free_thresh;
+/// result = UNKNOWN; occupied -> OCCUPIED; then free -> FREE
+/// ```
+///
+/// Everything is `f32`, as there: `1.0f - v / 255.0f` is not always the
+/// float nearest `(255 - v) / 255` (205 gives one float less than 50/255),
+/// and a threshold on k/255 decides which side such a pixel falls on. The
+/// free test comes last, so it wins where both hold.
 #[must_use]
 pub fn decode(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> Occupancy {
-    let shade = f64::from(v) / 255.0;
-    let p = if negate { shade } else { 1.0 - shade };
-    if p > occupied_thresh {
-        Occupancy::Occupied
-    } else if p < free_thresh {
+    let shade = f32::from(v) / 255.0f32;
+    let occupancy = if negate { shade } else { 1.0f32 - shade };
+    // The YAML's doubles, as float (Eigen compares a float array with them).
+    let (occupied_thresh, free_thresh) = (occupied_thresh as f32, free_thresh as f32);
+    if occupancy <= free_thresh {
         Occupancy::Free
+    } else if occupancy >= occupied_thresh {
+        Occupancy::Occupied
     } else {
         Occupancy::Unknown
     }
 }
 
-/// The pixel written for each state: 254, 0 and 205 (map_saver's values)
-/// when the thresholds read them back as meant, otherwise the nearest
-/// values that do. `None` when the thresholds leave no value for a state.
-#[must_use]
-pub fn pixels(negate: bool, occupied_thresh: f64, free_thresh: f64) -> Option<[u8; 3]> {
+/// The pixel written for each state (free, occupied, unknown): 254, 0 and
+/// 205 (map_saver's values; 0, 254 and 50 with `negate`) when [`decode`]
+/// reads them back as meant, otherwise the nearest values that do. The
+/// error is the first state no 8-bit value reads as.
+pub fn pixels(negate: bool, occupied_thresh: f64, free_thresh: f64) -> Result<[u8; 3], Occupancy> {
     let reads = |v: u8, want: Occupancy| decode(v, negate, occupied_thresh, free_thresh) == want;
     let pick = |preferred: u8, want: Occupancy| {
         if reads(preferred, want) {
-            return Some(preferred);
+            return Ok(preferred);
         }
         (0..=255u8)
             .filter(|v| reads(*v, want))
             .min_by_key(|v| (i16::from(*v) - i16::from(preferred)).abs())
+            .ok_or(want)
     };
     let (free, occupied, unknown) = if negate { (0, 254, 50) } else { (254, 0, 205) };
-    Some([
+    Ok([
         pick(free, Occupancy::Free)?,
         pick(occupied, Occupancy::Occupied)?,
         pick(unknown, Occupancy::Unknown)?,
@@ -309,6 +331,173 @@ impl MapYaml {
 mod tests {
     use super::*;
 
+    /// Nav2 Jazzy's map_server in trinary mode, written here straight from
+    /// `nav2_map_server/src/map_io.cpp` (`loadMapFromFile`) and sharing
+    /// nothing with [`decode`]:
+    ///
+    /// ```text
+    /// normalized = gray_matrix.cast<float>() / 255.0f;
+    /// if (!negate) normalized = 1.0f - normalized;
+    /// occupied = normalized >= occupied_thresh;   // float comparison
+    /// free     = normalized <= free_thresh;
+    /// result = UNKNOWN; result = occupied ? OCCUPIED : result;
+    /// result = free ? FREE : result;
+    /// ```
+    fn jazzy(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> i8 {
+        let mut normalized = f32::from(v) / 255.0f32;
+        if !negate {
+            normalized = 1.0f32 - normalized;
+        }
+        let mut cell = -1;
+        if normalized >= occupied_thresh as f32 {
+            cell = 100;
+        }
+        if normalized <= free_thresh as f32 {
+            cell = 0;
+        }
+        cell
+    }
+
+    /// Thresholds worth trying: the defaults, both ends, round decimals and
+    /// every k/255, where a pixel lands exactly on a threshold.
+    fn thresholds() -> Vec<f64> {
+        let mut list = vec![0.0, 1.0, 0.196, 0.65, 0.25, 0.4, 0.403, 0.2, 0.2000001, 0.8];
+        list.extend((1..100).map(|k| f64::from(k) / 100.0));
+        list.extend((0..=255).map(|k| f64::from(k) / 255.0));
+        list
+    }
+
+    #[test]
+    fn decode_follows_jazzy_at_both_boundaries() {
+        let (o, f, u) = (100, 0, -1);
+        // (pixel, negate, occupied_thresh, free_thresh, Jazzy's cell)
+        let cases = [
+            // #422: negate 1, free_thresh 0.2: 51/255 is on the boundary.
+            (50, true, 0.65, 0.2, f),
+            (51, true, 0.65, 0.2, f),
+            (52, true, 0.65, 0.2, u),
+            // #422 reverse: negate 0, occupied_thresh 0.8: 1 - 51/255.
+            (50, false, 0.8, 0.2, o),
+            (51, false, 0.8, 0.2, o),
+            (52, false, 0.8, 0.2, u),
+            // The other boundary of each negate.
+            (203, true, 0.8, 0.2, u),
+            (204, true, 0.8, 0.2, o),
+            (205, true, 0.8, 0.2, o),
+            (203, false, 0.8, 0.2, u),
+            (204, false, 0.8, 0.2, f),
+            (205, false, 0.8, 0.2, f),
+            // The ends: free_thresh 0 and occupied_thresh 1 still match.
+            (255, false, 1.0, 0.0, f),
+            (254, false, 1.0, 0.0, u),
+            (0, false, 1.0, 0.0, o),
+            (1, false, 1.0, 0.0, u),
+            (0, true, 1.0, 0.0, f),
+            (255, true, 1.0, 0.0, o),
+            // A k/255 threshold: Jazzy's 1.0f - 205/255.0f is one float
+            // below 50/255 as a float, so 205 is not occupied, but 50 with
+            // negate is.
+            (205, false, 50.0 / 255.0, 0.1, u),
+            (50, true, 50.0 / 255.0, 0.1, o),
+            // Defaults: map_saver's values.
+            (254, false, 0.65, 0.196, f),
+            (0, false, 0.65, 0.196, o),
+            (205, false, 0.65, 0.196, u),
+            (0, true, 0.65, 0.196, f),
+            (254, true, 0.65, 0.196, o),
+            (50, true, 0.65, 0.196, u),
+        ];
+        for (v, negate, occupied, free, want) in cases {
+            assert_eq!(
+                jazzy(v, negate, occupied, free),
+                want,
+                "reference: {v} negate {negate} {occupied} {free}"
+            );
+            assert_eq!(
+                decode(v, negate, occupied, free).value(),
+                want,
+                "{v} negate {negate} occupied_thresh {occupied} free_thresh {free}"
+            );
+        }
+    }
+
+    #[test]
+    fn decode_matches_jazzy_for_every_pixel() {
+        let list = thresholds();
+        for negate in [false, true] {
+            for &free in &list {
+                for &occupied in &list {
+                    if free >= occupied {
+                        continue;
+                    }
+                    for v in 0..=255u8 {
+                        assert_eq!(
+                            decode(v, negate, occupied, free).value(),
+                            jazzy(v, negate, occupied, free),
+                            "{v} negate {negate} occupied_thresh {occupied} free_thresh {free}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn written_pixels_read_back_under_jazzy_or_are_refused() {
+        let list = thresholds();
+        for negate in [false, true] {
+            for &free in &list {
+                for &occupied in &list {
+                    if free >= occupied {
+                        continue;
+                    }
+                    let exists =
+                        |want: i8| (0..=255u8).any(|v| jazzy(v, negate, occupied, free) == want);
+                    let all = exists(0) && exists(100) && exists(-1);
+                    let at =
+                        format!("negate {negate} occupied_thresh {occupied} free_thresh {free}");
+                    match pixels(negate, occupied, free) {
+                        Ok([fp, op, up]) => {
+                            assert!(all, "written although Jazzy has no pixel for a state: {at}");
+                            assert_eq!(jazzy(fp, negate, occupied, free), 0, "free {fp}: {at}");
+                            assert_eq!(
+                                jazzy(op, negate, occupied, free),
+                                100,
+                                "occupied {op}: {at}"
+                            );
+                            assert_eq!(jazzy(up, negate, occupied, free), -1, "unknown {up}: {at}");
+                        }
+                        Err(state) => assert!(
+                            !exists(state.value()),
+                            "refused for {} although Jazzy reads a grey so: {at}",
+                            state.name()
+                        ),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn custom_thresholds_pick_greys_jazzy_reads_as_meant() {
+        // Defaults: map_saver's values, whatever the fix.
+        assert_eq!(pixels(false, 0.65, 0.196), Ok([254, 0, 205]));
+        assert_eq!(pixels(true, 0.65, 0.196), Ok([0, 254, 50]));
+        // #422: 51 is free under Jazzy, so unknown is 52.
+        assert_eq!(pixels(true, 0.65, 0.2), Ok([0, 254, 52]));
+        // 153 is 1 - 0.4: free under Jazzy.
+        assert_eq!(pixels(false, 0.65, 0.4), Ok([254, 0, 152]));
+        // 50 is occupied under Jazzy with occupied_thresh 50/255.
+        assert_eq!(pixels(true, 50.0 / 255.0, 0.1), Ok([0, 254, 49]));
+        // The ends can be written.
+        assert_eq!(pixels(false, 1.0, 0.0), Ok([255, 0, 205]));
+        assert_eq!(pixels(true, 1.0, 0.0), Ok([0, 255, 50]));
+        // 0.2 and 0.2000001 are apart as doubles, but 51 is the only grey
+        // between them and Jazzy reads it as free: nothing is unknown.
+        assert_eq!(pixels(true, 0.2000001, 0.2), Err(Occupancy::Unknown));
+        assert_eq!(pixels(false, 0.403, 0.4), Err(Occupancy::Unknown));
+    }
+
     #[test]
     fn map_saver_values_read_back_as_meant() {
         let [free, occupied, unknown] = pixels(false, 0.65, 0.196).unwrap();
@@ -318,7 +507,7 @@ mod tests {
         let [_, _, unknown] = pixels(false, 0.65, 0.25).unwrap();
         assert_eq!(decode(unknown, false, 0.65, 0.25), Occupancy::Unknown);
         // Thresholds that leave no band for unknown cannot be written.
-        assert!(pixels(false, 0.2, 0.3).is_none());
+        assert!(pixels(false, 0.2, 0.3).is_err());
     }
 
     #[test]
