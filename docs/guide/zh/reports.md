@@ -98,7 +98,7 @@ docsvg samples/source/sample.xlsx --output out/workbook
 
 ## 根据报告采取行动 {#acting}
 
-一种常见的策略是：没有警告的页面直接显示，有警告的页面标记为待审阅，没有页面或页数过多的文档则拒绝。
+除了各页的警告，还要检查文档顶层的 `warnings`。例如，转换器可能跳过没有纸张尺寸的 SXF 图纸，只在文档级别发出警告。下面的 Python 示例**仅列出页面警告**。
 
 ```python
 from document_svg import preview
@@ -113,12 +113,24 @@ if flagged:
             print(f'  page {page["number"]}: {warning}')
 ```
 
-在命令行中，可以在 CI 步骤里用 `jq` 做同样的事：
+在 CI 中，转换失败就立即停止。然后用 `jq -es` 检查报告是否只有一份、是否至少有一页、页数是否与页面列表一致，以及文档和各页是否都没有警告。`-s` 把所有输入值收集到一个数组中，避免后面一份没有警告的报告掩盖前一份的问题。
 
 ```bash
-docsvg contract.pdf --output out --json > report.json
-jq -e '[.pages[].warning_count] | add == 0' report.json || echo "pages need review"
+docsvg contract.pdf --output out --json > report.json || exit 1
+jq -es '
+  length == 1 and (.[0] |
+    .converter == "document-svg" and .warnings == [] and
+    (.pages | type == "array" and length > 0) and
+    .page_count == (.pages | length) and
+    all(.pages[]; .warning_count == 0 and .warnings == [])
+  )
+' report.json >/dev/null || {
+  echo "Check report.json for warnings or invalid data" >&2
+  exit 1
+}
 ```
+
+如果只需提醒人工检查，可以用 `|| echo "Check the report"` 显示消息。`echo` 成功时返回 0，所以 CI 中要保留显式的 `exit 1`。
 
 ## 保存报告 {#keeping}
 

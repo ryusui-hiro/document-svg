@@ -251,6 +251,43 @@ def test_guide_sources_use_the_same_section_ids_in_every_language():
         assert len({tuple(v) for v in ids.values()}) == 1, (name, ids)
 
 
+def test_report_ci_example_checks_the_document_and_every_page():
+    import shutil
+    import subprocess
+    from unittest import SkipTest
+
+    examples = set()
+    for lang in LANGS:
+        source = build.guide_source(lang, "reports").read_text(encoding="utf-8")
+        acting = source.split("{#acting}", 1)[1].split("{#keeping}", 1)[0]
+        examples.add(acting.split("```bash\n", 1)[1].split("```", 1)[0])
+    assert len(examples) == 1
+    example = examples.pop()
+    assert "> report.json || exit 1" in example
+    gate = re.search(r"jq -es '([^']+)' report.json .*?\|\| \{[^}]*exit 1", example, re.S)
+    assert gate
+    if not shutil.which("jq"):
+        raise SkipTest("jq is optional for the guide examples")
+
+    # Exercise the documented filter, without running the shell block or a converter.
+    page = {"warning_count": 0, "warnings": []}
+    clean = {"converter": "document-svg", "warnings": [], "page_count": 1, "pages": [page]}
+    good = json.dumps(clean)
+    skipped = json.dumps({**clean, "warnings": ["sheet skipped"]})
+
+    def passes(data):
+        return subprocess.run(["jq", "-es", gate[1]], input=data, text=True, capture_output=True,
+                              timeout=5).returncode == 0
+
+    assert passes(good)
+    for data in ("", "{", skipped, skipped + "\n" + good, good + "\n" + good):
+        assert not passes(data), data
+    for change in ({"warnings": None}, {"page_count": 0, "pages": []}, {"page_count": 2},
+                   {"pages": [{**page, "warning_count": 1, "warnings": ["partial"]}]},
+                   {"pages": [{**page, "warnings": ["partial"]}]}, {"pages": [{"warnings": []}]}):
+        assert not passes(json.dumps({**clean, **change})), change
+
+
 def render(text, lang="en"):
     md = build.Markdown(text, lambda href: href, lang)
     return md.render(), md

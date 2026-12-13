@@ -84,7 +84,7 @@
 <p>Warnings are for people. Their wording can change between versions, so do not match on the text. Use the count to decide what to do, and show the sentences to whoever reviews the result.</p>
 <p>A conversion that cannot produce a usable page fails with an error instead of returning warnings. See the error tables in the <a href="guide-python.html#errors">Python</a>, <a href="guide-node.html#errors">Node.js</a> and <a href="guide-cli.html#errors">command line</a> guides.</p>
 <h2 id="acting">Acting on a report</h2>
-<p>A common policy is: show pages without warnings as they are, mark pages with warnings for review, and reject documents with no pages or too many.</p>
+<p>Check the document’s <code>warnings</code> as well as each page. For example, the converter can skip an SXF sheet with no paper size and warn only at the document level. The following Python example lists <b>page warnings only</b>.</p>
 <div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
 result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;contract.pdf&quot;</span>, max_pages=<span class="hl-n">200</span>)
@@ -95,9 +95,20 @@ flagged = [p[<span class="hl-s">&quot;number&quot;</span>] <span class="hl-k">fo
     <span class="hl-k">for</span> page <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]:
         <span class="hl-k">for</span> warning <span class="hl-k">in</span> page[<span class="hl-s">&quot;warnings&quot;</span>]:
             <span class="hl-f">print</span>(<span class="hl-s">f&#x27;  page {page[&quot;number&quot;]}: {warning}&#x27;</span>)</code></pre></div>
-<p>On the command line, <code>jq</code> does the same in a CI step:</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> contract.pdf <span class="hl-o">--output</span> out <span class="hl-o">--json</span> &gt; report.json
-<span class="hl-f">jq</span> <span class="hl-o">-e</span> <span class="hl-s">&#x27;[.pages[].warning_count] | add == 0&#x27;</span> report.json ||<span class="hl-f"> echo</span> <span class="hl-s">&quot;pages need review&quot;</span></code></pre></div>
+<p>For a CI job, stop if conversion fails. Then use <code>jq -es</code> to require exactly one report, at least one page, a matching page count and no warnings at either level. <code>-s</code> groups all input values so a second, clean report cannot hide the first one.</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> contract.pdf <span class="hl-o">--output</span> out <span class="hl-o">--json</span> &gt; report.json ||<span class="hl-f"> exit</span> 1
+<span class="hl-f">jq</span> <span class="hl-o">-es</span> <span class="hl-s">&#x27;
+  length == 1 and (.[0] |
+    .converter == &quot;document-svg&quot; and .warnings == [] and
+    (.pages | type == &quot;array&quot; and length &gt; 0) and
+    .page_count == (.pages | length) and
+    all(.pages[]; .warning_count == 0 and .warnings == [])
+  )
+&#x27;</span> report.json &gt;/dev/null || {
+<span class="hl-f">  echo</span> <span class="hl-s">&quot;Check report.json for warnings or invalid data&quot;</span> &gt;&amp;2
+<span class="hl-f">  exit</span> 1
+}</code></pre></div>
+<p>For a notification only, <code>|| echo &quot;Check the report&quot;</code> prints a message. A successful <code>echo</code> returns zero, so keep the explicit <code>exit 1</code> in CI.</p>
 <h2 id="keeping">Keeping reports</h2>
 <ul class="bullets"><li>Save <code>conversion.json</code> next to the pages. It is small, and it tells a later reader which version produced the pages and what was missing.</li><li>Compare <code>version</code> before reusing a cache. A newer version may draw a page better or warn about something new.</li><li><code>elapsed_ms</code> changes from run to run. Leave it out if you commit reports to Git and want stable diffs.</li></ul>
 <h2 id="pitfalls">Pitfalls</h2>
