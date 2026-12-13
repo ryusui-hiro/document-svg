@@ -1,5 +1,6 @@
 from pathlib import Path
 import gzip
+import json
 import re
 import zipfile
 
@@ -221,6 +222,49 @@ def test_converts_pdf_and_returns_typed_report_shape(tmp_path: Path) -> None:
 
     assert report["source_format"] == "pdf"
     assert report["page_count"] == 1
+    assert "source_report" not in report["pages"][0]
+    assert "source_report" not in preview(source)["pages"][0]
+
+
+def test_source_report_is_optional_only_for_path_pages() -> None:
+    for page_type in (document_svg.PageReport, document_svg.PreviewPage):
+        assert "source_report" in page_type.__optional_keys__
+    assert "source_report" not in document_svg.BytesPage.__annotations__
+
+
+@pytest.mark.parametrize("name", ["partial.p21", "sheet_views.p21", "pair.sfc"])
+def test_sxf_preview_keeps_the_sheet_report_independent_of_text_limits(
+    tmp_path: Path, name: str
+) -> None:
+    source = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "sxf" / name
+    output = tmp_path / "out"
+    converted = convert(source, output)
+    manifest = json.loads((output / "conversion.json").read_text(encoding="utf-8"))
+    page = manifest["pages"][0]
+    info = page["source_report"]
+    assert info["kind"] == "sxf-sheet"
+    assert converted["pages"][0]["source_report"] == info
+
+    truncate = name == "sheet_views.p21"
+    plain = preview(source)
+    spans = preview(source, text_spans=True, max_page_text_spans=1 if truncate else 100)
+    for report in (plain, spans):
+        actual = report["pages"][0]
+        assert actual["source_report"] == info
+        assert actual["svg"] == (output / page["svg"]).read_text(encoding="utf-8")
+        assert report["warnings"] == manifest["warnings"]
+        assert actual["warnings"] == page["warnings"]
+        assert report["needs_review"] == bool(manifest["warnings"] or page["warnings"])
+
+    assert "partial" not in plain
+    assert spans["partial"] is truncate
+    assert spans["pages"][0]["text_spans_truncated"] is truncate
+    if name == "partial.p21":
+        assert info["partial"] is True
+        assert any(item["entity"] == "ELLIPSE" for item in info["unsupported"])
+        assert any("#999" in message for message in info["unresolved_references"])
+    elif truncate:
+        assert info["partial"] is False
 
 
 def test_converts_pdf_jpx_embedded_alpha(tmp_path: Path) -> None:

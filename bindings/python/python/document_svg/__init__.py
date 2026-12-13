@@ -71,7 +71,12 @@ class Provenance(TypedDict, total=False):
     text_span_origin: Literal["converter", "svg-estimate"]
 
 
-class PageReport(TypedDict):
+class _SourceReportFields(TypedDict, total=False):
+    # Reader-specific diagnostics, e.g. the SXF sheet report.
+    source_report: dict[str, Any]
+
+
+class PageReport(_SourceReportFields):
     number: int
     svg: str
     width_points: float
@@ -142,7 +147,7 @@ class _PreviewPageFields(TypedDict):
     estimated_ir_bytes: int
 
 
-class PreviewPage(_PreviewPageFields, total=False):
+class PreviewPage(_PreviewPageFields, _SourceReportFields, total=False):
     # Only with ``text_spans=True``.
     text_spans: list[TextSpan]
     text_spans_truncated: bool
@@ -357,6 +362,10 @@ def preview(
     """Convert a supported document and return complete SVG page markup in memory for UI preview.
 
     Does not leave files on disk. Suitable for server-side rendering, API responses, and memory-constrained previews.
+
+    When present, each page's ``source_report`` matches the reader diagnostics in
+    ``conversion.json``. For SXF, its ``partial`` flag concerns omitted drawing elements,
+    not the text-span limits below.
 
     With ``text_spans=True`` each page also lists its text with page geometry, estimated
     from the finished SVG (``provenance["text_span_origin"] == "svg-estimate"``). The

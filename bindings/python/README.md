@@ -84,6 +84,27 @@ Every result has `warnings`: things that were approximated or left out, such
 as a substituted font or an unsupported fill. Finishing without an error is not
 the same as perfect. When there are warnings, have a person look at the pages.
 
+For SXF files, `convert()` and `preview()` include the sheet diagnostics from
+`conversion.json` in each page's `source_report`. Readers without diagnostics
+omit the key. Check document warnings too: a skipped sheet has no page.
+
+```python
+from document_svg import preview
+
+drawing = preview("sheet.p21")
+for warning in drawing["warnings"]:
+    print(warning)
+for page in drawing["pages"]:
+    info = page.get("source_report", {})
+    if info.get("kind") == "sxf-sheet" and info["partial"]:
+        print(page["number"], info["unsupported"], info["unresolved_references"], info["limits_reached"])
+```
+
+The sheet's `partial` flag means drawing content is missing. With
+`preview(..., text_spans=True)`, the top-level `partial` flag only means the
+text list was truncated. Check `needs_review` and page warnings even for a
+complete sheet: fonts may have been substituted.
+
 Text uses the fonts available where the SVG is shown, so it can look slightly
 different on another computer.
 

@@ -287,16 +287,11 @@ fn preview_json(
                 if text_spans {
                     svg_pages.push(svg.clone());
                 }
-                pages.push(serde_json::json!({
-                    "number": page.number,
-                    "svg": svg,
-                    "width_points": page.width_points,
-                    "height_points": page.height_points,
-                    "node_count": page.node_count,
-                    "warning_count": page.warning_count,
-                    "warnings": page.warnings,
-                    "estimated_ir_bytes": page.estimated_ir_bytes,
-                }));
+                // Keep the manifest's optional reader diagnostics. Only the SVG
+                // changes from a file name to inline markup.
+                let mut value = serde_json::to_value(page)?;
+                value["svg"] = serde_json::Value::String(svg);
+                pages.push(value);
             }
             let needs_review = !report.warnings.is_empty()
                 || pages
