@@ -59,8 +59,8 @@ print(response.output_text)
 | 提供的工具 | 只有只读工具（`read_pages`、`check_svg`、`render_svg`、`library_search` 以及其他标为只读的工具） | 会写入的工具用 `--allow-tool NAME` |
 | 结果中的文字 | 发送；除非模型要求其他 `max_tokens`，`read_pages` 在估计 20,000 个 token 处停止 | `--max-output-tokens N`（默认 100,000）：更大的输出会被替换为请求减少内容的说明 |
 | 图片（`render_svg`、`play_media` 的帧） | 留在本机；模型读到一行写明类型和大小的说明 | `--send-images` 以 `input_image` 发送 |
-| 声音 | 始终留在本机 | |
-| 每个输出的大小 | 在 `report` 中：`estimated_tokens`（字符数 / 3）、`characters`、`pages`、`images_sent`、`image_bytes_sent`、`kept_back`、`kept_back_bytes` | |
+| 声音（`read_motion_video` 的 WAV） | 留在本机 | `--send-audio` 以 `input_audio` 发送 WAV |
+| 每个输出的大小 | 在 `report` 中：`estimated_tokens`（字符数 / 3）、`characters`、`pages`、`images_sent`、`image_bytes_sent`、`audio_sent`、`audio_bytes_sent`、`kept_back`、`kept_back_bytes` | |
 
 默认值远低于 GPT-6.3 Astra 请求按更高费率计费的 272K 输入 token，但计算的是整个对话：请留意总量。
 
@@ -132,6 +132,7 @@ docsvg mcp: Streamable HTTP at http://127.0.0.1:8765/mcp
 - Secure MCP Tunnel 的提供情况、价格、数据保留，以及它发送的 `Host` 和 `Origin`。
 - Agents API 是否接受相同的函数工具定义，以及函数工具数量和大小的上限。
 - `function_call_output` 中的 `input_image`（`--send-images`）是根据 API 参考编写的，没有发送给 API。
+- `video_read_call`、`video_read_call_output` 项和 `input_audio` 部分（`--send-audio`）的形状；参见[把 SVG 动效作为视频给模型看](video-read.md#unverified)。
 
 ## 注意事项 {#pitfalls}
 
@@ -153,3 +154,4 @@ docsvg mcp: Streamable HTTP at http://127.0.0.1:8765/mcp
 - [安装](installation.md#mcp)：通过标准输入输出连接 Claude Code、Codex 和 GitHub Copilot。
 - [保存并查找转换结果](library.md)：工具使用的资料库。
 - [命令行](cli.md#ai)：`prompt`、`check` 和 `mcp`。
+- [把 SVG 动效作为视频给模型看](video-read.md#bridge)：`{"op": "video"}` 和 `video_read_call` 项。

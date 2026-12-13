@@ -31,6 +31,18 @@
 //!   asking for less;
 //! - each output's estimated tokens, pages and pictures are in the report.
 //!
+//! Client-executed video reads (`video_read_call` items, for GPT-6.3 Astra's
+//! `video_read` with `"execution": "client"`) are answered from an SVG that
+//! moves: `{"op": "video", "path": ..., "motion_path": ..., "state": ...}`
+//! registers one and answers its metadata, whose `video_id` the app gives the
+//! model; a `video_read_call` naming it runs `read_motion_video` with the
+//! call's `start_seconds`, `end_seconds` and `frames` and answers a
+//! `video_read_call_output` item with the frames as `input_image` parts (with
+//! `send_images`) and the interval's WAV as an `input_audio` part (with
+//! `send_audio`); the answer's `video_records` holds each read's record for
+//! the app to keep. The exact item shapes are not verified against the API;
+//! a `video_id` the bridge did not register is left to the app.
+//!
 //! With a call log every call is written to it (call id, tool, arguments
 //! digest, output and report, made durable before the output is returned),
 //! and a `call_id` seen before, in this run or an earlier one, is answered
@@ -60,6 +72,8 @@ pub struct BridgeOptions {
     pub call_log: Option<PathBuf>,
     /// Send pictures as `input_image` parts instead of leaving them behind.
     pub send_images: bool,
+    /// Send sound as `input_audio` parts instead of leaving it behind.
+    pub send_audio: bool,
     /// The estimated tokens one output may hold.
     pub max_output_tokens: usize,
 }
@@ -69,6 +83,7 @@ impl Default for BridgeOptions {
         Self {
             call_log: None,
             send_images: false,
+            send_audio: false,
             max_output_tokens: DEFAULT_MAX_OUTPUT_TOKENS,
         }
     }
@@ -89,6 +104,9 @@ pub struct Bridge {
     options: BridgeOptions,
     answered: HashMap<String, Record>,
     log: Option<File>,
+    /// Registered videos: `video_id` to the source arguments of
+    /// `read_motion_video`.
+    videos: HashMap<String, Value>,
 }
 
 impl Bridge {
@@ -163,7 +181,71 @@ impl Bridge {
             options,
             answered,
             log,
+            videos: HashMap::new(),
         })
+    }
+
+    /// Register an SVG that moves as a video and give its metadata; its
+    /// `video_id` is what a `video_read_call` names.
+    pub fn register_video(&mut self, request: &Value) -> Result<Value, String> {
+        let mut source = serde_json::Map::new();
+        for key in ["svg", "path", "motion", "motion_path", "state"] {
+            if !request[key].is_null() {
+                source.insert(key.to_owned(), request[key].clone());
+            }
+        }
+        let mut arguments = Value::Object(source.clone());
+        arguments["action"] = json!("metadata");
+        let result = self.policy.call(
+            &json!({"name": "read_motion_video", "arguments": arguments}),
+            |params| self.server.call(params),
+        );
+        let text = result["content"][0]["text"].as_str().unwrap_or("");
+        if result["isError"] == true {
+            return Err(text.to_owned());
+        }
+        let metadata: Value = text
+            .split_once('\n')
+            .and_then(|(_, body)| serde_json::from_str(body).ok())
+            .ok_or("read_motion_video gave no metadata")?;
+        let id = metadata["video_id"].as_str().unwrap_or("").to_owned();
+        self.videos.insert(id, Value::Object(source));
+        Ok(metadata)
+    }
+
+    /// The `read_motion_video` arguments of a `video_read_call` item, when it
+    /// names a registered video. The call's values are read from the item
+    /// itself or from its `arguments` (an object or JSON text).
+    fn video_arguments(&self, item: &Value) -> Option<Value> {
+        let fields = match &item["arguments"] {
+            Value::String(text) => serde_json::from_str::<Value>(text).unwrap_or(Value::Null),
+            Value::Object(_) => item["arguments"].clone(),
+            _ => item.clone(),
+        };
+        let fields = if fields.is_object() {
+            fields
+        } else {
+            item.clone()
+        };
+        let id = fields["video_id"].as_str()?;
+        let mut arguments = self.videos.get(id)?.clone();
+        for key in [
+            "video_id",
+            "start_seconds",
+            "end_seconds",
+            "frames",
+            "audio",
+        ] {
+            if !fields[key].is_null() {
+                arguments[key] = fields[key].clone();
+            }
+        }
+        arguments["action"] = json!(if fields["start_seconds"].is_null() {
+            "metadata"
+        } else {
+            "read"
+        });
+        Some(arguments)
     }
 
     /// The offered tools as Responses API function tool definitions.
@@ -203,7 +285,33 @@ impl Bridge {
         let mut input = Vec::new();
         let mut report = Vec::new();
         let mut ignored = Vec::new();
+        let mut records = Vec::new();
         for item in items {
+            if item["type"] == "video_read_call" {
+                let call_id = item["call_id"]
+                    .as_str()
+                    .or_else(|| item["id"].as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let Some(arguments) = self.video_arguments(item) else {
+                    ignored.push(Value::String(call_id));
+                    continue;
+                };
+                if call_id.is_empty() {
+                    return Err(crate::Error::InvalidInput(
+                        "a video_read_call has no call_id".into(),
+                    ));
+                }
+                let (output, entry) = self.call(&call_id, "read_motion_video", &arguments)?;
+                if let Some(record) = video_record(&output) {
+                    records.push(json!({"call_id": call_id, "record": record}));
+                }
+                input.push(
+                    json!({"type": "video_read_call_output", "call_id": call_id, "output": output}),
+                );
+                report.push(entry);
+                continue;
+            }
             if item["type"] != "function_call" {
                 continue;
             }
@@ -224,7 +332,13 @@ impl Bridge {
             );
             report.push(entry);
         }
-        Ok(json!({"input": input, "report": report, "ignored": ignored}))
+        let mut answer = json!({"input": input, "report": report, "ignored": ignored});
+        if !records.is_empty() {
+            // What each video read returned, for the app to keep: the
+            // evidence `docsvg motion findings` cites.
+            answer["video_records"] = Value::Array(records);
+        }
+        Ok(answer)
     }
 
     fn call(
@@ -310,6 +424,7 @@ impl Bridge {
         let failed = result["isError"] == true;
         let mut texts = Vec::new();
         let mut images = Vec::new();
+        let mut sounds = Vec::new();
         let mut kept_back = 0usize;
         let mut kept_back_bytes = 0usize;
         for part in result["content"].as_array().into_iter().flatten() {
@@ -323,6 +438,8 @@ impl Bridge {
                     let bytes = super::policy::decoded_len(&part["data"]);
                     if kind == "image" && self.options.send_images {
                         images.push(format!("data:{mime};base64,{data}"));
+                    } else if kind == "audio" && self.options.send_audio && mime == "audio/wav" {
+                        sounds.push(data.to_owned());
                     } else {
                         kept_back += 1;
                         kept_back_bytes += bytes;
@@ -331,7 +448,7 @@ impl Bridge {
                             if kind == "image" {
                                 "; the app sends pictures only when the bridge runs with --send-images"
                             } else {
-                                ""
+                                "; the app sends sound only when the bridge runs with --send-audio"
                             }
                         ));
                     }
@@ -361,7 +478,7 @@ impl Bridge {
             report["withheld_tokens"] = json!(tokens);
             return (Value::String(note), report);
         }
-        let output = if images.is_empty() {
+        let output = if images.is_empty() && sounds.is_empty() {
             Value::String(text)
         } else {
             let mut parts = vec![json!({"type": "input_text", "text": text})];
@@ -370,6 +487,9 @@ impl Bridge {
                     .into_iter()
                     .map(|url| json!({"type": "input_image", "image_url": url})),
             );
+            parts.extend(sounds.into_iter().map(
+                |data| json!({"type": "input_audio", "input_audio": {"data": data, "format": "wav"}}),
+            ));
             Value::Array(parts)
         };
         let status = if failed { "error" } else { "ran" };
@@ -393,6 +513,9 @@ impl Bridge {
                 .iter()
                 .map(|part| match part["type"].as_str() {
                     Some("input_text") => json!({"type": "text", "text": part["text"]}),
+                    Some("input_audio") => {
+                        json!({"type": "audio", "data": part["input_audio"]["data"]})
+                    }
                     _ => {
                         let url = part["image_url"].as_str().unwrap_or("");
                         let data = url.split_once(',').map_or("", |(_, data)| data);
@@ -413,10 +536,25 @@ impl Bridge {
             "pages": size["pages"],
             "images_sent": size["images"],
             "image_bytes_sent": size["image_bytes"],
+            "audio_sent": size["audio"],
+            "audio_bytes_sent": size["audio_bytes"],
             "kept_back": kept_back,
             "kept_back_bytes": kept_back_bytes,
         })
     }
+}
+
+/// The read record a `read_motion_video` output carries, if any.
+fn video_record(output: &Value) -> Option<Value> {
+    let text = match output {
+        Value::String(text) => text.as_str(),
+        Value::Array(parts) => parts.first()?["text"].as_str()?,
+        _ => return None,
+    };
+    text.split("\n\n")
+        .filter(|part| part.starts_with('{'))
+        .filter_map(|part| serde_json::from_str::<Value>(part).ok())
+        .find(|value| value["schema"] == crate::motion::video::RECORD_SCHEMA)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -467,6 +605,10 @@ pub fn serve(
 fn answer(bridge: &mut Bridge, request: &Value) -> crate::Result<Value> {
     Ok(match request["op"].as_str() {
         Some("tools") => json!({"tools": bridge.function_tools()}),
+        Some("video") => match bridge.register_video(request) {
+            Ok(metadata) => json!({"video": metadata}),
+            Err(problem) => json!({"error": problem}),
+        },
         Some("call") => {
             let items = request["items"]
                 .as_array()
@@ -482,7 +624,7 @@ fn answer(bridge: &mut Bridge, request: &Value) -> crate::Result<Value> {
                 },
             }
         }
-        _ => json!({"error": "op is tools or call"}),
+        _ => json!({"error": "op is tools, video or call"}),
     })
 }
 

@@ -51,7 +51,10 @@ the same work is available as `cargo run --bin docsvg -- <command>`.
 6. To make a still SVG move, write a motion document (`docsvg motion schema`)
    that binds its element ids, and use `animate_svg` to validate it, draw
    frames and export animated SVG or Lottie. Report the `dropped` lines of an
-   export; neither format is a full copy.
+   export; neither format is a full copy. To show a model how it moves,
+   `read_motion_video` returns frames of an interval at a chosen fps, size
+   and crop and the interval's sound; findings it reports with times become
+   annotations for review and are refused on another revision.
 7. To make a generated picture editable, work on a layer document
    (`docsvg layered schema`) with `layered_asset`: validate, review, preview,
    edit, extract a part or export. Report `picture_layers` and the review;

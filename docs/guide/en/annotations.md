@@ -202,7 +202,7 @@ const { hits } = hitTest(document, 'page-0001', 0.5, 0.5, { space: 'normalized' 
 docsvg annotate media scene.svg --start 1 --end 3 --id kite
 ```
 
-Experimental. For SVG that moves and plays sound as code (Qwen-SVG style), `TimeRangeSelector` and `LayerSelector` anchor to seconds and to the image, language, motion and audio layers. The result lists the captions shown in the range, where the named elements are at its start and end, and what a still preview loses. Motion between the two moments is not sampled and no script is run.
+Experimental. For SVG that moves and plays sound as code (Qwen-SVG style), `TimeRangeSelector` and `LayerSelector` anchor to seconds and to the image, language, motion and audio layers. The result lists the captions shown in the range, where the named elements are at its start and end, and what a still preview loses. Motion between the two moments is not sampled and no script is run. A model's timed findings about frames it was shown come in as `TimeRangeSelector` annotations through `docsvg motion findings`: see [Show a model SVG motion as video](video-read.md#findings).
 
 ## Measure it {#bench}
 

@@ -24,11 +24,16 @@
 //! claims to reproduce the asset in full. Model-generated motion goes through
 //! the [`adapter::MotionAdapter`] interface: the core only validates what an
 //! adapter proposes.
+//!
+//! [`video`] answers a video reader's requests (an interval, a frame rate, a
+//! size and a crop) with frames drawn at their exact seconds and the
+//! interval's sound, without encoding a video.
 
 pub mod adapter;
 mod asset;
 mod lottie;
 mod smil;
+pub mod video;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -203,6 +203,8 @@ motion::render_frames(&motion, &asset, &FrameOptions::default(), &Limits::defaul
 
 Over MCP, the `animate_svg` tool takes `action` (`validate`, `sample`, `frames` or `export`), the asset as `svg` or `path`, the motion as `motion` or `motion_path`, and the same speed, amplitude, recolour and text edits. It writes nothing to disk: exports come back as text.
 
+To let a model look at the motion itself, choosing the seconds, frame rate, size and crop, read the state as video with `docsvg motion read` or the `read_motion_video` tool: see [Show a model SVG motion as video](video-read.md).
+
 ## Pitfalls {#pitfalls}
 
 > [!WARNING]
@@ -219,6 +221,7 @@ Over MCP, the `animate_svg` tool takes `action` (`validate`, `sample`, `frames` 
 
 ## Related pages {#related}
 
+- [Show a model SVG motion as video](video-read.md): a state read as video by a model, without encoding one.
 - [SVG for AI prompts](ai.md#code-media): Playing back SVG that already moves, with `docsvg media` and `check --at`.
 - [Command line](cli.md#ai): Every command for agents.
 - [Use SVG on the web](web.md): Showing SVG safely in a page.

@@ -59,8 +59,8 @@ The tools run here. What reaches OpenAI is what your app puts in its next reques
 | Tools offered | Only the read-only ones (`read_pages`, `check_svg`, `render_svg`, `library_search`, and the others marked read-only) | `--allow-tool NAME` for a tool that writes |
 | Text of a result | Sent; `read_pages` stops at 20,000 estimated tokens unless the model asks for another `max_tokens` | `--max-output-tokens N` (default 100,000) replaces a larger output with a note asking for less |
 | Pictures (`render_svg`, `play_media` frames) | Kept back; the model reads a line naming the type and size | `--send-images` sends them as `input_image` parts |
-| Sound | Always kept back | |
-| Size of each output | In `report`: `estimated_tokens` (characters / 3), `characters`, `pages`, `images_sent`, `image_bytes_sent`, `kept_back`, `kept_back_bytes` | |
+| Sound (`read_motion_video`'s WAV) | Kept back | `--send-audio` sends a WAV as an `input_audio` part |
+| Size of each output | In `report`: `estimated_tokens` (characters / 3), `characters`, `pages`, `images_sent`, `image_bytes_sent`, `audio_sent`, `audio_bytes_sent`, `kept_back`, `kept_back_bytes` | |
 
 The default stays well under the 272K input tokens above which a GPT-6.3 Astra request is charged at a higher rate, but the whole conversation counts: keep an eye on the sum.
 
@@ -132,6 +132,7 @@ These were written from the published descriptions and checked with a recorded c
 - The availability, price and data retention of the Secure MCP Tunnel, and which `Host` and `Origin` it sends.
 - Whether the Agents API takes the same function tool definitions, and the limits on the number and size of function tools.
 - `input_image` parts in a `function_call_output` (`--send-images`) were written from the API reference, not sent to the API.
+- The shapes of `video_read_call` and `video_read_call_output` items and of `input_audio` parts (`--send-audio`); see [Show a model SVG motion as video](video-read.md#unverified).
 
 ## Pitfalls {#pitfalls}
 
@@ -153,3 +154,4 @@ These were written from the published descriptions and checked with a recorded c
 - [Installation](installation.md#mcp): connecting Claude Code, Codex and GitHub Copilot over standard input and output.
 - [Keep and find converted files](library.md): the library the tools use.
 - [Command line](cli.md#ai): `prompt`, `check` and `mcp`.
+- [Show a model SVG motion as video](video-read.md#bridge): `{"op": "video"}` and `video_read_call` items.

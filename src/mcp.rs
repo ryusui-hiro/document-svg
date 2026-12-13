@@ -183,6 +183,7 @@ impl Server {
             "render_svg" => self.render(arguments),
             "play_media" => self.play_media(arguments),
             "animate_svg" => self.animate_svg(arguments),
+            "read_motion_video" => self.read_motion_video(arguments),
             "layered_asset" => self.layered_asset(arguments),
             "library_search" => self.library_search(arguments),
             "web_page" => self.web_page(arguments),
@@ -1614,6 +1615,165 @@ impl Server {
 
     /// Validate, sample, draw or export editable motion for an SVG asset.
     /// Nothing is written to disk: exports come back as text.
+    /// An SVG that moves, read as a video: metadata, frames and sound of an
+    /// interval, or a model's timed findings as annotations. Nothing is
+    /// written and no model is called.
+    fn read_motion_video(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::motion::video::{self, Findings, ReadRecord, ReadRequest, VideoLimits};
+        use crate::motion::{Cancel, Limits};
+        let (asset, _) = self.svg_bytes(arguments)?;
+        let motion = match (&arguments["motion"], arguments["motion_path"].as_str()) {
+            (Value::String(text), _) => Some(text.as_bytes().to_vec()),
+            (Value::Object(_), _) => Some(arguments["motion"].to_string().into_bytes()),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                Some(
+                    crate::convert::read_limited_file(
+                        &path,
+                        Limits::default().max_motion_bytes as u64,
+                        "motion",
+                    )
+                    .map_err(|problem| problem.to_string())?,
+                )
+            }
+            (Value::Null, None) => None,
+            _ => return Err("motion is a motion document, as an object or JSON text".into()),
+        };
+        let source = video::VideoSource::open(
+            &asset,
+            motion.as_deref(),
+            arguments["state"].as_str(),
+            &Limits::default(),
+        )
+        .map_err(|problem| problem.to_string())?;
+        let limits = VideoLimits::default();
+        let metadata = source.metadata(&limits);
+        let action = arguments["action"].as_str().unwrap_or(
+            if arguments["start_seconds"].is_null() && arguments["end_seconds"].is_null() {
+                "metadata"
+            } else {
+                "read"
+            },
+        );
+        match action {
+            "metadata" => Ok(json!([{"type": "text", "text": format!(
+                "Video {}: {} s, {} × {} source pixels, {} fps ({}){}{}. Crops are in source pixels from the top left; intervals are [start, end).\n{}",
+                metadata.video_id,
+                metadata.duration_seconds,
+                metadata.width,
+                metadata.height,
+                metadata.source_fps,
+                metadata.timeline,
+                if metadata.looping { ", one period of a loop" } else if metadata.loops_forever { ", the first cycle of animation that repeats forever" } else { "" },
+                if metadata.has_audio { ", with sound" } else { ", no sound" },
+                serde_json::to_string_pretty(&metadata).unwrap_or_default()
+            )}])),
+            "read" => {
+                let (request, ignored) =
+                    ReadRequest::from_value(arguments).map_err(|problem| problem.to_string())?;
+                let ignored: Vec<String> = ignored
+                    .into_iter()
+                    .filter(|key| {
+                        !["svg", "path", "motion", "motion_path", "state", "action"]
+                            .contains(&key.as_str())
+                    })
+                    .collect();
+                let read = source
+                    .read(&request, &limits, &Cancel::new())
+                    .map_err(|problem| problem.to_string())?;
+                let mut text = format!(
+                    "Video {}: {} frame(s) of [{}, {}) s{}.",
+                    read.record.video_id,
+                    read.frames.len(),
+                    request.start_seconds,
+                    request.end_seconds,
+                    if read.wav.is_some() {
+                        " and the interval's sound as WAV"
+                    } else {
+                        ""
+                    }
+                );
+                if let Some(render) = &read.record.render {
+                    text.push_str(&format!(
+                        " Frames are {} × {}; the {} lands at {:?} in them.",
+                        render.width,
+                        render.height,
+                        if render.crop.is_some() {
+                            "crop"
+                        } else {
+                            "picture"
+                        },
+                        render.content_box
+                    ));
+                }
+                for key in &ignored {
+                    text.push_str(&format!(" {key} is not read."));
+                }
+                for note in &read.record.notes {
+                    text.push_str(&format!(" Note: {note}."));
+                }
+                let mut content = vec![
+                    json!({"type": "text", "text": text}),
+                    json!({"type": "text", "text": serde_json::to_string(&read.record).unwrap_or_default()}),
+                ];
+                for frame in &read.frames {
+                    content.push(json!({"type": "text", "text": format!(
+                        "Frame {} at timestamp_seconds {}:", frame.sequence, frame.timestamp_seconds
+                    )}));
+                    content.push(json!({"type": "image", "mimeType": "image/png",
+                        "data": base64::engine::general_purpose::STANDARD.encode(&frame.png)}));
+                }
+                if let Some(wav) = &read.wav {
+                    content.push(json!({"type": "audio", "mimeType": "audio/wav",
+                        "data": base64::engine::general_purpose::STANDARD.encode(wav)}));
+                }
+                Ok(Value::Array(content))
+            }
+            "findings" => {
+                let given: Findings = serde_json::from_value(self.json_argument(
+                    arguments,
+                    "findings",
+                    "findings_path",
+                )?)
+                .map_err(|problem| format!("findings: {problem}"))?;
+                let mut reads: Vec<ReadRecord> = Vec::new();
+                for value in arguments["reads"].as_array().into_iter().flatten() {
+                    reads.push(
+                        serde_json::from_value(value.clone())
+                            .map_err(|problem| format!("reads: {problem}"))?,
+                    );
+                }
+                for path in arguments["read_paths"].as_array().into_iter().flatten() {
+                    let path = self.allowed(path.as_str().ok_or("read_paths are paths")?)?;
+                    let path = if path.is_dir() {
+                        path.join("read.json")
+                    } else {
+                        path
+                    };
+                    let bytes =
+                        crate::convert::read_limited_file(&path, MAX_LINE_BYTES as u64, "read")
+                            .map_err(|problem| problem.to_string())?;
+                    reads.push(
+                        serde_json::from_slice(&bytes)
+                            .map_err(|problem| format!("{}: {problem}", path.display()))?,
+                    );
+                }
+                let report = video::annotate_findings(&source, &given, &reads);
+                Ok(json!([{"type": "text", "text": format!(
+                    "{}: {} finding(s) kept as annotations for review, {} dropped{}. Nothing was written.\n{}",
+                    report.status,
+                    report.accepted.len(),
+                    report.dropped.len(),
+                    if report.status == "stale" { "; the findings are of another revision and were not applied" } else { "" },
+                    serde_json::to_string_pretty(&report).unwrap_or_default()
+                )}]))
+            }
+            other => Err(format!(
+                "action {other:?}: read_motion_video does metadata, read or findings"
+            )),
+        }
+    }
+
     fn animate_svg(&self, arguments: &Value) -> Result<Value, String> {
         use crate::motion::{self, Cancel, Edits, FrameOptions, Limits, Motion};
         let (bytes, _) = self.svg_bytes(arguments)?;
@@ -3478,6 +3638,8 @@ PDF and PPTX at once, write a visual spec and call compose_visual; to fill one d
 keep a workspace: workspace_render to look, workspace_query to measure exactly, workspace_apply to change it on the revision you read. \
 For SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
+read_motion_video answers a video reader from such an SVG without encoding a video: metadata, then frames of [start, end) at a chosen fps, size and crop with the interval's sound, \
+and a model's timed findings as annotations for review, refused on another revision. \
 For a picture split into layers (a layer document), layered_asset checks, previews, edits, extracts and exports it and says which layers stay pictures. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
@@ -3668,6 +3830,7 @@ fn tools() -> Value {
             },
             "annotations": read_only
         },
+        read_motion_video_tool(&read_only),
         layered,
         work_card,
         {
@@ -4143,6 +4306,44 @@ fn plan_work_tool(read_only: &Value) -> Value {
     })
 }
 
+/// The video read tool, listed after animate_svg.
+fn read_motion_video_tool(read_only: &Value) -> Value {
+    json!({
+        "name": "read_motion_video",
+        "title": "Read an SVG that moves as a video",
+        "description": "Answer a video reader (such as a client-executed video_read) from an SVG without encoding a video: a still SVG with a motion document (one state is the video) or an SVG that moves and plays sound as code. action metadata gives video_id, duration_seconds, width and height in source pixels, source_fps, loop and has_audio. action read draws PNG frames every 1/frames.fps seconds of [start_seconds, end_seconds) (the end is never drawn; timestamp_seconds increase), each at its exact second as docsvg motion frames --at draws it, at frames.size, of frames.crop (source pixels from the top left; a size of another shape fits the crop inside and leaves the rest transparent), plus the interval's sound as WAV when the SVG has code audio (none under 12.5 ms), and a record of what was returned with the source hashes and render settings. A looping state is one period and reads past the length are refused. Over 64 frames, 60 fps, 4096 pixels a side, 8294400 pixels a frame, 33177600 pixels a read or 60 s of sound the read is refused with the reason, never made smaller. A video_id of another revision is refused. action findings turns a model's timed findings (document-svg/motion-video-findings) into annotations with a TimeRangeSelector, origin ai and needs_review, citing the returned frames and sound in each interval; findings of another revision are not applied. Scripts are never run and external references are refused. Nothing is written and no model is called.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["metadata", "read", "findings"], "description": "Default: read when start_seconds is given, else metadata."},
+                "svg": {"type": "string", "description": "SVG markup."},
+                "path": {"type": "string", "description": "Or a path to an SVG or SVGZ file."},
+                "motion": {"type": ["object", "string"], "description": "A motion document for a still SVG. Without it the SVG's own animation and sound are the video."},
+                "motion_path": {"type": "string", "description": "Or a path to it."},
+                "state": {"type": "string", "description": "The motion state that is the video. Default: the initial state."},
+                "video_id": {"type": "string", "description": "Refuse the read unless this is the source's video_id."},
+                "start_seconds": {"type": "number", "minimum": 0},
+                "end_seconds": {"type": "number", "description": "Exclusive."},
+                "frames": {
+                    "type": "object",
+                    "properties": {
+                        "fps": {"type": "number", "exclusiveMinimum": 0, "maximum": 60},
+                        "size": {"description": "{width, height} (either may be left out), [width, height] or WIDTHxHEIGHT, in pixels."},
+                        "crop": {"description": "{x, y, width, height} or [x, y, width, height] in source pixels from the top left."}
+                    },
+                    "required": ["fps"]
+                },
+                "audio": {"type": "boolean", "description": "Return the interval's sound. Default true."},
+                "findings": {"type": ["object", "string"], "description": "For findings: the model's findings."},
+                "findings_path": {"type": "string"},
+                "reads": {"type": "array", "items": {"type": "object"}, "description": "For findings: the records of the reads the model was shown."},
+                "read_paths": {"type": "array", "items": {"type": "string"}, "description": "Or paths to read.json files written by docsvg motion read."}
+            }
+        },
+        "annotations": read_only
+    })
+}
+
 /// The grounded answer tool, listed after reanchor_annotations.
 fn verify_answer_tool(read_only: &Value) -> Value {
     json!({
@@ -4301,6 +4502,7 @@ mod tests {
                 "render_svg",
                 "play_media",
                 "animate_svg",
+                "read_motion_video",
                 "layered_asset",
                 "validate_work_card",
                 "compose_visual",
@@ -5388,6 +5590,131 @@ mod tests {
         assert_eq!(replies[3]["result"]["isError"], true);
         // Nothing was written.
         assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn read_motion_video_gives_metadata_frames_sound_and_findings_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (from, to) in [
+            ("motion/logo.svg", "logo.svg"),
+            ("motion/logo.motion.json", "logo.motion.json"),
+            ("code-media-lighthouse.svg", "scene.svg"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let logo = json!({"path": "logo.svg", "motion_path": "logo.motion.json"});
+        let with = |extra: Value| {
+            let mut arguments = logo.clone();
+            for (key, value) in extra.as_object().unwrap() {
+                arguments[key] = value.clone();
+            }
+            arguments
+        };
+        let first = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[call(1, "read_motion_video", logo.clone())],
+        );
+        let text = first[0]["result"]["content"][0]["text"].as_str().unwrap();
+        let metadata: Value = serde_json::from_str(&text[text.find('\n').unwrap() + 1..]).unwrap();
+        assert_eq!(metadata["duration_seconds"], 2.0);
+        assert_eq!(metadata["width"], 240);
+        let id = metadata["video_id"].as_str().unwrap();
+        let revision = metadata["revision"].as_str().unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    2,
+                    "read_motion_video",
+                    with(
+                        json!({"video_id": id, "start_seconds": 0.5, "end_seconds": 1.0,
+                                "frames": {"fps": 4, "crop": [0, 0, 120, 120], "size": "60x60"}}),
+                    ),
+                ),
+                call(
+                    3,
+                    "read_motion_video",
+                    json!({"path": "scene.svg", "start_seconds": 1, "end_seconds": 1.5,
+                           "frames": {"fps": 2}}),
+                ),
+                call(
+                    4,
+                    "read_motion_video",
+                    with(json!({"start_seconds": 0, "end_seconds": 2, "frames": {"fps": 60}})),
+                ),
+                call(
+                    5,
+                    "read_motion_video",
+                    with(json!({"video_id": "docsvg-0", "start_seconds": 0, "end_seconds": 1})),
+                ),
+            ],
+        );
+        let content = replies[0]["result"]["content"].as_array().unwrap();
+        let kinds: Vec<&str> = content
+            .iter()
+            .map(|c| c["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["text", "text", "text", "image", "text", "image"]);
+        let record: Value = serde_json::from_str(content[1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(record["render"]["width"], 60);
+        assert_eq!(record["frames"][1]["timestamp_seconds"], 0.75);
+        let sound = replies[1]["result"]["content"].as_array().unwrap();
+        assert_eq!(sound.last().unwrap()["mimeType"], "audio/wav");
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(
+            replies[2]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("at most 64")
+        );
+        assert_eq!(replies[3]["result"]["isError"], true);
+
+        let findings = json!({
+            "schema": "document-svg/motion-video-findings", "schema_version": "1.0",
+            "video_id": id, "revision": revision,
+            "findings": [{"id": "f", "start_seconds": 0.5, "end_seconds": 0.6, "text": "fades in"}]
+        });
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    6,
+                    "read_motion_video",
+                    with(json!({"action": "findings", "findings": findings, "reads": [record]})),
+                ),
+                call(
+                    7,
+                    "read_motion_video",
+                    with(
+                        json!({"action": "findings", "state": "idle", "findings": findings, "reads": [record]}),
+                    ),
+                ),
+            ],
+        );
+        let body = |index: usize| -> Value {
+            let text = replies[index]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap();
+            serde_json::from_str(&text[text.find('\n').unwrap() + 1..]).unwrap()
+        };
+        let accepted = body(0);
+        assert_eq!(accepted["status"], "accepted");
+        assert_eq!(
+            accepted["annotations"]["annotations"][0]["target"]["selectors"][0]["type"],
+            "TimeRangeSelector"
+        );
+        assert_eq!(body(1)["status"], "stale");
+        let mut names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "library")
+            .collect();
+        names.sort();
+        assert_eq!(names, ["logo.motion.json", "logo.svg", "scene.svg"]);
     }
 
     #[test]
