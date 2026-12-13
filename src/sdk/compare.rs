@@ -54,7 +54,7 @@ use super::grounding::{self, GroundedAnswer, MatchLevel, normalize::normalize_st
 use super::manifest::{DocumentManifest, ElementIndex, sha256_hex};
 use super::resolve::{ResolutionStatus, resolve};
 use super::selector::Selector;
-use super::session::{Action, Actor, ActorKind, Command, DocumentSession};
+use super::session::{Command, DocumentSession, propose_commands};
 
 /// The name in a report's `report` field.
 pub const REPORT: &str = "document-svg/annotation-comparison";
@@ -1156,6 +1156,7 @@ fn finding_annotations(
                     item.input,
                     item.annotation_id
                 )),
+                ..Default::default()
             });
             let mut body = item.body.clone();
             if !review {
@@ -1244,40 +1245,12 @@ pub fn review_commands(
     report: &ComparisonReport,
     session: &DocumentSession,
 ) -> Result<Vec<Command>, String> {
-    if session.source.document_id != report.document.document_id
-        || session.source.source_sha256 != report.document.source_sha256
-        || session.display.rendition_id != report.document.rendition_id
-    {
-        return Err(format!(
-            "the session is for {} at {} (rendition {}), the comparison for {} at {} (rendition {})",
-            session.source.document_id,
-            session.source.source_sha256,
-            session.display.rendition_id,
-            report.document.document_id,
-            report.document.source_sha256,
-            report.document.rendition_id
-        ));
-    }
-    let revision = session.annotations.revision;
-    Ok(review_set(report)
-        .annotations
-        .into_iter()
-        .enumerate()
-        .map(|(position, annotation)| Command {
-            schema_version: SCHEMA_VERSION.into(),
-            request_id: format!("compare-r{revision}-{}", annotation.id),
-            session_id: session.session_id.clone(),
-            document_id: session.source.document_id.clone(),
-            expected_revision: Some(revision + position as u64),
-            expected_display_revision: Some(session.display.display_revision.clone()),
-            actor: Some(Actor {
-                id: "docsvg annotate compare".into(),
-                kind: ActorKind::Rule,
-            }),
-            at: None,
-            action: Action::Propose { annotation },
-        })
-        .collect())
+    propose_commands(
+        &review_set(report),
+        session,
+        "docsvg annotate compare",
+        "compare",
+    )
 }
 
 /// An overlay of one page with every finding's items, outlined by group:

@@ -1,0 +1,200 @@
+{
+  "schema": "document-svg/meeting-remarks",
+  "schemaVersion": "1.0",
+  "document": {
+    "documentId": null,
+    "revision": "6fae2d52b28e4a84a017237dba0b60cd2e91fb9152518689132a0e6129ab1f47"
+  },
+  "recording": {
+    "sha256": "4c2185cea6bbe306cf722956940a6683c582cde9c859c6c7000f5171adb27870",
+    "durationSeconds": 180
+  },
+  "origin": {
+    "provider": "fixture",
+    "model": "fake-meeting-model",
+    "runId": "run-2026-12-01",
+    "promptVersion": "meeting-remarks-v1"
+  },
+  "remarks": [
+    {
+      "id": "r-total",
+      "startSeconds": 52,
+      "endSeconds": 58,
+      "summary": "合計金額が前回の説明と合わないという指摘",
+      "quote": "3,448,000 円",
+      "pages": [
+        2
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.82
+    },
+    {
+      "id": "r-design",
+      "startSeconds": 100,
+      "endSeconds": 104,
+      "summary": "設計の期間をもう少し見込むべき",
+      "quote": "設計",
+      "pages": [
+        3
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.7
+    },
+    {
+      "id": "r-claim-mismatch",
+      "startSeconds": 60,
+      "endSeconds": 64,
+      "summary": "配線工事の金額の根拠を確認したい",
+      "quote": "配線工事",
+      "pages": [
+        3
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.9
+    },
+    {
+      "id": "r-tile",
+      "startSeconds": 134,
+      "endSeconds": 137,
+      "summary": "合計の行を太字にしてほしい",
+      "quote": "合計（税抜）",
+      "pages": [
+        2
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.6
+    },
+    {
+      "id": "r-inferred",
+      "startSeconds": 108,
+      "endSeconds": 112,
+      "summary": "製作の矢印が逆に見えるという指摘（指差しから推定）",
+      "quote": "製作",
+      "pages": [],
+      "observation": "inferred",
+      "revision": null,
+      "confidence": 0.4
+    },
+    {
+      "id": "r-not-on-page",
+      "startSeconds": 40,
+      "endSeconds": 45,
+      "summary": "保守契約の費用が抜けている",
+      "quote": "保守契約",
+      "pages": [
+        2
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.95
+    },
+    {
+      "id": "r-quote-elsewhere",
+      "startSeconds": 10,
+      "endSeconds": 12,
+      "summary": "配線工事の内訳を表紙に書くべき",
+      "quote": "配線工事",
+      "pages": [
+        1
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.5
+    },
+    {
+      "id": "r-quote-twice",
+      "startSeconds": 114,
+      "endSeconds": 118,
+      "summary": "据付の日程を確認したい",
+      "quote": "据付",
+      "pages": [
+        3
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": null
+    },
+    {
+      "id": "r-no-quote",
+      "startSeconds": 26,
+      "endSeconds": 29,
+      "summary": "表紙の文字色が読みにくい",
+      "quote": null,
+      "pages": [
+        1
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.55
+    },
+    {
+      "id": "r-no-page",
+      "startSeconds": 20,
+      "endSeconds": 24,
+      "summary": "7 ページ目のグラフの単位が違う",
+      "quote": "設備委員会",
+      "pages": [
+        7
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.88
+    },
+    {
+      "id": "r-old",
+      "startSeconds": 70,
+      "endSeconds": 74,
+      "summary": "配線工事が安すぎる（前の版の資料への指摘）",
+      "quote": "700,000 円",
+      "pages": [
+        2
+      ],
+      "observation": "observed",
+      "revision": "1e83960efc9fcc0d0c03ba1062dd9d1182e5c2406926592d305fc50704788acb",
+      "confidence": null
+    },
+    {
+      "id": "r-no-frame",
+      "startSeconds": 150,
+      "endSeconds": 155,
+      "summary": "最後に全体の質疑",
+      "quote": "稟議",
+      "pages": [
+        1
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": null
+    },
+    {
+      "id": "r-other-screen",
+      "startSeconds": 124,
+      "endSeconds": 126,
+      "summary": "別の画面を見ながらの発言",
+      "quote": "稟議",
+      "pages": [
+        1
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": null
+    },
+    {
+      "id": "r-backwards",
+      "startSeconds": 90,
+      "endSeconds": 80,
+      "summary": "時刻が逆の候補",
+      "quote": "設計",
+      "pages": [
+        3
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": null
+    }
+  ]
+}

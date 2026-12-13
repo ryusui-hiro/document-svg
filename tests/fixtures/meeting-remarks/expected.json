@@ -1,0 +1,83 @@
+{
+  "description": "What tests/meeting_remarks.rs expects the importer to do with every remark, and the document each candidates file is imported against.",
+  "recordingSha256": "4c2185cea6bbe306cf722956940a6683c582cde9c859c6c7000f5171adb27870",
+  "documents": {
+    "remarks/deck.json": "documents/deck.drawio",
+    "remarks/similar.json": "documents/similar.drawio"
+  },
+  "remarks": {
+    "r-total": {
+      "annotated": "page-0002",
+      "flags": []
+    },
+    "r-design": {
+      "annotated": "page-0003",
+      "flags": []
+    },
+    "r-claim-mismatch": {
+      "annotated": "page-0002",
+      "flags": [
+        "page_claim_mismatch"
+      ]
+    },
+    "r-tile": {
+      "annotated": "page-0002",
+      "flags": []
+    },
+    "r-inferred": {
+      "annotated": "page-0003",
+      "flags": [
+        "inferred"
+      ]
+    },
+    "r-not-on-page": {
+      "unplaced": "quote_not_found",
+      "page": "page-0002"
+    },
+    "r-quote-elsewhere": {
+      "unplaced": "quote_not_on_page",
+      "page": "page-0001"
+    },
+    "r-quote-twice": {
+      "unplaced": "quote_ambiguous",
+      "page": "page-0003"
+    },
+    "r-no-quote": {
+      "unplaced": "no_quote",
+      "page": "page-0001"
+    },
+    "r-no-page": {
+      "unplaced": "page_not_found"
+    },
+    "r-old": {
+      "unplaced": "stale_revision"
+    },
+    "r-no-frame": {
+      "unplaced": "no_frame"
+    },
+    "r-other-screen": {
+      "unplaced": "frame_unmatched"
+    },
+    "r-backwards": {
+      "unplaced": "invalid"
+    },
+    "s-title": {
+      "annotated": "page-0001",
+      "flags": []
+    },
+    "s-a": {
+      "unplaced": "ambiguous_page",
+      "candidates": [
+        "page-0002",
+        "page-0003"
+      ]
+    },
+    "s-b": {
+      "unplaced": "ambiguous_page",
+      "candidates": [
+        "page-0002",
+        "page-0003"
+      ]
+    }
+  }
+}

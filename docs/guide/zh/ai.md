@@ -199,6 +199,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 
 要把两个模型的回答或标注放在一起看，`docsvg annotate compare a.json b.json --input estimate.pdf`（或只读的 `compare_annotations` 工具）按位置建立对应，只显示存在分歧或只有一方提到的地方；不按多数表决。参见[多个模型标注的比对](model-comparison.md)。
 
+对于会议录像中针对资料提出的意见，让读视频的模型按 `docsvg annotate import-remarks --schema` 输出的格式返回意见候选，再用 `docsvg annotate import-remarks remarks.json --frames frames.json --input deck.pptx` 导入：每条意见的页面通过比较录像帧与各页面来决定，位置由引文决定，无法确定的连同原因保留。模型的页码只用于对照，所有标注都需要审阅。参见[把会议录像中的意见变成标注](meeting-remarks.md)。
+
 ## 代理：Claude Code、Codex 和 GitHub Copilot {#assistants}
 
 `docsvg mcp` 是一个 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。连接它的代理可以使用以下工具：
