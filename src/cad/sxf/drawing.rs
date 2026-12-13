@@ -1947,6 +1947,42 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// AP202 subset §§2-1-9, 3-2-9: item_id names the font, not
+    /// the referenced source. This is metadata only, never a font lookup.
+    fn external_text_font(&mut self, id: u64, params: &[Param]) -> Option<String> {
+        let (item, source) = match params {
+            [Param::Typed(kind, value), source] if kind == "IDENTIFIER" => {
+                (Some(value.as_ref()), source.reference())
+            }
+            // Earlier hand-written input (partial.p21) used the reverse order.
+            [Param::Ref(source), name @ Param::Str(_)] => (Some(name), Some(*source)),
+            [_, source] => (None, source.reference()),
+            _ => (None, None),
+        };
+        if !source.is_some_and(|source| {
+            self.r
+                .ex
+                .instances
+                .get(&source)
+                .is_some_and(|s| s.has("EXTERNAL_SOURCE"))
+        }) {
+            push_unique(
+                &mut self.notes,
+                "external text font has a missing or invalid EXTERNAL_SOURCE reference".into(),
+            );
+        }
+        let name = self.decode(id, item);
+        if name.trim().is_empty() {
+            push_unique(
+                &mut self.notes,
+                "external text font name is unknown; drawn with a substitute font".into(),
+            );
+            None
+        } else {
+            Some(format!("external {name}"))
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn text(
         &mut self,
@@ -2037,15 +2073,19 @@ impl<'a> Walk<'a> {
             .get(offset + 4)
             .and_then(Param::reference)
             .and_then(|font| {
-                let instance = self.r.ex.instances.get(&font)?;
+                let Ok(instance) = self.r.get(font) else {
+                    push_unique(
+                        &mut self.notes,
+                        "text font reference is not defined; drawn with a substitute font".into(),
+                    );
+                    return None;
+                };
                 let record = instance.simple()?;
                 match record.name.as_str() {
                     "DRAUGHTING_PRE_DEFINED_TEXT_FONT" | "PRE_DEFINED_TEXT_FONT" => {
                         Some(string_param(record.params.first()))
                     }
-                    "EXTERNALLY_DEFINED_TEXT_FONT" => {
-                        Some(format!("external {}", string_param(record.params.get(1))))
-                    }
+                    "EXTERNALLY_DEFINED_TEXT_FONT" => self.external_text_font(font, &record.params),
                     other => Some(other.to_string()),
                 }
             });
