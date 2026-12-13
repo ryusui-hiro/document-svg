@@ -438,14 +438,16 @@
       "input": "SXF SFC",
       "versions": "Ver.2, Ver.3 (stated in the header; other versions are refused)",
       "feature": "Sheet, layers, colours, line types and widths, lines, polylines, circles, arcs, texts and subfigures",
-      "status": "exact",
-      "reason": "Mapped onto the P21 drawing path, so the same statuses as the P21 rows apply; a hand-written P21/SFC pair gives the same SVG and report. The SFC grammar itself is not checked against the specification text or real files.",
+      "status": "approximate",
+      "reason": "The legacy pair matches. Public SFC/P21 examples are partial: basic geometry and placements were checked separately; style substitution and unsupported groups remain.",
       "fixtures": [
         "tests/fixtures/sxf/pair.sfc",
         "tests/fixtures/sxf/pair.p21"
       ],
       "tests": [
-        "an_sfc_file_and_its_p21_counterpart_draw_the_same_sheet"
+        "an_sfc_file_and_its_p21_counterpart_draw_the_same_sheet",
+        "sfc_text_and_postfix_definitions_reach_their_own_placements",
+        "composite_members_and_trailing_items_do_not_leak_onto_an_sfc_sheet"
       ]
     },
     {

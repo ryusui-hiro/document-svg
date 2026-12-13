@@ -18,7 +18,7 @@ cargo run --bin docsvg -- tests/fixtures/sxf/dimensions.p21 --output out-dimensi
 ## Versions
 
 - **SXF P21** (Part 21 in AP202 `ASSOCIATIVE_DRAUGHTING`) is not gated by SXF version: the reader draws AP202 entities, whichever SXF version wrote them. No version-specific difference has been checked.
-- **SXF SFC** files must state Ver.2 or Ver.3 in the header; anything else is refused. SFC features are mapped onto the P21 path, so the P21 rows apply to what SFC draws; the SFC grammar itself is not checked against the specification text or real files (see [SXF.md](SXF.md#sfc-input--sfc-入力-366)).
+- **SXF SFC** files must state Ver.2 or Ver.3 in the header; anything else is refused. SFC features are mapped onto the P21 path, so the P21 rows apply to what SFC draws; the text grammar and block ownership were checked against the SFC appendix and four public examples (see [SXF.md](SXF.md#sfc-input--sfc-入力-366)).
 
 ## Drawn values and text extractable from the SVG
 
@@ -64,7 +64,7 @@ For a drawn callout, `source_report.callouts[]` keeps three things apart:
 | `p21-datum-tolerance-callouts` | SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING) | Datum and geometric tolerance callouts (frames, datum symbols) | **unsupported** | Not drawn; callouts[].reason says why and the callout is counted as unsupported. | `dimensions.p21` |
 | `p21-dimension-associativity` | SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING) | Associative dimension semantics (links to the dimensioned shape, semantic dimension values) | **unsupported** | Not read; only the displayed text and drawn lines are used. | `dimensions.p21` |
 | `p21-fill` | SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING) | Fill areas and hatching | **unsupported** | Counted by entity; the sheet is partial. | `partial.p21` |
-| `sfc-common` | SXF SFC | Sheet, layers, colours, line types and widths, lines, polylines, circles, arcs, texts and subfigures | **exact** | Mapped onto the P21 drawing path, so the same statuses as the P21 rows apply; a hand-written P21/SFC pair gives the same SVG and report. The SFC grammar itself is not checked against the specification text or real files. | `pair.sfc`, `pair.p21` |
+| `sfc-common` | SXF SFC | Sheet, layers, colours, line types and widths, lines, polylines, circles, arcs, texts and subfigures | **approximate** | The legacy pair matches. Public SFC/P21 examples are partial: basic geometry and placements were checked separately; style substitution and unsupported groups remain. | `pair.sfc`, `pair.p21` |
 | `sfc-not-drawn` | SXF SFC | Ellipses, dimensions, labels, balloons, hatching, splines, clothoids, point markers, images, unknown features | **unsupported** | Listed in source_report.sfc.not_drawn and unsupported; the page is partial. | `pair.sfc` |
 | `sfc-attributes` | SXF SFC | Attribute features | **unsupported** | Counted in source_report.sfc.not_read with a warning. | — |
 | `sfc-version` | SXF SFC | Files whose header does not state SXF Ver.2 or Ver.3 | **unsupported** | Refused; nothing is written. | — |

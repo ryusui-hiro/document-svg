@@ -1152,45 +1152,70 @@ pub(crate) fn build(
         ),
     );
 
-    // Elements, each in the sheet or subfigure definition it follows.
-    let mut container = Container::Sheet;
-    for feature in features {
-        match feature.name.as_str() {
-            "layer_feature"
-            | "pre_defined_colour_feature"
-            | "user_defined_colour_feature"
-            | "pre_defined_font_feature"
-            | "user_defined_font_feature"
-            | "width_feature"
-            | "text_font_feature" => {}
-            "drawing_sheet_feature" => container = Container::Sheet,
-            "sfig_org_feature" => {
-                let name = text(feature.args.first());
-                if let Some(index) = builder
-                    .subfigures
-                    .iter()
-                    .position(|subfigure| subfigure.id == feature.id)
-                {
-                    container = Container::Subfigure(index);
+    // SFC appendix §§1-3-1..6: a group ends at its definition, not
+    // where the preceding group was defined. Keep the old prefix layout
+    // only for legacy files with entirely plain-quoted strings (pair.sfc).
+    let postfix = features
+        .iter()
+        .any(|f| f.args.iter().any(|a| matches!(a, Arg::Text(_))));
+    let mut definition = 0;
+    for group in features.split_inclusive(|f| {
+        postfix
+            && matches!(
+                f.name.as_str(),
+                "sfig_org_feature" | "drawing_sheet_feature" | "composite_curve_org_feature"
+            )
+    }) {
+        let mut owner = if postfix {
+            match group.last().map(|f| f.name.as_str()) {
+                Some("sfig_org_feature") => Some(Container::Subfigure(definition)),
+                Some("drawing_sheet_feature") => Some(Container::Sheet),
+                // A composite boundary belongs to a hatch, not to the sheet.
+                _ => None,
+            }
+        } else {
+            Some(Container::Sheet)
+        };
+        for feature in group {
+            match feature.name.as_str() {
+                "layer_feature"
+                | "pre_defined_colour_feature"
+                | "user_defined_colour_feature"
+                | "pre_defined_font_feature"
+                | "user_defined_font_feature"
+                | "width_feature"
+                | "text_font_feature" => {}
+                "drawing_sheet_feature" => owner = Some(Container::Sheet),
+                "sfig_org_feature" => {
+                    owner = Some(Container::Subfigure(definition));
+                    if !matches!(builder.subfigures[definition].flag, Some(1..=4)) {
+                        let name = text(feature.args.first());
+                        builder.problem(format!(
+                            "sfig_org_feature #{}: subfigure {name:?} has a type other than 1 to 4",
+                            feature.id
+                        ));
+                    }
+                    definition += 1;
                 }
-                if !matches!(
-                    builder
-                        .subfigures
-                        .iter()
-                        .find(|s| s.id == feature.id)
-                        .and_then(|s| s.flag),
-                    Some(1..=4)
-                ) {
-                    builder.problem(format!(
-                        "sfig_org_feature #{}: subfigure {name:?} has a type other than 1 to 4",
-                        feature.id
-                    ));
+                name if name.ends_with("attribute_feature") => {
+                    *builder.report.not_read.entry(name.into()).or_insert(0) += 1;
+                }
+                _ => {
+                    if let Some(owner) = owner {
+                        builder.element(feature, owner);
+                    } else {
+                        *builder
+                            .report
+                            .not_drawn
+                            .entry(feature.name.clone())
+                            .or_insert(0) += 1;
+                        builder.problem(format!(
+                            "{} #{}: inside an unsupported composite boundary or outside a drawing block; not drawn",
+                            feature.name, feature.id
+                        ));
+                    }
                 }
             }
-            name if name.ends_with("attribute_feature") => {
-                *builder.report.not_read.entry(name.into()).or_insert(0) += 1;
-            }
-            _ => builder.element(feature, container),
         }
     }
 

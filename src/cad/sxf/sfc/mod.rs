@@ -7,9 +7,8 @@
 //! warnings. What the SFC layer adds (the stated version, features by name,
 //! features not drawn or not read, problems) is in `source_report.sfc`.
 //!
-//! The grammar and the feature argument orders are written from the public
-//! SXF Ver.3 SFC description as remembered, without the specification text
-//! or real SFC files at hand; `docs/SXF.md` lists what was not checked.
+//! The SFC 3.1 appendix and four public examples inform the text lexer
+//! and block ordering. See `docs/SXF.md` for the remaining fidelity limits.
 
 mod build;
 mod read;
@@ -57,17 +56,6 @@ pub(crate) fn convert(
     convert_bytes(&bytes, sink)
 }
 
-fn header_strings(params: &[Param], out: &mut Vec<String>) {
-    for param in params {
-        match param {
-            Param::Str(bytes) => out.push(super::strings::decode(bytes).text),
-            Param::List(items) => header_strings(items, out),
-            Param::Typed(_, inner) => header_strings(std::slice::from_ref(inner), out),
-            _ => {}
-        }
-    }
-}
-
 pub(crate) fn convert_bytes(bytes: &[u8], sink: &mut dyn PageConsumer) -> Result<Vec<String>> {
     let exchange = match part21::parse(bytes) {
         Ok(exchange) => exchange,
@@ -80,13 +68,14 @@ pub(crate) fn convert_bytes(bytes: &[u8], sink: &mut dyn PageConsumer) -> Result
             "FILE_SCHEMA names {schemas:?}, not ASSOCIATIVE_DRAUGHTING"
         )));
     }
-    let mut strings = Vec::new();
-    for record in &exchange.header {
-        header_strings(&record.params, &mut strings);
-    }
-    let Some((major, minor, stated)) = read::stated_version(&strings) else {
+    let version = exchange
+        .header_record("FILE_NAME")
+        .and_then(|record| record.params.get(4))
+        .and_then(Param::string)
+        .and_then(|bytes| read::stated_version(&super::strings::decode(bytes).text));
+    let Some((major, minor, stated)) = version else {
         return Err(refuse(
-            "the header does not state an SXF version (such as Ver3.0 in FILE_NAME), so the feature table cannot be chosen",
+            "the FILE_NAME preprocessor field does not state an SXF version, so the feature table cannot be chosen",
         ));
     };
     if !VERSIONS.contains(&major) {

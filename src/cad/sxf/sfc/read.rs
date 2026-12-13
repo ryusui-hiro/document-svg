@@ -31,6 +31,8 @@ pub(crate) enum Arg {
     /// Raw bytes between the quotes, `''` already one apostrophe and line
     /// breaks removed. SFC strings are Shift_JIS.
     Str(Vec<u8>),
+    /// Backslash-quoted SFC text, decoded from Shift_JIS once at input.
+    Text(String),
     Number(f64),
     List(Vec<Arg>),
     /// `$`, `*`, an enumeration or anything else that is not a value.
@@ -75,6 +77,7 @@ impl Arg {
     pub(crate) fn bytes(&self) -> Option<&[u8]> {
         match self {
             Self::Str(bytes) => Some(bytes),
+            Self::Text(text) => Some(text.as_bytes()),
             _ => None,
         }
     }
@@ -97,8 +100,8 @@ fn syntax(message: impl Into<String>, offset: usize) -> Error {
 }
 
 /// Every feature comment after the first top-level `DATA` keyword, in file
-/// order. A comment that opens with `/*SXF` but does not close with
-/// `SXF*/`, a malformed feature or a repeated id is an error.
+/// order. Mismatched SXF markers, malformed features and repeated ids
+/// are errors.
 pub(crate) fn features(bytes: &[u8]) -> Result<Vec<Feature>> {
     let mut features = Vec::new();
     let mut ids = HashSet::new();
@@ -127,14 +130,22 @@ pub(crate) fn features(bytes: &[u8]) -> Result<Vec<Feature>> {
                     .ok_or_else(|| syntax("unterminated comment", start))?;
                 let body = &bytes[start + 2..end];
                 if in_data && body.starts_with(b"SXF") {
-                    let inner = body[3..]
-                        .strip_suffix(b"SXF")
-                        .ok_or_else(|| syntax("a feature comment must end with SXF*/", start))?;
+                    // MLIT SFC appendix §1-1-1: match the longest
+                    // opening marker first and require the same closing tag.
+                    let marker = ["SXF3.1", "SXF3", "SXF"]
+                        .into_iter()
+                        .find(|tag| body.starts_with(tag.as_bytes()))
+                        .expect("SXF prefix checked above");
+                    let inner = body[marker.len()..]
+                        .strip_suffix(marker.as_bytes())
+                        .ok_or_else(|| {
+                            syntax(format!("a feature comment must end with {marker}*/"), start)
+                        })?;
                     let mut reader = Reader {
                         bytes: inner,
                         pos: 0,
                         arguments: &mut arguments,
-                        base: start + 5,
+                        base: start + 2 + marker.len(),
                     };
                     while let Some(feature) = reader.feature()? {
                         if !ids.insert(feature.id) {
@@ -284,6 +295,53 @@ impl Reader<'_> {
         }
     }
 
+    /// SFC appendix §1-1-2: a backslash and apostrophe delimit text.
+    /// The trail byte of a Shift_JIS character can itself be 0x5c.
+    fn sfc_string(&mut self) -> Result<Arg> {
+        let start = self.here();
+        self.pos += 2;
+        let mut value = Vec::new();
+        loop {
+            match &self.bytes[self.pos..] {
+                [b'\\', b'\'', ..] => {
+                    self.pos += 2;
+                    let text = encoding_rs::SHIFT_JIS
+                        .decode_without_bom_handling_and_without_replacement(&value)
+                        .ok_or_else(|| syntax("invalid Shift_JIS string", start))?;
+                    return Ok(Arg::Text(text.into_owned()));
+                }
+                [b'\\', b'\\', ..] => {
+                    value.push(b'\\');
+                    self.pos += 2;
+                }
+                [b'\\', ..] => {
+                    return Err(syntax(
+                        "expected doubled backslash or closing quote",
+                        self.here(),
+                    ));
+                }
+                [0x81..=0x9f | 0xe0..=0xfc, 0x40..=0x7e | 0x80..=0xfc, ..] => {
+                    value.extend_from_slice(&self.bytes[self.pos..self.pos + 2]);
+                    self.pos += 2;
+                }
+                [0x81..=0x9f | 0xe0..=0xfc, ..] => {
+                    return Err(syntax("invalid Shift_JIS pair", self.here()));
+                }
+                [b'\r' | b'\n', ..] => self.pos += 1,
+                [byte, ..] => {
+                    value.push(*byte);
+                    self.pos += 1;
+                }
+                [] => return Err(syntax("unterminated SFC string", start)),
+            }
+            if value.len() > MAX_ARGUMENT_BYTES {
+                return Err(Error::LimitExceeded(format!(
+                    "SFC string longer than {MAX_ARGUMENT_BYTES} bytes"
+                )));
+            }
+        }
+    }
+
     fn argument(&mut self, depth: usize) -> Result<Arg> {
         *self.arguments += 1;
         if *self.arguments > MAX_ARGUMENTS {
@@ -292,6 +350,7 @@ impl Reader<'_> {
             )));
         }
         match self.bytes.get(self.pos) {
+            Some(b'\\') if self.bytes.get(self.pos + 1) == Some(&b'\'') => self.sfc_string(),
             Some(b'\'') => {
                 let start = self.here();
                 self.pos += 1;
@@ -344,33 +403,33 @@ impl Reader<'_> {
     }
 }
 
-/// The SXF version a header states, as `(major, minor, text)`: the first
-/// `Ver` or `Version` followed by `major.minor` (`Ver3.0`, `Ver.3.1`,
-/// `Version 2.00`) in a header string. `None` when no header string states
-/// one.
-pub(crate) fn stated_version(strings: &[String]) -> Option<(u32, u32, String)> {
-    for text in strings {
-        let lower = text.to_ascii_lowercase();
-        let mut from = 0;
-        while let Some(offset) = lower[from..].find("ver") {
-            let start = from + offset;
-            let mut rest = &lower[start + 3..];
-            rest = rest.strip_prefix("sion").unwrap_or(rest);
-            let rest = rest.trim_start_matches(['.', ' ', '_']);
-            let digits: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '.')
-                .collect();
-            let mut parts = digits.split('.').filter(|part| !part.is_empty());
-            if let (Some(major), Some(minor)) = (parts.next(), parts.next())
-                && let (Ok(major), Ok(minor)) = (major.parse::<u32>(), minor.parse::<u32>())
-            {
-                return Some((major, minor, digits.trim_end_matches('.').to_string()));
-            }
-            from = start + 3;
+/// OCF SFC library specification §8-3: FILE_NAME's preprocessor field
+/// separates the API and file versions with two dollar signs. A malformed
+/// file version must not make the reader fall back to the API version.
+pub(crate) fn stated_version(preprocessor: &str) -> Option<(u32, u32, String)> {
+    let lower = preprocessor.to_ascii_lowercase();
+    let digits = if let Some((_, file)) = lower.split_once("$$") {
+        file.trim()
+    } else {
+        // Legacy hand-written input such as SXF_Ver3.0 or Version 2.00.
+        if lower.contains("api_ver") {
+            return None;
         }
+        let (_, rest) = lower.split_once("ver")?;
+        let rest = rest
+            .strip_prefix("sion")
+            .unwrap_or(rest)
+            .trim_start_matches(['.', ' ', '_']);
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(rest.len());
+        &rest[..end]
+    };
+    let (major, minor) = digits.split_once('.')?;
+    if !digits.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return None;
     }
-    None
+    Some((major.parse().ok()?, minor.parse().ok()?, digits.to_owned()))
 }
 
 #[cfg(test)]
@@ -407,20 +466,48 @@ mod tests {
     }
 
     #[test]
-    fn the_stated_version_is_read_from_header_strings() {
-        let strings = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    fn the_file_version_is_distinct_from_the_api_version() {
+        for (text, expected) in [
+            ("SCADEC_API_Ver3.10$$3.0", (3, 0)),
+            ("SCADEC_API_Ver3.10$$3.1", (3, 1)),
+            ("SXF_API_Ver3.10$$2.0", (2, 0)),
+            ("Ver.2.0", (2, 0)),
+            ("Version 2.00 hand-written", (2, 0)),
+        ] {
+            assert_eq!(stated_version(text).map(|v| (v.0, v.1)), Some(expected));
+        }
+        for text in [
+            "verified",
+            "no version",
+            "SXF_API_Ver3.10",
+            "SXF_API_Ver3.10$$",
+            "SXF_API_Ver3.10$$3.0.1",
+        ] {
+            assert_eq!(stated_version(text), None);
+        }
+    }
+
+    #[test]
+    fn sfc_text_uses_shift_jis_boundaries_and_preserves_embedded_syntax() {
+        // 0x95 0x5c is 表; 0xc2 0xa1 is also valid UTF-8 but means ﾂ｡ here.
+        let input = b"DATA;/*SXF3 #1 = a(\\'\\',\\'a,b\\\\c's\\',(\\'\x95\x5c\\',\\'\xc2\xa1\\'),'12') SXF3*/";
+        let f = features(input).unwrap();
         assert_eq!(
-            stated_version(&strings(&[
-                "SCADEC level2 feature_mode",
-                "SXF_API_Ver3.10$$2.0"
-            ]))
-            .map(|v| (v.0, v.1)),
-            Some((3, 10))
+            f[0].args,
+            vec![
+                Arg::Text(String::new()),
+                Arg::Text("a,b\\c's".into()),
+                Arg::List(vec![Arg::Text("表".into()), Arg::Text("ﾂ｡".into())]),
+                Arg::Str(b"12".to_vec()),
+            ]
         );
-        assert_eq!(
-            stated_version(&strings(&["Ver.2.0"])).map(|v| (v.0, v.1)),
-            Some((2, 0))
-        );
-        assert_eq!(stated_version(&strings(&["verified", "no version"])), None);
+        for bad in [
+            r"DATA;/*SXF3.1 #1 = a() SXF3*/",
+            r"DATA;/*SXF3 #1 = a() SXF*/",
+            r"DATA;/*SXF #1 = a(\'open') SXF*/",
+            r"DATA;/*SXF #1 = a(\'one\slash\') SXF*/",
+        ] {
+            assert!(features(bad.as_bytes()).is_err(), "{bad}");
+        }
     }
 }
