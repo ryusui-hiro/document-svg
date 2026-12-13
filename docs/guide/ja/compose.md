@@ -191,6 +191,8 @@ let generated = generate(&mut provider, "Draw the order system", &InlineAssetsOn
 
 MCP の `compose_visual` は `spec` か `path`、`output`、`formats`、`changes`、`allow_missing_assets`、`check_only` を受け取り、指摘かレポートを返します。書き込むのはサーバーが使ってよいフォルダーの中だけです。
 
+稟議のように数値をデータから取る必要のあるスライドでは、`docsvg compose deck` が同じやり直しの流れをページごとに回し、検査を足し（本文の数字の直書き、重なり、余白、そろい、入っているフォントで描いた文字）、描いたページを PNG で返します。[稟議スライド](approval-decks.md)を参照。
+
 ## 注意点 {#pitfalls}
 
 > [!WARNING]

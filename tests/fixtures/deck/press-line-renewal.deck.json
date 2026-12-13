@@ -1,0 +1,173 @@
+{
+  "$schema": "../../../schemas/deck-1.0.schema.json",
+  "deck_version": "1.0",
+  "id": "press-line-renewal",
+  "title": "Press line renewal: request for approval",
+  "locale": "en-US",
+  "canvas": {
+    "width": 960,
+    "height": 540
+  },
+  "theme": {
+    "preset": "light",
+    "colors": {
+      "primary": "#1f4e79",
+      "accent": "#c55a11"
+    }
+  },
+  "margin": 32,
+  "align_tolerance": 4,
+  "fields": {
+    "line": {
+      "required": true,
+      "label": "Production line"
+    },
+    "press_age": {
+      "type": "number",
+      "required": true,
+      "suffix": " years",
+      "label": "Age of the presses"
+    },
+    "downtime_now": {
+      "type": "number",
+      "required": true,
+      "suffix": " h a year",
+      "label": "Unplanned downtime now"
+    },
+    "repair_cost_last_year": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true
+    },
+    "a_name": {
+      "required": true
+    },
+    "b_name": {
+      "required": true
+    },
+    "c_name": {
+      "required": true
+    },
+    "a_initial": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true
+    },
+    "b_initial": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true
+    },
+    "c_initial": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true
+    },
+    "a_running": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true,
+      "label": "Running cost a year"
+    },
+    "b_running": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true,
+      "label": "Running cost a year"
+    },
+    "c_running": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true,
+      "label": "Running cost a year"
+    },
+    "a_total": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true,
+      "label": "Total over the period"
+    },
+    "b_total": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true,
+      "label": "Total over the period"
+    },
+    "c_total": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true,
+      "label": "Total over the period"
+    },
+    "period": {
+      "type": "number",
+      "required": true,
+      "suffix": " years"
+    },
+    "recommended": {
+      "required": true
+    },
+    "downtime_after": {
+      "type": "number",
+      "required": true,
+      "suffix": " h a year"
+    },
+    "saving": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true,
+      "label": "Saving over the period"
+    },
+    "payback": {
+      "type": "number",
+      "decimals": 1,
+      "required": true,
+      "suffix": " years"
+    },
+    "request_amount": {
+      "type": "money",
+      "currency": "JPY",
+      "required": true
+    },
+    "budget_code": {
+      "required": true
+    },
+    "decision_date": {
+      "type": "date",
+      "format": "MMMM D, YYYY",
+      "required": true
+    }
+  },
+  "pages": [
+    {
+      "id": "purpose",
+      "kind": "purpose",
+      "title": "Why we ask",
+      "notes": "The presses of line 2 are old and stop often; repairs are expensive. We ask to replace them."
+    },
+    {
+      "id": "options",
+      "kind": "proposal",
+      "title": "Three options",
+      "notes": "Overhaul, replace or lease; we propose to replace."
+    },
+    {
+      "id": "cost",
+      "kind": "cost",
+      "title": "Cost comparison",
+      "notes": "Initial cost, running cost a year and the total over the period for each option."
+    },
+    {
+      "id": "effect",
+      "kind": "effect",
+      "title": "What changes",
+      "notes": "Downtime and repair cost before and after; payback."
+    },
+    {
+      "id": "approval",
+      "kind": "approval",
+      "title": "Decision requested",
+      "notes": "The amount, the budget code and the date."
+    }
+  ]
+}

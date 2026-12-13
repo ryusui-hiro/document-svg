@@ -191,6 +191,8 @@ let generated = generate(&mut provider, "Draw the order system", &InlineAssetsOn
 
 Over MCP, `compose_visual` takes `spec` or `path`, `output`, `formats`, `changes`, `allow_missing_assets` and `check_only`, and returns the findings or the report. It writes only inside the folders the server may use.
 
+For slides whose numbers must come from data, such as an approval deck, `docsvg compose deck` runs the same loop page by page with more checks (numbers typed into text, overlaps, margins, alignment, text drawn with the installed fonts) and sends the page back drawn as a PNG. See [Approval decks](approval-decks.md).
+
 ## Pitfalls {#pitfalls}
 
 > [!WARNING]

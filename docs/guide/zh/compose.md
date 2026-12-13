@@ -191,6 +191,8 @@ let generated = generate(&mut provider, "Draw the order system", &InlineAssetsOn
 
 通过 MCP，`compose_visual` 接受 `spec` 或 `path`、`output`、`formats`、`changes`、`allow_missing_assets` 和 `check_only`，返回检查结果或报告。它只在服务器允许使用的文件夹中写入。
 
+对于数字必须来自数据的幻灯片（例如审批幻灯片），`docsvg compose deck` 按页运行同样的循环并增加检查（正文中直接写出的数字、重叠、留白、对齐、用已安装字体画出的文字），并把画出的页面以 PNG 发回。见[审批幻灯片](approval-decks.md)。
+
 ## 注意事项 {#pitfalls}
 
 > [!WARNING]
