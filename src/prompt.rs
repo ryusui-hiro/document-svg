@@ -231,6 +231,12 @@ pub fn parse_pages(spec: &str) -> Result<Vec<usize>> {
 /// The SVG pages of a docsvg output folder, in manifest order. Fall back to
 /// sorting SVG/SVGZ files by name only when there is no conversion manifest.
 pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
+    Ok(listed_pages(directory)?.0)
+}
+
+/// The pages of a folder as [`page_files`] finds them, each with the
+/// warnings its conversion manifest recorded for it, by position.
+fn listed_pages(directory: &Path) -> Result<(Vec<PathBuf>, Vec<Vec<String>>)> {
     let manifest = directory.join("conversion.json");
     match std::fs::read_to_string(&manifest) {
         Ok(text) => {
@@ -249,6 +255,7 @@ pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
             }
             let mut seen = std::collections::HashSet::new();
             let mut files = Vec::with_capacity(pages.len());
+            let mut warnings = Vec::with_capacity(pages.len());
             for (index, page) in pages.iter().enumerate() {
                 let number = index + 1;
                 if let Some(reported) = page.get("number")
@@ -278,8 +285,9 @@ pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
                     )));
                 }
                 files.push(path);
+                warnings.push(strings(&page["warnings"]));
             }
-            return Ok(files);
+            return Ok((files, warnings));
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => {
@@ -305,7 +313,19 @@ pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
             directory.display()
         )));
     }
-    Ok(files)
+    let warnings = vec![Vec::new(); files.len()];
+    Ok((files, warnings))
+}
+
+/// The strings of a JSON list; anything else in it is skipped.
+fn strings(list: &serde_json::Value) -> Vec<String> {
+    list.as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The pages of an input, read for a prompt.
@@ -321,6 +341,9 @@ pub struct LoadedPages {
 /// the page data prevents unselected slots being used in another prompt.
 pub struct PreparedPrompt<'a> {
     loaded: LoadedPages,
+    /// The warnings recorded for each page, by original position; empty for
+    /// pages outside the selection.
+    page_warnings: Vec<Vec<String>>,
     options: &'a PromptOptions,
 }
 
@@ -332,8 +355,10 @@ impl<'a> PreparedPrompt<'a> {
         convert: &crate::ConvertOptions,
         options: &'a PromptOptions,
     ) -> Result<Self> {
+        let (loaded, page_warnings) = read_pages(input, convert, options.pages.as_deref())?;
         Ok(Self {
-            loaded: read_pages(input, convert, options.pages.as_deref())?,
+            loaded,
+            page_warnings,
             options,
         })
     }
@@ -341,11 +366,12 @@ impl<'a> PreparedPrompt<'a> {
     /// Build using the same selection, order and budget as at load time.
     pub fn build(self) -> Result<PromptBundle> {
         let loaded = self.loaded;
-        build(
+        assemble(
             &loaded.source,
             loaded.source_format,
             &loaded.pages,
             loaded.warnings,
+            &self.page_warnings,
             self.options,
         )
     }
@@ -355,16 +381,17 @@ impl<'a> PreparedPrompt<'a> {
 /// (a docsvg output folder or library entry), or any document docsvg
 /// converts, which is converted into a temporary folder first.
 pub fn load_pages(input: &Path, convert: &crate::ConvertOptions) -> Result<LoadedPages> {
-    read_pages(input, convert, None)
+    Ok(read_pages(input, convert, None)?.0)
 }
 
 // Non-retained slots stay empty so the original page numbers and total
 // survive. Only PreparedPrompt can use such a result, with the same selection.
+// The second list holds each retained page's own warnings, by position.
 fn read_pages(
     input: &Path,
     convert: &crate::ConvertOptions,
     selection: Option<&[usize]>,
-) -> Result<LoadedPages> {
+) -> Result<(LoadedPages, Vec<Vec<String>>)> {
     let keep = selection.map(|numbers| {
         numbers
             .iter()
@@ -375,6 +402,7 @@ fn read_pages(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| input.display().to_string());
+    let retained = |number: usize| keep.as_ref().is_none_or(|set| set.contains(&number));
     let read_report = |directory: &Path| -> (Option<String>, Vec<String>) {
         std::fs::read_to_string(directory.join("conversion.json"))
             .ok()
@@ -382,17 +410,24 @@ fn read_pages(
             .map(|report| {
                 (
                     report["source_format"].as_str().map(str::to_string),
-                    report["warnings"]
-                        .as_array()
-                        .map(|list| {
-                            list.iter()
-                                .filter_map(|warning| warning.as_str().map(str::to_string))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
+                    strings(&report["warnings"]),
                 )
             })
             .unwrap_or_default()
+    };
+    // Drop the warnings of pages outside the selection, as their bytes are.
+    let select = |warnings: Vec<Vec<String>>| -> Vec<Vec<String>> {
+        warnings
+            .into_iter()
+            .enumerate()
+            .map(|(index, list)| {
+                if retained(index + 1) {
+                    list
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect()
     };
     let read_all = |files: Vec<PathBuf>| -> Result<Vec<Vec<u8>>> {
         let mut total = 0u64;
@@ -404,7 +439,7 @@ fn read_pages(
                 let left = convert.max_input_bytes - total;
                 let mut page = std::fs::File::open(&file)?.take(left.saturating_add(1));
                 let mut bytes = Vec::new();
-                let size = if keep.as_ref().is_none_or(|set| set.contains(&(index + 1))) {
+                let size = if retained(index + 1) {
                     page.read_to_end(&mut bytes)? as u64
                 } else {
                     // Still surface read failures and charge every byte, even
@@ -430,35 +465,56 @@ fn read_pages(
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .and_then(|entry| entry["title"].as_str().map(str::to_string))
             .unwrap_or(source);
-        return Ok(LoadedPages {
-            source,
-            source_format,
-            pages: read_all(page_files(input)?)?,
-            warnings,
-        });
+        let (files, page_warnings) = listed_pages(input)?;
+        return Ok((
+            LoadedPages {
+                source,
+                source_format,
+                pages: read_all(files)?,
+                warnings,
+            },
+            select(page_warnings),
+        ));
     }
     let is_svg = input.extension().is_some_and(|extension| {
         extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("svgz")
     });
     if is_svg {
-        return Ok(LoadedPages {
-            source,
-            source_format: Some("svg".into()),
-            pages: read_all(vec![input.to_path_buf()])?,
-            warnings: Vec::new(),
-        });
+        return Ok((
+            LoadedPages {
+                source,
+                source_format: Some("svg".into()),
+                pages: read_all(vec![input.to_path_buf()])?,
+                warnings: Vec::new(),
+            },
+            vec![Vec::new()],
+        ));
     }
     let staging = tempfile::tempdir()?;
     let output = staging.path().join("pages");
     let report = crate::convert_path(input, &output, convert)?;
-    Ok(LoadedPages {
-        source,
-        source_format: serde_json::to_value(report.source_format)?
-            .as_str()
-            .map(str::to_string),
-        pages: read_all(page_files(&output)?)?,
-        warnings: report.warnings,
-    })
+    let pages = read_all(page_files(&output)?)?;
+    let mut page_warnings = vec![Vec::new(); pages.len()];
+    for page in report.pages {
+        if let Some(slot) = page
+            .number
+            .checked_sub(1)
+            .and_then(|index| page_warnings.get_mut(index))
+        {
+            *slot = page.warnings;
+        }
+    }
+    Ok((
+        LoadedPages {
+            source,
+            source_format: serde_json::to_value(report.source_format)?
+                .as_str()
+                .map(str::to_string),
+            pages,
+            warnings: report.warnings,
+        },
+        select(page_warnings),
+    ))
 }
 
 /// Build a bundle from pages given as SVG bytes (plain or gzip-compressed),
@@ -468,6 +524,19 @@ pub fn build(
     source_format: Option<String>,
     pages: &[Vec<u8>],
     warnings: Vec<String>,
+    options: &PromptOptions,
+) -> Result<PromptBundle> {
+    assemble(source, source_format, pages, warnings, &[], options)
+}
+
+/// [`build`], adding each selected page's own warnings, by original
+/// position in `page_warnings`, as `Page N: …` after the document's.
+fn assemble(
+    source: &str,
+    source_format: Option<String>,
+    pages: &[Vec<u8>],
+    warnings: Vec<String>,
+    page_warnings: &[Vec<String>],
     options: &PromptOptions,
 ) -> Result<PromptBundle> {
     let precision = options.precision.min(6);
@@ -493,6 +562,9 @@ pub fn build(
         warnings,
         approx_tokens: 0,
     };
+    // Pages whose warnings are already in the bundle: a page asked for twice
+    // does not repeat them.
+    let mut warned = std::collections::HashSet::new();
     for number in wanted {
         if !bundle.omitted.is_empty() {
             bundle.omitted.push(number);
@@ -590,13 +662,27 @@ pub fn build(
             outline_truncated,
             approx_tokens: 0,
         };
-        page.approx_tokens = approx_tokens(&render_page_xml(&page));
+        let notes: Vec<String> = if warned.contains(&number) {
+            Vec::new()
+        } else {
+            page_warnings
+                .get(number - 1)
+                .into_iter()
+                .flatten()
+                .map(|warning| format!("Page {number}: {}", one_line(warning)))
+                .collect()
+        };
+        // What the page adds includes its warnings, as the XML writes them.
+        let written: String = notes.iter().map(|note| escape(note) + "\n").collect();
+        page.approx_tokens = approx_tokens(&render_page_xml(&page)) + approx_tokens(&written);
         if let Some(budget) = options.max_tokens
             && bundle.approx_tokens + page.approx_tokens > budget
         {
             bundle.omitted.push(number);
             continue;
         }
+        warned.insert(number);
+        bundle.warnings.extend(notes);
         bundle.approx_tokens += page.approx_tokens;
         bundle.pages.push(page);
     }
@@ -621,7 +707,7 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
             if !bundle.warnings.is_empty() {
                 out.push_str("<warnings>\n");
                 for warning in &bundle.warnings {
-                    out.push_str(&escape(warning));
+                    out.push_str(&escape(&one_line(warning)));
                     out.push('\n');
                 }
                 out.push_str("</warnings>\n");
@@ -652,7 +738,7 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
             if !bundle.warnings.is_empty() {
                 out.push_str("Conversion warnings: the pages are approximate here.\n\n");
                 for warning in &bundle.warnings {
-                    out.push_str(&format!("- {warning}\n"));
+                    out.push_str(&format!("- {}\n", one_line(warning)));
                 }
                 out.push('\n');
             }
@@ -867,6 +953,19 @@ fn number(value: f64, precision: usize) -> String {
     let mut text = String::new();
     crate::svg::compact::push_number(&mut text, value, precision, true);
     if text.is_empty() { "0".into() } else { text }
+}
+
+/// `text` on one line, so a warning stays one XML line or Markdown item.
+fn one_line(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains(['\r', '\n']) {
+        text.split(['\r', '\n'])
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .into()
+    } else {
+        text.into()
+    }
 }
 
 fn escape(text: &str) -> String {
@@ -1332,6 +1431,59 @@ mod tests {
             PreparedPrompt::load(path, &convert, &options),
             Err(Error::LimitExceeded(_))
         ));
+    }
+
+    #[test]
+    fn page_warnings_are_kept_only_for_selected_pages_and_counted_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path();
+        for name in ["a.svg", "b.svg", "c.svg"] {
+            std::fs::write(path.join(name), PAGE).unwrap();
+        }
+        std::fs::write(
+            path.join("conversion.json"),
+            serde_json::json!({"page_count": 3, "warnings": ["Whole"], "pages": [
+                {"number": 1, "svg": "a.svg", "warnings": ["one"]},
+                {"number": 2, "svg": "b.svg", "warnings": ["two\r\nlines", "<more>"]},
+                {"number": 3, "svg": "c.svg", "warnings": ["three"]},
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        let options = PromptOptions {
+            pages: Some(vec![2, 1, 2]),
+            mode: PromptMode::Text,
+            ..Default::default()
+        };
+        let convert = crate::ConvertOptions::default();
+        let prepared = PreparedPrompt::load(path, &convert, &options).unwrap();
+        assert_eq!(prepared.page_warnings.len(), 3);
+        assert!(
+            prepared.page_warnings[2].is_empty(),
+            "page 3 is not asked for"
+        );
+        let bundle = prepared.build().unwrap();
+        assert_eq!(
+            bundle.warnings,
+            [
+                "Whole",
+                "Page 2: two lines",
+                "Page 2: <more>",
+                "Page 1: one"
+            ]
+        );
+        assert_eq!(bundle.pages.len(), 3);
+        assert!(bundle.pages[2].approx_tokens < bundle.pages[0].approx_tokens);
+        let markdown = render(&bundle, PromptFormat::Markdown).unwrap();
+        assert!(markdown.contains("- Page 2: two lines\n- Page 2: <more>\n"));
+        let xml = render(&bundle, PromptFormat::Xml).unwrap();
+        assert!(xml.contains("Page 2: &lt;more&gt;\nPage 1: one\n</warnings>"));
+
+        // The public loader and builder stay as they were: document warnings.
+        let all = load_pages(path, &convert).unwrap();
+        assert_eq!(all.warnings, ["Whole"]);
+        let plain = build(&all.source, None, &all.pages, all.warnings, &options).unwrap();
+        assert_eq!(plain.warnings, ["Whole"]);
     }
 
     #[test]
