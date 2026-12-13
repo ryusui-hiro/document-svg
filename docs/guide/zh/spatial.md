@@ -139,6 +139,8 @@ assert!(verify(Path::new("maps/floor1"))?.passed);
 
 禁行区写入同一栅格上的 `keepout_mask.pgm`：内部为 0（读作 100，禁行），其他为 254（读作 0）。使用其他阈值时会选用别的灰度，使 map_server 仍按预期读回每种状态；这些值记录在 `raster.values` 中。
 
+灰度的选择和读回遵循 Nav2 Jazzy map_server（`nav2_map_server/src/map_io.cpp` 的 `loadMapFromFile`）的三值规则：像素 v 变为浮点数 v / 255（除非 `negate: 1`，否则为 1 − v / 255），≥ `occupied_thresh` 为占用，≤ `free_thresh` 为空闲，介于两者之间为未知，比较使用单精度 float。因此正好落在阈值上的灰度读作该阈值一侧的状态：`negate: 1`、`free_thresh` 0.2 时 51 为空闲，所以未知写作 52。经过这种浮点舍入后，若没有任何 8 位灰度能读作三种状态之一（例如 `negate: 1`、`free_thresh` 0.2、`occupied_thresh` 0.2000001），则以 `out-of-range` 拒绝并指出是哪种状态，不写出任何文件。默认阈值下没有灰度落在阈值上，因此其输出不变。这一约定根据 Jazzy 的源码编写，没有运行 map_server 验证。Humble 等较早版本的源码以双精度做严格比较（`>` 和 `<`），所以正好落在自定义阈值上的灰度在那里可能读作不同的状态。
+
 ## 文件与读回 {#outputs}
 
 | 文件 | 内容 |
