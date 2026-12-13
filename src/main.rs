@@ -2214,6 +2214,10 @@ fn describe_rect(rect: &document_svg::check::PageRect) -> String {
 fn read_svg_text(path: &std::path::Path) -> anyhow::Result<String> {
     let bytes =
         std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
+    decode_svg_text(bytes)
+}
+
+fn decode_svg_text(bytes: Vec<u8>) -> anyhow::Result<String> {
     let bytes = if document_svg::svgz::is_compressed(&bytes) {
         document_svg::svgz::decompress(&bytes, MAX_TRANSFORM_INPUT_BYTES)?
     } else {
