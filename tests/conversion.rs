@@ -20084,6 +20084,40 @@ fn converts_srt_and_webvtt_with_inert_cue_text_and_extensionless_detection() {
 }
 
 #[test]
+fn webvtt_distinguishes_voice_classes_and_ruby_readings_without_interpreting_literals() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("voices.vtt");
+    let output = temporary.path().join("out");
+    fs::write(&input, concat!(
+        "WEBVTT\n\n",
+        "00:01.000 --> 00:02.000\n<v.callout ミオ><ruby>明日<rt>あした</rt></ruby>、18時に集合</v>\n\n",
+        "00:02.000 --> 00:03.000\n<v ハル>19時じゃないよね？</v>\n\n",
+        "00:03.000 --> 00:04.000\n<v.host.blue\tA &amp; B><ruby.title>東<rt.small>とう</rt>京<rt>きょう</ruby></v>\n\n",
+        "00:04.000 --> 00:05.000\n&lt;rt&gt; &lt;script&gt;\n\n",
+        "00:05.000 --> 00:06.000\n<ruby>東京<rt>とう\nきょう</rt></ruby>\n\n",
+        "00:06.000 --> 00:07.000\n<ruby>猫<rt>ねこ\n\n",
+        "00:07.000 --> 00:08.000\n<v.callout>匿名</v> <rt>独立</rt>\n",
+    )).unwrap();
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for expected in [
+        "ミオ: 明日（あした）、18時に集合",
+        "ハル: 19時じゃないよね？",
+        "A &amp; B: 東（とう）京（きょう）",
+        "&lt;rt&gt; &lt;script&gt;",
+        "東京（とう · きょう）",
+        "猫（ねこ）",
+        "匿名 独立",
+    ] {
+        assert!(svg.contains(expected), "missing {expected}");
+    }
+    for absent in [".callout", ".host.blue", "<script>", "<rt>", "明日あした"] {
+        assert!(!svg.contains(absent), "unexpected {absent}");
+    }
+    assert!(report.warnings.iter().any(|w| w.contains("flattened")));
+}
+
+#[test]
 fn converts_ttml_text_profile_with_bounded_timing_and_xml_sniffing() {
     let temporary = TempDir::new().unwrap();
     let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.ttml");
