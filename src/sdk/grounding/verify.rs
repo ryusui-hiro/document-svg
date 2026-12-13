@@ -17,7 +17,7 @@ use super::normalize::{
 };
 use super::numbers::{numbers, numbers_in, same_number, unit_next_to};
 use crate::sdk::geometry::Rect;
-use crate::sdk::manifest::{DocumentManifest, ElementIndex, PageManifest, page_id};
+use crate::sdk::manifest::{DocumentManifest, ElementIndex, NodeType, PageManifest, page_id};
 use crate::sdk::resolve::{ResolutionStatus, resolve_selector};
 use crate::sdk::selector::{Selector, TextPositionSelector};
 
@@ -41,6 +41,7 @@ struct Pages<'a> {
     manifest: &'a DocumentManifest,
     indexes: &'a [ElementIndex],
     normalized: HashMap<(usize, MatchLevel), Normalized>,
+    unindexed_outlines: HashMap<usize, bool>,
 }
 
 impl<'a> Pages<'a> {
@@ -49,6 +50,23 @@ impl<'a> Pages<'a> {
             .iter()
             .enumerate()
             .find(|(_, index)| index.page_id == page_id)
+    }
+
+    // Diagnose only explicit PDF text outlines, not arbitrary path labels
+    // or empty/image-only pages. This is not a second text index.
+    fn has_unindexed_outlines(&mut self, position: usize) -> bool {
+        let index = &self.indexes[position];
+        self.manifest.source_format == "pdf"
+            && *self.unindexed_outlines.entry(position).or_insert_with(|| {
+                index.text.trim().is_empty()
+                    && index.elements.iter().any(|e| {
+                        e.visible
+                            && e.node_type == NodeType::Path
+                            && e.role == "text"
+                            && e.content_kind.as_deref() == Some("text-outline")
+                            && e.alt_text.as_deref().is_some_and(|s| !s.trim().is_empty())
+                    })
+            })
     }
 
     fn normalized(&mut self, position: usize, level: MatchLevel) -> &Normalized {
@@ -115,6 +133,7 @@ pub fn verify(
         manifest,
         indexes,
         normalized: HashMap::new(),
+        unindexed_outlines: HashMap::new(),
     };
     let claims: Vec<ClaimReport> = answer
         .claims
@@ -736,17 +755,24 @@ fn resolve_citation(
                 }
             }
         }
+        let note = if pages.has_unindexed_outlines(position) {
+            format!(
+                "; {page_id} has PDF text outlines with labels but no searchable text in this index; check the rendered page"
+            )
+        } else {
+            String::new()
+        };
         if elsewhere.is_empty() {
             report.status = CitationStatus::QuoteNotFound;
             report.message = Some(format!(
-                "{exact:?} is on no page of the document at any normalisation level"
+                "{exact:?} was not found in the indexed text at any normalisation level{note}"
             ));
         } else {
             report.status = CitationStatus::WrongPage;
             let mut on: Vec<&str> = elsewhere.iter().map(|c| c.page_id.as_str()).collect();
             on.dedup();
             report.message = Some(format!(
-                "the quote is not on {page_id} but on {}",
+                "the quote was not found in the indexed text of {page_id} but matched on {}{note}",
                 on.join(", ")
             ));
             report.found_on = elsewhere;
