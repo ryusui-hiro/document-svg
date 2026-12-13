@@ -337,17 +337,20 @@
     {
       "id": "p21-terminators",
       "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
-      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "versions": "any; the reference-shape path requires SCADEC level2 AP202_mode with an explicit $$3.0 or $$3.1 exchange version",
       "feature": "Pre-defined terminators (filled, unfilled, blanked and open arrows, dots, slash)",
       "status": "approximate",
-      "reason": "Drawn at fixed proportions (arrow length = symbol size, width a third; dot diameter half the size) at the target, pointing out along the annotated curve; not the producer's glyphs. The size is a paper size that subfigure scales do not change (AP202 subset §3-2-23(B)); the tip and direction follow the subfigure's position, turn and mirror. A view's scale still applies.",
+      "reason": "In marked SXF 3.0/3.1 dimensions, target factors scale the reference open arrow (7.5 × 2.5 mm) or filled dot (diameter 2.5 mm). Otherwise the target size approximates arrow length (width a third) or twice the dot diameter. Subfigure scales do not change paper size; tip and direction follow placement. General view scaling is retained.",
       "fixtures": [
         "tests/fixtures/sxf/dimensions.p21",
         "tests/fixtures/sxf/terminators.p21"
       ],
       "tests": [
         "dimension_and_leader_lines_and_terminators_are_drawn_where_the_file_puts_them",
-        "predefined_terminators_keep_their_paper_size_in_scaled_turned_and_mirrored_subfigures"
+        "predefined_terminators_keep_their_paper_size_in_scaled_turned_and_mirrored_subfigures",
+        "sxf_dimension_factors_scale_the_reference_shapes_not_the_placements",
+        "a_small_target_alone_does_not_identify_an_sxf_dimension_factor",
+        "sxf_reference_shape_requires_an_unscaled_paper_frame_and_the_right_end_name"
       ]
     },
     {
