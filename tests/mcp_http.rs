@@ -192,6 +192,25 @@ fn workspace() -> (tempfile::TempDir, [String; 2]) {
     (folder, [canonical, written])
 }
 
+/// The two servers convert the same file a moment apart, so a library
+/// entry's `converted_at` (whole seconds) can differ between them. The
+/// value sits inside a tool's text, where its quotes are escaped once.
+fn without_conversion_times(text: &str) -> String {
+    const KEY: &str = r#"converted_at\": \""#;
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(KEY) {
+        let start = at + KEY.len();
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find('\\').unwrap_or(rest.len());
+        out.push_str("<TIME>");
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn normalized(replies: &[Value], folder: &[String; 2]) -> Vec<Value> {
     replies
         .iter()
@@ -199,7 +218,7 @@ fn normalized(replies: &[Value], folder: &[String; 2]) -> Vec<Value> {
             let text = folder.iter().fold(reply.to_string(), |text, path| {
                 text.replace(path.as_str(), "<FOLDER>")
             });
-            serde_json::from_str(&text).unwrap()
+            serde_json::from_str(&without_conversion_times(&text)).unwrap()
         })
         .collect()
 }
