@@ -392,6 +392,63 @@ fn styled_parts(instance: &Instance) -> Option<(Option<&Param>, Option<u64>)> {
     }
 }
 
+/// SXF Ver.3.1 AP202 subset §3-1-2. ASSOCIATIVE_DRAUGHTING alone also
+/// covers non-SXF drawings. Require a single unambiguous level-2 header
+/// and an explicit exchange version, not a converter name or API version.
+pub(super) fn sxf_dimension_factors(ex: &Exchange) -> bool {
+    let [description, file, schema] = ex.header.as_slice() else {
+        return false;
+    };
+    let single = |p: &[Param], expected: &[u8]| matches!(p.first().and_then(Param::list), Some([Param::Str(name)]) if name == expected);
+    if description.name != "FILE_DESCRIPTION"
+        || !single(&description.params, b"SCADEC level2 AP202_mode")
+        || schema.name != "FILE_SCHEMA"
+        || !single(&schema.params, b"ASSOCIATIVE_DRAUGHTING")
+        || file.name != "FILE_NAME"
+    {
+        return false;
+    }
+    let [_, _, _, _, Param::Str(preprocessor), _, _] = file.params.as_slice() else {
+        return false;
+    };
+    let Some((producer, version)) = std::str::from_utf8(preprocessor)
+        .ok()
+        .and_then(|s| s.split_once("$$"))
+    else {
+        return false;
+    };
+    !producer.trim().is_empty() && matches!(version, "3.0" | "3.1")
+}
+
+/// AP202 subset §2-1-23, ARROW_BODY. Radius dimensions have one
+/// unnamed end; linear and angular dimensions name each end explicitly.
+fn sxf_dimension_end(instance: &Instance, entity: &str) -> bool {
+    let Some(end) = instance.record("DIMENSION_CURVE_TERMINATOR") else {
+        return false;
+    };
+    let name = if instance.complex {
+        instance
+            .record("REPRESENTATION_ITEM")
+            .and_then(|r| r.params.first())
+    } else {
+        end.params.first()
+    }
+    .and_then(Param::string);
+    let role = end.params.last().and_then(Param::enumeration);
+    matches!(
+        (entity, role, name),
+        (
+            "LINEAR_DIMENSION" | "ANGULAR_DIMENSION",
+            Some("ORIGIN"),
+            Some(b"$$SXF_arw_1")
+        ) | (
+            "LINEAR_DIMENSION" | "ANGULAR_DIMENSION",
+            Some("TARGET"),
+            Some(b"$$SXF_arw_2")
+        ) | ("RADIUS_DIMENSION", Some("ORIGIN"), Some(b" "))
+    )
+}
+
 /// The annotated curve of a terminator.
 fn annotated_curve(instance: &Instance) -> Option<u64> {
     if instance.complex {
@@ -580,6 +637,28 @@ impl Walk<'_> {
             terminators: TerminatorCounts::default(),
             not_drawn: Vec::new(),
         };
+        // Require one typed line in unscaled mm paper space. General
+        // view scales remain separate; symbol_mm ignores subfigure scale.
+        let sxf_curve = if self.index.sxf_dimension_factors
+            && self.sheet_unit_mm == 1.0
+            && self.symbol_mm == 1.0
+            && matches!(
+                entity,
+                "LINEAR_DIMENSION" | "ANGULAR_DIMENSION" | "RADIUS_DIMENSION"
+            )
+            && !instance.has("LEADER_DIRECTED_CALLOUT")
+        {
+            let mut curves = classified.iter().filter_map(|m| match m {
+                Member::Curve(id, "DIMENSION_CURVE") => Some(*id),
+                _ => None,
+            });
+            curves
+                .next()
+                .filter(|_| curves.next().is_none())
+                .map(|curve| (curve, entity))
+        } else {
+            None
+        };
         let mut dimension_curve = None;
         let mut typed_dimension_curve = false;
         let mut terminators = Vec::new();
@@ -692,7 +771,7 @@ impl Walk<'_> {
             if !drawn_members.insert(occurrence) {
                 continue;
             }
-            match self.terminator(occurrence, to_mm, bucket, layer) {
+            match self.terminator(occurrence, to_mm, bucket, layer, sxf_curve) {
                 Ok(true) => report.terminators.drawn_approximate += 1,
                 Ok(false) => {}
                 Err(issue) => {
@@ -793,6 +872,7 @@ impl Walk<'_> {
         to_mm: Matrix,
         bucket: usize,
         inherited: Option<usize>,
+        sxf_curve: Option<(u64, &'static str)>,
     ) -> Found<bool> {
         let instance = self.r.get(occurrence)?;
         let (styles, item) =
@@ -829,7 +909,22 @@ impl Walk<'_> {
         // The size is a paper size: subfigure scales do not apply (SXF
         // Ver.3.1 AP202 subset 3-2-23(B)), only the tip and direction
         // follow the placement.
-        let length = size * self.symbol_mm;
+        // SXF AP202 subset §2-1-23: the target scales are ratios.
+        // Feature specification pp.44–45: code 9 = 7.5 × 2.5 mm,
+        // code 7 = diameter 2.5 mm. No inference from numeric size.
+        let standard = sxf_curve.is_some_and(|(curve, entity)| {
+            annotated_curve(instance) == Some(curve) && sxf_dimension_end(instance, entity)
+        }) && size < 1e15
+            && !instance.has("LEADER_TERMINATOR")
+            && self.index.ownership.owners.get(&occurrence) == Some(&1)
+            && definition.name == "PRE_DEFINED_TERMINATOR_SYMBOL"
+            && matches!(shape.as_str(), "open arrow" | "filled dot");
+        let length = if standard {
+            size * 7.5
+        } else {
+            size * self.symbol_mm
+        };
+        let dot_radius_mm = if standard { size * 1.25 } else { length / 4.0 };
         // Outward along the annotated curve's nearest end, else the
         // target's x axis.
         let direction = annotated_curve(instance)
@@ -869,7 +964,7 @@ impl Walk<'_> {
                 (path, fill_kind(&shape))
             }
             "filled dot" | "unfilled dot" | "blanked dot" => {
-                let r = length / 4.0 * MM_TO_PT;
+                let r = dot_radius_mm * MM_TO_PT;
                 let centre = at(0.0, 0.0);
                 let rt = super::number_text(r);
                 let path = format!(
@@ -896,7 +991,11 @@ impl Walk<'_> {
         let style = self.curve_style(&self.style_ids(styles));
         push_unique(
             &mut self.notes,
-            "pre-defined terminator symbols (arrows, dots, slashes) are drawn at fixed proportions (arrow 1:3, dot diameter half the size) from the symbol target's size, a paper size that subfigure scales do not change, not the producer's glyphs".into(),
+            if standard {
+                "SXF dimension terminator symbols: target factors applied to open arrows (7.5 by 2.5 mm) or filled dots (diameter 2.5 mm); approximate, not the producer's glyphs"
+            } else {
+                "pre-defined terminator symbols (arrows, dots, slashes) are drawn at fixed proportions (arrow 1:3, dot diameter half the size) from the symbol target's size, a paper size that subfigure scales do not change, not the producer's glyphs"
+            }.into(),
         );
         self.drawn.terminators += 1;
         let fill = match filled {

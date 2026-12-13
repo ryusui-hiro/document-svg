@@ -937,3 +937,157 @@ fn predefined_terminators_keep_their_paper_size_in_scaled_turned_and_mirrored_su
         );
     }
 }
+
+/// Use only the hand-written sheet. Keep each leader unchanged and put
+/// an open arrow and a filled dot on each dimension.
+fn factor_sheet() -> String {
+    fixture("terminators.p21")
+        .replace(
+            "document-svg SXF terminator size test sheet",
+            "SCADEC level2 AP202_mode",
+        )
+        .replace(
+            "'hand-written','hand-written'",
+            "'test$$3.0','hand-written'",
+        )
+        .replace(
+            "TERMINATOR('',(#36),#104",
+            "TERMINATOR('$$SXF_arw_1',(#36),#104",
+        )
+        .replace(
+            "TERMINATOR('',(#36),#204",
+            "TERMINATOR('$$SXF_arw_1',(#36),#204",
+        )
+        .replace(
+            "TERMINATOR('',(#36),#108",
+            "TERMINATOR('$$SXF_arw_2',(#36),#108",
+        )
+        .replace(
+            "TERMINATOR('',(#36),#208",
+            "TERMINATOR('$$SXF_arw_2',(#36),#208",
+        )
+        .replace("#106,3.,3.", "#106,0.2,0.2")
+        .replace("#206,3.,3.", "#206,0.2,0.2")
+        .replace("#53,#109", "#54,#109")
+        .replace("#53,#209", "#54,#209")
+        .replace("#112,3.,3.", "#112,0.24,0.24")
+        .replace("#212,3.,3.", "#212,0.24,0.24")
+}
+
+#[test]
+fn sxf_dimension_factors_scale_the_reference_shapes_not_the_placements() {
+    let sheet = factor_sheet();
+    let old = convert(&fixture("terminators.p21"), "old");
+    for version in ["$$3.0", "$$3.1"] {
+        let drawing = convert(&sheet.replace("$$3.0", version), "out");
+        let page = report(&drawing);
+        assert_eq!(page["partial"], false);
+        assert_eq!(page["callouts"], report(&old)["callouts"]);
+        let paths = svg_paths(&drawing.svg, &["sxf:terminator"]);
+        assert_eq!(paths.len(), 15);
+        // Direct sheet; 1:50; 1:200; turned 1:100; turned and mirrored.
+        for (tip, direction, centre) in [
+            ((150., 150.), (-1., 0.), (180., 150.)),
+            ((40., 150.), (-1., 0.), (80., 150.)),
+            ((40., 100.), (-1., 0.), (50., 100.)),
+            ((200., 60.), (0., -1.), (200., 80.)),
+            ((120., 50.), (0., 1.), (120., 30.)),
+        ] {
+            let arrow = paths
+                .iter()
+                .find(|p| {
+                    let n = &p.numbers;
+                    n.len() == 6 && near(sheet_mm(n[2], n[3]), tip)
+                })
+                .unwrap();
+            let n = &arrow.numbers;
+            let first = sheet_mm(n[0], n[1]);
+            let last = sheet_mm(n[4], n[5]);
+            let axis = (
+                tip.0 - (first.0 + last.0) / 2.,
+                tip.1 - (first.1 + last.1) / 2.,
+            );
+            assert!(
+                near(axis, (direction.0 * 1.5, direction.1 * 1.5)),
+                "{axis:?}"
+            );
+            assert!(((first.0 - last.0).hypot(first.1 - last.1) - 0.5).abs() < 1e-3);
+            let dot = paths
+                .iter()
+                .find(|p| {
+                    let n = &p.numbers;
+                    n.len() == 16 && near(sheet_mm((n[0] + n[7]) / 2., n[1]), centre)
+                })
+                .unwrap();
+            let n = &dot.numbers;
+            assert!(((n[0] - n[7]) * 25.4 / 72. - 0.6).abs() < 1e-3);
+        }
+        for p in paths {
+            assert_eq!(p.stroke_width, "0.70866");
+            if matches!(p.source.as_str(), "#124" | "#224") {
+                let n = &p.numbers;
+                assert!(((n[0] - n[7]) * 25.4 / 72. - 1.0).abs() < 1e-3);
+            }
+        }
+        let notes = page["notes"].to_string();
+        assert!(notes.contains("SXF dimension terminator symbols"));
+    }
+}
+
+#[test]
+fn a_small_target_alone_does_not_identify_an_sxf_dimension_factor() {
+    let sheet = factor_sheet();
+    let legacy = convert(
+        &sheet.replace("SCADEC level2 AP202_mode", "generic"),
+        "legacy",
+    );
+    for ambiguous in [
+        sheet.replace("$$3.0", ""),
+        sheet.replace("test$$3.0", "SCADEC_API_Ver3.10$$bad"),
+        sheet.replace("$$3.0", "$$3.0$$3.1"),
+        sheet.replace("level2", "level1"),
+        sheet.replace("$$SXF_arw_", "unknown_"),
+        sheet
+            .replace(".ORIGIN.", ".TEMP.")
+            .replace(".TARGET.", ".ORIGIN.")
+            .replace(".TEMP.", ".TARGET."),
+        sheet.replace("PRE_DEFINED_TERMINATOR_SYMBOL", "PRE_DEFINED_SYMBOL"),
+    ] {
+        let drawing = convert(&ambiguous, "out");
+        assert_eq!(drawing.svg, legacy.svg);
+        let notes = report(&drawing)["notes"].to_string();
+        assert!(!notes.contains("SXF dimension terminator symbols"));
+    }
+    // A terminator referring to a different dimension curve cannot
+    // establish its factor through the enclosing callout.
+    let wrong_line = sheet.replace("#204,#201,.ORIGIN.", "#204,#101,.ORIGIN.");
+    let drawing = convert(&wrong_line, "out");
+    let paths = svg_paths(&drawing.svg, &["sxf:terminator"]);
+    let n = &paths.iter().find(|p| p.source == "#203").unwrap().numbers;
+    assert!(((n[2] - (n[0] + n[4]) / 2.).abs() * 25.4 / 72. - 0.2).abs() < 1e-3);
+}
+
+#[test]
+fn sxf_reference_shape_requires_an_unscaled_paper_frame_and_the_right_end_name() {
+    let sheet = factor_sheet();
+    let view = sheet.replace("#199,#198,1.", "#199,#198,0.5");
+    let drawing = convert(&view, "scaled");
+    // The general view's 1:2 transform still applies to its legacy 0.2 arrow.
+    let paths = svg_paths(&drawing.svg, &["sxf:terminator"]);
+    let n = &paths
+        .iter()
+        .find(|p| p.source == "#103" && near(sheet_mm(p.numbers[2], p.numbers[3]), (60., 125.)))
+        .unwrap()
+        .numbers;
+    assert!(((n[3] - (n[1] + n[5]) / 2.).abs() * 25.4 / 72. - 0.1).abs() < 1e-3);
+
+    // AP202 external mapping: a radius origin takes a single space.
+    let radius = sheet.replace("LINEAR_DIMENSION()", "RADIUS_DIMENSION()")
+        .replace("#203=DIMENSION_CURVE_TERMINATOR('$$SXF_arw_1',(#36),#204,#201,.ORIGIN.);",
+                 "#203=(ANNOTATION_OCCURRENCE()ANNOTATION_SYMBOL_OCCURRENCE()DIMENSION_CURVE_TERMINATOR(.ORIGIN.)DRAUGHTING_ANNOTATION_OCCURRENCE()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM(' ')STYLED_ITEM((#36),#204)TERMINATOR_SYMBOL(#201));")
+        .replace("#201,#203,#207,#213", "#201,#203,#213");
+    let drawing = convert(&radius, "radius");
+    let paths = svg_paths(&drawing.svg, &["sxf:terminator"]);
+    let n = &paths.iter().find(|p| p.source == "#203").unwrap().numbers;
+    assert!(((n[2] - (n[0] + n[4]) / 2.).abs() * 25.4 / 72. - 1.5).abs() < 1e-3);
+}

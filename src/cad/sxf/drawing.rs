@@ -310,6 +310,7 @@ struct Index {
     usage: HashMap<u64, (Option<String>, Option<u64>)>,
     styled: Vec<u64>,
     ownership: dimensions::Ownership,
+    sxf_dimension_factors: bool,
 }
 
 fn name_in(instance: &Instance, names: &[&'static str]) -> Option<&'static str> {
@@ -811,6 +812,7 @@ fn build_index(ex: &Exchange, notes: &mut Vec<String>) -> Index {
         usage: HashMap::new(),
         styled: Vec::new(),
         ownership: dimensions::ownership(ex),
+        sxf_dimension_factors: dimensions::sxf_dimension_factors(ex),
     };
     let mut invisible_lists = Vec::new();
     for &id in &ex.order {
