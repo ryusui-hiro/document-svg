@@ -403,3 +403,57 @@ fn wraps_text_and_grows_rows_that_store_no_height() {
         "top-aligned text at {pinned}, row at {row_top}"
     );
 }
+
+#[test]
+fn an_explicit_empty_string_is_a_cached_formula_result() {
+    // The stored result wins even if re-evaluation could produce a value.
+    // B1 reads A1 before the evaluator has seen the rest of the row.
+    let sheet = r#"<worksheet><sheetData><row r="1">
+        <c r="A1" t="str"><f>1+2</f><v/></c>
+        <c r="B1"><f>IF(A1="",7,8)</f></c>
+        <c r="C1" t="str"><f>UNKNOWN(1)</f><v></v></c>
+        <c r="D1" t="str"><f>UNKNOWN(1)</f><v/></c>
+        <c r="E1" t="str"><f>UNKNOWN(1)</f><v>saved</v></c>
+        <c r="F1" t="e"><f>UNKNOWN(1)</f><v>#NAME?</v></c>
+        <c r="G1"><f>1+2</f><v>0</v></c>
+    </row></sheetData></worksheet>"#;
+    let converted = convert(&[("Form", sheet)], &[]);
+    assert!(
+        converted.report.warnings.is_empty(),
+        "{:?}",
+        converted.report.warnings
+    );
+    let svg = &converted.pages[0];
+    for col in [1, 3, 4] {
+        assert!(!svg.contains(&format!("id=\"cell-text-1-{col}\"")));
+    }
+    assert_eq!(text_of(svg, "cell-text-1-2"), "7");
+    assert_eq!(text_of(svg, "cell-text-1-5"), "saved");
+    assert_eq!(text_of(svg, "cell-text-1-6"), "#NAME?");
+    assert_eq!(text_of(svg, "cell-text-1-7"), "0");
+}
+
+#[test]
+fn absent_string_results_and_empty_numeric_placeholders_still_use_the_evaluator() {
+    let sheet = r#"<worksheet><sheetData><row r="1">
+        <c r="A1" t="str"><f>1+2</f></c>
+        <c r="B1"><f>2+3</f><v/></c>
+        <c r="C1" t="n"><f>3+4</f><v></v></c>
+        <c r="D1" t="str"><f>UNKNOWN(1)</f></c>
+        <c r="E1"><f>UNKNOWN(1)</f><v/></c>
+    </row></sheetData></worksheet>"#;
+    let converted = convert(&[("Form", sheet)], &[]);
+    let svg = &converted.pages[0];
+    assert_eq!(text_of(svg, "cell-text-1-1"), "3");
+    assert_eq!(text_of(svg, "cell-text-1-2"), "5");
+    assert_eq!(text_of(svg, "cell-text-1-3"), "7");
+    assert!(
+        converted
+            .report
+            .warnings
+            .iter()
+            .any(|s| s.contains("without cached values") && s.ends_with("D1, E1")),
+        "{:?}",
+        converted.report.warnings
+    );
+}
