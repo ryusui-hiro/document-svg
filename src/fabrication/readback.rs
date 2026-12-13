@@ -347,6 +347,9 @@ pub fn check_mesh_file(path: &Path, expected: &Expected) -> Readback {
     report.compare("width", expected.width, max[0] - min[0], tolerance);
     report.compare("depth", expected.depth, max[1] - min[1], tolerance);
     report.compare("thickness", expected.thickness, max[2] - min[2], tolerance);
+    // Quantization may shift both ends equally without changing the span.
+    report.compare("x_min", expected.min[0], min[0], tolerance);
+    report.compare("y_min", expected.min[1], min[1], tolerance);
     report.compare("z_min", 0.0, min[2], tolerance);
     report.compare(
         "volume",
