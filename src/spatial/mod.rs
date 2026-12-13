@@ -556,7 +556,7 @@ fn validate_spec(spec: &Spec, checks: &mut Vec<Check>) {
     } else if nav2::pixels(map.negate == 1, map.occupied_thresh, map.free_thresh).is_none() {
         checks.push(Check::error(
             "out-of-range",
-            "no 8-bit pixel reads as free, occupied and unknown under these thresholds",
+            "these thresholds cannot encode all three states consistently in 8-bit Nav2 maps (Humble and Jazzy)",
         ));
     }
     if map.negate > 1 {

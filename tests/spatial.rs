@@ -55,12 +55,17 @@ struct ReadMap {
     width: usize,
     height: usize,
     pixels: Vec<u8>,
+    negate: bool,
     occupied_thresh: f64,
     free_thresh: f64,
 }
 
 impl ReadMap {
     fn load(dir: &Path, yaml: &str) -> Self {
+        Self::load_with_negate(dir, yaml, false)
+    }
+
+    fn load_with_negate(dir: &Path, yaml: &str, negate: bool) -> Self {
         let text = std::fs::read_to_string(dir.join(yaml)).unwrap();
         let field = |key: &str| {
             text.lines()
@@ -76,7 +81,7 @@ impl ReadMap {
         assert_eq!(origin.len(), 3);
         assert_eq!(origin[2], 0.0);
         assert_eq!(field("mode"), "trinary");
-        assert_eq!(field("negate"), "0");
+        assert_eq!(field("negate"), if negate { "1" } else { "0" });
         let bytes = std::fs::read(dir.join(field("image"))).unwrap();
         // "P5\n<w> <h>\n255\n" then the pixels, top row first.
         let mut parts = bytes.splitn(4, |b| *b == b'\n');
@@ -93,6 +98,7 @@ impl ReadMap {
             width,
             height,
             pixels,
+            negate,
             occupied_thresh: field("occupied_thresh").parse().unwrap(),
             free_thresh: field("free_thresh").parse().unwrap(),
         }
@@ -107,7 +113,11 @@ impl ReadMap {
         }
         let row = self.height - 1 - up as usize;
         let v = self.pixels[row * self.width + col as usize];
-        let occupied = (255.0 - f64::from(v)) / 255.0;
+        let occupied = if self.negate {
+            f64::from(v)
+        } else {
+            255.0 - f64::from(v)
+        } / 255.0;
         if occupied > self.occupied_thresh {
             "occupied"
         } else if occupied < self.free_thresh {
@@ -398,6 +408,16 @@ fn bad_calibrations_and_regions_are_refused_with_reasons() {
         (
             "out-of-range",
             Box::new(|v| v["map"]["free_thresh"] = json!(0.9)),
+        ),
+        (
+            "out-of-range",
+            Box::new(|v| {
+                // 51/255 is in the legacy band, but the two limits round
+                // to the same float in Jazzy. No unknown pixel exists.
+                v["map"]["negate"] = json!(1);
+                v["map"]["free_thresh"] = json!(0.2);
+                v["map"]["occupied_thresh"] = json!(0.200000001);
+            }),
         ),
         (
             "open-region",
@@ -922,6 +942,58 @@ fn documents_follow_the_schema() {
     let bad = json!({"schema": "document-svg/spatial-spec", "schema_version": "1.0", "calibration": {"revision": "r", "map_unit": "px"}});
     validate(&schema, &schema, &bad, "$", &mut problems);
     assert!(!problems.is_empty());
+}
+
+#[test]
+fn command_line_keeps_unknown_cells_off_jazzy_thresholds() {
+    // Expected bytes independently evaluated with Jazzy's Eigen masks.
+    // Before: 153 and 51 read as free, 50 as occupied.
+    for (negate, free, occupied, unknown) in [
+        (false, 0.4, 0.65, 152),
+        (true, 0.2, 0.65, 52),
+        (true, 0.05, 50.0 / 255.0, 49),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let out = folder.path().join("map");
+        let path = folder.path().join("custom.json");
+        let mut value = spec_value("floor-mm.spec.json");
+        value["map"]["negate"] = json!(u8::from(negate));
+        value["map"]["free_thresh"] = json!(free);
+        value["map"]["occupied_thresh"] = json!(occupied);
+        std::fs::write(&path, value.to_string()).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .args(["spatial", "map"])
+            .arg(fixture("floor-mm.svg"))
+            .arg("--spec")
+            .arg(path)
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let map = ReadMap::load_with_negate(&out, "map.yaml", negate);
+        let mask = ReadMap::load_with_negate(&out, "keepout_mask.yaml", negate);
+        for image in [&map, &mask] {
+            assert_eq!(image.free_thresh, free);
+            assert!((image.occupied_thresh - occupied).abs() < f64::EPSILON);
+        }
+        // Check the entire palette as well as the floor's known world points.
+        let palette = |image: &ReadMap| {
+            let mut bytes = image.pixels.clone();
+            bytes.sort_unstable();
+            bytes.dedup();
+            bytes
+        };
+        assert_eq!(palette(&map), [0, unknown, 254]);
+        assert_eq!(palette(&mask), [0, 254]);
+        check_floor(&map, &mask, |b| to_map(b, 30.0, [2.0, -3.0]));
+        let verify = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .args(["spatial", "verify"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(verify.status.success(), "{verify:?}");
+    }
 }
 
 #[test]

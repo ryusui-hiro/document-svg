@@ -1,10 +1,10 @@
 //! Nav2 map_server files: a binary PGM and its YAML, written in one fixed
 //! form, and read back by a parser that shares nothing with the writer.
 //!
-//! The map_server loads a pixel `v` as `p = (255 - v) / 255` (`v / 255`
-//! with `negate: 1`) and, in `trinary` mode, makes it occupied (100) when
-//! `p > occupied_thresh`, free (0) when `p < free_thresh` and unknown (-1)
-//! otherwise. [`decode`] is that rule.
+//! Readback follows Jazzy's trinary masks in nav2_map_server/src/map_io.cpp
+//! (362ed55e, lines 256–277). The writer also requires a match under
+//! Humble's strict double comparisons, so a boundary grey accepted by
+//! one version cannot silently change state in the other.
 
 use std::fmt::Write as _;
 
@@ -37,15 +37,18 @@ impl Occupancy {
     }
 }
 
-/// The map_server's trinary reading of pixel `v`.
+/// Jazzy map_server's trinary reading of a greyscale pixel.
 #[must_use]
 pub fn decode(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> Occupancy {
-    let shade = f64::from(v) / 255.0;
+    // Eigen normalizes to float *before* inversion, and compares its
+    // float array to scalar thresholds converted to the array type.
+    let shade = f32::from(v) / 255.0;
     let p = if negate { shade } else { 1.0 - shade };
-    if p > occupied_thresh {
-        Occupancy::Occupied
-    } else if p < free_thresh {
+    // The free mask is applied last if the two limits round together.
+    if p <= free_thresh as f32 {
         Occupancy::Free
+    } else if p >= occupied_thresh as f32 {
+        Occupancy::Occupied
     } else {
         Occupancy::Unknown
     }
@@ -56,7 +59,18 @@ pub fn decode(v: u8, negate: bool, occupied_thresh: f64, free_thresh: f64) -> Oc
 /// values that do. `None` when the thresholds leave no value for a state.
 #[must_use]
 pub fn pixels(negate: bool, occupied_thresh: f64, free_thresh: f64) -> Option<[u8; 3]> {
-    let reads = |v: u8, want: Occupancy| decode(v, negate, occupied_thresh, free_thresh) == want;
+    let reads = |v: u8, want: Occupancy| {
+        let shade = f64::from(v) / 255.0;
+        let p = if negate { shade } else { 1.0 - shade };
+        let humble = if p > occupied_thresh {
+            Occupancy::Occupied
+        } else if p < free_thresh {
+            Occupancy::Free
+        } else {
+            Occupancy::Unknown
+        };
+        humble == want && decode(v, negate, occupied_thresh, free_thresh) == want
+    };
     let pick = |preferred: u8, want: Occupancy| {
         if reads(preferred, want) {
             return Some(preferred);
@@ -319,6 +333,33 @@ mod tests {
         assert_eq!(decode(unknown, false, 0.65, 0.25), Occupancy::Unknown);
         // Thresholds that leave no band for unknown cannot be written.
         assert!(pixels(false, 0.2, 0.3).is_none());
+    }
+
+    #[test]
+    fn jazzy_trinary_includes_thresholds_after_float_conversion() {
+        use Occupancy::{Free, Occupied, Unknown};
+        // Independent Eigen results: negate 1 at 51/255 and 204/255,
+        // and negate 0 with the same bytes in reverse.
+        for negate in [false, true] {
+            for (v, want) in [
+                (50, Free),
+                (51, Free),
+                (52, Unknown),
+                (203, Unknown),
+                (204, Occupied),
+                (205, Occupied),
+            ] {
+                let byte = if negate { v } else { 255 - v };
+                assert_eq!(decode(byte, negate, 0.8, 0.2), want);
+            }
+        }
+        // A double comparison or (255 - v) / 255 changes this result.
+        assert_eq!(decode(153, false, 0.65, 0.39999999), Free);
+        // No 8-bit grey satisfies both readers inside this narrow band.
+        assert!(pixels(true, 0.200000001, 0.2).is_none());
+        // Legacy strict readers still need a genuinely free/occupied byte.
+        assert!(pixels(false, 0.65, 0.0).is_none());
+        assert!(pixels(true, 1.0, 0.2).is_none());
     }
 
     #[test]
