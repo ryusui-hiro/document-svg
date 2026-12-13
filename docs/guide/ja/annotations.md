@@ -77,6 +77,24 @@ anchors/drawing/
 
 `origin.type` は `manual`、`ai`、`imported`、`rule` のいずれかです。モデルの提案は `provider`、`model`、`runId`、`promptVersion` を記し、`confidence` はモデルが出した値のまま保持し、`needs_review` から始まります。JSON Schema は [`schemas/1.0`](https://github.com/ryusui-hiro/document-svg/tree/main/schemas/1.0) にあります。
 
+### 1語が複数の文字要素に分かれるとき {#split-quote}
+
+PDF では1語を分けて描くことがあります。`TextQuoteSelector.exact` が照合するのは画面上の行ではなく、`page-NNNN.elements.json` の最上位の `text` です。文字要素は描画順に改行で区切られます。まずページ上で対象を確かめ、最初と最後の要素の `textRange` から引用範囲を調べます。位置は Unicode コードポイントを0から数え、終端は含めません。
+
+例えば先頭の2要素が `Val` と `ve` で、合わせて `[0, 6)` なら、次の Python 3 コマンドで JSON 文字列を確認できます。
+
+```bash
+python3 -c 'import json,sys; p=json.load(open(sys.argv[1],encoding="utf-8")); print(json.dumps(p["text"][int(sys.argv[2]):int(sys.argv[3])],ensure_ascii=False))' anchors/drawing/page-0001.elements.json 0 6
+```
+
+出力された改行のエスケープも含めて `exact` に入れます。
+
+```json
+{ "type": "TextQuoteSelector", "exact": "Val\nve" }
+```
+
+この確認では、上のサイドカーのセレクターをこれ1つにし、2か所の `documentId` と `pageId` は索引の値に合わせます。`Valve` と `Val\nve` はどちらも `validate` を通り得ます。実際に一致するかは次の `resolve` で確認します。この2要素だけなら、前者は `orphaned`、後者は `resolved` です。別のセルや段をまたいで改行を削らず、描画順が引用に合わないときは確認済みの要素 ID やページ上の領域を使います。
+
 ## 注釈を確認して位置を特定する {#resolve}
 
 ```bash

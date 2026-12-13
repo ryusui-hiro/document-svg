@@ -826,6 +826,10 @@
                     "Page size in points (1 pt = 1/72 inch)."
                   ],
                   [
+                    "pages[].source_report.page_label",
+                    "Optional PDF display label from /PageLabels. For example, page 9 can show ٤. The prompt also includes page_label. Use the one-based physical number for --pages, not the label: labels can repeat and are never inferred from a footer."
+                  ],
+                  [
                     "pages[].warnings",
                     "Notes for that page only."
                   ],
@@ -2653,6 +2657,10 @@
                     "ページの大きさ（ポイント単位、1pt = 1/72インチ）。"
                   ],
                   [
+                    "pages[].source_report.page_label",
+                    "PDF の /PageLabels にある表示ラベルです。例えば物理9ページ目の表示が ٤ になる場合があります。prompt にも page_label として入ります。重複し得るため --pages は1始まりの物理番号で指定します。フッターからの推測はしません。"
+                  ],
+                  [
                     "pages[].warnings",
                     "そのページだけの知らせ。"
                   ],
@@ -4478,6 +4486,10 @@
                   [
                     "pages[].width_points, height_points",
                     "页面尺寸，单位为点（1 pt = 1/72 英寸）。"
+                  ],
+                  [
+                    "pages[].source_report.page_label",
+                    "来自 PDF /PageLabels 的可选显示标签。例如，第 9 页可能显示为 ٤。prompt 也会返回 page_label。标签可能重复，所以 --pages 仍使用从 1 开始的物理页码，不从页脚推断标签。"
                   ],
                   [
                     "pages[].warnings",

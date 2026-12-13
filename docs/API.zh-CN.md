@@ -98,6 +98,7 @@ out/
 | `warnings` | 整个文档中近似处理或省略内容的说明。为空也不保证逐像素一致。 |
 | `pages[].svg` | 页面的文件名（convert），或完整的 SVG 内容（preview）。 |
 | `pages[].width_points, height_points` | 页面尺寸，单位为点（1 pt = 1/72 英寸）。 |
+| `pages[].source_report.page_label` | 来自 PDF /PageLabels 的可选显示标签。例如，第 9 页可能显示为 ٤。prompt 也会返回 page_label。标签可能重复，所以 --pages 仍使用从 1 开始的物理页码，不从页脚推断标签。 |
 | `pages[].warnings` | 仅针对该页的说明。 |
 | `source_format` | 识别出的格式，例如 pptx 或 pdf。 |
 | `needs_review` | 仅 preview()：文档或任一页有警告时为 true。 |

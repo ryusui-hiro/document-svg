@@ -77,6 +77,24 @@ anchors/drawing/
 
 `origin.type` 为 `manual`、`ai`、`imported` 或 `rule`。模型的提议要写明 `provider`、`model`、`runId` 和 `promptVersion`，`confidence` 按模型给出的值保留，状态从 `needs_review` 开始。JSON Schema 位于 [`schemas/1.0`](https://github.com/ryusui-hiro/document-svg/tree/main/schemas/1.0)。
 
+### 一个词分成多个文字元素时 {#split-quote}
+
+PDF 可能分段绘制一个词。`TextQuoteSelector.exact` 严格匹配 `page-NNNN.elements.json` 顶层的 `text`，而不是屏幕上的一行。索引按绘制顺序用换行符分隔文字元素。先在页面上核对位置，再根据首尾元素的 `textRange` 查看原文。偏移量从 0 开始，按 Unicode 码点计数，不含结束位置。
+
+例如，前两个元素是 `Val` 和 `ve`，合起来占 `[0, 6)`。用以下 Python 3 命令查看 JSON 字符串：
+
+```bash
+python3 -c 'import json,sys; p=json.load(open(sys.argv[1],encoding="utf-8")); print(json.dumps(p["text"][int(sys.argv[2]):int(sys.argv[3])],ensure_ascii=False))' anchors/drawing/page-0001.elements.json 0 6
+```
+
+把输出的字符串连同转义的换行符一起放入 `exact`：
+
+```json
+{ "type": "TextQuoteSelector", "exact": "Val\nve" }
+```
+
+这次核对时，只在上面的旁注文件中保留这一个选择器，并使用索引中的值填写两处 `documentId` 和 `pageId`。`Valve` 和 `Val\nve` 都可能通过 `validate`，要用下面的 `resolve` 确认是否匹配。如果只有这两个元素，前者为 `orphaned`，后者为 `resolved`。不要删除换行符来拼接不同单元格或分栏。如果绘制顺序与引文不符，请改用已确认的元素 ID 或页面区域。
+
 ## 检查并定位标注 {#resolve}
 
 ```bash
