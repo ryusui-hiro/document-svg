@@ -75,6 +75,11 @@ pub struct TransportArgs {
     #[arg(long)]
     send_images: bool,
 
+    /// responses: send sound (read_motion_video's WAV) to the model as
+    /// input_audio parts instead of leaving it behind.
+    #[arg(long)]
+    send_audio: bool,
+
     /// responses: the estimated tokens one output may hold.
     #[arg(long, value_name = "N", default_value_t = responses::DEFAULT_MAX_OUTPUT_TOKENS)]
     max_output_tokens: usize,
@@ -103,6 +108,7 @@ pub fn run(options: &McpOptions, args: TransportArgs) -> anyhow::Result<()> {
         || args.max_connections != http::DEFAULT_MAX_CONNECTIONS;
     let responses_only = args.call_log.is_some()
         || args.send_images
+        || args.send_audio
         || args.max_output_tokens != responses::DEFAULT_MAX_OUTPUT_TOKENS;
     if http_only && args.transport != Transport::Http {
         bail!(
@@ -110,7 +116,9 @@ pub fn run(options: &McpOptions, args: TransportArgs) -> anyhow::Result<()> {
         );
     }
     if responses_only && args.transport != Transport::Responses {
-        bail!("--call-log, --send-images and --max-output-tokens need --transport responses");
+        bail!(
+            "--call-log, --send-images, --send-audio and --max-output-tokens need --transport responses"
+        );
     }
     match args.transport {
         Transport::Stdio => {
@@ -124,6 +132,7 @@ pub fn run(options: &McpOptions, args: TransportArgs) -> anyhow::Result<()> {
                 responses::BridgeOptions {
                     call_log: args.call_log,
                     send_images: args.send_images,
+                    send_audio: args.send_audio,
                     max_output_tokens: args.max_output_tokens,
                 },
                 stdin.lock(),

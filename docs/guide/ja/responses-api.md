@@ -59,8 +59,8 @@ print(response.output_text)
 | 提供するツール | 読み取り専用のものだけ（`read_pages`、`check_svg`、`render_svg`、`library_search` など読み取り専用と印の付いたもの） | 書き込むツールは `--allow-tool NAME` |
 | 結果の文字 | 送ります。`read_pages` はモデルが別の `max_tokens` を求めない限り推定 20,000 トークンで止まります | `--max-output-tokens N`（既定 100,000）。超えた出力は量を減らすよう求める注記に置き換えます |
 | 画像（`render_svg`、`play_media` のフレーム） | 手元に残します。モデルには種類と大きさを書いた 1 行が届きます | `--send-images` で `input_image` として送ります |
-| 音声 | 常に手元に残します | |
-| 出力ごとの量 | `report` に `estimated_tokens`（文字数 / 3）、`characters`、`pages`、`images_sent`、`image_bytes_sent`、`kept_back`、`kept_back_bytes` | |
+| 音声（`read_motion_video` の WAV） | 手元に残します | `--send-audio` で WAV を `input_audio` として送ります |
+| 出力ごとの量 | `report` に `estimated_tokens`（文字数 / 3）、`characters`、`pages`、`images_sent`、`image_bytes_sent`、`audio_sent`、`audio_bytes_sent`、`kept_back`、`kept_back_bytes` | |
 
 既定値は、GPT-6.3 Astra のリクエストが割増料金になる入力 272K トークンを大きく下回ります。ただし数えられるのは会話全体です。合計に気を付けてください。
 
@@ -132,6 +132,7 @@ Responses API から使うには、`127.0.0.1:8765` へ転送するトンネル�
 - Secure MCP Tunnel の提供状況、料金、データ保持、送ってくる `Host` と `Origin`。
 - Agents API が同じ関数ツール定義を受け付けるか、関数ツールの数と大きさの上限。
 - `function_call_output` の `input_image`（`--send-images`）は API リファレンスから書いたもので、API には送っていません。
+- `video_read_call`・`video_read_call_output` 項目と `input_audio`（`--send-audio`）の形。[SVG のモーションを動画としてモデルに見せる](video-read.md#unverified)を見てください。
 
 ## つまずきやすい点 {#pitfalls}
 
@@ -153,3 +154,4 @@ Responses API から使うには、`127.0.0.1:8765` へ転送するトンネル�
 - [インストール](installation.md#mcp): Claude Code、Codex、GitHub Copilot を標準入出力でつなぐ方法。
 - [変換結果を保存して参照する](library.md): ツールが使うライブラリ。
 - [コマンドライン](cli.md#ai): `prompt`、`check`、`mcp`。
+- [SVG のモーションを動画としてモデルに見せる](video-read.md#bridge): `{"op": "video"}` と `video_read_call` 項目。

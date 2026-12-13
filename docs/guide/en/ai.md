@@ -211,6 +211,7 @@ answer the question, return answerStatus "not_in_document" and no claims.
 | `workspace_render`, `workspace_query`, `workspace_apply` | Looks at, measures exactly and changes a scene on the revision it read, with conflicts instead of overwrites: see [Visual workspace](workspace.md) |
 | `render_template` | Fills a [production template](templates.md) from CSV or JSON rows and draws every record at every channel size, with a manifest of what each output lost or kept editable |
 | `condition_export`, `condition_composite` | Turns an SVG layout into outline, mask and ID mask pictures for an image generation model, and puts protected text and logos back on what it draws: see [Layouts as conditions](conditions.md) |
+| `read_motion_video` | Reads an SVG that moves as video for a model that chooses its seconds, frame rate, size and crop: frames, the interval's sound and a record, and timed findings as annotations, read-only: see [Show a model SVG motion as video](video-read.md) |
 | `layered_asset` | Checks, previews, edits, extracts and exports a picture split into layers, and says which layers stay pictures: see [Layered assets from a picture](layered.md) |
 | `fabricate_profile` | Makes a plate with through holes from the outlines of an SVG or DXF, in real units, and reads the files back; see [Fabrication](fabrication.md) |
 | `simtest` | Checks a simulation test contract before running, runs it on the built-in fake kinematic adapter or judges a recorded trace, read-only: see [Simulation tests](simtest.md) |
@@ -297,7 +298,7 @@ drew 2 frame(s) in frames
 - `caption-audio` now listens: a caption is flagged when no decoded sound above -45 dBFS overlaps its time, not merely when no window is written there.
 - `--json` gives the captions, the stretches where sound is heard, the problems in the audio code and notes on anything not played back, such as an `animateMotion`, a `begin="click"` or a CSS selector with a pseudo-class.
 
-Over MCP, `play_media` returns the same list, frames at up to 8 seconds as images and, with `audio`, up to 60 s of the sound as WAV; `render_svg` takes `at`. `docsvg prompt` adds when sound is heard to the `<media>` line.
+Over MCP, `play_media` returns the same list, frames at up to 8 seconds as images and, with `audio`, up to 60 s of the sound as WAV; `render_svg` takes `at`. `docsvg prompt` adds when sound is heard to the `<media>` line. For a model that chooses its own seconds, frame rate, size and crop and listens to an interval, `docsvg motion read` and the `read_motion_video` tool answer it as video, without encoding one: see [Show a model SVG motion as video](video-read.md).
 
 ### What check looks for inside the file {#media-security}
 

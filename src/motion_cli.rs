@@ -1,6 +1,7 @@
 //! `docsvg motion`: validate, sample, draw and export editable motion for a
 //! still SVG asset.
 
+mod read;
 mod review;
 
 use std::io::Write;
@@ -17,7 +18,7 @@ use document_svg::motion::{
 #[command(
     name = "docsvg motion",
     about = "Editable motion for a still SVG: bind element ids to translate, rotate, scale and opacity keyframes, check it against the asset, draw frames and export animated SVG or Lottie",
-    after_help = "Examples:\n  docsvg motion validate logo.svg logo.motion.json\n  docsvg motion frames logo.svg logo.motion.json --output frames --state idle\n  docsvg motion export logo.svg logo.motion.json --output logo-animated.svg\n  docsvg motion export logo.svg logo.motion.json --output logo.json --format lottie\n  docsvg motion export caption.svg caption.motion.json --output out.svg --text name=\"佐藤 太郎\" --recolor \"#14213d=#7b1e3c\"\n  docsvg motion schema > motion-1.0.schema.json\n\nThe asset's scripts and event handlers are never run; app states change on\nevents the host passes in. Exports list what they leave out or draw as a still."
+    after_help = "Examples:\n  docsvg motion validate logo.svg logo.motion.json\n  docsvg motion frames logo.svg logo.motion.json --output frames --state idle\n  docsvg motion export logo.svg logo.motion.json --output logo-animated.svg\n  docsvg motion export logo.svg logo.motion.json --output logo.json --format lottie\n  docsvg motion export caption.svg caption.motion.json --output out.svg --text name=\"佐藤 太郎\" --recolor \"#14213d=#7b1e3c\"\n  docsvg motion schema > motion-1.0.schema.json\n  docsvg motion read logo.svg logo.motion.json --metadata\n  docsvg motion read logo.svg logo.motion.json --start 0.5 --end 1.5 --fps 4 --size 768x432 --output read-1\n  docsvg motion read scene.svg --start 1 --end 3 --fps 2 --crop 0,0,160,90 --output read-2\n\nThe asset's scripts and event handlers are never run; app states change on\nevents the host passes in. Exports list what they leave out or draw as a still."
 )]
 pub struct MotionCli {
     #[command(subcommand)]
@@ -82,6 +83,86 @@ enum Command {
         /// Print an empty review pinned to this exact export, instead of checking.
         #[arg(long)]
         template: bool,
+    },
+    /// Answer a video reader's request without encoding a video: PNG frames
+    /// every 1/fps seconds of [start, end) (the end is not drawn), drawn at
+    /// their exact seconds as `frames --at` draws them, the interval's sound
+    /// as audio.wav when the SVG plays sound as code, and read.json, a record
+    /// of what was returned with the source hashes and render settings. With
+    /// --metadata, print the length, size, rate and sound only. Requests over
+    /// a limit are refused, never made smaller.
+    Read {
+        asset: PathBuf,
+        /// A motion document for a still SVG. Without it, the SVG's own
+        /// animation and sound are the video.
+        motion: Option<PathBuf>,
+        /// The motion state that is the video. Default: the initial state.
+        #[arg(long)]
+        state: Option<String>,
+        /// Print duration_seconds, the size in source pixels, source_fps and
+        /// has_audio, and draw nothing.
+        #[arg(long, conflicts_with_all = ["request", "start", "end", "fps", "output"])]
+        metadata: bool,
+        /// A request as JSON, as a video_read_call carries it: start_seconds,
+        /// end_seconds, frames {fps, size, crop}, audio, video_id.
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["start", "end", "fps", "size", "crop", "no_audio", "video_id"])]
+        request: Option<PathBuf>,
+        /// First second of the interval.
+        #[arg(long)]
+        start: Option<f64>,
+        /// End of the interval, in seconds; not drawn.
+        #[arg(long)]
+        end: Option<f64>,
+        /// Frames per second. Without it, no frames (sound only).
+        #[arg(long)]
+        fps: Option<f64>,
+        /// Frame size, WIDTHxHEIGHT or WIDTH. A shape other than the crop's
+        /// is filled by fitting the crop inside, never by stretching it.
+        #[arg(long, value_name = "WxH")]
+        size: Option<String>,
+        /// A rectangle of source pixels from the top left: X,Y,WIDTH,HEIGHT.
+        #[arg(
+            long,
+            value_name = "X,Y,W,H",
+            value_delimiter = ',',
+            allow_hyphen_values = true
+        )]
+        crop: Vec<f64>,
+        /// Leave the sound out.
+        #[arg(long)]
+        no_audio: bool,
+        /// Refuse the read unless this is the source's video_id.
+        #[arg(long)]
+        video_id: Option<String>,
+        /// A new or empty folder for the frames, audio.wav and read.json.
+        #[arg(short, long, value_name = "DIR")]
+        output: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Save a model's timed findings about a read video as annotations
+    /// (TimeRangeSelector, origin ai, needs review) citing the frames and
+    /// sound it was shown. Findings of another revision are not applied
+    /// (exit status 1); findings in which no returned frame or sound falls
+    /// are dropped with the reason.
+    Findings {
+        asset: PathBuf,
+        motion: Option<PathBuf>,
+        #[arg(long)]
+        state: Option<String>,
+        /// The findings (document-svg/motion-video-findings 1.0).
+        #[arg(long, value_name = "FILE")]
+        findings: PathBuf,
+        /// A read.json, or a folder holding one, of a read the model saw.
+        /// Repeatable.
+        #[arg(long = "read", value_name = "FILE|DIR")]
+        reads: Vec<PathBuf>,
+        /// Write the annotations to this new file.
+        #[arg(short, long, value_name = "FILE", conflicts_with = "into")]
+        output: Option<PathBuf>,
+        /// Add the annotations to this sidecar of the same revision.
+        #[arg(long, value_name = "SIDECAR")]
+        into: Option<PathBuf>,
     },
     /// Write one state as an animated SVG (SMIL) or as Lottie JSON.
     Export {
@@ -233,6 +314,56 @@ pub fn run(cli: MotionCli) -> anyhow::Result<()> {
             sidecar,
             ..
         } => review::review(&asset, &motion, &index, sidecar.as_deref()),
+        Command::Read {
+            asset,
+            motion,
+            state,
+            metadata,
+            request,
+            start,
+            end,
+            fps,
+            size,
+            crop,
+            no_audio,
+            video_id,
+            output,
+            json,
+        } => read::read(
+            &asset,
+            motion.as_deref(),
+            state.as_deref(),
+            read::ReadArgs {
+                metadata,
+                request,
+                start,
+                end,
+                fps,
+                size,
+                crop,
+                no_audio,
+                video_id,
+                output,
+                json,
+            },
+        ),
+        Command::Findings {
+            asset,
+            motion,
+            state,
+            findings,
+            reads,
+            output,
+            into,
+        } => read::findings(
+            &asset,
+            motion.as_deref(),
+            state.as_deref(),
+            &findings,
+            &reads,
+            output.as_deref(),
+            into.as_deref(),
+        ),
         Command::Schema => {
             print!("{}", motion::SCHEMA);
             Ok(())

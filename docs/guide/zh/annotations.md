@@ -202,7 +202,7 @@ const { hits } = hitTest(document, 'page-0001', 0.5, 0.5, { space: 'normalized' 
 docsvg annotate media scene.svg --start 1 --end 3 --id kite
 ```
 
-实验功能。对于以代码形式包含动画和声音的 SVG（Qwen-SVG 风格），`TimeRangeSelector` 和 `LayerSelector` 可以指向秒数，以及图像、语言、动画、声音各层。结果列出该时间段显示的字幕、指定元素在开始和结束时的位置，以及静态预览会丢失的内容。两个时刻之间的运动不做采样，也不运行任何脚本。
+实验功能。对于以代码形式包含动画和声音的 SVG（Qwen-SVG 风格），`TimeRangeSelector` 和 `LayerSelector` 可以指向秒数，以及图像、语言、动画、声音各层。结果列出该时间段显示的字幕、指定元素在开始和结束时的位置，以及静态预览会丢失的内容。两个时刻之间的运动不做采样，也不运行任何脚本。模型对所看到的帧给出的带时间的发现，可以通过 `docsvg motion findings` 作为 `TimeRangeSelector` 标注接收：参见[把 SVG 动效作为视频给模型看](video-read.md#findings)。
 
 ## 测量 {#bench}
 

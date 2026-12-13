@@ -152,7 +152,7 @@ ignore.
 ## Agents over MCP
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,
-`check_svg`, `render_svg` with `at`, `play_media`, `animate_svg`, `layered_asset`, `compose_visual`, `render_template`, `web_page`,
+`check_svg`, `render_svg` with `at`, `play_media`, `animate_svg`, `read_motion_video` (an SVG that moves read as a video: frames of an interval at a chosen fps, size and crop, its sound, and a model's timed findings as annotations for review), `layered_asset`, `compose_visual`, `render_template`, `web_page`,
 `fabricate_profile`, `simtest`, `counterexample`, `firmware_trace`, `kernel_eval`, `spatial_map`, `plan_work`, `validate_action_sketch`, `library_search`, `capabilities`) to any MCP client, and annotation tools that
 need no model (`index_document` for page sizes, coordinate matrices and element
 ids; `validate_annotations`, `resolve_annotations`, `hit_test`,

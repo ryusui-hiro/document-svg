@@ -741,6 +741,39 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "video_read",
+            inputs: &["svg", "motion", "video_read_request", "video_findings"],
+            outputs: &[
+                "video_metadata",
+                "png",
+                "wav",
+                "video_read_record",
+                "annotations",
+            ],
+            entry: [
+                Some(
+                    "document_svg::motion::video::VideoSource::open / metadata / read, annotate_findings",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg motion read|findings"),
+                Some("read_motion_video"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "frames are drawn as docsvg motion frames draws them, which follows SMIL and CSS animation as listed for the timeline and not a browser; sound is decoded from <audio> code without running the file's script, with <band> noise that is not the file's own random sequence",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
             id: "layered",
             inputs: &["layer_asset", "png", "jpeg", "svg", "path"],
             outputs: &[
@@ -2300,6 +2333,7 @@ mod tests {
             "prompt",
             "reverse",
             "media",
+            "video_read",
             "library",
             "fabricate",
             "observation_binding",

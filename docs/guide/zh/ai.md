@@ -210,6 +210,7 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 | `workspace_render`、`workspace_query`、`workspace_apply` | 查看场景、精确测量，并在读取到的 revision 上修改；不覆盖而是返回冲突：参见[可视化工作区](workspace.md) |
 | `render_template` | 把 CSV 或 JSON 的行填入[制作模板](templates.md)，按每个渠道的尺寸绘制所有记录，并在清单中写明每个输出缺了什么、哪些仍可编辑 |
 | `condition_export`、`condition_composite` | 把 SVG 版式变成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上：参见[把版式用作图像生成的条件](conditions.md) |
+| `read_motion_video` | 把会动的 SVG 作为视频供模型读取，由模型选择秒数、帧率、尺寸和裁剪：返回帧、区间声音和记录，并把带时间的发现保存为标注，只读：参见[把 SVG 动效作为视频给模型看](video-read.md) |
 | `layered_asset` | 检查、预览、编辑、取出部件并导出拆成图层的图片，报告哪些图层仍是图片：见[由图片生成分层素材](layered.md) |
 | `fabricate_profile` | 以真实单位根据 SVG 或 DXF 的轮廓制作带通孔的板，并读回文件检查；参见[制作](fabrication.md) |
 | `simtest` | 在运行前检查仿真测试契约，用内置的伪运动学适配器运行，或判定已记录的轨迹（只读）；参见[由图纸生成仿真测试](simtest.md) |
@@ -296,7 +297,7 @@ drew 2 frame(s) in frames
 - `caption-audio` 现在会"听"：字幕显示期间解码后的声音没有超过 -45 dBFS 时才报告，而不只是看那段时间有没有写窗口。
 - `--json` 给出字幕、能听到声音的时间段、音频代码中的问题，以及未回放内容的说明，例如 `animateMotion`、`begin="click"` 或带伪类的 CSS 选择器。
 
-通过 MCP，`play_media` 返回同样的列表、最多 8 个时刻的帧图像，加上 `audio` 时还返回最长 60 秒的 WAV 声音；`render_svg` 接受 `at`。`docsvg prompt` 在 `<media>` 行中加上能听到声音的时间段。
+通过 MCP，`play_media` 返回同样的列表、最多 8 个时刻的帧图像，加上 `audio` 时还返回最长 60 秒的 WAV 声音；`render_svg` 接受 `at`。`docsvg prompt` 在 `<media>` 行中加上能听到声音的时间段。如果模型要自己选择秒数、帧率、尺寸和裁剪并听某个区间的声音，`docsvg motion read` 和 `read_motion_video` 工具会以不经编码的视频回答：参见[把 SVG 动效作为视频给模型看](video-read.md)。
 
 ### check 在文件内部检查什么 {#media-security}
 
