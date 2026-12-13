@@ -1,0 +1,17 @@
+{
+  "schema": "document-svg/inspection-video-readings",
+  "schema_version": "1.0",
+  "recording_sha256": null,
+  "readings": [
+    {"point_id": "PG-101", "value": 4.1, "unit": "bar", "status": "ok", "confidence": 0.74, "perceived": "seen", "evidence": {"start_seconds": 12.0, "end_seconds": 14.5}, "note": null},
+    {"point_id": "PG-101", "value": 4, "unit": "bar", "status": "ok", "confidence": 0.5, "perceived": "heard", "evidence": {"start_seconds": 13.0, "end_seconds": 15.0}, "note": "the operator read it aloud"},
+    {"point_id": "TI-301", "value": 95.5, "unit": "°C", "status": "ok", "confidence": 0.91, "perceived": "seen", "evidence": {"start_seconds": 41.0, "end_seconds": 43.0}, "note": null},
+    {"point_id": "LG-201", "value": 1.2, "unit": "m", "status": "ok", "confidence": 0.6, "perceived": "seen", "evidence": {"start_seconds": 75.5, "end_seconds": 78.0}, "note": "scale printed in metres"},
+    {"point_id": "XV-401", "value": "open", "unit": null, "status": "glare", "confidence": 0.3, "perceived": "seen", "evidence": {"start_seconds": 102.0, "end_seconds": 104.0}, "note": "sunlight on the indicator"},
+    {"point_id": "PI-999", "value": 2.5, "unit": "bar", "status": "ok", "confidence": 0.8, "perceived": "seen", "evidence": {"start_seconds": 110.0, "end_seconds": 112.0}, "note": null}
+  ],
+  "audio_cues": [
+    {"point_id": "TI-301", "start_seconds": 40.0, "end_seconds": 44.0, "note": "a high-temperature alarm beeps"},
+    {"point_id": null, "start_seconds": 60.0, "end_seconds": 62.0, "note": "a rattling noise near the pump"}
+  ]
+}

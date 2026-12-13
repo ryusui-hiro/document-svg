@@ -202,6 +202,8 @@ To set two models' answers or annotations side by side, `docsvg annotate compare
 
 For remarks made about a deck in a recorded meeting, ask a video-reading model for remark candidates in the shape `docsvg annotate import-remarks --schema` prints; `docsvg annotate import-remarks remarks.json --frames frames.json --input deck.pptx` decides each remark's page by comparing the recording's frames with the pages and its place by the quote, and keeps the rest with the reason. The model's page numbers are only compared, and every annotation needs review. See [Remarks from a meeting recording](meeting-remarks.md).
 
+For gauges filmed on an inspection round, `docsvg binding video-question binding.json --recording round.mp4` writes the question for a video-reading model (tags and units, never the normal range), and `docsvg binding import-video` turns its answers into observations for `docsvg binding evaluate`: every value inferred, its evidence the recording's SHA-256 and seconds, sounds kept as notes. See [Readings from an inspection video](bindings.md#video).
+
 ## Agents: Claude Code, Codex and GitHub Copilot {#assistants}
 
 `docsvg mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. An agent that connects to it gets these tools:

@@ -1147,16 +1147,20 @@ fn operation_specs() -> Vec<OperationSpec> {
                 "reobserve_ledger",
             ],
             entry: [
-                Some("document_svg::binding::evaluate / reanchor_bindings / reconcile"),
+                Some(
+                    "document_svg::binding::evaluate / reanchor_bindings / reconcile / video_question / import_readings / video_requests",
+                ),
                 None,
                 None,
                 None,
-                Some("docsvg binding check|evaluate|reanchor|reconcile|schema"),
+                Some(
+                    "docsvg binding check|evaluate|reanchor|reconcile|video-question|import-video|video-requests|schema",
+                ),
                 Some("evaluate_bindings"),
             ],
             temporary_files: [false, false, false, false, false, true],
             approximate: Some(
-                "recorded or fake observations only: no robot, camera or reading model is connected, and re-observation requests are data that never command equipment",
+                "recorded or fake observations only: no robot, camera or reading model is connected (a video-reading model's answers are imported as inferred estimates, never read here), and re-observation requests are data that never command equipment",
             ),
             missing: [
                 None,

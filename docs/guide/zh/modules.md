@@ -117,8 +117,8 @@ src/
 | `src/workcard/` | `docsvg workcard` 背后的机器人作业卡：卡片与规格模型、根据配方和标注生成、在当前修订版上验证每条依据、绑定内容摘要的审阅与签核、依据观测的判定、通过 `RobotAdapter` 边界和假适配器的可恢复运行，以及可打印的卡片（`card.template.json`） |
 | `src/workcard_cli.rs` | `docsvg workcard` 子命令 |
 | `src/workspace_cli.rs` | `docsvg workspace` 子命令 |
-| `src/binding/` | `docsvg binding` 背后的观测绑定：图纸元素与设备测点之间的约定、套用观测并确定状态和重新观测请求的评估、单位换算、状态叠加层、迁移到图纸新版本、请求台账，以及记录的和假的观测适配器 |
-| `src/binding_cli.rs` | 命令行的 `docsvg binding` 子命令 |
+| `src/binding/` | `docsvg binding` 背后的观测绑定：图纸元素与设备测点之间的约定、套用观测并确定状态和重新观测请求的评估、单位换算、状态叠加层、迁移到图纸新版本、请求台账、记录的和假的观测适配器，以及从巡检视频读取（`video.rs`：不含正常范围的、给读视频模型的提问，把其回答变成以录像哈希和秒数为依据的推定观测，以及把请求列为下次要拍摄的内容） |
+| `src/binding_cli.rs` | 命令行的 `docsvg binding` 子命令（包括 `video-question`、`import-video`、`video-requests` 和录像的哈希计算） |
 | `src/work_cli.rs` | `docsvg work` 子命令：检查、计划、核对、模拟、对账和写出 G-code |
 | `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |

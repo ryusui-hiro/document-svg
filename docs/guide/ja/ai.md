@@ -202,6 +202,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 
 会議の録画で資料に出た指摘には、`docsvg annotate import-remarks --schema` が出力する形で動画を読むモデルに指摘の候補を返させ、`docsvg annotate import-remarks remarks.json --frames frames.json --input deck.pptx` で取り込みます。指摘ごとのページは録画のフレームと各ページを比べて、位置は引用で決め、決まらないものは理由を付けて残します。モデルのページ番号は照らし合わせるだけで、注釈はすべて確認が要ります。[会議録画の指摘を注釈にする](meeting-remarks.md)を参照。
 
+巡回で撮った計器には、`docsvg binding video-question binding.json --recording round.mp4` が動画を読むモデルへの問い（タグと単位だけで、正常範囲は渡さない）を書き、`docsvg binding import-video` がその答えを `docsvg binding evaluate` の観測にします。値はすべて推定（inferred）、根拠は録画の SHA-256 と秒で、音はメモとして残します。[点検動画からの読み取り](bindings.md#video)を参照。
+
 ## エージェント: Claude Code、Codex、GitHub Copilot {#assistants}
 
 `docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは次のツールを使えます。

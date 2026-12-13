@@ -287,6 +287,30 @@ pub struct Evidence {
     pub sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_type: Option<String>,
+    /// For a recording (`sha256` is the recording's): where the stretch the
+    /// observation rests on starts, in seconds from the recording's start.
+    /// The recording itself is never embedded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_seconds: Option<f64>,
+    /// For a recording: where the stretch ends, not before `start_seconds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_seconds: Option<f64>,
+}
+
+impl Evidence {
+    /// The stretch of a recording this evidence names, when it names one
+    /// with `0 <= start <= end`.
+    #[must_use]
+    pub fn time_range(&self) -> Option<(f64, f64)> {
+        match (self.start_seconds, self.end_seconds) {
+            (Some(start), Some(end))
+                if start.is_finite() && end.is_finite() && 0.0 <= start && start <= end =>
+            {
+                Some((start, end))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What produced an observation.
@@ -347,6 +371,10 @@ pub struct Observation {
     /// The re-observation request this answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    /// Remarks kept with the observation, such as a sound heard in the
+    /// recording or why a reading was not taken. Never a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// Why an element needs a new observation.
