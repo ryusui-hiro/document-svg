@@ -305,6 +305,45 @@ fn unreadable_sfc_and_unknown_versions_are_not_converted() {
 }
 
 #[test]
+fn fractional_sfc_text_codes_are_not_truncated_to_a_valid_anchor_or_direction() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r"/*SXF
+#1 = layer_feature(\'notes\','1')
+#2 = text_font_feature(\'ISO 3098\')
+#3 = line_feature('1','1','1','4','10','10','20','10')
+#4 = text_string_feature('1','1','1',\'left\','10','20','4','8','0','0','0','1.0','1.0')
+#5 = text_string_feature('1','1','1',\'vertical\','10','30','4','8','0','0','0','9','2')
+#6 = text_string_feature('1','1','1',\'bad1\','10','40','4','8','0','0','0','1.9','1')
+#7 = text_string_feature('1','1','1',\'bad2\','10','50','4','8','0','0','0','9.9','1')
+#8 = text_string_feature('1','1','1',\'bad3\','10','60','4','8','0','0','0','2','1.9')
+#9 = text_string_feature('1','1','1',\'bad4\','10','70','4','8','0','0','0','2','2.9')
+#10 = drawing_sheet_feature(\'paper\','3','1','0','0')
+SXF*/
+";
+    let input = sfc("SXF_Ver3.0", body);
+    let output = converted(dir.path(), "codes.sfc", &input, "out");
+    let source = &page(&output.manifest)["source_report"];
+    assert_eq!(source["partial"], true);
+    assert_eq!(source["drawn"]["lines"], 1);
+    assert_eq!(source["drawn"]["texts"], 2);
+    assert!(output.svg.contains(">left<") && output.svg.contains(">vertical<"));
+    assert!(!output.svg.contains(">bad"));
+    assert_eq!(source["sfc"]["problem_count"], 4);
+    let problems = source["sfc"]["problems"].to_string();
+    for expected in [
+        "#6: base point 1.9",
+        "#7: base point 9.9",
+        "#8: direction 1.9",
+        "#9: direction 2.9",
+    ] {
+        assert!(problems.contains(expected), "{problems}");
+    }
+    let unsupported = &source["unsupported"][0];
+    assert!(unsupported["entity"].as_str().unwrap().contains(".DOWN."));
+    assert_eq!(unsupported["count"], 1);
+}
+
+#[test]
 fn sfc_features_that_are_not_drawn_are_reported() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
