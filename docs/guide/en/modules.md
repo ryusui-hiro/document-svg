@@ -29,6 +29,7 @@ src/
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
     fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
     kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
+    goal/  goal_cli.rs                        improvement goals and scorecards for long runs
     action_sketch/  sketch_cli.rs             action sketches for robot policies
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
@@ -93,6 +94,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/fwtrace_cli.rs` | The `docsvg trace` subcommands |
 | `src/kernel_eval/` | Kernel evaluation behind `docsvg kernel-eval`: the plan, report and comparison model, SVG cases pinned by revision with their physical scale, the built-in kernels with their instrumented twins, the independent reference geometry and quality measures (Hausdorff, area and length error, topology, raster IoU), Pareto fronts, the importer of external measurement traces and the comparison of two kernels |
 | `src/kernel_eval_cli.rs` | The `docsvg kernel-eval` subcommands |
+| `src/goal/` | Improvement goals behind `docsvg goal`: the goal file, the scorecard measured with the default converter, kernel-eval comparisons and the safety limits and judged against a baseline scorecard, and the history with its stop conditions; runs no command and calls no model |
+| `src/goal_cli.rs` | The `docsvg goal` subcommands |
 | `src/action_sketch/` | Action sketches behind `docsvg sketch`: the RobotSketchDocument model and its limits, validation with codes, view steps and coordinate projection, the editing overlay and policy picture, the SVG reader that turns hand edits into patches, revisioned patches, receipts and the idempotent command ledger, policy profiles and the Action-Sketcher adapter with recorded and fake backends, frame resolution through plane, pinhole-and-depth and spatial calibrations, recordings and their replay, and offline metrics |
 | `src/sketch_cli.rs` | The `docsvg sketch` subcommands |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |

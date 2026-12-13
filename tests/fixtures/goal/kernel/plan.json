@@ -1,0 +1,46 @@
+{
+  "format": "document-svg/kernel-eval-plan",
+  "version": "1.0",
+  "id": "goal-flatten",
+  "unit": "mm",
+  "reference": {
+    "flatten_tolerance": {
+      "value": 0.001,
+      "unit": "mm"
+    },
+    "raster_pitch": {
+      "value": 0.05,
+      "unit": "mm"
+    }
+  },
+  "cases": [
+    {
+      "id": "small",
+      "purpose": "small",
+      "svg": "small.svg",
+      "sha256": "c1f26879ffadd071d45c566d481dc2376686db1bf511d953497f76ca376013a9"
+    }
+  ],
+  "kernels": [
+    {
+      "id": "flatten.adaptive",
+      "version": "1",
+      "sweep": {
+        "tolerance": {
+          "values": [
+            0.005,
+            0.01
+          ],
+          "unit": "mm"
+        }
+      }
+    }
+  ],
+  "acceptance": {
+    "max_hausdorff": {
+      "value": 0.05,
+      "unit": "mm"
+    },
+    "max_topology_changes": 0
+  }
+}

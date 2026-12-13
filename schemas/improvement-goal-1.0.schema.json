@@ -1,0 +1,871 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/improvement-goal-1.0.schema.json",
+  "title": "document-svg improvement goal 1.0",
+  "description": "A goal file for long-running improvement work (corpus conversions with reference pictures and warning kinds, kernel-eval comparisons, safety limits, required checks and stop conditions), the scorecard docsvg goal score writes against a baseline scorecard, and the history docsvg goal history writes. A document is exactly one of them.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/goal"
+    },
+    {
+      "$ref": "#/$defs/scorecard"
+    },
+    {
+      "$ref": "#/$defs/history"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "relative_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "A path relative to the goal file, of '/'-separated names without '.' or '..'; it must stay inside the goal file's folder."
+    },
+    "goal": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a long-running change should improve, what it must not make worse and when to stop. Written by a person; an agent working towards it does not edit it (a scorecard of another goal revision is refused as a baseline).",
+      "required": [
+        "format",
+        "version",
+        "id",
+        "items"
+      ],
+      "properties": {
+        "format": {
+          "const": "document-svg/improvement-goal"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/goal_item"
+          }
+        },
+        "required_checks": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/required_check"
+          },
+          "description": "Checks the caller runs (a test suite, say) and reports with --check ID=passed|failed. docsvg never runs a command; description is for people."
+        },
+        "stop": {
+          "$ref": "#/$defs/stop"
+        }
+      }
+    },
+    "goal_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ],
+      "description": "conversion: convert input with the default options and count warnings (by kind), pages, the output's SHA-256 and the similarity of pages to reference pictures. kernel_eval: run a kernel-eval plan and compare candidate_kernel with base_kernel, quality first. safety_limits: docsvg's limits and privacy defaults, which must not be raised.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "conversion",
+            "kernel_eval",
+            "safety_limits"
+          ]
+        },
+        "role": {
+          "enum": [
+            "target",
+            "guard"
+          ],
+          "default": "target",
+          "description": "target: meant to improve. guard: must not get worse. A change that makes either worse is rejected."
+        },
+        "input": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "plan": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256",
+          "description": "The revision the input or plan must be; anything else is refused."
+        },
+        "references": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/page_reference"
+          }
+        },
+        "warning_kinds": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/warning_kind"
+          }
+        },
+        "unchanged_output": {
+          "type": "boolean",
+          "default": false,
+          "description": "The pages written with the default options must stay byte for byte the same."
+        },
+        "similarity_tolerance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "How far a similarity score may move before it counts as better or worse. Default 0."
+        },
+        "base_kernel": {
+          "type": "string",
+          "description": "ID@VERSION"
+        },
+        "candidate_kernel": {
+          "type": "string",
+          "description": "ID@VERSION"
+        },
+        "base_report": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "A kernel-eval report (from docsvg kernel-eval run at the baseline commit) to take the base kernel's rows from."
+        },
+        "done_when": {
+          "$ref": "#/$defs/done_when"
+        }
+      }
+    },
+    "page_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "png": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "page",
+        "png"
+      ],
+      "description": "A PNG or JPEG of how the output page should look."
+    },
+    "warning_kind": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "contains": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "contains"
+      ],
+      "description": "Warnings containing this text are counted as id; the first kind that matches wins, the rest are other. total and other are reserved."
+    },
+    "done_when": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_pixels": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "min_structure": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "min_edges": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [],
+      "description": "When a conversion target is done; the minimums hold on every referenced page."
+    },
+    "required_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Judged by docsvg goal history. A wall-clock deadline is the caller's: docsvg reads no clock.",
+      "properties": {
+        "max_changes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_consecutive_rejections": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "when_done": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "value": {
+      "type": [
+        "number",
+        "string",
+        "boolean",
+        "null"
+      ]
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "rule": {
+          "enum": [
+            "lower_is_better",
+            "higher_is_better",
+            "must_not_change",
+            "must_not_increase",
+            "conversion_status",
+            "kernel_eval_status",
+            "recorded"
+          ]
+        },
+        "current": {
+          "$ref": "#/$defs/value"
+        },
+        "baseline": {
+          "$ref": "#/$defs/value"
+        },
+        "verdict": {
+          "enum": [
+            "improved",
+            "unchanged",
+            "worse",
+            "changed",
+            "new"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "rule",
+        "current",
+        "verdict"
+      ],
+      "description": "baseline is absent when the baseline scorecard had no such value; null means not measured (a missing page, an unbounded limit). kernel_eval_status: refused or rejected is always worse (a candidate cheaper only by losing quality is rejected by kernel-eval compare); otherwise accepted > no_change. must_not_increase: a raised limit (or a missing one, read as unbounded) is worse, a lowered one changed. recorded: shown, never judged."
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "enum": [
+            "input",
+            "reference",
+            "plan",
+            "base_report"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "role",
+        "path",
+        "sha256"
+      ]
+    },
+    "item_score": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "conversion",
+            "kernel_eval",
+            "safety_limits"
+          ]
+        },
+        "role": {
+          "enum": [
+            "target",
+            "guard"
+          ]
+        },
+        "verdict": {
+          "enum": [
+            "improved",
+            "unchanged",
+            "worse",
+            "new"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file"
+          }
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metric"
+          }
+        },
+        "done": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "role",
+        "verdict",
+        "reasons",
+        "files",
+        "metrics",
+        "done"
+      ]
+    },
+    "check_score": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "not_reported"
+          ]
+        },
+        "reported_by": {
+          "const": "caller"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "reported_by"
+      ]
+    },
+    "goal_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "id",
+        "sha256"
+      ]
+    },
+    "scorecard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "document-svg/goal-scorecard"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "goal": {
+          "$ref": "#/$defs/goal_ref"
+        },
+        "generator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "const": "docsvg"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ]
+        },
+        "label": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baseline": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "digest": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "label": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "digest",
+                "label"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "baseline",
+            "accepted",
+            "no_change",
+            "incomplete",
+            "rejected"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "improved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unchanged": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "worse": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "new": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "improved",
+            "unchanged",
+            "worse",
+            "new"
+          ]
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item_score"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/check_score"
+          }
+        },
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tokens": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "improvements": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tokens_per_improvement": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reported_by": {
+              "const": "caller"
+            }
+          },
+          "required": [
+            "tokens",
+            "improvements",
+            "tokens_per_improvement",
+            "reported_by"
+          ],
+          "description": "Tokens are as the caller reported them (--tokens); docsvg neither counts nor estimates them."
+        },
+        "not_verified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "digest": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "goal",
+        "generator",
+        "label",
+        "baseline",
+        "status",
+        "reasons",
+        "summary",
+        "done",
+        "items",
+        "checks",
+        "cost",
+        "not_verified",
+        "digest"
+      ],
+      "description": "What docsvg goal score writes: no time, absolute path or host name, so the same goal, files, build and caller inputs give the same bytes. digest is the SHA-256 of the document with digest empty."
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "document-svg/goal-history"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "goal": {
+          "$ref": "#/$defs/goal_ref"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "label": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "digest": {
+                "$ref": "#/$defs/sha256"
+              },
+              "baseline": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/sha256"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "enum": [
+                  "baseline",
+                  "accepted",
+                  "no_change",
+                  "incomplete",
+                  "rejected"
+                ]
+              },
+              "improved": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "worse": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "done": {
+                "type": "boolean"
+              },
+              "tokens": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "chained": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "index",
+              "label",
+              "digest",
+              "baseline",
+              "status",
+              "improved",
+              "worse",
+              "done",
+              "tokens",
+              "chained"
+            ]
+          }
+        },
+        "trends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "verdicts": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "improved",
+                    "unchanged",
+                    "worse",
+                    "new",
+                    "-"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "verdicts"
+            ]
+          }
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "changes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "accepted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rejected": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "no_change": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "incomplete": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "improvements": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tokens": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "steps_without_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tokens_per_improvement": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "changes",
+            "accepted",
+            "rejected",
+            "no_change",
+            "incomplete",
+            "improvements",
+            "tokens",
+            "steps_without_tokens",
+            "tokens_per_improvement"
+          ]
+        },
+        "stop": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "stop": {
+              "type": "boolean"
+            },
+            "reasons": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "stop",
+            "reasons"
+          ]
+        },
+        "not_verified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "goal",
+        "steps",
+        "trends",
+        "totals",
+        "stop",
+        "not_verified"
+      ],
+      "description": "What docsvg goal history writes from scorecards in the order they were scored."
+    }
+  }
+}
