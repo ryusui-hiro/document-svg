@@ -84,7 +84,7 @@
         "x": 20,
         "y": 48,
         "font": {
-          "family": "DejaVu Sans, Arial, sans-serif",
+          "family": "Arial, Liberation Sans, DejaVu Sans, sans-serif",
           "size": 24,
           "weight": 700
         },
@@ -107,7 +107,7 @@
         "x": 20,
         "y": 84,
         "font": {
-          "family": "DejaVu Sans, Arial, sans-serif",
+          "family": "Arial, Liberation Sans, DejaVu Sans, sans-serif",
           "size": 24
         },
         "fill": "#ffd166",
