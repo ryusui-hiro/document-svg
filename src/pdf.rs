@@ -125,6 +125,12 @@ pub(crate) fn convert_bytes(
         .min(usize::MAX / 2);
     let mut warnings = Vec::new();
     warnings.extend(recovery_warning);
+    if has_xfa_form(&document) {
+        warnings.push(
+            "PDF contains an XFA form. Only static PDF content is converted; XFA layout and fields are not evaluated. The result may show only a viewer notice."
+                .into(),
+        );
+    }
     let mut work = PageWork::default();
     #[cfg(not(target_arch = "wasm32"))]
     if options.jobs > 1 && pages.len() > 1 {
@@ -13275,6 +13281,21 @@ fn synthesized_annotation_appearance(
     dictionary.set("Resources", Object::Dictionary(resources));
     let content = format!("q\n/A0 gs\n{content}Q\n");
     Some((Stream::new(dictionary, content.into_bytes()), rect))
+}
+
+/// XFA may be the only representation of the form, or it may accompany
+/// usable static pages. Inspect the container only, never its XML packets.
+fn has_xfa_form(document: &Document) -> bool {
+    let xfa = document
+        .catalog()
+        .and_then(|catalog| catalog.get_deref(b"AcroForm", document))
+        .and_then(Object::as_dict)
+        .and_then(|form| form.get_deref(b"XFA", document));
+    match xfa {
+        Ok(Object::Stream(_)) => true,
+        Ok(Object::Array(packets)) => !packets.is_empty(),
+        _ => false,
+    }
 }
 
 fn acroform_default_appearance(document: &Document) -> Option<&[u8]> {
