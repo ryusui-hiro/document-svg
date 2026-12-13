@@ -369,6 +369,7 @@ fn citation_report(path: &str, citation: &Citation, status: CitationStatus) -> C
         found_on: Vec::new(),
         candidates: Vec::new(),
         message: None,
+        runs: Vec::new(),
     }
 }
 
@@ -410,6 +411,31 @@ fn same_revision(cited: &str, actual: &str) -> bool {
     let cited = cited.trim();
     let cited = cited.strip_prefix("sha256:").unwrap_or(cited);
     cited.eq_ignore_ascii_case(actual)
+}
+
+/// The cited ranges in page order, joined where they overlap or only
+/// whitespace lies between them.
+fn runs_of(text: &str, ranges: &[[usize; 2]]) -> Vec<[usize; 2]> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut sorted: Vec<[usize; 2]> = ranges
+        .iter()
+        .map(|range| [range[0].min(chars.len()), range[1].min(chars.len())])
+        .filter(|range| range[0] < range[1])
+        .collect();
+    sorted.sort_unstable();
+    let mut runs: Vec<[usize; 2]> = Vec::new();
+    for range in sorted {
+        match runs.last_mut() {
+            Some(last)
+                if range[0] <= last[1]
+                    || chars[last[1]..range[0]].iter().all(|c| c.is_whitespace()) =>
+            {
+                last[1] = last[1].max(range[1]);
+            }
+            _ => runs.push(range),
+        }
+    }
+    runs
 }
 
 fn chars_of(text: &str, range: [usize; 2]) -> String {
@@ -719,13 +745,20 @@ fn resolve_citation(
                 Some("the citation gives nothing to look for: no quote, element or box".into());
             return report;
         }
-        if !element_ranges.is_empty() {
-            let range = [
-                element_ranges.iter().map(|r| r[0]).min().unwrap_or(0),
-                element_ranges.iter().map(|r| r[1]).max().unwrap_or(0),
-            ];
+        // Only the cited elements' own text is evidence: elements that sit
+        // next to each other are one run, and text between two cited
+        // elements that the citation did not name stays out.
+        let runs = runs_of(&index.text, &element_ranges);
+        if let [range] = runs[..] {
             report.text_range = Some(range);
             report.document_text = Some(chars_of(&index.text, range));
+        } else if !runs.is_empty() {
+            let texts: Vec<String> = runs
+                .iter()
+                .map(|range| chars_of(&index.text, *range))
+                .collect();
+            report.document_text = Some(texts.join("\n"));
+            report.runs = texts;
         }
         report.element_ids = element_ids;
         report.bbox = element_boxes
@@ -870,8 +903,13 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport) {
     let texts: Vec<(String, Vec<char>)> = report
         .evidence
         .iter()
-        .filter_map(|citation| {
-            citation.document_text.as_ref().map(|text| {
+        .flat_map(|citation| {
+            let texts: Vec<&String> = if citation.runs.is_empty() {
+                citation.document_text.iter().collect()
+            } else {
+                citation.runs.iter().collect()
+            };
+            texts.into_iter().map(|text| {
                 (
                     citation.path.clone(),
                     normalize_str(text, level).chars().collect(),

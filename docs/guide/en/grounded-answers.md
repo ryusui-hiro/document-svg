@@ -154,6 +154,9 @@ answerStatus "not_in_document" and no claims.
 > Boxes are compared with text boxes estimated from font sizes, within 2 points. Use element ids for table cells and lines; use a box only to tell repeated words apart.
 
 > [!WARNING]
+> A citation without a quote rests only on the elements it names. Cited elements that are not next to each other stay separate runs: the text between them is not evidence, and a number in one element and a unit in another do not make `12 mm`. Cite every element the value is in.
+
+> [!WARNING]
 > Whether a given model accepts the strict schema in strict mode, and how its quotes vary in practice, has not been verified here: no model was run. The fixtures are hand-written fakes.
 
 ## Related pages {#related}

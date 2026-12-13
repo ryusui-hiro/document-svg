@@ -381,6 +381,13 @@ pub struct CitationReport {
     pub candidates: Vec<QuoteCandidate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// For a citation of elements that do not sit next to each other: the
+    /// text of each run of cited elements on its own. Numbers and units are
+    /// only read within one run, so text the citation skipped is never part
+    /// of the evidence and two runs never join into a new number or unit.
+    /// Empty when the evidence is one run (then it is `document_text`).
+    #[serde(skip)]
+    pub runs: Vec<String>,
 }
 
 /// Why a claim has its status.

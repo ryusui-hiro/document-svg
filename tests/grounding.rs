@@ -710,3 +710,113 @@ fn quotes_cannot_bridge_uncited_text_elements() {
         .collect();
     assert_eq!(retained, ["wrapped", "normalized", "unrestricted"]);
 }
+
+#[test]
+fn quoteless_citations_prove_values_only_with_the_text_they_select() {
+    let dir = tempfile::tempdir().unwrap();
+    let verify_svg = |name: &str, svg: &str, claims: Value| {
+        let input = dir.path().join(format!("{name}.svg"));
+        std::fs::write(&input, svg).unwrap();
+        let indexed = index(&input, name);
+        let ids: Vec<String> = indexed.indexes()[0]
+            .elements
+            .iter()
+            .filter(|e| e.text_range.is_some())
+            .map(|e| e.element_id.clone())
+            .collect();
+        let claims: Vec<Value> = claims
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|claim| {
+                let mut claim = claim.clone();
+                let picked: Vec<Value> = claim["picks"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|n| json!(ids[n.as_u64().unwrap() as usize]))
+                    .collect();
+                claim["citations"] = json!([{"page": 1, "elementIds": picked}]);
+                claim.as_object_mut().unwrap().remove("picks");
+                claim
+            })
+            .collect();
+        let answer: GroundedAnswer = serde_json::from_value(json!({
+            "schemaVersion": "1.0", "answerStatus": "answered",
+            "document": {"documentId": name, "revision": indexed.manifest.source_sha256},
+            "claims": claims
+        }))
+        .unwrap();
+        let report = grounding::verify(&answer, &indexed.manifest, &indexed.indexes());
+        (answer, indexed, report)
+    };
+    let value = |id: &str, picks: &[usize]| {
+        json!({"id": id, "kind": "quoted", "text": "12 mm", "picks": picks,
+               "values": [{"value": 12, "unit": "mm", "text": "12 mm"}]})
+    };
+
+    // Three lines; the middle one holds the value.
+    let (answer, indexed, report) = verify_svg(
+        "gaps",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="240" height="170"><text x="10" y="20">Left</text><text x="10" y="80">12 mm</text><text x="10" y="140">Right</text></svg>"#,
+        json!([
+            value("around", &[0, 2]),
+            value("around-reversed", &[2, 0]),
+            value("first", &[0]),
+            value("last", &[2]),
+            value("target", &[1]),
+            value("with-neighbour", &[0, 1]),
+            {"id": "shapes-only", "kind": "quoted", "text": "Left and Right", "picks": [0, 2]},
+        ]),
+    );
+    let statuses: Vec<_> = report.claims.iter().map(|c| c.status).collect();
+    assert_eq!(
+        statuses,
+        [
+            ClaimStatus::NumberMismatch,
+            ClaimStatus::NumberMismatch,
+            ClaimStatus::NumberMismatch,
+            ClaimStatus::NumberMismatch,
+            ClaimStatus::Supported,
+            ClaimStatus::Supported,
+            ClaimStatus::Supported,
+        ],
+        "{report:#?}"
+    );
+    // The unselected middle line is not shown as evidence, and the two
+    // separate runs have no single text range.
+    for claim in &report.claims[..2] {
+        let citation = claim.evidence.iter().chain(&claim.dropped).next().unwrap();
+        assert_eq!(citation.document_text.as_deref(), Some("Left\nRight"));
+        assert_eq!(citation.text_range, None);
+    }
+    let shapes = &report.claims[6].evidence[0];
+    assert_eq!(shapes.text_range, None);
+    assert_eq!(shapes.element_ids.len(), 2);
+    // Neighbouring lines are one run, as before.
+    let neighbours = &report.claims[5].evidence[0];
+    assert_eq!(neighbours.document_text.as_deref(), Some("Left\n12 mm"));
+    assert!(neighbours.text_range.is_some());
+    // Kept evidence of separate runs points at the elements, which resolve.
+    let annotations = grounding::evidence_annotations(&answer, &report, &indexed.manifest);
+    let shapes_annotation = annotations
+        .annotations
+        .iter()
+        .find(|a| a.id.starts_with("shapes-only"))
+        .unwrap();
+    assert_eq!(shapes_annotation.target.selectors.len(), 2);
+    for selector in &shapes_annotation.target.selectors {
+        let page = &indexed.manifest.pages[0];
+        let resolved = sdk::resolve::resolve_selector(selector, page, &indexed.indexes()[0]);
+        assert_eq!(resolved.status, ResolutionStatus::Resolved);
+    }
+
+    // A number in one element and a unit in another, with text between,
+    // do not make "12 mm".
+    let (_, _, report) = verify_svg(
+        "split",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="240" height="170"><text x="10" y="20">12</text><text x="10" y="80">Left</text><text x="10" y="140">mm</text></svg>"#,
+        json!([value("number-and-unit", &[0, 2])]),
+    );
+    assert_eq!(report.claims[0].status, ClaimStatus::UnitMismatch);
+}
