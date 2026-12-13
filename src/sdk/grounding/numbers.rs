@@ -135,6 +135,11 @@ pub fn unit_next_to(chars: &[char], range: [usize; 2], unit: &str) -> bool {
     {
         return true;
     }
+    // A free-standing unit before this number can belong to the previous
+    // value ("10 kg 20", "2026年5月"). Only currency signs can be prefixes.
+    if !currency_prefix(&unit) {
+        return false;
+    }
     let mut before = range[0];
     while before > 0 && chars[before - 1] == ' ' {
         before -= 1;
@@ -142,6 +147,27 @@ pub fn unit_next_to(chars: &[char], range: [usize; 2], unit: &str) -> bool {
     before >= unit.len()
         && chars[before - unit.len()..before] == unit[..]
         && (before == unit.len() || !chars[before - unit.len() - 1].is_ascii_alphabetic())
+}
+
+/// Currency signs after NFKC. Include a short uppercase qualifier as in
+/// the template formatter's CA$, HK$ and CN¥, but not a bare word or code.
+fn currency_prefix(unit: &[char]) -> bool {
+    // NFKC expands the rupee and rial signs to letters.
+    if matches!(unit, ['R', 's'] | ['ر', 'ی', 'ا', 'ل']) {
+        return true;
+    }
+    let Some((&sign, qualifier)) = unit.split_last() else {
+        return false;
+    };
+    if qualifier.len() > 3 || !qualifier.iter().all(char::is_ascii_uppercase) {
+        return false;
+    }
+    // Unicode General_Category=Sc; the fullwidth forms fold into these.
+    matches!(sign,
+        '$' | '¢'..='¥' | '֏' | '؋' | '\u{07fe}'..='\u{07ff}'
+        | '\u{09f2}'..='\u{09f3}' | '\u{09fb}' | '\u{0af1}' | '\u{0bf9}'
+        | '฿' | '៛' | '\u{20a0}'..='\u{20c4}' | '\u{a838}'
+        | '\u{11fdd}'..='\u{11fe0}' | '\u{1e2ff}' | '\u{1ecb0}')
 }
 
 #[cfg(test)]
@@ -199,6 +225,28 @@ mod tests {
         assert!(check("¥1,200", "¥"));
         assert!(check("85 % 以下", "%"));
         assert!(!check("85 % 以下", "mm"));
+    }
+
+    #[test]
+    fn only_currency_signs_can_precede_a_number() {
+        let check = |text: &str, unit: &str| {
+            let chars: Vec<char> = normalize_str(text, MatchLevel::Hyphenation)
+                .chars()
+                .collect();
+            let token = numbers_in(&chars).pop().unwrap();
+            unit_next_to(&chars, token.range, unit)
+        };
+        assert!(!check("10 kg 20", "kg"));
+        assert!(!check("10 kg\n20", "kg"));
+        assert!(check("10 kg 20 mm", "mm"));
+        assert!(!check("2026年5月", "年"));
+        assert!(check("2026年5月", "月"));
+        assert!(check("5 USD", "USD"));
+        assert!(!check("kg 20", "kg"));
+        for unit in ["$", "￥", "€", "£", "₩", "₹", "₨", "﷼", "CA$", "CN¥"] {
+            assert!(check(&format!("{unit} 20"), unit), "{unit}");
+        }
+        assert!(!check("CA$ 20", "$"));
     }
 
     #[test]
