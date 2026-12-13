@@ -139,6 +139,8 @@ assert!(verify(Path::new("maps/floor1"))?.passed);
 
 進入禁止領域は同じ格子の `keepout_mask.pgm` に入ります。内側が 0（100、進入禁止として読まれる）、それ以外が 254（0 として読まれる）です。しきい値を変えると、map_server がそれぞれを意図どおりに読み戻す別の灰色を選びます。値は `raster.values` に記録します。
 
+読み戻しは、Nav2 Jazzy の map_server（`nav2_map_server/src/map_io.cpp` の `loadMapFromFile`）の三値規則に従います。画素 v を浮動小数点の v / 255 にし（`negate: 1` でなければ 1 − v / 255）、`occupied_thresh` 以上なら占有、`free_thresh` 以下なら空き、その間は不明です。比較は単精度の float で行います。そのため、しきい値にちょうど重なる灰色はそのしきい値の側に読まれます。`negate: 1`、`free_thresh` 0.2 では 51 が空きです。Humble など以前の版のソースは倍精度で厳密な比較（`occupied_thresh` より大きければ占有、`free_thresh` より小さければ空き）をしており、そこでは 51 は不明です。書き出す灰色は、Jazzy の float の規則と Humble の倍精度の厳密な規則のどちらでも同じ状態に読まれるものを選ぶので、不明は両方で不明と読まれる 52 で書きます。両方の規則で 3 状態のどれかとして読まれる 8 ビットの灰色がないしきい値（たとえば `negate: 1`、`free_thresh` 0.2、`occupied_thresh` 0.2000001、あるいは Humble が何も空きと読まない `free_thresh` 0）は、読まれない状態を示して `out-of-range` で拒否し、何も書き出しません。既定のしきい値ではしきい値に重なる灰色がないので、出力は変わりません。この契約は Jazzy と Humble のソースから書いたもので、map_server を動かして確かめてはいません。
+
 ## ファイルと読み戻し {#outputs}
 
 | ファイル | 内容 |

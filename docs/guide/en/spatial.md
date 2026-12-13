@@ -139,6 +139,8 @@ Later entries win: outside, free, unknown, opening, wall (unless an opening cove
 
 Keepout zones go to `keepout_mask.pgm` on the same grid: 0 (read as 100, keep out) inside, 254 (read as 0) elsewhere. Other thresholds give other greys, chosen so that map_server reads each back as meant; `raster.values` records them.
 
+The greys are read back under the trinary rule of Nav2 Jazzy's map_server (`nav2_map_server/src/map_io.cpp`, `loadMapFromFile`): a pixel v becomes the float v / 255 (1 − v / 255 unless `negate: 1`), which is occupied when it is ≥ `occupied_thresh`, free when it is ≤ `free_thresh` and unknown between, compared as single-precision floats. A grey that lands exactly on a threshold therefore reads as that threshold's state: with `negate: 1` and `free_thresh` 0.2, 51 is free. Earlier releases such as Humble compare strictly in double precision in their source (occupied when > `occupied_thresh`, free when < `free_thresh`), and read 51 there as unknown. The greys written are chosen so that each reads as the same state under Jazzy's float rule and Humble's strict double rule, so unknown is written as 52, which both read as unknown. Thresholds under which no 8-bit grey reads as one of the three states under both rules (for example `negate: 1`, `free_thresh` 0.2 and `occupied_thresh` 0.2000001, or `free_thresh` 0, below which Humble reads nothing as free) are refused with `out-of-range`, naming the state, and nothing is written. The default thresholds put no grey on a threshold, so their files are unchanged. This contract was written from the Jazzy and Humble sources; no map_server was run to check it.
+
 ## Files and read-back {#outputs}
 
 | File | What it is |
