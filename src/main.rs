@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 mod binding_cli;
 mod counterexample_cli;
 mod fwtrace_cli;
+mod goal_cli;
 mod grounding_cli;
 mod kernel_eval_cli;
 mod layered_cli;
@@ -1094,6 +1095,10 @@ fn main() -> anyhow::Result<()> {
         return counterexample_cli::run(counterexample_cli::CounterexampleCli::parse_from(
             arguments,
         ));
+    } else if arguments.get(1).is_some_and(|arg| arg == "goal") {
+        arguments.remove(1);
+        arguments[0] = "docsvg goal".into();
+        return goal_cli::run(goal_cli::GoalCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "kernel-eval") {
         arguments.remove(1);
         arguments[0] = "docsvg kernel-eval".into();

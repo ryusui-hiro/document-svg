@@ -45,6 +45,8 @@ pub mod fabrication;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fwtrace;
 mod geospatial;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod goal;
 pub mod ir;
 mod jpeg2000;
 #[cfg(not(target_arch = "wasm32"))]

@@ -27,3 +27,6 @@ tests/fixtures/workcard/documents/* -text
 tests/fixtures/sdk/** -text
 # The fake answers in tests/fixtures/grounding name these documents' SHA-256.
 tests/fixtures/grounding/** -text
+# The improvement goal fixture's kernel plan names the SHA-256 of its case, and
+# scorecards record the SHA-256 of every corpus file and reference picture.
+tests/fixtures/goal/** -text

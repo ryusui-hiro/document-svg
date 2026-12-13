@@ -1,0 +1,7 @@
+<mxfile><diagram id="p1" name="Flow"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" value="" style="rounded=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="80" height="60" as="geometry"/></mxCell>
+<mxCell id="b" value="" style="shape=mxgraph.aws4.lambda;fillColor=#ED7100;strokeColor=none;" vertex="1" parent="1"><mxGeometry x="160" y="20" width="60" height="60" as="geometry"/></mxCell>
+<mxCell id="c" value="" style="shape=mxgraph.aws4.s3;fillColor=#7AA116;strokeColor=none;" vertex="1" parent="1"><mxGeometry x="280" y="20" width="60" height="60" as="geometry"/></mxCell>
+<mxCell id="e1" style="endArrow=block;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" style="endArrow=block;" edge="1" parent="1" source="b" target="c"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

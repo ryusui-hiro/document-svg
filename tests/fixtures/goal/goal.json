@@ -1,0 +1,61 @@
+{
+  "format": "document-svg/improvement-goal",
+  "version": "1.0",
+  "id": "drawio-library-shapes",
+  "title": "Draw the library shapes of the flow diagram without making the CSV table or the flattening kernel worse",
+  "items": [
+    {
+      "id": "flow-drawio",
+      "kind": "conversion",
+      "role": "target",
+      "input": "corpus/flow.drawio",
+      "references": [
+        {
+          "page": 1,
+          "png": "refs/flow-1.png"
+        }
+      ],
+      "warning_kinds": [
+        {
+          "id": "library_shape",
+          "contains": "comes from a shape library"
+        }
+      ],
+      "done_when": {
+        "max_warnings": 0,
+        "min_structure": 0.99
+      }
+    },
+    {
+      "id": "parts-csv",
+      "kind": "conversion",
+      "role": "guard",
+      "input": "corpus/parts.csv",
+      "unchanged_output": true
+    },
+    {
+      "id": "flatten",
+      "kind": "kernel_eval",
+      "role": "guard",
+      "plan": "kernel/plan.json",
+      "base_kernel": "flatten.adaptive@1",
+      "candidate_kernel": "flatten.adaptive@1"
+    },
+    {
+      "id": "limits",
+      "kind": "safety_limits",
+      "role": "guard"
+    }
+  ],
+  "required_checks": [
+    {
+      "id": "unit-tests",
+      "description": "cargo test --workspace, run by the caller"
+    }
+  ],
+  "stop": {
+    "max_changes": 20,
+    "max_consecutive_rejections": 3,
+    "max_tokens": 2000000
+  }
+}
