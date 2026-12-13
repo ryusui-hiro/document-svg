@@ -261,6 +261,7 @@ fn unsupported_and_unresolved_sxf_items_are_counted_and_the_sheet_is_marked_part
     assert!(warnings.contains(r"unknown escape \\Q\\"), "{warnings}");
     assert!(warnings.contains("substitute font"), "{warnings}");
     assert!(text(report, r"配管 \Q\")["rotation_degrees"].is_number());
+    assert_eq!(text(report, r"配管 \Q\")["font"], "external MS Gothic");
     assert!(svg.contains("(partial preview)</title>"));
     assert!(svg.contains(">配管 \\Q\\</tspan>"));
 }
@@ -741,6 +742,83 @@ fn subfigure_result(contents: &str) -> (serde_json::Value, String) {
         serde_json::from_slice(&fs::read(root.join("out/conversion.json")).unwrap()).unwrap();
     let svg = fs::read_to_string(root.join("out/page-0001.svg")).unwrap();
     (manifest["pages"][0]["source_report"].clone(), svg)
+}
+
+#[test]
+fn external_text_font_reports_the_item_name_without_changing_the_rendered_text() {
+    let draw = |parameters: &str, font: &str| {
+        subfigure_result(&format!(
+            "{SXF_HEAD}
+#20=EXTERNALLY_DEFINED_TEXT_FONT({parameters});
+#21=EXTERNAL_SOURCE(IDENTIFIER('source only'));
+#22=TEXT_LITERAL_WITH_EXTENT('','Label',#5,'baseline left',.RIGHT.,{font},#23);
+#23=PLANAR_EXTENT('',20.,4.);
+#24=ANNOTATION_TEXT_OCCURRENCE('',(),#22);
+#25=DRAWING_SHEET_REVISION('paper',(#24),#2,'');
+#26=PRESENTATION_SIZE(#25,#11);
+ENDSEC;
+END-ISO-10303-21;"
+        ))
+    };
+    let (regular, svg) = draw(r"IDENTIFIER('Demo \X2\660E671D\X0\'),#21", "#20");
+    let label = text(&regular, "Label");
+    assert_eq!(label["font"], "external Demo 明朝");
+    let notes = regular["notes"].to_string();
+    assert!(notes.contains("external Demo 明朝") && notes.contains("substitute font"));
+    assert!(!notes.contains("source only") && !notes.contains("invalid EXTERNAL_SOURCE"));
+    let rendered = svg.lines().find(|line| line.contains("<text ")).unwrap();
+    assert!(!rendered.contains("Demo"));
+    for (parameters, font, name, problem) in [
+        (
+            "IDENTIFIER('North'),#999",
+            "#20",
+            Some("external North"),
+            "invalid EXTERNAL_SOURCE",
+        ),
+        (
+            "IDENTIFIER('South'),#6",
+            "#20",
+            Some("external South"),
+            "invalid EXTERNAL_SOURCE",
+        ),
+        (
+            "IDENTIFIER('East'),$",
+            "#20",
+            Some("external East"),
+            "invalid EXTERNAL_SOURCE",
+        ),
+        ("$,#21", "#20", None, "font name is unknown"),
+        ("IDENTIFIER(' '),#21", "#20", None, "font name is unknown"),
+        (
+            "LABEL('wrong type'),#21",
+            "#20",
+            None,
+            "font name is unknown",
+        ),
+        (
+            "IDENTIFIER('unused'),#21",
+            "#999",
+            None,
+            "font reference is not defined",
+        ),
+    ] {
+        let (report, svg) = draw(parameters, font);
+        let mut actual = text(&report, "Label").clone();
+        assert_eq!(actual["font"].as_str(), name, "{parameters}");
+        actual["font"] = label["font"].clone();
+        assert_eq!(&actual, label);
+        assert_eq!(report["drawn"], regular["drawn"]);
+        let notes = report["notes"].to_string();
+        assert!(
+            notes.contains(problem) && notes.contains("substitute font"),
+            "{notes}"
+        );
+        assert!(!notes.contains("source only"));
+        assert_eq!(
+            svg.lines().find(|line| line.contains("<text ")),
+            Some(rendered)
+        );
+    }
 }
 
 #[test]
