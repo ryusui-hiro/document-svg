@@ -38,7 +38,7 @@ docsvg formats "visio" --lang ja
 | 选项 | 适用场景 |
 |---|---|
 | `--jobs 4` | PDF 页数很多。同时转换这么多页；其他格式逐页转换。 |
-| `--max-pages 20` | 只需要前几页，例如用于缩略图。 |
+| `--max-pages 20` | 拒绝转换超过 20 页的 PDF，并非只转换前 20 页。要选择提供给 AI 的页面，请用 `docsvg prompt report.pdf --pages 1-3`。 |
 | `--precision 2` | 希望文件更小。页面上的位置保留 2 位小数，而不是 5 位。在放大绘制的组内会多保留位数，在缩小绘制的组内会少保留，因此绘制位置同样精确。 |
 | `--no-metadata` | 不希望在每个 SVG 中保存源文件名和转换器版本。 |
 | `--svgz` | 需要 gzip 压缩的 `page-NNNN.svgz` 文件，大小约为三分之一。 |
