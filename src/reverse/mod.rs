@@ -919,7 +919,7 @@ pub fn svg_to_document(
 /// (e.g. Arial on a minimal Linux host). In that case usvg may discard the
 /// whole text run before it even looks for individual fallback glyphs.
 /// Keep existing system choices and explicit SVG families ahead of this.
-fn resolve_missing_sans_serif(db: &mut resvg::usvg::fontdb::Database) {
+fn resolve_missing_generic_fonts(db: &mut resvg::usvg::fontdb::Database) {
     use resvg::usvg::fontdb::{Family, Query};
     let available = |family| {
         db.query(&Query {
@@ -928,18 +928,44 @@ fn resolve_missing_sans_serif(db: &mut resvg::usvg::fontdb::Database) {
         })
         .is_some()
     };
-    if !available(Family::SansSerif)
-        && let Some(name) = [
+    let fallback = |generic, names: &[&'static str]| {
+        if available(generic) {
+            None
+        } else {
+            names
+                .iter()
+                .copied()
+                .find(|name| available(Family::Name(name)))
+        }
+    };
+    let sans = fallback(
+        Family::SansSerif,
+        &[
             "Arial",
             "Liberation Sans",
             "DejaVu Sans",
             "Noto Sans",
             "Noto Sans CJK JP",
-        ]
-        .into_iter()
-        .find(|name| available(Family::Name(name)))
-    {
+        ],
+    );
+    // usvg also tries Serif last for a run with only unavailable named
+    // fonts. Without that fallback the run disappears from the parsed
+    // tree, so condition export cannot report the requested missing font.
+    let serif = fallback(
+        Family::Serif,
+        &[
+            "Times New Roman",
+            "Liberation Serif",
+            "DejaVu Serif",
+            "Noto Serif",
+            "Noto Serif CJK JP",
+        ],
+    );
+    if let Some(name) = sans {
         db.set_sans_serif_family(name);
+    }
+    if let Some(name) = serif {
+        db.set_serif_family(name);
     }
 }
 
@@ -948,7 +974,7 @@ pub(crate) fn system_render_options() -> resvg::usvg::Options<'static> {
     let db = SYSTEM_FONTDB.get_or_init(|| {
         let mut db = resvg::usvg::fontdb::Database::new();
         db.load_system_fonts();
-        resolve_missing_sans_serif(&mut db);
+        resolve_missing_generic_fonts(&mut db);
         db
     });
     *options.fontdb_mut() = db.clone();
@@ -2637,16 +2663,23 @@ mod fallback_tests {
     use super::*;
 
     #[test]
-    fn generic_sans_uses_an_installed_family_only_when_the_mapping_is_missing() {
+    fn generic_fonts_use_installed_families_only_when_the_mapping_is_missing() {
         use resvg::usvg::fontdb::{Database, FaceInfo, Family, ID, Language, Source};
         let mut db = Database::new();
         db.set_sans_serif_family("Absent");
-        resolve_missing_sans_serif(&mut db);
+        db.set_serif_family("Absent Serif");
+        resolve_missing_generic_fonts(&mut db);
         assert_eq!(db.family_name(&Family::SansSerif), "Absent");
+        assert_eq!(db.family_name(&Family::Serif), "Absent Serif");
 
         // Only the family metadata is queried. No system font or font
         // file is needed to verify the choice and the user's preference.
-        for name in ["DejaVu Sans", "Chosen Sans"] {
+        for name in [
+            "DejaVu Sans",
+            "Chosen Sans",
+            "Liberation Serif",
+            "Chosen Serif",
+        ] {
             db.push_face_info(FaceInfo {
                 id: ID::dummy(),
                 source: Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
@@ -2659,11 +2692,14 @@ mod fallback_tests {
                 monospaced: false,
             });
         }
-        resolve_missing_sans_serif(&mut db);
+        resolve_missing_generic_fonts(&mut db);
         assert_eq!(db.family_name(&Family::SansSerif), "DejaVu Sans");
+        assert_eq!(db.family_name(&Family::Serif), "Liberation Serif");
         db.set_sans_serif_family("Chosen Sans");
-        resolve_missing_sans_serif(&mut db);
+        db.set_serif_family("Chosen Serif");
+        resolve_missing_generic_fonts(&mut db);
         assert_eq!(db.family_name(&Family::SansSerif), "Chosen Sans");
+        assert_eq!(db.family_name(&Family::Serif), "Chosen Serif");
     }
 
     #[test]
