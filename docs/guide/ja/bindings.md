@@ -33,7 +33,7 @@ docsvg binding evaluate binding.json --drawing skid-rev-a.svg \
 |---|---|
 | `state.json` | binding ごとに、要素の位置、状態、binding の単位での値、使った観測（時刻、由来、画像、校正版）、経過時間、今の読みが使えないときの最後に使えた値。取り除いた観測とその理由も。 |
 | `requests.json` | 再観測要求。送れるもの（ready）と保留（held）。 |
-| `overlay-page-0001.svg` | 変えていないページの上に、結び付けた要素を状態の色で囲み、値・由来・経過時間を添えたもの。破線は推定値か古い値です。置けなかった binding はページ下端に並べます。 |
+| `overlay-page-0001.svg` | 変えていないページの上に、結び付けた要素を状態の色で囲み、値・由来・経過時間を添えたもの。推定値には `estimated` と書き、録画から読んだ値にはその時刻（`video 0:12–0:14.5`）を添えます。破線は推定値か古い値です。置けなかった binding はページ下端に並べます。 |
 | `annotations.json` | 同じ状態を SDK の注釈サイドカーにしたもの。`docsvg annotate` などで使えます。 |
 
 `docsvg binding check binding.json --drawing skid-rev-a.svg` は、観測なしで文書を検査し、各要素を図面上で探します。
@@ -76,6 +76,8 @@ docsvg binding evaluate binding.json --drawing skid-rev-a.svg \
 
 `provenance` は値の由来です。`measured`（校正されたセンサー）、`device_reported`（デジタル機器の読み出し）、`inferred`（モデルなどで画像から推定）、`manual`（人の入力）。状態、オーバーレイ、サイドカーのどれにも残ります。`status` が `ok` 以外（`unreadable`、`no_image`、`glare`、`occluded`、`target_not_found`、`unit_unknown`）の観測は値を持たず、どの状態も 0 としては表示しません。
 
+録画を根拠にした evidence は、根拠にした区間を示します：`{"kind": "video", "uri": "round-12.mp4", "sha256": "<録画の SHA-256>", "start_seconds": 12.0, "end_seconds": 14.5}`。録画そのものは埋め込みません。`notes` には聞こえた音や取り除いた値などのメモを残し、値としては扱いません。どちらも省略できるので、以前に書いた観測ファイルはそのまま読めます。
+
 ## 状態と読みの順序 {#states}
 
 | 状態 | 値 | 意味 |
@@ -114,6 +116,45 @@ docsvg binding reconcile --binding binding-rev-b.json --ledger ledger.json \
 
 台帳は id で結果と要求を照合します。同じ要求の再送と 2 回届いた結果は 1 件と数え、同じ要求への別の結果は最初の結果の横に追加し、知らない要求への結果は分けて残します。binding の版や図面が変わった、または binding が無くなった要求は `superseded` になり、送ってはいけません。それでも届いた結果は観測と一緒に記録します。結果は `{"request_id": "rq-…", "status": "completed", "observation_ids": ["obs-101"], "reported_at": "…", "binding_revision": 3}` のような 1 行です。要求を実行する仕組みと、それが持ち帰る観測は利用側が用意します。
 
+## 点検動画からの読み取り {#video}
+
+巡回の録画を見られるモデル（計器が映る区間を探す、高い fps や crop で見直す、アラーム音を聞く）に、図面の計器を読ませられます。docsvg は問いを書き、答えを観測にし、ほかの観測と同じように評価します。モデルは呼ばず、動画を読んだり、送ったり、埋め込んだりもしません。
+
+```bash
+docsvg binding video-question binding.json --recording round-12.mp4 \
+  --duration-seconds 180 --output question.json
+```
+
+問いには計測点ごとに、図面に印字されたタグ、設備、ラベル、単位、状態の計測点ならとりうる状態をすべて載せます。正常範囲と正常な状態は**決して**載せません（読み取りが引っ張られないように）。テストで確かめています。固定の指示（`prompt_version`）と答えのスキーマ（`docsvg binding schema --readings`、`schemas/inspection-video-readings-1.0.schema.json`。すべて必須で省くものは `null` なので strict モードの Structured Outputs に使えます）も入ります。`--recording` はハッシュを計算するだけで、代わりに `--recording-sha256` でハッシュを渡せます。`--requests state/requests.json` は送れる要求の計測点だけを問います（次の巡回）。
+
+問いと動画をモデルに送るのは利用者のアプリで、録画を現場の外に出してよいと決めたときだけです。答えの読み取りはそれぞれ、計測点、値と単位または状態（`glare`、`occluded`、`unreadable`、`no_image`、`target_not_found`、`unit_unknown`）、確信度、見たのか聞いただけか、`start_seconds` と `end_seconds` の `evidence` です。音は `audio_cues` に入れます。
+
+```bash
+docsvg binding import-video binding.json --answers answers.json \
+  --recording round-12.mp4 --question question.json \
+  --started-at 2026-12-01T09:55:00Z --clock synced --received-at 2026-12-01T09:58:00Z \
+  --model video-reader --run-id run-1 --output video-obs.jsonl --report import.json
+```
+
+```text
+6 reading(s): 4 observation(s) (3 value(s), all inferred; 1 status(es)), 2 dropped, 0 point(s) not answered, 3 sound(s) kept as notes; written to video-obs.jsonl
+  dropped #1 "PG-101": only heard: kept as a note, since a sound is never taken as a value
+  dropped #5 "PI-999": the binding has no such point or tag
+```
+
+- **値はすべて `inferred`** です。答えが何と言っても変わりません。`source` にはアダプター（`inspection-video`）、モデル、run id が残ります。
+- **時刻。** `observed_at` は `--started-at` に読み取りの `start_seconds` を足したもので、`--clock` は撮影機の時計です。`unsynced` の時計はほかの観測と同じく順序に使いません。`--started-at` が無ければ `observed_at` は付かず、受信順で並べます。
+- **値を作りません。** binding に無い計測点（計測点 ID でもタグでも）、秒の無い読み取りや `--duration-seconds` を超える読み取り、聞いただけの値は観測にせず、理由を付けてレポートの `dropped` に残します。問いに載せたのに答えの無い計測点は観測が無いので `missing` か最後の読みのまま表示され、レポートの `not_answered` に並びます。`ok` 以外の状態に付いた値は捨て、値の無い `ok` と知らない状態は `unreadable` にし、そのことを観測の `notes` に書きます。変換できない単位の値は `evaluate` が `unit_mismatch` にします。
+- **音はメモです。** アラーム、異音、計器の読み上げはレポートとその計測点の観測の `notes` に残し、値としては扱いません。
+
+あとはいつもどおり評価します。オーバーレイは値に `estimated` と動画の時刻を添え（`ok · estimated · video 0:12–0:14.5 · 4 min ago`）、推定値の枠は破線のまま、`data-video-start-seconds`、`data-video-end-seconds`、`data-video-sha256` を書きます。`annotations.json` は区間を `media_time_range` の evidence として示します。
+
+```bash
+docsvg binding video-requests binding.json --state state/state.json --output film-next.json
+```
+
+は再観測要求を次の巡回で撮るべき計器の一覧にします。送れるものが先で、それぞれにタグと前回の録画で読んだ区間（`last_seen`）が付きます。あくまで観測の依頼で、設備への命令やロボットの操作ではありません。
+
 ## Rust と AI エージェントから {#api}
 
 ```rust
@@ -128,7 +169,7 @@ for state in &evaluated.evaluation.states {
 }
 ```
 
-ほかの 2 段階は `binding::reanchor_bindings` と `binding::reconcile` です。`binding::adapter` には `ObservationSource` と `ReobserveExecutor` のトレイト、記録済み JSONL のアダプタ、テスト用の決定的な偽物があります。`docsvg mcp` の `evaluate_bindings` は、オーバーレイを画像で、評価を JSON で返し、何も書き込みません。
+ほかの 2 段階は `binding::reanchor_bindings` と `binding::reconcile` です。点検動画には `binding::video_question`、`binding::import_readings`、`binding::video_requests`（モジュール `binding::video`）があります。`binding::adapter` には `ObservationSource` と `ReobserveExecutor` のトレイト、記録済み JSONL のアダプタ、テスト用の決定的な偽物があります。`docsvg mcp` の `evaluate_bindings` は、オーバーレイを画像で、評価を JSON で返し、何も書き込みません。
 
 ## 注意点 {#pitfalls}
 
@@ -140,6 +181,9 @@ for state in &evaluated.evaluation.states {
 
 > [!WARNING]
 > **推定値は推定です。** 画像から読んだ値は、範囲内でも間違っていることがあります。人が確かめられるよう由来・確からしさ・画像を残しますが、読み取りの良し悪しは docsvg は判定しません。
+
+> [!WARNING]
+> **モデルによる動画の読み取りはここでは検証していません。** 試験ではモデルを動かしておらず、答えはフェイクです。モデルが受け付ける録画の長さや大きさ、手ぶれ・反射・汚れたガラス越しの計器をどこまで読めるかは分かっていません。確信度を精度とみなさないでください。現場の録画を外部のサービスに送るのは、組織の決まりが認め、送ると決めたときだけにしてください。
 
 > [!WARNING]
 > **現場での動作は現場の試験でしか分かりません。** docsvg は合成の図面、記録した観測、偽の実行側で試験しています。ロボット・カメラ・モデルとの連携、現場での時刻同期、校正はここでは検証していません。

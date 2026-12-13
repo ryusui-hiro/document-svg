@@ -135,6 +135,9 @@ pub struct ObservationRef {
     pub source: Option<ObservationSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    /// The observation's own notes, such as sounds heard in a recording.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// The newest observation that gave a usable value, kept beside a current
@@ -742,6 +745,7 @@ fn observation_ref(accepted: &Accepted<'_>, basis: TimeBasis) -> ObservationRef 
         evidence: observation.evidence.clone(),
         source: observation.source.clone(),
         request_id: observation.request_id.clone(),
+        notes: observation.notes.clone(),
     }
 }
 
@@ -1291,13 +1295,36 @@ pub fn to_annotations(
                 annotation.origin.evidence = observation
                     .evidence
                     .iter()
-                    .map(|evidence| crate::sdk::annotation::EvidenceRef {
-                        kind: evidence.kind.clone(),
-                        page_id: None,
-                        element_id: None,
-                        text: Some(evidence.uri.clone()),
-                        note: Some(format!("observation {}", observation.observation_id)),
-                        ..Default::default()
+                    .map(|evidence| {
+                        let mut reference = crate::sdk::annotation::EvidenceRef {
+                            kind: evidence.kind.clone(),
+                            page_id: None,
+                            element_id: None,
+                            text: Some(evidence.uri.clone()),
+                            note: Some(format!("observation {}", observation.observation_id)),
+                            ..Default::default()
+                        };
+                        // A stretch of a recording named by its hash is the
+                        // SDK's media_time_range; the recording stays out.
+                        if let (Some((start, end)), Some(sha256)) = (
+                            evidence.time_range(),
+                            evidence.sha256.as_deref().filter(|sha256| {
+                                sha256.len() == 64
+                                    && sha256
+                                        .bytes()
+                                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                            }),
+                        ) {
+                            reference.kind = crate::sdk::annotation::MEDIA_TIME_RANGE.into();
+                            reference.media_sha256 = Some(sha256.to_string());
+                            reference.start_seconds = Some(start);
+                            reference.end_seconds = Some(end);
+                            reference.note = Some(format!(
+                                "observation {} ({})",
+                                observation.observation_id, evidence.kind
+                            ));
+                        }
+                        reference
                     })
                     .collect();
             }

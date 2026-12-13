@@ -31,6 +31,12 @@
 //! [`Ledger`] of requests and results matched by request id: a request or
 //! result sent twice counts once, and no result is dropped.
 //!
+//! [`video`] asks a video-reading model for the instruments of a drawing in
+//! a recording of an inspection round (tags and units, never the normal
+//! range), turns its answers into inferred observations whose evidence is
+//! the recording's hash and seconds, and lists requests as what to film on
+//! the next round.
+//!
 //! Where observations come from and who carries out requests are adapters
 //! ([`adapter`]): this crate has a recorded JSONL stream and deterministic
 //! fakes only. Nothing here commands equipment or moves a robot, and the
@@ -44,6 +50,7 @@ pub mod model;
 pub mod overlay;
 mod reanchor;
 pub mod units;
+pub mod video;
 
 pub use adapter::{
     FakeExecutor, FakeObservationSource, FakeOutcome, FakeReading, LineError, ObservationSource,
@@ -62,6 +69,10 @@ pub use model::{
     VERSION, ValueKind, ViewSettings,
 };
 pub use reanchor::{BindingReanchor, ReanchorReport, reanchor_bindings};
+pub use video::{
+    FilmingList, QuestionOptions, Recording, VideoImport, VideoImportOptions, VideoImportReport,
+    VideoQuestion, VideoReadings, import_readings, parse_readings, video_question, video_requests,
+};
 
 use crate::sdk::{IndexOptions, IndexedDocument};
 

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/inspection-video-readings-1.0.schema.json",
+  "title": "Instrument readings from an inspection video",
+  "description": "What a model reports after reading the instruments of an equipment drawing in a recording of an inspection round, for the question docsvg binding video-question writes. docsvg binding import-video turns each reading into an observation with provenance inferred and evidence of kind video (the recording's SHA-256 and the seconds), never the video itself. A reading of a point the binding does not have, outside the recording or only heard is not made an observation; a value with a status other than ok is dropped; sounds are kept as notes, never as values. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "recording_sha256", "readings", "audio_cues"],
+  "properties": {
+    "schema": {"const": "document-svg/inspection-video-readings"},
+    "schema_version": {"const": "1.0"},
+    "recording_sha256": {"type": ["string", "null"], "description": "The recording the question named, as given there; another one is refused."},
+    "readings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["point_id", "value", "unit", "status", "confidence", "perceived", "evidence", "note"],
+        "properties": {
+          "point_id": {"type": "string", "description": "The point_id or tag the question listed."},
+          "value": {"type": ["number", "string", "null"], "description": "As shown: a number, or a state for a state point. null unless status is ok."},
+          "unit": {"type": ["string", "null"], "description": "As printed on the dial or display."},
+          "status": {"enum": ["ok", "unreadable", "no_image", "glare", "occluded", "target_not_found", "unit_unknown"], "description": "Anything but ok carries no value."},
+          "confidence": {"type": ["number", "null"], "description": "As the model gives it; not a probability."},
+          "perceived": {"enum": ["seen", "heard"], "description": "heard: only heard (someone reading it aloud); kept as a note, never as a value."},
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["start_seconds", "end_seconds"],
+            "properties": {
+              "start_seconds": {"type": "number", "minimum": 0, "description": "Seconds from the start of the recording."},
+              "end_seconds": {"type": "number", "minimum": 0, "description": "Seconds from the start of the recording, not before start_seconds."}
+            }
+          },
+          "note": {"type": ["string", "null"], "description": "What made the reading hard, kept as a note."}
+        }
+      }
+    },
+    "audio_cues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["point_id", "start_seconds", "end_seconds", "note"],
+        "properties": {
+          "point_id": {"type": ["string", "null"], "description": "The point the sound is about, if any."},
+          "start_seconds": {"type": "number", "minimum": 0},
+          "end_seconds": {"type": "number", "minimum": 0},
+          "note": {"type": "string", "description": "An alarm, an unusual noise or words heard; never a value."}
+        }
+      }
+    }
+  }
+}

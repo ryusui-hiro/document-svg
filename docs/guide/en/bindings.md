@@ -33,7 +33,7 @@ The folder holds:
 |---|---|
 | `state.json` | Per binding: where the element is, its state, the value in the binding's unit, the observation used with its times, provenance, pictures and calibration revision, its age, and the last usable value when the current reading is not usable. Also the observations set aside and why. |
 | `requests.json` | The re-observation requests, ready or held. |
-| `overlay-page-0001.svg` | The page, unchanged, with each bound element outlined in the colour of its state and labelled with its value, provenance and age. Dashed outlines are inferred or stale readings; bindings that could not be placed are listed at the foot. |
+| `overlay-page-0001.svg` | The page, unchanged, with each bound element outlined in the colour of its state and labelled with its value, provenance and age. An inferred value is labelled `estimated`, and a reading from a recording gives its time (`video 0:12–0:14.5`). Dashed outlines are inferred or stale readings; bindings that could not be placed are listed at the foot. |
 | `annotations.json` | The same states as an SDK annotation sidecar, for `docsvg annotate` and other SDK clients. |
 
 `docsvg binding check binding.json --drawing skid-rev-a.svg` checks the document and finds each element without any observations.
@@ -76,6 +76,8 @@ The schema is `schemas/observation-binding-1.0.schema.json` (`docsvg binding sch
 
 `provenance` says where the value came from: `measured` (a calibrated sensor), `device_reported` (read out from a digital device), `inferred` (estimated from an image, for example by a model) or `manual`. It is kept on the state, the overlay and the sidecar. `status` other than `ok` (`unreadable`, `no_image`, `glare`, `occluded`, `target_not_found`, `unit_unknown`) carries no value, and no state is ever shown as zero.
 
+Evidence from a recording names the stretch it rests on: `{"kind": "video", "uri": "round-12.mp4", "sha256": "<the recording's SHA-256>", "start_seconds": 12.0, "end_seconds": 14.5}`; the recording itself is never embedded. `notes` keeps remarks such as a sound heard or a value that was dropped, and is never a value. Both fields are optional, so observation files written before them read unchanged.
+
 ## States and the order of readings {#states}
 
 | State | Has a value | Means |
@@ -114,6 +116,45 @@ docsvg binding reconcile --binding binding-rev-b.json --ledger ledger.json \
 
 The ledger matches results to requests by id. A request submitted again and a result reported twice count once; a different result for the same request is added beside the first; results for unknown requests are kept apart. A request whose binding now has another revision, another drawing or no longer exists is `superseded` and is not to be sent; results that still arrive for it are recorded with their observations. A result is a line such as `{"request_id": "rq-…", "status": "completed", "observation_ids": ["obs-101"], "reported_at": "…", "binding_revision": 3}`; the executor that carries out the request, and the observations it brings back, are yours.
 
+## Readings from an inspection video {#video}
+
+A model that can watch a recording of an inspection round (find where each gauge is in view, look again at a higher frame rate or a crop, hear an alarm) can read the gauges of a drawing for you. docsvg writes the question, turns the answers into observations and evaluates them as any others; it calls no model and never reads, uploads or embeds the video.
+
+```bash
+docsvg binding video-question binding.json --recording round-12.mp4 \
+  --duration-seconds 180 --output question.json
+```
+
+The question lists per point the tag printed on the drawing, the equipment, the label, the unit and, for a state point, every state it may take. It **never** holds the normal range or the normal states, so the reading is not pulled towards them; a test checks this. It also holds fixed instructions (`prompt_version`) and the answer's schema (`docsvg binding schema --readings`, `schemas/inspection-video-readings-1.0.schema.json`: every field required and optional ones `null`, for strict Structured Outputs). `--recording` is only hashed; `--recording-sha256` gives the hash instead. `--requests state/requests.json` asks only about the points of ready requests: the next round.
+
+Your app sends the question and the video to the model, only when you decide the recording may leave the site. Each reading in the answer is a point, a value and unit or a status (`glare`, `occluded`, `unreadable`, `no_image`, `target_not_found`, `unit_unknown`), the confidence, whether it was seen or only heard, and `evidence` with `start_seconds` and `end_seconds`; sounds go in `audio_cues`.
+
+```bash
+docsvg binding import-video binding.json --answers answers.json \
+  --recording round-12.mp4 --question question.json \
+  --started-at 2026-12-01T09:55:00Z --clock synced --received-at 2026-12-01T09:58:00Z \
+  --model video-reader --run-id run-1 --output video-obs.jsonl --report import.json
+```
+
+```text
+6 reading(s): 4 observation(s) (3 value(s), all inferred; 1 status(es)), 2 dropped, 0 point(s) not answered, 3 sound(s) kept as notes; written to video-obs.jsonl
+  dropped #1 "PG-101": only heard: kept as a note, since a sound is never taken as a value
+  dropped #5 "PI-999": the binding has no such point or tag
+```
+
+- **Every value is `inferred`**, whatever the answer says, with `source` holding the adapter (`inspection-video`), the model and the run id.
+- **Time.** `observed_at` is `--started-at` plus the reading's `start_seconds`, with the recorder's `--clock`. An `unsynced` clock is kept out of ordering as for any observation; without `--started-at` there is no `observed_at` and readings are ordered by arrival.
+- **Nothing is made up.** A point the binding does not have (by point id or tag), a reading with no seconds or past `--duration-seconds`, and a value only heard are not observations; the report lists them under `dropped` with the reason. A point asked about and not answered gets no observation, so it shows as `missing` or its last reading; the report lists it under `not_answered`. A value given with a status other than `ok` is dropped, `ok` with no value becomes `unreadable`, an unknown status becomes `unreadable`, and each of these is written in the observation's `notes`. A value in a unit that does not convert is left for `evaluate` to call `unit_mismatch`.
+- **Sounds are notes.** An alarm, an unusual noise or someone reading a gauge aloud is kept in the report and in the `notes` of that point's observations, never as a value.
+
+Then evaluate as usual. The overlay labels each value `estimated` with its video time (`ok · estimated · video 0:12–0:14.5 · 4 min ago`), keeps inferred outlines dashed, and writes `data-video-start-seconds`, `data-video-end-seconds` and `data-video-sha256`; `annotations.json` cites the stretch as `media_time_range` evidence.
+
+```bash
+docsvg binding video-requests binding.json --state state/state.json --output film-next.json
+```
+
+lists the re-observation requests as the instruments to film on the next round, ready ones first, each with its tag and where in the last recording it was read (`last_seen`). They are still requests for an observation: they never command equipment or move a robot.
+
 ## From Rust and AI agents {#api}
 
 ```rust
@@ -128,7 +169,7 @@ for state in &evaluated.evaluation.states {
 }
 ```
 
-`binding::reanchor_bindings` and `binding::reconcile` are the other two steps. `binding::adapter` holds the `ObservationSource` and `ReobserveExecutor` traits, the recorded JSONL adapter and deterministic fakes for tests. `docsvg mcp` offers `evaluate_bindings`, which returns the overlay as a picture and the evaluation as JSON and writes nothing.
+`binding::reanchor_bindings` and `binding::reconcile` are the other two steps; `binding::video_question`, `binding::import_readings` and `binding::video_requests` (module `binding::video`) are the inspection video's. `binding::adapter` holds the `ObservationSource` and `ReobserveExecutor` traits, the recorded JSONL adapter and deterministic fakes for tests. `docsvg mcp` offers `evaluate_bindings`, which returns the overlay as a picture and the evaluation as JSON and writes nothing.
 
 ## Pitfalls {#pitfalls}
 
@@ -140,6 +181,9 @@ for state in &evaluated.evaluation.states {
 
 > [!WARNING]
 > **An inferred value is an estimate.** A value read from a picture can be wrong even when it is within range. Its provenance, confidence and picture are kept so a person can check it; docsvg does not judge how well it was read.
+
+> [!WARNING]
+> **A model's reading of a video is not verified here.** No model was run for these tests: the answers are fake. How long or large a recording a model takes, and how well it reads gauges through camera shake, reflections or a dirty glass, are not known; do not take the confidence as accuracy. Send a site's recording to an outside service only when your organisation allows it and you mean to.
 
 > [!WARNING]
 > **Only real-world tests show real-world behaviour.** docsvg is tested with synthetic drawings, recorded observations and fake executors. Robot, camera and model integrations, clock synchronisation in the field and calibration are not verified here.

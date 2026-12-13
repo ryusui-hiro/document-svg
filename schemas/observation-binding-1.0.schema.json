@@ -118,9 +118,12 @@
       "properties": {
         "kind": {"type": "string", "description": "image, video, raw or a client's own."},
         "uri": {"type": "string"},
-        "sha256": {"type": "string"},
-        "media_type": {"type": "string"}
-      }
+        "sha256": {"type": "string", "description": "SHA-256 of the file; for a stretch of a recording, of the recording."},
+        "media_type": {"type": "string"},
+        "start_seconds": {"type": "number", "minimum": 0, "description": "For a recording: where the stretch the observation rests on starts, in seconds from its start. The recording itself is never embedded."},
+        "end_seconds": {"type": "number", "minimum": 0, "description": "For a recording: where the stretch ends, not before start_seconds."}
+      },
+      "dependentRequired": {"start_seconds": ["end_seconds"], "end_seconds": ["start_seconds"]}
     },
     "observation_source": {
       "type": "object",
@@ -156,7 +159,8 @@
         "provenance": {"$ref": "#/$defs/provenance"},
         "confidence": {"type": "number", "description": "As the producer gave it; reported apart from the threshold evaluation."},
         "source": {"$ref": "#/$defs/observation_source"},
-        "request_id": {"type": "string", "description": "The re-observation request this answers."}
+        "request_id": {"type": "string", "description": "The re-observation request this answers."},
+        "notes": {"type": "array", "items": {"type": "string"}, "description": "Remarks kept with the observation, such as a sound heard in the recording or why a reading was not taken; never a value."}
       }
     },
     "reason": {"enum": ["missing", "unreadable", "unit_mismatch", "stale", "out_of_range", "unexpected_state"]},
@@ -238,7 +242,7 @@
         "value": {"type": ["number", "string"], "description": "In the binding's unit. Present only for ok, out_of_range, unexpected_state and stale readings."},
         "unit": {"type": "string"},
         "display": {"type": "string"},
-        "observation": {"type": "object", "description": "The observation used, with time_basis (observed or received), clock, provenance, read_status, raw_value, raw_unit, confidence, calibration_revision, frame_id, camera_id, evidence, source and request_id."},
+        "observation": {"type": "object", "description": "The observation used, with time_basis (observed or received), clock, provenance, read_status, raw_value, raw_unit, confidence, calibration_revision, frame_id, camera_id, evidence, source, request_id and notes."},
         "age_seconds": {"type": "number"},
         "stale_after_seconds": {"type": "integer"},
         "expected": {"$ref": "#/$defs/range"},

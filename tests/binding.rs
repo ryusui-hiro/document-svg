@@ -1185,3 +1185,651 @@ fn documents_follow_the_schema() {
         .collect();
     assert_eq!(names, PointState::NAMES);
 }
+
+// ---------------------------------------------------------------------------
+// Readings from an inspection video (#439): the question, fake model answers
+// in tests/fixtures/binding/video-answers.json, and the next round. No model,
+// network or video: the recording is named by the hash of a few bytes.
+
+use document_svg::binding::video::{self, DropReason};
+use document_svg::binding::{
+    ClockStatus, QuestionOptions, Recording, VideoImportOptions, VideoReadings,
+};
+
+/// A stand-in for a recording; only its hash is used.
+const RECORDING_BYTES: &[u8] = b"synthetic stand-in for an inspection recording, not a video\n";
+
+fn recording_sha256() -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(RECORDING_BYTES)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn video_answers() -> VideoReadings {
+    binding::parse_readings(&std::fs::read_to_string(fixture("video-answers.json")).unwrap())
+        .unwrap()
+}
+
+fn video_options() -> VideoImportOptions {
+    let mut options = VideoImportOptions {
+        recording: Recording {
+            sha256: recording_sha256(),
+            uri: Some("recordings/round-12.mp4".into()),
+            media_type: Some("video/mp4".into()),
+            duration_seconds: Some(180.0),
+        },
+        started_at: Some("2026-12-01T09:55:00Z".into()),
+        clock: ClockStatus::Synced,
+        received_at: "2026-12-01T09:58:00Z".into(),
+        ..VideoImportOptions::default()
+    };
+    options.source.model = Some("fake-video-reader".into());
+    options.source.run_id = Some("run-1".into());
+    options
+}
+
+#[test]
+fn video_readings_become_estimates_with_the_recording_time() {
+    let document = document();
+    let imported = binding::import_readings(&document, &video_answers(), &video_options()).unwrap();
+    // The same answer gives the same observations, byte for byte.
+    let again = binding::import_readings(&document, &video_answers(), &video_options()).unwrap();
+    assert_eq!(
+        binding::write_jsonl(&imported.observations),
+        binding::write_jsonl(&again.observations)
+    );
+    let report = &imported.report;
+    assert_eq!(report.summary.readings, 6);
+    assert_eq!(report.summary.observations, 4);
+    assert_eq!(report.summary.values, 3);
+    // The non-existent tag and the value only heard are not observations.
+    let dropped: Vec<(&str, DropReason)> = report
+        .dropped
+        .iter()
+        .map(|item| (item.point_id.as_str(), item.reason))
+        .collect();
+    assert_eq!(
+        dropped,
+        [
+            ("PG-101", DropReason::HeardOnly),
+            ("PI-999", DropReason::UnknownPoint)
+        ]
+    );
+    assert!(report.not_answered.is_empty());
+    assert_eq!(report.audio_cues.len(), 3);
+    for observation in &imported.observations {
+        assert_eq!(observation.provenance, Provenance::Inferred);
+        assert_eq!(observation.site.as_deref(), Some("plant-a"));
+        let evidence = &observation.evidence[0];
+        assert_eq!(evidence.kind, "video");
+        assert_eq!(evidence.uri, "recordings/round-12.mp4");
+        assert_eq!(
+            evidence.sha256.as_deref(),
+            Some(recording_sha256().as_str())
+        );
+        assert!(evidence.time_range().is_some());
+        let source = observation.source.as_ref().unwrap();
+        assert_eq!(source.adapter, "inspection-video");
+        assert_eq!(source.model.as_deref(), Some("fake-video-reader"));
+        assert_eq!(source.run_id.as_deref(), Some("run-1"));
+    }
+    let by_point = |point: &str| {
+        imported
+            .observations
+            .iter()
+            .find(|observation| observation.point_id == point)
+            .unwrap()
+    };
+    // observed_at is the recording's start plus the seconds read.
+    assert_eq!(
+        by_point("PG-101").observed_at.as_deref(),
+        Some("2026-12-01T09:55:12Z")
+    );
+    assert_eq!(
+        by_point("LG-201").observed_at.as_deref(),
+        Some("2026-12-01T09:56:15.500Z")
+    );
+    // A value given with glare is dropped; the tag found the state point.
+    let valve = by_point("XV-401.position");
+    assert_eq!(valve.status, ReadStatus::Glare);
+    assert_eq!(valve.value, None);
+    assert!(valve.notes.iter().any(|note| note.contains("dropped")));
+    // Sounds are notes on the point's observation, never values.
+    assert_eq!(by_point("PG-101").value, Some(json!(4.1)));
+    assert!(
+        by_point("PG-101")
+            .notes
+            .iter()
+            .any(|note| note.contains("heard, not seen: 4 bar"))
+    );
+    assert!(
+        by_point("TI-301")
+            .notes
+            .iter()
+            .any(|note| note.contains("high-temperature alarm"))
+    );
+
+    // Evaluated as any observations: a value, out of range, wrong unit, glare.
+    let drawn = drawing("plant-rev-a.svg", &document);
+    let evaluated = binding::evaluate_drawing(
+        &document,
+        &drawn,
+        &imported.observations,
+        &EvaluateOptions {
+            now: Some(NOW.into()),
+            capabilities: None,
+        },
+    )
+    .unwrap();
+    let evaluation = &evaluated.evaluation;
+    let pg = state(evaluation, "PG-101");
+    assert_eq!(pg.state, PointState::Ok);
+    assert_eq!(pg.value, Some(json!(410)));
+    assert_eq!(state(evaluation, "TI-301").state, PointState::OutOfRange);
+    assert_eq!(state(evaluation, "LG-201").state, PointState::UnitMismatch);
+    let xv = state(evaluation, "XV-401.position");
+    assert_eq!(xv.state, PointState::Unreadable);
+    assert_eq!(xv.value, None);
+    assert!(xv.display.contains("glare"), "{}", xv.display);
+    assert_eq!(
+        pg.observation.as_ref().unwrap().time_basis,
+        TimeBasis::Observed
+    );
+    assert!(!pg.observation.as_ref().unwrap().notes.is_empty());
+    assert_eq!(evaluation.requests.len(), 3);
+
+    // The overlay says the value is an estimate and when in the video.
+    let svg = &evaluated.overlays[0].1;
+    assert!(svg.contains("ok · estimated · video 0:12–0:14.5"), "{svg}");
+    assert!(svg.contains("out of range · estimated · video 0:41–0:43"));
+    assert!(svg.contains("unreadable · inferred · video 1:42–1:44"));
+    assert!(svg.contains("data-estimate=\"true\""));
+    assert!(svg.contains("data-video-start-seconds=\"12\" data-video-end-seconds=\"14.5\""));
+    assert!(svg.contains(&format!("data-video-sha256=\"{}\"", recording_sha256())));
+    // The sidecar cites the stretch of the recording as media_time_range.
+    let sidecar = serde_json::to_value(&evaluated.annotations).unwrap();
+    let pg_annotation = sidecar["annotations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|annotation| annotation["body"]["label"] == "ok")
+        .unwrap();
+    let evidence = &pg_annotation["origin"]["evidence"][0];
+    assert_eq!(evidence["kind"], "media_time_range");
+    assert_eq!(evidence["mediaSha256"], json!(recording_sha256()));
+    assert_eq!(evidence["startSeconds"], json!(12.0));
+    assert_eq!(evidence["endSeconds"], json!(14.5));
+    let validation = document_svg::sdk::validate(&sidecar, Some(&drawn.manifest), &drawn.indexes());
+    assert!(validation.valid, "{:?}", validation.issues);
+
+    // The next round: the requests as instruments and stretches to film.
+    let list = binding::video_requests(&document, evaluation);
+    assert_eq!(list.format, video::FILMING_FORMAT);
+    assert!(list.meaning.contains("never command equipment"));
+    let points: Vec<&str> = list
+        .items
+        .iter()
+        .map(|item| item.point_id.as_str())
+        .collect();
+    assert_eq!(points, ["LG-201", "TI-301", "XV-401.position"]);
+    let valve = &list.items[2];
+    assert_eq!(valve.tag.as_deref(), Some("XV-401"));
+    assert_eq!(valve.reason, RequestReason::Unreadable);
+    let seen = valve.last_seen.as_ref().unwrap();
+    assert_eq!((seen.start_seconds, seen.end_seconds), (102.0, 104.0));
+    assert_eq!(
+        seen.recording_sha256.as_deref(),
+        Some(recording_sha256().as_str())
+    );
+}
+
+/// Every key anywhere in a JSON value.
+fn keys(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, item) in map {
+                out.push(key.clone());
+                keys(item, out);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| keys(item, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn the_question_to_the_model_never_carries_the_normal_range() {
+    let mut document = document();
+    // Unmistakable bounds, so any trace of them would show.
+    document.bindings[0].expected = Some(binding::ExpectedRange {
+        min: Some(123_456.25),
+        max: Some(654_321.75),
+    });
+    document.bindings[3].expected_states = vec!["half-open-normal".into()];
+    document.bindings[3].states.push("half-open-normal".into());
+    let recording = Recording {
+        sha256: recording_sha256(),
+        duration_seconds: Some(180.0),
+        ..Recording::default()
+    };
+    let question =
+        binding::video_question(&document, &recording, &QuestionOptions::default()).unwrap();
+    assert_eq!(question.points.len(), 4);
+    let mut without_schema = serde_json::to_value(&question).unwrap();
+    without_schema
+        .as_object_mut()
+        .unwrap()
+        .remove("answer_schema");
+    let text = serde_json::to_string(&without_schema).unwrap();
+    assert!(
+        !text.contains("123456") && !text.contains("654321"),
+        "{text}"
+    );
+    let mut names = Vec::new();
+    keys(&without_schema, &mut names);
+    for forbidden in [
+        "expected",
+        "expected_states",
+        "min",
+        "max",
+        "stale_after_seconds",
+    ] {
+        assert!(!names.iter().any(|name| name == forbidden), "{forbidden}");
+    }
+    // The points hold tags, units and possible states only: no number.
+    for point in serde_json::to_value(&question.points)
+        .unwrap()
+        .as_array()
+        .unwrap()
+    {
+        for (key, value) in point.as_object().unwrap() {
+            assert!(
+                value.is_string()
+                    || value
+                        .as_array()
+                        .is_some_and(|items| items.iter().all(Value::is_string)),
+                "{key}: {value}"
+            );
+        }
+    }
+    assert!(!question.instructions.chars().any(|c| c.is_ascii_digit()));
+    let pg = &question.points[0];
+    assert_eq!(
+        (pg.tag.as_deref(), pg.unit.as_deref()),
+        (Some("PG-101"), Some("kPa"))
+    );
+    // A state point lists every state it may take, not which are normal.
+    let valve = &question.points[3];
+    assert_eq!(valve.tag.as_deref(), Some("XV-401"));
+    assert_eq!(
+        valve.states,
+        ["open", "closed", "travel", "half-open-normal"]
+    );
+    assert_eq!(
+        question.answer_schema,
+        serde_json::from_str::<Value>(video::READINGS_SCHEMA).unwrap()
+    );
+
+    // The next round asks only about the points of ready requests.
+    let drawn = drawing("plant-rev-a.svg", &document);
+    let evaluation = run(&document, &drawn, &observations(), NOW);
+    let ready: BTreeMap<String, ()> = evaluation
+        .requests
+        .iter()
+        .filter(|request| request.dispatch == Dispatch::Ready)
+        .map(|request| (request.point_id.clone(), ()))
+        .collect();
+    let next = binding::video_question(
+        &document,
+        &recording,
+        &QuestionOptions {
+            points: Vec::new(),
+            requests: Some(evaluation.requests.clone()),
+        },
+    )
+    .unwrap();
+    let asked: Vec<String> = next
+        .points
+        .iter()
+        .map(|point| point.point_id.clone())
+        .collect();
+    let mut expected: Vec<String> = ready.into_keys().collect();
+    expected.sort();
+    let mut sorted = asked.clone();
+    sorted.sort();
+    assert_eq!(sorted, expected);
+    assert!(
+        binding::video_question(
+            &document,
+            &recording,
+            &QuestionOptions {
+                points: vec!["PI-999".into()],
+                requests: None,
+            },
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn video_evidence_follows_the_schema_and_old_observations_still_read() {
+    let root: Value = serde_json::from_str(binding::SCHEMA).unwrap();
+    let document = document();
+    let imported = binding::import_readings(&document, &video_answers(), &video_options()).unwrap();
+    let jsonl = binding::write_jsonl(&imported.observations);
+    for line in jsonl.lines() {
+        let value: Value = serde_json::from_str(line).unwrap();
+        check(&root, Some("observation"), &value);
+        // The recording is named, never embedded.
+        assert!(!line.contains("data:"), "{line}");
+        assert!(line.len() < 1_000, "{line}");
+    }
+    assert!(!jsonl.contains(std::str::from_utf8(RECORDING_BYTES).unwrap().trim()));
+    let schema_evidence = &root["$defs"]["evidence"]["properties"];
+    assert_eq!(schema_evidence["start_seconds"]["minimum"], json!(0));
+    assert_eq!(schema_evidence["end_seconds"]["type"], json!("number"));
+    let drawn = drawing("plant-rev-a.svg", &document);
+    let evaluation = run(&document, &drawn, &imported.observations, NOW);
+    check(
+        &root,
+        Some("evaluation"),
+        &serde_json::to_value(&evaluation).unwrap(),
+    );
+    // The answer fixture follows the readings schema, and the schema is
+    // strict-mode shaped: every property required, no extra ones.
+    let readings: Value = serde_json::from_str(video::READINGS_SCHEMA).unwrap();
+    let answer: Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("video-answers.json")).unwrap())
+            .unwrap();
+    let mut problems = Vec::new();
+    validate(&readings, &readings, &answer, "$", &mut problems);
+    assert!(problems.is_empty(), "{problems:#?}");
+    fn strict(schema: &Value, at: &str) {
+        if let Some(properties) = schema["properties"].as_object() {
+            assert_eq!(schema["additionalProperties"], json!(false), "{at}");
+            let required: Vec<&str> = schema["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|key| key.as_str().unwrap())
+                .collect();
+            for (key, property) in properties {
+                assert!(required.contains(&key.as_str()), "{at}.{key}");
+                strict(property, &format!("{at}.{key}"));
+            }
+        }
+        if let Some(items) = schema.get("items") {
+            strict(items, &format!("{at}[]"));
+        }
+    }
+    strict(&readings, "$");
+
+    // Observation files written before video evidence read unchanged, and
+    // write back without the new fields.
+    let text = std::fs::read_to_string(fixture("observations.jsonl")).unwrap();
+    let old = observations();
+    assert_eq!(
+        old.len(),
+        text.lines().filter(|line| !line.trim().is_empty()).count()
+    );
+    for observation in &old {
+        assert!(observation.notes.is_empty());
+        assert!(
+            observation
+                .evidence
+                .iter()
+                .all(|evidence| evidence.time_range().is_none())
+        );
+        let written = serde_json::to_string(observation).unwrap();
+        for new_field in ["notes", "start_seconds", "end_seconds"] {
+            assert!(!written.contains(new_field), "{written}");
+        }
+    }
+}
+
+#[test]
+fn the_recorder_clock_and_the_recording_bound_what_is_imported() {
+    let document = document();
+    let drawn = drawing("plant-rev-a.svg", &document);
+    // An unsynced recorder: observed_at is kept but not used for ordering.
+    let mut options = video_options();
+    options.clock = ClockStatus::Unsynced;
+    let imported = binding::import_readings(&document, &video_answers(), &options).unwrap();
+    assert!(
+        imported
+            .observations
+            .iter()
+            .all(|observation| observation.clock == ClockStatus::Unsynced
+                && observation.observed_at.is_some())
+    );
+    let evaluation = run(&document, &drawn, &imported.observations, NOW);
+    assert_eq!(
+        state(&evaluation, "PG-101")
+            .observation
+            .as_ref()
+            .unwrap()
+            .time_basis,
+        TimeBasis::Received
+    );
+    // No start time: no observed_at, ordered by arrival.
+    let mut options = video_options();
+    options.started_at = None;
+    let imported = binding::import_readings(&document, &video_answers(), &options).unwrap();
+    assert!(
+        imported
+            .observations
+            .iter()
+            .all(|observation| observation.observed_at.is_none())
+    );
+    assert!(
+        imported
+            .report
+            .notes
+            .iter()
+            .any(|note| note.contains("received_at"))
+    );
+    // A shorter recording: readings past its end are refused.
+    let mut options = video_options();
+    options.recording.duration_seconds = Some(60.0);
+    let imported = binding::import_readings(&document, &video_answers(), &options).unwrap();
+    let outside: Vec<&str> = imported
+        .report
+        .dropped
+        .iter()
+        .filter(|item| item.reason == DropReason::OutsideRecording)
+        .map(|item| item.point_id.as_str())
+        .collect();
+    assert_eq!(outside, ["LG-201", "XV-401"]);
+    assert_eq!(imported.report.not_answered, ["LG-201", "XV-401.position"]);
+    // Another recording, a bad hash or a bad time is refused outright.
+    let mut answer = video_answers();
+    answer.recording_sha256 = Some("0".repeat(64));
+    assert!(binding::import_readings(&document, &answer, &video_options()).is_err());
+    let mut options = video_options();
+    options.recording.sha256 = "not-a-hash".into();
+    assert!(binding::import_readings(&document, &video_answers(), &options).is_err());
+    let mut options = video_options();
+    options.received_at = "yesterday".into();
+    assert!(binding::import_readings(&document, &video_answers(), &options).is_err());
+    // No value with ok, an unknown status or a missing time is never a value.
+    let answer = binding::parse_readings(concat!(
+        "{\"point_id\":\"PG-101\",\"status\":\"ok\",\"evidence\":{\"start_seconds\":1,\"end_seconds\":2}}\n",
+        "{\"point_id\":\"LG-201\",\"value\":40,\"unit\":\"%\",\"status\":\"blurry\",\"evidence\":{\"start_seconds\":3,\"end_seconds\":4}}\n",
+        "{\"point_id\":\"TI-301\",\"value\":60,\"unit\":\"degC\"}\n",
+        "{\"point_id\":\"\",\"value\":1,\"evidence\":{\"start_seconds\":5,\"end_seconds\":6}}\n",
+    ))
+    .unwrap();
+    let mut options = video_options();
+    options.asked = Some(vec!["PG-101".into(), "LG-201".into(), "TI-301".into()]);
+    let imported = binding::import_readings(&document, &answer, &options).unwrap();
+    assert_eq!(imported.observations.len(), 2);
+    assert!(
+        imported
+            .observations
+            .iter()
+            .all(|observation| observation.status == ReadStatus::Unreadable
+                && observation.value.is_none())
+    );
+    assert!(imported.observations[1].notes[0].contains("\"blurry\""));
+    let reasons: Vec<DropReason> = imported
+        .report
+        .dropped
+        .iter()
+        .map(|item| item.reason)
+        .collect();
+    assert_eq!(reasons, [DropReason::InvalidTimeRange, DropReason::NoPoint]);
+    assert_eq!(imported.report.not_answered, ["TI-301"]);
+    assert!(binding::parse_readings("{\"schema\": \"something-else\"}").is_err());
+}
+
+#[test]
+fn the_command_line_asks_imports_and_lists_the_next_round() {
+    let folder = tempfile::tempdir().unwrap();
+    let docsvg = env!("CARGO_BIN_EXE_docsvg");
+    let recording = folder.path().join("round-12.mp4");
+    std::fs::write(&recording, RECORDING_BYTES).unwrap();
+    let question = folder.path().join("question.json");
+    let asked = Command::new(docsvg)
+        .args(["binding", "video-question"])
+        .arg(fixture("binding.json"))
+        .arg("--recording")
+        .arg(&recording)
+        .args(["--duration-seconds", "180", "--output"])
+        .arg(&question)
+        .output()
+        .unwrap();
+    assert!(
+        asked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&asked.stderr)
+    );
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(&question).unwrap()).unwrap();
+    assert_eq!(written["format"], video::QUESTION_FORMAT);
+    assert_eq!(written["recording"]["sha256"], json!(recording_sha256()));
+    assert!(!written.to_string().contains("\"expected\""));
+
+    let observations = folder.path().join("obs.jsonl");
+    let report = folder.path().join("import.json");
+    let imported = Command::new(docsvg)
+        .args(["binding", "import-video"])
+        .arg(fixture("binding.json"))
+        .arg("--answers")
+        .arg(fixture("video-answers.json"))
+        .arg("--recording")
+        .arg(&recording)
+        .arg("--question")
+        .arg(&question)
+        .args([
+            "--started-at",
+            "2026-12-01T09:55:00Z",
+            "--clock",
+            "synced",
+            "--received-at",
+            "2026-12-01T09:58:00Z",
+            "--model",
+            "fake-video-reader",
+            "--run-id",
+            "run-1",
+            "--output",
+        ])
+        .arg(&observations)
+        .arg("--report")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&imported.stdout);
+    assert!(
+        stdout.contains("4 observation(s) (3 value(s), all inferred"),
+        "{stdout}"
+    );
+    let written: Vec<Observation> = binding::read_records(
+        "observations",
+        &std::fs::read_to_string(&observations).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(written.len(), 4);
+    assert_eq!(written[0].evidence[0].uri, "round-12.mp4");
+    let report: Value = serde_json::from_str(&std::fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(report["format"], video::REPORT_FORMAT);
+    assert_eq!(report["summary"]["dropped"], 2);
+
+    let state = folder.path().join("state");
+    let evaluated = Command::new(docsvg)
+        .args(["binding", "evaluate"])
+        .arg(fixture("binding.json"))
+        .arg("--drawing")
+        .arg(fixture("plant-rev-a.svg"))
+        .arg("--observations")
+        .arg(&observations)
+        .args([
+            "--now",
+            NOW,
+            "--capability",
+            "gauge-photo",
+            "--capability",
+            "digital-read",
+            "--output",
+        ])
+        .arg(&state)
+        .output()
+        .unwrap();
+    assert!(evaluated.status.success());
+    let stdout = String::from_utf8_lossy(&evaluated.stdout);
+    assert!(
+        stdout.contains("1 ok, 1 out_of_range, 1 unit_mismatch, 1 unreadable"),
+        "{stdout}"
+    );
+    let overlay = std::fs::read_to_string(state.join("overlay-page-0001.svg")).unwrap();
+    assert!(overlay.contains("estimated · video 0:12–0:14.5"));
+
+    let listed = Command::new(docsvg)
+        .args(["binding", "video-requests"])
+        .arg(fixture("binding.json"))
+        .arg("--state")
+        .arg(state.join("state.json"))
+        .output()
+        .unwrap();
+    assert!(listed.status.success());
+    let list: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(list["items"].as_array().unwrap().len(), 3);
+    assert_eq!(list["items"][0]["last_seen"]["start_seconds"], json!(75.5));
+
+    // The next round's question asks only about the requested points.
+    let next = Command::new(docsvg)
+        .args(["binding", "video-question"])
+        .arg(fixture("binding.json"))
+        .args(["--recording-sha256", &recording_sha256(), "--requests"])
+        .arg(state.join("requests.json"))
+        .output()
+        .unwrap();
+    assert!(
+        next.status.success(),
+        "{}",
+        String::from_utf8_lossy(&next.stderr)
+    );
+    let next: Value = serde_json::from_slice(&next.stdout).unwrap();
+    let points: Vec<&str> = next["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| point["point_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(points, ["LG-201", "TI-301", "XV-401.position"]);
+
+    let schema = Command::new(docsvg)
+        .args(["binding", "schema", "--readings"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(schema.stdout).unwrap(),
+        video::READINGS_SCHEMA
+    );
+}

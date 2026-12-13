@@ -33,7 +33,9 @@ pub fn state_colour(state: PointState) -> &'static str {
 
 /// An SVG the size of `page` with every resolved binding of that page
 /// drawn: solid outlines for measured and device-reported values, dashed
-/// for values inferred from images and for stale ones. Bindings that did not
+/// for values inferred from images or recordings and for stale ones. An
+/// inferred value is labelled `estimated`, and a reading that rests on a
+/// stretch of a recording gives its time (`video 0:12–0:15`). Bindings that did not
 /// resolve are listed at the foot of the page instead, since there is no
 /// place to draw them.
 #[must_use]
@@ -125,6 +127,13 @@ fn draw_state(svg: &mut String, page: &PageManifest, state: &BindingState, bbox:
         .as_ref()
         .is_some_and(|observation| observation.provenance == super::model::Provenance::Inferred);
     let dashed = inferred || state.flags.contains(&PointState::Stale);
+    // The stretch of a recording the reading rests on, if it names one.
+    let video = state.observation.as_ref().and_then(|observation| {
+        observation
+            .evidence
+            .iter()
+            .find_map(|evidence| evidence.time_range().map(|range| (evidence, range)))
+    });
     let pad = 3.0;
     let (x, y) = (bbox.x - pad, bbox.y - pad);
     let (width, height) = (bbox.width + 2.0 * pad, bbox.height + 2.0 * pad);
@@ -138,11 +147,28 @@ fn draw_state(svg: &mut String, page: &PageManifest, state: &BindingState, bbox:
         state
             .observation
             .as_ref()
-            .map(|observation| format!(
-                " data-observation-id=\"{}\" data-provenance=\"{}\"",
-                escape(&observation.observation_id),
-                observation.provenance.name()
-            ))
+            .map(|observation| {
+                let mut attributes = format!(
+                    " data-observation-id=\"{}\" data-provenance=\"{}\"",
+                    escape(&observation.observation_id),
+                    observation.provenance.name()
+                );
+                if inferred && state.value.is_some() {
+                    attributes.push_str(" data-estimate=\"true\"");
+                }
+                if let Some((evidence, (start, end))) = video {
+                    let _ = write!(
+                        attributes,
+                        " data-video-start-seconds=\"{}\" data-video-end-seconds=\"{}\"",
+                        seconds_number(start),
+                        seconds_number(end)
+                    );
+                    if let Some(sha256) = &evidence.sha256 {
+                        let _ = write!(attributes, " data-video-sha256=\"{}\"", escape(sha256));
+                    }
+                }
+                attributes
+            })
             .unwrap_or_default()
     );
     let _ = writeln!(
@@ -164,7 +190,21 @@ fn draw_state(svg: &mut String, page: &PageManifest, state: &BindingState, bbox:
     let mut second = state.state.name().replace('_', " ");
     if let Some(observation) = &state.observation {
         second.push_str(" · ");
-        second.push_str(&observation.provenance.name().replace('_', " "));
+        // A value a model or a person read from a picture or a recording is
+        // an estimate, and says so.
+        if inferred && state.value.is_some() {
+            second.push_str("estimated");
+        } else {
+            second.push_str(&observation.provenance.name().replace('_', " "));
+        }
+    }
+    if let Some((_, (start, end))) = video {
+        second.push_str(" · video ");
+        second.push_str(&video_time(start));
+        if end > start {
+            second.push('–');
+            second.push_str(&video_time(end));
+        }
     }
     if let Some(age) = state.age_seconds {
         second.push_str(" · ");
@@ -218,6 +258,32 @@ fn age_text(seconds: f64) -> String {
     }
 }
 
+/// Seconds into a recording as `m:ss` (`h:mm:ss` from an hour), with
+/// tenths when they are not whole.
+fn video_time(seconds: f64) -> String {
+    let tenths = (seconds.max(0.0) * 10.0).round() as u64;
+    let (whole, tenth) = (tenths / 10, tenths % 10);
+    let (hours, minutes, rest) = (whole / 3_600, whole / 60 % 60, whole % 60);
+    let mut text = if hours > 0 {
+        format!("{hours}:{minutes:02}:{rest:02}")
+    } else {
+        format!("{minutes}:{rest:02}")
+    };
+    if tenth > 0 {
+        let _ = write!(text, ".{tenth}");
+    }
+    text
+}
+
+/// Seconds for an attribute, with up to three decimals.
+fn seconds_number(value: f64) -> String {
+    if !value.is_finite() {
+        return "0".into();
+    }
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 fn number(value: f64) -> String {
     if !value.is_finite() {
         return "0".into();
@@ -261,5 +327,10 @@ mod tests {
         assert_eq!(age_text(90_000.0), "25 h ago");
         assert_eq!(number(12.5), "12.5");
         assert_eq!(number(-0.001), "0");
+        assert_eq!(video_time(12.0), "0:12");
+        assert_eq!(video_time(74.55), "1:14.6");
+        assert_eq!(video_time(3_725.0), "1:02:05");
+        assert_eq!(seconds_number(12.25), "12.25");
+        assert_eq!(seconds_number(14.0), "14");
     }
 }

@@ -204,6 +204,8 @@ impl FakeObservationSource {
                     uri: format!("fake://images/{id}.jpg"),
                     sha256: None,
                     media_type: Some("image/jpeg".into()),
+                    start_seconds: None,
+                    end_seconds: None,
                 }]
             },
             value: reading.value.clone(),
@@ -218,6 +220,7 @@ impl FakeObservationSource {
                 run_id: None,
             }),
             request_id: request_id.map(str::to_string),
+            notes: Vec::new(),
         }
     }
 }

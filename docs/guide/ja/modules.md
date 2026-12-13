@@ -117,8 +117,8 @@ src/
 | `src/workcard/` | `docsvg workcard` のロボット作業カード。カードと仕様のモデル、レシピと注釈からの生成、今の版でのすべての根拠の検証、内容のダイジェストに結び付いたレビューと署名、観察結果による判定、`RobotAdapter` の境界とフェイクアダプターによる再開できる実行、印刷用のカード（`card.template.json`） |
 | `src/workcard_cli.rs` | `docsvg workcard` サブコマンド |
 | `src/workspace_cli.rs` | `docsvg workspace` のサブコマンド |
-| `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ |
-| `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド |
+| `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ、点検動画からの読み取り（`video.rs`：正常範囲を含めない動画読み取りモデルへの問い、その答えを録画のハッシュと秒を根拠にした推定の観測にする取り込み、要求を次に撮るものの一覧にする処理） |
+| `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド（`video-question`、`import-video`、`video-requests` と録画のハッシュ計算を含む） |
 | `src/work_cli.rs` | `docsvg work` サブコマンド。検証、計画、検査、シミュレーション、突き合わせ、G-code の書き出し |
 | `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
