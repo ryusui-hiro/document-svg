@@ -102,6 +102,7 @@ fn prompt_budget_and_pages() {
     let bundle: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(bundle["pages"].as_array().unwrap().len(), 1);
     assert_eq!(bundle["pages"][0]["number"], 2);
+    assert!(bundle["pages"][0].get("page_label").is_none());
     assert_eq!(bundle["omitted"], json!([1]));
     assert!(
         bundle["pages"][0]["svg"]
@@ -2119,5 +2120,164 @@ fn check_and_mcp_agree_on_captions_that_motion_does_not_time() {
         if *file == "moving.svg" {
             assert_eq!(output.status.code(), Some(1));
         }
+    }
+}
+
+// Synthetic PDF: indirect number-tree leaves, one repeated label, and
+// a prefix-only Arabic digit. No page has any footer to infer a label from.
+fn label_pdf(path: &Path, kind: &str) {
+    use lopdf::{Document, Object, dictionary};
+    let mut doc = Document::with_version("1.7");
+    let pages = doc.new_object_id();
+    let mut ids = Vec::<Object>::new();
+    for _ in 0..8 {
+        ids.push(
+            doc.add_object(dictionary! {
+                "Type"=>"Page", "Parent"=>pages,
+                "MediaBox"=>vec![0.into(),0.into(),100.into(),80.into()],
+                "Resources"=>dictionary!{}
+            })
+            .into(),
+        );
+    }
+    doc.objects.insert(
+        pages,
+        dictionary! {"Type"=>"Pages", "Kids"=>ids, "Count"=>8}.into(),
+    );
+    let root = doc.new_object_id();
+    let arabic = doc.add_object(lopdf::text_string("٤"));
+    let second = doc.add_object(dictionary! {"P"=>arabic});
+    let first = doc.add_object(dictionary! {
+        "Limits" => vec![0.into(), 2.into()],
+        "Nums" => vec![
+            0.into(), dictionary! { "S" => "r", "St" => 4 }.into(),
+            2.into(), second.into(),
+        ]
+    });
+    let last = doc.add_object(dictionary! {
+        "Limits" => vec![4.into(), 6.into()],
+        "Nums" => vec![
+            4.into(), dictionary! { "S" => "D", "P" => lopdf::text_string(" <&> "), "St" => 11 }.into(),
+            6.into(), dictionary! { "S" => "A", "St" => 27 }.into(),
+        ]
+    });
+    let labels = match kind {
+        "cycle" => dictionary! {"Kids"=>vec![root.into()]},
+        "huge" => {
+            dictionary! {"Nums"=>vec![0.into(), dictionary!{"S"=>"a", "St"=>i64::MAX}.into()]}
+        }
+        "duplicate" => {
+            dictionary! {"Nums"=>vec![0.into(),dictionary!{"S"=>"D"}.into(),0.into(),dictionary!{"S"=>"r"}.into()]}
+        }
+        "valid" => dictionary! {"Kids"=>vec![first.into(),last.into()]},
+        _ => unreachable!(),
+    };
+    doc.objects.insert(root, labels.into());
+    let catalog = doc.add_object(dictionary! {"Type"=>"Catalog","Pages"=>pages,"PageLabels"=>root});
+    doc.trailer.set("Root", catalog);
+    doc.save(path).unwrap();
+}
+
+#[test]
+fn pdf_display_labels_follow_physical_pages_not_the_other_way_round() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    label_pdf(&path.join("labels.pdf"), "valid");
+    let out = docsvg(
+        &[
+            "labels.pdf",
+            "--output",
+            "out",
+            "--jobs",
+            "2",
+            "--svgz",
+            "--json",
+        ],
+        path,
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    for (i, label) in ["iv", "v", "٤", "٤", " <&> 11", " <&> 12", "AA", "BB"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(report["pages"][i]["number"], i + 1);
+        assert_eq!(report["pages"][i]["source_report"]["page_label"], *label);
+    }
+    let sdk = document_svg::review::prompt(
+        &path.join("out"),
+        &Default::default(),
+        &document_svg::prompt::PromptOptions {
+            mode: document_svg::prompt::PromptMode::Text,
+            pages: Some(vec![3, 1, 3]),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        sdk.bundle
+            .pages
+            .iter()
+            .map(|p| (p.number, p.page_label.as_deref()))
+            .collect::<Vec<_>>(),
+        [(3, Some("٤")), (1, Some("iv")), (3, Some("٤"))]
+    );
+    for input in ["labels.pdf", "out"] {
+        let base = ["prompt", input, "--pages", "5,3,1,4", "--mode", "text"];
+        let (bundle, xml, md) = prompt_formats(&base, path);
+        assert_eq!(bundle["page_count"], 8);
+        assert_eq!(bundle["pages"].as_array().unwrap().len(), 4);
+        for (i, (number, label)) in [(5, " <&> 11"), (3, "٤"), (1, "iv"), (4, "٤")]
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(bundle["pages"][i]["number"], *number);
+            assert_eq!(bundle["pages"][i]["page_label"], *label);
+        }
+        assert!(xml.contains("<page_label> &lt;&amp;&gt; 11</page_label>"));
+        assert!(md.contains("PDF page label:\n\n     <&> 11\n"));
+        let read = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_pages","arguments":{"input":input,"mode":"text","pages":"5,3,1,4"}}});
+        assert_eq!(
+            mcp_replies(path, &[read])[0]["result"]["content"][0]["text"],
+            xml
+        );
+        let budget = (bundle["pages"][0]["approx_tokens"].as_u64().unwrap() - 1).to_string();
+        let mut args = base.to_vec();
+        args.extend(["--max-tokens", &budget]);
+        let (small, xml, _) = prompt_formats(&args, path);
+        assert_eq!(small["omitted"], json!([5, 3, 1, 4]));
+        assert!(!xml.contains("<page_label>"));
+    }
+}
+
+#[test]
+fn invalid_pdf_labels_are_not_extended_onto_other_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    for kind in ["cycle", "huge", "duplicate"] {
+        label_pdf(&dir.path().join("bad.pdf"), kind);
+        let out = docsvg(&["bad.pdf", "--output", kind, "--json"], dir.path());
+        assert!(
+            out.status.success(),
+            "{kind}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(
+            report["warnings"].to_string().contains("PageLabels"),
+            "{kind}: {report}"
+        );
+        assert_eq!(report["page_count"], 8);
+        assert!(
+            report["pages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p.get("source_report").is_none())
+        );
     }
 }

@@ -98,6 +98,7 @@ out/
 | `warnings` | Document-wide notes on anything approximated or left out. Empty does not guarantee a pixel-perfect match. |
 | `pages[].svg` | File name of the page (convert) or the complete SVG markup (preview). |
 | `pages[].width_points, height_points` | Page size in points (1 pt = 1/72 inch). |
+| `pages[].source_report.page_label` | Optional PDF display label from /PageLabels. For example, page 9 can show ٤. The prompt also includes page_label. Use the one-based physical number for --pages, not the label: labels can repeat and are never inferred from a footer. |
 | `pages[].warnings` | Notes for that page only. |
 | `source_format` | The format that was detected, such as pptx or pdf. |
 | `needs_review` | preview() only: true when the document or any page has a warning. |

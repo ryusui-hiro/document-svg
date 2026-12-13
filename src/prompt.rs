@@ -124,6 +124,9 @@ pub struct TextLine {
 #[derive(Clone, Debug, Serialize)]
 pub struct PromptPage {
     pub number: usize,
+    /// Explicit PDF display label, never a page selector or a unique ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_label: Option<String>,
     pub width: f64,
     pub height: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -234,9 +237,15 @@ pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
     Ok(listed_pages(directory)?.0)
 }
 
+#[derive(Clone, Debug, Default)]
+struct PageDetails {
+    warnings: Vec<String>,
+    label: Option<String>,
+}
+
 /// The pages of a folder as [`page_files`] finds them, each with the
-/// warnings its conversion manifest recorded for it, by position.
-fn listed_pages(directory: &Path) -> Result<(Vec<PathBuf>, Vec<Vec<String>>)> {
+/// warnings and label its conversion manifest recorded for it, by position.
+fn listed_pages(directory: &Path) -> Result<(Vec<PathBuf>, Vec<PageDetails>)> {
     let manifest = directory.join("conversion.json");
     match std::fs::read_to_string(&manifest) {
         Ok(text) => {
@@ -255,7 +264,7 @@ fn listed_pages(directory: &Path) -> Result<(Vec<PathBuf>, Vec<Vec<String>>)> {
             }
             let mut seen = std::collections::HashSet::new();
             let mut files = Vec::with_capacity(pages.len());
-            let mut warnings = Vec::with_capacity(pages.len());
+            let mut details = Vec::with_capacity(pages.len());
             for (index, page) in pages.iter().enumerate() {
                 let number = index + 1;
                 if let Some(reported) = page.get("number")
@@ -285,9 +294,17 @@ fn listed_pages(directory: &Path) -> Result<(Vec<PathBuf>, Vec<Vec<String>>)> {
                     )));
                 }
                 files.push(path);
-                warnings.push(strings(&page["warnings"]));
+                details.push(PageDetails {
+                    warnings: strings(&page["warnings"]),
+                    label: page["source_report"]["page_label"]
+                        .as_str()
+                        .filter(|label| {
+                            report["source_format"] == "pdf" && crate::pdf::labels::valid(label)
+                        })
+                        .map(str::to_owned),
+                });
             }
-            return Ok((files, warnings));
+            return Ok((files, details));
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => {
@@ -313,8 +330,8 @@ fn listed_pages(directory: &Path) -> Result<(Vec<PathBuf>, Vec<Vec<String>>)> {
             directory.display()
         )));
     }
-    let warnings = vec![Vec::new(); files.len()];
-    Ok((files, warnings))
+    let details = vec![PageDetails::default(); files.len()];
+    Ok((files, details))
 }
 
 /// The strings of a JSON list; anything else in it is skipped.
@@ -341,9 +358,9 @@ pub struct LoadedPages {
 /// the page data prevents unselected slots being used in another prompt.
 pub struct PreparedPrompt<'a> {
     loaded: LoadedPages,
-    /// The warnings recorded for each page, by original position; empty for
+    /// The warnings and label recorded for each page, by original position; empty for
     /// pages outside the selection.
-    page_warnings: Vec<Vec<String>>,
+    page_details: Vec<PageDetails>,
     options: &'a PromptOptions,
 }
 
@@ -355,10 +372,10 @@ impl<'a> PreparedPrompt<'a> {
         convert: &crate::ConvertOptions,
         options: &'a PromptOptions,
     ) -> Result<Self> {
-        let (loaded, page_warnings) = read_pages(input, convert, options.pages.as_deref())?;
+        let (loaded, page_details) = read_pages(input, convert, options.pages.as_deref())?;
         Ok(Self {
             loaded,
-            page_warnings,
+            page_details,
             options,
         })
     }
@@ -371,7 +388,7 @@ impl<'a> PreparedPrompt<'a> {
             loaded.source_format,
             &loaded.pages,
             loaded.warnings,
-            &self.page_warnings,
+            &self.page_details,
             self.options,
         )
     }
@@ -386,12 +403,12 @@ pub fn load_pages(input: &Path, convert: &crate::ConvertOptions) -> Result<Loade
 
 // Non-retained slots stay empty so the original page numbers and total
 // survive. Only PreparedPrompt can use such a result, with the same selection.
-// The second list holds each retained page's own warnings, by position.
+// The second list holds each retained page's warnings and label, by position.
 fn read_pages(
     input: &Path,
     convert: &crate::ConvertOptions,
     selection: Option<&[usize]>,
-) -> Result<(LoadedPages, Vec<Vec<String>>)> {
+) -> Result<(LoadedPages, Vec<PageDetails>)> {
     let keep = selection.map(|numbers| {
         numbers
             .iter()
@@ -415,16 +432,16 @@ fn read_pages(
             })
             .unwrap_or_default()
     };
-    // Drop the warnings of pages outside the selection, as their bytes are.
-    let select = |warnings: Vec<Vec<String>>| -> Vec<Vec<String>> {
-        warnings
+    // Drop the details of pages outside the selection, as their bytes are.
+    let select = |details: Vec<PageDetails>| -> Vec<PageDetails> {
+        details
             .into_iter()
             .enumerate()
             .map(|(index, list)| {
                 if retained(index + 1) {
                     list
                 } else {
-                    Vec::new()
+                    PageDetails::default()
                 }
             })
             .collect()
@@ -465,7 +482,7 @@ fn read_pages(
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .and_then(|entry| entry["title"].as_str().map(str::to_string))
             .unwrap_or(source);
-        let (files, page_warnings) = listed_pages(input)?;
+        let (files, page_details) = listed_pages(input)?;
         return Ok((
             LoadedPages {
                 source,
@@ -473,7 +490,7 @@ fn read_pages(
                 pages: read_all(files)?,
                 warnings,
             },
-            select(page_warnings),
+            select(page_details),
         ));
     }
     let is_svg = input.extension().is_some_and(|extension| {
@@ -487,23 +504,14 @@ fn read_pages(
                 pages: read_all(vec![input.to_path_buf()])?,
                 warnings: Vec::new(),
             },
-            vec![Vec::new()],
+            vec![PageDetails::default()],
         ));
     }
     let staging = tempfile::tempdir()?;
     let output = staging.path().join("pages");
     let report = crate::convert_path(input, &output, convert)?;
-    let pages = read_all(page_files(&output)?)?;
-    let mut page_warnings = vec![Vec::new(); pages.len()];
-    for page in report.pages {
-        if let Some(slot) = page
-            .number
-            .checked_sub(1)
-            .and_then(|index| page_warnings.get_mut(index))
-        {
-            *slot = page.warnings;
-        }
-    }
+    let (files, page_details) = listed_pages(&output)?;
+    let pages = read_all(files)?;
     Ok((
         LoadedPages {
             source,
@@ -513,7 +521,7 @@ fn read_pages(
             pages,
             warnings: report.warnings,
         },
-        select(page_warnings),
+        select(page_details),
     ))
 }
 
@@ -530,13 +538,13 @@ pub fn build(
 }
 
 /// [`build`], adding each selected page's own warnings, by original
-/// position in `page_warnings`, as `Page N: …` after the document's.
+/// position in `page_details`, as `Page N: …` after the document's.
 fn assemble(
     source: &str,
     source_format: Option<String>,
     pages: &[Vec<u8>],
     warnings: Vec<String>,
-    page_warnings: &[Vec<String>],
+    page_details: &[PageDetails],
     options: &PromptOptions,
 ) -> Result<PromptBundle> {
     let precision = options.precision.min(6);
@@ -646,8 +654,10 @@ fn assemble(
             let start = shrunk.find("<svg").unwrap_or(0);
             Some(shrunk[start..].to_string())
         };
+        let details = page_details.get(number - 1);
         let mut page = PromptPage {
             number,
+            page_label: details.and_then(|d| d.label.clone()),
             width,
             height,
             svg,
@@ -665,10 +675,9 @@ fn assemble(
         let notes: Vec<String> = if warned.contains(&number) {
             Vec::new()
         } else {
-            page_warnings
-                .get(number - 1)
+            details
                 .into_iter()
-                .flatten()
+                .flat_map(|d| &d.warnings)
                 .map(|warning| format!("Page {number}: {}", one_line(warning)))
                 .collect()
         };
@@ -749,6 +758,10 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
                     number(page.width, 1),
                     number(page.height, 1)
                 ));
+                if let Some(label) = &page.page_label {
+                    // Render untrusted labels as literal text, not Markdown.
+                    out.push_str(&format!("PDF page label:\n\n    {label}\n\n"));
+                }
                 if let Some(media) = &page.media {
                     out.push_str(&format!("Media: {media}\n\n"));
                 }
@@ -877,6 +890,9 @@ fn render_page_xml(page: &PromptPage) -> String {
         number(page.width, 1),
         number(page.height, 1)
     );
+    if let Some(label) = &page.page_label {
+        out.push_str(&format!("<page_label>{}</page_label>\n", escape(label)));
+    }
     if let Some(media) = &page.media {
         out.push_str(&format!("<media>{}</media>\n", escape(media)));
     }
@@ -1457,9 +1473,9 @@ mod tests {
         };
         let convert = crate::ConvertOptions::default();
         let prepared = PreparedPrompt::load(path, &convert, &options).unwrap();
-        assert_eq!(prepared.page_warnings.len(), 3);
+        assert_eq!(prepared.page_details.len(), 3);
         assert!(
-            prepared.page_warnings[2].is_empty(),
+            prepared.page_details[2].warnings.is_empty(),
             "page 3 is not asked for"
         );
         let bundle = prepared.build().unwrap();
