@@ -259,6 +259,52 @@ fn an_answer_made_on_another_revision_is_stale_and_abstaining_is_an_answer() {
 }
 
 #[test]
+fn a_previous_measurement_does_not_supply_the_next_numbers_unit() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="240" height="110">
+        <text x="10" y="20">10 kg 20</text>
+        <text x="10" y="50">2026年5月1日</text>
+        <text x="10" y="80">￥1,200</text>
+    </svg>"#;
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("measurements.svg");
+    std::fs::write(&input, svg).unwrap();
+    let doc = index(&input, "measurements");
+    let claim = |id: &str, quote: &str, value: u32, unit: &str| {
+        json!({
+            "id": id, "kind": "quoted", "text":format!("{value} {unit}"),
+            "values":[{"value":value,"unit":unit}],
+            "citations":[{"page":1,"quote":{"exact":quote}}]
+        })
+    };
+    let answer: GroundedAnswer = serde_json::from_value(json!({
+        "schemaVersion":"1.0", "document":{"documentId":doc.manifest.document_id},
+        "claims":[
+            claim("mass", "10 kg 20",10,"kg"),
+            claim("borrowed", "10 kg 20",20,"kg"),
+            claim("month", "2026年5月1日",5,"月"),
+            claim("as-year", "2026年5月1日",5,"年"),
+            claim("as-month", "2026年5月1日",1,"月"),
+            claim("yen", "￥1,200",1200,"¥")
+        ]
+    }))
+    .unwrap();
+    let report = grounding::verify(&answer, &doc.manifest, &doc.indexes());
+    for id in ["borrowed", "as-year", "as-month"] {
+        let claim = report.claim(id).unwrap();
+        assert_eq!(claim.status, ClaimStatus::UnitMismatch);
+        assert_eq!(claim.evidence[0].match_level, Some(MatchLevel::Exact));
+    }
+    let kept = grounding::kept_answer(&answer, &report);
+    assert_eq!(
+        kept.claims
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect::<Vec<_>>(),
+        ["mass", "month", "yen"]
+    );
+}
+
+#[test]
 fn a_pdf_report_is_checked_against_its_revisions() {
     let sdk_fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk/documents");
     let v1 = index(&sdk_fixtures.join("report-v1.pdf"), "fixture-report");
