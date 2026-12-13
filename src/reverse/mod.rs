@@ -915,11 +915,40 @@ pub fn svg_to_document(
     })
 }
 
+/// fontdb can map the generic family to a name that is not installed
+/// (e.g. Arial on a minimal Linux host). In that case usvg may discard the
+/// whole text run before it even looks for individual fallback glyphs.
+/// Keep existing system choices and explicit SVG families ahead of this.
+fn resolve_missing_sans_serif(db: &mut resvg::usvg::fontdb::Database) {
+    use resvg::usvg::fontdb::{Family, Query};
+    let available = |family| {
+        db.query(&Query {
+            families: &[family],
+            ..Query::default()
+        })
+        .is_some()
+    };
+    if !available(Family::SansSerif)
+        && let Some(name) = [
+            "Arial",
+            "Liberation Sans",
+            "DejaVu Sans",
+            "Noto Sans",
+            "Noto Sans CJK JP",
+        ]
+        .into_iter()
+        .find(|name| available(Family::Name(name)))
+    {
+        db.set_sans_serif_family(name);
+    }
+}
+
 pub(crate) fn system_render_options() -> resvg::usvg::Options<'static> {
     let mut options = resvg::usvg::Options::default();
     let db = SYSTEM_FONTDB.get_or_init(|| {
         let mut db = resvg::usvg::fontdb::Database::new();
         db.load_system_fonts();
+        resolve_missing_sans_serif(&mut db);
         db
     });
     *options.fontdb_mut() = db.clone();
@@ -2606,6 +2635,36 @@ fn write_pdf(pages: &[SvgPage], writer: &mut std::fs::File) -> Result<()> {
 #[cfg(test)]
 mod fallback_tests {
     use super::*;
+
+    #[test]
+    fn generic_sans_uses_an_installed_family_only_when_the_mapping_is_missing() {
+        use resvg::usvg::fontdb::{Database, FaceInfo, Family, ID, Language, Source};
+        let mut db = Database::new();
+        db.set_sans_serif_family("Absent");
+        resolve_missing_sans_serif(&mut db);
+        assert_eq!(db.family_name(&Family::SansSerif), "Absent");
+
+        // Only the family metadata is queried. No system font or font
+        // file is needed to verify the choice and the user's preference.
+        for name in ["DejaVu Sans", "Chosen Sans"] {
+            db.push_face_info(FaceInfo {
+                id: ID::dummy(),
+                source: Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
+                index: 0,
+                families: vec![(name.into(), Language::English_UnitedStates)],
+                post_script_name: name.into(),
+                style: Default::default(),
+                weight: Default::default(),
+                stretch: Default::default(),
+                monospaced: false,
+            });
+        }
+        resolve_missing_sans_serif(&mut db);
+        assert_eq!(db.family_name(&Family::SansSerif), "DejaVu Sans");
+        db.set_sans_serif_family("Chosen Sans");
+        resolve_missing_sans_serif(&mut db);
+        assert_eq!(db.family_name(&Family::SansSerif), "Chosen Sans");
+    }
 
     #[test]
     fn spooled_png_keeps_bytes_and_cleans_up() {
