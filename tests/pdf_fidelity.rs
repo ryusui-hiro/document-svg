@@ -1903,6 +1903,114 @@ fn embedded_truetype_page(
     )
 }
 
+#[test]
+fn a_failed_quote_reports_index_limits_without_guessing_text_from_outlines() {
+    use document_svg::sdk::{self, grounding};
+    use serde_json::json;
+
+    let mut pdf = PdfBuilder::new();
+    let program = font_test_data::font(None, false, false);
+    let file = pdf.stream("", &program);
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /Box /FontFile2 {file} 0 R >>"
+    ));
+    let image = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
+        &[0],
+    );
+    let resources = format!(
+        " /Font << /F1 << /Type /Font /Subtype /TrueType /BaseFont /Box /FirstChar 65 /LastChar 65 /Widths [500] /Encoding /WinAnsiEncoding /FontDescriptor {descriptor} 0 R >> /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /Im {image} 0 R >> "
+    );
+    let outlined = "BT /F1 20 Tf 10 150 Td (A) Tj ET";
+    let ordinary = "BT /F2 10 Tf 10 100 Td (12 mm) Tj ET";
+    let mixed = format!("{outlined} {ordinary}");
+    let contents = [
+        outlined,
+        "",
+        "q 30 0 0 30 20 50 cm /Im Do Q",
+        ordinary,
+        &mixed,
+        "10 10 40 40 re f",
+    ];
+    let pages = pdf.objects.len() + 1;
+    pdf.add("");
+    let mut kids = String::new();
+    for content in contents {
+        let stream = pdf.stream("", content.as_bytes());
+        let id = pdf.add(format!(
+            "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 200 200] /Resources << {resources} >> /Contents {stream} 0 R >>"
+        ));
+        kids.push_str(&format!("{id} 0 R "));
+    }
+    pdf.objects[pages - 1] = format!(
+        "<< /Type /Pages /Count {} /Kids [{kids}] >>",
+        contents.len()
+    )
+    .into_bytes();
+    let root = pdf.add(format!("<< /Type /Catalog /Pages {pages} 0 R >>"));
+    let doc = sdk::index_bytes(
+        "source.pdf",
+        &pdf.serialize(root),
+        &ConvertOptions::default(),
+        Default::default(),
+    )
+    .unwrap();
+    let indexes = doc.indexes();
+    assert_eq!(indexes[0].text, "");
+    assert_eq!(indexes[0].elements[0].alt_text.as_deref(), Some("A"));
+    assert!(indexes[1].elements.is_empty());
+    assert_eq!(
+        indexes[2].elements[0].node_type,
+        sdk::manifest::NodeType::Image
+    );
+    assert_eq!(indexes[4].text, "12 mm");
+    let mut claims: Vec<_> = (1..=6)
+        .map(|page| {
+            json!({
+                "id":format!("q{page}"), "kind":"quoted", "text":"A",
+                "citations":[{"page":page, "quote":{"exact":"A"}}]
+            })
+        })
+        .collect();
+    claims.extend([
+        json!({"id":"elsewhere", "kind":"quoted", "text":"12 mm",
+               "citations":[{"page":1,"quote":{"exact":"12 mm"}}]}),
+        json!({"id":"numeric", "kind":"quoted", "text":"12 mm",
+               "citations":[{"page":4,"quote":{"exact":"12 mm"}}], "values":[{"value":12,"unit":"mm"}]}),
+        json!({"id":"path", "kind":"quoted", "text":"outline",
+               "citations":[{"page":1,"elementIds":[indexes[0].elements[0].element_id]}]}),
+    ]);
+    let report = grounding::verify_value(
+        &json!({"schemaVersion":"1.0","document":{"documentId":doc.manifest.document_id},"claims":claims}),
+        &doc.manifest,
+        &indexes,
+    );
+    for (i, claim) in report.claims.iter().take(6).enumerate() {
+        assert_eq!(claim.status, grounding::ClaimStatus::QuoteNotFound);
+        let message = claim.dropped[0].message.as_deref().unwrap();
+        assert!(message.contains("indexed text"));
+        assert_eq!(message.contains("PDF text outlines"), i == 0, "{message}");
+    }
+    let wrong = &report.claim("elsewhere").unwrap().dropped[0];
+    assert_eq!(wrong.status, grounding::CitationStatus::WrongPage);
+    assert!(
+        wrong
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("PDF text outlines")
+    );
+    assert_eq!(wrong.found_on.len(), 2);
+    assert_eq!(
+        report.claim("numeric").unwrap().status,
+        grounding::ClaimStatus::Supported
+    );
+    assert_eq!(
+        report.claim("path").unwrap().status,
+        grounding::ClaimStatus::Supported
+    );
+}
+
 fn outline_transforms(svg: &str) -> Vec<String> {
     svg.split("<path id=\"pdf-text-outline-")
         .skip(1)

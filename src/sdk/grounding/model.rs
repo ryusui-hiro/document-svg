@@ -211,9 +211,9 @@ pub enum CitationStatus {
     Invalid,
     /// The document has no such page.
     PageNotFound,
-    /// The quote is on no page of the document.
+    /// No match in the indexed text; this does not prove absence in the source.
     QuoteNotFound,
-    /// The quote is not on the cited page but is on another; see `foundOn`.
+    /// The quote matches another page’s indexed text but not the cited page’s; see `foundOn`.
     WrongPage,
     /// A cited element is not on the page.
     ElementNotFound,
