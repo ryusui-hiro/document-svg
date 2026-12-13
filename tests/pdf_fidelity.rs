@@ -127,6 +127,94 @@ fn convert(pdf: &[u8]) -> Converted {
     }
 }
 
+#[test]
+fn catalog_attachments_get_one_document_warning_without_disclosing_file_data() {
+    use document_svg::prompt::{PreparedPrompt, PromptOptions};
+
+    fn sample(kind: &str) -> Vec<u8> {
+        let mut pdf = PdfBuilder::new();
+        // An unused stream alone, or words on the page, must not trigger a
+        // warning. This deliberately invalid compression must not be decoded.
+        let stream = pdf.stream(
+            "/Type /EmbeddedFile /Filter /FlateDecode",
+            b"private-payload-marker",
+        );
+        let ef = pdf.add(format!("<< /UF {stream} 0 R >>"));
+        let spec = pdf.add(format!(
+            "<< /Type /Filespec /F (private-name.txt) /EF {ef} 0 R /AFRelationship /Supplement >>"
+        ));
+        let associated = pdf.add(format!("[{spec} 0 R {spec} 0 R]"));
+        let pairs = pdf.add(format!("[(private-key) {spec} 0 R]"));
+        let leaf = pdf.add(format!("<< /Names {pairs} 0 R >>"));
+        let tree = pdf.add(format!("<< /Kids [{leaf} 0 R {leaf} 0 R] >>"));
+        let names = pdf.add(format!("<< /EmbeddedFiles {tree} 0 R >>"));
+        let catalog = match kind {
+            "associated" => format!("/AF {associated} 0 R"),
+            "tree" => format!("/Names {names} 0 R"),
+            "both" => format!("/AF {associated} 0 R /Names {names} 0 R"),
+            "direct" => format!(
+                "/Names << /EmbeddedFiles << /Names [(key) << /EF << /F {stream} 0 R >> >>] >> >>"
+            ),
+            "external" => "/AF [<< /Type /Filespec /F (external.txt) >>]".into(),
+            "not-a-stream" => format!("/AF [<< /EF << /F {ef} 0 R >> >>]"),
+            "cycle" => {
+                let id = pdf.objects.len() + 1;
+                pdf.add(format!("<< /Kids [{id} 0 R] >>"));
+                format!("/Names << /EmbeddedFiles {id} 0 R >>")
+            }
+            "unrelated" => format!("/Names << /Dests {tree} 0 R >>"),
+            "plain" => String::new(),
+            _ => unreachable!(),
+        };
+        pdf.finish_page(
+            "BT /F1 10 Tf 12 160 Td (/AF /EmbeddedFiles) Tj ET",
+            "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
+            "",
+            &catalog,
+        )
+    }
+
+    let control = convert(&sample("plain"));
+    assert!(control.svg.contains("/AF /EmbeddedFiles"));
+    assert!(control.warnings.is_empty());
+    for kind in [
+        "associated",
+        "tree",
+        "both",
+        "direct",
+        "external",
+        "not-a-stream",
+        "cycle",
+        "unrelated",
+    ] {
+        let dir = TempDir::new().unwrap();
+        let input = dir.path().join("source.pdf");
+        let output = dir.path().join("out");
+        fs::write(&input, sample(kind)).unwrap();
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        let expected = usize::from(matches!(kind, "associated" | "tree" | "both" | "direct"));
+        assert_eq!(report.warnings.len(), expected, "{kind}");
+        assert!(report.warnings.iter().all(|s| s.contains("embedded file")));
+        assert!(report.pages[0].warnings.is_empty());
+        assert!(!serde_json::to_string(&report).unwrap().contains("private-"));
+        assert_eq!(
+            fs::read_to_string(output.join("page-0001.svg")).unwrap(),
+            control.svg,
+            "{kind}"
+        );
+        for path in [&input, &output] {
+            let prompt =
+                PreparedPrompt::load(path, &ConvertOptions::default(), &PromptOptions::default())
+                    .unwrap()
+                    .build()
+                    .unwrap();
+            assert_eq!(prompt.warnings, report.warnings, "{kind}");
+            assert_eq!(prompt.pages[0].text[0].text, "/AF /EmbeddedFiles");
+            assert!(!serde_json::to_string(&prompt).unwrap().contains("private-"));
+        }
+    }
+}
+
 /// XFA can coexist with real, usable static page content. Its absence or
 /// presence cannot be inferred from the language of a viewer placeholder.
 #[test]
