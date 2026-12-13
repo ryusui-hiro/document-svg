@@ -146,6 +146,9 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 > 版本不一致只报告，不修复。在旧版本上作出的回答即使原文仍在，也是 `stale_revision`。请用新回答核验新版本，或省略 `revision`，在当前文本中查找引文。
 
 > [!WARNING]
+> PDF 可能把一个词分成多个文本元素绘制，元素索引在它们之间放入换行。`whitespace` 层级把这个换行视为空格，因此页面把 `Val` 和 `ve` 分开绘制时，`Valve` 找不到；请按索引中的文本引用，或引用元素 id（参见[一个词分成多个文字元素时](annotations.md#split-quote)）。
+
+> [!WARNING]
 > 矩形与按字号估算的文本矩形比较，容差 2 点。表格单元格和文本行请用元素 id，矩形只用于区分重复的原文。
 
 > [!WARNING]

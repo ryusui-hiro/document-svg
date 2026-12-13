@@ -148,6 +148,9 @@ answerStatus "not_in_document" and no claims.
 > A revision mismatch is reported, not repaired. An answer made on an older revision is `stale_revision` even where the words survived; check the new revision with a new answer, or leave `revision` out to look the quotes up on the current text.
 
 > [!WARNING]
+> A PDF may draw one word as several text elements, and the element index puts a line break between them. The `whitespace` level reads that break as a space, so `Valve` is not found where the page draws `Val` and `ve`; quote the indexed text, or cite the element ids (see [When a word spans text elements](annotations.md#split-quote)).
+
+> [!WARNING]
 > Boxes are compared with text boxes estimated from font sizes, within 2 points. Use element ids for table cells and lines; use a box only to tell repeated words apart.
 
 > [!WARNING]

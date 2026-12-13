@@ -77,6 +77,24 @@ A sidecar holds every annotation of one document. Each annotation targets one pa
 
 `origin.type` is `manual`, `ai`, `imported` or `rule`. A model's proposal names its `provider`, `model`, `runId` and `promptVersion`, keeps `confidence` as the model gave it, and starts as `needs_review`. The JSON Schemas are in [`schemas/1.0`](https://github.com/ryusui-hiro/document-svg/tree/main/schemas/1.0).
 
+### When a word spans text elements {#split-quote}
+
+A PDF may draw one word in pieces. `TextQuoteSelector.exact` matches the top-level `text` in `page-NNNN.elements.json`, not the visible line. The index separates text elements with a newline in paint order. First check the page, then use the `textRange` of the first and last elements to inspect the exact substring. Offsets count Unicode code points from zero and exclude the end.
+
+For example, if the first two elements are `Val` and `ve` and cover `[0, 6)`, this Python 3 command prints a JSON string:
+
+```bash
+python3 -c 'import json,sys; p=json.load(open(sys.argv[1],encoding="utf-8")); print(json.dumps(p["text"][int(sys.argv[2]):int(sys.argv[3])],ensure_ascii=False))' anchors/drawing/page-0001.elements.json 0 6
+```
+
+Use the string as `exact`, including the escaped newline:
+
+```json
+{ "type": "TextQuoteSelector", "exact": "Val\nve" }
+```
+
+For this check, use only that selector in the sidecar above. Set both `documentId` values and `pageId` from the index. `validate` can pass for both `Valve` and `Val\nve`; run `resolve` below to check the match. With just these two elements, the former is `orphaned` and the latter is `resolved`. Do not remove newlines across cells or columns. If the order is wrong for your quote, use the verified element ID or page region instead.
+
 ## Check and find annotations {#resolve}
 
 ```bash

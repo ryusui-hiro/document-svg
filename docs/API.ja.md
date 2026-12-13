@@ -98,6 +98,7 @@ out/
 | `warnings` | 文書全体で近似・省略したことの知らせ。空でも1ピクセル単位の一致は保証されません。 |
 | `pages[].svg` | ページのファイル名（convert）、またはSVGの中身そのもの（preview）。 |
 | `pages[].width_points, height_points` | ページの大きさ（ポイント単位、1pt = 1/72インチ）。 |
+| `pages[].source_report.page_label` | PDF の /PageLabels にある表示ラベルです。例えば物理9ページ目の表示が ٤ になる場合があります。prompt にも page_label として入ります。重複し得るため --pages は1始まりの物理番号で指定します。フッターからの推測はしません。 |
 | `pages[].warnings` | そのページだけの知らせ。 |
 | `source_format` | 判定された形式（pptx、pdf など）。 |
 | `needs_review` | preview() のみ：文書かどのページかに警告があれば true。 |
