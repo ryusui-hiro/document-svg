@@ -152,6 +152,9 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 > 矩形与按字号估算的文本矩形比较，容差 2 点。表格单元格和文本行请用元素 id，矩形只用于区分重复的原文。
 
 > [!WARNING]
+> 没有引文的 citation 只以所列元素的文字为依据。不相邻的元素作为各自独立的片段处理，它们之间未列出的文字不算依据，一个元素中的数字与另一个元素中的单位也不会拼成 `12 mm`。请列出数值所在的全部元素。
+
+> [!WARNING]
 > 某个模型在 strict 模式下是否接受这个 schema、实际引文会有多少变化，这里都没有验证：没有运行任何模型，fixture 是手写的假回答。
 
 ## 相关页面 {#related}
