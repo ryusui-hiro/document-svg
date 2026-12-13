@@ -28,6 +28,21 @@ The hand-written fixture has sheet `#42` (210 × 297 mm), one layer assignment, 
 - A rejected inspection returns nonzero and diagnostics on stderr, not a success JSON. Inspection never draws: `rendering` stays `"unsupported"` even for a file that ordinary conversion draws (below). No 3D wireframe fallback, no claim that AP202 uniquely identifies SXF.
 - Scope: ASCII / UTF-8, one `ASSOCIATIVE_DRAUGHTING` schema, one plain `DATA` section, simple and complex assignments. Not a general EXPRESS validator: it checks framing, balanced groups and duplicate IDs, not arbitrary parameter types, all references or authoring correctness. Unknown units and context remain unresolved. Inspection does not read SFC feature comments (an SFC file inspects as an empty DATA section; convert it instead, below). No P2Z/SFZ, SAF, raster links, write-back or electronic-delivery certification.
 
+## Compressed SXF / 圧縮された図面（P2Z・SFZ）
+
+**P2Z・SFZ は直接変換できません。** [国土交通省の CAD 製図基準 §1-5-5](https://www.cals-ed.go.jp/mg/wp-content/uploads/cad8.pdf#page=16) は P21 の圧縮納品について定めています。[付属資料 5](https://www.cals-ed.go.jp/mg/wp-content/uploads/cad8.pdf#page=225) の対応は P2Z → P21、SFZ → SFC です。SFZ も同じ条件で納品できるという意味ではありません。
+
+プレビューだけが必要な場合は、信頼できる原本のコピーを別のフォルダーに ZIP として展開し、SAF・ラスタ画像も一緒に保管してください。拡張子の変更だけでは展開されません。中の図面 1 件を次のように指定します。SAF 属性・ラスタ画像は反映されず、電子納品の適合確認には使えません。
+
+**Direct P2Z / SFZ conversion is unsupported.** For a partial preview only, unzip a trusted copy locally into a fresh folder. Keep the original archive and all companion files. Pass the single extracted drawing to `docsvg`, replacing the example name below. The preview omits SAF attributes and raster images; it cannot validate a delivery.
+
+无法直接转换 P2Z 或 SFZ。请在本地将可信副本解压到新目录，保留原始压缩包及所有附件。仅预览解压后的 P21 或 SFC 图纸，不包含 SAF 属性和栅格图像，不能据此判断交付是否合规。
+
+```sh
+docsvg pair.p21 --output p21-preview --json  # P2Z
+docsvg pair.sfc --output sfc-preview --json  # SFZ
+```
+
 ## Drawing a sheet (#365)
 
 ```sh

@@ -1266,6 +1266,19 @@ impl SourceFormat {
                         Self::Step
                     });
                 }
+                // Do not let a stored ZIP member's Part 21 header trigger the
+                // bare STEP/SXF fallback. An extension alone is not a ZIP.
+                "p2z" | "sfz" if read_format_prefix(path)?.starts_with(b"PK\x03\x04") => {
+                    let (package, drawing) = if ext == "p2z" {
+                        ("P2Z", "p21")
+                    } else {
+                        ("SFZ", "sfc")
+                    };
+                    return Err(Error::Unsupported(format!(
+                        "SXF {package} archives are not supported ({}); unzip a trusted copy locally, keep any SAF and raster files, and pass the .{drawing} drawing for a partial preview only",
+                        path.display()
+                    )));
+                }
                 "sfc" => return Ok(Self::Sfc),
                 "iges" | "igs" => return Ok(Self::Iges),
                 "obj" => return Ok(Self::Obj),

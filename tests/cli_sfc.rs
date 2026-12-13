@@ -220,6 +220,65 @@ fn sfc_is_recognised_by_content_as_well_as_by_extension() {
     assert!(text.contains(".sfc"), "{text}");
 }
 
+fn zipped(name: &str, bytes: &[u8], method: zip::CompressionMethod) -> Vec<u8> {
+    use std::io::{Cursor, Write};
+
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file(
+        name,
+        zip::write::SimpleFileOptions::default().compression_method(method),
+    )
+    .unwrap();
+    zip.write_all(bytes).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn compressed_sxf_points_to_the_inner_drawing_without_writing_a_preview() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    for (package, drawing) in [("P2Z", "p21"), ("SFZ", "sfc")] {
+        let file = format!("pair.{drawing}");
+        let bytes = fixture(&file);
+        for (suffix, method) in [
+            (package.to_owned(), zip::CompressionMethod::Deflated),
+            (package.to_lowercase(), zip::CompressionMethod::Stored),
+        ] {
+            let name = format!("pair-{method:?}.{suffix}");
+            let out = format!("out-{suffix}-{method:?}");
+            let error = refused(root, &name, &zipped(&file, &bytes, method), &out);
+            assert!(error.contains(&format!("SXF {package}")), "{error}");
+            assert!(error.contains(&format!(".{drawing}")), "{error}");
+            assert!(error.contains("preview only"), "{error}");
+            assert!(!root.join(out).join("conversion.json").exists());
+        }
+    }
+}
+
+#[test]
+fn compressed_sxf_hint_requires_both_the_extension_and_zip_header() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let zip = zipped(
+        "pair.p21",
+        &fixture("pair.p21"),
+        zip::CompressionMethod::Deflated,
+    );
+    let error = refused(root, "ordinary.zip", &zip, "ordinary");
+    assert!(error.contains("cannot determine format"), "{error}");
+    for name in ["other.p2z", "other.sfz"] {
+        let error = refused(root, name, &[0, 1, 2, 3], &format!("out-{name}"));
+        assert!(error.contains("cannot determine format"), "{error}");
+    }
+
+    let ifc = include_bytes!("fixtures/sample.ifc");
+    let model = zipped("model.ifc", ifc, zip::CompressionMethod::Deflated);
+    for name in ["model.ifczip", "model.zip"] {
+        let result = converted(root, name, &model, &format!("out-{name}"));
+        assert_eq!(result.manifest["source_format"], "ifczip");
+    }
+}
+
 #[test]
 fn sfc_conversion_is_deterministic() {
     let directory = tempfile::tempdir().unwrap();
