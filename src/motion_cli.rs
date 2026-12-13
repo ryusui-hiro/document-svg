@@ -1,6 +1,7 @@
 //! `docsvg motion`: validate, sample, draw and export editable motion for a
 //! still SVG asset.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -53,6 +54,12 @@ enum Command {
         /// Seconds to draw, such as 0,0.5,1. Default: every 1/fps to the end.
         #[arg(long, value_delimiter = ',')]
         at: Vec<f64>,
+        /// Sample at this rate instead of the motion's fps. Not video PTS.
+        #[arg(long, conflicts_with = "at")]
+        fps: Option<f64>,
+        /// Write frames.index.json after all PNGs succeed. Use a fresh folder.
+        #[arg(long)]
+        index: bool,
         /// Frame width in pixels. Default: the asset's size.
         #[arg(long)]
         width: Option<u32>,
@@ -144,6 +151,10 @@ impl EditArgs {
 }
 
 fn read_motion(path: &Path) -> anyhow::Result<Motion> {
+    read_motion_source(path).map(|(motion, _)| motion)
+}
+
+fn read_motion_source(path: &Path) -> anyhow::Result<(Motion, String)> {
     let limit = Limits::default().max_motion_bytes as u64;
     let size = std::fs::metadata(path)
         .with_context(|| format!("failed to read {}", path.display()))?
@@ -156,7 +167,36 @@ fn read_motion(path: &Path) -> anyhow::Result<Motion> {
     }
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    Motion::from_json(&text).with_context(|| format!("{}", path.display()))
+    let motion = Motion::from_json(&text).with_context(|| format!("{}", path.display()))?;
+    Ok((motion, text))
+}
+
+const FRAME_INDEX: &str = "frames.index.json";
+
+fn prepare_frames(output: &Path, index: bool) -> anyhow::Result<()> {
+    std::fs::create_dir_all(output)
+        .with_context(|| format!("failed to create {}", output.display()))?;
+    // Never invalidate a previously published index, even on a plain rerun.
+    if output.join(FRAME_INDEX).try_exists()? {
+        anyhow::bail!(
+            "{} already contains {FRAME_INDEX}; use a fresh output folder",
+            output.display()
+        );
+    }
+    if index && std::fs::read_dir(output)?.next().transpose()?.is_some() {
+        anyhow::bail!("--index needs an empty output folder: {}", output.display());
+    }
+    Ok(())
+}
+
+fn publish_index(output: &Path, index: &serde_json::Value) -> anyhow::Result<()> {
+    let mut temp = tempfile::NamedTempFile::new_in(output)?;
+    serde_json::to_writer_pretty(temp.as_file_mut(), index)?;
+    temp.write_all(b"\n")?;
+    temp.flush()?;
+    temp.persist_noclobber(output.join(FRAME_INDEX))
+        .with_context(|| format!("failed to publish {FRAME_INDEX} in {}", output.display()))?;
+    Ok(())
 }
 
 fn print_report(name: &str, dropped: &[String], notes: &[String]) {
@@ -237,21 +277,39 @@ pub fn run(cli: MotionCli) -> anyhow::Result<()> {
             output,
             state,
             at,
+            fps,
+            index,
             width,
             edits,
             json,
         } => {
-            let svg = crate::read_svg_text(&asset)?;
-            let document = read_motion(&path)?;
-            let (document, svg, mut applied) = edits.edits()?.apply(&document, &svg)?;
-            std::fs::create_dir_all(&output)
-                .with_context(|| format!("failed to create {}", output.display()))?;
+            // Hash the exact bytes we parsed, not a reserialization or a second read.
+            let bytes = std::fs::read(&asset)
+                .with_context(|| format!("failed to read {}", asset.display()))?;
+            let asset_hash = index.then(|| motion::sha256_hex(&bytes));
+            let svg = crate::decode_svg_text(bytes)?;
+            let (document, source) = read_motion_source(&path)?;
+            let motion_hash = index.then(|| motion::sha256_hex(source.as_bytes()));
+            drop(source);
+            let edits = edits.edits()?;
+            let (mut document, svg, mut applied) = edits.apply(&document, &svg)?;
+            if let Some(rate) = fps {
+                // An override cannot rescue an invalid recipe or bypass its limits.
+                for value in [document.fps, rate] {
+                    if !(value.is_finite() && value > 0.0 && value <= limits.max_fps) {
+                        anyhow::bail!("fps is above 0 and at most {}", limits.max_fps);
+                    }
+                }
+                document.fps = rate;
+            }
+            prepare_frames(&output, index)?;
             let options = FrameOptions {
                 state,
                 times: at,
                 width,
             };
             let mut written = Vec::new();
+            let mut entries = Vec::new();
             let report = motion::render_frames(
                 &document,
                 &svg,
@@ -259,18 +317,54 @@ pub fn run(cli: MotionCli) -> anyhow::Result<()> {
                 &limits,
                 &Cancel::new(),
                 |frame| {
-                    let file = output.join(format!(
-                        "frame-{:04}-{:.3}s.png",
-                        frame.index + 1,
-                        frame.seconds
-                    ));
-                    std::fs::write(&file, &frame.png).map_err(|e| {
+                    let name = format!("frame-{:04}-{:.3}s.png", frame.index + 1, frame.seconds);
+                    let file = output.join(&name);
+                    let saved = if index {
+                        std::fs::File::create_new(&file).and_then(|mut f| f.write_all(&frame.png))
+                    } else {
+                        std::fs::write(&file, &frame.png)
+                    };
+                    saved.map_err(|e| {
                         motion::MotionError::Render(format!("{}: {e}", file.display()))
                     })?;
+                    if index {
+                        entries.push(serde_json::json!({
+                            "sequence": frame.index + 1,
+                            "seconds": frame.seconds,
+                            "png": name,
+                            "sha256": motion::sha256_hex(&frame.png),
+                        }));
+                    }
                     written.push(serde_json::json!({"seconds": frame.seconds, "png": file}));
                     Ok(())
                 },
             )?;
+            if index {
+                let (_, clip) = document.state(Some(&report.state))?;
+                let sampling = if options.times.is_empty() {
+                    serde_json::json!({"mode": "fps", "fps": document.fps,
+                        "source": if fps.is_some() { "override" } else { "motion" }})
+                } else {
+                    serde_json::json!({"mode": "explicit"})
+                };
+                publish_index(
+                    &output,
+                    &serde_json::json!({
+                        "schema": "document-svg/motion-frame-index",
+                        "schema_version": "1.0",
+                        "source": {"asset_sha256": asset_hash, "motion_sha256": motion_hash},
+                        "state": report.state,
+                        "state_duration_seconds": clip.duration,
+                        "loop": clip.looping,
+                        "sampling": sampling,
+                        "canvas": {"width": report.width, "height": report.height, "background": "transparent"},
+                        "render": {"width": width, "speed": edits.speed, "amplitude": edits.amplitude,
+                                   "recolor": edits.recolor, "text": edits.text},
+                        "notes": report.notes,
+                        "frames": entries,
+                    }),
+                )?;
+            }
             applied.extend(report.notes.iter().cloned());
             if json {
                 return crate::write_json_report(&serde_json::json!({

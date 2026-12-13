@@ -114,6 +114,14 @@ The same edits are `Motion::set_speed`, `Motion::set_amplitude`, `recolor` and `
 
 The frames are drawn from the animated SVG the export writes, by the evaluator `docsvg media` and `docsvg check --at` use. A browser playing that SVG and a frame drawn by docsvg read the same keyframes with the same boundary rules and easing curves, so a preview and a rendered frame agree. Frames use the fonts installed where they are drawn: install a Japanese font (such as Noto Sans CJK) to draw Japanese text.
 
+### Index frames for editing or review {#frame-index}
+
+`docsvg motion frames caption.svg caption.motion.json --output review --at 0.4001,0.4002,1 --index`
+
+Use a new or empty directory. Only after every PNG succeeds does `--index` publish `frames.index.json` (schema `document-svg/motion-frame-index`, version `1.0`). If a run stops, partial PNGs can remain; retry in a fresh directory. Even a plain rerun refuses a directory with this index to avoid invalidating it.
+
+Use each entry's one-based `sequence`, numeric `seconds`, relative `png` and byte `sha256`, not the rounded filename. Explicit `--at` keeps order and repeats. Otherwise the rate comes from the motion or an override such as `--fps 24` (not with `--at`). These are sample times in the edited state, not video timestamps or display intervals. The index records both input-file hashes, the state and loop, canvas, render options (including replacement text) and notes. Review before sharing. No video is encoded or uploaded.
+
 ## Export: animated SVG and Lottie {#export}
 
 Each export writes one state and reports what it moved, what it dropped and what it drew differently. Neither claims a full copy.
