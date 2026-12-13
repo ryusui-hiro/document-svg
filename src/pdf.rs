@@ -6945,6 +6945,20 @@ impl Interpreter<'_, '_> {
                 (png::ColorType::Rgb, cmyk_samples_to_rgb(&pixels))
             }
             Some(Object::Array(array))
+                if matches!(
+                    array.first().and_then(|value| value.as_name().ok()),
+                    Some(b"Separation" | b"DeviceN")
+                ) && pdf_color_component_count(self.document, color_space.as_ref()) == 1
+                    && pixels.len() == pixel_count =>
+            {
+                let rgb = expand_single_ink_tints(&pixels, |sample| {
+                    let tint = f64::from(sample) / 255.0;
+                    components_to_rgb(self.document, color_space.as_ref(), &[tint], 0)
+                        .map(rgb_to_bytes)
+                });
+                (png::ColorType::Rgb, rgb)
+            }
+            Some(Object::Array(array))
                 if array.first().and_then(|value| value.as_name().ok()) == Some(b"Indexed") =>
             {
                 let base = array.get(1);
@@ -11845,6 +11859,23 @@ fn cmyk_components_to_rgb(components: &[f64]) -> [f64; 3] {
     ]
 }
 
+/// A single-ink image has at most 256 distinct normalized samples. Reuse
+/// their RGB values only within this image: evaluating a tint can decompress
+/// and parse a PDF calculator function. Keep the existing black fallback.
+fn expand_single_ink_tints(
+    samples: &[u8],
+    mut convert: impl FnMut(u8) -> Option<[u8; 3]>,
+) -> Vec<u8> {
+    let mut palette = [None; 256];
+    let mut rgb = Vec::with_capacity(samples.len().saturating_mul(3));
+    for &sample in samples {
+        let color =
+            palette[usize::from(sample)].get_or_insert_with(|| convert(sample).unwrap_or([0; 3]));
+        rgb.extend_from_slice(color);
+    }
+    rgb
+}
+
 fn rgb_to_bytes(rgb: [f64; 3]) -> [u8; 3] {
     rgb.map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
@@ -15018,6 +15049,28 @@ mod font_test_data;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_ink_tint_evaluation_is_lazy_bounded_and_local() {
+        let mut calls = [0_u32; 256];
+        let rgb = expand_single_ink_tints(&[7, 7, 255, 7, 255], |sample| {
+            calls[usize::from(sample)] += 1;
+            (sample != 255).then_some([sample, 2, 3])
+        });
+        assert_eq!(calls.iter().sum::<u32>(), 2);
+        assert_eq!(rgb, [7, 2, 3, 7, 2, 3, 0, 0, 0, 7, 2, 3, 0, 0, 0]);
+
+        let mut calls = 0;
+        let samples: Vec<_> = (0..=255).chain((0..=255).rev()).collect();
+        let rgb = expand_single_ink_tints(&samples, |sample| {
+            calls += 1;
+            Some([sample, 255 - sample, 9])
+        });
+        assert_eq!(calls, 256);
+        for (&sample, pixel) in samples.iter().zip(rgb.chunks_exact(3)) {
+            assert_eq!(pixel, [sample, 255 - sample, 9]);
+        }
+    }
 
     /// Thousands of pages sharing one heavy content stream each stay inside
     /// the per-page budgets; the document totals are what stop them.
