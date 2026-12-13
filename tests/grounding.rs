@@ -259,6 +259,90 @@ fn an_answer_made_on_another_revision_is_stale_and_abstaining_is_an_answer() {
 }
 
 #[test]
+fn cited_integers_do_not_inherit_formula_tolerance() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("amounts.svg");
+    std::fs::write(
+        &input,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220">
+        <text x="10" y="20">1,000,000,000 円</text>
+        <text x="10" y="45">45,046,256,440 円</text>
+        <text x="10" y="70">−2,000,000,000 円</text>
+        <text x="10" y="95">9007199254740991 円</text>
+        <text x="10" y="120">9007199254740993 円</text>
+        <text x="10" y="145">0.1 kg</text>
+        <text x="10" y="170">0.2 kg</text>
+    </svg>"#,
+    )
+    .unwrap();
+    let doc = index(&input, "amounts");
+    let cite = |quote: &str| json!({"page":1,"quote":{"exact":quote}});
+    let claim = |id: &str, quote: &str, value: i64| {
+        json!({
+            "id":id,"kind":"quoted","text":format!("{value} 円"),
+            "citations":[cite(quote)],"values":[{"value":value,"unit":"円"}]
+        })
+    };
+    let billion = "1,000,000,000 円";
+    let amount = "45,046,256,440 円";
+    let mut inconsistent = claim("text", billion, 1_000_000_000);
+    inconsistent["text"] = json!("1,000,000,001 円");
+    let answer:GroundedAnswer=serde_json::from_value(json!({
+        "schemaVersion":"1.0","document":{"documentId":"amounts"},
+        "claims":[
+            claim("ok",billion,1_000_000_000),
+            claim("off",billion,1_000_000_001),
+            inconsistent,
+            claim("large",amount,45_046_256_440),
+            claim("off45",amount,45_046_256_485),
+            claim("off46",amount,45_046_256_486),
+            claim("negative","−2,000,000,000 円",-2_000_000_000),
+            claim("off-negative","−2,000,000,000 円",-1_999_999_999),
+            claim("limit","9007199254740991 円",9_007_199_254_740_991),
+            claim("unsafe","9007199254740993 円",9_007_199_254_740_992),
+            {"id":"input","kind":"computed","text":"total","computation":{
+                "formula":"x + 1","inputs":[{"name":"x","value":1_000_000_001,"citation":cite(billion)}],
+                "result":{"value":1_000_000_002}}},
+            {"id":"decimal","kind":"computed","text":"0.3 kg","computation":{
+                "formula":"x + y","inputs":[
+                    {"name":"x","value":0.1,"unit":"kg","citation":cite("0.1 kg")},
+                    {"name":"y","value":0.2,"unit":"kg","citation":cite("0.2 kg")}],
+                "result":{"value":0.3}}}
+        ]
+    })).unwrap();
+    let report = grounding::verify(&answer, &doc.manifest, &doc.indexes());
+    for id in [
+        "off",
+        "text",
+        "off45",
+        "off46",
+        "off-negative",
+        "unsafe",
+        "input",
+    ] {
+        let result = report.claim(id).unwrap();
+        assert_eq!(
+            result.status,
+            ClaimStatus::NumberMismatch,
+            "{id}: {result:?}"
+        );
+    }
+    assert!(
+        report.claim("unsafe").unwrap().reasons[0]
+            .message
+            .contains("safe integer range")
+    );
+    let kept = grounding::kept_answer(&answer, &report);
+    assert_eq!(
+        kept.claims
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect::<Vec<_>>(),
+        ["ok", "large", "negative", "limit", "decimal"]
+    );
+}
+
+#[test]
 fn a_previous_measurement_does_not_supply_the_next_numbers_unit() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="240" height="110">
         <text x="10" y="20">10 kg 20</text>

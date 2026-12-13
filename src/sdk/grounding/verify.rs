@@ -894,6 +894,25 @@ fn resolve_citation(
     report
 }
 
+// Beyond this limit distinct integers can map to the same f64. Reject
+// them as literal evidence even if the two parsed values compare equal.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+/// Relative error can hide whole units in a large quoted amount. Require
+/// exact equality for integer pairs, both when looking in the source and
+/// when deciding if a number in the claim has already been checked.
+/// Formula results use their own rounding and tolerance below.
+fn same_literal(a: f64, b: f64) -> bool {
+    if a.abs() > MAX_SAFE_INTEGER || b.abs() > MAX_SAFE_INTEGER {
+        return false;
+    }
+    if a.fract() == 0.0 && b.fract() == 0.0 {
+        a == b
+    } else {
+        same_number(a, b)
+    }
+}
+
 /// The numbers of a claim against its evidence.
 fn check_numbers(claim: &Claim, report: &mut ClaimReport) {
     if claim.kind == ClaimKind::Inferred {
@@ -930,7 +949,7 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport) {
                 continue;
             }
             for token in numbers_in(chars) {
-                if !same_number(token.value, value) {
+                if !same_literal(token.value, value) {
                     continue;
                 }
                 if unit.is_none_or(|unit| unit_next_to(chars, token.range, unit)) {
@@ -990,7 +1009,7 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport) {
         if computed
             .iter()
             .chain(claim.values.iter().map(|value| &value.value))
-            .any(|value| same_number(*value, token.value))
+            .any(|value| same_literal(*value, token.value))
         {
             continue;
         }
@@ -999,6 +1018,10 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport) {
     for check in &checks {
         let (code, message) = match check.status {
             ValueStatus::Found => continue,
+            ValueStatus::NumberMissing if check.value.abs() > MAX_SAFE_INTEGER => (
+                ClaimStatus::NumberMismatch,
+                "literal outside the safe integer range (±9007199254740991); exact identity cannot be verified".into(),
+            ),
             ValueStatus::NumberMissing => (
                 ClaimStatus::NumberMismatch,
                 format!("{} is not in the cited text", number_text(check.value)),

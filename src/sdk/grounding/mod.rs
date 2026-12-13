@@ -27,7 +27,9 @@
 //!   (`location_mismatch`);
 //! - a claim's numbers, those in `values` with their units and those in its
 //!   text, must be in its found evidence ([`numbers`]): `number_mismatch`,
-//!   `unit_mismatch`; a computed claim's formula must give its result
+//!   `unit_mismatch`. Two integer literals must match exactly within the
+//!   safe range ±(2^53 − 1); larger magnitudes cannot be verified as
+//!   literals. A computed claim's formula must give its result
 //!   (`computation_mismatch`).
 //!
 //! A claim is `supported` when all of its citations were found and its
