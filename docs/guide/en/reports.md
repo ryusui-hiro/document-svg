@@ -98,7 +98,7 @@ A conversion that cannot produce a usable page fails with an error instead of re
 
 ## Acting on a report {#acting}
 
-A common policy is: show pages without warnings as they are, mark pages with warnings for review, and reject documents with no pages or too many.
+Check the document’s `warnings` as well as each page. For example, the converter can skip an SXF sheet with no paper size and warn only at the document level. The following Python example lists **page warnings only**.
 
 ```python
 from document_svg import preview
@@ -113,12 +113,24 @@ if flagged:
             print(f'  page {page["number"]}: {warning}')
 ```
 
-On the command line, `jq` does the same in a CI step:
+For a CI job, stop if conversion fails. Then use `jq -es` to require exactly one report, at least one page, a matching page count and no warnings at either level. `-s` groups all input values so a second, clean report cannot hide the first one.
 
 ```bash
-docsvg contract.pdf --output out --json > report.json
-jq -e '[.pages[].warning_count] | add == 0' report.json || echo "pages need review"
+docsvg contract.pdf --output out --json > report.json || exit 1
+jq -es '
+  length == 1 and (.[0] |
+    .converter == "document-svg" and .warnings == [] and
+    (.pages | type == "array" and length > 0) and
+    .page_count == (.pages | length) and
+    all(.pages[]; .warning_count == 0 and .warnings == [])
+  )
+' report.json >/dev/null || {
+  echo "Check report.json for warnings or invalid data" >&2
+  exit 1
+}
 ```
+
+For a notification only, `|| echo "Check the report"` prints a message. A successful `echo` returns zero, so keep the explicit `exit 1` in CI.
 
 ## Keeping reports {#keeping}
 

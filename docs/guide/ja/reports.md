@@ -98,7 +98,7 @@ docsvg samples/source/sample.xlsx --output out/workbook
 
 ## レポートに応じて処理する {#acting}
 
-よくある方針は次のとおりです。警告のないページはそのまま表示し、警告のあるページには確認が必要という印を付け、ページが 1 つもない文書や多すぎる文書は受け付けません。
+各ページの警告だけでなく、文書全体の `warnings` も確認します。たとえば SXF で用紙サイズがないシートは出力されず、文書全体にだけ警告が出ることがあります。次の Python の例で一覧にするのは**ページの警告だけ**です。
 
 ```python
 from document_svg import preview
@@ -113,12 +113,24 @@ if flagged:
             print(f'  page {page["number"]}: {warning}')
 ```
 
-コマンドラインでは、CI のステップで `jq` を使って同じことができます。
+CI では変換に失敗した時点で処理を止めます。続いて `jq -es` で、レポートが 1 件、出力が 1 ページ以上、ページ数が明細と一致し、文書にも各ページにも警告がないことを確認します。`-s` で入力全体を配列にまとめるので、正常なレポートが後ろに続いても最初の警告を見逃しません。
 
 ```bash
-docsvg contract.pdf --output out --json > report.json
-jq -e '[.pages[].warning_count] | add == 0' report.json || echo "pages need review"
+docsvg contract.pdf --output out --json > report.json || exit 1
+jq -es '
+  length == 1 and (.[0] |
+    .converter == "document-svg" and .warnings == [] and
+    (.pages | type == "array" and length > 0) and
+    .page_count == (.pages | length) and
+    all(.pages[]; .warning_count == 0 and .warnings == [])
+  )
+' report.json >/dev/null || {
+  echo "Check report.json for warnings or invalid data" >&2
+  exit 1
+}
 ```
+
+人に通知するだけなら `|| echo "Check the report"` でメッセージを表示できます。`echo` が成功すると終了コードが 0 になるため、CI では明示的に `exit 1` で終了します。
 
 ## レポートを残す {#keeping}
 

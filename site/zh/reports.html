@@ -84,7 +84,7 @@
 <p>警告是写给人看的。措辞可能随版本变化，因此不要按文本匹配。用数量来决定怎么处理，再把这些句子展示给审阅结果的人。</p>
 <p>无法生成可用页面的转换会以错误失败，而不是返回警告。参见 <a href="guide-python.html#errors">Python</a>、<a href="guide-node.html#errors">Node.js</a> 和<a href="guide-cli.html#errors">命令行</a>指南中的错误表。</p>
 <h2 id="acting">根据报告采取行动</h2>
-<p>一种常见的策略是：没有警告的页面直接显示，有警告的页面标记为待审阅，没有页面或页数过多的文档则拒绝。</p>
+<p>除了各页的警告，还要检查文档顶层的 <code>warnings</code>。例如，转换器可能跳过没有纸张尺寸的 SXF 图纸，只在文档级别发出警告。下面的 Python 示例<b>仅列出页面警告</b>。</p>
 <div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
 result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;contract.pdf&quot;</span>, max_pages=<span class="hl-n">200</span>)
@@ -95,9 +95,20 @@ flagged = [p[<span class="hl-s">&quot;number&quot;</span>] <span class="hl-k">fo
     <span class="hl-k">for</span> page <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]:
         <span class="hl-k">for</span> warning <span class="hl-k">in</span> page[<span class="hl-s">&quot;warnings&quot;</span>]:
             <span class="hl-f">print</span>(<span class="hl-s">f&#x27;  page {page[&quot;number&quot;]}: {warning}&#x27;</span>)</code></pre></div>
-<p>在命令行中，可以在 CI 步骤里用 <code>jq</code> 做同样的事：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> contract.pdf <span class="hl-o">--output</span> out <span class="hl-o">--json</span> &gt; report.json
-<span class="hl-f">jq</span> <span class="hl-o">-e</span> <span class="hl-s">&#x27;[.pages[].warning_count] | add == 0&#x27;</span> report.json ||<span class="hl-f"> echo</span> <span class="hl-s">&quot;pages need review&quot;</span></code></pre></div>
+<p>在 CI 中，转换失败就立即停止。然后用 <code>jq -es</code> 检查报告是否只有一份、是否至少有一页、页数是否与页面列表一致，以及文档和各页是否都没有警告。<code>-s</code> 把所有输入值收集到一个数组中，避免后面一份没有警告的报告掩盖前一份的问题。</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> contract.pdf <span class="hl-o">--output</span> out <span class="hl-o">--json</span> &gt; report.json ||<span class="hl-f"> exit</span> 1
+<span class="hl-f">jq</span> <span class="hl-o">-es</span> <span class="hl-s">&#x27;
+  length == 1 and (.[0] |
+    .converter == &quot;document-svg&quot; and .warnings == [] and
+    (.pages | type == &quot;array&quot; and length &gt; 0) and
+    .page_count == (.pages | length) and
+    all(.pages[]; .warning_count == 0 and .warnings == [])
+  )
+&#x27;</span> report.json &gt;/dev/null || {
+<span class="hl-f">  echo</span> <span class="hl-s">&quot;Check report.json for warnings or invalid data&quot;</span> &gt;&amp;2
+<span class="hl-f">  exit</span> 1
+}</code></pre></div>
+<p>如果只需提醒人工检查，可以用 <code>|| echo &quot;Check the report&quot;</code> 显示消息。<code>echo</code> 成功时返回 0，所以 CI 中要保留显式的 <code>exit 1</code>。</p>
 <h2 id="keeping">保存报告</h2>
 <ul class="bullets"><li>把 <code>conversion.json</code> 保存在页面旁边。它很小，能告诉以后的读者是哪个版本生成了这些页面，以及缺少了什么。</li><li>复用缓存之前先比较 <code>version</code>。新版本可能把页面画得更好，也可能对新的问题发出警告。</li><li><code>elapsed_ms</code> 每次运行都会变化。如果你把报告提交到 Git 并希望差异稳定，请去掉这个字段。</li></ul>
 <h2 id="pitfalls">注意事项</h2>
