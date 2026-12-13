@@ -5841,7 +5841,7 @@
     }
   ],
   "lockfiles": {
-    "Cargo.lock": "a5c89cd79228da32a3976843cc4952f3d4989443c9738f5a13dd0e7021c391ed",
+    "Cargo.lock": "be98aa42bbf24297bd17ed3a090036913f61ef4a72521aad9c0b31ab3e64e6dc",
     "bindings/node/package-lock.json": "642b47448aa30d53d6dbe676cb4f9eb2ceb763ee19656105d461c9e1eee10132"
   }
 }
