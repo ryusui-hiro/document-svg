@@ -11,7 +11,7 @@
 //! before `-`, `_` or `/` and a letter or digit (`2026-12`).
 //!
 //! A unit belongs to a number when the text right after it (past spaces)
-//! starts with the unit and does not go on with an ASCII letter, or the
+//! starts with the unit at a unit boundary (see `unit_ends_here`), or the
 //! text right before it (past spaces) ends with the unit, for currency
 //! signs such as `¥` and `$`.
 
@@ -113,6 +113,30 @@ pub fn same_number(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
 }
 
+/// Do not truncate a name (kW), an attached power (m² normalises to m2)
+/// or a denominator (kg/m³). A space before a digit can separate two
+/// readings, and a slash followed by a number can separate two quantities.
+/// Do not join them or treat digits after a Japanese counter as powers.
+fn unit_ends_here(last: char, rest: &[char]) -> bool {
+    if let Some(next) = rest.first()
+        && (next.is_ascii_alphabetic() || (last.is_ascii_alphabetic() && next.is_ascii_digit()))
+    {
+        return false;
+    }
+    // Normalisation collapses whitespace, including element breaks.
+    let rest = rest.strip_prefix(&[' ']).unwrap_or(rest);
+    if let ['/' | '⁄' | '∕', denominator @ ..] = rest {
+        let denominator = denominator.strip_prefix(&[' ']).unwrap_or(denominator);
+        if denominator
+            .first()
+            .is_some_and(|c| c.is_alphabetic() || *c == '°')
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// Whether `unit` is written next to the number at `range` in `chars`
 /// (normalised text): after it, or before it for a currency sign.
 #[must_use]
@@ -129,9 +153,7 @@ pub fn unit_next_to(chars: &[char], range: [usize; 2], unit: &str) -> bool {
     }
     if chars.len() >= after + unit.len()
         && chars[after..after + unit.len()] == unit[..]
-        && chars
-            .get(after + unit.len())
-            .is_none_or(|c| !c.is_ascii_alphabetic())
+        && unit_ends_here(unit[unit.len() - 1], &chars[after + unit.len()..])
     {
         return true;
     }
@@ -199,6 +221,18 @@ mod tests {
         assert!(check("¥1,200", "¥"));
         assert!(check("85 % 以下", "%"));
         assert!(!check("85 % 以下", "mm"));
+        assert!(!check("23m2", "m"));
+        assert!(!check("23 ㎡", "m"));
+        assert!(check("23 ㎡", "m²"));
+        assert!(!check("15 µg／m³", "μg"));
+        assert!(!check("10 kg / m3", "kg"));
+        assert!(!check("40 km\n/\nh", "km"));
+        assert!(check("40 km\n/\nh", "km / h"));
+        assert!(check("2400 kg/m\n3", "kg/m 3"));
+        assert!(!check("2400 kg/m\n3", "kg/m³"));
+        assert!(check("12 kg\n15 kg", "kg"));
+        assert!(check("12 kg / 15 kg", "kg"));
+        assert!(check("2026年12月", "年"));
     }
 
     #[test]

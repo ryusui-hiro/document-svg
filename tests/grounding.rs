@@ -820,3 +820,82 @@ fn quoteless_citations_prove_values_only_with_the_text_they_select() {
     );
     assert_eq!(report.claims[0].status, ClaimStatus::UnitMismatch);
 }
+
+#[test]
+fn a_compound_unit_cannot_be_cut_short_in_a_verified_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("units.svg");
+    std::fs::write(
+        &input,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160">
+        <text x="10" y="20">35μg/m³</text>
+        <text x="10" y="50">23 m²</text>
+        <text x="10" y="80">147件/万人</text>
+        <text x="10" y="110">40 km</text>
+        <text x="10" y="135">/h</text>
+        </svg>"#,
+    )
+    .unwrap();
+    let cases = [
+        ("35μg/m³", 35, "µg/m3", true),
+        ("35μg/m³", 35, "μg", false),
+        ("35μg/m³", 35, "μg/m", false),
+        ("23 m²", 23, "m²", true),
+        ("23 m²", 23, "m", false),
+        ("147件/万人", 147, "件/万人", true),
+        ("147件/万人", 147, "件", false),
+        ("40 km\n/h", 40, "km\n/h", true),
+        ("40 km\n/h", 40, "km", false),
+    ];
+    let claims: Vec<_> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (quote, value, unit, _))| {
+            json!({
+                "id":format!("case{i}"), "kind":"quoted", "text":format!("{value} {unit}"),
+                "values":[{"value":value,"unit":unit}],
+                "citations":[{"page":1,"quote":{"exact":quote}}]
+            })
+        })
+        .collect();
+    let answer = dir.path().join("answer.json");
+    let kept = dir.path().join("kept.json");
+    std::fs::write(
+        &answer,
+        json!({
+            "schemaVersion":"1.0","document":{"documentId":"units"},"claims":claims
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["annotate", "verify-answer"])
+        .arg(answer)
+        .arg("--input")
+        .arg(input)
+        .arg("--json")
+        .arg("--kept")
+        .arg(&kept)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let retained = read(&kept);
+    for (i, (quote, _, unit, valid)) in cases.iter().enumerate() {
+        let claim = &report["claims"][i];
+        assert_eq!(claim["evidence"][0]["documentText"], *quote);
+        assert_eq!(
+            claim["status"],
+            if *valid { "supported" } else { "unit_mismatch" },
+            "{quote}: {unit}"
+        );
+        assert_eq!(
+            retained["claims"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["id"] == claim["id"]),
+            *valid
+        );
+    }
+    assert_eq!(result.status.code(), Some(1));
+}
