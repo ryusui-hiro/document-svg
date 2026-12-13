@@ -574,6 +574,69 @@ fn docsvg(arguments: &[&str]) -> (i32, String, String) {
 }
 
 #[test]
+fn a_quote_spanning_elements_uses_the_index_newline() {
+    let folder = tempfile::tempdir().unwrap();
+    let out = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
+    std::fs::write(
+        out("split.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100">
+            <text x="10" y="30">Val</text><text x="34" y="30">ve</text>
+        </svg>"#,
+    )
+    .unwrap();
+    let (code, stdout, stderr) =
+        docsvg(&["manifest", &out("split.svg"), "--output", &out("index")]);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(out("index/page-0001.elements.json")).unwrap())
+            .unwrap();
+    assert_eq!(index["text"], "Val\nve");
+    let manifest = out("index/manifest.json");
+    let sidecar = out("notes.json");
+    for (exact, expected, exit) in [("Valve", "orphaned", 1), ("Val\nve", "resolved", 0)] {
+        let note = json!({
+            "schemaVersion": "1.0", "documentId": index["documentId"], "revision": 1,
+            "annotations": [{
+                "schemaVersion": "1.0", "id": "split", "revision": 1,
+                "target": {"documentId": index["documentId"], "pageId": index["pageId"],
+                    "selectors": [{"type": "TextQuoteSelector", "exact": exact}]},
+                "body": {"kind": "label", "label": "test"},
+                "origin": {"type": "manual", "author": "test"},
+                "review": {"status": "accepted"}
+            }]
+        });
+        std::fs::write(&sidecar, note.to_string()).unwrap();
+        let (code, stdout, stderr) = docsvg(&[
+            "annotate",
+            "validate",
+            &sidecar,
+            "--manifest",
+            &manifest,
+            "--json",
+        ]);
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        let (code, stdout, stderr) = docsvg(&[
+            "annotate",
+            "resolve",
+            &sidecar,
+            "--manifest",
+            &manifest,
+            "--json",
+        ]);
+        assert_eq!(code, exit, "{stdout}{stderr}");
+        let results: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(results[0]["status"], expected);
+        let selector = &results[0]["selectors"][0];
+        if expected == "resolved" {
+            assert_eq!(selector["textRange"], json!([0, 6]));
+            assert_eq!(selector["elementIds"].as_array().unwrap().len(), 2);
+        } else {
+            assert!(selector.get("textRange").is_none());
+        }
+    }
+}
+
+#[test]
 fn the_command_line_indexes_checks_and_carries_annotations() {
     let folder = tempfile::tempdir().unwrap();
     let out = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
