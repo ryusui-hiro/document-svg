@@ -78,6 +78,16 @@ fn is_handler(key: &str) -> bool {
 impl AssetInfo {
     /// Read the ids, scripts and animation of `svg`.
     pub fn read(svg: &str) -> Result<Self, String> {
+        Self::read_ids(svg, true)
+    }
+
+    /// Read source identities literally for review. In particular an invalid
+    /// padded SVG ID must never be linked to a different, trimmed spelling.
+    pub fn read_exact_ids(svg: &str) -> Result<Self, String> {
+        Self::read_ids(svg, false)
+    }
+
+    fn read_ids(svg: &str, trim_ids: bool) -> Result<Self, String> {
         let mut info = Self::default();
         let mut reader = Reader::from_str(svg.strip_prefix('\u{feff}').unwrap_or(svg));
         // Per open element: its id and whether it hides what it holds.
@@ -124,7 +134,8 @@ impl AssetInfo {
             let id = attributes
                 .iter()
                 .find(|(k, _)| k == "id")
-                .map(|(_, v)| unescaped(v).trim().to_string())
+                .map(|(_, v)| unescaped(v))
+                .map(|id| if trim_ids { id.trim().to_string() } else { id })
                 .filter(|v| !v.is_empty());
             let hidden = stack.iter().any(|(_, h, _)| *h);
             if name == "script" {

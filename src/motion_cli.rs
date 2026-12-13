@@ -1,6 +1,8 @@
 //! `docsvg motion`: validate, sample, draw and export editable motion for a
 //! still SVG asset.
 
+mod review;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -67,6 +69,19 @@ enum Command {
         edits: EditArgs,
         #[arg(long)]
         json: bool,
+    },
+    /// Check a timed review against exact source and frame-index bytes.
+    /// Intervals are [start,end) in index sample seconds, never video PTS.
+    Review {
+        asset: PathBuf,
+        motion: PathBuf,
+        index: PathBuf,
+        /// Review JSON with observations, evidence and optional SVG IDs.
+        #[arg(required_unless_present = "template", conflicts_with = "template")]
+        sidecar: Option<PathBuf>,
+        /// Print an empty review pinned to this exact export, instead of checking.
+        #[arg(long)]
+        template: bool,
     },
     /// Write one state as an animated SVG (SMIL) or as Lottie JSON.
     Export {
@@ -211,6 +226,13 @@ fn print_report(name: &str, dropped: &[String], notes: &[String]) {
 pub fn run(cli: MotionCli) -> anyhow::Result<()> {
     let limits = Limits::default();
     match cli.command {
+        Command::Review {
+            asset,
+            motion,
+            index,
+            sidecar,
+            ..
+        } => review::review(&asset, &motion, &index, sidecar.as_deref()),
         Command::Schema => {
             print!("{}", motion::SCHEMA);
             Ok(())

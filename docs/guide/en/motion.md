@@ -122,6 +122,23 @@ Use a new or empty directory. Only after every PNG succeeds does `--index` publi
 
 Use each entry's one-based `sequence`, numeric `seconds`, relative `png` and byte `sha256`, not the rounded filename. Explicit `--at` keeps order and repeats. Otherwise the rate comes from the motion or an override such as `--fps 24` (not with `--at`). These are sample times in the edited state, not video timestamps or display intervals. The index records both input-file hashes, the state and loop, canvas, render options (including replacement text) and notes. Review before sharing. No video is encoded or uploaded.
 
+### Check feedback against a frame index {#review}
+
+Use the index above to make a template. Put this object in its empty `observations` array, then run the second command.
+
+```bash
+docsvg motion review caption.svg caption.motion.json review/frames.index.json --template > notes.json
+docsvg motion review caption.svg caption.motion.json review/frames.index.json notes.json
+```
+
+```json
+{"start_seconds":0.4001,"end_seconds":0.4002,"element_id":"label","evidence":"Name clipped by the plate","review_state":"pending"}
+```
+
+The interval includes its start, not its end. Here only sequence 1 matches. Sample order and repeats are preserved; no nearest-frame, loop or frame-rate inference. A match means a unique supported source SVG ID and indexed sample, not proof of visibility. Missing, ambiguous or unknown IDs, definitions and intervals without samples stay `unresolved`. Changed index, SVG or motion bytes give `stale` and no links. Both exit 1.
+
+Only `index_sample_seconds` are supported, not video PTS. The command checks SHA-256 identities, not authenticity or current PNG/video contents. It never opens paths in the index. Keep observations (1–128, review up to 1 MiB) separate from optional `suggested_edit` text. The `review_state` is `pending`, `accepted` or `rejected`; none applies an edit. Output is local JSON on stdout.
+
 ## Export: animated SVG and Lottie {#export}
 
 Each export writes one state and reports what it moved, what it dropped and what it drew differently. Neither claims a full copy.
