@@ -236,3 +236,4 @@ Runs `docsvg annotate bench` on `tests/fixtures/sdk`: explicit-id accuracy, coor
 - [Inspection recipes](inspection-recipes.md): Repeat a demonstrated check on documents of the same family.
 - [Grounded answers](grounded-answers.md): Check a model's answer claim by claim against the cited pages, quotes and elements.
 - [Comparing models' annotations](model-comparison.md): Match several models' annotations by place and show a person only the disagreements.
+- [Remarks from a meeting recording](meeting-remarks.md): Turn a model's remarks from a recording into annotations, with the page decided by the frames and the place by the quote.

@@ -684,6 +684,7 @@ GUIDE_GROUPS = [
                 ("sessions", "guide-sessions.html"),
                 ("grounded-answers", "guide-grounded-answers.html"),
                 ("model-comparison", "guide-model-comparison.html"),
+                ("meeting-remarks", "guide-meeting-remarks.html"),
                 ("inspection-recipes", "guide-inspection-recipes.html"),
                 ("work-cards", "guide-work-cards.html"),
                 ("motion", "guide-motion.html"), ("video-read", "guide-video-read.html"), ("layered", "guide-layered.html"),

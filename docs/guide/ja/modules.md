@@ -24,6 +24,7 @@ src/
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     sdk/grounding/  grounding_cli.rs          grounded answers checked against documents
     sdk/compare.rs  compare_cli.rs            several models' annotations compared by place
+    sdk/remarks.rs  remarks_cli.rs            meeting recording remarks placed by frames and quotes
     binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
@@ -109,6 +110,8 @@ src/
 | `src/grounding_cli.rs` | `docsvg annotate verify-answer` と `answer-schema` のサブコマンド |
 | `src/sdk/compare.rs` | `docsvg annotate compare` の土台になる、複数のモデルのサイドカーと根拠つき回答の突き合わせ。1 つの版での解決、テキスト範囲・要素・矩形の重なりによる対応、完全一致と正規化した一致、agree・disagree・only_in・unresolved・set apart の分類、レビュー待ちとセッションへのコマンド、色分けしたオーバーレイ |
 | `src/compare_cli.rs` | `docsvg annotate compare` のサブコマンド |
+| `src/sdk/remarks.rs` | `docsvg annotate import-remarks` の土台になる、会議録画の指摘の取り込み。指摘の候補、画面共有の部分に切ったフレームと各ページの描画の比較、フレームとページの判定、根拠つき回答の検証器による引用の照合、`media_time_range` を根拠に持つ注釈、位置の決まらない指摘、レポートとそのセッションコマンド |
+| `src/remarks_cli.rs` | `docsvg annotate import-remarks` のサブコマンド。フレーム一覧と `docsvg motion read` の記録、ページの画像、録画のハッシュの照合 |
 | `src/recipe_cli.rs` | `docsvg recipe` サブコマンド。点検レシピの検証、計画、ドライラン、適用、再実行 |
 | `src/workcard/` | `docsvg workcard` のロボット作業カード。カードと仕様のモデル、レシピと注釈からの生成、今の版でのすべての根拠の検証、内容のダイジェストに結び付いたレビューと署名、観察結果による判定、`RobotAdapter` の境界とフェイクアダプターによる再開できる実行、印刷用のカード（`card.template.json`） |
 | `src/workcard_cli.rs` | `docsvg workcard` サブコマンド |

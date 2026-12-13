@@ -1,0 +1,59 @@
+{
+  "schema": "document-svg/meeting-remarks",
+  "schemaVersion": "1.0",
+  "document": {
+    "documentId": null,
+    "revision": "d5b5b277795a9c97b8a3ae24155b291710ddb69de9f5c9ffe22b84869ea184c8"
+  },
+  "recording": {
+    "sha256": "4c2185cea6bbe306cf722956940a6683c582cde9c859c6c7000f5171adb27870",
+    "durationSeconds": 180
+  },
+  "origin": {
+    "provider": "fixture",
+    "model": "fake-meeting-model",
+    "runId": "run-2026-12-01",
+    "promptVersion": "meeting-remarks-v1"
+  },
+  "remarks": [
+    {
+      "id": "s-title",
+      "startSeconds": 4,
+      "endSeconds": 6,
+      "summary": "比較の前提を説明してほしい",
+      "quote": "見積比較",
+      "pages": [
+        1
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": null
+    },
+    {
+      "id": "s-a",
+      "startSeconds": 9,
+      "endSeconds": 11,
+      "summary": "A 案の配線工事が安い理由は",
+      "quote": "850,000 円",
+      "pages": [
+        2
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.8
+    },
+    {
+      "id": "s-b",
+      "startSeconds": 19,
+      "endSeconds": 21,
+      "summary": "B 案の合計を確認したい",
+      "quote": "3,498,000 円",
+      "pages": [
+        3
+      ],
+      "observation": "observed",
+      "revision": null,
+      "confidence": 0.8
+    }
+  ]
+}

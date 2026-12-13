@@ -117,7 +117,8 @@
             "kernel_eval",
             "action_sketch",
             "grounded_answer",
-            "annotation_compare"
+            "annotation_compare",
+            "meeting_remarks"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

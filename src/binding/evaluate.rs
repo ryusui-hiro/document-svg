@@ -1297,6 +1297,7 @@ pub fn to_annotations(
                         element_id: None,
                         text: Some(evidence.uri.clone()),
                         note: Some(format!("observation {}", observation.observation_id)),
+                        ..Default::default()
                     })
                     .collect();
             }

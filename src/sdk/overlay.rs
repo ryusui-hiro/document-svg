@@ -44,11 +44,28 @@ impl Default for OverlayOptions {
 /// The id of the group [`compose`] puts the annotations in.
 pub const OVERLAY_GROUP_ID: &str = "docsvg-annotations";
 
+/// What the label of an annotation no person has decided on (`proposed` or
+/// `needs_review`) ends with, so that an unconfirmed proposal is never read
+/// as a confirmed annotation in a drawing.
+pub const UNCONFIRMED_MARK: &str = "(unconfirmed)";
+
+fn review_name(status: ReviewStatus) -> &'static str {
+    match status {
+        ReviewStatus::Proposed => "proposed",
+        ReviewStatus::NeedsReview => "needs_review",
+        ReviewStatus::Accepted => "accepted",
+        ReviewStatus::Corrected => "corrected",
+        ReviewStatus::Rejected => "rejected",
+    }
+}
+
 /// An SVG the size of `page` with every resolved annotation drawn: regions
 /// outlined, lines as lines, points as dots, elements and text by their box.
 /// Manual annotations are blue, model proposals amber, rule findings
 /// violet, imported ones teal; rejected ones are grey and dashed, and
-/// undecided proposals dashed. Unresolved annotations are not drawn.
+/// undecided proposals dashed with [`UNCONFIRMED_MARK`] after their label.
+/// Every annotation's group carries `data-review-status`. Unresolved
+/// annotations are not drawn.
 #[must_use]
 pub fn render_overlay(
     page: &PageManifest,
@@ -109,12 +126,13 @@ fn overlay_group(
             (_, OriginType::Rule) => "#7c3aed",
             (_, OriginType::Imported) => "#0f766e",
         };
-        let dashed = annotation.review.status == ReviewStatus::Rejected
-            || !annotation.review.status.is_decided();
+        let unconfirmed = !annotation.review.status.is_decided();
+        let dashed = annotation.review.status == ReviewStatus::Rejected || unconfirmed;
         let _ = write!(
             svg,
-            "    <g data-annotation-id=\"{}\" stroke=\"{color}\"{}>",
+            "    <g data-annotation-id=\"{}\" data-review-status=\"{}\" stroke=\"{color}\"{}>",
             escape(&annotation.id),
+            review_name(annotation.review.status),
             if dashed {
                 " stroke-dasharray=\"4 2\""
             } else {
@@ -138,6 +156,11 @@ fn overlay_group(
                 .label
                 .as_deref()
                 .unwrap_or(&annotation.body.kind);
+            let label = if unconfirmed {
+                format!("{label} {UNCONFIRMED_MARK}")
+            } else {
+                label.to_string()
+            };
             let size = 9.0;
             let y = if bbox.y - 2.0 >= size {
                 bbox.y - 2.0
@@ -149,7 +172,7 @@ fn overlay_group(
                 "<text x=\"{}\" y=\"{}\" font-size=\"{size}\" font-family=\"sans-serif\" fill=\"{color}\" stroke=\"#ffffff\" stroke-width=\"2\" paint-order=\"stroke\">{}</text>",
                 n(bbox.x),
                 n(y),
-                escape(label)
+                escape(&label)
             );
         }
         svg.push_str("</g>\n");

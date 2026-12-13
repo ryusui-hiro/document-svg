@@ -149,6 +149,18 @@ ignore.
   change only the ids asked for, then `check NEW.svg --before OLD.svg --allow
   ID,ID` and undo any `unexpected-edit`.
 
+## Remarks from a meeting recording
+
+When the user has a model's remark candidates from a recorded review of a deck
+(`docsvg annotate import-remarks --schema` prints their shape) and stills of
+the recording listed with their seconds, run `scripts/run-docsvg.sh annotate
+import-remarks REMARKS.json --frames FRAMES.json --input DECK --output
+NOTES.json --report REPORT.json`. The page is decided by the frames and the
+place by the quote; the model's page numbers are only compared. Report every
+`unplaced` remark with its reason, every `page_claim_mismatch` flag, and that
+every annotation is `needs_review`: it does not say the remark is right.
+Never send a recording anywhere yourself; docsvg does not either.
+
 ## Long runs against a goal
 
 When the user asks to improve conversion fidelity or a kernel over a long

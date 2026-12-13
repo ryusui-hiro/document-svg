@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/meeting-remarks.schema.json",
+  "title": "docsvg meeting remark candidates",
+  "description": "What a model that watched and listened to a meeting recording proposes about a document shown in it: each remark with its stretch of the recording, a summary, the words it points at and the pages the model thinks were on screen. docsvg annotate import-remarks decides the page from the recording's frames and the place from the quote; the model's page numbers are only compared with them. Every field is required and optional ones are null, with no pattern or length keywords, so the schema can serve Structured Outputs in strict mode; whether a given model accepts it has not been verified. document, recording and origin are filled in by the caller, not the model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schemaVersion", "document", "recording", "origin", "remarks"],
+  "properties": {
+    "schema": {"type": "string", "enum": ["document-svg/meeting-remarks"]},
+    "schemaVersion": {"type": "string", "enum": ["1.0"]},
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["documentId", "revision"],
+      "properties": {
+        "documentId": {"type": ["string", "null"], "description": "The manifest's documentId; null for the document given."},
+        "revision": {"type": ["string", "null"], "description": "The sourceSha256 of the revision shown in the meeting."}
+      }
+    },
+    "recording": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "durationSeconds"],
+      "properties": {
+        "sha256": {"type": "string", "description": "SHA-256 of the recording file, 64 hex digits. The recording itself is never read into a sidecar."},
+        "durationSeconds": {"type": ["number", "null"]}
+      }
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model", "runId", "promptVersion"],
+      "properties": {
+        "provider": {"type": ["string", "null"]},
+        "model": {"type": ["string", "null"]},
+        "runId": {"type": ["string", "null"]},
+        "promptVersion": {"type": ["string", "null"]}
+      }
+    },
+    "remarks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "startSeconds", "endSeconds", "summary", "quote", "pages", "observation", "revision", "confidence"],
+        "properties": {
+          "id": {"type": "string"},
+          "startSeconds": {"type": "number", "description": "Seconds from the start of the recording."},
+          "endSeconds": {"type": "number", "description": "Not before startSeconds."},
+          "summary": {"type": "string", "description": "What was said, in a sentence. Not a transcript."},
+          "quote": {"type": ["string", "null"], "description": "The words on the page the remark is about, exactly as shown; null when it points at no words."},
+          "pages": {"type": "array", "items": {"type": "integer"}, "description": "Physical page numbers from 1 the model thinks were on screen. Only compared with what the frames show."},
+          "observation": {"type": "string", "enum": ["observed", "inferred"], "description": "observed: heard and seen in the recording; inferred: concluded from it."},
+          "revision": {"type": ["string", "null"], "description": "The sourceSha256 this remark is about when it differs from document.revision (an earlier version shown or discussed)."},
+          "confidence": {"type": ["number", "null"], "description": "As the model gives it; not a probability."}
+        }
+      }
+    }
+  }
+}

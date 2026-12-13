@@ -180,7 +180,8 @@
                 ],
                 "properties": {
                   "kind": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "element, text, region, source, media_time_range (a stretch of a recording: mediaSha256, startSeconds and endSeconds) or a client's own kind."
                   },
                   "pageId": {
                     "type": "string"
@@ -193,8 +194,46 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "mediaSha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "The SHA-256 of the recording. The recording itself is never put in a sidecar."
+                  },
+                  "startSeconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Seconds from the start of the recording."
+                  },
+                  "endSeconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Seconds from the start of the recording, not before startSeconds."
                   }
-                }
+                },
+                "oneOf": [
+                  {
+                    "properties": {
+                      "kind": {
+                        "not": {
+                          "const": "media_time_range"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "kind": {
+                        "const": "media_time_range"
+                      }
+                    },
+                    "required": [
+                      "mediaSha256",
+                      "startSeconds",
+                      "endSeconds"
+                    ]
+                  }
+                ]
               }
             }
           }

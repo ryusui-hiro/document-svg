@@ -83,11 +83,17 @@ pub enum OriginType {
     Rule,
 }
 
+/// The evidence kind for a stretch of a recording (audio or video): the
+/// recording's SHA-256 and the seconds it covers. The recording itself is
+/// never put in a sidecar.
+pub const MEDIA_TIME_RANGE: &str = "media_time_range";
+
 /// Something the annotation rests on.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceRef {
-    /// `element`, `text`, `region`, `source` or a client's own kind.
+    /// `element`, `text`, `region`, `source`, [`MEDIA_TIME_RANGE`] or a
+    /// client's own kind.
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
@@ -97,6 +103,17 @@ pub struct EvidenceRef {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// For [`MEDIA_TIME_RANGE`]: the SHA-256 of the recording, 64 lower-case
+    /// hex digits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_sha256: Option<String>,
+    /// For [`MEDIA_TIME_RANGE`]: seconds from the start of the recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_seconds: Option<f64>,
+    /// For [`MEDIA_TIME_RANGE`]: seconds from the start of the recording,
+    /// after `startSeconds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_seconds: Option<f64>,
 }
 
 /// Provenance.
@@ -735,6 +752,32 @@ fn check_annotation(
             format!("{path}.revision"),
             "revisions start at 1",
         );
+    }
+    for (position, evidence) in annotation.origin.evidence.iter().enumerate() {
+        if evidence.kind != MEDIA_TIME_RANGE {
+            continue;
+        }
+        let path = format!("{path}.origin.evidence[{position}]");
+        if !evidence.media_sha256.as_deref().is_some_and(|sha| {
+            sha.len() == 64 && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        }) {
+            findings.push(
+                Severity::Error,
+                id,
+                format!("{path}.mediaSha256"),
+                "a media_time_range names its recording by SHA-256 (64 lower-case hex digits)",
+            );
+        }
+        match (evidence.start_seconds, evidence.end_seconds) {
+            (Some(start), Some(end))
+                if start.is_finite() && end.is_finite() && 0.0 <= start && start <= end => {}
+            _ => findings.push(
+                Severity::Error,
+                id,
+                path,
+                "a media_time_range needs startSeconds and endSeconds with 0 <= start <= end",
+            ),
+        }
     }
     let target = &annotation.target;
     if let Some(document) = set_document

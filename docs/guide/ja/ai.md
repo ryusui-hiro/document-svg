@@ -198,6 +198,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 
 2 つのモデルの回答や注釈を並べて見るには、`docsvg annotate compare a.json b.json --input estimate.pdf`（または読み取り専用の `compare_annotations` ツール）が位置で対応を取り、食い違ったところと片方だけが言っているところだけを示します。多数決では決めません。[モデル間の注釈の突き合わせ](model-comparison.md)を見てください。
 
+会議の録画で資料に出た指摘には、`docsvg annotate import-remarks --schema` が出力する形で動画を読むモデルに指摘の候補を返させ、`docsvg annotate import-remarks remarks.json --frames frames.json --input deck.pptx` で取り込みます。指摘ごとのページは録画のフレームと各ページを比べて、位置は引用で決め、決まらないものは理由を付けて残します。モデルのページ番号は照らし合わせるだけで、注釈はすべて確認が要ります。[会議録画の指摘を注釈にする](meeting-remarks.md)を参照。
+
 ## エージェント: Claude Code、Codex、GitHub Copilot {#assistants}
 
 `docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは次のツールを使えます。

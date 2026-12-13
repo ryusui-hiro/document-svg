@@ -24,6 +24,7 @@ src/
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     sdk/grounding/  grounding_cli.rs          grounded answers checked against documents
     sdk/compare.rs  compare_cli.rs            several models' annotations compared by place
+    sdk/remarks.rs  remarks_cli.rs            meeting recording remarks placed by frames and quotes
     binding/  binding_cli.rs                  绑定到图纸元素的现场观测
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
@@ -109,6 +110,8 @@ src/
 | `src/grounding_cli.rs` | `docsvg annotate verify-answer` 和 `answer-schema` 子命令 |
 | `src/sdk/compare.rs` | `docsvg annotate compare` 背后的多模型 sidecar 和有据回答比对：在一个版本上解析，按文本范围、元素和矩形重叠建立对应，精确与规范化后的内容比较，agree、disagree、only_in、unresolved 和 set apart 分组，审阅队列及其会话命令，以及按颜色区分的叠加层 |
 | `src/compare_cli.rs` | `docsvg annotate compare` 子命令 |
+| `src/sdk/remarks.rs` | `docsvg annotate import-remarks` 背后的会议录像意见导入：意见候选、裁到屏幕共享区域的帧与各页绘制结果的比较、帧与页面的判定、用有据回答核验器查找引文、带 `media_time_range` 证据的标注、位置未定的意见、报告及其会话命令 |
+| `src/remarks_cli.rs` | `docsvg annotate import-remarks` 子命令：帧列表与 `docsvg motion read` 记录、页面图片、录像哈希核对 |
 | `src/recipe_cli.rs` | `docsvg recipe` 子命令：检查、计划、试运行、应用和重放检查配方 |
 | `src/workcard/` | `docsvg workcard` 背后的机器人作业卡：卡片与规格模型、根据配方和标注生成、在当前修订版上验证每条依据、绑定内容摘要的审阅与签核、依据观测的判定、通过 `RobotAdapter` 边界和假适配器的可恢复运行，以及可打印的卡片（`card.template.json`） |
 | `src/workcard_cli.rs` | `docsvg workcard` 子命令 |

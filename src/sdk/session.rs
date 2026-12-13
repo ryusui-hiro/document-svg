@@ -1062,6 +1062,63 @@ pub fn command_digest(command: &Command) -> String {
     format!("sha256:{}", sha256_hex(canonical(&value).as_bytes()))
 }
 
+/// `propose` commands that put every annotation of `set` into `session`'s
+/// review queue, one per annotation, against the session's current
+/// annotation revision and display, sent by the rule `actor`. Request ids
+/// are `<request_prefix>-r<revision>-<annotation id>`. A host applies them
+/// in order (`docsvg session replay`); a person then approves or rejects
+/// each one. Proposals never overwrite what a person made or decided.
+///
+/// # Errors
+///
+/// When the session is for another document, revision or rendition than
+/// `set`.
+pub fn propose_commands(
+    set: &AnnotationSet,
+    session: &DocumentSession,
+    actor: &str,
+    request_prefix: &str,
+) -> Result<Vec<Command>, String> {
+    let set_source = set.source_sha256.as_deref().unwrap_or("");
+    let set_rendition = set.rendition_id.as_deref().unwrap_or("");
+    if session.source.document_id != set.document_id
+        || session.source.source_sha256 != set_source
+        || session.display.rendition_id != set_rendition
+    {
+        return Err(format!(
+            "the session is for {} at {} (rendition {}), the annotations for {} at {} (rendition {})",
+            session.source.document_id,
+            session.source.source_sha256,
+            session.display.rendition_id,
+            set.document_id,
+            set_source,
+            set_rendition
+        ));
+    }
+    let revision = session.annotations.revision;
+    Ok(set
+        .annotations
+        .iter()
+        .enumerate()
+        .map(|(position, annotation)| Command {
+            schema_version: SCHEMA_VERSION.into(),
+            request_id: format!("{request_prefix}-r{revision}-{}", annotation.id),
+            session_id: session.session_id.clone(),
+            document_id: session.source.document_id.clone(),
+            expected_revision: Some(revision + position as u64),
+            expected_display_revision: Some(session.display.display_revision.clone()),
+            actor: Some(Actor {
+                id: actor.into(),
+                kind: ActorKind::Rule,
+            }),
+            at: None,
+            action: Action::Propose {
+                annotation: annotation.clone(),
+            },
+        })
+        .collect())
+}
+
 /// Milliseconds since 1970 of an RFC 3339 time.
 fn instant(text: &str, what: &str) -> Result<i64, String> {
     chrono::DateTime::parse_from_rfc3339(text)

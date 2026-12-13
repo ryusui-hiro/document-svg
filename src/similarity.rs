@@ -44,7 +44,7 @@ pub struct Similarity {
 
 /// Lay `image` on white, so transparent parts compare as the page they are
 /// shown on.
-fn on_white(image: &RgbaImage) -> RgbaImage {
+pub(crate) fn on_white(image: &RgbaImage) -> RgbaImage {
     let mut out = image.clone();
     for pixel in out.pixels_mut() {
         let alpha = f64::from(pixel[3]) / 255.0;

@@ -1343,6 +1343,7 @@ pub fn annotate_findings(
                             frame.timestamp_seconds,
                             frame.sha256
                         )),
+                        ..Default::default()
                     });
                 }
             }
@@ -1362,6 +1363,7 @@ pub fn annotate_findings(
                         audio.end_seconds,
                         audio.sha256
                     )),
+                    ..Default::default()
                 });
             }
         }
