@@ -242,7 +242,8 @@ fn picture_from_bytes(part: &str, bytes: Vec<u8>) -> std::result::Result<LoadedP
 
 /// The TIFF decoder reads the directory but does not expand RGBPalette.
 /// Only accept one uncompressed strip of unsigned 8-bit palette indices.
-/// Use the main image, not a thumbnail SubIFD. No color management.
+/// Use the main image, not a thumbnail SubIFD. Preserve a supported RGB
+/// profile for the viewer rather than doing a color transform here.
 fn palette_tiff_png(bytes: &[u8]) -> Option<Vec<u8>> {
     use tiff::decoder::Decoder;
     use tiff::tags::{Tag, Type};
@@ -257,6 +258,11 @@ fn palette_tiff_png(bytes: &[u8]) -> Option<Vec<u8>> {
     if count == 0
         || count > MAX_PIXELS
         || decoder.more_images()
+        || decoder
+            .find_tag_unsigned::<u32>(Tag::NewSubfileType)
+            .ok()?
+            .unwrap_or(0)
+            != 0
         || decoder.get_tag_u32(Tag::PhotometricInterpretation).ok()? != 3
         || decoder.get_tag_u32(Tag::BitsPerSample).ok()? != 8
         || decoder.strip_count().ok()? != 1
@@ -265,6 +271,7 @@ fn palette_tiff_png(bytes: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     for tag in [
+        Tag::SubfileType,
         Tag::Compression,
         Tag::SamplesPerPixel,
         Tag::SampleFormat,
@@ -300,14 +307,56 @@ fn palette_tiff_png(bytes: &[u8]) -> Option<Vec<u8>> {
             rgb.push(((u32::from(sample) + 128) / 257) as u8);
         }
     }
+    let mut info = png::Info::with_size(width, height);
+    if let Some(entry) = decoder.image_ifd().find_entry(Tag::IccProfile) {
+        if entry.field_type() != Type::UNDEFINED || !(132..=262_144).contains(&entry.count()) {
+            return None;
+        }
+        let mut profile = vec![0; entry.count() as usize];
+        let read = decoder
+            .image_ifd()
+            .find_tag_bytes(Tag::IccProfile, &mut profile, 0)
+            .ok()??;
+        if read != profile.len() || !rgb_display_profile(&profile) {
+            return None;
+        }
+        info.icc_profile = Some(profile.into());
+    }
     let mut png = Vec::new();
-    let mut encoder = png::Encoder::new(&mut png, width, height);
+    let mut encoder = png::Encoder::with_info(&mut png, info).ok()?;
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().ok()?;
     writer.write_image_data(&rgb).ok()?;
     writer.finish().ok()?;
     Some(png)
+}
+
+/// Conservative envelope check for passing through display-profile bytes,
+/// not an ICC interpreter. Do not strip an unrecognized profile.
+fn rgb_display_profile(profile: &[u8]) -> bool {
+    if profile.len() < 132
+        || profile[..4] != (profile.len() as u32).to_be_bytes()
+        || &profile[12..24] != b"mntrRGB XYZ "
+        || &profile[36..40] != b"acsp"
+    {
+        return false;
+    }
+    let u32_at =
+        |bytes: &[u8]| u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    let count = u32_at(&profile[128..]);
+    if count == 0 || count > (profile.len() - 132) / 12 {
+        return false;
+    }
+    let end = 132 + 12 * count;
+    profile[132..end].chunks_exact(12).all(|entry| {
+        let start = u32_at(&entry[4..]);
+        let size = u32_at(&entry[8..]);
+        start >= end
+            && start.is_multiple_of(4)
+            && size >= 8
+            && size <= profile.len().saturating_sub(start)
+    })
 }
 
 fn extension(path: &str) -> Option<String> {
@@ -2758,7 +2807,23 @@ mod tests {
         short.pop();
         let mut multiple = two_color_tiff(1, 1);
         multiple[130..134].copy_from_slice(&1700u32.to_le_bytes());
-        for bytes in [short, multiple, two_color_tiff(6, 1), two_color_tiff(1, 5)] {
+        // Replace the orientation entry with a reduced-resolution, mask,
+        // legacy thumbnail or unsupported ICC entry.
+        let with_tag = |tag: u16, value: u16| {
+            let mut data = two_color_tiff(value, 1);
+            data[82..84].copy_from_slice(&tag.to_le_bytes());
+            data
+        };
+        for bytes in [
+            short,
+            multiple,
+            two_color_tiff(6, 1),
+            two_color_tiff(1, 5),
+            with_tag(254, 1),
+            with_tag(254, 4),
+            with_tag(255, 2),
+            with_tag(34675, 1),
+        ] {
             let picture = super::picture_from_bytes("xl/media/logo.tiff", bytes.clone()).unwrap();
             let data = picture
                 .href
@@ -2770,6 +2835,23 @@ mod tests {
                     .unwrap(),
                 bytes
             );
+        }
+    }
+
+    #[test]
+    fn rejects_unusable_color_profile_envelopes() {
+        let mut profile = [0u8; 152];
+        profile[..4].copy_from_slice(&152u32.to_be_bytes());
+        profile[12..24].copy_from_slice(b"mntrRGB XYZ ");
+        profile[36..40].copy_from_slice(b"acsp");
+        profile[131] = 1;
+        profile[139] = 144;
+        profile[143] = 8;
+        assert!(super::rgb_display_profile(&profile));
+        for index in [3, 16, 36, 131, 139, 143] {
+            let mut invalid = profile;
+            invalid[index] ^= 1;
+            assert!(!super::rgb_display_profile(&invalid));
         }
     }
 
