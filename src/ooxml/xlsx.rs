@@ -50,12 +50,12 @@ fn text_angle(rotation: u16) -> Option<f64> {
     }
 }
 
-/// The width and height of the box a line of rotated text needs.
-fn rotated_text_box(text_width: f64, line_height: f64, angle: f64) -> (f64, f64) {
+/// Width and height of the axis-aligned bounds after rotation.
+fn rotated_box(width: f64, height: f64, angle: f64) -> (f64, f64) {
     let (sin, cos) = angle.to_radians().sin_cos();
     (
-        text_width * cos.abs() + line_height * sin.abs(),
-        text_width * sin.abs() + line_height * cos.abs(),
+        width * cos.abs() + height * sin.abs(),
+        width * sin.abs() + height * cos.abs(),
     )
 }
 
@@ -529,7 +529,7 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
         let font = styles.font(style.font_id);
         let line_height = font.size * LINE_HEIGHT_FACTOR;
         let height = if let Some(angle) = text_angle(style.rotation) {
-            rotated_text_box(text_width(&cell.value, font.size), line_height, angle).1 + 4.0
+            rotated_box(text_width(&cell.value, font.size), line_height, angle).1 + 4.0
         } else if style.rotation == STACKED_TEXT {
             font.size * STACKED_LINE_FACTOR * cell.value.chars().count() as f64 + 4.0
         } else if style.wrap_text {
@@ -5976,7 +5976,7 @@ impl Sheet {
                 // puts it. Stacked letters are centred on one column.
                 let placements = if let Some(angle) = angle {
                     let (box_width, box_height) =
-                        rotated_text_box(text_width(&cell.value, font.size), line_height, angle);
+                        rotated_box(text_width(&cell.value, font.size), line_height, angle);
                     let cx = match anchor {
                         TextAnchor::Start => x + 3.0 + indent + icon_width + box_width / 2.0,
                         TextAnchor::Middle => x + cell_width / 2.0,
@@ -6308,6 +6308,7 @@ impl Sheet {
         // Pictures, shapes and charts are cut at page breaks, as Excel prints
         // them: one that crosses a break shows its top part on one page and
         // the rest on the next, instead of running into the margins of both.
+        const OPEN: f64 = 100_000.0;
         let mut drawing_nodes = Vec::new();
         for (index, object) in drawing_objects.iter().enumerate() {
             let anchor_rectangle = object.anchor.rectangle(column_positions, row_positions);
@@ -6316,10 +6317,30 @@ impl Sheet {
             let ((from_row, from_column), _) = object.anchor.cell_span();
             let drawing_row = from_row + 1;
             let drawing_column = from_column + 1;
-            let row_in_body =
-                y + object_height >= origin_y && y <= row_positions[region.end_row + 1];
-            let column_in_body =
-                x + object_width >= origin_x && x <= column_positions[region.end_column + 1];
+            // render_object turns a picture about its centre. Test that footprint
+            // against the body, keeping the original anchor for titles and paint.
+            let rotated_picture = matches!(object.content, DrawingContent::Picture { .. })
+                && object.rotation.abs() > 1e-9
+                && object_width > 0.0
+                && object_height > 0.0;
+            let (row_in_body, column_in_body, clip_left, clip_top) = if rotated_picture {
+                let (w, h) = rotated_box(object_width, object_height, object.rotation);
+                let left = x + (object_width - w) / 2.0;
+                let top = y + (object_height - h) / 2.0;
+                (
+                    top + h > origin_y && top < row_positions[region.end_row + 1],
+                    left + w > origin_x && left < column_positions[region.end_column + 1],
+                    title_width > 0.0 && left < origin_x,
+                    title_height > 0.0 && top < origin_y,
+                )
+            } else {
+                (
+                    y + object_height >= origin_y && y <= row_positions[region.end_row + 1],
+                    x + object_width >= origin_x && x <= column_positions[region.end_column + 1],
+                    false,
+                    false,
+                )
+            };
             let row_in_title = repeated_rows
                 .is_some_and(|(start, end)| drawing_row >= start && drawing_row <= end);
             let column_in_title = repeated_columns
@@ -6360,13 +6381,24 @@ impl Sheet {
             if nodes.is_empty() {
                 continue;
             }
-            if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
+            // On continuation pages, a spill from the previous body must not
+            // paint behind the repeated titles. The group clip precedes its translation.
+            let clip_left = clip_left && !column_in_title;
+            let clip_top = clip_top && !row_in_title;
+            let body_clip = (clip_left || clip_top).then(|| {
+                let id = format!("drawing-body-{page_number}-{}", index + 1);
+                let left = if clip_left { title_width } else { -OPEN };
+                let top = if clip_top { title_height } else { -OPEN };
+                drawing_clip(&mut page, &id, left, top, width + OPEN, height + OPEN);
+                id
+            });
+            if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 || body_clip.is_some() {
                 drawing_nodes.push(Node::Group {
                     id: format!("drawing-region-{page_number}-{}", index + 1),
                     nodes,
                     transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
                     opacity: 1.0,
-                    clip_id: None,
+                    clip_id: body_clip,
                     meta: SourceMeta {
                         kind: "worksheet-drawing-region".into(),
                         source_id: object.name.clone(),
@@ -6381,7 +6413,6 @@ impl Sheet {
             // Cut only where the page meets another page. On the outer edges
             // of the sheet a chart's axis labels may sit a little outside its
             // frame, and nothing on the sheet lies beyond them.
-            const OPEN: f64 = 100_000.0;
             let last_column = column_positions.len().saturating_sub(2);
             let last_row = row_positions.len().saturating_sub(2);
             let left = if region.start_column > 1 { 0.0 } else { -OPEN };
@@ -6397,21 +6428,7 @@ impl Sheet {
                 height + OPEN
             };
             let clip_id = format!("sheet-drawings-{page_number}");
-            page.clips.push(crate::ir::ClipPath {
-                id: clip_id.clone(),
-                d: format!(
-                    "M {} {} H {} V {} H {} Z",
-                    fmt(left),
-                    fmt(top),
-                    fmt(right),
-                    fmt(bottom),
-                    fmt(left)
-                ),
-                transform: IDENTITY,
-                fill_rule: "nonzero".into(),
-                parent_id: None,
-                additional_paths: Vec::new(),
-            });
+            drawing_clip(&mut page, &clip_id, left, top, right, bottom);
             page.nodes.push(Node::Group {
                 id: format!("sheet-drawings-group-{page_number}"),
                 nodes: drawing_nodes,
@@ -6639,6 +6656,24 @@ fn append_borders(
             });
         }
     }
+}
+
+fn drawing_clip(page: &mut Page, id: &str, left: f64, top: f64, right: f64, bottom: f64) {
+    page.clips.push(crate::ir::ClipPath {
+        id: id.into(),
+        d: format!(
+            "M {} {} H {} V {} H {} Z",
+            fmt(left),
+            fmt(top),
+            fmt(right),
+            fmt(bottom),
+            fmt(left)
+        ),
+        transform: IDENTITY,
+        fill_rule: "nonzero".into(),
+        parent_id: None,
+        additional_paths: Vec::new(),
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
