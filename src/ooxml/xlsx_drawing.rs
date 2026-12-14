@@ -220,6 +220,16 @@ fn picture_from_bytes(part: &str, bytes: Vec<u8>) -> std::result::Result<LoadedP
         };
     }
     let mime = sniffed.unwrap_or_else(|| mime_from_extension(part));
+    // A browser can decode the SVG successfully yet silently skip a TIFF.
+    // Normalize once per cached part, before any cropping or group transforms.
+    let (mime, bytes) = if mime == "image/tiff" {
+        match palette_tiff_png(&bytes) {
+            Some(png) => ("image/png", png),
+            None => (mime, bytes),
+        }
+    } else {
+        (mime, bytes)
+    };
     Ok(LoadedPicture {
         pixels: pixel_size(&bytes),
         href: format!(
@@ -228,6 +238,76 @@ fn picture_from_bytes(part: &str, bytes: Vec<u8>) -> std::result::Result<LoadedP
         ),
         kind: "drawing-image",
     })
+}
+
+/// The TIFF decoder reads the directory but does not expand RGBPalette.
+/// Only accept one uncompressed strip of unsigned 8-bit palette indices.
+/// Use the main image, not a thumbnail SubIFD. No color management.
+fn palette_tiff_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    use tiff::decoder::Decoder;
+    use tiff::tags::{Tag, Type};
+
+    const MAX_PIXELS: usize = 4_000_000;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return None;
+    }
+    let mut decoder = Decoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (width, height) = decoder.dimensions().ok()?;
+    let count = (width as usize).checked_mul(height as usize)?;
+    if count == 0
+        || count > MAX_PIXELS
+        || decoder.more_images()
+        || decoder.get_tag_u32(Tag::PhotometricInterpretation).ok()? != 3
+        || decoder.get_tag_u32(Tag::BitsPerSample).ok()? != 8
+        || decoder.strip_count().ok()? != 1
+        || decoder.image_ifd().find_entry(Tag::ExtraSamples).is_some()
+    {
+        return None;
+    }
+    for tag in [
+        Tag::Compression,
+        Tag::SamplesPerPixel,
+        Tag::SampleFormat,
+        Tag::Orientation,
+        Tag::PlanarConfiguration,
+        Tag::FillOrder,
+        Tag::Predictor,
+    ] {
+        if decoder.find_tag_unsigned::<u32>(tag).ok()?.unwrap_or(1) != 1 {
+            return None;
+        }
+    }
+    let offset = decoder.get_tag_unsigned::<usize>(Tag::StripOffsets).ok()?;
+    if decoder
+        .get_tag_unsigned::<usize>(Tag::StripByteCounts)
+        .ok()?
+        != count
+    {
+        return None;
+    }
+    let indices = bytes.get(offset..offset.checked_add(count)?)?;
+    let entry = decoder.image_ifd().find_entry(Tag::ColorMap)?;
+    if entry.field_type() != Type::SHORT || entry.count() != 3 * 256 {
+        return None;
+    }
+    let map = decoder.get_tag_u16_vec(Tag::ColorMap).ok()?;
+    // TIFF stores three planes of 16-bit channels. Do not copy unused
+    // palette values or unrelated TIFF metadata into the output.
+    let mut rgb = Vec::with_capacity(count * 3);
+    for &index in indices {
+        for base in [0, 256, 512] {
+            let sample = *map.get(base + usize::from(index))?;
+            rgb.push(((u32::from(sample) + 128) / 257) as u8);
+        }
+    }
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().ok()?;
+    writer.write_image_data(&rgb).ok()?;
+    writer.finish().ok()?;
+    Some(png)
 }
 
 fn extension(path: &str) -> Option<String> {
@@ -1667,6 +1747,11 @@ fn finish_object(
                 if let Some(part) = relationships.target(relationship, drawing_part) {
                     match context.pictures.load(context.package, &part)? {
                         Ok(picture) => {
+                            if picture.href.starts_with("data:image/tiff;") {
+                                warnings.push(format!(
+                                    "{label}: the embedded TIFF was retained but may be invisible in browsers; use a PNG for a portable preview"
+                                ));
+                            }
                             loaded = Some(Ok(picture));
                             break;
                         }
@@ -2616,6 +2701,77 @@ pub(super) fn fmt(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{about_centre, pixel_size};
+
+    /// Independently constructed 2×1 classic TIFF. The palette follows the
+    /// first directory; indices 1 and 255 use all three component planes.
+    fn two_color_tiff(orientation: u16, compression: u16) -> Vec<u8> {
+        let mut data = b"II*\0\x08\0\0\0".to_vec();
+        let fields: [(u16, u16, u32, u32); 10] = [
+            (256, 4, 1, 2),
+            (257, 4, 1, 1),
+            (258, 3, 1, 8),
+            (259, 3, 1, compression.into()),
+            (262, 3, 1, 3),
+            (273, 4, 1, 134 + 1536),
+            (274, 3, 1, orientation.into()),
+            (278, 4, 1, 1),
+            (279, 4, 1, 2),
+            (320, 3, 768, 134),
+        ];
+        data.extend(10u16.to_le_bytes());
+        for (tag, kind, length, value) in fields {
+            data.extend(tag.to_le_bytes());
+            data.extend(kind.to_le_bytes());
+            data.extend(length.to_le_bytes());
+            data.extend(value.to_le_bytes());
+        }
+        data.extend(0u32.to_le_bytes());
+        for index in 0..768 {
+            let value: u16 = match index {
+                1 | 513 => 65535,
+                511 => 32896,
+                _ => 0,
+            };
+            data.extend(value.to_le_bytes());
+        }
+        data.extend([1, 255]);
+        data
+    }
+
+    #[test]
+    fn xlsx_palette_tiff_becomes_browser_readable_png() {
+        use base64::Engine;
+        let picture = super::picture_from_bytes("xl/media/logo.TIF", two_color_tiff(1, 1)).unwrap();
+        assert_eq!(picture.pixels, Some((2, 1)));
+        assert_eq!(picture.kind, "drawing-image");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(picture.href.strip_prefix("data:image/png;base64,").unwrap())
+            .unwrap();
+        let image = image::load_from_memory(&bytes).unwrap().to_rgb8();
+        assert_eq!(image.as_raw(), &[255, 0, 255, 0, 128, 0]);
+    }
+
+    #[test]
+    fn xlsx_keeps_original_tiff_when_layout_is_not_supported() {
+        use base64::Engine;
+        let mut short = two_color_tiff(1, 1);
+        short.pop();
+        let mut multiple = two_color_tiff(1, 1);
+        multiple[130..134].copy_from_slice(&1700u32.to_le_bytes());
+        for bytes in [short, multiple, two_color_tiff(6, 1), two_color_tiff(1, 5)] {
+            let picture = super::picture_from_bytes("xl/media/logo.tiff", bytes.clone()).unwrap();
+            let data = picture
+                .href
+                .strip_prefix("data:image/tiff;base64,")
+                .unwrap();
+            assert_eq!(
+                base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .unwrap(),
+                bytes
+            );
+        }
+    }
 
     #[test]
     fn reads_pixel_sizes_from_headers() {
