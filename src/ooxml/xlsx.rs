@@ -391,6 +391,7 @@ fn convert_package<R: Read + Seek>(
         // Built once per sheet: rebuilding it for every printed page made a
         // sheet of many merged ranges cost pages x merges.
         let index = SheetIndex::new(&sheet)?;
+        let mut continuation = MergeContinuation::default();
         for (region_index, (region, print_scale)) in regions.iter().enumerate() {
             output_page_number += 1;
             if output_page_number > options.max_pages {
@@ -410,6 +411,8 @@ fn convert_package<R: Read + Seek>(
                 *print_scale,
                 region_index + 1,
                 regions.len(),
+                regions.get(region_index + 1).map(|(next, _)| *next),
+                &mut continuation,
             )?;
             warnings.extend(page.warnings.iter().cloned());
             sink.consume(page)?;
@@ -5171,6 +5174,14 @@ fn interpolate_hex_color(first: &str, second: &str, ratio: f64) -> String {
     format!("#{:02X}{:02X}{:02X}", mixed[0], mixed[1], mixed[2])
 }
 
+/// At most one adjacent row region ahead. Keep the original sheet-space
+/// positions and clip; never scan all the merges again for each page.
+#[derive(Default)]
+struct MergeContinuation {
+    text: Vec<Node>,
+    clips: Vec<crate::ir::ClipPath>,
+}
+
 impl Sheet {
     fn column_width(&self, column: usize) -> f64 {
         if self.hidden_columns.contains(&column) {
@@ -5494,6 +5505,8 @@ impl Sheet {
         print_scale: f64,
         region_index: usize,
         region_count: usize,
+        next_region: Option<MergeRange>,
+        continuation: &mut MergeContinuation,
     ) -> Result<Page> {
         let region_cells = (region.end_row - region.start_row + 1)
             .checked_mul(region.end_column - region.start_column + 1)
@@ -5591,7 +5604,8 @@ impl Sheet {
         let merge_starts = &index.merge_starts;
         // Cell text is drawn after every cell's fill and borders, so text that
         // runs into an empty neighbour is not painted over by that neighbour.
-        let mut text_nodes = Vec::new();
+        let mut text_nodes = std::mem::take(&mut continuation.text);
+        page.clips.append(&mut continuation.clips);
         let normal_font = styles.font(0);
         let indent_step = 3.0 * normal_font.size * text_advance_factor(' ');
         // Only the rows this page prints, in key order as before: walking
@@ -5977,6 +5991,7 @@ impl Sheet {
                         .map(|index| (text_x, baseline(index), anchor, IDENTITY))
                         .collect::<Vec<_>>()
                 };
+                let mut copied_clip = false;
                 for (line_index, (line, (line_x, line_y, line_anchor, line_transform))) in
                     lines.iter().zip(placements).enumerate()
                 {
@@ -6048,7 +6063,43 @@ impl Sheet {
                             ..SourceMeta::default()
                         },
                     };
-                    text_nodes.push(if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
+                    // A merged cell is visited only on its anchor page. Move
+                    // whole lines below the break once, not the entire cell.
+                    let bottom = row_positions[region.end_row + 1];
+                    let top = block_top + line_index as f64 * line_height;
+                    let crosses = row_in_body && end_row > region.end_row;
+                    let carry = crosses
+                        && top >= bottom - 1e-8
+                        && angle.is_none()
+                        && !stacked
+                        && rich.is_none()
+                        && end_column <= region.end_column
+                        && self.print_titles.rows.is_none()
+                        && self.print_titles.columns.is_none()
+                        && next_region.is_some_and(|next| {
+                            next.start_row == region.end_row + 1
+                                && next.start_column == region.start_column
+                                && next.end_column == region.end_column
+                                && end_row <= next.end_row
+                                && block_height <= cell_height + 1e-8
+                        });
+                    if carry && !copied_clip {
+                        continuation
+                            .clips
+                            .push(page.clips.last().expect("cell text clip").clone());
+                        copied_clip = true;
+                    }
+                    if crosses && !carry && top + line_height > bottom + 1e-8 {
+                        page.warn(
+                            "A merged cell crosses a row page break; some text may be clipped",
+                        );
+                    }
+                    let (target, shift_y, page_number) = if carry {
+                        (&mut continuation.text, -bottom, page_number + 1)
+                    } else {
+                        (&mut text_nodes, shift_y, page_number)
+                    };
+                    target.push(if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
                         Node::Group {
                             id: format!("cell-text-region-{page_number}-{row}-{column}"),
                             nodes: vec![text],

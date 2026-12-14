@@ -6052,6 +6052,115 @@ fn evaluates_xlsx_conditional_aggregate_formulas_without_cached_values() {
 }
 
 #[test]
+fn xlsx_merged_lines_follow_a_row_break_without_repeating_the_anchor() {
+    let temp = TempDir::new().unwrap();
+    let input = temp.path().join("merged.xlsx");
+    let output = temp.path().join("pages");
+    make_zip(
+        &input,
+        &[
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="Ledger" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/styles.xml",
+                r#"<styleSheet><fonts><font><sz val="11"/></font></fonts><cellXfs>
+          <xf/><xf><alignment wrapText="1" vertical="center"/></xf>
+          <xf><alignment horizontal="right" vertical="bottom"/></xf>
+          <xf><alignment vertical="top"/></xf></cellXfs></styleSheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData>
+          <row r="2"><c r="A2" t="inlineStr" s="1"><is><t>Regular</t></is></c></row>
+          <row r="9">
+            <c r="A9" t="inlineStr" s="1"><is><t>First
+Second</t></is></c>
+            <c r="D9" t="inlineStr" s="2"><is><t>Last</t></is></c>
+            <c r="F9" t="inlineStr" s="3"><is><t>Top</t></is></c>
+          </row><row r="19"><c r="H19" t="inlineStr"><is><t>End</t></is></c></row></sheetData>
+          <mergeCells><mergeCell ref="A2:C3"/><mergeCell ref="A9:C12"/><mergeCell ref="D9:E12"/><mergeCell ref="F9:H12"/></mergeCells>
+          <rowBreaks><brk id="10" man="1"/></rowBreaks></worksheet>"#,
+            ),
+        ],
+    );
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.page_count, 2);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let a = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let b = fs::read_to_string(output.join("page-0002.svg")).unwrap();
+    for label in [">First<", ">Top<", ">Regular<"] {
+        assert_eq!(a.matches(label).count(), 1);
+        assert!(!b.contains(label));
+    }
+    for label in [">Second<", ">Last<", ">End<"] {
+        assert_eq!(b.matches(label).count(), 1);
+        assert!(!a.contains(label));
+    }
+    assert!(b.contains("Ledger!A9"));
+    assert!(b.contains(r#"clipPath id="cell-clip-9-1""#));
+    assert!(b.contains("translate(0 -150)"));
+}
+
+#[test]
+fn xlsx_oversized_merge_warns_instead_of_reordering_its_middle_lines() {
+    let temp = TempDir::new().unwrap();
+    let input = temp.path().join("large.xlsx");
+    let output = temp.path().join("pages");
+    make_zip(
+        &input,
+        &[
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="Ledger" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/styles.xml",
+                r#"<styleSheet><fonts><font><sz val="11"/></font></fonts><cellXfs><xf/><xf><alignment wrapText="1" vertical="center"/></xf></cellXfs></styleSheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData>
+          <row r="9"><c r="A9" t="inlineStr" s="1"><is><t>One
+Two
+Three
+Four
+Five
+Six
+Seven</t></is></c></row><row r="19"><c r="H19" t="inlineStr"><is><t>End</t></is></c></row></sheetData>
+          <mergeCells><mergeCell ref="A9:C12"/></mergeCells>
+          <rowBreaks><brk id="10" man="1"/></rowBreaks></worksheet>"#,
+            ),
+        ],
+    );
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.page_count, 2);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("merged cell crosses"))
+    );
+    let a = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let b = fs::read_to_string(output.join("page-0002.svg")).unwrap();
+    for label in [
+        ">One<", ">Two<", ">Three<", ">Four<", ">Five<", ">Six<", ">Seven<",
+    ] {
+        assert_eq!(a.matches(label).count(), 1);
+        assert!(!b.contains(label));
+    }
+}
+
+#[test]
 fn paginates_xlsx_print_area_and_manual_breaks() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("print-area.xlsx");
