@@ -118,8 +118,32 @@ struct LocalPlacement {
 
 #[derive(Clone, Copy, Debug)]
 struct Product {
+    id: u64,
+    role: ProductRole,
     placement: Option<u64>,
     representation: Option<u64>,
+}
+
+// Only recognise known hosts, not arbitrary records with something in
+// IfcProduct's Representation slot. This is not a general IFC type graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProductRole {
+    Host,
+    Opening,
+    Other,
+}
+
+fn product_role(name: &str) -> ProductRole {
+    match name {
+        "IFCWALL"
+        | "IFCWALLSTANDARDCASE"
+        | "IFCWALLELEMENTEDCASE"
+        | "IFCSLAB"
+        | "IFCSLABSTANDARDCASE"
+        | "IFCSLABELEMENTEDCASE" => ProductRole::Host,
+        "IFCOPENINGELEMENT" | "IFCOPENINGSTANDARDCASE" => ProductRole::Opening,
+        _ => ProductRole::Other,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -292,6 +316,17 @@ struct Model {
     extruded_solids: HashMap<u64, ExtrudedAreaSolid>,
     generated_points: HashMap<u64, Vec<Vec3>>,
     products: Vec<Product>,
+    // An opening has exactly one host. Multiple relationships are ambiguous.
+    opening_hosts: HashMap<u64, Option<u64>>,
+}
+
+impl Model {
+    fn link_opening(&mut self, host: Option<u64>, opening: u64) {
+        self.opening_hosts
+            .entry(opening)
+            .and_modify(|entry| *entry = None)
+            .or_insert(host);
+    }
 }
 
 pub(crate) fn looks_like_ifc_prefix(bytes: &[u8]) -> bool {
@@ -556,10 +591,34 @@ fn convert_with_expected_xml<R: Read>(
     let mut expanded_vertices = 0usize;
     let mut expanded_triangles = 0usize;
     let mut has_linked_geometry_items = false;
+    let hosts: HashSet<u64> = model
+        .products
+        .iter()
+        .filter(|p| {
+            p.role == ProductRole::Host
+                && p.representation
+                    .is_some_and(|id| model.product_shapes.contains_key(&id))
+        })
+        .map(|p| p.id)
+        .collect();
+    let mut omitted_opening = false;
+    let mut unresolved_opening = false;
     for product in &model.products {
         let Some(representation) = product.representation else {
             continue;
         };
+        if product.role == ProductRole::Opening {
+            if let Some(Some(host)) = model.opening_hosts.get(&product.id)
+                && hosts.contains(host)
+            {
+                // Skip this product only. Its placement may position an actual
+                // window, and other products may reuse the exact same mesh.
+                omitted_opening = true;
+                has_linked_geometry_items = true; // never resurrect the cutter via the mesh fallback
+                continue;
+            }
+            unresolved_opening = true;
+        }
         if product
             .placement
             .is_some_and(|placement| !model.placements.contains_key(&placement))
@@ -627,7 +686,20 @@ fn convert_with_expected_xml<R: Read>(
             "IFC supported mesh geometry is not linked to product representations; local coordinates were previewed directly".into(),
         );
     } else if !emitted_sets.is_empty() && emitted_sets.len() < face_sets.len() {
-        warnings.push("unreferenced IFC tessellated face sets were omitted".into());
+        warnings.push(
+            if omitted_opening {
+                "Some IFC mesh geometry was omitted from the preview"
+            } else {
+                "unreferenced IFC tessellated face sets were omitted"
+            }
+            .into(),
+        );
+    }
+    if omitted_opening {
+        warnings.push("IFC opening geometry linked by IfcRelVoidsElement was omitted, not subtracted; host geometry is shown as supplied and may cover the opening".into());
+    }
+    if unresolved_opening {
+        warnings.push("IFC opening without a uniquely resolved wall or slab host may appear as solid geometry; no opening subtraction was performed".into());
     }
 
     if unsupported_items {
@@ -2002,12 +2074,20 @@ fn parse_model(input: &str) -> Result<(Model, bool)> {
                     refs_from_list(fields.get(3), "IFC representation item list")?,
                 );
             }
+            "IFCRELVOIDSELEMENT" => {
+                if let Some(opening) = field_ref(&fields, 5) {
+                    model
+                        .link_opening(field_ref(&fields, 4).filter(|_| fields.len() == 6), opening);
+                }
+            }
             other
                 if other.starts_with("IFC")
                     && fields.len() >= 7
                     && field_ref(&fields, 6).is_some() =>
             {
                 model.products.push(Product {
+                    id,
+                    role: product_role(other),
                     placement: field_ref(&fields, 5),
                     representation: field_ref(&fields, 6),
                 });
@@ -2117,6 +2197,33 @@ impl<'a> IfcXmlIndex<'a> {
 
     fn field_id(&self, node: &'a XmlElement, name: &str) -> Option<u64> {
         self.id(self.field(node, name)?)
+    }
+
+    // Do not accept the first of several endpoints, or find an unrelated
+    // product by recursing through arbitrary extension fields.
+    fn relation_end(&self, node: &'a XmlElement, name: &str) -> Option<u64> {
+        let mut fields = node.children_named(name);
+        let field = fields.next()?;
+        if fields.next().is_some() || field.namespace != node.namespace {
+            return None;
+        }
+        let target = if xml_entity_type(field).is_some()
+            || xml_attribute(field, "href").is_some()
+            || xml_attribute(field, "ref").is_some()
+        {
+            field
+        } else {
+            let [value] = field.children.as_slice() else {
+                return None;
+            };
+            xml_entity_type(value)?;
+            value
+        };
+        let resolved = self.resolve_value(target)?;
+        if resolved.namespace != node.namespace {
+            return None;
+        }
+        self.id(resolved)
     }
 
     fn field_list(&self, node: &'a XmlElement, name: &str) -> Vec<u64> {
@@ -2650,8 +2757,35 @@ fn parse_ifcxml_model(bytes: &[u8], options: &ConvertOptions) -> Result<(Model, 
             }
         }
 
+        if entity_type == "IfcRelVoidsElement"
+            && node.name != "HasOpenings"
+            && node.namespace == root.namespace
+            && let Some(opening) = index.relation_end(node, "RelatedOpeningElement")
+        {
+            model.link_opening(index.relation_end(node, "RelatingBuildingElement"), opening);
+        }
         if let Some(representation) = index.field_id(node, "Representation") {
+            let role = product_role(&entity_type.to_ascii_uppercase());
+            // IFC4 Add2 also serialises the inverse inline: the containing
+            // wall is the host and HasOpenings itself is the relation.
+            if role == ProductRole::Host {
+                for relation in node.children_named("HasOpenings") {
+                    if relation.namespace == root.namespace
+                        && xml_attribute(relation, "type")
+                            .is_none_or(|_| xml_entity_type(relation) == Some("IfcRelVoidsElement"))
+                        && let Some(opening) = index.relation_end(relation, "RelatedOpeningElement")
+                        && !relation
+                            .children
+                            .iter()
+                            .any(|child| child.name == "RelatingBuildingElement")
+                    {
+                        model.link_opening(Some(id), opening);
+                    }
+                }
+            }
             model.products.push(Product {
+                id,
+                role,
                 placement: index.field_id(node, "ObjectPlacement"),
                 representation: Some(representation),
             });
