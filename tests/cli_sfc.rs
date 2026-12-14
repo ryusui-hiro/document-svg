@@ -683,3 +683,49 @@ SXF*/
     assert!(result.svg.contains("stroke=\"#EF0C22\""));
     assert!(result.svg.contains("stroke=\"#000000\""));
 }
+
+#[test]
+fn only_a_placed_atrf_definition_warns_about_unread_saf_attributes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let body = r"/*SXF
+#1 = layer_feature(\'outline\','1')
+#2 = line_feature('1','1','1','1','0','0','30','0')
+#3 = sfig_org_feature(\'$$ATRF$$42\','3')
+#4 = line_feature('1','1','1','1','0','0','15','0')
+#5 = sfig_org_feature(\'$$ATRF$$43\','3')
+#6 = sfig_locate_feature('1',\'$$ATRF$$42\','60','30','0','1','1')
+#7 = line_feature('1','1','1','1','1','1','10','10')
+#8 = drawing_sheet_feature(\'plan\','1','1','841','594')
+SXF*/";
+    let draw = |body: &str, out: &str| converted(root, "ref.sfc", &sfc("SXF_Ver3.0", body), out);
+    let base = draw(&body.replace("$$ATRF$$42", "frame"), "base");
+    let marked = draw(body, "marked");
+    let report = &page(&marked.manifest)["source_report"];
+    assert_eq!(report["partial"], true);
+    assert_eq!(report["drawn"]["lines"], 2);
+    assert_eq!(
+        report["drawn"],
+        page(&base.manifest)["source_report"]["drawn"]
+    );
+    assert_eq!(
+        report["unsupported"][0]["entity"],
+        "ATRF_ATTRIBUTE_REFERENCE"
+    );
+    assert_eq!(report["unsupported"][0]["count"], 1);
+    assert!(
+        page(&marked.manifest)["warnings"]
+            .to_string()
+            .contains("SAF sidecar")
+    );
+    assert!(
+        !page(&base.manifest)["warnings"]
+            .to_string()
+            .contains("SAF sidecar")
+    );
+    // Sidecar content is never consulted, even beside the input.
+    fs::write(root.join("ref.SAF"), b"not XML").unwrap();
+    let beside = draw(body, "beside");
+    assert_eq!(marked.svg, beside.svg);
+    assert_eq!(page(&marked.manifest), page(&beside.manifest));
+}

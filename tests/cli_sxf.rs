@@ -1233,3 +1233,47 @@ fn sxf_subfigure_inspections_stay_separate_from_conversion() {
     assert!(!diagnostic.status.success() && diagnostic.stdout.is_empty());
     assert!(!root.join("check").exists());
 }
+
+#[test]
+fn placed_atrf_definitions_report_unread_attributes_without_losing_the_frame() {
+    // #40 and #50 have their own names: the marker belongs to #28.
+    let input = SUBFIGURE.replace("'detail'", "'$$SXF_G_$$ATRF$$7'");
+    let (base, original) = subfigure_result(SUBFIGURE);
+    let (report, svg) = subfigure_result(&input);
+    assert_eq!(report["partial"], true);
+    assert_eq!(report["drawn"], base["drawn"]);
+    assert_eq!(
+        report["unsupported"][0]["entity"],
+        "ATRF_ATTRIBUTE_REFERENCE"
+    );
+    assert_eq!(report["unsupported"][0]["count"], 2);
+    assert_eq!(
+        report["notes"].to_string().matches("SAF sidecar").count(),
+        1
+    );
+    assert!(report["notes"].to_string().contains("any images"));
+    let geometry = |s: &str| {
+        s.lines()
+            .filter(|l| l.contains("<path ") || l.contains("<text "))
+            .collect::<String>()
+    };
+    assert_eq!(geometry(&original), geometry(&svg));
+    let hidden = input.replace("#51=", "#61=INVISIBILITY((#41));\n#51=");
+    assert_eq!(subfigure_result(&hidden).0["unsupported"][0]["count"], 1);
+
+    for plain in [
+        input.replace("(#11,#41,#51)", "(#11)"),
+        SUBFIGURE.replace("'A'", "'$$ATRF$$7'"),
+        SUBFIGURE.replace("'detail'", "'$$ATRU$$7'"),
+        SUBFIGURE.replace("'detail'", "'$$ATRF$$7-note'"),
+        SUBFIGURE.replace("'detail'", "'work$$ATRF$$7'"),
+    ] {
+        let (report, _) = subfigure_result(&plain);
+        assert!(
+            !report["unsupported"]
+                .to_string()
+                .contains("ATRF_ATTRIBUTE_REFERENCE")
+        );
+        assert!(!report["notes"].to_string().contains("SAF sidecar"));
+    }
+}

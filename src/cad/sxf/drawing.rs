@@ -965,6 +965,19 @@ pub(crate) struct Budget {
     callout_links: usize,
 }
 
+/// The literal definition-name forms used by SXF P21 and SFC. The
+/// figure id points to external attributes, not necessarily a picture.
+/// Read only a bounded ASCII id; never look up a file or scan sheet text.
+fn is_atrf_definition(name: &[u8]) -> bool {
+    let name = name.strip_prefix(b"$$SXF_G_").unwrap_or(name);
+    let Some(id) = name.strip_prefix(b"$$ATRF$$") else {
+        return false;
+    };
+    (1..=20).contains(&id.len())
+        && id.iter().all(u8::is_ascii_digit)
+        && id.iter().any(|&b| b != b'0')
+}
+
 impl<'a> Walk<'a> {
     fn issue(&mut self, issue: Issue) {
         if let Some(sub) = self.subfigure
@@ -1380,6 +1393,23 @@ impl<'a> Walk<'a> {
         if self.hidden_by(&[id], layer) {
             self.hidden += 1;
             return Ok(());
+        }
+        // Count visible placements only, including those inside a view.
+        // Keep drawing the subfigure's own geometry (e.g. the frame).
+        if symbol
+            && child_params
+                .first()
+                .and_then(Param::string)
+                .is_some_and(is_atrf_definition)
+        {
+            *self
+                .unsupported
+                .entry("ATRF_ATTRIBUTE_REFERENCE".into())
+                .or_default() += 1;
+            push_unique(
+                &mut self.notes,
+                "placed ATRF attributes: the SAF sidecar is not read; any images referenced by those attributes are not rendered".into(),
+            );
         }
         let child_bucket = if depth == 0 {
             let view_name = self.decode(child, child_params.first());
