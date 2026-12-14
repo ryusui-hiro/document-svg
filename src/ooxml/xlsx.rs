@@ -2607,6 +2607,9 @@ struct Cell {
     value_metadata: usize,
     value: String,
     raw_value: String,
+    // An empty <v/> in a string formula is a stored result, unlike an
+    // absent <v> or an empty numeric placeholder written by generators.
+    cached_empty_string: bool,
     data_type: String,
     formula: String,
 }
@@ -2915,6 +2918,11 @@ fn parse_sheet(
                 _ => {}
             },
             Event::Empty(start) => match local_name(start.name().as_ref()) {
+                b"v" => {
+                    if let Some(cell) = current_cell.as_mut() {
+                        cell.cached_empty_string = cell.data_type == "str";
+                    }
+                }
                 b"row" => {
                     let row = cursor.start_row(&start);
                     apply_row(&start, row, &mut sheet)
@@ -2965,6 +2973,7 @@ fn parse_sheet(
             Event::End(end) => match local_name(end.name().as_ref()) {
                 b"v" => {
                     if let Some(cell) = current_cell.as_mut() {
+                        cell.cached_empty_string = cell.data_type == "str" && text.is_empty();
                         cell.value = resolve_cell_value(
                             &text,
                             &cell.data_type,
@@ -3250,7 +3259,10 @@ fn evaluate_missing_formulas(sheet: &mut Sheet, styles: &Styles, context: &Formu
         .cells
         .iter()
         .filter(|(_, cell)| {
-            !cell.formula.is_empty() && cell.raw_value.is_empty() && cell.value.is_empty()
+            !cell.formula.is_empty()
+                && !cell.cached_empty_string
+                && cell.raw_value.is_empty()
+                && cell.value.is_empty()
         })
         .map(|(position, _)| *position)
         .collect::<Vec<_>>();
@@ -3313,6 +3325,10 @@ fn evaluate_formula_position(
         return Some(value.clone());
     }
     let cell = cells.get(&position)?;
+    // Also respect the cache when an uncached formula references this cell.
+    if cell.cached_empty_string {
+        return Some(FormulaScalar::Blank);
+    }
     if let Ok(value) = cell.raw_value.parse::<f64>() {
         let value = FormulaScalar::Number(value);
         memo.insert(position, value.clone());
