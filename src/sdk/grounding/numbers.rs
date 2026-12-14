@@ -3,7 +3,9 @@
 //! Text is read after the `hyphenation` normalisation (see
 //! [`super::normalize`]), so full-width digits count as digits. A number is
 //! ASCII digits, optionally grouped in threes by commas (`1,200,000`), with
-//! an optional decimal part (`3.5`). A minus sign (U+002D or U+2212) right
+//! an optional decimal part (`3.5`). A percentage can instead use a single
+//! comma with one or two fractional digits (`0,25 %`).
+//! A minus sign (U+002D or U+2212) right
 //! before it, after a space, an opening bracket or the start, makes it
 //! negative. Digits that are part of an identifier are not numbers: right
 //! after an ASCII letter (`IP54`, `A1`), or after `-`, `_` or `/` that
@@ -31,6 +33,20 @@ fn is_separator(c: char) -> bool {
     matches!(c, '-' | '_' | '/')
 }
 
+/// One compact decimal comma, only with a percent sign. Do not take
+/// the tail of a longer numeric list or mixed punctuation as a rate.
+/// Whitespace can separate the unit, but not the digits or comma.
+fn decimal_percent_end(chars: &[char], start: usize, end: usize) -> Option<usize> {
+    if start >= 2 && matches!(chars[start - 1], ',' | '.') && chars[start - 2].is_ascii_digit() {
+        return None;
+    }
+    let [',', '0'..='9', rest @ ..] = &chars[end..] else {
+        return None;
+    };
+    let after = end + 2 + usize::from(rest.first().is_some_and(char::is_ascii_digit));
+    matches!(&chars[after..], ['%', ..] | [' ', '%', ..]).then_some(after)
+}
+
 /// The numbers in `text`, which must already be normalised.
 #[must_use]
 pub fn numbers_in(chars: &[char]) -> Vec<NumberToken> {
@@ -49,7 +65,10 @@ pub fn numbers_in(chars: &[char]) -> Vec<NumberToken> {
             end += 1;
         }
         let first_group = end - start;
-        if first_group <= 3 {
+        let decimal_percent = decimal_percent_end(chars, start, end);
+        if let Some(after) = decimal_percent {
+            end = after;
+        } else if first_group <= 3 {
             while end + 4 <= chars.len()
                 && chars[end] == ','
                 && chars[end + 1..end + 4].iter().all(char::is_ascii_digit)
@@ -78,7 +97,8 @@ pub fn numbers_in(chars: &[char]) -> Vec<NumberToken> {
             continue;
         }
         let text: String = chars[start..end].iter().collect();
-        let Ok(mut value) = text.replace(',', "").parse::<f64>() else {
+        let decimal = if decimal_percent.is_some() { "." } else { "" };
+        let Ok(mut value) = text.replace(',', decimal).parse::<f64>() else {
             continue;
         };
         let mut range_start = start;
@@ -211,6 +231,27 @@ mod tests {
         assert_eq!(values("1234,567"), [1234.0, 567.0]);
         assert_eq!(values("1,23"), [1.0, 23.0]);
         assert_eq!(values("total 1,200"), [1200.0]);
+    }
+
+    #[test]
+    fn a_decimal_comma_percentage_is_one_number_with_its_original_range() {
+        assert_eq!(
+            numbers("à −0,25 %"),
+            [NumberToken {
+                value: -0.25,
+                text: "−0,25".into(),
+                range: [2, 7],
+            }]
+        );
+        assert_eq!(values("1,5% ０，２５\u{a0}％ 1,05 %"), [1.5, 0.25, 1.05]);
+        assert_eq!(values("1,250 % 1,250.5% 0.25 %"), [1250.0, 1250.5, 0.25]);
+        assert_eq!(
+            values("1, 5% 2,\n7 % 0\n,25 %"),
+            [1.0, 5.0, 2.0, 7.0, 0.0, 25.0]
+        );
+        assert_eq!(values("1,2,3%"), [1.0, 2.0, 3.0]);
+        assert_eq!(values("1,5 1,25 kg"), [1.0, 5.0, 1.0, 25.0]);
+        assert!(numbers("A-1,5 %").is_empty());
     }
 
     #[test]

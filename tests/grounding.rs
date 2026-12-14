@@ -945,3 +945,60 @@ fn a_compound_unit_cannot_be_cut_short_in_a_verified_answer() {
     }
     assert_eq!(result.status.code(), Some(1));
 }
+
+#[test]
+fn decimal_percentages_support_the_rate_not_the_pieces() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("rates.svg");
+    std::fs::write(
+        &input,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="240" height="130">
+        <text x="10" y="20">0,25 %</text>
+        <text x="10" y="45">1,5 %</text>
+        <text x="10" y="70">1,250 %</text>
+        <text x="10" y="95">2,</text><text x="110" y="95">7 %</text>
+    </svg>"#,
+    )
+    .unwrap();
+    let doc = index(&input, "rates");
+    let cases = [
+        ("0,25 %", 0.25, ClaimStatus::Supported),
+        ("0,25 %", 25.0, ClaimStatus::NumberMismatch),
+        ("0,25 %", 0.0, ClaimStatus::NumberMismatch),
+        ("1,5 %", 1.5, ClaimStatus::Supported),
+        ("1,5 %", 5.0, ClaimStatus::NumberMismatch),
+        ("1,250 %", 1250.0, ClaimStatus::Supported),
+        ("2,\n7 %", 2.7, ClaimStatus::NumberMismatch),
+        ("2,\n7 %", 7.0, ClaimStatus::Supported),
+    ];
+    let claims: Vec<_> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (quote, value, _))| {
+            json!({
+                "id":format!("rate{i}"), "kind":"quoted", "text":format!("{value} %"),
+                "values":[{"value":value,"unit":"%"}],
+                "citations":[{"page":1,"quote":{"exact":quote}}]
+            })
+        })
+        .collect();
+    let answer: GroundedAnswer = serde_json::from_value(json!({
+        "schemaVersion":"1.0","document":{"documentId":"rates"},"claims":claims
+    }))
+    .unwrap();
+    let report = grounding::verify(&answer, &doc.manifest, &doc.indexes());
+    for (i, (quote, _, status)) in cases.iter().enumerate() {
+        let claim = &report.claims[i];
+        assert_eq!(&claim.status, status, "{}", claim.id);
+        assert_eq!(claim.evidence[0].document_text.as_deref(), Some(*quote));
+        assert_eq!(claim.evidence[0].match_level, Some(MatchLevel::Exact));
+    }
+    let kept = grounding::kept_answer(&answer, &report);
+    assert_eq!(
+        kept.claims
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect::<Vec<_>>(),
+        ["rate0", "rate3", "rate5", "rate7"]
+    );
+}
