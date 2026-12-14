@@ -15142,6 +15142,132 @@ fn converts_off_polygon_mesh_and_sniffs_header_variants() {
     );
 }
 
+fn preview_ifc_openings(name: &str, data: &str) -> (String, Vec<String>) {
+    let temp = TempDir::new().unwrap();
+    let input = temp.path().join(name);
+    fs::write(&input, data).unwrap();
+    let out = temp.path().join("preview");
+    let report = convert_path(&input, &out, &ConvertOptions::default()).unwrap();
+    (
+        fs::read_to_string(out.join("page-0001.svg")).unwrap(),
+        report.warnings,
+    )
+}
+
+#[test]
+fn ifc_void_omits_only_the_related_opening_not_a_shared_window_mesh() {
+    // The existing two positioned boxes share representation #4. Add a
+    // third product for the opening without changing the ordinary bodies.
+    let pair = include_str!("fixtures/sample.ifc")
+        .replace("#10=IFCBUILDINGELEMENTPROXY", "#10=IFCWALL")
+        .replace("#14=IFCBUILDINGELEMENTPROXY", "#14=IFCWINDOW");
+    let expected = preview_ifc_openings("pair.ifc", &pair).0;
+    let opening = "#15=IFCOPENINGELEMENT('void',$,$,$,$,#9,#4,$,.OPENING.);";
+    let model = |relation: &str| {
+        let records = format!("{relation}\n{opening}\n#10=IFCWALL");
+        let source = pair.replace("#10=IFCWALL", &records);
+        preview_ifc_openings("test.ifc", &source)
+    };
+    let valid = "#16=IFCRELVOIDSELEMENT('link',$,$,$,#10,#15);";
+    let (svg, warnings) = model(valid);
+    assert_eq!(svg, expected);
+    assert_eq!(
+        warnings
+            .iter()
+            .filter(|w| w.contains("omitted, not subtracted"))
+            .count(),
+        1
+    );
+    let (orphan, warnings) = model("");
+    assert_ne!(orphan, expected);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("without a uniquely resolved"))
+    );
+    for bad in [
+        valid.replace("#10", "#999"),
+        valid.replace("#10", "#14"),
+        valid.replace("#15", "#14"),
+        valid.replace("#10,#15", "#15,#10"),
+        valid.replace("#15", "#15,$"),
+        format!("{valid}\n{}", valid.replace("#16", "#17")),
+        format!("/* {valid} */"),
+    ] {
+        assert_eq!(model(&bad).0, orphan, "{bad}");
+    }
+
+    // There is a linked cutter, but the host has no usable faces.
+    // The geometry-only fallback must not resurrect the cutter.
+    let only_cutter = pair
+        .replace("#10=IFCWALL", &format!("{valid}\n{opening}\n#10=IFCWALL"))
+        .replace("#9,#4,$,$", "#9,#20,$,$")
+        .replace("#13,#4,$,$", "#13,#20,$,$")
+        .replace(
+            "#4=IFCPRODUCT",
+            "#20=IFCPRODUCTDEFINITIONSHAPE($,$,());\n#4=IFCPRODUCT",
+        );
+    let temp = TempDir::new().unwrap();
+    let input = temp.path().join("only-cutter.ifc");
+    fs::write(&input, only_cutter).unwrap();
+    let error =
+        convert_path(&input, temp.path().join("out"), &ConvertOptions::default()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("no supported, non-degenerate triangular faces")
+    );
+}
+
+#[test]
+fn ifcxml_void_preserves_a_pre_cut_host_and_its_filling() {
+    // Host is two disjoint strips, with a gap already present. No Boolean
+    // operation or cap over the gap should be introduced by the relation.
+    let host = r#"<Representation xsi:type="IfcProductDefinitionShape"><Representations><IfcShapeRepresentation><Items>
+    <IfcTriangulatedFaceSet CoordIndex="1 2 3 1 3 4 5 6 7 5 7 8"><Coordinates xsi:type="IfcCartesianPointList3D" CoordList="0 0 0 1 0 0 1 0 1 0 0 1 2 0 0 3 0 0 3 0 1 2 0 1"/></IfcTriangulatedFaceSet>
+    </Items></IfcShapeRepresentation></Representations></Representation>"#;
+    let middle = r#"<Representation xsi:type="IfcProductDefinitionShape"><Representations><IfcShapeRepresentation><Items>
+    <IfcTriangulatedFaceSet CoordIndex="1 2 3 1 3 4"><Coordinates xsi:type="IfcCartesianPointList3D" CoordList="1 0 0 2 0 0 2 0 1 1 0 1"/></IfcTriangulatedFaceSet>
+    </Items></IfcShapeRepresentation></Representations></Representation>"#;
+    let preview = |inside: &str, extra: &str| {
+        preview_ifc_openings(
+            "test.ifcxml",
+            &format!(
+                r#"<ifcXML xmlns="http://www.buildingsmart-tech.org/ifcXML/IFC4/Add2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+        <IfcWallStandardCase id="w">{host}{inside}</IfcWallStandardCase>
+        <IfcWindow id="win">{}</IfcWindow>{extra}</ifcXML>"#,
+                middle.replace("1 0 0 2 0 0 2 0 1 1 0 1", "1 0.2 0 2 0.2 0 2 0.2 1 1 0.2 1")
+            ),
+        )
+    };
+    let expected = preview("", "").0;
+    let opening = format!(r#"<IfcOpeningElement id="o">{middle}</IfcOpeningElement>"#);
+    let link = r#"<IfcRelVoidsElement><RelatingBuildingElement href="w"/><RelatedOpeningElement href="o"/></IfcRelVoidsElement>"#;
+    let (svg, warnings) = preview("", &format!("{link}{opening}"));
+    assert_eq!(svg, expected);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("omitted, not subtracted"))
+    );
+    let nested = format!(
+        r#"<HasOpenings><RelatedOpeningElement xsi:type="IfcOpeningElement">{middle}</RelatedOpeningElement></HasOpenings>"#
+    );
+    assert_eq!(preview(&nested, "").0, expected);
+    let orphan = preview("", &opening).0;
+    assert_ne!(orphan, expected);
+    for bad in [
+        link.replace("href=\"w\"", "href=\"absent\""),
+        link.replace("href=\"o\"", "href=\"win\""),
+        link.replace(
+            "RelatingBuildingElement href=\"w\"/>",
+            "RelatingBuildingElement href=\"w\"/><RelatingBuildingElement href=\"win\"/>",
+        ),
+    ] {
+        assert_eq!(preview("", &format!("{bad}{opening}")).0, orphan);
+    }
+}
+
 #[test]
 fn converts_ifc4_tessellated_geometry_and_sniffs_extensionless_model() {
     let temporary = TempDir::new().unwrap();
