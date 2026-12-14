@@ -82,6 +82,12 @@ The synthetic `subfigure.p21` places the same 1 m segment twice: from (10,20) to
 
 **Report.** Each page entry in `conversion.json` has `source_report` (`kind: "sxf-sheet"`): `verified_scope`, `partial`, `sheet` (id, name, revision, drawing and sheet number, paper unit, size in mm), `views` (scale, `scale_ratio`, `paper_per_model`, rotation, `origin_mm`, model unit, mirrored), `layers`, `drawn` counts, `hidden_elements`, `texts` (paper mm, rotation, height, owning `callout`; first 1,000), `callouts` (below), `unsupported` (`entity`, `count`, `sheet`), `unresolved_references`, `limits_reached`, `notes`. Anything unsupported, unresolved or cut off by a limit makes the sheet partial: the report, a page warning and the SVG `<title>` say so. Dimension and leader callouts are drawn only when their text has one owner (below); other callouts, symbols, fill areas, ellipses, splines, 3D points, camera images and everything else are counted, never guessed. [SXF_FIDELITY.md](SXF_FIDELITY.md) lists every feature as exact, approximate or unsupported with its fixture and test.
 
+**External attributes.** `ATRF_ATTRIBUTE_REFERENCE` counts visible subfigure **placements**, not unique files or images. The reader recognises the literal definition names `$$SXF_G_$$ATRF$$1` and `$$ATRF$$1` (positive ASCII figure IDs up to 20 digits). The sheet is partial: the frame or other supported geometry can still be drawn, but SAF attributes and any images they refer to are not read. The marker alone does not prove a picture exists. A report with no such marker does not rule out other external content.
+
+`ATRF_ATTRIBUTE_REFERENCE` は該当する部分図の表示対象の配置回数です。ファイル数・画像数ではありません。枠が表示されても SAF 属性や参照先画像は読み込まれません。
+
+`ATRF_ATTRIBUTE_REFERENCE` 统计相关子图的可见放置次数，不是文件数或图片数。即使绘制了边框，也不会读取 SAF 属性或其引用的图片。
+
 **Failure.** Malformed Part 21, no sheet with a size, no resolvable paper unit, or no drawable item on any sheet is an error naming the reason; nothing is written. A sheet that cannot be drawn beside one that can is skipped with a document warning.
 
 **Bounds.** 128 MiB input, 500,000 instances, 8,000,000 parameters, list nesting 32, 1 MiB per string, reference depth 16, 200,000 drawn elements, 2,000,000 points, 100,000 mapped-item placements. Header routing reads at most 256 KiB.
