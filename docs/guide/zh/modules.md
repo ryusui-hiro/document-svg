@@ -201,6 +201,7 @@ cargo test --locked --test conversion drawio
 |---|---|
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
+| CMap：ToUnicode 映射表和嵌入的 CID CMap | `src/pdf/cmap.rs` |
 | 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
 | 渐变、传递函数和色调使用的函数（采样、指数、拼接、计算器） | `src/pdf/function.rs` |
 | 图像样本：PNG 预测器、补足到声明大小、模板蒙版、JPX 遮罩色、带软蒙版的重采样 | `src/pdf/image.rs` |
