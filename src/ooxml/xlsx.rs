@@ -1594,6 +1594,7 @@ impl Styles {
         let Some(format_code) = format_code else {
             return raw.to_owned();
         };
+        let format_code = conditional_date_section(value, format_code).unwrap_or(format_code);
         if is_excel_datetime_format(format_code) {
             return format_excel_datetime(value, format_code, self.date_1904);
         }
@@ -1609,6 +1610,9 @@ impl Styles {
             .get(&style.number_format_id)
             .map(String::as_str)
             .or_else(|| builtin_number_format(style.number_format_id))?;
+        if let Some(section) = conditional_date_section(value, format_code) {
+            return format_section_color(section);
+        }
         let sections = number_format_sections(format_code);
         let section = if value < 0.0 && sections.len() >= 2 {
             sections[1]
@@ -1685,6 +1689,59 @@ fn number_format_sections(format_code: &str) -> Vec<&str> {
     }
     sections.push(&format_code[start..]);
     sections
+}
+
+/// Custom dates such as Excel's 元年 workaround compare the stored serial
+/// (before rounding or applying the workbook epoch). Only handle an explicit
+/// leading test, optional second test and fallback. Never select the text slot.
+fn conditional_date_section(value: f64, format_code: &str) -> Option<&str> {
+    if !value.is_finite()
+        || value < 0.0
+        || !format_code.starts_with('[')
+        || !format_code.contains(['<', '>', '='])
+        || !format_code.contains(';')
+    {
+        return None;
+    }
+    let sections = number_format_sections(format_code);
+    if !(2..=4).contains(&sections.len())
+        || !sections.iter().take(3).any(|s| is_excel_datetime_format(s))
+    {
+        return None;
+    }
+    for (index, &section) in sections.iter().take(3).enumerate() {
+        let mut rest = section;
+        let mut matched = None;
+        while let Some(bracket) = rest.strip_prefix('[') {
+            let (token, tail) = bracket.split_once(']')?;
+            rest = tail;
+            // Skip locale, colour and elapsed-time directives.
+            let Some(op) = ["<=", ">=", "<>", "<", ">", "="]
+                .into_iter()
+                .find(|op| token.starts_with(op))
+            else {
+                continue;
+            };
+            let limit = token[op.len()..].trim().parse::<f64>().ok()?;
+            if matched.is_some() || index == 2 || !limit.is_finite() {
+                return None;
+            }
+            matched = Some(match op {
+                "<=" => value <= limit,
+                ">=" => value >= limit,
+                "<>" => value != limit,
+                "<" => value < limit,
+                ">" => value > limit,
+                _ => value == limit,
+            });
+        }
+        match matched {
+            Some(true) => return Some(section),
+            Some(false) => continue,
+            None => return (index > 0).then_some(section),
+        }
+    }
+    None
 }
 
 /// One piece of a number-format section.
@@ -7060,6 +7117,71 @@ mod tests {
         styles.custom_number_formats.insert(201, "0.0E-0".into());
         assert_eq!(styles.format_value("98765", &style(201)), "9.9E4");
         assert_eq!(styles.format_value("-1234", &style(37)), "(1,234)");
+    }
+
+    #[test]
+    fn selects_conditional_date_sections_on_raw_serials() {
+        let style = CellStyle {
+            number_format_id: 200,
+            ..CellStyle::default()
+        };
+        for offset in [0, 1462] {
+            let mut styles = Styles {
+                date_1904: offset != 0,
+                ..Styles::default()
+            };
+            let serial = |n: i32| (n - offset).to_string();
+            let era = r#"ggge"年"m"月"d"日""#;
+            styles.custom_number_formats.insert(
+                200,
+                format!(
+                    r#"[<={}][$-ja-JP]{era};[>={}]{era};ggg"元年"m"月"d"日";@"#,
+                    serial(43585),
+                    serial(43831)
+                ),
+            );
+            for (day, expected) in [
+                (43585, "平成31年4月30日"),
+                (43586, "令和元年5月1日"),
+                (43593, "令和元年5月8日"),
+                (43830, "令和元年12月31日"),
+                (43831, "令和2年1月1日"),
+            ] {
+                assert_eq!(styles.format_value(&serial(day), &style), expected);
+            }
+            styles.custom_number_formats.insert(200, era.into());
+            assert_eq!(styles.format_value(&serial(43593), &style), "令和1年5月8日");
+        }
+    }
+
+    #[test]
+    fn conditional_dates_keep_literals_colours_and_numeric_branches() {
+        let style = CellStyle {
+            number_format_id: 200,
+            ..CellStyle::default()
+        };
+        let mut styles = Styles::default();
+        styles.custom_number_formats.insert(
+            200,
+            r#"[Red][<43586]"前;日"yyyy;[Blue][>43830]"翌"\;yyyy;[Green]"元"yyyy"#.into(),
+        );
+        for (raw, expected, color) in [
+            ("43585", "前;日2019", "#FF0000"),
+            ("43586", "元2019", "#00FF00"),
+            ("43831", "翌;2020", "#0000FF"),
+        ] {
+            assert_eq!(styles.format_value(raw, &style), expected);
+            assert_eq!(styles.value_color(raw, &style).as_deref(), Some(color));
+        }
+        styles
+            .custom_number_formats
+            .insert(200, "[=43585.5]0.00;yyyy-mm-dd".into());
+        assert_eq!(styles.format_value("43585.5", &style), "43585.50");
+        assert_eq!(styles.format_value("43586", &style), "2019-05-01");
+        assert_eq!(conditional_date_section(1.0, "[<>1]yyyy;0"), Some("0"));
+        for code in ["[<bad]yyyy;0", "[>NaN]yyyy;0", "[Red]0;yyyy", "[>2]0;0.00"] {
+            assert_eq!(conditional_date_section(1.0, code), None);
+        }
     }
 
     #[test]
