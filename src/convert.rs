@@ -2755,7 +2755,7 @@ fn dicom_format_of_prefix(prefix: &[u8]) -> Option<SourceFormat> {
     if prefix.get(128..132) != Some(b"DICM") {
         return None;
     }
-    #[cfg(feature = "dicom")]
+    #[cfg(all(feature = "dicom", not(target_arch = "wasm32")))]
     {
         if crate::document::dicom::looks_like_dicomdir_prefix(prefix) {
             return Some(SourceFormat::DicomDir);
