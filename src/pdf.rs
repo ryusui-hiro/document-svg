@@ -342,6 +342,11 @@ fn render_page(
     if let Some(warning) = user_unit_warning {
         page.warn(warning);
     }
+    if has_geospatial_viewport(document, page_id) {
+        page.warn(
+            "PDF viewport georeferencing was not applied; this preview uses page coordinates, not geographic coordinates",
+        );
+    }
     let content_bytes = page_content_with_limit(document, page_id, content_limit)?;
     let fonts = build_font_decoders(document, page_id, content_limit, &mut page)?;
     let mut interpreter = Interpreter {
@@ -12230,6 +12235,32 @@ fn inherited_page_number(document: &Document, mut page_id: ObjectId, key: &[u8])
     None
 }
 
+/// Only inspect the page-local viewport declaration, not map data or CRS strings.
+/// A page may contain several inset maps; one warning covers all of them.
+fn has_geospatial_viewport(document: &Document, page_id: ObjectId) -> bool {
+    let Ok(viewports) = document
+        .get_dictionary(page_id)
+        .and_then(|page| page.get_deref(b"VP", document))
+        .and_then(Object::as_array)
+    else {
+        return false;
+    };
+    const MAX_VIEWPORTS_TO_INSPECT: usize = 4096;
+    viewports
+        .iter()
+        .take(MAX_VIEWPORTS_TO_INSPECT)
+        .any(|entry| {
+            document
+                .dereference(entry)
+                .and_then(|(_, viewport)| viewport.as_dict())
+                .and_then(|viewport| viewport.get_deref(b"Measure", document))
+                .and_then(Object::as_dict)
+                .and_then(|measure| measure.get_deref(b"Subtype", document))
+                .and_then(Object::as_name)
+                .is_ok_and(|name| name == b"GEO")
+        })
+}
+
 /// The page's /UserUnit, with a warning when it is unusable. PDF viewers
 /// draw a page whose UserUnit is missing its value, zero, negative or not a
 /// number at the default of 1, so it does not fail the page.
@@ -15575,6 +15606,30 @@ mod tests {
             cmap.translate(b"\x20\x41\x81\x40\xff"),
             [0, 1, 0x01, 0xF4, 0x02, 0x79, 0, 0]
         );
+    }
+
+    #[test]
+    fn detects_only_page_local_geo_measurements_on_viewports() {
+        let mut doc = Document::with_version("1.7");
+        let rect = dictionary! { "Measure" => dictionary! { "Subtype" => "RL" } };
+        let direct = dictionary! { "Measure" => dictionary! { "Subtype" => "GEO" } };
+        let parent = doc.add_object(dictionary! { "VP" => vec![direct.clone().into()] });
+        let plain = doc.add_object(dictionary! {
+            "Parent" => parent, "Measure" => dictionary! { "Subtype" => "GEO" }
+        });
+        let ordinary = doc.add_object(dictionary! {
+            "VP" => vec![rect.clone().into(), dictionary! { "Subtype" => "GEO" }.into()]
+        });
+        assert!(!has_geospatial_viewport(&doc, plain));
+        assert!(!has_geospatial_viewport(&doc, ordinary));
+        assert!(has_geospatial_viewport(&doc, parent));
+
+        let subtype = doc.add_object(Object::Name(b"GEO".to_vec()));
+        let measurement = doc.add_object(dictionary! { "Subtype" => subtype });
+        let viewport = doc.add_object(dictionary! { "Measure" => measurement });
+        let array = doc.add_object(Object::Array(vec![rect.into(), viewport.into()]));
+        let page = doc.add_object(dictionary! { "VP" => array });
+        assert!(has_geospatial_viewport(&doc, page));
     }
 
     #[test]
