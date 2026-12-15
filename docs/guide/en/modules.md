@@ -201,6 +201,7 @@ cargo test --locked --test conversion drawio
 |---|---|
 | Pages, content streams, text, images, annotations | `src/pdf.rs`: `convert` for files, `convert_bytes` for memory |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
+| Appearances drawn for annotations that have none: free text, lines, polygons, ink, line endings | `src/pdf/annotation.rs` |
 | CMaps: ToUnicode maps and embedded CID CMaps | `src/pdf/cmap.rs` |
 | Colour spaces: component counts and conversion to sRGB | `src/pdf/color.rs` |
 | Functions for shadings, transfer functions and tints (sampled, exponential, stitching, calculator) | `src/pdf/function.rs` |
