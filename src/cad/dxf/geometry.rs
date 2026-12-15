@@ -186,16 +186,10 @@ pub fn bulge_to_svg_arc(
     // Radius formula: R = (chord / 2) * (1 + bulge^2) / (2 * |bulge|)
     let r = (chord_len * (1.0 + bulge * bulge)) / (4.0 * bulge.abs());
     let large_arc = if bulge.abs() > 1.0 { 1 } else { 0 };
-    // In DXF (Y up): positive bulge = CCW.
-    // In SVG (Y down): CCW corresponds to sweep_flag = 0.
-    // If Y is already flipped to SVG space: CAD CCW (bulge > 0) becomes SVG CW (sweep_flag = 1).
-    let sweep = if y_is_flipped {
-        if bulge > 0.0 { 1 } else { 0 }
-    } else if bulge > 0.0 {
-        0
-    } else {
-        1
-    };
+    // Reflecting CAD Y into page space reverses the signed sweep.
+    // A positive bulge from left to right passes below the chord in
+    // CAD and must still appear below it on the page (SVG sweep 0).
+    let sweep = u8::from((bulge > 0.0) != y_is_flipped);
 
     format!(
         "A {} {} 0 {} {} {} {}",
@@ -296,7 +290,25 @@ mod tests {
     fn test_bulge_to_arc() {
         // Bulge = 1.0 is a semicircle (180 deg)
         let arc_cmd = bulge_to_svg_arc(0.0, 0.0, 100.0, 0.0, 1.0, true);
-        assert!(arc_cmd.starts_with("A 50 50 0 0 1 100 0"));
+        assert_eq!(arc_cmd, "A 50 50 0 0 0 100 0");
+        assert_eq!(
+            bulge_to_svg_arc(0., 0., 100., 0., -1., true),
+            "A 50 50 0 0 1 100 0"
+        );
+        // The same curve reflected in X starts on the right and has
+        // negative bulge. Its midpoint must remain below the chord.
+        assert_eq!(
+            bulge_to_svg_arc(100., 0., 0., 0., -1., true),
+            "A 50 50 0 0 1 0 0"
+        );
+        assert_eq!(
+            bulge_to_svg_arc(0., 0., 100., 0., 2., true),
+            "A 62.5 62.5 0 1 0 100 0"
+        );
+        assert_eq!(
+            bulge_to_svg_arc(0., 0., 100., 0., 1., false),
+            "A 50 50 0 0 1 100 0"
+        );
 
         // Bulge = 0.0 is a straight line
         let line_cmd = bulge_to_svg_arc(0.0, 0.0, 100.0, 0.0, 0.0, true);
