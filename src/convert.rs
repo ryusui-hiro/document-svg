@@ -2575,6 +2575,10 @@ fn looks_like_excalidraw_json_text(text: &str) -> bool {
             && (text.contains("\"appState\"") || text.contains("\"files\"")))
 }
 
+/// A check on the bounded prefix of an XML file and the format it picks.
+#[cfg(not(target_arch = "wasm32"))]
+type XmlRootSniffer = (fn(&[u8]) -> bool, SourceFormat);
+
 /// Root-element checks for XML vocabularies, in the order they are tried.
 ///
 /// A `.xml` file is matched against this list first, and a file whose
@@ -2582,7 +2586,7 @@ fn looks_like_excalidraw_json_text(text: &str) -> bool {
 /// content is sniffed, so the two paths cannot drift apart. Each check looks
 /// only at the bounded prefix that [`read_format_prefix`] returns.
 #[cfg(not(target_arch = "wasm32"))]
-const XML_ROOT_SNIFFERS: &[(fn(&[u8]) -> bool, SourceFormat)] = &[
+const XML_ROOT_SNIFFERS: &[XmlRootSniffer] = &[
     (
         crate::document::ipc2581::looks_like_prefix,
         SourceFormat::Ipc2581,
