@@ -2203,6 +2203,13 @@ fn is_excel_datetime_format(format_code: &str) -> bool {
         .chars()
         .any(|character| matches!(character, 'y' | 'd' | 'h' | 's'))
         || format_code.to_ascii_lowercase().contains("[h]")
+        // A form may keep the month and day in separate cells. Recognize
+        // the whole era/year pattern, not individual letters in General,
+        // G/標準, scientific notation or literal labels on numeric IDs.
+        || matches!(
+            probe.split(';').next(),
+            Some("ge" | "gee" | "gge" | "ggee" | "ggge" | "gggee")
+        )
 }
 
 fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> String {
@@ -7100,6 +7107,30 @@ mod tests {
         assert_eq!(styles.format_value("5", &style(203)), "5個");
         assert_eq!(styles.format_value("-2.5", &style(203)), "-2.5個");
         assert_eq!(styles.format_value("3", &style(204)), "3 pcs");
+    }
+
+    #[test]
+    fn formats_japanese_era_year_without_month_or_day() {
+        let mut styles = Styles::default();
+        let style = CellStyle {
+            number_format_id: 200,
+            ..CellStyle::default()
+        };
+        for (code, raw, expected) in [
+            ("[$-411]ggge;@", "43585", "平成31"),
+            ("[$-411]ggge;@", "43831", "令和2"),
+            (r#"[$-ja-JP]GGGEE"年";@"#, "43831", "令和02年"),
+            ("ge", "43593", "R1"),
+            ("[$-411]gge", "43831", "令2"),
+            (r#""ggge"00000"#, "123", "ggge00123"),
+            ("00000;ggge", "123", "00123"),
+            ("0.00E+00", "123", "1.23E+02"),
+            ("General", "123", "123"),
+            ("G/標準", "123", "123"),
+        ] {
+            styles.custom_number_formats.insert(200, code.into());
+            assert_eq!(styles.format_value(raw, &style), expected, "{code}");
+        }
     }
 
     #[test]
