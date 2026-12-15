@@ -20,6 +20,7 @@ use super::{Check, Manifest, RegionClass, Status, load_manifest, manifest_path, 
 use crate::error::{Error, Result};
 use crate::fabrication::SourceFormat;
 use crate::sdk::geometry::apply;
+use crate::xml_escape::quoted as escape;
 
 /// What happened to a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,13 +122,6 @@ fn colour(class: RegionClass) -> (&'static str, &'static str) {
         RegionClass::WorkCell => ("none", "#1565c0"),
         RegionClass::Dock | RegionClass::Waypoint => ("#ffb300", "#8d6e00"),
     }
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 fn num(v: f64) -> String {
