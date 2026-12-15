@@ -103,7 +103,7 @@ src/
 | `src/sketch_cli.rs` | 命令行的 `docsvg sketch` 子命令 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
-| `src/mcp/` | 访问这些工具的其他方式：`policy.rs`（提供哪些工具、`--read-only` 和 `--allow-tool`，以及结果的大小）、`http.rs`（回环地址上的 Streamable HTTP，带 Bearer 令牌、Origin 和 Host 检查及各项上限）、`responses.rs`（带调用日志的 Responses API 函数工具桥接） |
+| `src/mcp/` | 访问这些工具的其他方式：`policy.rs`（提供哪些工具、`--read-only` 和 `--allow-tool`，以及结果的大小）、`http.rs`（回环地址上的 Streamable HTTP，带 Bearer 令牌、Origin 和 Host 检查及各项上限）、`responses.rs`（带调用日志的 Responses API 函数工具桥接）；以及从 `mcp.rs` 拆出的工具组，每组的模式定义与处理代码放在同一文件：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`） |
 | `src/mcp_cli.rs` | `docsvg mcp` 的传输方式选项 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
