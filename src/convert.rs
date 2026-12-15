@@ -2765,6 +2765,15 @@ fn looks_like_excalidraw_json_text(text: &str) -> bool {
             && (text.contains("\"appState\"") || text.contains("\"files\"")))
 }
 
+fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
+    use std::io::Read;
+
+    let mut file = std::fs::File::open(path)?;
+    let mut bytes = Vec::with_capacity(FORMAT_SNIFF_BYTES as usize);
+    std::io::Read::take(&mut file, FORMAT_SNIFF_BYTES).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// Maps the `mimetype` entry of an OpenDocument or StarOffice package to the
 /// matching document format, so a package without its extension is not taken
 /// for another ZIP-based format that also stores a `content.xml`.
@@ -2784,15 +2793,6 @@ fn odf_package_format(path: &Path) -> Option<SourceFormat> {
         "graphics" | "draw" => Some(SourceFormat::Odg),
         _ => None,
     }
-}
-
-fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
-    use std::io::Read;
-
-    let mut file = std::fs::File::open(path)?;
-    let mut bytes = Vec::with_capacity(FORMAT_SNIFF_BYTES as usize);
-    std::io::Read::take(&mut file, FORMAT_SNIFF_BYTES).read_to_end(&mut bytes)?;
-    Ok(bytes)
 }
 
 fn looks_like_legacy_visio_xml(text: &str) -> bool {
