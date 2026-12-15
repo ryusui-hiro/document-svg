@@ -640,7 +640,9 @@ fn load_reference_cells(
                                 number: Some(number).filter(|value| value.is_finite()),
                                 text: format_chart_number(number),
                             },
-                            FormulaScalar::Text(text) => ChartCell { number: None, text },
+                            FormulaScalar::Text(text) | FormulaScalar::Error(text) => {
+                                ChartCell { number: None, text }
+                            }
                             FormulaScalar::Blank => ChartCell::default(),
                         };
                         (position, cell)
@@ -3243,6 +3245,8 @@ fn scalar_from_cell_text(raw: &str, value: &str, data_type: &str) -> FormulaScal
         && let Ok(number) = raw.parse::<f64>()
     {
         FormulaScalar::Number(number)
+    } else if data_type == "e" && !value.is_empty() {
+        FormulaScalar::Error(value.into())
     } else if value.is_empty() {
         FormulaScalar::Blank
     } else {
@@ -3291,6 +3295,10 @@ fn evaluate_missing_formulas(sheet: &mut Sheet, styles: &Styles, context: &Formu
                             styles.format_value(&cell.raw_value, styles.cell_style(cell.style_id));
                     }
                     FormulaScalar::Text(value) => cell.value = value,
+                    FormulaScalar::Error(value) => {
+                        cell.data_type = "e".into();
+                        cell.value = value;
+                    }
                     FormulaScalar::Blank => {}
                 }
             }
@@ -3394,12 +3402,13 @@ fn evaluate_formula_expression(
         return None;
     }
     match value {
+        FormulaValue::Error(_) => None,
         FormulaValue::Number(value) => Some(value.is_finite() && value != 0.0),
         FormulaValue::Text(value) | FormulaValue::CellText(value) => Some(!value.is_empty()),
         FormulaValue::Range { values, .. } => Some(values.iter().any(|value| match value {
             FormulaScalar::Number(value) => value.is_finite() && *value != 0.0,
             FormulaScalar::Text(value) => !value.is_empty(),
-            FormulaScalar::Blank => false,
+            FormulaScalar::Error(_) | FormulaScalar::Blank => false,
         })),
     }
 }
@@ -3415,10 +3424,12 @@ enum FormulaValue {
     Text(String),
     // Aggregates ignore text in referenced cells but may coerce direct arguments.
     CellText(String),
+    Error(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum FormulaScalar {
+    Error(String),
     Number(f64),
     Text(String),
     Blank,
@@ -3429,14 +3440,14 @@ impl FormulaScalar {
         match self {
             Self::Number(value) => Some(*value),
             Self::Text(value) => value.parse().ok(),
-            Self::Blank => None,
+            Self::Error(_) | Self::Blank => None,
         }
     }
 
     fn as_text(&self) -> Option<&str> {
         match self {
             Self::Number(_) => None,
-            Self::Text(value) => Some(value),
+            Self::Text(value) | Self::Error(value) => Some(value),
             Self::Blank => Some(""),
         }
     }
@@ -3447,12 +3458,13 @@ impl FormulaValue {
         match self {
             Self::Number(value) => Some(*value),
             Self::Text(value) | Self::CellText(value) => value.parse().ok(),
-            Self::Range { .. } => None,
+            Self::Error(_) | Self::Range { .. } => None,
         }
     }
 
     fn numbers(&self, coerce_cell_text: bool) -> Vec<f64> {
         match self {
+            Self::Error(_) => Vec::new(),
             Self::Number(value) => vec![*value],
             Self::Range { values, .. } => values
                 .iter()
@@ -3469,6 +3481,7 @@ impl FormulaValue {
 
     fn scalars(&self) -> Vec<FormulaScalar> {
         match self {
+            Self::Error(value) => vec![FormulaScalar::Error(value.clone())],
             Self::Number(value) => vec![FormulaScalar::Number(*value)],
             Self::Range { values, .. } => values.clone(),
             Self::Text(value) | Self::CellText(value) => vec![FormulaScalar::Text(value.clone())],
@@ -3477,6 +3490,7 @@ impl FormulaValue {
 
     fn scalar(&self) -> Option<FormulaScalar> {
         match self {
+            Self::Error(value) => Some(FormulaScalar::Error(value.clone())),
             Self::Number(value) => Some(FormulaScalar::Number(*value)),
             Self::Text(value) | Self::CellText(value) if value.is_empty() => {
                 Some(FormulaScalar::Blank)
@@ -3787,6 +3801,20 @@ impl FormulaParser<'_, '_> {
             }
         }
         let name = identifier.trim_start_matches("_xlfn.").to_ascii_uppercase();
+        // A typed error is not ignorable text. Preserve the first referenced
+        // error before filtering numeric inputs. COUNT skips it; COUNTA counts it.
+        if matches!(name.as_str(), "SUM" | "AVERAGE" | "MIN" | "MAX")
+            && let Some(error) = arguments.iter().find_map(|argument| match argument {
+                FormulaValue::Error(error) => Some(error),
+                FormulaValue::Range { values, .. } => values.iter().find_map(|value| match value {
+                    FormulaScalar::Error(error) => Some(error),
+                    _ => None,
+                }),
+                _ => None,
+            })
+        {
+            return self.apply_percent(FormulaValue::Error(error.clone()));
+        }
         let flattened = || {
             arguments
                 .iter()
@@ -3818,7 +3846,7 @@ impl FormulaParser<'_, '_> {
                 .flat_map(FormulaValue::scalars)
                 .map(|value| match value {
                     FormulaScalar::Number(value) => value.to_string(),
-                    FormulaScalar::Text(value) => value,
+                    FormulaScalar::Text(value) | FormulaScalar::Error(value) => value,
                     FormulaScalar::Blank => String::new(),
                 })
                 .collect::<String>();
@@ -3832,7 +3860,7 @@ impl FormulaParser<'_, '_> {
                 .and_then(|value| match value {
                     FormulaValue::Text(value) | FormulaValue::CellText(value) => Some(value),
                     FormulaValue::Number(value) => Some(value.to_string()),
-                    FormulaValue::Range { .. } => None,
+                    FormulaValue::Error(_) | FormulaValue::Range { .. } => None,
                 })?;
             return self.apply_percent(FormulaValue::Text(
                 text.split_whitespace().collect::<Vec<_>>().join(" "),
@@ -3865,7 +3893,7 @@ impl FormulaParser<'_, '_> {
                         Some(value.chars().count() as f64)
                     }
                     FormulaValue::Number(value) => Some(value.to_string().chars().count() as f64),
-                    FormulaValue::Range { .. } => None,
+                    FormulaValue::Error(_) | FormulaValue::Range { .. } => None,
                 })?,
             "ABS" => arguments.first()?.as_number()?.abs(),
             "SQRT" => arguments.first()?.as_number()?.sqrt(),
@@ -3974,6 +4002,10 @@ impl FormulaParser<'_, '_> {
         if let Ok(value) = cell.raw_value.parse::<f64>() {
             return FormulaScalar::Number(value);
         }
+        // A saved error is authoritative too, even with an underlying formula.
+        if cell.data_type == "e" && !cell.value.is_empty() {
+            return FormulaScalar::Error(cell.value.clone());
+        }
         // A cached string is authoritative even when the formula is supported.
         if cell.data_type == "str" && !cell.value.is_empty() {
             return FormulaScalar::Text(cell.value.clone());
@@ -4038,6 +4070,7 @@ fn formula_value_from_reference(value: FormulaScalar) -> FormulaValue {
 
 fn formula_value_from_scalar(value: FormulaScalar) -> FormulaValue {
     match value {
+        FormulaScalar::Error(value) => FormulaValue::Error(value),
         FormulaScalar::Number(value) => FormulaValue::Number(value),
         FormulaScalar::Text(value) => FormulaValue::Text(value),
         FormulaScalar::Blank => FormulaValue::Text(String::new()),
@@ -4166,6 +4199,7 @@ fn formula_values_compare(
     }
     let scalar_text = |value: &FormulaValue| match value.scalar()? {
         FormulaScalar::Number(value) => Some(value.to_string()),
+        FormulaScalar::Error(_) => None,
         FormulaScalar::Text(value) => Some(value),
         FormulaScalar::Blank => Some(String::new()),
     };
@@ -4191,7 +4225,7 @@ fn formula_criterion_matches(value: &FormulaScalar, criterion: &FormulaValue) ->
                 .is_some_and(|value| (value - number).abs() <= 1e-12);
         }
         FormulaValue::Text(text) | FormulaValue::CellText(text) => text.as_str(),
-        FormulaValue::Range { .. } => return false,
+        FormulaValue::Error(_) | FormulaValue::Range { .. } => return false,
     };
     let (operator, operand) = ["<=", ">=", "<>", "=", "<", ">"]
         .into_iter()
@@ -7157,6 +7191,83 @@ mod tests {
         )
         .and_then(|value| value.as_number());
         assert_eq!(value, Some(10.0));
+    }
+
+    #[test]
+    fn numeric_aggregates_distinguish_error_cells_from_identical_text() {
+        let xml = r#"<worksheet><sheetData>
+            <row r="1"><c r="A1"><v>1</v></c><c r="B1" t="e"><v>#DIV/0!</v></c><c r="C1"><v>3.25</v></c></row>
+            <row r="2"><c r="A2"><v>1</v></c><c r="B2" t="inlineStr"><is><t>#DIV/0!</t></is></c><c r="C2"><v>3.25</v></c></row>
+            <row r="3"><c r="B3" t="e"><f>1/0</f><v>#DIV/0!</v></c></row>
+        </sheetData></worksheet>"#;
+        let mut sheet = parse_sheet(
+            xml.as_bytes(),
+            "Audit",
+            &[],
+            &Styles::default(),
+            &Relationships::default(),
+            "xl/worksheets/sheet1.xml",
+            Vec::new(),
+            PrintTitles::default(),
+            1_000,
+        )
+        .unwrap();
+        let mut context = FormulaContext::default();
+        context.external_values.insert(
+            CellTarget {
+                sheet: "Other".into(),
+                row: 1,
+                column: 2,
+            },
+            scalar_from_cell_text("#DIV/0!", "#DIV/0!", "e"),
+        );
+        let mut evaluate = |formula: &str| {
+            sheet.cells.insert(
+                (4, 1),
+                Cell {
+                    formula: formula.into(),
+                    ..Cell::default()
+                },
+            );
+            evaluate_formula_position(
+                (4, 1),
+                &sheet.cells,
+                &context,
+                &mut HashMap::new(),
+                &mut HashSet::new(),
+                &mut 0,
+                0,
+            )
+        };
+        for (name, numeric) in [
+            ("SUM", 4.25),
+            ("AVERAGE", 2.125),
+            ("MIN", 1.),
+            ("MAX", 3.25),
+        ] {
+            for args in ["A1:C1", "A1,B1,C1", "A1,B3,C1", "A1,Other!B1,C1"] {
+                let formula = format!("{name}({args})");
+                assert_eq!(
+                    evaluate(&formula),
+                    Some(FormulaScalar::Error("#DIV/0!".into())),
+                    "{formula}"
+                );
+            }
+            assert_eq!(
+                evaluate(&format!("{name}(A2:C2)")),
+                Some(FormulaScalar::Number(numeric))
+            );
+        }
+        for args in ["A1:C1", "A2:C2", "A1,B1,C1", "A1,B2,C1"] {
+            assert_eq!(
+                evaluate(&format!("COUNT({args})")),
+                Some(FormulaScalar::Number(2.))
+            );
+            assert_eq!(
+                evaluate(&format!("COUNTA({args})")),
+                Some(FormulaScalar::Number(3.))
+            );
+        }
     }
 
     #[test]
