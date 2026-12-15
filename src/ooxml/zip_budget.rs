@@ -40,13 +40,19 @@ impl ZipBudget {
         self.used_bytes
     }
 
-    /// Read the entry called `name`, failing when the archive lacks it.
+    /// Read the entry called `name`; a missing entry is reported as invalid
+    /// input that names the part.
     pub(crate) fn read_named<R: Read + Seek>(
         &mut self,
         archive: &mut ZipArchive<R>,
         name: &str,
     ) -> Result<Vec<u8>> {
-        let mut entry = archive.by_name(name)?;
+        let mut entry = archive.by_name(name).map_err(|error| match error {
+            zip::result::ZipError::FileNotFound => {
+                Error::InvalidInput(format!("{} is missing package part {name}", self.format))
+            }
+            error => error.into(),
+        })?;
         self.read_entry(&mut entry, name)
     }
 
@@ -111,7 +117,13 @@ mod tests {
         assert_eq!(budget.read_named(&mut archive, "a.xml").unwrap(), b"<a/>");
         assert_eq!(budget.read_named(&mut archive, "b.xml").unwrap(), b"<bb/>");
         assert_eq!(budget.used_bytes(), 9);
-        assert!(budget.read_named(&mut archive, "missing.xml").is_err());
+        let missing = budget.read_named(&mut archive, "missing.xml").unwrap_err();
+        assert!(
+            missing
+                .to_string()
+                .contains("TEST is missing package part missing.xml"),
+            "{missing}"
+        );
     }
 
     #[test]
