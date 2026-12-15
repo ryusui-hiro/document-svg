@@ -1661,6 +1661,9 @@ impl SourceFormat {
         }
         let buf = read_format_prefix(path)?;
 
+        if buf.trim_ascii_start().starts_with(b"{\\rtf") {
+            return Ok(Self::Rtf);
+        }
         if crate::document::hdf5::looks_like_file(path) {
             return Ok(Self::Hdf5);
         }
@@ -1675,9 +1678,6 @@ impl SourceFormat {
         }
         if crate::document::access::looks_like_prefix(&buf) {
             return Ok(Self::Access);
-        }
-        if buf.trim_ascii_start().starts_with(b"{\\rtf") {
-            return Ok(Self::Rtf);
         }
         if crate::document::flatopc::looks_like_prefix(&buf) {
             return Ok(Self::FlatOpc);
