@@ -39,6 +39,7 @@ pub mod counterexample;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod deck;
 pub mod diagram;
+mod digest;
 pub mod document;
 mod drawio;
 mod error;
