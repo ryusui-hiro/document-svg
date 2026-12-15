@@ -199,7 +199,7 @@ pub(super) struct CidCMap {
 impl CidCMap {
     /// Length of the code that starts `bytes`: the codespace it falls in,
     /// else the shortest codespace length (ISO 32000-1 9.7.6.3).
-    fn code_length(&self, bytes: &[u8]) -> usize {
+    pub(super) fn code_length(&self, bytes: &[u8]) -> usize {
         let matched = self.codespaces.iter().find(|(low, high)| {
             low.len() <= bytes.len()
                 && low

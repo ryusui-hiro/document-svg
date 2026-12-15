@@ -201,6 +201,7 @@ cargo test --locked --test conversion drawio
 |---|---|
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
+| 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
 | 读取与修复损坏的文件：重建交叉引用表、流长度、加密过滤器 | `src/pdf/load.rs` |
 | 为没有外观的注释绘制的外观：自由文本、线、多边形、墨迹、线端 | `src/pdf/annotation.rs` |
 | CMap：ToUnicode 映射表和嵌入的 CID CMap | `src/pdf/cmap.rs` |
