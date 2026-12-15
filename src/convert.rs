@@ -1739,110 +1739,8 @@ impl SourceFormat {
             return Ok(Self::Vrml);
         }
 
-        if crate::geospatial::topojson::looks_like_topojson_prefix(&buf) {
-            return Ok(Self::TopoJson);
-        }
-        if crate::geospatial::geojson_seq::looks_like_rfc8142_prefix(&buf) {
-            return Ok(Self::GeoJsonSeq);
-        }
-
-        if crate::document::json_seq::looks_like_prefix(&buf) {
-            return Ok(Self::JsonSeq);
-        }
-        if crate::document::har::looks_like_prefix(&buf) {
-            return Ok(Self::Har);
-        }
-        if crate::document::warc::looks_like_prefix(&buf)
-            || (buf.starts_with(b"\x1f\x8b") && crate::document::warc::looks_like_gzip_file(path))
-        {
-            return Ok(Self::Warc);
-        }
-        if crate::document::postman::looks_like_prefix(&buf) {
-            return Ok(Self::Postman);
-        }
-        if crate::document::compose::looks_like_json_prefix(&buf) {
-            return Ok(Self::Compose);
-        }
-        if crate::document::sarif::looks_like_prefix(&buf) {
-            return Ok(Self::Sarif);
-        }
-        if crate::document::terraform::looks_like_prefix(&buf) {
-            return Ok(Self::TerraformPlan);
-        }
-        if crate::document::cyclonedx::looks_like_json_prefix(&buf) {
-            return Ok(Self::CycloneDx);
-        }
-        if crate::document::spdx::looks_like_prefix(&buf) {
-            return Ok(Self::Spdx);
-        }
-        if crate::document::stix::looks_like_prefix(&buf) {
-            return Ok(Self::StixJson);
-        }
-        if crate::document::taxii::looks_like_prefix(&buf) {
-            return Ok(Self::TaxiiJson);
-        }
-        if crate::document::spdx::looks_like_tag_prefix(&buf) {
-            return Ok(Self::Spdx);
-        }
-        if crate::document::protobuf::looks_like_prefix(&buf) {
-            return Ok(Self::Protobuf);
-        }
-        if crate::document::graphql::looks_like_prefix(&buf) {
-            return Ok(Self::Graphql);
-        }
-        if crate::document::openapi::looks_like_json_prefix(&buf) {
-            return Ok(Self::Openapi);
-        }
-        if crate::document::asyncapi::looks_like_json_prefix(&buf) {
-            return Ok(Self::Asyncapi);
-        }
-        if crate::document::jsonschema::looks_like_json_prefix(&buf) {
-            return Ok(Self::JsonSchema);
-        }
-        if crate::document::arff::looks_like_prefix(&buf) {
-            return Ok(Self::Arff);
-        }
-        if crate::document::bed::looks_like_bedgraph_prefix(&buf) {
-            return Ok(Self::BedGraph);
-        }
-        if crate::document::bed::looks_like_bed_prefix(&buf) {
-            return Ok(Self::Bed);
-        }
-        if crate::document::jsonld::looks_like_prefix(&buf) {
-            return Ok(Self::JsonLd);
-        }
-        if crate::document::graphml::looks_like_prefix(&buf) {
-            return Ok(Self::Graphml);
-        }
-        if crate::document::gexf::looks_like_prefix(&buf) {
-            return Ok(Self::Gexf);
-        }
-        if crate::document::xgmml::looks_like_prefix(&buf) {
-            return Ok(Self::Xgmml);
-        }
-
-        if crate::document::bpmn::looks_like_prefix(&buf) {
-            return Ok(Self::Bpmn);
-        }
-        if crate::document::dmn::looks_like_prefix(&buf) {
-            return Ok(Self::Dmn);
-        }
-        if crate::document::cmmn::looks_like_prefix(&buf) {
-            return Ok(Self::Cmmn);
-        }
-        if crate::document::reqif::looks_like_prefix(&buf) {
-            return Ok(Self::Reqif);
-        }
-        if crate::document::xmi::looks_like_prefix(&buf) {
-            return Ok(Self::Xmi);
-        }
-
-        if crate::cad::ifc::looks_like_ifcxml_prefix(&buf) {
-            return Ok(Self::IfcXml);
-        }
-
-        if looks_like_geojson(&buf) {
-            return Ok(Self::GeoJson);
+        if let Some(format) = sniff_content(DATA_DOCUMENT_SNIFFERS, &buf, path) {
+            return Ok(format);
         }
 
         if buf.starts_with(b"\x1f\x8b")
@@ -2378,23 +2276,8 @@ impl SourceFormat {
             }
             return Ok(Self::Xml);
         }
-        if crate::document::kubernetes::looks_like_yaml_prefix(&buf) {
-            return Ok(Self::Kubernetes);
-        }
-        if crate::document::compose::looks_like_yaml_prefix(&buf) {
-            return Ok(Self::Compose);
-        }
-        if crate::document::github_actions::looks_like_yaml_prefix(&buf) {
-            return Ok(Self::GithubActions);
-        }
-        if crate::document::openapi::looks_like_yaml_prefix(&buf) {
-            return Ok(Self::Openapi);
-        }
-        if crate::document::asyncapi::looks_like_yaml_prefix(&buf) {
-            return Ok(Self::Asyncapi);
-        }
-        if crate::document::jsonschema::looks_like_yaml_prefix(&buf) {
-            return Ok(Self::JsonSchema);
+        if let Some(format) = sniff_content(YAML_DOCUMENT_SNIFFERS, &buf, path) {
+            return Ok(format);
         }
         if trimmed.contains("@startuml") {
             return Ok(Self::PlantUml);
@@ -2692,6 +2575,205 @@ fn sniff_xml_root(prefix: &[u8]) -> Option<SourceFormat> {
     XML_ROOT_SNIFFERS
         .iter()
         .find(|(matches, _)| matches(prefix))
+        .map(|&(_, format)| format)
+}
+
+/// How a content check looks at a file: at the bounded prefix that
+/// [`read_format_prefix`] returns, or at the prefix and the file itself.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy)]
+enum Sniff {
+    Prefix(fn(&[u8]) -> bool),
+    PrefixAndFile(fn(&[u8], &Path) -> bool),
+}
+
+/// A content check and the format it picks.
+#[cfg(not(target_arch = "wasm32"))]
+type ContentSniffer = (Sniff, SourceFormat);
+
+/// Structured data documents, in the order they are tried when the
+/// extension says nothing: JSON and JSON-sequence vocabularies (APIs, logs,
+/// SBOMs, threat feeds, schemas), web archives, genome tracks, and graph,
+/// process and model XML that the root-element table does not cover.
+///
+/// The order matters where vocabularies overlap: TopoJSON and GeoJSON text
+/// sequences are tried before plain JSON sequences, every specific JSON
+/// vocabulary before JSON-LD, and plain GeoJSON last.
+#[cfg(not(target_arch = "wasm32"))]
+const DATA_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
+    (
+        Sniff::Prefix(crate::geospatial::topojson::looks_like_topojson_prefix),
+        SourceFormat::TopoJson,
+    ),
+    (
+        Sniff::Prefix(crate::geospatial::geojson_seq::looks_like_rfc8142_prefix),
+        SourceFormat::GeoJsonSeq,
+    ),
+    (
+        Sniff::Prefix(crate::document::json_seq::looks_like_prefix),
+        SourceFormat::JsonSeq,
+    ),
+    (
+        Sniff::Prefix(crate::document::har::looks_like_prefix),
+        SourceFormat::Har,
+    ),
+    (Sniff::PrefixAndFile(looks_like_warc), SourceFormat::Warc),
+    (
+        Sniff::Prefix(crate::document::postman::looks_like_prefix),
+        SourceFormat::Postman,
+    ),
+    (
+        Sniff::Prefix(crate::document::compose::looks_like_json_prefix),
+        SourceFormat::Compose,
+    ),
+    (
+        Sniff::Prefix(crate::document::sarif::looks_like_prefix),
+        SourceFormat::Sarif,
+    ),
+    (
+        Sniff::Prefix(crate::document::terraform::looks_like_prefix),
+        SourceFormat::TerraformPlan,
+    ),
+    (
+        Sniff::Prefix(crate::document::cyclonedx::looks_like_json_prefix),
+        SourceFormat::CycloneDx,
+    ),
+    (
+        Sniff::Prefix(crate::document::spdx::looks_like_prefix),
+        SourceFormat::Spdx,
+    ),
+    (
+        Sniff::Prefix(crate::document::stix::looks_like_prefix),
+        SourceFormat::StixJson,
+    ),
+    (
+        Sniff::Prefix(crate::document::taxii::looks_like_prefix),
+        SourceFormat::TaxiiJson,
+    ),
+    (
+        Sniff::Prefix(crate::document::spdx::looks_like_tag_prefix),
+        SourceFormat::Spdx,
+    ),
+    (
+        Sniff::Prefix(crate::document::protobuf::looks_like_prefix),
+        SourceFormat::Protobuf,
+    ),
+    (
+        Sniff::Prefix(crate::document::graphql::looks_like_prefix),
+        SourceFormat::Graphql,
+    ),
+    (
+        Sniff::Prefix(crate::document::openapi::looks_like_json_prefix),
+        SourceFormat::Openapi,
+    ),
+    (
+        Sniff::Prefix(crate::document::asyncapi::looks_like_json_prefix),
+        SourceFormat::Asyncapi,
+    ),
+    (
+        Sniff::Prefix(crate::document::jsonschema::looks_like_json_prefix),
+        SourceFormat::JsonSchema,
+    ),
+    (
+        Sniff::Prefix(crate::document::arff::looks_like_prefix),
+        SourceFormat::Arff,
+    ),
+    (
+        Sniff::Prefix(crate::document::bed::looks_like_bedgraph_prefix),
+        SourceFormat::BedGraph,
+    ),
+    (
+        Sniff::Prefix(crate::document::bed::looks_like_bed_prefix),
+        SourceFormat::Bed,
+    ),
+    (
+        Sniff::Prefix(crate::document::jsonld::looks_like_prefix),
+        SourceFormat::JsonLd,
+    ),
+    (
+        Sniff::Prefix(crate::document::graphml::looks_like_prefix),
+        SourceFormat::Graphml,
+    ),
+    (
+        Sniff::Prefix(crate::document::gexf::looks_like_prefix),
+        SourceFormat::Gexf,
+    ),
+    (
+        Sniff::Prefix(crate::document::xgmml::looks_like_prefix),
+        SourceFormat::Xgmml,
+    ),
+    (
+        Sniff::Prefix(crate::document::bpmn::looks_like_prefix),
+        SourceFormat::Bpmn,
+    ),
+    (
+        Sniff::Prefix(crate::document::dmn::looks_like_prefix),
+        SourceFormat::Dmn,
+    ),
+    (
+        Sniff::Prefix(crate::document::cmmn::looks_like_prefix),
+        SourceFormat::Cmmn,
+    ),
+    (
+        Sniff::Prefix(crate::document::reqif::looks_like_prefix),
+        SourceFormat::Reqif,
+    ),
+    (
+        Sniff::Prefix(crate::document::xmi::looks_like_prefix),
+        SourceFormat::Xmi,
+    ),
+    (
+        Sniff::Prefix(crate::cad::ifc::looks_like_ifcxml_prefix),
+        SourceFormat::IfcXml,
+    ),
+    (Sniff::Prefix(looks_like_geojson), SourceFormat::GeoJson),
+];
+
+/// YAML vocabularies, tried in this order once a text file is not XML.
+#[cfg(not(target_arch = "wasm32"))]
+const YAML_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
+    (
+        Sniff::Prefix(crate::document::kubernetes::looks_like_yaml_prefix),
+        SourceFormat::Kubernetes,
+    ),
+    (
+        Sniff::Prefix(crate::document::compose::looks_like_yaml_prefix),
+        SourceFormat::Compose,
+    ),
+    (
+        Sniff::Prefix(crate::document::github_actions::looks_like_yaml_prefix),
+        SourceFormat::GithubActions,
+    ),
+    (
+        Sniff::Prefix(crate::document::openapi::looks_like_yaml_prefix),
+        SourceFormat::Openapi,
+    ),
+    (
+        Sniff::Prefix(crate::document::asyncapi::looks_like_yaml_prefix),
+        SourceFormat::Asyncapi,
+    ),
+    (
+        Sniff::Prefix(crate::document::jsonschema::looks_like_yaml_prefix),
+        SourceFormat::JsonSchema,
+    ),
+];
+
+/// A WARC file, plain or gzip-compressed record by record.
+#[cfg(not(target_arch = "wasm32"))]
+fn looks_like_warc(prefix: &[u8], path: &Path) -> bool {
+    crate::document::warc::looks_like_prefix(prefix)
+        || (prefix.starts_with(b"\x1f\x8b") && crate::document::warc::looks_like_gzip_file(path))
+}
+
+/// The format of the first check in `sniffers` that matches.
+#[cfg(not(target_arch = "wasm32"))]
+fn sniff_content(sniffers: &[ContentSniffer], prefix: &[u8], path: &Path) -> Option<SourceFormat> {
+    sniffers
+        .iter()
+        .find(|(sniff, _)| match *sniff {
+            Sniff::Prefix(matches) => matches(prefix),
+            Sniff::PrefixAndFile(matches) => matches(prefix, path),
+        })
         .map(|&(_, format)| format)
 }
 
