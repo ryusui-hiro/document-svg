@@ -124,6 +124,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
 | `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
+| `src/digest.rs` | SHA-256 and lower-case hex, shared by the library, manifests, templates, motion, review and MCP |
 
 > [!TIP]
 > To find the reader for an extension, search `src/convert.rs` for it in quotes, for example `"dxf" =>`. The arm of the `match format` in `convert_path_with` then names the reader's module.
