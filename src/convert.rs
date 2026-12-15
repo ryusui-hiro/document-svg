@@ -2149,16 +2149,6 @@ impl SourceFormat {
                     crate::ooxml::MAX_ZIP_PACKAGE_ENTRIES
                 )));
             }
-            let mut has_word = false;
-            let mut has_ppt = false;
-            let mut has_xl = false;
-            let mut has_xlsb = false;
-            let mut has_visio = false;
-            let mut has_fb2 = false;
-            let mut has_3d = false;
-            let mut has_epub = false;
-            let mut has_kml = false;
-            let mut has_ifczip = false;
             let has_xps = if let Ok(mut relationships) = archive.by_name("_rels/.rels") {
                 let mut bytes = Vec::new();
                 std::io::Read::take(&mut relationships, 1024 * 1024 + 1)
@@ -2174,67 +2164,8 @@ impl SourceFormat {
             if has_xps {
                 return Ok(Self::Xps);
             }
-            for i in 0..archive.len().min(10_000) {
-                if let Ok(entry) = archive.by_index(i) {
-                    let Ok(name) = entry.name() else {
-                        continue;
-                    };
-                    if name == "word/document.xml" {
-                        has_word = true;
-                    } else if name == "ppt/presentation.xml" {
-                        has_ppt = true;
-                    } else if name == "xl/workbook.xml" {
-                        has_xl = true;
-                    } else if name == "xl/workbook.bin" {
-                        has_xlsb = true;
-                    } else if name == "visio/document.xml" {
-                        has_visio = true;
-                    } else if !entry.is_dir() && name.to_ascii_lowercase().ends_with(".fb2") {
-                        has_fb2 = true;
-                    } else if name.starts_with("3D/") && name.ends_with(".model") {
-                        has_3d = true;
-                    } else if name == "META-INF/container.xml" {
-                        has_epub = true;
-                    } else if !entry.is_dir() && name.to_ascii_lowercase().ends_with(".kml") {
-                        has_kml = true;
-                    } else if !entry.is_dir()
-                        && !name.contains('/')
-                        && !name.contains('\\')
-                        && name.to_ascii_lowercase().ends_with(".ifc")
-                    {
-                        has_ifczip = true;
-                    }
-                }
-            }
-            if has_word {
-                return Ok(Self::Docx);
-            }
-            if has_ppt {
-                return Ok(Self::Pptx);
-            }
-            if has_xl {
-                return Ok(Self::Xlsx);
-            }
-            if has_xlsb {
-                return Ok(Self::Xlsb);
-            }
-            if has_visio {
-                return Ok(Self::Visio);
-            }
-            if has_fb2 {
-                return Ok(Self::Fb2);
-            }
-            if has_3d {
-                return Ok(Self::ThreeMf);
-            }
-            if has_epub {
-                return Ok(Self::Epub);
-            }
-            if has_kml {
-                return Ok(Self::Kmz);
-            }
-            if has_ifczip {
-                return Ok(Self::IfcZip);
+            if let Some(format) = sniff_zip_entries(&mut archive) {
+                return Ok(format);
             }
         }
         if crate::cad::ifc::looks_like_ifc_prefix(&buf) {
@@ -2757,6 +2688,75 @@ fn looks_like_excalidraw_json_text(text: &str) -> bool {
     (text.contains("\"type\"") && text.contains("\"excalidraw\""))
         || (text.contains("\"elements\"")
             && (text.contains("\"appState\"") || text.contains("\"files\"")))
+}
+
+/// Whether a ZIP entry, by its name and whether it is a folder, marks a
+/// package format.
+type ZipEntryMarker = (fn(&str, bool) -> bool, SourceFormat);
+
+/// Entry names that mark a ZIP package, in the order they win.
+///
+/// Every entry is matched against the first marker it fits, and the
+/// package is the earliest format any entry marked: a DOCX that also
+/// carries an `.fb2` attachment stays a DOCX.
+const ZIP_ENTRY_MARKERS: &[ZipEntryMarker] = &[
+    (|name, _| name == "word/document.xml", SourceFormat::Docx),
+    (|name, _| name == "ppt/presentation.xml", SourceFormat::Pptx),
+    (|name, _| name == "xl/workbook.xml", SourceFormat::Xlsx),
+    (|name, _| name == "xl/workbook.bin", SourceFormat::Xlsb),
+    (|name, _| name == "visio/document.xml", SourceFormat::Visio),
+    (
+        |name, is_dir| !is_dir && name.to_ascii_lowercase().ends_with(".fb2"),
+        SourceFormat::Fb2,
+    ),
+    (
+        |name, _| name.starts_with("3D/") && name.ends_with(".model"),
+        SourceFormat::ThreeMf,
+    ),
+    (
+        |name, _| name == "META-INF/container.xml",
+        SourceFormat::Epub,
+    ),
+    (
+        |name, is_dir| !is_dir && name.to_ascii_lowercase().ends_with(".kml"),
+        SourceFormat::Kmz,
+    ),
+    (
+        |name, is_dir| {
+            !is_dir
+                && !name.contains('/')
+                && !name.contains('\\')
+                && name.to_ascii_lowercase().ends_with(".ifc")
+        },
+        SourceFormat::IfcZip,
+    ),
+];
+
+/// The package format the entries of `archive` mark, looking at the first
+/// 10,000 entries.
+fn sniff_zip_entries<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+) -> Option<SourceFormat> {
+    let mut marked = [false; ZIP_ENTRY_MARKERS.len()];
+    for index in 0..archive.len().min(10_000) {
+        let Ok(entry) = archive.by_index(index) else {
+            continue;
+        };
+        let Ok(name) = entry.name() else {
+            continue;
+        };
+        if let Some(marker) = ZIP_ENTRY_MARKERS
+            .iter()
+            .position(|(matches, _)| matches(&name, entry.is_dir()))
+        {
+            marked[marker] = true;
+        }
+    }
+    ZIP_ENTRY_MARKERS
+        .iter()
+        .zip(marked)
+        .find(|&(_, marked)| marked)
+        .map(|(&(_, format), _)| format)
 }
 
 fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
@@ -4711,5 +4711,49 @@ mod tests {
             estimate_page_bytes(&page),
             serde_json::to_vec(&page).unwrap().len()
         );
+    }
+
+    #[test]
+    fn zip_entry_markers_pick_the_earliest_format_marked() {
+        use std::io::Write;
+        fn archive(entries: &[&str]) -> zip::ZipArchive<std::io::Cursor<Vec<u8>>> {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for name in entries {
+                if let Some(folder) = name.strip_suffix('/') {
+                    writer
+                        .add_directory(folder, zip::write::SimpleFileOptions::default())
+                        .unwrap();
+                } else {
+                    writer
+                        .start_file(*name, zip::write::SimpleFileOptions::default())
+                        .unwrap();
+                    writer.write_all(b"x").unwrap();
+                }
+            }
+            zip::ZipArchive::new(writer.finish().unwrap()).unwrap()
+        }
+        let cases: &[(&[&str], Option<SourceFormat>)] = &[
+            (&["book.fb2", "word/document.xml"], Some(SourceFormat::Docx)),
+            (
+                &["3D/3dmodel.model", "xl/workbook.bin"],
+                Some(SourceFormat::Xlsb),
+            ),
+            (
+                &["META-INF/container.xml", "doc.kml"],
+                Some(SourceFormat::Epub),
+            ),
+            (&["map.KML"], Some(SourceFormat::Kmz)),
+            (&["model.ifc"], Some(SourceFormat::IfcZip)),
+            (&["nested/model.ifc"], None),
+            (&["book.fb2/"], None),
+            (&["readme.txt"], None),
+        ];
+        for (entries, expected) in cases {
+            assert_eq!(
+                sniff_zip_entries(&mut archive(entries)),
+                *expected,
+                "{entries:?}"
+            );
+        }
     }
 }
