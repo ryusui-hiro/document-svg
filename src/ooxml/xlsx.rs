@@ -2204,11 +2204,12 @@ fn is_excel_datetime_format(format_code: &str) -> bool {
         .any(|character| matches!(character, 'y' | 'd' | 'h' | 's'))
         || format_code.to_ascii_lowercase().contains("[h]")
         // A form may keep the month and day in separate cells. Recognize
-        // the whole era/year pattern, not individual letters in General,
+        // a complete era/year pattern (including ggg with a literal 元年),
+        // not individual letters in General,
         // G/標準, scientific notation or literal labels on numeric IDs.
         || matches!(
             probe.split(';').next(),
-            Some("ge" | "gee" | "gge" | "ggee" | "ggge" | "gggee")
+            Some("ge" | "gee" | "gge" | "ggee" | "ggg" | "ggge" | "gggee")
         )
 }
 
@@ -7120,6 +7121,8 @@ mod tests {
             ("[$-411]ggge;@", "43585", "平成31"),
             ("[$-411]ggge;@", "43831", "令和2"),
             (r#"[$-ja-JP]GGGEE"年";@"#, "43831", "令和02年"),
+            (r#"[$-411]ggg"元年""#, "43593", "令和元年"),
+            (r#"00000"ggg""#, "123", "00123ggg"),
             ("ge", "43593", "R1"),
             ("[$-411]gge", "43831", "令2"),
             (r#""ggge"00000"#, "123", "ggge00123"),
