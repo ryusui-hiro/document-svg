@@ -4779,4 +4779,26 @@ mod tests {
         .to_string();
         assert!(error.contains("`dicom` feature"), "{error}");
     }
+
+    #[cfg(all(not(feature = "pointcloud"), not(target_arch = "wasm32")))]
+    #[test]
+    fn point_clouds_without_the_pointcloud_feature_say_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        for (name, bytes, format) in [
+            ("scan.las", &b"LASF"[..], SourceFormat::Las),
+            ("scan", &b"ASTM-E57\0"[..], SourceFormat::E57),
+        ] {
+            let input = directory.path().join(name);
+            fs::write(&input, bytes).unwrap();
+            assert_eq!(SourceFormat::detect(&input).unwrap(), format);
+            let error = convert_path(
+                &input,
+                directory.path().join("out"),
+                &ConvertOptions::default(),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains("`pointcloud` feature"), "{error}");
+        }
+    }
 }
