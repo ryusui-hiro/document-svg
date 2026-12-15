@@ -201,6 +201,7 @@ cargo test --locked --test conversion drawio
 |---|---|
 | ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
+| シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
 | 単体テスト用のフォント | `src/pdf/font_test_data.rs` |
 | テスト | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | サンプル | `samples/source/sample.pdf`。`scripts/make_samples.py` の `build_pdf` で作ります |
