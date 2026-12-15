@@ -203,6 +203,7 @@ cargo test --locked --test conversion drawio
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
 | 色空間。成分の数と sRGB への変換 | `src/pdf/color.rs` |
 | シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
+| 画像のサンプル。PNG 予測子、大きさまでの補い、ステンシルマスク、JPX のマット、ソフトマスク付きの縮小拡大 | `src/pdf/image.rs` |
 | メッシュのシェーディング。三角形とパッチのメッシュを読み、三角形に分ける | `src/pdf/mesh.rs` |
 | 単体テスト用のフォント | `src/pdf/font_test_data.rs` |
 | テスト | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |

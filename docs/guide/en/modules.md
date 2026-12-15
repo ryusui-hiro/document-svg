@@ -203,6 +203,7 @@ cargo test --locked --test conversion drawio
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Colour spaces: component counts and conversion to sRGB | `src/pdf/color.rs` |
 | Functions for shadings, transfer functions and tints (sampled, exponential, stitching, calculator) | `src/pdf/function.rs` |
+| Image samples: PNG predictors, padding to size, stencil masks, JPX matte, resampling with a soft mask | `src/pdf/image.rs` |
 | Mesh shadings: reading triangle and patch meshes and cutting them into triangles | `src/pdf/mesh.rs` |
 | Fonts made for unit tests | `src/pdf/font_test_data.rs` |
 | Tests | `tests/conversion.rs` (`pdf`), `tests/visual_verification.rs` (`pdf`), `tests/reverse.rs` (`pdf`) |
