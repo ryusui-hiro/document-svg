@@ -3309,7 +3309,7 @@ fn parse_paint(value: &str) -> Option<PaintSpec> {
 }
 
 pub(crate) fn parse_color(value: &str) -> Option<Rgba> {
-    let color = svgtypes::Color::from_str(value.trim()).ok()?;
+    let color = crate::svg::color::parse_paint_color(value)?;
     Some(Rgba {
         r: color.red,
         g: color.green,
