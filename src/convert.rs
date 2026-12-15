@@ -1647,6 +1647,9 @@ impl SourceFormat {
         if crate::document::odf_formula::looks_like_package(path) {
             return Ok(Self::OdfFormula);
         }
+        if let Some(format) = odf_package_format(path) {
+            return Ok(format);
+        }
         if crate::document::omex::looks_like_archive(path) {
             return Ok(Self::Omex);
         }
@@ -1672,6 +1675,9 @@ impl SourceFormat {
         }
         if crate::document::access::looks_like_prefix(&buf) {
             return Ok(Self::Access);
+        }
+        if buf.trim_ascii_start().starts_with(b"{\\rtf") {
+            return Ok(Self::Rtf);
         }
         if crate::document::flatopc::looks_like_prefix(&buf) {
             return Ok(Self::FlatOpc);
@@ -2757,6 +2763,27 @@ fn looks_like_excalidraw_json_text(text: &str) -> bool {
     (text.contains("\"type\"") && text.contains("\"excalidraw\""))
         || (text.contains("\"elements\"")
             && (text.contains("\"appState\"") || text.contains("\"files\"")))
+}
+
+/// Maps the `mimetype` entry of an OpenDocument or StarOffice package to the
+/// matching document format, so a package without its extension is not taken
+/// for another ZIP-based format that also stores a `content.xml`.
+fn odf_package_format(path: &Path) -> Option<SourceFormat> {
+    const MIMETYPE_LIMIT: u64 = 256;
+    let mut package = crate::ooxml::ZipPackage::open(path, MIMETYPE_LIMIT).ok()?;
+    let bytes = package.read_limited("mimetype", MIMETYPE_LIMIT).ok()?;
+    let mimetype = std::str::from_utf8(&bytes).ok()?.trim();
+    let kind = mimetype
+        .strip_prefix("application/vnd.oasis.opendocument.")
+        .or_else(|| mimetype.strip_prefix("application/vnd.sun.xml."))?;
+    let kind = kind.strip_suffix("-template").unwrap_or(kind);
+    match kind {
+        "text" | "writer" | "writer.global" => Some(SourceFormat::Odt),
+        "spreadsheet" | "calc" => Some(SourceFormat::Ods),
+        "presentation" | "impress" => Some(SourceFormat::Odp),
+        "graphics" | "draw" => Some(SourceFormat::Odg),
+        _ => None,
+    }
 }
 
 fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
@@ -4711,5 +4738,48 @@ mod tests {
             estimate_page_bytes(&page),
             serde_json::to_vec(&page).unwrap().len()
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn content_sniffing_keeps_formats_whose_extension_was_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cases = [
+            ("tests/fixtures/code-media-kite.svg", SourceFormat::Svg),
+            ("tests/fixtures/odt_image.odt", SourceFormat::Odt),
+            ("tests/fixtures/ods_image.ods", SourceFormat::Ods),
+            ("tests/fixtures/odp_image.odp", SourceFormat::Odp),
+            ("tests/fixtures/sample.sxw", SourceFormat::Odt),
+            ("tests/fixtures/rtf_image.rtf", SourceFormat::Rtf),
+            ("samples/source/sample.puml", SourceFormat::PlantUml),
+        ];
+        for (index, (fixture, expected)) in cases.into_iter().enumerate() {
+            let bare = directory.path().join(format!("input{index}"));
+            fs::copy(root.join(fixture), &bare).unwrap();
+            assert_eq!(SourceFormat::detect(&bare).unwrap(), expected, "{fixture}");
+        }
+    }
+
+    #[test]
+    fn graphql_and_openscad_sniffers_ignore_lookalike_text() {
+        assert!(crate::document::graphql::looks_like_prefix(
+            b"type Query {\n  hello: String\n}\n"
+        ));
+        assert!(crate::document::graphql::looks_like_prefix(
+            b"scalar DateTime\n"
+        ));
+        assert!(!crate::document::graphql::looks_like_prefix(
+            b"FORMAT\ntype: ensight gold\nVARIABLE\nscalar per node: 1 t t\n"
+        ));
+        assert!(!crate::document::graphql::looks_like_prefix(
+            b"@startuml\ninterface AuthGateway\n@enduml\n"
+        ));
+        assert!(crate::document::openscad::looks_like_prefix(
+            b"translate([1, 0, 0]) cube(2);\n"
+        ));
+        assert!(!crate::document::openscad::looks_like_prefix(
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"><g transform=\"rotate(5)\"/>;</svg>"
+        ));
     }
 }
