@@ -515,7 +515,7 @@ fn parse_entity<R: BufRead>(
         "CIRCLE" => parse_circle(reader, entities, warnings),
         "ARC" => parse_arc(reader, entities, warnings),
         "ELLIPSE" => parse_ellipse(reader, entities),
-        "LWPOLYLINE" => parse_lwpolyline(reader, entities),
+        "LWPOLYLINE" => parse_lwpolyline(reader, entities, warnings),
         "POLYLINE" => parse_old_polyline(reader, entities),
         "SOLID" | "TRACE" => parse_solid(reader, entities),
         "TEXT" => parse_text(reader, entities, warnings),
@@ -897,12 +897,15 @@ fn parse_ellipse<R: BufRead>(
 fn parse_lwpolyline<R: BufRead>(
     reader: &mut DxfReader<R>,
     entities: &mut Vec<Entity>,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<DxfPair>> {
     let mut layer = "0".to_string();
     let mut color = None;
     let mut line_weight = None;
     let mut linetype = None;
     let mut is_closed = false;
+    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
+    let mut elevation = 0.0;
     let mut vertices = Vec::new();
     let mut cur_x: Option<f64> = None;
     let mut cur_y: Option<f64> = None;
@@ -927,18 +930,12 @@ fn parse_lwpolyline<R: BufRead>(
     let mut pair = reader.next_pair()?;
     while let Some(p) = pair {
         if p.code == 0 {
-            flush_vertex(&mut vertices, &mut cur_x, &mut cur_y, &mut cur_bulge);
-            entities.push(Entity::LwPolyline {
-                vertices,
-                is_closed,
-                layer,
-                color,
-                line_weight,
-                linetype,
-            });
-            return Ok(Some(p));
+            pair = Some(p);
+            break;
         }
         match p.code {
+            38 => elevation = parse_cad_float(&p.value).unwrap_or(f64::NAN),
+            210 | 220 | 230 => extrusion.set(&p),
             8 => layer = p.value,
             70 => {
                 let flag: u16 = p.value.parse().unwrap_or(0);
@@ -976,6 +973,21 @@ fn parse_lwpolyline<R: BufRead>(
     }
 
     flush_vertex(&mut vertices, &mut cur_x, &mut cur_y, &mut cur_bulge);
+    // Some exporters retain ~1e-16 transverse components for a planar
+    // normal. Only tolerate roundoff relative to Z at zero elevation:
+    // a nonzero elevation could translate even a tiny tilt into visible XY.
+    let [x, y, z] = extrusion.0;
+    if elevation == 0.0 && z.is_finite() && x.hypot(y) <= f64::EPSILON * z.abs() {
+        extrusion = Extrusion([0.0, 0.0, z]);
+    }
+    if extrusion.reflect_x("LWPOLYLINE", warnings) {
+        // Reflection reverses the signed sweep, not vertex order. The last
+        // vertex owns the closing edge, so transform it exactly once too.
+        for v in &mut vertices {
+            v.x = -v.x;
+            v.bulge = -v.bulge;
+        }
+    }
     entities.push(Entity::LwPolyline {
         vertices,
         is_closed,
@@ -984,7 +996,7 @@ fn parse_lwpolyline<R: BufRead>(
         line_weight,
         linetype,
     });
-    Ok(None)
+    Ok(pair)
 }
 
 fn parse_old_polyline<R: BufRead>(
@@ -1832,6 +1844,69 @@ EOF
                 assert_eq!(*radius, 0.5);
             }
             _ => panic!("expected Circle"),
+        }
+    }
+
+    #[test]
+    fn lwpolyline_reflects_after_all_vertices_including_closing_bulge() {
+        for normal in [
+            "230\n-1\n",
+            "210\n1e-16\n230\n-1\n",
+            "220\n1e-16\n230\n-1\n",
+        ] {
+            let src = format!(
+                "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n70\n1\n10\n1\n20\n4\n42\n1\n10\n5\n20\n4\n42\n-0.5\n{normal}0\nLINE\n10\n7\n20\n8\n11\n9\n21\n10\n0\nENDSEC\n0\nEOF\n"
+            );
+            let mut warnings = Vec::new();
+            let doc = parse_with_warnings(Cursor::new(src), &mut warnings).unwrap();
+            assert!(warnings.is_empty());
+            assert_eq!(doc.entities.len(), 2);
+            let Entity::LwPolyline {
+                vertices: v,
+                is_closed: true,
+                ..
+            } = &doc.entities[0]
+            else {
+                panic!()
+            };
+            assert_eq!(v.len(), 2);
+            assert_eq!((v[0].x, v[0].y, v[0].bulge), (-1., 4., -1.));
+            assert_eq!((v[1].x, v[1].y, v[1].bulge), (-5., 4., 0.5));
+            assert!(matches!(
+                doc.entities[1],
+                Entity::Line {
+                    start: (7., 8.),
+                    ..
+                }
+            ));
+        }
+    }
+
+    #[test]
+    fn lwpolyline_warns_once_for_tilt_or_invalid_but_keeps_raw_coordinates() {
+        let mut src = String::from("0\nSECTION\n2\nENTITIES\n");
+        for normal in [
+            "210\n0.866\n230\n-0.5\n",
+            "230\n0\n",
+            "230\nbad\n",
+            "38\n1e16\n220\n1e-16\n230\n-1\n",
+            "210\n1e-16\n230\n-1e-16\n",
+        ] {
+            src.push_str(&format!(
+                "0\nLWPOLYLINE\n{normal}10\n1\n20\n4\n42\n1\n10\n5\n20\n4\n"
+            ));
+        }
+        src.push_str("0\nENDSEC\n0\nEOF\n");
+        let mut warnings = Vec::new();
+        let doc = parse_with_warnings(Cursor::new(src), &mut warnings).unwrap();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("LWPOLYLINE"));
+        assert_eq!(doc.entities.len(), 5);
+        for e in &doc.entities {
+            let Entity::LwPolyline { vertices: v, .. } = e else {
+                panic!()
+            };
+            assert_eq!((v[0].x, v[0].y, v[0].bulge), (1., 4., 1.));
         }
     }
 }
