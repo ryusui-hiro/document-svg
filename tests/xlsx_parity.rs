@@ -26,6 +26,10 @@ enum Part<'a> {
 /// Convert a workbook made of these sheets plus any other parts, and return
 /// each page's SVG.
 fn convert(sheets: &[Part], parts: &[(&str, String)]) -> Vec<String> {
+    convert_with_warnings(sheets, parts).0
+}
+
+fn convert_with_warnings(sheets: &[Part], parts: &[(&str, String)]) -> (Vec<String>, Vec<String>) {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("book.xlsx");
     let mut listed = String::new();
@@ -59,9 +63,10 @@ fn convert(sheets: &[Part], parts: &[(&str, String)]) -> Vec<String> {
     make_zip(&input, &entries);
     let output = temporary.path().join("out");
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
-    (1..=report.page_count)
+    let pages = (1..=report.page_count)
         .map(|number| fs::read_to_string(output.join(format!("page-{number:04}.svg"))).unwrap())
-        .collect()
+        .collect();
+    (pages, report.warnings)
 }
 
 fn make_zip(path: &Path, entries: &[(String, String)]) {
@@ -399,5 +404,64 @@ fn a_chart_sheet_scales_its_shapes_with_the_charts_frame() {
             (actual - expected).abs() < 0.01,
             "note at {note:?}, expected {expected}"
         );
+    }
+}
+
+#[test]
+fn sparkline_group_dates_space_points_not_ordinal_categories() {
+    let worksheet = r#"<worksheet><sheetData>
+        <row r="1"><c r="A1"><v>46000</v></c><c r="B1"><v>46001</v></c><c r="C1"><v>46009</v></c></row>
+        <row r="2"><c r="A2"><v>3</v></c><c r="B2"><v>7</v></c><c r="C2"><v>2</v></c></row>
+        </sheetData><extLst><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}">
+        <x14:sparklineGroups xmlns:x14="x14" xmlns:xm="xm">
+        <x14:sparklineGroup dateAxis="1" markers="1">
+        <xm:f>'Test Dates'!$A$1:$C$1</xm:f><x14:sparklines>
+        <x14:sparkline><xm:f>A2:C2</xm:f><xm:sqref>D2</xm:sqref></x14:sparkline>
+        </x14:sparklines></x14:sparklineGroup></x14:sparklineGroups>
+        </ext></extLst></worksheet>"#;
+    let check = |xml: &str, expected: f64, warn: bool| {
+        let (pages, warnings) = convert_with_warnings(&[Part::Worksheet("Test Dates", xml)], &[]);
+        assert_eq!(
+            warnings.iter().any(|w| w.contains("unsupported date axis")),
+            warn,
+            "{warnings:?}"
+        );
+        let svg = &pages[0];
+        let check_x = |a: f64, b: f64, c: f64| {
+            assert!(((b - a) / (c - a) - expected).abs() < 0.0001, "{a} {b} {c}");
+        };
+        if xml.contains("column") {
+            // All bars have equal widths; their left edges have the center spacing.
+            let x = |i| path_numbers(element(svg, &format!("sparkline-1-1-1-bar-{i}")))[0];
+            check_x(x(0), x(1), x(2));
+        } else {
+            let xy = path_numbers(element(svg, "sparkline-1-1-1-line"));
+            check_x(xy[0], xy[2], xy[4]);
+            let x = |i| path_numbers(element(svg, &format!("sparkline-1-1-1-marker-{i}")))[0];
+            check_x(x(0), x(1), x(2));
+        }
+    };
+    check(worksheet, 1.0 / 9.0, false);
+    check(
+        &worksheet.replace("markers", r#"type="column" markers"#),
+        1.0 / 9.0,
+        false,
+    );
+    check(&worksheet.replace("46009", "46002"), 0.5, false);
+    check(
+        &worksheet.replace("dateAxis=\"1\"", "dateAxis=\"0\""),
+        0.5,
+        false,
+    );
+    for invalid in [
+        worksheet.replace("46001", "46000"),
+        worksheet.replace("46001", "45999"),
+        worksheet.replace("46001", "46001.5"),
+        worksheet.replace("46001", ""),
+        worksheet.replace("$C$1", "$B$1"),
+        worksheet.replace("'Test Dates'!", "Other!"),
+        worksheet.replace("<xm:f>'Test Dates'!$A$1:$C$1</xm:f>", ""),
+    ] {
+        check(&invalid, 0.5, true);
     }
 }

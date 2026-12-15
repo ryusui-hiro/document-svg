@@ -767,6 +767,44 @@ fn fill_chart_series_from_cells(
     Ok(())
 }
 
+/// Do not infer a date axis by flattening a matrix or dropping hidden
+/// cells. A date and its observation must stay paired by source index.
+fn sparkline_range_len(reference: &str, sheet: &Sheet) -> Option<usize> {
+    let (name, range) = parse_series_reference(reference, Some(&sheet.name))?;
+    if name != sheet.name {
+        return None;
+    }
+    let rows = range.end_row - range.start_row;
+    let columns = range.end_column - range.start_column;
+    (rows == 0 || columns == 0).then_some(rows.max(columns) + 1)
+}
+
+fn sparkline_days(
+    reference: &str,
+    cells: &ReferenceCells,
+    sheet: &Sheet,
+    visible_only: bool,
+) -> Option<Vec<f64>> {
+    let count = sparkline_range_len(reference, sheet)?;
+    let dates = read_reference(cells, reference, Some(sheet), visible_only)?;
+    if count < 2 || dates.len() != count {
+        return None;
+    }
+    let first = dates[0].number?;
+    let mut offsets = Vec::with_capacity(count);
+    for date in dates {
+        let day = date.number?;
+        if day.fract() != 0.0
+            || !(0.0..=2_958_465.0).contains(&day)
+            || offsets.last().is_some_and(|last| day - first <= *last)
+        {
+            return None;
+        }
+        offsets.push(day - first);
+    }
+    Some(offsets)
+}
+
 /// Read the values of every sparkline of the sheet from its cells.
 #[allow(clippy::too_many_arguments)]
 fn fill_sparklines(
@@ -787,6 +825,14 @@ fn fill_sparklines(
                 .sparklines
                 .iter()
                 .map(|sparkline| sparkline.reference.clone())
+                // Count the date range once against the same reference budget.
+                .chain(
+                    group
+                        .date_reference
+                        .iter()
+                        .filter(|r| sparkline_range_len(r, sheet).is_some())
+                        .cloned(),
+                )
         })
         .collect::<Vec<_>>();
     if references.is_empty() {
@@ -807,11 +853,14 @@ fn fill_sparklines(
         .sparklines
         .iter()
         .map(|group| {
-            group
+            let days = group.date_reference.as_deref().and_then(|reference| {
+                sparkline_days(reference, &cells, sheet, !group.display_hidden)
+            });
+            let members = group
                 .sparklines
                 .iter()
                 .map(|sparkline| {
-                    read_reference(
+                    let values = read_reference(
                         &cells,
                         &sparkline.reference,
                         Some(sheet),
@@ -820,13 +869,19 @@ fn fill_sparklines(
                     .unwrap_or_default()
                     .into_iter()
                     .map(|cell| cell.number)
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+                    let aligned = days.is_some()
+                        && sparkline_range_len(&sparkline.reference, sheet) == Some(values.len());
+                    (values, aligned)
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (days, members)
         })
         .collect::<Vec<_>>();
-    for (group, group_values) in sheet.sparklines.iter_mut().zip(values) {
-        for (sparkline, values) in group.sparklines.iter_mut().zip(group_values) {
+    for (group, (days, group_values)) in sheet.sparklines.iter_mut().zip(values) {
+        group.day_offsets = days.unwrap_or_default();
+        for (sparkline, (values, aligned)) in group.sparklines.iter_mut().zip(group_values) {
+            sparkline.date_aligned = aligned;
             sparkline.values = values;
         }
     }
@@ -6156,6 +6211,11 @@ impl Sheet {
                 let cell_height = row_positions[row + 1] - row_positions[row];
                 if cell_width <= 0.0 || cell_height <= 0.0 {
                     continue;
+                }
+                if group.date_reference.is_some() && group.dates_for(sparkline).is_none() {
+                    page.warn(format!(
+                        "XLSX sparkline at row {row}, column {column}: unsupported date axis; using equal spacing instead. Expected complete same-sheet line or column data and matching strictly increasing whole-day dates in left-to-right mode."
+                    ));
                 }
                 page.nodes.extend(render_sparkline(
                     group,
