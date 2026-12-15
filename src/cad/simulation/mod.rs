@@ -13,13 +13,14 @@ mod medit;
 mod nastran;
 mod openfoam;
 mod plot3d;
+mod ply;
 mod su2;
 mod tecplot;
 mod unv;
 mod vtk;
 pub mod writer;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Read;
 
 use crate::convert::{ConvertOptions, PageConsumer};
@@ -33,6 +34,7 @@ use gmsh::{
     gmsh_binary_header, parse_gmsh, parse_gmsh_binary_v22, parse_gmsh_binary_v40,
     parse_gmsh_binary_v41,
 };
+use ply::parse_ply;
 #[cfg(test)]
 use vtk::{VtkByteOrder, VtkHeaderType, decode_vtk_base64, decode_vtk_binary_payload};
 use vtk::{
@@ -61,44 +63,6 @@ struct MeshCell {
 }
 
 type SimulationParseOutput = (HashMap<usize, MeshNode>, Vec<MeshCell>, String, Vec<String>);
-
-const MAX_ABAQUS_LINE_BYTES: usize = 1024 * 1024;
-const MAX_ABAQUS_LINES: usize = 5_000_000;
-const MAX_ABAQUS_PARTS: usize = 100_000;
-const MAX_ABAQUS_INSTANCES: usize = 100_000;
-
-#[derive(Clone, Copy, Debug)]
-struct AbaqusElementTopology {
-    node_count: usize,
-    vtk_cell_type: usize,
-    corner_count: usize,
-}
-
-#[derive(Default)]
-struct AbaqusMesh {
-    nodes: HashMap<usize, MeshNode>,
-    z_coordinates: HashMap<usize, f64>,
-    cells: Vec<MeshCell>,
-    element_ids: HashSet<usize>,
-}
-
-struct AbaqusInstance {
-    name: String,
-    part_name: String,
-    mesh: AbaqusMesh,
-    translation: [f64; 3],
-    rotation: Option<([f64; 3], [f64; 3], f64)>,
-    position_line_count: usize,
-}
-
-#[derive(Clone, Copy)]
-enum AbaqusSection {
-    Ignore,
-    Heading,
-    Nodes,
-    Elements(AbaqusElementTopology),
-    InstancePosition,
-}
 
 pub(crate) fn convert<R: Read>(
     input: R,
@@ -750,93 +714,6 @@ fn vtk_cell_primitives(
         .collect())
 }
 
-fn parse_ply(text: &str) -> Result<(HashMap<usize, MeshNode>, Vec<MeshCell>, String)> {
-    let mut nodes = HashMap::new();
-    let mut cells = Vec::new();
-    let mut title = "Stanford PLY Dataset".to_string();
-
-    let mut num_verts = 0;
-    let mut num_faces = 0;
-    let in_header = true;
-    let mut vert_props: Vec<String> = Vec::new();
-
-    let mut lines = text.lines();
-
-    for line in lines.by_ref() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-
-        if in_header {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.is_empty() {
-                continue;
-            }
-            if parts[0] == "comment" && parts.len() > 1 {
-                title = parts[1..].join(" ");
-            } else if parts[0] == "element" && parts.len() >= 3 {
-                if parts[1] == "vertex" {
-                    num_verts = parts[2].parse().unwrap_or(0);
-                } else if parts[1] == "face" {
-                    num_faces = parts[2].parse().unwrap_or(0);
-                }
-            } else if parts[0] == "property" && parts.len() >= 3 && num_faces == 0 {
-                vert_props.push(parts[2].to_string());
-            } else if line == "end_header" {
-                break;
-            }
-        }
-    }
-
-    let x_idx = vert_props.iter().position(|p| p == "x").unwrap_or(0);
-    let y_idx = vert_props.iter().position(|p| p == "y").unwrap_or(1);
-    let z_idx = vert_props.iter().position(|p| p == "z").unwrap_or(2);
-
-    for idx in 0..num_verts {
-        if let Some(line) = lines.next() {
-            let nums: Vec<f64> = line
-                .split_whitespace()
-                .filter_map(|s| s.parse().ok())
-                .collect();
-            if nums.len() > y_idx {
-                let x = nums.get(x_idx).copied().unwrap_or(0.0);
-                let y = nums.get(y_idx).copied().unwrap_or(0.0);
-                let z = nums.get(z_idx).copied().unwrap_or(0.0);
-                let proj_x = (x - y) * 0.8660254;
-                let proj_y = (x + y) * 0.5 - z;
-                nodes.insert(
-                    idx,
-                    MeshNode {
-                        x: proj_x,
-                        y: proj_y,
-                        scalar: None,
-                    },
-                );
-            }
-        }
-    }
-
-    for _ in 0..num_faces {
-        if let Some(line) = lines.next() {
-            let parts: Vec<usize> = line
-                .split_whitespace()
-                .filter_map(|s| s.parse().ok())
-                .collect();
-            if parts.len() >= 2 {
-                let count = parts[0];
-                let node_ids = parts[1..=count.min(parts.len() - 1)].to_vec();
-                cells.push(MeshCell {
-                    node_ids,
-                    scalar: None,
-                });
-            }
-        }
-    }
-
-    Ok((nodes, cells, title))
-}
-
 fn fmt_coord(v: f64) -> String {
     if !v.is_finite() {
         return "0".to_string();
@@ -856,6 +733,7 @@ mod tests {
     use flate2::write::ZlibEncoder;
 
     use super::*;
+    use std::collections::HashSet;
     use std::io::{Cursor, Write};
 
     fn vtu_binary_fixture(compress: bool, appended: bool) -> String {
