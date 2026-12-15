@@ -201,6 +201,7 @@ cargo test --locked --test conversion drawio
 |---|---|
 | ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
+| 読み込みと壊れたファイルの修復。相互参照表の作り直し、ストリームの長さ、暗号フィルター | `src/pdf/load.rs` |
 | 外観を持たない注釈に描く外観。フリーテキスト、線、多角形、インク、線の端 | `src/pdf/annotation.rs` |
 | CMap。ToUnicode の対応表と埋め込みの CID CMap | `src/pdf/cmap.rs` |
 | 色空間。成分の数と sRGB への変換 | `src/pdf/color.rs` |
