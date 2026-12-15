@@ -2736,8 +2736,15 @@ struct MergeRange {
     end_column: usize,
 }
 
-/// Only the first `<sheetView>` counts: it is the one Excel opens with.
+// A workbook can declare multiple window views. Flag any RTL request once
+// per sheet, independently of grid lines and per-cell reading order.
 fn apply_sheet_view(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
+    const RTL_WARNING: &str = "XLSX sheetView rightToLeft is unsupported: columns and drawings are laid out left-to-right even on sheets with a right-to-left view";
+    if attribute(start, b"rightToLeft").is_some_and(|value| value == "1" || value == "true")
+        && !sheet.warnings.iter().any(|warning| warning == RTL_WARNING)
+    {
+        sheet.warnings.push(RTL_WARNING.into());
+    }
     if sheet.show_grid_lines {
         sheet.show_grid_lines = !attribute(start, b"showGridLines")
             .is_some_and(|value| value == "0" || value == "false");
