@@ -140,16 +140,35 @@ fn convert_package<R: Read + Seek>(
     }
     let workbook_xml = package.read(workbook_part)?;
     let workbook_relationships = package.relationships(workbook_part, options.max_xml_events)?;
-    let workbook = parse_workbook(&workbook_xml, options.max_xml_events)?;
+    // Bound workbook metadata and potential cross-sheet lookups independently
+    // of a small output budget. Keep the previous default sheet ceiling, and
+    // continue to honor an explicitly larger budget.
+    let max_sheets = options.max_pages.max(ConvertOptions::default().max_pages);
+    let workbook = parse_workbook(&workbook_xml, options.max_xml_events, max_sheets)?;
     if workbook.sheets.is_empty() {
         return Err(Error::InvalidInput(
             "XLSX declares no worksheets; xl/workbook.xml has an empty sheets list".into(),
         ));
     }
-    if workbook.sheets.len() > options.max_pages {
+    // Excel prints only the sheets that are not hidden. A workbook whose
+    // every sheet is hidden (Excel will not save one, but other tools do)
+    // prints them all rather than nothing.
+    let visible = workbook
+        .sheets
+        .iter()
+        .filter(|(name, _)| !workbook.sheet_states.contains_key(name))
+        .count();
+    let any_visible = visible != 0;
+    let printed = if any_visible {
+        visible
+    } else {
+        workbook.sheets.len()
+    };
+    // Each printed sheet needs at least one page. Actual pagination below
+    // also accounts for print regions, chart sheets and comment pages.
+    if printed > options.max_pages {
         return Err(Error::LimitExceeded(format!(
-            "XLSX contains {} worksheets; maximum is {}",
-            workbook.sheets.len(),
+            "XLSX prints {printed} sheets; maximum is {}",
             options.max_pages
         )));
     }
@@ -185,13 +204,6 @@ fn convert_package<R: Read + Seek>(
     )?;
     let mut warnings = Vec::new();
     let mut output_page_number = 0usize;
-    // Excel prints only the sheets that are not hidden. A workbook whose
-    // every sheet is hidden (Excel will not save one, but other tools do)
-    // prints them all rather than nothing.
-    let any_visible = workbook
-        .sheets
-        .iter()
-        .any(|(name, _)| !workbook.sheet_states.contains_key(name));
     for (name, relationship_id) in &workbook.sheets {
         let is_chart_sheet = workbook_relationships
             .relationship_type(relationship_id)
@@ -1019,7 +1031,7 @@ struct PrintTitles {
     columns: Option<(usize, usize)>,
 }
 
-fn parse_workbook(xml: &[u8], max_events: usize) -> Result<WorkbookInfo> {
+fn parse_workbook(xml: &[u8], max_events: usize, max_sheets: usize) -> Result<WorkbookInfo> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
@@ -1049,6 +1061,11 @@ fn parse_workbook(xml: &[u8], max_events: usize) -> Result<WorkbookInfo> {
                         sheet_states.insert(name.clone(), state);
                     }
                     if !relationship_id.is_empty() {
+                        if result.len() >= max_sheets {
+                            return Err(Error::LimitExceeded(format!(
+                                "XLSX declares more than {max_sheets} sheets"
+                            )));
+                        }
                         result.push((name, relationship_id));
                     }
                 }
