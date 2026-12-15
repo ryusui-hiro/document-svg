@@ -124,6 +124,7 @@ src/
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
+| `src/xml_escape.rs` | XML と SVG に書く文字列のエスケープ。すべての書き出しで共通です。SVG 用の `text` と `attr`、オーバーレイ・draw.io・テンプレート・`reverse` 用の `markup`、`quoted`、`single_line` があり、XML で使えない文字は落とします |
 
 > [!TIP]
 > ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_with` の `match format` の分岐が、読み込み処理のモジュール名を示します。
