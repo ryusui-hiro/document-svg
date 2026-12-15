@@ -201,6 +201,7 @@ cargo test --locked --test conversion drawio
 |---|---|
 | ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
+| 色空間。成分の数と sRGB への変換 | `src/pdf/color.rs` |
 | シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
 | メッシュのシェーディング。三角形とパッチのメッシュを読み、三角形に分ける | `src/pdf/mesh.rs` |
 | 単体テスト用のフォント | `src/pdf/font_test_data.rs` |

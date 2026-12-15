@@ -201,6 +201,7 @@ cargo test --locked --test conversion drawio
 |---|---|
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
+| 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
 | 渐变、传递函数和色调使用的函数（采样、指数、拼接、计算器） | `src/pdf/function.rs` |
 | 网格渐变：读取三角形和面片网格并切成三角形 | `src/pdf/mesh.rs` |
 | 单元测试用的字体 | `src/pdf/font_test_data.rs` |
