@@ -15,6 +15,7 @@ mod xlsx_page;
 mod xlsx_rich;
 mod xlsx_sparkline;
 mod xml;
+pub(crate) mod zip_budget;
 
 pub(crate) use package::{MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipPackage, resolve_part_target};
 pub(crate) use xml::{
