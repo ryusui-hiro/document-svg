@@ -433,3 +433,63 @@ fn legends_sit_where_the_chart_puts_them() {
     assert!(plot_box(&left).0 > plot_box(&right).0);
     assert_eq!(swatch(&left, 1).0, left_x);
 }
+
+#[test]
+fn xlsx_page_order_routes_parallel_merge_continuations_to_their_own_columns() {
+    for (name, attr, order) in [
+        ("default", "", [0, 2, 1, 3]),
+        ("down", r#"pageOrder="downThenOver""#, [0, 2, 1, 3]),
+        ("across", r#"pageOrder="overThenDown""#, [0, 1, 2, 3]),
+    ] {
+        let xml = format!(
+            r#"<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData>
+            <row r="2"><c r="A2" t="inlineStr"><is><t>NW</t></is></c><c r="E2" t="inlineStr"><is><t>NE</t></is></c></row>
+            <row r="9"><c r="A9" s="1" t="inlineStr"><is><t>UpperL
+LowerL</t></is></c><c r="E9" s="1" t="inlineStr"><is><t>UpperR
+LowerR</t></is></c></row>
+            <row r="19"><c r="A19" t="inlineStr"><is><t>SW</t></is></c><c r="H19" t="inlineStr"><is><t>SE</t></is></c></row>
+            </sheetData><mergeCells><mergeCell ref="A9:C12"/><mergeCell ref="E9:G12"/></mergeCells>
+            <pageSetup {attr}/><headerFooter><oddHeader>&amp;CPage &amp;P</oddHeader></headerFooter>
+            <rowBreaks><brk id="10" man="1"/></rowBreaks><colBreaks><brk id="4" man="1"/></colBreaks></worksheet>"#
+        );
+        let styles = br#"<styleSheet><fonts><font><sz val="11"/></font></fonts>
+            <cellXfs><xf/><xf><alignment wrapText="1" vertical="center"/></xf></cellXfs>
+            </styleSheet>"#;
+        let cover = text_sheet("Cover");
+        let (report, pages) = convert(
+            &[("Front", "", &cover), ("Grid", "", &xml)],
+            &[("xl/styles.xml", styles.to_vec())],
+        );
+        assert_eq!(report.page_count, 5);
+        assert!(pages[0].contains(">Cover<"));
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        for (i, quadrant) in order.into_iter().enumerate() {
+            let sheet_page = i + 1;
+            let page = sheet_page + 1;
+            let svg = &pages[page - 1];
+            assert!(svg.contains(&format!(">Page {sheet_page}<")));
+            for (index, (label, line)) in [
+                ("NW", "UpperL"),
+                ("NE", "UpperR"),
+                ("SW", "LowerL"),
+                ("SE", "LowerR"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                for text in [label, line] {
+                    assert_eq!(
+                        svg.matches(&format!(">{text}<")).count(),
+                        usize::from(index == quadrant),
+                        "{name} page {page}: {text}"
+                    );
+                }
+            }
+            if quadrant >= 2 {
+                let col = if quadrant == 2 { 1 } else { 5 };
+                assert!(svg.contains(&format!("cell-text-region-{page}-9-{col}\"")));
+                assert!(svg.contains(&format!("clipPath id=\"cell-clip-9-{col}\"")));
+            }
+        }
+    }
+}

@@ -391,8 +391,9 @@ fn convert_package<R: Read + Seek>(
         // Built once per sheet: rebuilding it for every printed page made a
         // sheet of many merged ranges cost pages x merges.
         let index = SheetIndex::new(&sheet)?;
-        let mut continuation = MergeContinuation::default();
-        for (region_index, (region, print_scale)) in regions.iter().enumerate() {
+        let mut pending = HashMap::<usize, MergeContinuation>::new();
+        let first_page = output_page_number + 1;
+        for (region_index, planned) in regions.iter().enumerate() {
             output_page_number += 1;
             if output_page_number > options.max_pages {
                 return Err(Error::LimitExceeded(format!(
@@ -400,6 +401,7 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 )));
             }
+            let mut continuation = pending.remove(&region_index).unwrap_or_default();
             let page = sheet.render_region(
                 output_page_number,
                 &styles,
@@ -407,13 +409,18 @@ fn convert_package<R: Read + Seek>(
                 &grid,
                 &index,
                 &conditional_expression_results,
-                *region,
-                *print_scale,
+                planned.range,
+                planned.scale,
                 region_index + 1,
                 regions.len(),
-                regions.get(region_index + 1).map(|(next, _)| *next),
+                planned.below.map(|i| (regions[i].range, first_page + i)),
                 &mut continuation,
             )?;
+            if let Some(target) = planned.below
+                && !continuation.text.is_empty()
+            {
+                pending.insert(target, continuation);
+            }
             warnings.extend(page.warnings.iter().cloned());
             sink.consume(page)?;
         }
@@ -2785,6 +2792,7 @@ struct SheetGrid {
 
 #[derive(Clone, Debug)]
 struct PrintSetup {
+    over_then_down: bool,
     enabled: bool,
     paper_width: f64,
     paper_height: f64,
@@ -2816,6 +2824,7 @@ impl Default for PrintSetup {
     fn default() -> Self {
         Self {
             enabled: false,
+            over_then_down: false,
             paper_width: 612.0,
             paper_height: 792.0,
             margin_left: 0.7 * 72.0,
@@ -4537,6 +4546,8 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) | Event::Empty(start) => match local_name(start.name().as_ref()) {
                 b"pageSetup" => {
+                    setup.over_then_down =
+                        attribute(&start, b"pageOrder").as_deref() == Some("overThenDown");
                     setup.enabled = true;
                     let paper_size = parse_i64(attribute(&start, b"paperSize"), 1).max(1) as u32;
                     (setup.paper_width, setup.paper_height) = excel_paper_size(paper_size);
@@ -5190,7 +5201,14 @@ fn interpolate_hex_color(first: &str, second: &str, ratio: f64) -> String {
     format!("#{:02X}{:02X}{:02X}", mixed[0], mixed[1], mixed[2])
 }
 
-/// At most one adjacent row region ahead. Keep the original sheet-space
+struct PrintRegion {
+    range: MergeRange,
+    scale: f64,
+    /// Sheet-local output index of the page directly below in this print area.
+    below: Option<usize>,
+}
+
+/// At most one adjacent row region ahead per column stripe. Keep the original sheet-space
 /// positions and clip; never scan all the merges again for each page.
 #[derive(Default)]
 struct MergeContinuation {
@@ -5421,7 +5439,7 @@ impl Sheet {
         &self,
         drawing_objects: &[DrawingObject],
         max_regions: usize,
-    ) -> Option<Vec<(MergeRange, f64)>> {
+    ) -> Option<Vec<PrintRegion>> {
         let (drawing_max_row, drawing_max_column) = self.drawing_extent(drawing_objects);
         let full = MergeRange {
             start_row: 1,
@@ -5436,6 +5454,7 @@ impl Sheet {
         };
         let mut regions = Vec::new();
         for area in areas {
+            let first = regions.len();
             let area_width = (area.start_column..=area.end_column)
                 .map(|index| self.column_width(index))
                 .sum::<f64>();
@@ -5483,16 +5502,33 @@ impl Sheet {
                         if regions.len() >= max_regions {
                             return None;
                         }
-                        regions.push((
-                            MergeRange {
+                        regions.push(PrintRegion {
+                            range: MergeRange {
                                 start_row,
                                 start_column,
                                 end_row,
                                 end_column,
                             },
                             scale,
-                        ));
+                            below: None,
+                        });
                     }
+                }
+            }
+            // Do not transpose a rectangular grid: the cell budget can make
+            // row boundaries differ between wide and narrow column stripes.
+            if self.print_setup.over_then_down {
+                regions[first..]
+                    .sort_unstable_by_key(|page| (page.range.start_row, page.range.start_column));
+                let mut next = HashMap::new();
+                for (index, page) in regions.iter_mut().enumerate().skip(first).rev() {
+                    page.below = next.insert(page.range.start_column, index);
+                }
+            } else {
+                // The default column-major order already visits adjacent rows
+                // consecutively. The merge guard checks the column bounds.
+                for index in first..regions.len().saturating_sub(1) {
+                    regions[index].below = Some(index + 1);
                 }
             }
         }
@@ -5503,7 +5539,11 @@ impl Sheet {
                     .sum(),
                 (1..=full.end_row).map(|index| self.row_height(index)).sum(),
             );
-            regions.push((full, scale));
+            regions.push(PrintRegion {
+                range: full,
+                scale,
+                below: None,
+            });
         }
         Some(regions)
     }
@@ -5521,7 +5561,7 @@ impl Sheet {
         print_scale: f64,
         region_index: usize,
         region_count: usize,
-        next_region: Option<MergeRange>,
+        below: Option<(MergeRange, usize)>,
         continuation: &mut MergeContinuation,
     ) -> Result<Page> {
         let region_cells = (region.end_row - region.start_row + 1)
@@ -6092,7 +6132,7 @@ impl Sheet {
                         && end_column <= region.end_column
                         && self.print_titles.rows.is_none()
                         && self.print_titles.columns.is_none()
-                        && next_region.is_some_and(|next| {
+                        && below.is_some_and(|(next, _)| {
                             next.start_row == region.end_row + 1
                                 && next.start_column == region.start_column
                                 && next.end_column == region.end_column
@@ -6111,7 +6151,11 @@ impl Sheet {
                         );
                     }
                     let (target, shift_y, page_number) = if carry {
-                        (&mut continuation.text, -bottom, page_number + 1)
+                        (
+                            &mut continuation.text,
+                            -bottom,
+                            below.expect("carry requires a lower page").1,
+                        )
                     } else {
                         (&mut text_nodes, shift_y, page_number)
                     };
