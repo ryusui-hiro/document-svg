@@ -70,6 +70,10 @@ impl PageConsumer for IdmlPageSink<'_> {
 }
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
+    // Reading the whole file only to find it is not a ZIP is costly.
+    if !crate::ooxml::may_be_zip_archive(path) {
+        return false;
+    }
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };
