@@ -44,6 +44,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+pub(crate) use crate::digest::sha256_hex;
 pub(crate) use crate::svg::color::parse_paint_color as parse_color;
 
 pub use compose::{
@@ -257,14 +258,6 @@ pub fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
         return Err(format!("{} is more than {limit} bytes", path.display()));
     }
     Ok(bytes)
-}
-
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// Is `href` a reference this format refuses to follow: a URL, an absolute

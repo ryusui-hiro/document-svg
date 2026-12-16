@@ -316,7 +316,8 @@ fn decode_binary(
         );
         return Ok(None);
     }
-    let Some((width, height)) = crate::document::mhtml::image_dimensions(&bytes, mime) else {
+    let Some((width, height)) = crate::document::inline_image::image_dimensions(&bytes, mime)
+    else {
         push_warning_once(
             warnings,
             "invalid FictionBook PNG/JPEG image dimensions were omitted",

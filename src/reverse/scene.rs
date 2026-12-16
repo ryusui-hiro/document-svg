@@ -3613,28 +3613,10 @@ pub(crate) fn remove_ranges(source: &[u8], mut ranges: Vec<Range<usize>>) -> Vec
     kept
 }
 
-pub(crate) fn escape_attribute(value: &str) -> String {
-    escape_text(value).replace('"', "&quot;")
-}
+pub(crate) use crate::xml_escape::quoted as escape_attribute;
 
 pub(crate) fn escape_text(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            // Characters XML 1.0 cannot carry at all.
-            '\u{0}'..='\u{8}'
-            | '\u{b}'
-            | '\u{c}'
-            | '\u{e}'..='\u{1f}'
-            | '\u{fffe}'
-            | '\u{ffff}' => {}
-            other => escaped.push(other),
-        }
-    }
-    escaped
+    crate::xml_escape::text(value).to_string()
 }
 
 #[cfg(test)]

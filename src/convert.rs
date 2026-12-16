@@ -1088,104 +1088,8 @@ impl SourceFormat {
                     if filename.ends_with(".reqif.xml") {
                         return Ok(Self::Reqif);
                     }
-                    if crate::document::ipc2581::looks_like_prefix(&prefix) {
-                        return Ok(Self::Ipc2581);
-                    }
-                    if crate::document::flatopc::looks_like_prefix(&prefix) {
-                        return Ok(Self::FlatOpc);
-                    }
-                    if crate::document::fhir_xml::looks_like_prefix(&prefix) {
-                        return Ok(Self::FhirXml);
-                    }
-                    if crate::document::tmx::looks_like_prefix(&prefix) {
-                        return Ok(Self::Tmx);
-                    }
-                    if crate::document::tbx::looks_like_prefix(&prefix) {
-                        return Ok(Self::Tbx);
-                    }
-                    if crate::document::gbxml::looks_like_prefix(&prefix) {
-                        return Ok(Self::GbXml);
-                    }
-                    if crate::document::oaipmh::looks_like_prefix(&prefix) {
-                        return Ok(Self::OaiPmh);
-                    }
-                    if crate::document::onix::looks_like_prefix(&prefix) {
-                        return Ok(Self::Onix);
-                    }
-                    if crate::document::xpdl::looks_like_prefix(&prefix) {
-                        return Ok(Self::Xpdl);
-                    }
-                    if crate::document::cda::looks_like_prefix(&prefix) {
-                        return Ok(Self::Cda);
-                    }
-                    if crate::document::iso20022::looks_like_prefix(&prefix) {
-                        return Ok(Self::Iso20022);
-                    }
-                    if crate::document::sbml::looks_like_prefix(&prefix) {
-                        return Ok(Self::Sbml);
-                    }
-                    if crate::document::cellml::looks_like_prefix(&prefix) {
-                        return Ok(Self::Cellml);
-                    }
-                    if crate::document::ocel_xml::looks_like_prefix(&prefix) {
-                        return Ok(Self::OcelXml);
-                    }
-                    if crate::document::sedml::looks_like_prefix(&prefix) {
-                        return Ok(Self::Sedml);
-                    }
-                    if crate::document::sbgnml::looks_like_prefix(&prefix) {
-                        return Ok(Self::Sbgnml);
-                    }
-                    if crate::document::xdmf::looks_like_prefix(&prefix) {
-                        return Ok(Self::Xdmf);
-                    }
-                    if crate::document::pvd::looks_like_prefix(&prefix) {
-                        return Ok(Self::Pvd);
-                    }
-                    if crate::document::abiword::looks_like_prefix(&prefix) {
-                        return Ok(Self::Abiword);
-                    }
-                    if crate::document::neuroml::looks_like_prefix(&prefix) {
-                        return Ok(Self::Neuroml);
-                    }
-                    if crate::document::biopax::looks_like_prefix(&prefix) {
-                        return Ok(Self::Biopax);
-                    }
-                    if crate::document::xsd::looks_like_prefix(&prefix) {
-                        return Ok(Self::Xsd);
-                    }
-                    if crate::document::xslt::looks_like_prefix(&prefix) {
-                        return Ok(Self::Xslt);
-                    }
-                    if crate::document::xslfo::looks_like_prefix(&prefix) {
-                        return Ok(Self::XslFo);
-                    }
-                    if crate::document::xproc::looks_like_prefix(&prefix) {
-                        return Ok(Self::Xproc);
-                    }
-                    if crate::document::wadl::looks_like_prefix(&prefix) {
-                        return Ok(Self::Wadl);
-                    }
-                    if crate::document::opensearch::looks_like_prefix(&prefix) {
-                        return Ok(Self::OpenSearch);
-                    }
-                    if crate::document::saml::looks_like_prefix(&prefix) {
-                        return Ok(Self::Saml);
-                    }
-                    if crate::document::xacml::looks_like_prefix(&prefix) {
-                        return Ok(Self::Xacml);
-                    }
-                    if crate::document::cyclonedx::looks_like_xml_prefix(&prefix) {
-                        return Ok(Self::CycloneDx);
-                    }
-                    if crate::document::msproject::looks_like_project_xml_prefix(&prefix) {
-                        return Ok(Self::ProjectXml);
-                    }
-                    if crate::document::junit::looks_like_prefix(&prefix) {
-                        return Ok(Self::Junit);
-                    }
-                    if crate::document::coverage::looks_like_prefix(&prefix) {
-                        return Ok(Self::Coverage);
+                    if let Some(format) = sniff_xml_root(&prefix) {
+                        return Ok(format);
                     }
                     return Self::detect_from_content(path);
                 }
@@ -1647,6 +1551,9 @@ impl SourceFormat {
         if crate::document::odf_formula::looks_like_package(path) {
             return Ok(Self::OdfFormula);
         }
+        if let Some(format) = odf_package_format(path) {
+            return Ok(format);
+        }
         if crate::document::omex::looks_like_archive(path) {
             return Ok(Self::Omex);
         }
@@ -1658,6 +1565,9 @@ impl SourceFormat {
         }
         let buf = read_format_prefix(path)?;
 
+        if buf.trim_ascii_start().starts_with(b"{\\rtf") {
+            return Ok(Self::Rtf);
+        }
         if crate::document::hdf5::looks_like_file(path) {
             return Ok(Self::Hdf5);
         }
@@ -1673,11 +1583,8 @@ impl SourceFormat {
         if crate::document::access::looks_like_prefix(&buf) {
             return Ok(Self::Access);
         }
-        if crate::document::flatopc::looks_like_prefix(&buf) {
-            return Ok(Self::FlatOpc);
-        }
-        if crate::document::ipc2581::looks_like_prefix(&buf) {
-            return Ok(Self::Ipc2581);
+        if let Some(format) = sniff_xml_root(&buf) {
+            return Ok(format);
         }
         if crate::document::openscad::looks_like_prefix(&buf) {
             return Ok(Self::OpenScad);
@@ -1704,42 +1611,6 @@ impl SourceFormat {
                 Self::Jdf
             });
         }
-        if crate::document::fhir_xml::looks_like_prefix(&buf) {
-            return Ok(Self::FhirXml);
-        }
-        if crate::document::tmx::looks_like_prefix(&buf) {
-            return Ok(Self::Tmx);
-        }
-        if crate::document::tbx::looks_like_prefix(&buf) {
-            return Ok(Self::Tbx);
-        }
-        if crate::document::gbxml::looks_like_prefix(&buf) {
-            return Ok(Self::GbXml);
-        }
-        if crate::document::oaipmh::looks_like_prefix(&buf) {
-            return Ok(Self::OaiPmh);
-        }
-        if crate::document::onix::looks_like_prefix(&buf) {
-            return Ok(Self::Onix);
-        }
-        if crate::document::xpdl::looks_like_prefix(&buf) {
-            return Ok(Self::Xpdl);
-        }
-        if crate::document::cda::looks_like_prefix(&buf) {
-            return Ok(Self::Cda);
-        }
-        if crate::document::iso20022::looks_like_prefix(&buf) {
-            return Ok(Self::Iso20022);
-        }
-        if crate::document::sbml::looks_like_prefix(&buf) {
-            return Ok(Self::Sbml);
-        }
-        if crate::document::cellml::looks_like_prefix(&buf) {
-            return Ok(Self::Cellml);
-        }
-        if crate::document::ocel_xml::looks_like_prefix(&buf) {
-            return Ok(Self::OcelXml);
-        }
         if crate::document::energyplus::looks_like_idf_prefix(&buf) {
             return Ok(Self::EnergyPlusIdf);
         }
@@ -1751,51 +1622,6 @@ impl SourceFormat {
         }
         if crate::cad::sat::looks_like_prefix(&buf) {
             return Ok(Self::Sat);
-        }
-        if crate::document::sedml::looks_like_prefix(&buf) {
-            return Ok(Self::Sedml);
-        }
-        if crate::document::sbgnml::looks_like_prefix(&buf) {
-            return Ok(Self::Sbgnml);
-        }
-        if crate::document::xdmf::looks_like_prefix(&buf) {
-            return Ok(Self::Xdmf);
-        }
-        if crate::document::pvd::looks_like_prefix(&buf) {
-            return Ok(Self::Pvd);
-        }
-        if crate::document::abiword::looks_like_prefix(&buf) {
-            return Ok(Self::Abiword);
-        }
-        if crate::document::neuroml::looks_like_prefix(&buf) {
-            return Ok(Self::Neuroml);
-        }
-        if crate::document::biopax::looks_like_prefix(&buf) {
-            return Ok(Self::Biopax);
-        }
-        if crate::document::xsd::looks_like_prefix(&buf) {
-            return Ok(Self::Xsd);
-        }
-        if crate::document::xslt::looks_like_prefix(&buf) {
-            return Ok(Self::Xslt);
-        }
-        if crate::document::xslfo::looks_like_prefix(&buf) {
-            return Ok(Self::XslFo);
-        }
-        if crate::document::xproc::looks_like_prefix(&buf) {
-            return Ok(Self::Xproc);
-        }
-        if crate::document::wadl::looks_like_prefix(&buf) {
-            return Ok(Self::Wadl);
-        }
-        if crate::document::opensearch::looks_like_prefix(&buf) {
-            return Ok(Self::OpenSearch);
-        }
-        if crate::document::saml::looks_like_prefix(&buf) {
-            return Ok(Self::Saml);
-        }
-        if crate::document::xacml::looks_like_prefix(&buf) {
-            return Ok(Self::Xacml);
         }
         if crate::document::fds::looks_like_prefix(&buf) {
             return Ok(Self::Fds);
@@ -1999,10 +1825,6 @@ impl SourceFormat {
         }
         if crate::document::xgmml::looks_like_prefix(&buf) {
             return Ok(Self::Xgmml);
-        }
-
-        if crate::document::msproject::looks_like_project_xml_prefix(&buf) {
-            return Ok(Self::ProjectXml);
         }
 
         if crate::document::bpmn::looks_like_prefix(&buf) {
@@ -2759,6 +2581,126 @@ fn looks_like_excalidraw_json_text(text: &str) -> bool {
             && (text.contains("\"appState\"") || text.contains("\"files\"")))
 }
 
+/// A check on the bounded prefix of an XML file and the format it picks.
+#[cfg(not(target_arch = "wasm32"))]
+type XmlRootSniffer = (fn(&[u8]) -> bool, SourceFormat);
+
+/// Root-element checks for XML vocabularies, in the order they are tried.
+///
+/// A `.xml` file is matched against this list first, and a file whose
+/// extension says nothing is matched against the same list while its
+/// content is sniffed, so the two paths cannot drift apart. Each check looks
+/// only at the bounded prefix that [`read_format_prefix`] returns.
+#[cfg(not(target_arch = "wasm32"))]
+const XML_ROOT_SNIFFERS: &[XmlRootSniffer] = &[
+    (
+        crate::document::ipc2581::looks_like_prefix,
+        SourceFormat::Ipc2581,
+    ),
+    (
+        crate::document::flatopc::looks_like_prefix,
+        SourceFormat::FlatOpc,
+    ),
+    (
+        crate::document::fhir_xml::looks_like_prefix,
+        SourceFormat::FhirXml,
+    ),
+    (crate::document::tmx::looks_like_prefix, SourceFormat::Tmx),
+    (crate::document::tbx::looks_like_prefix, SourceFormat::Tbx),
+    (
+        crate::document::gbxml::looks_like_prefix,
+        SourceFormat::GbXml,
+    ),
+    (
+        crate::document::oaipmh::looks_like_prefix,
+        SourceFormat::OaiPmh,
+    ),
+    (crate::document::onix::looks_like_prefix, SourceFormat::Onix),
+    (crate::document::xpdl::looks_like_prefix, SourceFormat::Xpdl),
+    (crate::document::cda::looks_like_prefix, SourceFormat::Cda),
+    (
+        crate::document::iso20022::looks_like_prefix,
+        SourceFormat::Iso20022,
+    ),
+    (crate::document::sbml::looks_like_prefix, SourceFormat::Sbml),
+    (
+        crate::document::cellml::looks_like_prefix,
+        SourceFormat::Cellml,
+    ),
+    (
+        crate::document::ocel_xml::looks_like_prefix,
+        SourceFormat::OcelXml,
+    ),
+    (
+        crate::document::sedml::looks_like_prefix,
+        SourceFormat::Sedml,
+    ),
+    (
+        crate::document::sbgnml::looks_like_prefix,
+        SourceFormat::Sbgnml,
+    ),
+    (crate::document::xdmf::looks_like_prefix, SourceFormat::Xdmf),
+    (crate::document::pvd::looks_like_prefix, SourceFormat::Pvd),
+    (
+        crate::document::abiword::looks_like_prefix,
+        SourceFormat::Abiword,
+    ),
+    (
+        crate::document::neuroml::looks_like_prefix,
+        SourceFormat::Neuroml,
+    ),
+    (
+        crate::document::biopax::looks_like_prefix,
+        SourceFormat::Biopax,
+    ),
+    (crate::document::xsd::looks_like_prefix, SourceFormat::Xsd),
+    (crate::document::xslt::looks_like_prefix, SourceFormat::Xslt),
+    (
+        crate::document::xslfo::looks_like_prefix,
+        SourceFormat::XslFo,
+    ),
+    (
+        crate::document::xproc::looks_like_prefix,
+        SourceFormat::Xproc,
+    ),
+    (crate::document::wadl::looks_like_prefix, SourceFormat::Wadl),
+    (
+        crate::document::opensearch::looks_like_prefix,
+        SourceFormat::OpenSearch,
+    ),
+    (crate::document::saml::looks_like_prefix, SourceFormat::Saml),
+    (
+        crate::document::xacml::looks_like_prefix,
+        SourceFormat::Xacml,
+    ),
+    (
+        crate::document::cyclonedx::looks_like_xml_prefix,
+        SourceFormat::CycloneDx,
+    ),
+    (
+        crate::document::msproject::looks_like_project_xml_prefix,
+        SourceFormat::ProjectXml,
+    ),
+    (
+        crate::document::junit::looks_like_prefix,
+        SourceFormat::Junit,
+    ),
+    (
+        crate::document::coverage::looks_like_prefix,
+        SourceFormat::Coverage,
+    ),
+];
+
+/// The first XML vocabulary in [`XML_ROOT_SNIFFERS`] whose root element
+/// `prefix` starts with.
+#[cfg(not(target_arch = "wasm32"))]
+fn sniff_xml_root(prefix: &[u8]) -> Option<SourceFormat> {
+    XML_ROOT_SNIFFERS
+        .iter()
+        .find(|(matches, _)| matches(prefix))
+        .map(|&(_, format)| format)
+}
+
 fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
 
@@ -2766,6 +2708,27 @@ fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(FORMAT_SNIFF_BYTES as usize);
     std::io::Read::take(&mut file, FORMAT_SNIFF_BYTES).read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+/// Maps the `mimetype` entry of an OpenDocument or StarOffice package to the
+/// matching document format, so a package without its extension is not taken
+/// for another ZIP-based format that also stores a `content.xml`.
+fn odf_package_format(path: &Path) -> Option<SourceFormat> {
+    const MIMETYPE_LIMIT: u64 = 256;
+    let mut package = crate::ooxml::ZipPackage::open(path, MIMETYPE_LIMIT).ok()?;
+    let bytes = package.read_limited("mimetype", MIMETYPE_LIMIT).ok()?;
+    let mimetype = std::str::from_utf8(&bytes).ok()?.trim();
+    let kind = mimetype
+        .strip_prefix("application/vnd.oasis.opendocument.")
+        .or_else(|| mimetype.strip_prefix("application/vnd.sun.xml."))?;
+    let kind = kind.strip_suffix("-template").unwrap_or(kind);
+    match kind {
+        "text" | "writer" | "writer.global" => Some(SourceFormat::Odt),
+        "spreadsheet" | "calc" => Some(SourceFormat::Ods),
+        "presentation" | "impress" => Some(SourceFormat::Odp),
+        "graphics" | "draw" => Some(SourceFormat::Odg),
+        _ => None,
+    }
 }
 
 fn looks_like_legacy_visio_xml(text: &str) -> bool {
@@ -3754,10 +3717,20 @@ pub(crate) fn convert_path_with(
         SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
         SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
         SourceFormat::Mobi => crate::document::mobi::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Emlx => crate::document::emlx::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Mbox => crate::document::mbox::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Mhtml => crate::document::mhtml::convert(input, options, sink)?,
+        #[cfg(not(feature = "mail"))]
+        SourceFormat::Eml | SourceFormat::Emlx | SourceFormat::Mbox | SourceFormat::Mhtml => {
+            return Err(Error::Unsupported(format!(
+                "{format} input needs document-svg built with the `mail` feature"
+            )));
+        }
         SourceFormat::Mets => crate::document::mets::convert(input, options, sink)?,
         SourceFormat::Msg => crate::document::msg::convert(input, options, sink)?,
         SourceFormat::Ical => crate::document::ical::convert(input, options, sink)?,
@@ -4711,5 +4684,69 @@ mod tests {
             estimate_page_bytes(&page),
             serde_json::to_vec(&page).unwrap().len()
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn content_sniffing_keeps_formats_whose_extension_was_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cases = [
+            ("tests/fixtures/code-media-kite.svg", SourceFormat::Svg),
+            ("tests/fixtures/odt_image.odt", SourceFormat::Odt),
+            ("tests/fixtures/ods_image.ods", SourceFormat::Ods),
+            ("tests/fixtures/odp_image.odp", SourceFormat::Odp),
+            ("tests/fixtures/sample.sxw", SourceFormat::Odt),
+            ("tests/fixtures/rtf_image.rtf", SourceFormat::Rtf),
+            ("samples/source/sample.puml", SourceFormat::PlantUml),
+        ];
+        for (index, (fixture, expected)) in cases.into_iter().enumerate() {
+            let bare = directory.path().join(format!("input{index}"));
+            fs::copy(root.join(fixture), &bare).unwrap();
+            assert_eq!(SourceFormat::detect(&bare).unwrap(), expected, "{fixture}");
+        }
+    }
+
+    #[test]
+    fn graphql_and_openscad_sniffers_ignore_lookalike_text() {
+        assert!(crate::document::graphql::looks_like_prefix(
+            b"type Query {\n  hello: String\n}\n"
+        ));
+        assert!(crate::document::graphql::looks_like_prefix(
+            b"scalar DateTime\n"
+        ));
+        assert!(!crate::document::graphql::looks_like_prefix(
+            b"FORMAT\ntype: ensight gold\nVARIABLE\nscalar per node: 1 t t\n"
+        ));
+        assert!(!crate::document::graphql::looks_like_prefix(
+            b"@startuml\ninterface AuthGateway\n@enduml\n"
+        ));
+        assert!(crate::document::openscad::looks_like_prefix(
+            b"translate([1, 0, 0]) cube(2);\n"
+        ));
+        assert!(!crate::document::openscad::looks_like_prefix(
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"><g transform=\"rotate(5)\"/>;</svg>"
+        ));
+    }
+
+    #[cfg(all(not(feature = "mail"), not(target_arch = "wasm32")))]
+    #[test]
+    fn mail_formats_without_the_mail_feature_say_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("note.eml");
+        fs::write(
+            &input,
+            b"From: a@example.test\r\nSubject: Hi\r\n\r\nHello\r\n",
+        )
+        .unwrap();
+        assert_eq!(SourceFormat::detect(&input).unwrap(), SourceFormat::Eml);
+        let error = convert_path(
+            &input,
+            directory.path().join("out"),
+            &ConvertOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("`mail` feature"), "{error}");
     }
 }
