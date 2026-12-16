@@ -22,6 +22,7 @@ use quick_xml::events::{BytesStart, Event};
 use serde::Serialize;
 
 use crate::svg::geometry::{Point2D, Transform2D, parse_transform, parse_view_box};
+use crate::xml_escape::quoted as escape;
 use crate::{Error, Result, TransformOptions, transform_svg};
 
 /// What each page contributes to the prompt.
@@ -982,13 +983,6 @@ fn one_line(text: &str) -> std::borrow::Cow<'_, str> {
     } else {
         text.into()
     }
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// The page size from the root `viewBox`, or its `width` and `height`.
