@@ -48,6 +48,7 @@ use crate::ir::{
     SourceMeta, Stroke, TextAnchor, TextRun, compose,
 };
 use crate::ooxml::{attribute, local_name, text_advance_factor};
+use crate::xml_escape::markup as escape_xml;
 
 /// draw.io lays out in CSS pixels at 96 dpi; the IR and the SVG writer use
 /// points, so a 100-pixel box has to arrive as 75 points to keep its real size.
@@ -2515,21 +2516,6 @@ impl Diagram {
             String::from_utf8_lossy(model.trim_ascii())
         )
     }
-}
-
-fn escape_xml(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&apos;"),
-            _ => escaped.push(character),
-        }
-    }
-    escaped
 }
 
 /// Draw a shape from a library, if one has been loaded for this name.

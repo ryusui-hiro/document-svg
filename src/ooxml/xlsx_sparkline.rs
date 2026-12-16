@@ -66,6 +66,10 @@ pub(super) struct SparklineGroup {
     /// `displayHidden`: values in hidden rows and columns are plotted too.
     pub display_hidden: bool,
     pub right_to_left: bool,
+    /// None means ordinal. An empty reference means a requested but missing axis.
+    pub date_reference: Option<String>,
+    /// Whole-day offsets from the first date, shared across the group.
+    pub day_offsets: Vec<f64>,
     pub sparklines: Vec<Sparkline>,
 }
 
@@ -76,6 +80,7 @@ pub(super) struct Sparkline {
     /// The 1-based row and column of the cell it is drawn in.
     pub target: (usize, usize),
     pub values: Vec<Option<f64>>,
+    pub date_aligned: bool,
 }
 
 impl Default for SparklineGroup {
@@ -104,6 +109,8 @@ impl Default for SparklineGroup {
             maximum: AxisBound::Individual,
             display_hidden: false,
             right_to_left: false,
+            date_reference: None,
+            day_offsets: Vec::new(),
             sparklines: Vec::new(),
         }
     }
@@ -235,6 +242,7 @@ pub(super) fn parse_sparkline_groups(
                             Some("stacked") => SparklineKind::WinLoss,
                             _ => SparklineKind::Line,
                         },
+                        date_reference: flag(&start, b"dateAxis").then(String::new),
                         show_markers: flag(&start, b"markers"),
                         show_first: flag(&start, b"first"),
                         show_last: flag(&start, b"last"),
@@ -288,6 +296,10 @@ pub(super) fn parse_sparkline_groups(
                     capture = Some("f");
                     text.clear();
                 }
+                b"f" if !empty && group.as_ref().is_some_and(|g| g.date_reference.is_some()) => {
+                    capture = Some("dates");
+                    text.clear();
+                }
                 b"sqref" if sparkline.is_some() && !empty => {
                     capture = Some("sqref");
                     text.clear();
@@ -302,6 +314,12 @@ pub(super) fn parse_sparkline_groups(
                 })?);
             }
             Event::End(end) => match local_name(end.name().as_ref()) {
+                b"f" if capture == Some("dates") => {
+                    if let Some(group) = group.as_mut() {
+                        group.date_reference = Some(text.trim().to_string());
+                    }
+                    capture = None;
+                }
                 b"f" | b"sqref" if capture.is_some() => {
                     if let Some(sparkline) = sparkline.as_mut() {
                         if capture == Some("f") {
@@ -354,6 +372,16 @@ fn parse_cell(reference: &str) -> Option<(usize, usize)> {
 }
 
 impl SparklineGroup {
+    pub fn dates_for(&self, sparkline: &Sparkline) -> Option<&[f64]> {
+        (sparkline.date_aligned
+            && self.day_offsets.len() >= 2
+            && self.day_offsets.len() == sparkline.values.len()
+            && sparkline.values.iter().all(Option::is_some)
+            && !self.right_to_left
+            && self.kind != SparklineKind::WinLoss)
+            .then_some(&self.day_offsets)
+    }
+
     /// The lowest and highest value over every sparkline of the group, for
     /// axes shared by the group.
     pub fn extent(&self) -> Option<(f64, f64)> {
@@ -418,6 +446,7 @@ pub(super) fn render_sparkline(
     let (left, top) = (x + 2.0, y + padding);
     let (inner_width, inner_height) = ((width - 4.0).max(1.0), (height - 2.0 * padding).max(1.0));
     let count = values.len().max(1);
+    let dates = group.dates_for(sparkline);
     let to_y =
         |value: f64| top + inner_height * (1.0 - (value.clamp(low, high) - low) / (high - low));
     let present = values
@@ -481,7 +510,9 @@ pub(super) fn render_sparkline(
                 0.0
             };
             let to_x = |position: usize| {
-                if count > 1 {
+                if let Some(days) = dates {
+                    left + inner_width * days[position] / days[count - 1]
+                } else if count > 1 {
                     left + step * position as f64
                 } else {
                     left + inner_width / 2.0
@@ -530,7 +561,15 @@ pub(super) fn render_sparkline(
             }
         }
         SparklineKind::Column | SparklineKind::WinLoss => {
-            let slot = inner_width / count as f64;
+            // A date axis spans calendar days, not observations. Approximate
+            // thin columns with the existing minimum width, inside the cell.
+            let slot = if let Some(days) = dates {
+                (inner_width / (days[count - 1] + 1.0))
+                    .max(0.5)
+                    .min(inner_width)
+            } else {
+                inner_width / count as f64
+            };
             let bar = (slot * 0.8).max(0.5);
             let middle = top + inner_height / 2.0;
             for (position, value) in &present {
@@ -554,7 +593,12 @@ pub(super) fn render_sparkline(
                         group.series.as_str()
                     },
                 );
-                let bar_left = left + slot * *position as f64 + (slot - bar) / 2.0;
+                let bar_left = if let Some(days) = dates {
+                    left + (inner_width - slot) * days[*position] / days[count - 1]
+                        + (slot - bar) / 2.0
+                } else {
+                    left + slot * *position as f64 + (slot - bar) / 2.0
+                };
                 nodes.push(fill_path(
                     format!("{id}-bar-{position}"),
                     format!(
@@ -658,6 +702,7 @@ mod tests {
             sparklines: vec![Sparkline {
                 reference: "A1:D1".into(),
                 target: (1, 5),
+                date_aligned: false,
                 values: vec![Some(1.0), None, Some(3.0), Some(2.0)],
             }],
             ..SparklineGroup::default()
