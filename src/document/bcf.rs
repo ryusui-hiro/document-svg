@@ -14,6 +14,7 @@ use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
+use crate::ooxml::zip_budget::ZipBudget;
 use crate::table::{TableAlign, TableData};
 
 const MAX_BCF_BYTES: u64 = 128 * 1024 * 1024;
@@ -121,6 +122,7 @@ pub(crate) fn convert(
     let mut markups = Vec::new();
     let mut has_version = false;
     let mut expanded_bytes = 0_u64;
+    let mut budget = ZipBudget::new("BCF", MAX_BCF_ENTRY_BYTES, u64::MAX);
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|error| {
             Error::InvalidInput(format!("invalid BCFZIP entry {index}: {error}"))
@@ -152,13 +154,13 @@ pub(crate) fn convert(
             summary.version = truncate(&String::from_utf8_lossy(&data));
         } else if lower.ends_with("project.bcfp") {
             reserve_expanded(&mut expanded_bytes, entry.size())?;
-            let data = read_entry(&mut entry, &name)?;
+            let data = budget.read_entry(&mut entry, &name)?;
             if let Ok(root) = parse_bcf_xml(&data, options) {
                 summary.project = first_text(&root, "Name");
             }
         } else if lower.ends_with("markup.bcf") {
             reserve_expanded(&mut expanded_bytes, entry.size())?;
-            let data = read_entry(&mut entry, &name)?;
+            let data = budget.read_entry(&mut entry, &name)?;
             markups.push((name, data));
         } else if lower.ends_with("snapshot.png")
             || lower.ends_with("snapshot.jpg")
@@ -291,23 +293,6 @@ pub(crate) fn convert(
     Ok(warnings)
 }
 
-fn read_entry<R: Read>(entry: &mut zip::read::ZipFile<'_, R>, name: &str) -> Result<Vec<u8>> {
-    if entry.size() > MAX_BCF_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "BCF entry {name} exceeds {MAX_BCF_ENTRY_BYTES} bytes"
-        )));
-    }
-    let mut data = Vec::new();
-    entry
-        .take(MAX_BCF_ENTRY_BYTES.saturating_add(1))
-        .read_to_end(&mut data)?;
-    if data.len() as u64 > MAX_BCF_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "BCF entry {name} exceeds {MAX_BCF_ENTRY_BYTES} bytes"
-        )));
-    }
-    Ok(data)
-}
 fn reserve_expanded(total: &mut u64, entry_size: u64) -> Result<()> {
     let next = total
         .checked_add(entry_size)
