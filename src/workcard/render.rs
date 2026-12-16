@@ -387,12 +387,6 @@ pub fn card_record(
     (Value::Object(record), crops, not_drawn)
 }
 
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
 fn unescape(text: &str) -> String {
     text.replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -485,9 +479,9 @@ pub fn render_card(
     let card_json = serde_json::to_string(card).map_err(|error| format!("internal: {error}"))?;
     let metadata = format!(
         "<metadata id=\"{METADATA_ID}\" data-card-id=\"{}\" data-digest=\"{}\">{}</metadata>\n",
-        escape(&card.card_id).replace('"', "&quot;"),
+        crate::xml_escape::quoted(&card.card_id),
         card.digest(),
-        escape(&card_json)
+        crate::xml_escape::text(&card_json)
     );
     if let Some(end) = composition.svg.rfind("</svg>") {
         composition.svg.insert_str(end, &metadata);
