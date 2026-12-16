@@ -308,7 +308,8 @@ fn load_images(
             );
             continue;
         };
-        let Some((width, height)) = crate::document::mhtml::image_dimensions(&bytes, mime) else {
+        let Some((width, height)) = crate::document::inline_image::image_dimensions(&bytes, mime)
+        else {
             push_warning_once(
                 &mut warnings,
                 "invalid HWPX PNG/JPEG BinData images were omitted",

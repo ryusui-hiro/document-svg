@@ -15,6 +15,7 @@ use super::annotation::{Annotation, OriginType, ReviewStatus};
 use super::geometry::Point;
 use super::manifest::PageManifest;
 use super::resolve::{AnnotationResolution, ResolutionStatus, SelectorResolution};
+use crate::xml_escape::single_line as escape;
 
 /// Choices for [`render_overlay`].
 #[derive(Clone, Debug)]
@@ -280,25 +281,6 @@ fn is_hex_color(color: &str) -> bool {
     color
         .strip_prefix('#')
         .is_some_and(|hex| matches!(hex.len(), 3 | 6) && hex.chars().all(|c| c.is_ascii_hexdigit()))
-}
-
-/// Escapes text for an attribute or element content, dropping characters
-/// XML does not allow.
-fn escape(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&apos;"),
-            '\t' | '\n' | '\r' => escaped.push(' '),
-            character if character < ' ' || matches!(character, '\u{fffe}' | '\u{ffff}') => {}
-            character => escaped.push(character),
-        }
-    }
-    escaped
 }
 
 #[cfg(test)]

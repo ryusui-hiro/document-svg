@@ -7,6 +7,7 @@ use quick_xml::escape::escape;
 use quick_xml::events::{BytesStart, Event};
 
 use super::MotionError;
+use crate::svg::color::parse_paint_color as parse_color;
 
 /// An element that carries an id.
 #[derive(Clone, Debug, PartialEq)]
@@ -350,10 +351,6 @@ const PAINT: &[&str] = &[
     "lighting-color",
     "color",
 ];
-
-fn parse_color(text: &str) -> Option<svgtypes::Color> {
-    text.trim().parse::<svgtypes::Color>().ok()
-}
 
 /// `css` declarations of a paint property set to `from` changed to `to`.
 fn recolor_css(css: &str, from: svgtypes::Color, to: &str, count: &mut usize) -> String {

@@ -17,7 +17,9 @@ mod xlsx_sparkline;
 mod xml;
 pub(crate) mod zip_budget;
 
-pub(crate) use package::{MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipPackage, resolve_part_target};
+pub(crate) use package::{
+    MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipPackage, may_be_zip_archive, resolve_part_target,
+};
 pub(crate) use xml::{
     attribute, color_from_hex, local_name, parse_f64, parse_i64, qualified_attribute,
     relationship_attribute,

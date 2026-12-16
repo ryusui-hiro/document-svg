@@ -53,6 +53,7 @@ pub use spec::{
     Rule, SPEC_SCHEMA, Spec, load_spec, parse_spec,
 };
 
+use crate::digest::sha256_hex as sha256;
 use raster::{Grid, Shape};
 
 /// The `schema` value of the manifest, `spatial.json`.
@@ -489,14 +490,6 @@ pub struct Zones {
     pub zones: Vec<Zone>,
     pub work_cells: Vec<Zone>,
     pub poses: Vec<Pose>,
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// A coordinate in metres rounded to a nanometre, so files do not carry
