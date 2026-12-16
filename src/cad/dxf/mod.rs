@@ -18,7 +18,6 @@ use crate::ir::{
 };
 
 use self::geometry::{BBox, arc_to_svg_path, circle_path, deg_to_rad, fmt_coord};
-use self::reader::parse_dxf;
 use self::types::{DxfDocument, Entity, HatchBoundary, Layer};
 
 const MAX_BLOCK_RECURSION: usize = 16;
@@ -34,8 +33,8 @@ pub(crate) fn convert<R: BufRead>(
     _options: &ConvertOptions,
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
-    let doc = parse_dxf(reader)?;
     let mut warnings = Vec::new();
+    let doc = reader::parse_with_warnings(reader, &mut warnings)?;
 
     let page = render_dxf_to_page(&doc, &mut warnings)?;
     sink.consume(page)?;

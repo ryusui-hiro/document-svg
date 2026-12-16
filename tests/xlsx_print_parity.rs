@@ -31,6 +31,14 @@ fn convert(
     sheets: &[(&str, &str, &str)],
     parts: &[(&str, Vec<u8>)],
 ) -> (ConversionReport, Vec<String>) {
+    convert_with_names(sheets, parts, "")
+}
+
+fn convert_with_names(
+    sheets: &[(&str, &str, &str)],
+    parts: &[(&str, Vec<u8>)],
+    names: &str,
+) -> (ConversionReport, Vec<String>) {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("book.xlsx");
     let mut zip = ZipWriter::new(File::create(&input).unwrap());
@@ -55,7 +63,7 @@ fn convert(
         .collect::<String>();
     add(
         "xl/workbook.xml",
-        format!(r#"<workbook xmlns:r="r"><sheets>{listed}</sheets></workbook>"#).as_bytes(),
+        format!(r#"<workbook xmlns:r="r"><sheets>{listed}</sheets>{names}</workbook>"#).as_bytes(),
     );
     let relationships = (1..=sheets.len())
         .map(|index| {
@@ -197,7 +205,14 @@ fn recoloured_pictures(effects: &[&str]) -> String {
             )
         })
         .collect::<String>();
-    let (_, pages) = convert(
+    picture_pages(sheet, &anchors, "")
+        .into_iter()
+        .next()
+        .unwrap()
+}
+
+fn picture_pages(sheet: &str, anchors: &str, names: &str) -> Vec<String> {
+    let (report, pages) = convert_with_names(
         &[("Pictures", "", sheet)],
         &[
             (
@@ -215,8 +230,78 @@ fn recoloured_pictures(effects: &[&str]) -> String {
             ),
             ("xl/media/image1.png", PNG.to_vec()),
         ],
+        names,
     );
-    pages.into_iter().next().unwrap()
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    pages
+}
+
+#[test]
+fn rotated_pictures_are_cut_at_the_painted_edge_on_both_sides_of_a_break() {
+    use resvg::{tiny_skia, usvg};
+    let sheet = r#"<worksheet xmlns:r="r"><sheetFormatPr defaultRowHeight="15"/>
+      <sheetData><row r="1"><c r="A1"><v>1</v></c></row>
+      <row r="20"><c r="H20"><v>2</v></c></row></sheetData>
+      <rowBreaks><brk id="10" man="1"/></rowBreaks><drawing r:id="rId1"/></worksheet>"#;
+    // The raw 80×10 pt anchors are wholly above or below y=150. Only
+    // rotation extends the painted rectangle 15 pt onto the other page.
+    for (y, angle, first, second) in [
+        (120, 90, true, true),
+        (170, -90, true, true),
+        (120, 0, true, false),
+        (170, 0, false, true),
+    ] {
+        let anchor = format!(
+            r#"<xdr:oneCellAnchor>
+            <xdr:from><xdr:col>0</xdr:col><xdr:colOff>508000</xdr:colOff>
+            <xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from>
+            <xdr:ext cx="1016000" cy="127000"/><xdr:pic>
+            <xdr:nvPicPr><xdr:cNvPr id="1" name="Stamp"/></xdr:nvPicPr>
+            <xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill>
+            <xdr:spPr><a:xfrm rot="{}"/></xdr:spPr></xdr:pic>
+            <xdr:clientData/></xdr:oneCellAnchor>"#,
+            y / 15,
+            (y % 15) * 12700,
+            angle * 60000
+        );
+        let titles = r#"<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">Pictures!$1:$2</definedName></definedNames>"#;
+        for names in ["", titles] {
+            let pages = picture_pages(sheet, &anchor, names);
+            assert_eq!(pages.len(), 2);
+            for (index, expected) in [first, second].into_iter().enumerate() {
+                let svg = &pages[index];
+                assert_eq!(svg.contains(r#"data-source-id="Stamp""#), expected);
+                if angle == 0 {
+                    continue;
+                }
+                let band = if index == 1 && !names.is_empty() {
+                    30
+                } else {
+                    0
+                };
+                let height = 150 + band;
+                let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+                let mut pixels = tiny_skia::Pixmap::new(384, height).unwrap();
+                let size = tree.size();
+                let fit = tiny_skia::Transform::from_scale(
+                    384.0 / size.width(),
+                    height as f32 / size.height(),
+                );
+                resvg::render(&tree, fit, &mut pixels.as_mut());
+                // Check actual paint on both sides, including the shorter fragment.
+                if band > 0 {
+                    let title = pixels.pixel(80, 22).unwrap();
+                    assert_eq!(title.green(), 255, "body picture over title");
+                }
+                let row = if index == 0 { 142 } else { band + 7 };
+                let pixel = pixels.pixel(80, row).unwrap();
+                assert!(
+                    pixel.red() > 200 && pixel.green() < 40 && pixel.alpha() > 200,
+                    "{pixel:?}"
+                );
+            }
+        }
+    }
 }
 
 /// The filter an image points at.
@@ -347,4 +432,64 @@ fn legends_sit_where_the_chart_puts_them() {
     assert!(left_x < plot_box(&left).0);
     assert!(plot_box(&left).0 > plot_box(&right).0);
     assert_eq!(swatch(&left, 1).0, left_x);
+}
+
+#[test]
+fn xlsx_page_order_routes_parallel_merge_continuations_to_their_own_columns() {
+    for (name, attr, order) in [
+        ("default", "", [0, 2, 1, 3]),
+        ("down", r#"pageOrder="downThenOver""#, [0, 2, 1, 3]),
+        ("across", r#"pageOrder="overThenDown""#, [0, 1, 2, 3]),
+    ] {
+        let xml = format!(
+            r#"<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData>
+            <row r="2"><c r="A2" t="inlineStr"><is><t>NW</t></is></c><c r="E2" t="inlineStr"><is><t>NE</t></is></c></row>
+            <row r="9"><c r="A9" s="1" t="inlineStr"><is><t>UpperL
+LowerL</t></is></c><c r="E9" s="1" t="inlineStr"><is><t>UpperR
+LowerR</t></is></c></row>
+            <row r="19"><c r="A19" t="inlineStr"><is><t>SW</t></is></c><c r="H19" t="inlineStr"><is><t>SE</t></is></c></row>
+            </sheetData><mergeCells><mergeCell ref="A9:C12"/><mergeCell ref="E9:G12"/></mergeCells>
+            <pageSetup {attr}/><headerFooter><oddHeader>&amp;CPage &amp;P</oddHeader></headerFooter>
+            <rowBreaks><brk id="10" man="1"/></rowBreaks><colBreaks><brk id="4" man="1"/></colBreaks></worksheet>"#
+        );
+        let styles = br#"<styleSheet><fonts><font><sz val="11"/></font></fonts>
+            <cellXfs><xf/><xf><alignment wrapText="1" vertical="center"/></xf></cellXfs>
+            </styleSheet>"#;
+        let cover = text_sheet("Cover");
+        let (report, pages) = convert(
+            &[("Front", "", &cover), ("Grid", "", &xml)],
+            &[("xl/styles.xml", styles.to_vec())],
+        );
+        assert_eq!(report.page_count, 5);
+        assert!(pages[0].contains(">Cover<"));
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        for (i, quadrant) in order.into_iter().enumerate() {
+            let sheet_page = i + 1;
+            let page = sheet_page + 1;
+            let svg = &pages[page - 1];
+            assert!(svg.contains(&format!(">Page {sheet_page}<")));
+            for (index, (label, line)) in [
+                ("NW", "UpperL"),
+                ("NE", "UpperR"),
+                ("SW", "LowerL"),
+                ("SE", "LowerR"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                for text in [label, line] {
+                    assert_eq!(
+                        svg.matches(&format!(">{text}<")).count(),
+                        usize::from(index == quadrant),
+                        "{name} page {page}: {text}"
+                    );
+                }
+            }
+            if quadrant >= 2 {
+                let col = if quadrant == 2 { 1 } else { 5 };
+                assert!(svg.contains(&format!("cell-text-region-{page}-9-{col}\"")));
+                assert!(svg.contains(&format!("clipPath id=\"cell-clip-9-{col}\"")));
+            }
+        }
+    }
 }
