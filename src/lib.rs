@@ -99,6 +99,7 @@ pub mod work_ir;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workcard;
 pub mod workspace;
+mod xml_escape;
 
 pub use capabilities::{Capabilities, Runtime, capabilities};
 pub use convert::{

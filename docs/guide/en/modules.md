@@ -124,6 +124,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
 | `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
+| `src/xml_escape.rs` | Escaping text written into XML and SVG, shared by every writer: `text` and `attr` for SVG, and `markup`, `quoted` and `single_line` for overlays, draw.io, templates and `reverse`; characters XML does not allow are dropped |
 
 > [!TIP]
 > To find the reader for an extension, search `src/convert.rs` for it in quotes, for example `"dxf" =>`. The arm of the `match format` in `convert_path_with` then names the reader's module.
