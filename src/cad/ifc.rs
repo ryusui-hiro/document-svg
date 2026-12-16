@@ -2199,6 +2199,29 @@ impl<'a> IfcXmlIndex<'a> {
         self.id(self.field(node, name)?)
     }
 
+    // Unlike a missing optional field, a supplied but unresolvable placement
+    // must not silently move geometry to the origin.
+    fn position(&self, node: &'a XmlElement) -> Result<Option<u64>> {
+        let mut fields = node.children_named("Position");
+        let Some(field) = fields.next() else {
+            return Ok(None);
+        };
+        let expected = position_type(node)
+            .ok_or_else(|| Error::InvalidInput("unsupported IFCXML Position parent".into()))?;
+        let invalid = || Error::InvalidInput(format!("IFCXML Position must resolve to {expected}"));
+        if fields.next().is_some()
+            || field.namespace != node.namespace
+            || xml_attribute(field, "type").is_some_and(|t| t.rsplit(':').next() != Some(expected))
+        {
+            return Err(invalid());
+        }
+        let target = self.resolve_value(field).ok_or_else(invalid)?;
+        if target.namespace != node.namespace || xml_entity_type(target) != Some(expected) {
+            return Err(invalid());
+        }
+        self.id(target).map(Some).ok_or_else(invalid)
+    }
+
     // Do not accept the first of several endpoints, or find an unrelated
     // product by recursing through arbitrary extension fields.
     fn relation_end(&self, node: &'a XmlElement, name: &str) -> Option<u64> {
@@ -2303,6 +2326,38 @@ fn is_ifcxml_indexed_node(node: &XmlElement) -> bool {
     xml_entity_type(node).is_some() || is_ifcxml_geometry_value(node)
 }
 
+// IFC4: IfcSweptAreaSolid and IfcParameterizedProfileDef both declare
+// Position with a concrete type. Inline values need no explicit xsi:type.
+fn position_type(parent: &XmlElement) -> Option<&'static str> {
+    match xml_entity_type(parent)? {
+        "IfcExtrudedAreaSolid" => Some("IfcAxis2Placement3D"),
+        "IfcRectangleProfileDef" | "IfcCircleProfileDef" => Some("IfcAxis2Placement2D"),
+        _ => None,
+    }
+}
+
+fn type_inline_positions(parent: &mut XmlElement, namespace: &str) {
+    let expected = position_type(parent);
+    for child in &mut parent.children {
+        if let Some(kind) = expected
+            && parent.namespace.as_deref() == Some(namespace)
+            && child.namespace == parent.namespace
+            && child.name == "Position"
+            && ["type", "href", "ref"]
+                .iter()
+                .all(|key| xml_attribute(child, key).is_none())
+            && !xml_attribute(child, "nil").is_some_and(|v| matches!(v, "true" | "1"))
+            && child
+                .children
+                .iter()
+                .any(|value| value.name == "Location" && value.namespace == child.namespace)
+        {
+            child.attributes.insert("type".into(), kind.into());
+        }
+        type_inline_positions(child, namespace);
+    }
+}
+
 fn parse_ifcxml_model(bytes: &[u8], options: &ConvertOptions) -> Result<(Model, bool)> {
     let limits = XmlLimits {
         max_events: options.max_xml_events,
@@ -2310,7 +2365,7 @@ fn parse_ifcxml_model(bytes: &[u8], options: &ConvertOptions) -> Result<(Model, 
         max_depth: MAX_IFC_DEPTH,
         max_text_bytes: MAX_IFC_XML_TEXT_BYTES,
     };
-    let root = parse_xml_tree(bytes, &limits, "IFCXML")?;
+    let mut root = parse_xml_tree(bytes, &limits, "IFCXML")?;
     let namespace = root.namespace.as_deref().unwrap_or_default();
     if !root.name.eq_ignore_ascii_case("ifcXML")
         || !(namespace.starts_with("http://www.buildingsmart-tech.org/ifcXML/")
@@ -2320,6 +2375,8 @@ fn parse_ifcxml_model(bytes: &[u8], options: &ConvertOptions) -> Result<(Model, 
             "input does not contain a supported buildingSMART IFCXML root".into(),
         ));
     }
+    let namespace = namespace.to_owned();
+    type_inline_positions(&mut root, &namespace);
     let index = IfcXmlIndex::new(&root)?;
     let mut model = Model::default();
     let mut unsupported_items = false;
@@ -2607,7 +2664,7 @@ fn parse_ifcxml_model(bytes: &[u8], options: &ConvertOptions) -> Result<(Model, 
                 model.profiles.insert(
                     id,
                     Profile::Rectangle {
-                        position: index.field_id(node, "Position"),
+                        position: index.position(node)?,
                         x_dim: xml_required_number_attribute(
                             node,
                             "XDim",
@@ -2630,7 +2687,7 @@ fn parse_ifcxml_model(bytes: &[u8], options: &ConvertOptions) -> Result<(Model, 
                 model.profiles.insert(
                     id,
                     Profile::Circle {
-                        position: index.field_id(node, "Position"),
+                        position: index.position(node)?,
                         radius: xml_required_number_attribute(
                             node,
                             "Radius",
@@ -2680,7 +2737,7 @@ fn parse_ifcxml_model(bytes: &[u8], options: &ConvertOptions) -> Result<(Model, 
                     id,
                     ExtrudedAreaSolid {
                         swept_area,
-                        position: index.field_id(node, "Position"),
+                        position: index.position(node)?,
                         direction,
                         depth,
                     },
@@ -3445,6 +3502,68 @@ mod tests {
     use super::*;
 
     const TRIANGULATED: &str = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1.,0.,0.),(0.,1.,0.)),$);\n#2=IFCTRIANGULATEDFACESET(#1,$,.F.,((1,2,3)),$);\nENDSEC;\nEND-ISO-10303-21;";
+
+    #[test]
+    fn ifcxml_position_uses_the_declaring_type_not_the_location_point() {
+        let xml = r##"<ifcXML xmlns="http://www.buildingsmart-tech.org/ifcXML/IFC4/Add2"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+            <IfcExtrudedAreaSolid Depth="6">
+              <SweptArea xsi:type="IfcRectangleProfileDef" XDim="2" YDim="4">
+                <Position><Location Coordinates="5 8"/></Position>
+              </SweptArea>
+              <Position><Location href="#p" xsi:nil="true"/></Position>
+              <ExtrudedDirection DirectionRatios="0 0 1"/>
+            </IfcExtrudedAreaSolid>
+            <IfcCartesianPoint id="p" Coordinates="10 20 30"/>
+        </ifcXML>"##;
+        let mesh = |source: &str| -> Result<Vec<[f64; 3]>> {
+            let (model, _) = parse_ifcxml_model(source.as_bytes(), &ConvertOptions::default())?;
+            let (&id, &solid) = model.extruded_solids.iter().next().unwrap();
+            let (vertices, _) = build_extruded_mesh(
+                id,
+                solid,
+                &model,
+                &mut 0,
+                MAX_IFC_GENERATED_PROFILE_VERTICES,
+            )?
+            .unwrap();
+            Ok(vertices.iter().map(|p| [p.x, p.y, p.z]).collect())
+        };
+        let typed = xml
+            .replacen(
+                "<Position>",
+                r#"<Position xsi:type="IfcAxis2Placement2D">"#,
+                1,
+            )
+            .replace("<Position>", r#"<Position xsi:type="IfcAxis2Placement3D">"#);
+        let actual = mesh(xml).unwrap();
+        assert_eq!(actual, mesh(&typed).unwrap());
+        assert!(actual.contains(&[14., 26., 30.]));
+        assert!(actual.contains(&[16., 30., 36.]));
+        let circle = |s: &str| {
+            s.replace(
+                r#"IfcRectangleProfileDef" XDim="2" YDim="4"#,
+                r#"IfcCircleProfileDef" Radius="1"#,
+            )
+        };
+        assert_eq!(mesh(&circle(xml)).unwrap(), mesh(&circle(&typed)).unwrap());
+
+        let position = r##"<Position><Location href="#p" xsi:nil="true"/></Position>"##;
+        assert!(
+            mesh(&xml.replace(position, ""))
+                .unwrap()
+                .contains(&[4., 6., 0.])
+        );
+        for invalid in [
+            r#"<Position href="unknown"/>"#,
+            r#"<Position href="p"/>"#,
+            r#"<Position xsi:type="IfcAxis2Placement2D"><Location Coordinates="1 2"/></Position>"#,
+            r#"<Position xmlns="urn:other"><Location Coordinates="1 2 3"/></Position>"#,
+            r#"<Position><Location Coordinates="1 2"/></Position>"#,
+        ] {
+            assert!(mesh(&xml.replace(position, invalid)).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn parses_one_based_triangle_indices_and_point_lists() {
