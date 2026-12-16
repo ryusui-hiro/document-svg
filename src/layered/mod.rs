@@ -45,6 +45,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 pub(crate) use crate::digest::sha256_hex;
+pub(crate) use crate::svg::color::parse_paint_color as parse_color;
+
 pub use compose::{
     Composition, DrawnAs, LayerReport, Preview, compose, extract, preview, render_png,
 };
@@ -354,15 +356,6 @@ fn is_valid_id(id: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-}
-
-pub(crate) fn parse_color(value: &str) -> Option<svgtypes::Color> {
-    use std::str::FromStr;
-    let value = value.trim();
-    if value.is_empty() || value.eq_ignore_ascii_case("none") {
-        return None;
-    }
-    svgtypes::Color::from_str(value).ok()
 }
 
 fn is_paint(value: &str) -> bool {
