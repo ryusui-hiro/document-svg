@@ -13,6 +13,7 @@ use crate::svg::SvgOptions;
 use super::scene::{Leaf, decode_data_uri, node_clip, node_meta, round_rect};
 use super::structure::FigurePlan;
 use super::types::{AssetKeeps, AssetRecord, Rect};
+pub(crate) use crate::digest::hex;
 
 pub(crate) struct AssetFile {
     pub record: AssetRecord,
@@ -318,8 +319,4 @@ fn collect(nodes: &[Node], out: &mut References) {
             Node::Image { .. } => {}
         }
     }
-}
-
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

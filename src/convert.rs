@@ -1297,15 +1297,7 @@ impl SourceFormat {
                 "dicom-sr" | "sr" => return Ok(Self::DicomSr),
                 "dcm" | "dicom" => {
                     let prefix = read_format_prefix(path)?;
-                    return Ok(
-                        if crate::document::dicom::looks_like_dicomdir_prefix(&prefix) {
-                            Self::DicomDir
-                        } else if crate::document::dicom::looks_like_dicom_sr_prefix(&prefix) {
-                            Self::DicomSr
-                        } else {
-                            Self::Dicom
-                        },
-                    );
+                    return Ok(dicom_format_of_prefix(&prefix).unwrap_or(Self::Dicom));
                 }
                 "mol" => return Ok(Self::Mol),
                 "sdf" | "sd" => return Ok(Self::Sdf),
@@ -1551,6 +1543,9 @@ impl SourceFormat {
         if crate::document::odf_formula::looks_like_package(path) {
             return Ok(Self::OdfFormula);
         }
+        if let Some(format) = odf_package_format(path) {
+            return Ok(format);
+        }
         if crate::document::omex::looks_like_archive(path) {
             return Ok(Self::Omex);
         }
@@ -1562,6 +1557,9 @@ impl SourceFormat {
         }
         let buf = read_format_prefix(path)?;
 
+        if buf.trim_ascii_start().starts_with(b"{\\rtf") {
+            return Ok(Self::Rtf);
+        }
         if crate::document::hdf5::looks_like_file(path) {
             return Ok(Self::Hdf5);
         }
@@ -1676,14 +1674,8 @@ impl SourceFormat {
         if buf.starts_with(b"LASF") {
             return Ok(Self::Las);
         }
-        if crate::document::dicom::looks_like_dicomdir_prefix(&buf) {
-            return Ok(Self::DicomDir);
-        }
-        if crate::document::dicom::looks_like_dicom_sr_prefix(&buf) {
-            return Ok(Self::DicomSr);
-        }
-        if crate::document::dicom::looks_like_dicom_prefix(&buf) {
-            return Ok(Self::Dicom);
+        if let Some(format) = dicom_format_of_prefix(&buf) {
+            return Ok(format);
         }
         if crate::geospatial::shapefile::looks_like_shapefile_prefix(&buf) {
             return Ok(Self::Shapefile);
@@ -2229,6 +2221,28 @@ fn looks_like_excalidraw_json_text(text: &str) -> bool {
     (text.contains("\"type\"") && text.contains("\"excalidraw\""))
         || (text.contains("\"elements\"")
             && (text.contains("\"appState\"") || text.contains("\"files\"")))
+}
+
+/// The DICOM format a file prefix holds, if it carries the `DICM` marker.
+///
+/// With the `dicom` feature the file meta group tells a DICOMDIR and a
+/// structured report apart from other DICOM objects; without it every
+/// DICOM file is reported as plain DICOM, which is enough to say that the
+/// build leaves the format out.
+fn dicom_format_of_prefix(prefix: &[u8]) -> Option<SourceFormat> {
+    if prefix.get(128..132) != Some(b"DICM") {
+        return None;
+    }
+    #[cfg(all(feature = "dicom", not(target_arch = "wasm32")))]
+    {
+        if crate::document::dicom::looks_like_dicomdir_prefix(prefix) {
+            return Some(SourceFormat::DicomDir);
+        }
+        if crate::document::dicom::looks_like_dicom_sr_prefix(prefix) {
+            return Some(SourceFormat::DicomSr);
+        }
+    }
+    Some(SourceFormat::Dicom)
 }
 
 /// A check on the bounded prefix of an XML file and the format it picks.
@@ -2903,6 +2917,27 @@ fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(FORMAT_SNIFF_BYTES as usize);
     std::io::Read::take(&mut file, FORMAT_SNIFF_BYTES).read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+/// Maps the `mimetype` entry of an OpenDocument or StarOffice package to the
+/// matching document format, so a package without its extension is not taken
+/// for another ZIP-based format that also stores a `content.xml`.
+fn odf_package_format(path: &Path) -> Option<SourceFormat> {
+    const MIMETYPE_LIMIT: u64 = 256;
+    let mut package = crate::ooxml::ZipPackage::open(path, MIMETYPE_LIMIT).ok()?;
+    let bytes = package.read_limited("mimetype", MIMETYPE_LIMIT).ok()?;
+    let mimetype = std::str::from_utf8(&bytes).ok()?.trim();
+    let kind = mimetype
+        .strip_prefix("application/vnd.oasis.opendocument.")
+        .or_else(|| mimetype.strip_prefix("application/vnd.sun.xml."))?;
+    let kind = kind.strip_suffix("-template").unwrap_or(kind);
+    match kind {
+        "text" | "writer" | "writer.global" => Some(SourceFormat::Odt),
+        "spreadsheet" | "calc" => Some(SourceFormat::Ods),
+        "presentation" | "impress" => Some(SourceFormat::Odp),
+        "graphics" | "draw" => Some(SourceFormat::Odg),
+        _ => None,
+    }
 }
 
 fn looks_like_legacy_visio_xml(text: &str) -> bool {
@@ -3891,10 +3926,20 @@ pub(crate) fn convert_path_with(
         SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
         SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
         SourceFormat::Mobi => crate::document::mobi::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Emlx => crate::document::emlx::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Mbox => crate::document::mbox::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Mhtml => crate::document::mhtml::convert(input, options, sink)?,
+        #[cfg(not(feature = "mail"))]
+        SourceFormat::Eml | SourceFormat::Emlx | SourceFormat::Mbox | SourceFormat::Mhtml => {
+            return Err(Error::Unsupported(format!(
+                "{format} input needs document-svg built with the `mail` feature"
+            )));
+        }
         SourceFormat::Mets => crate::document::mets::convert(input, options, sink)?,
         SourceFormat::Msg => crate::document::msg::convert(input, options, sink)?,
         SourceFormat::Ical => crate::document::ical::convert(input, options, sink)?,
@@ -3928,10 +3973,18 @@ pub(crate) fn convert_path_with(
         SourceFormat::Xps => crate::document::xps::convert(input, options, sink)?,
         SourceFormat::Tiff => crate::document::tiff::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
+        #[cfg(feature = "dicom")]
         SourceFormat::Dicom | SourceFormat::DicomSr => {
             crate::document::dicom::convert(input, options, sink)?
         }
+        #[cfg(feature = "dicom")]
         SourceFormat::DicomDir => crate::document::dicom::convert_directory(input, options, sink)?,
+        #[cfg(not(feature = "dicom"))]
+        SourceFormat::Dicom | SourceFormat::DicomSr | SourceFormat::DicomDir => {
+            return Err(Error::Unsupported(format!(
+                "{format} input needs document-svg built with the `dicom` feature"
+            )));
+        }
         SourceFormat::Mol | SourceFormat::Sdf => {
             crate::document::molfile::convert(input, options, format, sink)?
         }
@@ -4848,5 +4901,111 @@ mod tests {
             estimate_page_bytes(&page),
             serde_json::to_vec(&page).unwrap().len()
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn content_sniffing_keeps_formats_whose_extension_was_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cases = [
+            ("tests/fixtures/code-media-kite.svg", SourceFormat::Svg),
+            ("tests/fixtures/odt_image.odt", SourceFormat::Odt),
+            ("tests/fixtures/ods_image.ods", SourceFormat::Ods),
+            ("tests/fixtures/odp_image.odp", SourceFormat::Odp),
+            ("tests/fixtures/sample.sxw", SourceFormat::Odt),
+            ("tests/fixtures/rtf_image.rtf", SourceFormat::Rtf),
+            ("samples/source/sample.puml", SourceFormat::PlantUml),
+        ];
+        for (index, (fixture, expected)) in cases.into_iter().enumerate() {
+            let bare = directory.path().join(format!("input{index}"));
+            fs::copy(root.join(fixture), &bare).unwrap();
+            assert_eq!(SourceFormat::detect(&bare).unwrap(), expected, "{fixture}");
+        }
+    }
+
+    #[test]
+    fn graphql_and_openscad_sniffers_ignore_lookalike_text() {
+        assert!(crate::document::graphql::looks_like_prefix(
+            b"type Query {\n  hello: String\n}\n"
+        ));
+        assert!(crate::document::graphql::looks_like_prefix(
+            b"scalar DateTime\n"
+        ));
+        assert!(!crate::document::graphql::looks_like_prefix(
+            b"FORMAT\ntype: ensight gold\nVARIABLE\nscalar per node: 1 t t\n"
+        ));
+        assert!(!crate::document::graphql::looks_like_prefix(
+            b"@startuml\ninterface AuthGateway\n@enduml\n"
+        ));
+        assert!(crate::document::openscad::looks_like_prefix(
+            b"translate([1, 0, 0]) cube(2);\n"
+        ));
+        assert!(!crate::document::openscad::looks_like_prefix(
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"><g transform=\"rotate(5)\"/>;</svg>"
+        ));
+    }
+
+    #[cfg(all(not(feature = "mail"), not(target_arch = "wasm32")))]
+    #[test]
+    fn mail_formats_without_the_mail_feature_say_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("note.eml");
+        fs::write(
+            &input,
+            b"From: a@example.test\r\nSubject: Hi\r\n\r\nHello\r\n",
+        )
+        .unwrap();
+        assert_eq!(SourceFormat::detect(&input).unwrap(), SourceFormat::Eml);
+        let error = convert_path(
+            &input,
+            directory.path().join("out"),
+            &ConvertOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("`mail` feature"), "{error}");
+    }
+
+    #[cfg(all(not(feature = "dicom"), not(target_arch = "wasm32")))]
+    #[test]
+    fn dicom_without_the_dicom_feature_says_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("scan");
+        let mut bytes = vec![0; 128];
+        bytes.extend_from_slice(b"DICM");
+        bytes.extend_from_slice(&[0; 64]);
+        fs::write(&input, &bytes).unwrap();
+        assert_eq!(SourceFormat::detect(&input).unwrap(), SourceFormat::Dicom);
+        let error = convert_path(
+            &input,
+            directory.path().join("out"),
+            &ConvertOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("`dicom` feature"), "{error}");
+    }
+
+    #[cfg(all(not(feature = "pointcloud"), not(target_arch = "wasm32")))]
+    #[test]
+    fn point_clouds_without_the_pointcloud_feature_say_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        for (name, bytes, format) in [
+            ("scan.las", &b"LASF"[..], SourceFormat::Las),
+            ("scan", &b"ASTM-E57\0"[..], SourceFormat::E57),
+        ] {
+            let input = directory.path().join(name);
+            fs::write(&input, bytes).unwrap();
+            assert_eq!(SourceFormat::detect(&input).unwrap(), format);
+            let error = convert_path(
+                &input,
+                directory.path().join("out"),
+                &ConvertOptions::default(),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains("`pointcloud` feature"), "{error}");
+        }
     }
 }
