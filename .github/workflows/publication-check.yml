@@ -45,7 +45,7 @@ jobs:
       - name: Library without optional formats
         run: |
           cargo +1.93.0 clippy -p document-svg --lib --tests --locked --no-default-features -- -D warnings
-          cargo +1.93.0 test -p document-svg --lib --locked --no-default-features mail_formats_without_the_mail_feature
+          cargo +1.93.0 test -p document-svg --lib --locked --no-default-features without_the_
       - name: Node native build and tests
         working-directory: bindings/node
         run: |

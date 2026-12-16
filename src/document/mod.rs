@@ -32,6 +32,7 @@ pub mod csl_json;
 pub mod cyclonedx;
 pub mod dc;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "dicom")]
 pub mod dicom;
 pub mod dif;
 pub mod dita;

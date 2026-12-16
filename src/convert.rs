@@ -1297,15 +1297,7 @@ impl SourceFormat {
                 "dicom-sr" | "sr" => return Ok(Self::DicomSr),
                 "dcm" | "dicom" => {
                     let prefix = read_format_prefix(path)?;
-                    return Ok(
-                        if crate::document::dicom::looks_like_dicomdir_prefix(&prefix) {
-                            Self::DicomDir
-                        } else if crate::document::dicom::looks_like_dicom_sr_prefix(&prefix) {
-                            Self::DicomSr
-                        } else {
-                            Self::Dicom
-                        },
-                    );
+                    return Ok(dicom_format_of_prefix(&prefix).unwrap_or(Self::Dicom));
                 }
                 "mol" => return Ok(Self::Mol),
                 "sdf" | "sd" => return Ok(Self::Sdf),
@@ -1900,14 +1892,8 @@ impl SourceFormat {
         if buf.starts_with(b"LASF") {
             return Ok(Self::Las);
         }
-        if crate::document::dicom::looks_like_dicomdir_prefix(&buf) {
-            return Ok(Self::DicomDir);
-        }
-        if crate::document::dicom::looks_like_dicom_sr_prefix(&buf) {
-            return Ok(Self::DicomSr);
-        }
-        if crate::document::dicom::looks_like_dicom_prefix(&buf) {
-            return Ok(Self::Dicom);
+        if let Some(format) = dicom_format_of_prefix(&buf) {
+            return Ok(format);
         }
         if crate::geospatial::shapefile::looks_like_shapefile_prefix(&buf) {
             return Ok(Self::Shapefile);
@@ -2579,6 +2565,28 @@ fn looks_like_excalidraw_json_text(text: &str) -> bool {
     (text.contains("\"type\"") && text.contains("\"excalidraw\""))
         || (text.contains("\"elements\"")
             && (text.contains("\"appState\"") || text.contains("\"files\"")))
+}
+
+/// The DICOM format a file prefix holds, if it carries the `DICM` marker.
+///
+/// With the `dicom` feature the file meta group tells a DICOMDIR and a
+/// structured report apart from other DICOM objects; without it every
+/// DICOM file is reported as plain DICOM, which is enough to say that the
+/// build leaves the format out.
+fn dicom_format_of_prefix(prefix: &[u8]) -> Option<SourceFormat> {
+    if prefix.get(128..132) != Some(b"DICM") {
+        return None;
+    }
+    #[cfg(all(feature = "dicom", not(target_arch = "wasm32")))]
+    {
+        if crate::document::dicom::looks_like_dicomdir_prefix(prefix) {
+            return Some(SourceFormat::DicomDir);
+        }
+        if crate::document::dicom::looks_like_dicom_sr_prefix(prefix) {
+            return Some(SourceFormat::DicomSr);
+        }
+    }
+    Some(SourceFormat::Dicom)
 }
 
 /// A check on the bounded prefix of an XML file and the format it picks.
@@ -3764,10 +3772,18 @@ pub(crate) fn convert_path_with(
         SourceFormat::Xps => crate::document::xps::convert(input, options, sink)?,
         SourceFormat::Tiff => crate::document::tiff::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
+        #[cfg(feature = "dicom")]
         SourceFormat::Dicom | SourceFormat::DicomSr => {
             crate::document::dicom::convert(input, options, sink)?
         }
+        #[cfg(feature = "dicom")]
         SourceFormat::DicomDir => crate::document::dicom::convert_directory(input, options, sink)?,
+        #[cfg(not(feature = "dicom"))]
+        SourceFormat::Dicom | SourceFormat::DicomSr | SourceFormat::DicomDir => {
+            return Err(Error::Unsupported(format!(
+                "{format} input needs document-svg built with the `dicom` feature"
+            )));
+        }
         SourceFormat::Mol | SourceFormat::Sdf => {
             crate::document::molfile::convert(input, options, format, sink)?
         }
@@ -4748,5 +4764,25 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(error.contains("`mail` feature"), "{error}");
+    }
+
+    #[cfg(all(not(feature = "dicom"), not(target_arch = "wasm32")))]
+    #[test]
+    fn dicom_without_the_dicom_feature_says_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("scan");
+        let mut bytes = vec![0; 128];
+        bytes.extend_from_slice(b"DICM");
+        bytes.extend_from_slice(&[0; 64]);
+        fs::write(&input, &bytes).unwrap();
+        assert_eq!(SourceFormat::detect(&input).unwrap(), SourceFormat::Dicom);
+        let error = convert_path(
+            &input,
+            directory.path().join("out"),
+            &ConvertOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("`dicom` feature"), "{error}");
     }
 }

@@ -26,10 +26,20 @@ name = "docsvg"
 path = "src/main.rs"
 
 [features]
-default = ["mail"]
+default = ["mail", "dicom"]
 # EML, EMLX, MBOX and MHTML conversion. Without it these formats are still
 # detected, and converting one reports that the build leaves them out.
 mail = ["dep:mail-parser"]
+# DICOM, DICOM SR and DICOMDIR conversion. Without it a DICOM file is still
+# recognised by its `DICM` marker, and converting one reports that the build
+# leaves it out.
+dicom = [
+    "dep:dicom-encoding",
+    "dep:dicom-object",
+    "dep:dicom-parser",
+    "dep:dicom-pixeldata",
+    "dep:dicom-transfer-syntax-registry",
+]
 
 [dependencies]
 anyhow = "1.0.104"
@@ -81,11 +91,11 @@ web-time = "1.1.0"
 getrandom = "0.4.3"
 rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"] }
 rayon = "1.12.0"
-dicom-encoding = "0.10.0"
-dicom-object = "0.10.0"
-dicom-parser = "0.10.0"
-dicom-pixeldata = { version = "0.10.0", default-features = false, features = ["image", "jpeg", "rle", "openjp2"] }
-dicom-transfer-syntax-registry = { version = "0.10.0", default-features = false }
+dicom-encoding = { version = "0.10.0", optional = true }
+dicom-object = { version = "0.10.0", optional = true }
+dicom-parser = { version = "0.10.0", optional = true }
+dicom-pixeldata = { version = "0.10.0", default-features = false, features = ["image", "jpeg", "rle", "openjp2"], optional = true }
+dicom-transfer-syntax-registry = { version = "0.10.0", default-features = false, optional = true }
 jpeg2k = { version = "0.10.1", default-features = false, features = ["openjp2"] }
 
 [profile.release]
