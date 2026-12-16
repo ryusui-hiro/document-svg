@@ -943,7 +943,8 @@ fn attach_rtf_picture(
             "RTF picture type marker did not match its image signature; the data signature was used",
         );
     }
-    let Some((width, height)) = crate::document::mhtml::image_dimensions(&picture.bytes, mime)
+    let Some((width, height)) =
+        crate::document::inline_image::image_dimensions(&picture.bytes, mime)
     else {
         push_rtf_warning_once(
             warnings,

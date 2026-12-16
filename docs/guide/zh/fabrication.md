@@ -27,6 +27,7 @@ docsvg fabricate --plan out/fabrication.json --set thickness=8 --output out-8mm
 
 ```text
 Part: 120.0000 x 60.0000 x 3.0000 mm, 1 body, 2 hole(s), volume 21365.2365 mm^3
+- Warning dxf-r12-units [profile.dxf]: DXF R12 tools may ignore or drop unit headers. Import as mm (fabrication.json frame.unit) and verify dimensions.
 Wrote fabrication.json (operation-history, fabrication-json): not read back
 Wrote part.stl (mesh, stl): read back within tolerance
 Wrote profile.dxf (profile2d, dxf): read back within tolerance
@@ -115,6 +116,8 @@ SVG 的 `px`、`pt` 和无单位长度是屏幕或页面单位，不是物理尺
 | `part.glb` | `mesh` | 以米为单位、Y 轴向上的闭合网格。按 glTF 2.0 导入。 |
 | `profile.dxf` | `profile2d` | 放置前的 2D 切割轮廓（DXF R12，设置了 `$INSUNITS`，孔在 `CUT_INNER` 图层，圆孔写为圆） |
 | `preview.svg` | `visual-preview` | 用于查看的俯视图，不是制造文件 |
+
+**请核对 DXF 的导入单位。** 将 `fabrication.json` 与原始轮廓一起保存，按 `frame.unit` 而非源图的单位导入。回读只检查刚写出的文件。有些 R12 工具会忽略 `$INSUNITS`，或在重新保存时丢弃 `$INSUNITS` 和 `$MEASUREMENT`，即使坐标不变。例如，宽 120 mm 的板用 `--unit in` 导出后，宽度数值约为 4.724409。按英寸导入，确认换算后为 120 mm，而不是 4.724409 mm。
 
 每个网格和 DXF 都会由一个与写出代码不共享任何代码的读取器从磁盘读回并测量：宽度、深度、厚度、体积、每条边是否连接两个方向一致的三角形，以及厚度一半处的截面，由它得到实体和孔的数量、每个孔的中心和直径。比较结果保存在 `result.outputs[].readback` 中；差值超过公差时状态为 `readback-failed`。不会写出 STEP 或其他 B-rep 实体（`capabilities.brep` 为 false）。
 

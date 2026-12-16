@@ -21,6 +21,35 @@ pub(crate) const MAX_ZIP_PACKAGE_ENTRIES: usize = 100_000;
 /// Real documents stay well under a hundred levels.
 pub(crate) const MAX_PACKAGE_XML_DEPTH: usize = 256;
 
+/// Bytes at the end of a file that hold the ZIP end-of-central-directory
+/// record: the 22-byte record and a comment of at most 65,535 bytes.
+const ZIP_END_RECORD_SPAN: u64 = 22 + 65_535;
+
+/// Whether a file can be a ZIP archive at all: its end-of-central-directory
+/// signature (`PK\x05\x06`) is in the span where a ZIP reader looks for it.
+///
+/// Format sniffers call this before they read or open an archive, so a file
+/// that is not a ZIP costs at most 64 KiB of reading instead of the whole
+/// file. Every file that `ZipArchive` can open passes, Zip64 included, since
+/// those keep the classic record too.
+pub(crate) fn may_be_zip_archive(path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    let Ok(length) = file.seek(std::io::SeekFrom::End(0)) else {
+        return false;
+    };
+    let span = length.min(ZIP_END_RECORD_SPAN);
+    if span < 22 || file.seek(std::io::SeekFrom::End(-(span as i64))).is_err() {
+        return false;
+    }
+    let mut tail = Vec::with_capacity(span as usize);
+    if file.take(span).read_to_end(&mut tail).is_err() {
+        return false;
+    }
+    tail.windows(4).any(|window| window == b"PK\x05\x06")
+}
+
 pub(crate) struct ZipPackage<R: Read + Seek> {
     archive: ZipArchive<R>,
     max_entry_bytes: u64,
@@ -384,8 +413,43 @@ fn validate_zip_entry_count(count: usize) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_ZIP_PACKAGE_ENTRIES, Relationships, validate_zip_entry_count};
+    use std::io::{Cursor, Write};
+
+    use super::{
+        MAX_ZIP_PACKAGE_ENTRIES, Relationships, may_be_zip_archive, validate_zip_entry_count,
+    };
     use crate::error::Error;
+
+    #[test]
+    fn zip_tail_check_passes_archives_and_rejects_other_files() {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file("a.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"hello").unwrap();
+        writer.set_comment("x".repeat(60_000)).unwrap();
+        let archive = writer.finish().unwrap().into_inner();
+
+        let dir = tempfile::tempdir().unwrap();
+        let zip_path = dir.path().join("archive");
+        std::fs::write(&zip_path, &archive).unwrap();
+        assert!(may_be_zip_archive(&zip_path));
+
+        let mut padded = vec![b'#'; 200_000];
+        padded.extend_from_slice(&archive);
+        let padded_path = dir.path().join("self-extracting");
+        std::fs::write(&padded_path, &padded).unwrap();
+        assert!(may_be_zip_archive(&padded_path));
+
+        let text_path = dir.path().join("notes");
+        std::fs::write(&text_path, "PK\x03\x04 is how a ZIP starts".repeat(10_000)).unwrap();
+        assert!(!may_be_zip_archive(&text_path));
+
+        let tiny_path = dir.path().join("tiny");
+        std::fs::write(&tiny_path, b"PK\x05\x06").unwrap();
+        assert!(!may_be_zip_archive(&tiny_path));
+        assert!(!may_be_zip_archive(&dir.path().join("missing")));
+    }
 
     #[test]
     fn rejects_relationship_xml_document_type_declarations() {

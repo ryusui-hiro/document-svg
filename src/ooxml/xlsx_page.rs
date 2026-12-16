@@ -5,7 +5,8 @@
 //! page number, `&G` a picture, `&B` toggles bold, and so on). Header and
 //! footer pictures live in a VML part referenced by `<legacyDrawingHF>`, one
 //! `<v:shape>` per position, its id naming the position: `LH`, `CH`, `RH`
-//! for the header, `LF`, `CF`, `RF` for the footer.
+//! for the header, `LF`, `CF`, `RF` for the footer. First and even pages add
+//! `FIRST` or `EVEN` to the position when that variant is enabled.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
@@ -48,14 +49,14 @@ impl HeaderFooter {
         .all(|value| value.is_empty())
     }
 
-    /// The header and footer strings that apply to the 1-based page `number`.
-    fn for_page(&self, number: usize) -> (&str, &str) {
+    /// Select the text and VML picture suffix together by 1-based sheet page.
+    fn for_page(&self, number: usize) -> (&str, &str, &'static str) {
         if self.different_first && number == 1 {
-            (&self.first_header, &self.first_footer)
+            (&self.first_header, &self.first_footer, "FIRST")
         } else if self.different_odd_even && number.is_multiple_of(2) {
-            (&self.even_header, &self.even_footer)
+            (&self.even_header, &self.even_footer, "EVEN")
         } else {
-            (&self.odd_header, &self.odd_footer)
+            (&self.odd_header, &self.odd_footer, "")
         }
     }
 }
@@ -566,7 +567,7 @@ pub(super) fn render_header_footer(
     fields: &HeaderFooterFields<'_>,
     margins: &PageMargins,
 ) {
-    let (header, footer) = header_footer.for_page(fields.sequence);
+    let (header, footer, suffix) = header_footer.for_page(fields.sequence);
     let mut unsupported = Vec::new();
     for (value, is_header) in [(header, true), (footer, false)] {
         if value.is_empty() {
@@ -585,10 +586,12 @@ pub(super) fn render_header_footer(
                 },
                 if is_header { 'H' } else { 'F' }
             );
-            let picture = pictures.get(&position);
+            // Never borrow an ordinary logo when the chosen variant is missing.
+            let picture_id = format!("{position}{suffix}");
+            let picture = pictures.get(&picture_id);
             if lines.iter().flatten().any(|item| *item == Item::Picture) && picture.is_none() {
                 page.warn(format!(
-                    "{} picture at {position} has no image; it was left out",
+                    "{} picture at {picture_id} has no image; it was left out",
                     if is_header { "header" } else { "footer" }
                 ));
             }
@@ -692,7 +695,7 @@ pub(super) fn render_header_footer(
                                             "page-footer-image"
                                         }
                                         .into(),
-                                        source_id: format!("{}!{position}", fields.sheet),
+                                        source_id: format!("{}!{picture_id}", fields.sheet),
                                         ..SourceMeta::default()
                                     },
                                 });
@@ -743,6 +746,107 @@ mod tests {
                     .collect::<String>()
             })
             .collect()
+    }
+
+    #[test]
+    fn uses_the_sheet_page_variant_for_header_and_footer_pictures() {
+        use super::{
+            HeaderFooter, HeaderPicture, LoadedPicture, Node, Page, PageMargins,
+            render_header_footer,
+        };
+        let mut settings = HeaderFooter {
+            different_first: true,
+            different_odd_even: true,
+            first_header: "&C&G".into(),
+            even_header: "&C&G".into(),
+            odd_header: "&C&G".into(),
+            even_footer: "&C&G".into(),
+            ..Default::default()
+        };
+        let mut pictures = ["CH", "CHFIRST", "CHEVEN", "CFEVEN"]
+            .into_iter()
+            .map(|slot| {
+                (
+                    slot.to_owned(),
+                    HeaderPicture {
+                        picture: LoadedPicture {
+                            href: format!("test:{slot}"),
+                            pixels: None,
+                            kind: "drawing-image",
+                        },
+                        width: 24.0,
+                        height: 18.0,
+                    },
+                )
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+        let render = |settings: &HeaderFooter, pictures: &_, sequence| {
+            // The output page and displayed page number need not be the sheet page.
+            let mut page = Page::new(sequence + 1, 600.0, 800.0, "xlsx");
+            render_header_footer(
+                &mut page,
+                settings,
+                pictures,
+                &HeaderFooterFields {
+                    sequence,
+                    page: sequence + 7,
+                    ..fields()
+                },
+                &PageMargins {
+                    left: 36.0,
+                    right: 36.0,
+                    header: 18.0,
+                    footer: 18.0,
+                },
+            );
+            let images = page
+                .nodes
+                .iter()
+                .map(|node| {
+                    let Node::Image { href, meta, .. } = node else {
+                        panic!("expected only pictures")
+                    };
+                    assert_eq!(
+                        href,
+                        &format!("test:{}", meta.source_id.strip_prefix("Data!").unwrap())
+                    );
+                    meta.source_id.clone()
+                })
+                .collect::<Vec<_>>();
+            (images, page.warnings)
+        };
+        for (sequence, expected) in [
+            (1, vec!["Data!CHFIRST"]),
+            (2, vec!["Data!CHEVEN", "Data!CFEVEN"]),
+            (3, vec!["Data!CH"]),
+        ] {
+            let (images, warnings) = render(&settings, &pictures, sequence);
+            assert_eq!(images, expected);
+            assert!(warnings.is_empty());
+        }
+        pictures.remove("CHFIRST");
+        let (images, warnings) = render(&settings, &pictures, 1);
+        assert!(images.is_empty());
+        assert_eq!(
+            warnings,
+            ["header picture at CHFIRST has no image; it was left out"]
+        );
+        // An omitted or intentionally blank section does not request a picture.
+        for variants in ["", "<firstHeader/><evenHeader></evenHeader>"] {
+            let xml = format!(
+                r#"<worksheet><headerFooter differentFirst="1" differentOddEven="1"><oddHeader>&amp;C&amp;G</oddHeader>{variants}</headerFooter></worksheet>"#
+            );
+            let blank = super::parse_header_footer(xml.as_bytes(), 100).unwrap();
+            for sequence in [1, 2] {
+                assert_eq!(render(&blank, &pictures, sequence), (vec![], vec![]));
+            }
+            assert_eq!(render(&blank, &pictures, 3).0, ["Data!CH"]);
+        }
+        settings.different_first = false;
+        settings.different_odd_even = false;
+        for sequence in [1, 2] {
+            assert_eq!(render(&settings, &pictures, sequence).0, ["Data!CH"]);
+        }
     }
 
     #[test]
