@@ -3,7 +3,7 @@
 //! XMind packages are ZIP containers with either content.xml or content.json.
 //! This adapter renders root and attached topic titles as a safe outline.
 
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
 
 use quick_xml::Reader;
@@ -15,6 +15,7 @@ use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages_with_warnings};
 use crate::error::{Error, Result};
 use crate::ooxml::local_name;
+use crate::ooxml::zip_budget::ZipBudget;
 
 const MAX_XMIND_INPUT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_XMIND_ENTRIES: usize = 100_000;
@@ -63,28 +64,16 @@ pub(crate) fn convert(
             "XMind package contains more than {MAX_XMIND_ENTRIES} entries"
         )));
     }
-    let mut expanded = 0u64;
+    let mut budget = ZipBudget::new("XMind", MAX_XMIND_PART_BYTES, MAX_XMIND_EXPANDED_BYTES);
     let mut warnings = vec![
         "XMind relationships, notes, attachments, hyperlinks, and canvas coordinates are omitted"
             .to_owned(),
     ];
     let blocks = if let Some(index) = find_entry(&mut archive, "content.xml")? {
-        let bytes = read_entry(&mut archive, index)?;
-        expanded = expanded.saturating_add(bytes.len() as u64);
-        if expanded > MAX_XMIND_EXPANDED_BYTES {
-            return Err(Error::LimitExceeded(format!(
-                "XMind expanded parts exceed {MAX_XMIND_EXPANDED_BYTES} bytes"
-            )));
-        }
+        let bytes = budget.read_entry(&mut archive.by_index(index)?, "content.xml")?;
         parse_xml(&bytes, options.max_xml_events)?
     } else if let Some(index) = find_entry(&mut archive, "content.json")? {
-        let bytes = read_entry(&mut archive, index)?;
-        expanded = expanded.saturating_add(bytes.len() as u64);
-        if expanded > MAX_XMIND_EXPANDED_BYTES {
-            return Err(Error::LimitExceeded(format!(
-                "XMind expanded parts exceed {MAX_XMIND_EXPANDED_BYTES} bytes"
-            )));
-        }
+        let bytes = budget.read_entry(&mut archive.by_index(index)?, "content.json")?;
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|error| Error::InvalidInput(format!("invalid XMind content.json: {error}")))?;
         parse_json(&value)?
@@ -260,25 +249,6 @@ fn find_entry(archive: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Result<O
         }
     }
     Ok(None)
-}
-
-fn read_entry(archive: &mut ZipArchive<Cursor<Vec<u8>>>, index: usize) -> Result<Vec<u8>> {
-    let mut entry = archive.by_index(index)?;
-    if entry.is_dir() || entry.size() > MAX_XMIND_PART_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "XMind content part exceeds {MAX_XMIND_PART_BYTES} bytes"
-        )));
-    }
-    let mut bytes = Vec::new();
-    Read::by_ref(&mut entry)
-        .take(MAX_XMIND_PART_BYTES.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_XMIND_PART_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "XMind content part exceeds {MAX_XMIND_PART_BYTES} bytes"
-        )));
-    }
-    Ok(bytes)
 }
 
 fn clean_text(value: &str) -> String {
