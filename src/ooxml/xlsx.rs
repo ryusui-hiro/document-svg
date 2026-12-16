@@ -3034,7 +3034,7 @@ fn parse_sheet(
         }
         buffer.clear();
     }
-    sheet.conditional_rules = parse_conditional_rules(xml, max_events)?;
+    sheet.conditional_rules = parse_conditional_rules(xml, max_events, &mut sheet.warnings)?;
     (sheet.row_breaks, sheet.column_breaks) = parse_manual_page_breaks(xml, max_events)?;
     sheet.print_setup = parse_print_setup(xml, max_events)?;
     sheet.header_footer = parse_header_footer(xml, max_events)?;
@@ -4327,8 +4327,22 @@ struct ConditionalRuleBuilder {
     extension_id: String,
 }
 
-fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<ConditionalRule>> {
-    let mut reader = Reader::from_reader(xml);
+fn parse_conditional_rules(
+    xml: &[u8],
+    max_events: usize,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<ConditionalRule>> {
+    use quick_xml::name::{Namespace, ResolveResult};
+    const X14: &[u8] = b"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+    const XM: &[u8] = b"http://schemas.microsoft.com/office/excel/2006/main";
+    let mut reader = quick_xml::NsReader::from_reader(xml);
+    // Unlike legacy rules, x14 icon sets can exist only in the extension
+    // list. Their xm:sqref follows the rules, not an attribute on the parent.
+    let mut x14_group = false;
+    let mut has_icons = false;
+    let mut capture_range = false;
+    let mut icon_groups = 0usize;
+    let mut icon_ranges = Vec::new();
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut stack = Vec::<String>::new();
@@ -4351,6 +4365,24 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) if stack.iter().any(|item| item == "extLst") => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                let ns = reader.resolver().resolve_element(start.name()).0;
+                match (stack.len(), name.as_str(), ns) {
+                    (4, "conditionalFormatting", ResolveResult::Bound(Namespace(X14)))
+                        if stack[0] == "worksheet"
+                            && stack[1] == "extLst"
+                            && stack[2] == "ext"
+                            && stack[3] == "conditionalFormattings" =>
+                    {
+                        x14_group = true;
+                    }
+                    (5, "cfRule", ResolveResult::Bound(Namespace(X14))) if x14_group => {
+                        has_icons |= attribute(&start, b"type").as_deref() == Some("iconSet");
+                    }
+                    (5, "sqref", ResolveResult::Bound(Namespace(XM))) if has_icons => {
+                        capture_range = true
+                    }
+                    _ => {}
+                }
                 extended_data_bar_event(&start, &name, &stack, &mut extended_rule);
                 capture_id = name == "id" && builder.is_some();
                 stack.push(name);
@@ -4358,6 +4390,18 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
             Event::Empty(start) if stack.iter().any(|item| item == "extLst") => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 extended_data_bar_event(&start, &name, &stack, &mut extended_rule);
+            }
+            Event::Text(text) if capture_range && stack.len() == 6 => {
+                // Bound the worksheet-level diagnostic, repeated on its pages.
+                if icon_ranges.len() < 8 {
+                    for range in decode_xlsx_text(&text, "conditional-format range")?
+                        .split_whitespace()
+                        .filter_map(parse_merge_range)
+                        .take(8 - icon_ranges.len())
+                    {
+                        icon_ranges.push(cell_range_reference(range));
+                    }
+                }
             }
             Event::Text(text) if capture_id => {
                 if let Some(builder) = builder.as_mut() {
@@ -4406,6 +4450,14 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
             }
             Event::End(end) => {
                 capture_id = false;
+                if stack.len() == 6 {
+                    capture_range = false;
+                }
+                if x14_group && stack.len() == 5 {
+                    icon_groups += usize::from(has_icons);
+                    x14_group = false;
+                    has_icons = false;
+                }
                 if stack.iter().any(|item| item == "extLst")
                     && local_name(end.name().as_ref()) == b"cfRule"
                     && let Some((id, bar)) = extended_rule.take()
@@ -4436,6 +4488,14 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
             _ => {}
         }
         buffer.clear();
+    }
+    if icon_groups > 0 {
+        let examples = if icon_ranges.is_empty() {
+            String::new()
+        } else {
+            format!(" (including {})", icon_ranges.join(", "))
+        };
+        warnings.push(format!("XLSX worksheet has {icon_groups} conditional-format group(s) with x14 iconSet rules{examples}; extended icon rules were not applied"));
     }
     for (rule, id) in &mut output {
         if let ConditionalRuleKind::DataBar {
@@ -7084,6 +7144,32 @@ fn deduplicate(values: Vec<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extended_icon_rules_warn_by_worksheet_not_by_cell() {
+        let xml = r#"<worksheet xmlns:a="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:b="http://schemas.microsoft.com/office/excel/2006/main">
+          <extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><a:conditionalFormattings>
+            <a:conditionalFormatting><a:cfRule type="iconSet"><a:iconSet iconSet="3Stars"/></a:cfRule><b:sqref>B2:B5 D2:D5</b:sqref></a:conditionalFormatting>
+            <a:conditionalFormatting><a:cfRule type="dataBar"><a:dataBar/></a:cfRule><b:sqref>A1:A2</b:sqref></a:conditionalFormatting>
+            <a:conditionalFormatting><a:cfRule type="iconSet"><a:iconSet custom="1"><a:cfIcon iconSet="NoIcons" iconId="0"/></a:iconSet></a:cfRule><b:sqref>F2:F6</b:sqref></a:conditionalFormatting>
+          </a:conditionalFormattings></ext></extLst></worksheet>"#;
+        let mut warnings = vec![];
+        assert!(
+            parse_conditional_rules(xml.as_bytes(), 1000, &mut warnings)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("B2:B5, D2:D5, F2:F6"));
+        assert!(warnings[0].contains("x14 iconSet"));
+        warnings.clear();
+        let other = xml.replace(
+            "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main",
+            "urn:other",
+        );
+        parse_conditional_rules(other.as_bytes(), 1000, &mut warnings).unwrap();
+        assert!(warnings.is_empty());
+    }
 
     #[test]
     fn phonetic_guides_are_not_part_of_cell_text() {
