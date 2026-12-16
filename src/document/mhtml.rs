@@ -18,9 +18,8 @@ use crate::document::html::{
     HtmlBlock, first_html_base_href, parse_html_blocks_with_inline_images_resolved_budgeted,
     render_blocks_to_pages,
 };
-use crate::document::mime_images::{
-    MimeImageResources, collect_mime_images_with_uri_resolution, resolve_mime_uri,
-};
+use crate::document::inline_image::resolve_mime_uri;
+use crate::document::mime_images::{MimeImageResources, collect_mime_images_with_uri_resolution};
 use crate::error::{Error, Result};
 use crate::ir::Page;
 
@@ -387,10 +386,6 @@ fn push_mhtml_warning_once(warnings: &mut Vec<String>, warning: impl Into<String
     if !warnings.contains(&warning) {
         warnings.push(warning);
     }
-}
-
-pub(crate) fn image_dimensions(bytes: &[u8], mime: &str) -> Option<(u32, u32)> {
-    crate::document::mime_images::image_dimensions(bytes, mime)
 }
 
 fn clean_text(text: &str) -> String {

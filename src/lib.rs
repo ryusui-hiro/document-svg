@@ -39,6 +39,7 @@ pub mod counterexample;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod deck;
 pub mod diagram;
+mod digest;
 pub mod document;
 mod drawio;
 mod error;
@@ -99,6 +100,7 @@ pub mod work_ir;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workcard;
 pub mod workspace;
+mod xml_escape;
 
 pub use capabilities::{Capabilities, Runtime, capabilities};
 pub use convert::{
