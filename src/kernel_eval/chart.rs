@@ -5,17 +5,11 @@ use std::fmt::Write as _;
 
 use super::evaluate::{cost_value, quality_value};
 use super::model::{Front, Report};
+use crate::xml_escape::quoted as escape;
 
 const PANEL_WIDTH: f64 = 520.0;
 const PANEL_HEIGHT: f64 = 280.0;
 const MARGIN: f64 = 56.0;
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
 
 fn number(value: f64) -> String {
     if value == 0.0 {

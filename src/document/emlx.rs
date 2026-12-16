@@ -3,12 +3,18 @@
 //! The decimal byte-count line is used to isolate the RFC 5322/MIME message;
 //! optional Apple property-list metadata is ignored and never interpreted.
 
+// Without the `mail` feature only the format sniffer here is used.
+#![cfg_attr(not(feature = "mail"), allow(dead_code, unused_imports))]
+
 use std::path::Path;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
-use crate::document::eml::{self, MAX_EML_BYTES};
+use crate::document::MAX_EML_BYTES;
+#[cfg(feature = "mail")]
+use crate::document::eml;
 use crate::error::{Error, Result};
 
+#[cfg(feature = "mail")]
 pub(crate) fn convert(
     path: &Path,
     options: &ConvertOptions,

@@ -5,8 +5,6 @@ use std::io::{BufReader, Cursor, Read};
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 
-use super::{parse_dxf, render_dxf_to_page};
-
 pub(crate) const BINARY_DXF_SENTINEL: &[u8; 22] = b"AutoCAD Binary DXF\r\n\x1a\0";
 const MAX_BINARY_DXF_OUTPUT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_BINARY_DXF_INPUT_BYTES: u64 = 256 * 1024 * 1024;
@@ -38,11 +36,7 @@ pub(crate) fn convert<R: Read>(
         )));
     }
     let ascii = decode(&bytes)?;
-    let document = parse_dxf(BufReader::new(Cursor::new(ascii)))?;
-    let mut warnings = Vec::new();
-    let page = render_dxf_to_page(&document, &mut warnings)?;
-    sink.consume(page)?;
-    Ok(warnings)
+    super::convert(BufReader::new(Cursor::new(ascii)), options, sink)
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<Vec<u8>> {
