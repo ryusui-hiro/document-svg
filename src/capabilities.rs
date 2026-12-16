@@ -292,6 +292,34 @@ impl Capabilities {
     }
 }
 
+/// The catalog describes the default build. Keep stable identifiers and
+/// fidelity tiers even when the reader is absent, but do not suggest trying
+/// a path for a format this binary can only detect.
+fn build_input_formats(runtime: Runtime) -> Vec<InputFormat> {
+    let mut formats = input_formats(runtime);
+    for format in &mut formats {
+        let missing = match format.id.as_str() {
+            "office:eml" | "office:emlx" | "office:mbox" | "office:mht"
+                if !cfg!(feature = "mail") =>
+            {
+                "mail"
+            }
+            "raster:dcm" | "raster:sr.dcm" | "raster:dicomdir" if !cfg!(feature = "dicom") => {
+                "dicom"
+            }
+            "cad:las" | "cad:e57" if !cfg!(feature = "pointcloud") => "pointcloud",
+            _ => continue,
+        };
+        format.routes.path = Support::Unsupported;
+        format.convertible = Support::Unsupported;
+        format.text_positions = Support::Unsupported;
+        format.reasons = vec![format!(
+            "this build detects the format but cannot convert it; rebuild document-svg with the `{missing}` feature (--features {missing})"
+        )];
+    }
+    formats
+}
+
 /// The capability table of this build for `runtime`.
 pub fn capabilities(runtime: Runtime) -> Capabilities {
     Capabilities {
@@ -309,7 +337,7 @@ pub fn capabilities(runtime: Runtime) -> Capabilities {
             revision_source: revision_source(),
         },
         operations: operations(runtime),
-        input_formats: input_formats(runtime),
+        input_formats: build_input_formats(runtime),
         unlisted_input_formats: Support::Unsupported,
         output_formats: output_formats(runtime),
         limits: limits(runtime),
@@ -2534,6 +2562,58 @@ mod tests {
             }
             assert_ne!(format.semantic_info, Support::Supported, "{}", format.id);
             assert_ne!(format.text_positions, Support::Supported, "{}", format.id);
+        }
+    }
+
+    #[test]
+    fn path_formats_with_and_without_the_optional_readers() {
+        for runtime in Runtime::ALL {
+            let table = capabilities(runtime);
+            for (feature, enabled, ids) in [
+                (
+                    "mail",
+                    cfg!(feature = "mail"),
+                    &["office:eml", "office:emlx", "office:mbox", "office:mht"][..],
+                ),
+                (
+                    "dicom",
+                    cfg!(feature = "dicom"),
+                    &["raster:dcm", "raster:sr.dcm", "raster:dicomdir"][..],
+                ),
+                (
+                    "pointcloud",
+                    cfg!(feature = "pointcloud"),
+                    &["cad:las", "cad:e57"][..],
+                ),
+            ] {
+                for &id in ids {
+                    let row = table.input_formats.iter().find(|f| f.id == id);
+                    if runtime == Runtime::Wasm {
+                        assert!(row.is_none(), "{id}");
+                        continue;
+                    }
+                    let row = row.unwrap_or_else(|| panic!("{runtime:?} {id}"));
+                    let expected = if enabled {
+                        Support::Supported
+                    } else {
+                        Support::Unsupported
+                    };
+                    assert_eq!(row.routes.path, expected, "{runtime:?} {id}");
+                    assert_eq!(row.routes.bytes, Support::Unsupported, "{id}");
+                    assert_eq!(row.convertible, expected, "{id}");
+                    if !enabled {
+                        assert_eq!(row.text_positions, Support::Unsupported, "{id}");
+                        assert_eq!(row.semantic_info, Support::Unsupported, "{id}");
+                        assert!(
+                            row.reasons
+                                .iter()
+                                .any(|s| s.contains(&format!("--features {feature}"))),
+                            "{id}: {:?}",
+                            row.reasons
+                        );
+                    }
+                }
+            }
         }
     }
 
