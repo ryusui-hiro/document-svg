@@ -59,6 +59,7 @@ use sha2::{Digest, Sha256};
 
 use super::policy::{find, sent, writes};
 use super::{McpOptions, Server, ToolPolicy};
+use crate::digest::hex;
 use crate::prompt::approx_tokens;
 
 /// The estimated tokens one output may hold unless told: well under the
@@ -555,10 +556,6 @@ fn video_record(output: &Value) -> Option<Value> {
         .filter(|part| part.starts_with('{'))
         .filter_map(|part| serde_json::from_str::<Value>(part).ok())
         .find(|value| value["schema"] == crate::motion::video::RECORD_SCHEMA)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Serve bridge requests from `input` until it closes.
