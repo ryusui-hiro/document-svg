@@ -27,6 +27,7 @@ docsvg fabricate --plan out/fabrication.json --set thickness=8 --output out-8mm
 
 ```text
 Part: 120.0000 x 60.0000 x 3.0000 mm, 1 body, 2 hole(s), volume 21365.2365 mm^3
+- Warning dxf-r12-units [profile.dxf]: DXF R12 tools may ignore or drop unit headers. Import as mm (fabrication.json frame.unit) and verify dimensions.
 Wrote fabrication.json (operation-history, fabrication-json): not read back
 Wrote part.stl (mesh, stl): read back within tolerance
 Wrote profile.dxf (profile2d, dxf): read back within tolerance
@@ -115,6 +116,8 @@ SVG の `px`、`pt`、単位なしの長さは画面やページの単位で、�
 | `part.glb` | `mesh` | メートル単位、Y 軸が上の閉じたメッシュ。glTF 2.0 として読み込みます。 |
 | `profile.dxf` | `profile2d` | 配置前の 2D 切断輪郭（DXF R12。`$INSUNITS` を設定し、穴はレイヤー `CUT_INNER`、丸穴は円） |
 | `preview.svg` | `visual-preview` | 見るための上面図。製作用のファイルではありません |
+
+**DXF の読み込み単位を確認してください。** 元の輪郭と一緒に `fabrication.json` を保管し、入力図面の単位ではなく `frame.unit` を指定します。読み戻しで確認するのは書き出し直後のファイルです。R12 対応ソフトによっては `$INSUNITS` を無視したり、座標を変えずに再保存しても `$INSUNITS` と `$MEASUREMENT` が消えたりします。例えば幅 120 mm の板を `--unit in` で出力すると、幅の値は約 4.724409 です。インチで読み込み、ミリ換算で 4.724409 mm ではなく 120 mm になることを確認します。
 
 メッシュと DXF は、書き出したコードと共通部分のない読み取り器でディスクから読み戻して測ります。幅、奥行き、厚さ、体積、すべての辺が同じ向きの 2 つの三角形をつないでいるか、厚さの半分の断面から得る本体と穴の数、各穴の中心と直径です。比較結果は `result.outputs[].readback` に保存し、許容誤差より大きな差があると状態は `readback-failed` になります。STEP などの B-rep ソリッドは書き出しません（`capabilities.brep` は false）。
 

@@ -27,6 +27,7 @@ The command prints the size of the part, every finding, each file with what it i
 
 ```text
 Part: 120.0000 x 60.0000 x 3.0000 mm, 1 body, 2 hole(s), volume 21365.2365 mm^3
+- Warning dxf-r12-units [profile.dxf]: DXF R12 tools may ignore or drop unit headers. Import as mm (fabrication.json frame.unit) and verify dimensions.
 Wrote fabrication.json (operation-history, fabrication-json): not read back
 Wrote part.stl (mesh, stl): read back within tolerance
 Wrote profile.dxf (profile2d, dxf): read back within tolerance
@@ -115,6 +116,8 @@ A number may be a value or `{"param": "thickness"}`, the name of an entry in `pa
 | `part.glb` | `mesh` | Closed mesh in metres, Y up. Import it as glTF 2.0. |
 | `profile.dxf` | `profile2d` | The 2D cutting outline (DXF R12, `$INSUNITS` set, holes on layer `CUT_INNER`, round holes as circles), before placement |
 | `preview.svg` | `visual-preview` | A top view to look at; not a manufacturing file |
+
+**Check the DXF import unit.** Keep `fabrication.json` with the original profile and use `frame.unit`, not the source drawing’s unit. Read-back checks the file just written. R12 tools may ignore `$INSUNITS` or drop it and `$MEASUREMENT` on re-save without changing any coordinates. For example, a 120 mm plate exported with `--unit in` is about 4.724409 drawing units wide. Import it as inches and confirm the width is 120 mm after conversion, not 4.724409 mm.
 
 Each mesh and DXF is read back from disk by a reader that shares no code with its writer and measured: width, depth, thickness, volume, whether every edge joins two triangles wound the same way, and a cross-section at half the thickness that gives the number of bodies and holes and each hole's centre and diameter. The comparisons are stored in `result.outputs[].readback`; a difference larger than the tolerance makes the status `readback-failed`. No STEP or other B-rep solid is written (`capabilities.brep` is false).
 
