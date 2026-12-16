@@ -382,7 +382,8 @@ fn load_local_html_image(
         );
         return Ok(None);
     };
-    let Some((width, height)) = crate::document::mhtml::image_dimensions(&bytes, mime) else {
+    let Some((width, height)) = crate::document::inline_image::image_dimensions(&bytes, mime)
+    else {
         push_html_warning_once(warnings, "invalid local PNG/JPEG images were omitted");
         return Ok(None);
     };
@@ -813,6 +814,8 @@ pub(crate) fn collect_html_image_sources_with_limit(
     Ok((sources, exceeded_limit))
 }
 
+// Only the MHTML reader calls this outside tests.
+#[cfg_attr(not(feature = "mail"), allow(dead_code))]
 pub(crate) fn first_html_base_href(
     html: &str,
     max_events: usize,
@@ -921,6 +924,8 @@ pub(crate) fn parse_html_blocks_with_inline_images_budgeted(
     )
 }
 
+// Only the MHTML reader calls this outside tests.
+#[cfg_attr(not(feature = "mail"), allow(dead_code))]
 pub(crate) fn parse_html_blocks_with_inline_images_resolved_budgeted(
     html: &str,
     max_events: usize,
@@ -1351,7 +1356,7 @@ fn parse_html_blocks_with_inline_images_impl(
                                     .or_else(|| {
                                         inline_image_base_uri
                                             .and_then(|base| {
-                                                crate::document::mime_images::resolve_mime_uri(
+                                                crate::document::inline_image::resolve_mime_uri(
                                                     base, &source,
                                                 )
                                             })

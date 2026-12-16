@@ -9,6 +9,7 @@ use super::model::{PrimitiveKind, RobotSketch};
 use super::policy::PolicyProfile;
 use crate::ir::Matrix;
 use crate::sdk::geometry::{apply, invert};
+pub(crate) use crate::xml_escape::markup as escape;
 
 /// The id of the `<metadata>` element that carries the sketch JSON.
 pub const SKETCH_METADATA_ID: &str = "docsvg-robot-sketch";
@@ -83,21 +84,6 @@ pub struct SketchRenderBundle {
     pub view_box: [f64; 4],
     pub elements: Vec<ElementMapping>,
     pub warnings: Vec<String>,
-}
-
-pub(crate) fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 fn matrix_text(m: Matrix) -> String {

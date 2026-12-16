@@ -5,7 +5,7 @@
 //! in memory only; fonts, images, scripts, links and external resources are
 //! never extracted, resolved or executed.
 
-use std::io::{Cursor, Read, Seek};
+use std::io::Cursor;
 use std::path::Path;
 
 use zip::ZipArchive;
@@ -14,6 +14,7 @@ use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
+use crate::ooxml::zip_budget::ZipBudget;
 use crate::table::{TableAlign, TableData};
 
 const MAX_IDML_BYTES: u64 = 256 * 1024 * 1024;
@@ -70,6 +71,10 @@ impl PageConsumer for IdmlPageSink<'_> {
 }
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
+    // Reading the whole file only to find it is not a ZIP is costly.
+    if !crate::ooxml::may_be_zip_archive(path) {
+        return false;
+    }
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };
@@ -120,7 +125,7 @@ pub(crate) fn convert(
         entries: archive.len(),
         ..Summary::default()
     };
-    let mut expanded_bytes = 0_u64;
+    let mut budget = ZipBudget::new("IDML", MAX_IDML_ENTRY_BYTES, MAX_IDML_EXPANDED_BYTES);
     let mut designmap_seen = false;
     let mut xml_names = Vec::new();
     for index in 0..archive.len() {
@@ -172,7 +177,7 @@ pub(crate) fn convert(
         ));
     }
     for name in xml_names {
-        let data = read_entry(&mut archive, &name, &mut expanded_bytes)?;
+        let data = budget.read_named(&mut archive, &name)?;
         summary.xml_parts = summary.xml_parts.saturating_add(1);
         let root = parse_xml_tree(
             &data,
@@ -250,37 +255,6 @@ pub(crate) fn convert(
     };
     render_blocks_to_pages(&blocks, &mut page_sink, options)?;
     Ok(warnings)
-}
-
-fn read_entry<R: Read + Seek>(
-    archive: &mut ZipArchive<R>,
-    name: &str,
-    expanded_bytes: &mut u64,
-) -> Result<Vec<u8>> {
-    let mut entry = archive.by_name(name)?;
-    let declared = entry.size();
-    if declared > MAX_IDML_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "IDML entry '{name}' exceeds {MAX_IDML_ENTRY_BYTES} bytes"
-        )));
-    }
-    let mut data = Vec::with_capacity(declared.min(MAX_IDML_ENTRY_BYTES) as usize);
-    entry
-        .by_ref()
-        .take(MAX_IDML_ENTRY_BYTES.saturating_add(1))
-        .read_to_end(&mut data)?;
-    if data.len() as u64 > MAX_IDML_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "IDML entry '{name}' expands beyond {MAX_IDML_ENTRY_BYTES} bytes"
-        )));
-    }
-    *expanded_bytes = expanded_bytes.saturating_add(data.len() as u64);
-    if *expanded_bytes > MAX_IDML_EXPANDED_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "IDML expanded XML exceeds {MAX_IDML_EXPANDED_BYTES} bytes"
-        )));
-    }
-    Ok(data)
 }
 
 fn validate_entry_name(name: &str) -> Result<()> {

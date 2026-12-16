@@ -32,8 +32,6 @@ pub use reader::{
     extract_embedded_source, parse_svg_elements,
 };
 
-#[cfg(test)]
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 
@@ -42,6 +40,7 @@ use crate::ir::{
     ClipPath, ImageColorEffect, LineCap, LineJoin, Matrix, Node, Page, Paint, Stroke, TextAnchor,
     TilingPatternDefinition,
 };
+use crate::xml_escape::{attr as escape_attr, text as escape_text};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SvgOptions {
@@ -1599,125 +1598,6 @@ fn number(value: f64, precision: usize) -> String {
     out
 }
 
-fn escape_text(value: &str) -> Escaped<'_> {
-    Escaped {
-        value,
-        attribute: false,
-    }
-}
-
-fn escape_attr(value: &str) -> Escaped<'_> {
-    Escaped {
-        value,
-        attribute: true,
-    }
-}
-
-/// A value written with XML escaping straight into the output, so that a
-/// font family such as `Calibri, 'Yu Gothic'`, repeated on every run of a
-/// worksheet, is not copied into a fresh string each time it is escaped.
-/// Writes exactly what [`escape_xml`] returns.
-struct Escaped<'a> {
-    value: &'a str,
-    attribute: bool,
-}
-
-impl std::fmt::Display for Escaped<'_> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let attribute = self.attribute;
-        let bytes = self.value.as_bytes();
-        let needs_escaping = bytes.iter().enumerate().any(|(index, &byte)| {
-            matches!(byte, b'&' | b'<' | b'>' | 0..=8 | 11 | 12 | 14..=31)
-                || (attribute && matches!(byte, b'"' | b'\'' | b'\t' | b'\n' | b'\r'))
-                || is_noncharacter_at(bytes, index)
-        });
-        if !needs_escaping {
-            return formatter.write_str(self.value);
-        }
-        let mut start = 0;
-        let mut index = 0;
-        // Every byte that needs escaping is ASCII, or the lead byte of
-        // U+FFFE or U+FFFF, so it never falls inside a multi-byte character
-        // and the slices between them stay valid.
-        while index < bytes.len() {
-            let byte = bytes[index];
-            if is_noncharacter_at(bytes, index) {
-                formatter.write_str(&self.value[start..index])?;
-                index += 3;
-                start = index;
-                continue;
-            }
-            let replacement = match byte {
-                b'&' => "&amp;",
-                b'<' => "&lt;",
-                b'>' => "&gt;",
-                b'"' if attribute => "&quot;",
-                b'\'' if attribute => "&apos;",
-                b'\t' if attribute => "&#9;",
-                b'\n' if attribute => "&#10;",
-                b'\r' if attribute => "&#13;",
-                0..=8 | 11 | 12 | 14..=31 => "",
-                _ => {
-                    index += 1;
-                    continue;
-                }
-            };
-            formatter.write_str(&self.value[start..index])?;
-            formatter.write_str(replacement)?;
-            index += 1;
-            start = index;
-        }
-        formatter.write_str(&self.value[start..])
-    }
-}
-
-/// Whether `bytes[index..]` starts with U+FFFE or U+FFFF (`EF BF BE` or
-/// `EF BF BF` in UTF-8). XML 1.0 does not allow either character anywhere
-/// in a document, so a reader refuses the whole page if one is written.
-fn is_noncharacter_at(bytes: &[u8], index: usize) -> bool {
-    bytes[index] == 0xEF
-        && bytes.get(index + 1) == Some(&0xBF)
-        && matches!(bytes.get(index + 2), Some(0xBE | 0xBF))
-}
-
-/// The escaping rules as a value, kept as the reference the streaming
-/// [`Escaped`] is tested against.
-#[cfg(test)]
-fn escape_xml(value: &str, attribute: bool) -> Cow<'_, str> {
-    // In particular, embedded image data and path strings usually need no
-    // escaping. Borrow them instead of copying multi-megabyte values once
-    // for each href attribute.
-    let needs_escaping = value.bytes().any(|byte| {
-        matches!(byte, b'&' | b'<' | b'>' | 0..=8 | 11 | 12 | 14..=31)
-            || (attribute && matches!(byte, b'"' | b'\'' | b'\t' | b'\n' | b'\r'))
-    }) || value.contains(['\u{fffe}', '\u{ffff}']);
-    if !needs_escaping {
-        return Cow::Borrowed(value);
-    }
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' if attribute => escaped.push_str("&quot;"),
-            '\'' if attribute => escaped.push_str("&apos;"),
-            // A reader turns literal tabs and newlines inside an attribute
-            // into spaces, so anything meant to survive the trip has to be
-            // written as a character reference.
-            '\t' if attribute => escaped.push_str("&#9;"),
-            '\n' if attribute => escaped.push_str("&#10;"),
-            '\r' if attribute => escaped.push_str("&#13;"),
-            '\t' | '\n' | '\r' => escaped.push(character),
-            // Not XML characters: a reader refuses the whole document.
-            '\u{fffe}' | '\u{ffff}' => {}
-            value if value >= ' ' => escaped.push(value),
-            _ => {}
-        }
-    }
-    Cow::Owned(escaped)
-}
-
 pub(crate) fn convert(
     path: &std::path::Path,
     options: &crate::convert::ConvertOptions,
@@ -2077,47 +1957,6 @@ mod tests {
             root_view_box_transform(r#"<svg viewBox="0 0 10 10"/>"#, 10.0, 10.0),
             IDENTITY
         );
-    }
-
-    #[test]
-    fn escaping_preserves_xml_rules_and_borrows_plain_values() {
-        assert_eq!(
-            escape_xml("日本語<&>\"'\0\t", false),
-            "日本語&lt;&amp;&gt;\"'\t"
-        );
-        assert_eq!(
-            escape_xml("中文<&>\"'\u{b}\n", true),
-            "中文&lt;&amp;&gt;&quot;&apos;&#10;"
-        );
-        assert_eq!(
-            escape_xml("A\u{fffe}B\u{ffff}C\u{fffd}", false),
-            "ABC\u{fffd}"
-        );
-        assert!(matches!(
-            escape_xml("data:image/png;base64,AAAA", true),
-            Cow::Borrowed(_)
-        ));
-        assert!(matches!(
-            escape_xml("plain 日本語", false),
-            Cow::Borrowed(_)
-        ));
-        // The writer's streaming escape writes exactly what `escape_xml` does.
-        for value in [
-            "plain",
-            "日本語<&>\"'\0\t\n\r\u{b}\u{7f}",
-            "Calibri, 'Yu Gothic', sans-serif",
-            "&&<<>>",
-            "",
-            "a\u{1}b\u{1f}c",
-            "a\u{fffe}b\u{ffff}c\u{fffd}\u{10ffff}",
-            "\u{ffff}",
-            "\u{fffe}<\u{ffef}",
-        ] {
-            for attribute in [false, true] {
-                let streamed = Escaped { value, attribute }.to_string();
-                assert_eq!(streamed, escape_xml(value, attribute), "{value:?}");
-            }
-        }
     }
 
     #[test]

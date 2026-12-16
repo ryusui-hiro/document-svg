@@ -77,6 +77,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/vectorize/` | Tracing PNG, JPEG and other raster images into vector paths |
 | `src/jpeg2000.rs` | Reading the header of a JPEG 2000 image, within limits |
 | `src/library.rs` | The library of converted files behind `docsvg library`: entry folders, ids from the source's SHA-256 and the drawing options, lookup by title, tag or contents |
+| `src/digest.rs` | SHA-256 and lower-case hex, shared by the library, manifests, templates, motion, review and MCP |
 | `src/prompt.rs` | Pages ready for a model's prompt behind `docsvg prompt`: text with positions in reading order, compact SVG, a rough token count and a page budget |
 | `src/check.rs`, `src/check/` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page (a `<use>` where it is drawn), text overflowing its box or overlapping (captions by when they are shown) |
 | `src/layered/` | Layered design assets made from one picture, behind `docsvg layered`: the versioned layer asset format, loading and validation through the shared SVG checks, composition with per-layer ids, extraction of one part with its definitions, the side-by-side preview, move, hide, recolour, text and trace edits, SVG, PNG and Office export with what stays a picture, the review of low-confidence text, unresolved fonts and inferred splits, import of a source's own groups, evaluation, and the adapter interface for inferred structure |
@@ -103,7 +104,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/sketch_cli.rs` | The `docsvg sketch` subcommands |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
-| `src/mcp/` | The other ways to reach those tools: `policy.rs` (which tools are offered, `--read-only` and `--allow-tool`, and the size of a result), `http.rs` (Streamable HTTP on loopback with a bearer token, Origin and Host checks and limits), `responses.rs` (the Responses API function-tool bridge with its call log) |
+| `src/mcp/` | The other ways to reach those tools: `policy.rs` (which tools are offered, `--read-only` and `--allow-tool`, and the size of a result), `http.rs` (Streamable HTTP on loopback with a bearer token, Origin and Host checks and limits), `responses.rs` (the Responses API function-tool bridge with its call log); and tool groups split out of `mcp.rs`, each with its schemas beside its handlers: `workspace.rs` (`workspace_render`, `workspace_query`, `workspace_apply`) |
 | `src/mcp_cli.rs` | The transport options of `docsvg mcp` |
 | `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
 | `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
@@ -124,6 +125,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
 | `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
+| `src/xml_escape.rs` | Escaping text written into XML and SVG, shared by every writer: `text` and `attr` for SVG, and `markup`, `quoted` and `single_line` for overlays, draw.io, templates and `reverse`; characters XML does not allow are dropped |
 
 > [!TIP]
 > To find the reader for an extension, search `src/convert.rs` for it in quotes, for example `"dxf" =>`. The arm of the `match format` in `convert_path_with` then names the reader's module.
