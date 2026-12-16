@@ -42,6 +42,10 @@ jobs:
           # debug data for every test executable.
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
       - run: cargo +1.93.0 clippy --workspace --all-targets --locked -- -D warnings
+      - name: Library without optional formats
+        run: |
+          cargo +1.93.0 clippy -p document-svg --lib --tests --locked --no-default-features -- -D warnings
+          cargo +1.93.0 test -p document-svg --lib --locked --no-default-features mail_formats_without_the_mail_feature
       - name: Node native build and tests
         working-directory: bindings/node
         run: |

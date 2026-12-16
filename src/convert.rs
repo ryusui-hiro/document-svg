@@ -3717,10 +3717,20 @@ pub(crate) fn convert_path_with(
         SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
         SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
         SourceFormat::Mobi => crate::document::mobi::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Emlx => crate::document::emlx::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Mbox => crate::document::mbox::convert(input, options, sink)?,
+        #[cfg(feature = "mail")]
         SourceFormat::Mhtml => crate::document::mhtml::convert(input, options, sink)?,
+        #[cfg(not(feature = "mail"))]
+        SourceFormat::Eml | SourceFormat::Emlx | SourceFormat::Mbox | SourceFormat::Mhtml => {
+            return Err(Error::Unsupported(format!(
+                "{format} input needs document-svg built with the `mail` feature"
+            )));
+        }
         SourceFormat::Mets => crate::document::mets::convert(input, options, sink)?,
         SourceFormat::Msg => crate::document::msg::convert(input, options, sink)?,
         SourceFormat::Ical => crate::document::ical::convert(input, options, sink)?,
@@ -4717,5 +4727,26 @@ mod tests {
         assert!(!crate::document::openscad::looks_like_prefix(
             b"<svg xmlns=\"http://www.w3.org/2000/svg\"><g transform=\"rotate(5)\"/>;</svg>"
         ));
+    }
+
+    #[cfg(all(not(feature = "mail"), not(target_arch = "wasm32")))]
+    #[test]
+    fn mail_formats_without_the_mail_feature_say_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("note.eml");
+        fs::write(
+            &input,
+            b"From: a@example.test\r\nSubject: Hi\r\n\r\nHello\r\n",
+        )
+        .unwrap();
+        assert_eq!(SourceFormat::detect(&input).unwrap(), SourceFormat::Eml);
+        let error = convert_path(
+            &input,
+            directory.path().join("out"),
+            &ConvertOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("`mail` feature"), "{error}");
     }
 }
