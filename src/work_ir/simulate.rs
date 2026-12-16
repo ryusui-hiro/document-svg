@@ -14,6 +14,7 @@ use super::run::{SendOutcome, WorkAdapter};
 use super::{SCHEMA_VERSION, round6};
 use crate::ir::{Matrix, compose};
 use crate::sdk::geometry::{apply, invert};
+use crate::xml_escape::quoted as escape;
 
 /// Faults to put into a simulation, to see what a resume does.
 #[derive(Clone, Debug, Default)]
@@ -273,13 +274,6 @@ pub fn compare(
 fn number(value: f64) -> String {
     let rounded = (value * 100.0).round() / 100.0 + 0.0;
     format!("{rounded}")
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// The page with the trace drawn over it, as one SVG: traces in blue

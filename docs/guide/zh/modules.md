@@ -125,6 +125,7 @@ src/
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
 | `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
+| `src/xml_escape.rs` | 写入 XML 和 SVG 的文本转义，所有写出共用：SVG 用的 `text` 和 `attr`，覆盖层、draw.io、模板和 `reverse` 用的 `markup`、`quoted`、`single_line`；XML 不允许的字符会被丢弃 |
 
 > [!TIP]
 > 要找某个扩展名对应的读取器，请在 `src/convert.rs` 中搜索带引号的扩展名，例如 `"dxf" =>`。然后 `convert_path_with` 中 `match format` 的对应分支会给出该读取器的模块。

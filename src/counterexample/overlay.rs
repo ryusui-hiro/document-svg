@@ -8,6 +8,7 @@ use super::model::{Case, CaseStatus, DatasetSummary, Falsification};
 use super::vary::{anchor, start};
 use crate::error::{Error, Result};
 use crate::simtest::{Contract, Geometry, Point, TestResult, YAxis, overlay, read_trace};
+use crate::xml_escape::single_line as escape;
 
 /// The id of the group a case's changes are drawn in.
 pub const CASE_GROUP_ID: &str = "docsvg-counterexample";
@@ -387,21 +388,4 @@ fn number(value: f64) -> String {
     let text = format!("{value:.4}");
     let text = text.trim_end_matches('0').trim_end_matches('.').to_string();
     if text == "-0" { "0".into() } else { text }
-}
-
-fn escape(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&apos;"),
-            '\t' | '\n' | '\r' => escaped.push(' '),
-            character if character < ' ' || matches!(character, '\u{fffe}' | '\u{ffff}') => {}
-            character => escaped.push(character),
-        }
-    }
-    escaped
 }
