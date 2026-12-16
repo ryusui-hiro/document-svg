@@ -1066,11 +1066,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 /// The lowercase hex SHA-256 of `bytes`, to record which asset a motion was
 /// written for.
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::digest::sha256_hex(bytes)
 }
 
 // -------------------------------------------------------------- evaluation

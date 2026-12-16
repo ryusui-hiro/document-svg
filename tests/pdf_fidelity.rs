@@ -2796,3 +2796,29 @@ fn bare_japan1_cff_labels_use_cids_not_gids_or_utf16() {
         );
     }
 }
+
+#[test]
+fn sizes_fractional_crop_extents_in_points_before_rotation() {
+    let size = |crop: &str, unit: &str, rotation: i32| {
+        let page = convert(&PdfBuilder::new().finish_page(
+            "2 3 1 1 re f",
+            "",
+            &format!("/CropBox [{crop}] /UserUnit {unit} /Rotate {rotation}"),
+            "",
+        ));
+        page_size(&page.svg)
+    };
+    // A half-unit-wide crop is 12 points across, not a full 24-point unit.
+    for rotation in [0, 90, 180, 270] {
+        let (w, h) = if rotation == 90 || rotation == 270 {
+            ("48pt", "12pt")
+        } else {
+            ("12pt", "48pt")
+        };
+        assert_eq!(size("2 3 2.5 5", "24", rotation), (w.into(), h.into()));
+        assert_eq!(size("2 3 4 3.5", "24", rotation), (h.into(), w.into()));
+    }
+    // Preserve the ordinary minimum and the fallback for an empty crop.
+    assert_eq!(size("2 3 2.5 5", "1", 0), ("1pt".into(), "2pt".into()));
+    assert_eq!(size("2 3 2 5", "24", 0), ("4800pt".into(), "4800pt".into()));
+}

@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::convert::convert_path_into;
+use crate::digest::hex;
 use crate::{ConversionReport, ConvertOptions, Error, Result};
 
 /// The `entry.json` format this build writes and reads.
@@ -522,15 +523,6 @@ fn hash_file(path: &Path) -> Result<(String, u64)> {
         total += read as u64;
     }
     Ok((hex(&hasher.finalize()), total))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
 }
 
 fn options_record(options: &ConvertOptions) -> Result<OptionsRecord> {
