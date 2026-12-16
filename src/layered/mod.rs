@@ -44,6 +44,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+pub(crate) use crate::digest::sha256_hex;
+pub(crate) use crate::svg::color::parse_paint_color as parse_color;
+
 pub use compose::{
     Composition, DrawnAs, LayerReport, Preview, compose, extract, preview, render_png,
 };
@@ -257,14 +260,6 @@ pub fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 /// Is `href` a reference this format refuses to follow: a URL, an absolute
 /// path or one that climbs out of the document's folder?
 fn is_external(href: &str) -> bool {
@@ -361,15 +356,6 @@ fn is_valid_id(id: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-}
-
-pub(crate) fn parse_color(value: &str) -> Option<svgtypes::Color> {
-    use std::str::FromStr;
-    let value = value.trim();
-    if value.is_empty() || value.eq_ignore_ascii_case("none") {
-        return None;
-    }
-    svgtypes::Color::from_str(value).ok()
 }
 
 fn is_paint(value: &str) -> bool {
