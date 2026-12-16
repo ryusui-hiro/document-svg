@@ -77,6 +77,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/vectorize/` | Tracing PNG, JPEG and other raster images into vector paths |
 | `src/jpeg2000.rs` | Reading the header of a JPEG 2000 image, within limits |
 | `src/library.rs` | The library of converted files behind `docsvg library`: entry folders, ids from the source's SHA-256 and the drawing options, lookup by title, tag or contents |
+| `src/digest.rs` | SHA-256 and lower-case hex, shared by the library, manifests, templates, motion, review and MCP |
 | `src/prompt.rs` | Pages ready for a model's prompt behind `docsvg prompt`: text with positions in reading order, compact SVG, a rough token count and a page budget |
 | `src/check.rs`, `src/check/` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page (a `<use>` where it is drawn), text overflowing its box or overlapping (captions by when they are shown) |
 | `src/layered/` | Layered design assets made from one picture, behind `docsvg layered`: the versioned layer asset format, loading and validation through the shared SVG checks, composition with per-layer ids, extraction of one part with its definitions, the side-by-side preview, move, hide, recolour, text and trace edits, SVG, PNG and Office export with what stays a picture, the review of low-confidence text, unresolved fonts and inferred splits, import of a source's own groups, evaluation, and the adapter interface for inferred structure |
