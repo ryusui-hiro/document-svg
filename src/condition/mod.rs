@@ -33,11 +33,11 @@ use std::path::{Path, PathBuf};
 
 use image::{GrayImage, Luma, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 pub use crate::check::PageRect;
 pub use composite::{Composite, CompositeOptions, CompositeReport, composite};
 
+use crate::digest::sha256_hex;
 use crate::reverse::{ParsedPage, draw_parsed_page, parse_page_for_drawing};
 use crate::{Error, Result};
 use select::Layout;
@@ -514,13 +514,6 @@ impl<'a> Source<'a> {
         }
         Ok(found)
     }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 fn root_view_box(svg: &str) -> Option<[f64; 4]> {
