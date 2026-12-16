@@ -167,6 +167,11 @@ pub(crate) fn convert_bytes(
             "PDF contains one or more embedded files. Their contents are not converted or included in page text.".into(),
         );
     }
+    if has_signature_data(&document) {
+        warnings.push(
+            "PDF contains signature data. This preview neither verifies nor preserves digital signatures. Verify the original PDF.".into(),
+        );
+    }
     let labels = labels::read(&document, pages.len(), &mut warnings);
     let mut consume = |mut page: Page| {
         if let Some(label) = labels.get(page.number - 1) {
@@ -347,8 +352,18 @@ fn render_page(
         .round() as i32;
     let rotation = rotation.rem_euclid(360);
     let (user_unit, user_unit_warning) = page_user_unit(document, page_id)?;
-    let source_width = (box_values[2] - box_values[0]).abs().max(1.0) * user_unit;
-    let source_height = (box_values[3] - box_values[1]).abs().max(1.0) * user_unit;
+    // An enlarged user-space unit can span many points. Apply the minimum
+    // in points, not in those units, while keeping the existing fallback
+    // for degenerate boxes and the behaviour of non-enlarged pages.
+    let extent = |span: f64| {
+        if user_unit > 1.0 && span > 0.0 {
+            (span * user_unit).max(1.0)
+        } else {
+            span.max(1.0) * user_unit
+        }
+    };
+    let source_width = extent((box_values[2] - box_values[0]).abs());
+    let source_height = extent((box_values[3] - box_values[1]).abs());
     let (width, height) = if matches!(rotation, 90 | 270) {
         (source_height, source_width)
     } else {
@@ -369,6 +384,11 @@ fn render_page(
     });
     if let Some(warning) = user_unit_warning {
         page.warn(warning);
+    }
+    if has_geospatial_viewport(document, page_id) {
+        page.warn(
+            "PDF viewport georeferencing was not applied; this preview uses page coordinates, not geographic coordinates",
+        );
     }
     let content_bytes = page_content_with_limit(document, page_id, content_limit)?;
     let fonts = build_font_decoders(document, page_id, content_limit, &mut page)?;
@@ -8703,6 +8723,32 @@ fn inherited_page_number(document: &Document, mut page_id: ObjectId, key: &[u8])
     None
 }
 
+/// Only inspect the page-local viewport declaration, not map data or CRS strings.
+/// A page may contain several inset maps; one warning covers all of them.
+fn has_geospatial_viewport(document: &Document, page_id: ObjectId) -> bool {
+    let Ok(viewports) = document
+        .get_dictionary(page_id)
+        .and_then(|page| page.get_deref(b"VP", document))
+        .and_then(Object::as_array)
+    else {
+        return false;
+    };
+    const MAX_VIEWPORTS_TO_INSPECT: usize = 4096;
+    viewports
+        .iter()
+        .take(MAX_VIEWPORTS_TO_INSPECT)
+        .any(|entry| {
+            document
+                .dereference(entry)
+                .and_then(|(_, viewport)| viewport.as_dict())
+                .and_then(|viewport| viewport.get_deref(b"Measure", document))
+                .and_then(Object::as_dict)
+                .and_then(|measure| measure.get_deref(b"Subtype", document))
+                .and_then(Object::as_name)
+                .is_ok_and(|name| name == b"GEO")
+        })
+}
+
 /// The page's /UserUnit, with a warning when it is unusable. PDF viewers
 /// draw a page whose UserUnit is missing its value, zero, negative or not a
 /// number at the default of 1, so it does not fail the page.
@@ -9051,6 +9097,63 @@ fn has_catalog_embedded_file(document: &Document) -> bool {
             let n = kids.len().min(nodes_left);
             stack.extend(kids[..n].iter().rev());
             nodes_left -= n;
+        }
+    }
+    false
+}
+
+/// Observe populated signature values, not the appearance of a seal. Only
+/// visit reachable form fields (including invisible ones), never old revisions
+/// or detached objects. This is not a check of the byte ranges or the signer.
+fn has_signature_data(document: &Document) -> bool {
+    const LIMIT: usize = 4096;
+    let Ok(fields) = document
+        .catalog()
+        .and_then(|catalog| catalog.get_deref(b"AcroForm", document))
+        .and_then(Object::as_dict)
+        .and_then(|form| form.get_deref(b"Fields", document))
+        .and_then(Object::as_array)
+    else {
+        return false;
+    };
+    let n = fields.len().min(LIMIT);
+    let mut stack: Vec<_> = fields[..n]
+        .iter()
+        .rev()
+        .map(|field| (field, false))
+        .collect();
+    let mut left = LIMIT - n;
+    let mut seen = HashSet::new();
+    while let Some((object, inherited)) = stack.pop() {
+        let Ok((id, Object::Dictionary(field))) = document.dereference(object) else {
+            continue;
+        };
+        if id.is_some_and(|id| !seen.insert(id)) {
+            continue;
+        }
+        let is_signature = if field.has(b"FT") {
+            field
+                .get_deref(b"FT", document)
+                .and_then(Object::as_name)
+                .is_ok_and(|name| name == b"Sig")
+        } else {
+            inherited
+        };
+        if is_signature
+            && let Ok(value) = field.get_deref(b"V", document).and_then(Object::as_dict)
+            && let Ok(Object::Array(ranges)) = value.get_deref(b"ByteRange", document)
+            && ranges.len() >= 4
+            && let Ok(Object::String(bytes, _)) = value.get_deref(b"Contents", document)
+            // Ignore empty and zero-filled signing placeholders without
+            // scanning arbitrary payloads or exposing them in the warning.
+            && bytes.iter().take(64).any(|&byte| byte != 0)
+        {
+            return true;
+        }
+        if let Ok(Object::Array(kids)) = field.get_deref(b"Kids", document) {
+            let n = kids.len().min(left);
+            stack.extend(kids[..n].iter().rev().map(|child| (child, is_signature)));
+            left -= n;
         }
     }
     false
@@ -9647,6 +9750,43 @@ mod font_test_data;
 mod tests {
     use super::*;
 
+    #[test]
+    fn signature_data_requires_reachable_populated_signature_fields() {
+        use lopdf::dictionary;
+        let mut doc = Document::new();
+        let value = doc.add_object(dictionary! {
+            "ByteRange" => vec![0.into(), 1.into(), 2.into(), 3.into()],
+            "Contents" => Object::string_literal(vec![1u8, 2, 3]),
+        });
+        let child = doc.add_object(dictionary! {
+            "Rect" => vec![0.into(), 0.into(), 0.into(), 0.into()],
+        });
+        let parent = doc.add_object(dictionary! {"FT" => "Sig"});
+        doc.get_dictionary_mut(parent)
+            .unwrap()
+            .set("Kids", vec![parent.into(), child.into()]);
+        let root = doc.add_object(dictionary! {
+            "Type" => "Catalog", "AcroForm" => dictionary! {"Fields" => vec![parent.into()]},
+        });
+        doc.trailer.set("Root", root);
+        assert!(!has_signature_data(&doc));
+        doc.get_dictionary_mut(child).unwrap().set("V", value);
+        assert!(has_signature_data(&doc));
+        doc.get_dictionary_mut(child).unwrap().set("FT", "Tx");
+        assert!(!has_signature_data(&doc));
+        doc.get_dictionary_mut(child).unwrap().set("FT", "Sig");
+        assert!(has_signature_data(&doc));
+        doc.get_dictionary_mut(value)
+            .unwrap()
+            .set("Contents", Object::string_literal(vec![0u8; 256]));
+        assert!(!has_signature_data(&doc));
+        doc.get_dictionary_mut(value)
+            .unwrap()
+            .set("Contents", Object::string_literal(vec![1u8]));
+        doc.get_dictionary_mut(value).unwrap().remove(b"ByteRange");
+        assert!(!has_signature_data(&doc));
+    }
+
     /// Thousands of pages sharing one heavy content stream each stay inside
     /// the per-page budgets; the document totals are what stop them.
     #[test]
@@ -9946,6 +10086,30 @@ mod tests {
             pdf_font_stack("Courier"),
             "'Courier', 'Courier New', 'Liberation Mono', monospace"
         );
+    }
+
+    #[test]
+    fn detects_only_page_local_geo_measurements_on_viewports() {
+        let mut doc = Document::with_version("1.7");
+        let rect = dictionary! { "Measure" => dictionary! { "Subtype" => "RL" } };
+        let direct = dictionary! { "Measure" => dictionary! { "Subtype" => "GEO" } };
+        let parent = doc.add_object(dictionary! { "VP" => vec![direct.clone().into()] });
+        let plain = doc.add_object(dictionary! {
+            "Parent" => parent, "Measure" => dictionary! { "Subtype" => "GEO" }
+        });
+        let ordinary = doc.add_object(dictionary! {
+            "VP" => vec![rect.clone().into(), dictionary! { "Subtype" => "GEO" }.into()]
+        });
+        assert!(!has_geospatial_viewport(&doc, plain));
+        assert!(!has_geospatial_viewport(&doc, ordinary));
+        assert!(has_geospatial_viewport(&doc, parent));
+
+        let subtype = doc.add_object(Object::Name(b"GEO".to_vec()));
+        let measurement = doc.add_object(dictionary! { "Subtype" => subtype });
+        let viewport = doc.add_object(dictionary! { "Measure" => measurement });
+        let array = doc.add_object(Object::Array(vec![rect.into(), viewport.into()]));
+        let page = doc.add_object(dictionary! { "VP" => array });
+        assert!(has_geospatial_viewport(&doc, page));
     }
 
     #[test]
