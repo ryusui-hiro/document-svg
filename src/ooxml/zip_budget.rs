@@ -63,6 +63,11 @@ impl ZipBudget {
         name: &str,
     ) -> Result<Vec<u8>> {
         let format = self.format;
+        if entry.is_dir() {
+            return Err(Error::InvalidInput(format!(
+                "{format} entry '{name}' is a folder, not a part"
+            )));
+        }
         let limit = self.max_entry_bytes;
         let declared = entry.size();
         if declared > limit {
@@ -150,6 +155,19 @@ mod tests {
                 .contains("TEST expanded entries exceed 15"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn rejects_a_folder_entry() {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .add_directory("Contents/", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let bytes = writer.finish().unwrap().into_inner();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut budget = ZipBudget::new("TEST", 16, 64);
+        let error = budget.read_named(&mut archive, "Contents/").unwrap_err();
+        assert!(error.to_string().contains("is a folder"), "{error}");
     }
 
     #[test]
