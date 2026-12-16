@@ -26,7 +26,7 @@ name = "docsvg"
 path = "src/main.rs"
 
 [features]
-default = ["mail", "dicom"]
+default = ["mail", "dicom", "pointcloud"]
 # EML, EMLX, MBOX and MHTML conversion. Without it these formats are still
 # detected, and converting one reports that the build leaves them out.
 mail = ["dep:mail-parser"]
@@ -40,6 +40,9 @@ dicom = [
     "dep:dicom-pixeldata",
     "dep:dicom-transfer-syntax-registry",
 ]
+# E57 and LAS/LAZ point clouds. Without it both are still recognised, and
+# converting one reports that the build leaves it out.
+pointcloud = ["dep:e57", "dep:las"]
 
 [dependencies]
 anyhow = "1.0.104"
@@ -50,7 +53,7 @@ cfb = "0.14.0"
 clap = { version = "4.6.6", features = ["derive"] }
 encoding_rs = "0.8.35"
 emf-core = { version = "0.1.0", default-features = false, features = ["svg"] }
-e57 = { version = "0.11.13", default-features = false }
+e57 = { version = "0.11.13", default-features = false, optional = true }
 flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
 gif = "0.14.2"
 hayro-ccitt = "0.3.0"
@@ -77,7 +80,7 @@ toml = { version = "1.1.6", default-features = false, features = ["parse", "serd
 unicode-normalization = "0.1.26"
 url = "2.5.9"
 yaml-rust2 = { version = "0.13.0", default-features = false }
-las = { version = "0.11.1", features = ["laz"] }
+las = { version = "0.11.1", features = ["laz"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `lopdf`'s encryption/recovery dependencies use `getrandom` for wasm-only
@@ -97,6 +100,12 @@ dicom-parser = { version = "0.10.0", optional = true }
 dicom-pixeldata = { version = "0.10.0", default-features = false, features = ["image", "jpeg", "rle", "openjp2"], optional = true }
 dicom-transfer-syntax-registry = { version = "0.10.0", default-features = false, optional = true }
 jpeg2k = { version = "0.10.1", default-features = false, features = ["openjp2"] }
+
+[dev-dependencies]
+# Integration tests write E57 and LAZ fixtures, also when the library is
+# built without the `pointcloud` feature.
+e57 = { version = "0.11.13", default-features = false }
+las = { version = "0.11.1", features = ["laz"] }
 
 [profile.release]
 codegen-units = 1
