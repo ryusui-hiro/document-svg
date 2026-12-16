@@ -13,7 +13,6 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::ir::{IDENTITY, Matrix, Node, Page, Paint, TextAnchor, compose};
 use crate::{ConvertOptions, Result};
@@ -407,13 +406,7 @@ pub struct IndexedPage {
 /// Lower-case hex SHA-256 of `bytes`.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let digest = Sha256::digest(bytes);
-    let mut text = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
+    crate::digest::sha256_hex(bytes)
 }
 
 /// The display identity [`DocumentManifest::rendition_id`] records for a

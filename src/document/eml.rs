@@ -20,7 +20,7 @@ use crate::document::mime_images::{MimeImageResources, collect_mime_images};
 use crate::error::{Error, Result};
 use crate::ir::Page;
 
-pub(crate) const MAX_EML_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) use crate::document::MAX_EML_BYTES;
 const MAX_EML_LINE_BYTES: usize = 1024 * 1024;
 const MAX_EML_LINES: usize = 1_000_000;
 const MAX_EML_HEADER_FIELDS: usize = 100_000;
