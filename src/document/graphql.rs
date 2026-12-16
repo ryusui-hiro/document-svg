@@ -21,8 +21,19 @@ const MAX_GRAPHQL_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
 pub(crate) fn looks_like_prefix(prefix: &[u8]) -> bool {
     let text = String::from_utf8_lossy(prefix);
+    // PlantUML also declares `interface Name`; its files open with `@start`.
+    if text
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .starts_with("@start")
+    {
+        return false;
+    }
     text.lines().any(|line| {
         let line = line.trim_start();
+        if line.starts_with("schema {") || line.starts_with("directive @") {
+            return true;
+        }
         [
             "type ",
             "interface ",
@@ -30,12 +41,34 @@ pub(crate) fn looks_like_prefix(prefix: &[u8]) -> bool {
             "enum ",
             "scalar ",
             "union ",
-            "schema {",
-            "directive @",
         ]
         .iter()
-        .any(|needle| line.starts_with(needle))
+        .any(|keyword| {
+            line.strip_prefix(keyword)
+                .is_some_and(type_definition_follows)
+        })
     })
+}
+
+/// Checks that a definition keyword is followed by a GraphQL name and then by
+/// what may follow that name in SDL, so lines such as `scalar per node: 1 t`
+/// in an EnSight case file are not taken for a schema.
+fn type_definition_follows(rest: &str) -> bool {
+    let rest = rest.trim_start();
+    let name_len = rest
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .unwrap_or(rest.len());
+    let name = &rest[..name_len];
+    if name.is_empty() || name.starts_with(|ch: char| ch.is_ascii_digit()) {
+        return false;
+    }
+    let after = rest[name_len..].trim_start();
+    after.is_empty()
+        || after.starts_with('{')
+        || after.starts_with('@')
+        || after.starts_with('=')
+        || after.starts_with('#')
+        || after.starts_with("implements")
 }
 
 struct GraphqlPageSink<'a> {

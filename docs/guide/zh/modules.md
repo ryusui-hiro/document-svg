@@ -77,6 +77,7 @@ src/
 | `src/vectorize/` | 把 PNG、JPEG 和其他栅格图像描摹为矢量路径 |
 | `src/jpeg2000.rs` | 在上限内读取 JPEG 2000 图像的头部 |
 | `src/library.rs` | `docsvg library` 背后的转换结果资料库：条目文件夹、由原文件 SHA-256 和绘制选项生成的 ID，以及按标题、标签或内容查找 |
+| `src/digest.rs` | SHA-256 和小写十六进制，供文件库、清单、模板、动效、审阅和 MCP 共用 |
 | `src/prompt.rs` | `docsvg prompt` 背后的提示词页面：按阅读顺序的带位置文本、压缩的 SVG、粗略的令牌数和页面预算 |
 | `src/check.rs`、`src/check/` | `docsvg check` 背后的检查：针对人或模型写出的 SVG，检查标记、不安全内容、页面外的图形（`<use>` 按其绘制位置）、溢出框或重叠的文字（字幕按显示时间） |
 | `src/layered/` | `docsvg layered` 背后由一张图片生成的可编辑分层素材：带版本的图层素材格式、经由共用 SVG 检查的读取与验证、带图层 ID 的合成、连同定义取出单个部件、与源图片并排的预览、移动/隐藏/换色/改字/描摹编辑、报告哪些仍是图片的 SVG/PNG/Office 导出、低置信度文字/未解析字体/推断拆分的审阅、导入源文档自身的分组、评估，以及推断结构的适配器接口 |
@@ -103,7 +104,7 @@ src/
 | `src/sketch_cli.rs` | 命令行的 `docsvg sketch` 子命令 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
-| `src/mcp/` | 访问这些工具的其他方式：`policy.rs`（提供哪些工具、`--read-only` 和 `--allow-tool`，以及结果的大小）、`http.rs`（回环地址上的 Streamable HTTP，带 Bearer 令牌、Origin 和 Host 检查及各项上限）、`responses.rs`（带调用日志的 Responses API 函数工具桥接） |
+| `src/mcp/` | 访问这些工具的其他方式：`policy.rs`（提供哪些工具、`--read-only` 和 `--allow-tool`，以及结果的大小）、`http.rs`（回环地址上的 Streamable HTTP，带 Bearer 令牌、Origin 和 Host 检查及各项上限）、`responses.rs`（带调用日志的 Responses API 函数工具桥接）；以及从 `mcp.rs` 拆出的工具组，每组的模式定义与处理代码放在同一文件：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`） |
 | `src/mcp_cli.rs` | `docsvg mcp` 的传输方式选项 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
@@ -120,10 +121,11 @@ src/
 | `src/binding/` | `docsvg binding` 背后的观测绑定：图纸元素与设备测点之间的约定、套用观测并确定状态和重新观测请求的评估、单位换算、状态叠加层、迁移到图纸新版本、请求台账、记录的和假的观测适配器，以及从巡检视频读取（`video.rs`：不含正常范围的、给读视频模型的提问，把其回答变成以录像哈希和秒数为依据的推定观测，以及把请求列为下次要拍摄的内容） |
 | `src/binding_cli.rs` | 命令行的 `docsvg binding` 子命令（包括 `video-question`、`import-video`、`video-requests` 和录像的哈希计算） |
 | `src/work_cli.rs` | `docsvg work` 子命令：检查、计划、核对、模拟、对账和写出 G-code |
-| `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
+| `src/capabilities.rs`、`src/capabilities/` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
 | `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
+| `src/xml_escape.rs` | 写入 XML 和 SVG 的文本转义，所有写出共用：SVG 用的 `text` 和 `attr`，覆盖层、draw.io、模板和 `reverse` 用的 `markup`、`quoted`、`single_line`；XML 不允许的字符会被丢弃 |
 
 > [!TIP]
 > 要找某个扩展名对应的读取器，请在 `src/convert.rs` 中搜索带引号的扩展名，例如 `"dxf" =>`。然后 `convert_path_with` 中 `match format` 的对应分支会给出该读取器的模块。

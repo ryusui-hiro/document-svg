@@ -1,7 +1,6 @@
 //! Bounded shared image handling for local MIME Content-ID/Content-Location references.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -11,12 +10,11 @@ use url::Url;
 
 use crate::document::html::InlineHtmlImage;
 
-const MAX_CID_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+use crate::document::inline_image::{MAX_CID_IMAGE_BYTES, image_dimensions, resolve_mime_uri};
 const MAX_TOTAL_CID_BYTES: usize = 32 * 1024 * 1024;
 const MAX_TOTAL_CID_URI_BYTES: usize = 48 * 1024 * 1024;
 const MAX_CID_IMAGE_PIXELS: u64 = 40_000_000;
 const MAX_TOTAL_CID_PIXELS: u64 = 100_000_000;
-const MAX_MIME_URI_BYTES: usize = 8 * 1024;
 const DEFAULT_MIME_BASE_URI: &str = "thismessage:/";
 
 #[derive(Default)]
@@ -209,24 +207,6 @@ fn collect_mime_images_impl(
     }
 }
 
-pub(crate) fn resolve_mime_uri(base: &str, reference: &str) -> Option<String> {
-    let base = base.trim();
-    let reference = reference.trim();
-    if base.is_empty()
-        || base.len() > MAX_MIME_URI_BYTES
-        || reference.is_empty()
-        || reference.len() > MAX_MIME_URI_BYTES
-    {
-        return None;
-    }
-    Url::parse(base)
-        .ok()?
-        .join(reference)
-        .ok()
-        .filter(|url| url.as_str().len() <= MAX_MIME_URI_BYTES)
-        .map(|url| url.to_string())
-}
-
 fn mime_part_bases(
     message: &Message<'_>,
     warnings: &mut Vec<String>,
@@ -329,27 +309,6 @@ fn related_part_ids(message: &Message<'_>, html_part_id: u32) -> HashSet<usize> 
     scope
 }
 
-pub(crate) fn image_dimensions(bytes: &[u8], mime: &str) -> Option<(u32, u32)> {
-    match mime {
-        "image/png" => {
-            let mut decoder = png::Decoder::new(Cursor::new(bytes));
-            decoder.set_limits(png::Limits {
-                bytes: MAX_CID_IMAGE_BYTES,
-            });
-            let reader = decoder.read_info().ok()?;
-            Some((reader.info().width, reader.info().height))
-        }
-        "image/jpeg" => {
-            let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
-            decoder.set_max_decoding_buffer_size(MAX_CID_IMAGE_BYTES);
-            decoder.read_info().ok()?;
-            let info = decoder.info()?;
-            Some((u32::from(info.width), u32::from(info.height)))
-        }
-        _ => None,
-    }
-}
-
 fn normalize_content_id(value: &str) -> String {
     value
         .trim()
@@ -368,6 +327,7 @@ fn push_warning_once(warnings: &mut Vec<String>, warning: impl Into<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::inline_image::MAX_MIME_URI_BYTES;
     use mail_parser::MessageParser;
 
     #[test]

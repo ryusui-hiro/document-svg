@@ -77,6 +77,7 @@ src/
 | `src/vectorize/` | PNG、JPEG などのラスター画像をトレースしてベクターのパスにする処理 |
 | `src/jpeg2000.rs` | JPEG 2000 の画像のヘッダーを、上限の範囲で読む処理 |
 | `src/library.rs` | `docsvg library` の土台になる、変換結果のライブラリ。エントリーのフォルダ、元ファイルの SHA-256 と描画の設定から決める ID、タイトル・タグ・中身での検索 |
+| `src/digest.rs` | SHA-256 と小文字の 16 進表記。ライブラリ、マニフェスト、テンプレート、モーション、レビュー、MCP で共通です |
 | `src/prompt.rs` | `docsvg prompt` の土台。ページをモデルのプロンプト向けにする。読む順の位置付きテキスト、縮小した SVG、おおよそのトークン数、ページの予算 |
 | `src/check.rs`、`src/check/` | `docsvg check` の土台。人やモデルが書いた SVG の確認。マークアップ、危険な内容、ページ外の図形（`<use>` は描かれる位置で）、箱からはみ出す文字や重なる文字（字幕は表示時刻で） |
 | `src/layered/` | `docsvg layered` の土台。1 枚の画像から作る編集できるレイヤー素材。版付きのレイヤー素材形式、共通の SVG 検査を通した読み込みと検証、レイヤー ID 付きの合成、定義ごとの部品の取り出し、元画像との並列プレビュー、移動・非表示・再配色・文字・トレースの編集、画像のまま残るものを報告する SVG・PNG・Office 出力、低信頼の文字・未解決フォント・推定した分割のレビュー、元文書のグループの取り込み、評価、推定構造のアダプターのインターフェース |
@@ -103,7 +104,7 @@ src/
 | `src/sketch_cli.rs` | コマンドラインの `docsvg sketch` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
-| `src/mcp/` | 同じツールへのほかの経路。`policy.rs`（提供するツール、`--read-only` と `--allow-tool`、結果の量）、`http.rs`（ループバックの Streamable HTTP。ベアラートークン、Origin と Host の確認、各種の上限）、`responses.rs`（呼び出しログ付きの Responses API 関数ツールの橋渡し） |
+| `src/mcp/` | 同じツールへのほかの経路。`policy.rs`（提供するツール、`--read-only` と `--allow-tool`、結果の量）、`http.rs`（ループバックの Streamable HTTP。ベアラートークン、Origin と Host の確認、各種の上限）、`responses.rs`（呼び出しログ付きの Responses API 関数ツールの橋渡し）。また `mcp.rs` から切り出したツールのまとまりで、スキーマと処理を同じファイルに置くもの：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`） |
 | `src/mcp_cli.rs` | `docsvg mcp` の経路のオプション |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
@@ -120,10 +121,11 @@ src/
 | `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ、点検動画からの読み取り（`video.rs`：正常範囲を含めない動画読み取りモデルへの問い、その答えを録画のハッシュと秒を根拠にした推定の観測にする取り込み、要求を次に撮るものの一覧にする処理） |
 | `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド（`video-question`、`import-video`、`video-requests` と録画のハッシュ計算を含む） |
 | `src/work_cli.rs` | `docsvg work` サブコマンド。検証、計画、検査、シミュレーション、突き合わせ、G-code の書き出し |
-| `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
+| `src/capabilities.rs`、`src/capabilities/` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
+| `src/xml_escape.rs` | XML と SVG に書く文字列のエスケープ。すべての書き出しで共通です。SVG 用の `text` と `attr`、オーバーレイ・draw.io・テンプレート・`reverse` 用の `markup`、`quoted`、`single_line` があり、XML で使えない文字は落とします |
 
 > [!TIP]
 > ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_with` の `match format` の分岐が、読み込み処理のモジュール名を示します。
