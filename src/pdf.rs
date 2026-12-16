@@ -324,8 +324,18 @@ fn render_page(
         .round() as i32;
     let rotation = rotation.rem_euclid(360);
     let (user_unit, user_unit_warning) = page_user_unit(document, page_id)?;
-    let source_width = (box_values[2] - box_values[0]).abs().max(1.0) * user_unit;
-    let source_height = (box_values[3] - box_values[1]).abs().max(1.0) * user_unit;
+    // An enlarged user-space unit can span many points. Apply the minimum
+    // in points, not in those units, while keeping the existing fallback
+    // for degenerate boxes and the behaviour of non-enlarged pages.
+    let extent = |span: f64| {
+        if user_unit > 1.0 && span > 0.0 {
+            (span * user_unit).max(1.0)
+        } else {
+            span.max(1.0) * user_unit
+        }
+    };
+    let source_width = extent((box_values[2] - box_values[0]).abs());
+    let source_height = extent((box_values[3] - box_values[1]).abs());
     let (width, height) = if matches!(rotation, 90 | 270) {
         (source_height, source_width)
     } else {
