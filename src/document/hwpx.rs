@@ -6,7 +6,7 @@
 //! executes macros, or interprets embedded controls.
 
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
 
 use base64::Engine;
@@ -18,6 +18,7 @@ use zip::ZipArchive;
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, InlineHtmlImage, render_blocks_to_pages_with_warnings};
 use crate::error::{Error, Result};
+use crate::ooxml::zip_budget::ZipBudget;
 use crate::ooxml::{attribute, local_name, sniff_image_mime};
 use crate::table::{TableAlign, TableData};
 
@@ -117,16 +118,10 @@ pub(crate) fn convert(
     section_names.sort_by_key(|name| natural_key(name));
     image_entries.sort_by_key(|name| name.to_ascii_lowercase());
     let (images, mut warnings) = load_images(&mut archive, &image_entries)?;
-    let mut expanded_bytes = 0u64;
+    let mut sections = ZipBudget::new("HWPX", MAX_HWPX_PART_BYTES, MAX_HWPX_EXPANDED_BYTES);
     let mut blocks = Vec::new();
     for section_name in section_names {
-        let xml = read_zip_part(&mut archive, &section_name)?;
-        expanded_bytes = expanded_bytes.saturating_add(xml.len() as u64);
-        if expanded_bytes > MAX_HWPX_EXPANDED_BYTES {
-            return Err(Error::LimitExceeded(format!(
-                "HWPX expanded parts exceed {MAX_HWPX_EXPANDED_BYTES} bytes"
-            )));
-        }
+        let xml = sections.read_named(&mut archive, &section_name)?;
         let (section_blocks, section_warnings) =
             parse_section(&xml, &images, options.max_xml_events)?;
         blocks.extend(section_blocks);
@@ -292,8 +287,11 @@ fn load_images(
     let mut images = HashMap::new();
     let mut warnings = Vec::new();
     let mut budget = ImageBudget::default();
+    // Pictures have their own size budget below, so the parts read here only
+    // keep the per-part limit.
+    let mut image_parts = ZipBudget::new("HWPX", MAX_HWPX_PART_BYTES, u64::MAX);
     for entry_name in entries {
-        let bytes = read_zip_part(archive, entry_name)?;
+        let bytes = image_parts.read_named(archive, entry_name)?;
         if bytes.len() > MAX_HWPX_IMAGE_BYTES {
             push_warning_once(
                 &mut warnings,
@@ -390,25 +388,6 @@ fn append_image(
             "HWPX image BinData reference was missing or unsupported",
         );
     }
-}
-
-fn read_zip_part(archive: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Result<Vec<u8>> {
-    let mut entry = archive.by_name(name)?;
-    if entry.is_dir() || entry.size() > MAX_HWPX_PART_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "HWPX part '{name}' exceeds {MAX_HWPX_PART_BYTES} bytes"
-        )));
-    }
-    let mut bytes = Vec::new();
-    Read::by_ref(&mut entry)
-        .take(MAX_HWPX_PART_BYTES.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_HWPX_PART_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "HWPX part '{name}' exceeds {MAX_HWPX_PART_BYTES} bytes"
-        )));
-    }
-    Ok(bytes)
 }
 
 fn validate_entry_name(name: &str) -> Result<()> {
