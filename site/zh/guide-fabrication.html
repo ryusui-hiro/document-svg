@@ -54,6 +54,7 @@
 <span class="hl-f">docsvg</span> fabricate <span class="hl-o">--plan</span> out/fabrication.json <span class="hl-o">--set</span> thickness=8 <span class="hl-o">--output</span> out-8mm</code></pre></div>
 <p>命令会输出零件的尺寸、每一项检查结果、每个文件的用途，以及它是否在公差内读回：</p>
 <div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">Part: 120.0000 x 60.0000 x 3.0000 mm, 1 body, 2 hole(s), volume 21365.2365 mm^3
+- Warning dxf-r12-units [profile.dxf]: DXF R12 tools may ignore or drop unit headers. Import as mm (fabrication.json frame.unit) and verify dimensions.
 Wrote fabrication.json (operation-history, fabrication-json): not read back
 Wrote part.stl (mesh, stl): read back within tolerance
 Wrote profile.dxf (profile2d, dxf): read back within tolerance
@@ -90,6 +91,7 @@ Status: ok</code></pre></div>
 <p>数值可以是值本身，也可以是指向 <code>parameters</code> 中某个名称的 <code>{&quot;param&quot;: &quot;thickness&quot;}</code>。<code>--set NAME=VALUE</code>（MCP 工具中为 <code>set</code>）修改参数后，会根据保存的轮廓和操作重新生成零件，不读取图纸。轮廓保持提取时的样子，<code>source.sha256</code> 说明它来自哪个文件。</p>
 <h2 id="outputs">文件及其用途</h2>
 <div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>文件</th><th><code>capability</code></th><th>内容</th></tr></thead><tbody><tr><td data-label="文件"><code>fabrication.<wbr>json</code></td><td data-label="capability"><code>operation-history</code></td><td data-label="内容">操作和参数：可编辑并再次运行。模式为 <code>schemas/<wbr>fabrication-1.<wbr>0.<wbr>schema.<wbr>json</code></td></tr><tr><td data-label="文件"><code>part.<wbr>stl</code>、<code>part.<wbr>ascii.<wbr>stl</code>、<code>part.<wbr>obj</code></td><td data-label="capability"><code>mesh</code></td><td data-label="内容">以零件单位、已放置好的闭合三角网格。可以打印，但不含操作和参数</td></tr><tr><td data-label="文件"><code>part.<wbr>glb</code></td><td data-label="capability"><code>mesh</code></td><td data-label="内容">以米为单位、Y 轴向上的闭合网格。按 glTF 2.0 导入。</td></tr><tr><td data-label="文件"><code>profile.<wbr>dxf</code></td><td data-label="capability"><code>profile2d</code></td><td data-label="内容">放置前的 2D 切割轮廓（DXF R12，设置了 <code>$INSUNITS</code>，孔在 <code>CUT_<wbr>INNER</code> 图层，圆孔写为圆）</td></tr><tr><td data-label="文件"><code>preview.<wbr>svg</code></td><td data-label="capability"><code>visual-preview</code></td><td data-label="内容">用于查看的俯视图，不是制造文件</td></tr></tbody></table></div>
+<p><b>请核对 DXF 的导入单位。</b> 将 <code>fabrication.json</code> 与原始轮廓一起保存，按 <code>frame.unit</code> 而非源图的单位导入。回读只检查刚写出的文件。有些 R12 工具会忽略 <code>$INSUNITS</code>，或在重新保存时丢弃 <code>$INSUNITS</code> 和 <code>$MEASUREMENT</code>，即使坐标不变。例如，宽 120 mm 的板用 <code>--unit in</code> 导出后，宽度数值约为 4.724409。按英寸导入，确认换算后为 120 mm，而不是 4.724409 mm。</p>
 <p>每个网格和 DXF 都会由一个与写出代码不共享任何代码的读取器从磁盘读回并测量：宽度、深度、厚度、体积、每条边是否连接两个方向一致的三角形，以及厚度一半处的截面，由它得到实体和孔的数量、每个孔的中心和直径。比较结果保存在 <code>result.outputs[].readback</code> 中；差值超过公差时状态为 <code>readback-failed</code>。不会写出 STEP 或其他 B-rep 实体（<code>capabilities.brep</code> 为 false）。</p>
 <h2 id="proposals">来自模型的提议</h2>
 <p>模型可以提议参数和操作，例如“改为厚 5 mm，并在左下角加一个 4 mm 的孔”：</p>

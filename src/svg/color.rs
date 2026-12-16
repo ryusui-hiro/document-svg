@@ -51,6 +51,15 @@ pub fn parse_style(s: &str) -> ParsedStyle {
     res
 }
 
+/// A CSS colour value as an SVG paint (`#RGB`, `rgb()`, `hsl()`, colour
+/// names and the rest of CSS Color 3), with its alpha; `None` for `none`,
+/// paint servers and anything else that is not one colour. The motion,
+/// layered-asset and reverse-conversion code read colours with this so that
+/// a value matches in one if it matches in the others.
+pub(crate) fn parse_paint_color(value: &str) -> Option<svgtypes::Color> {
+    value.trim().parse::<svgtypes::Color>().ok()
+}
+
 /// Parses a color string into `0x00RRGGBB` integer.
 ///
 /// Supports `#RRGGBB`, `#RGB`, `rgb(...)`, `rgba(...)`, and standard CSS named colors.
@@ -126,5 +135,22 @@ pub fn parse_color_hex(s: &str) -> Option<u32> {
         Some((r * 17) << 16 | (g * 17) << 8 | (b * 17))
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod paint_tests {
+    use super::parse_paint_color;
+
+    #[test]
+    fn paint_colours_read_css_values_and_refuse_paint_keywords() {
+        let red = parse_paint_color(" #f00 ").unwrap();
+        assert_eq!((red.red, red.green, red.blue, red.alpha), (255, 0, 0, 255));
+        let half = parse_paint_color("rgb(50%, 0%, 0%)").unwrap();
+        assert_eq!(half.red, 128);
+        assert_eq!(parse_paint_color("transparent").unwrap().alpha, 0);
+        assert!(parse_paint_color("none").is_none());
+        assert!(parse_paint_color("").is_none());
+        assert!(parse_paint_color("url(#gradient)").is_none());
     }
 }
