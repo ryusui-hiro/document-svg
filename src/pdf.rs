@@ -139,6 +139,11 @@ pub(crate) fn convert_bytes(
             "PDF contains one or more embedded files. Their contents are not converted or included in page text.".into(),
         );
     }
+    if has_signature_data(&document) {
+        warnings.push(
+            "PDF contains signature data. This preview neither verifies nor preserves digital signatures. Verify the original PDF.".into(),
+        );
+    }
     let labels = labels::read(&document, pages.len(), &mut warnings);
     let mut consume = |mut page: Page| {
         if let Some(label) = labels.get(page.number - 1) {
@@ -13467,6 +13472,63 @@ fn has_catalog_embedded_file(document: &Document) -> bool {
     false
 }
 
+/// Observe populated signature values, not the appearance of a seal. Only
+/// visit reachable form fields (including invisible ones), never old revisions
+/// or detached objects. This is not a check of the byte ranges or the signer.
+fn has_signature_data(document: &Document) -> bool {
+    const LIMIT: usize = 4096;
+    let Ok(fields) = document
+        .catalog()
+        .and_then(|catalog| catalog.get_deref(b"AcroForm", document))
+        .and_then(Object::as_dict)
+        .and_then(|form| form.get_deref(b"Fields", document))
+        .and_then(Object::as_array)
+    else {
+        return false;
+    };
+    let n = fields.len().min(LIMIT);
+    let mut stack: Vec<_> = fields[..n]
+        .iter()
+        .rev()
+        .map(|field| (field, false))
+        .collect();
+    let mut left = LIMIT - n;
+    let mut seen = HashSet::new();
+    while let Some((object, inherited)) = stack.pop() {
+        let Ok((id, Object::Dictionary(field))) = document.dereference(object) else {
+            continue;
+        };
+        if id.is_some_and(|id| !seen.insert(id)) {
+            continue;
+        }
+        let is_signature = if field.has(b"FT") {
+            field
+                .get_deref(b"FT", document)
+                .and_then(Object::as_name)
+                .is_ok_and(|name| name == b"Sig")
+        } else {
+            inherited
+        };
+        if is_signature
+            && let Ok(value) = field.get_deref(b"V", document).and_then(Object::as_dict)
+            && let Ok(Object::Array(ranges)) = value.get_deref(b"ByteRange", document)
+            && ranges.len() >= 4
+            && let Ok(Object::String(bytes, _)) = value.get_deref(b"Contents", document)
+            // Ignore empty and zero-filled signing placeholders without
+            // scanning arbitrary payloads or exposing them in the warning.
+            && bytes.iter().take(64).any(|&byte| byte != 0)
+        {
+            return true;
+        }
+        if let Ok(Object::Array(kids)) = field.get_deref(b"Kids", document) {
+            let n = kids.len().min(left);
+            stack.extend(kids[..n].iter().rev().map(|child| (child, is_signature)));
+            left -= n;
+        }
+    }
+    false
+}
+
 /// XFA may be the only representation of the form, or it may accompany
 /// usable static pages. Inspect the container only, never its XML packets.
 fn has_xfa_form(document: &Document) -> bool {
@@ -15244,6 +15306,43 @@ mod tests {
         for (&sample, pixel) in samples.iter().zip(rgb.chunks_exact(3)) {
             assert_eq!(pixel, [sample, 255 - sample, 9]);
         }
+    }
+
+    #[test]
+    fn signature_data_requires_reachable_populated_signature_fields() {
+        use lopdf::dictionary;
+        let mut doc = Document::new();
+        let value = doc.add_object(dictionary! {
+            "ByteRange" => vec![0.into(), 1.into(), 2.into(), 3.into()],
+            "Contents" => Object::string_literal(vec![1u8, 2, 3]),
+        });
+        let child = doc.add_object(dictionary! {
+            "Rect" => vec![0.into(), 0.into(), 0.into(), 0.into()],
+        });
+        let parent = doc.add_object(dictionary! {"FT" => "Sig"});
+        doc.get_dictionary_mut(parent)
+            .unwrap()
+            .set("Kids", vec![parent.into(), child.into()]);
+        let root = doc.add_object(dictionary! {
+            "Type" => "Catalog", "AcroForm" => dictionary! {"Fields" => vec![parent.into()]},
+        });
+        doc.trailer.set("Root", root);
+        assert!(!has_signature_data(&doc));
+        doc.get_dictionary_mut(child).unwrap().set("V", value);
+        assert!(has_signature_data(&doc));
+        doc.get_dictionary_mut(child).unwrap().set("FT", "Tx");
+        assert!(!has_signature_data(&doc));
+        doc.get_dictionary_mut(child).unwrap().set("FT", "Sig");
+        assert!(has_signature_data(&doc));
+        doc.get_dictionary_mut(value)
+            .unwrap()
+            .set("Contents", Object::string_literal(vec![0u8; 256]));
+        assert!(!has_signature_data(&doc));
+        doc.get_dictionary_mut(value)
+            .unwrap()
+            .set("Contents", Object::string_literal(vec![1u8]));
+        doc.get_dictionary_mut(value).unwrap().remove(b"ByteRange");
+        assert!(!has_signature_data(&doc));
     }
 
     /// Thousands of pages sharing one heavy content stream each stay inside
