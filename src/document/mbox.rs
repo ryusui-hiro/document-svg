@@ -1,17 +1,23 @@
 //! Bounded mbox mailbox archive preview using the shared MIME e-mail renderer.
 
+// Without the `mail` feature only the format sniffer here is used.
+#![cfg_attr(not(feature = "mail"), allow(dead_code, unused_imports))]
+
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
 use crate::convert::{ConvertOptions, PageConsumer};
-use crate::document::eml::{self, MAX_EML_BYTES};
+use crate::document::MAX_EML_BYTES;
+#[cfg(feature = "mail")]
+use crate::document::eml;
 use crate::error::{Error, Result};
 
 const MAX_MBOX_MESSAGES: usize = 10_000;
 const MAX_MBOX_LINE_BYTES: usize = 1024 * 1024;
 const MAX_MBOX_LINES: usize = 1_000_000;
 
+#[cfg(feature = "mail")]
 pub(crate) fn convert(
     path: &Path,
     options: &ConvertOptions,

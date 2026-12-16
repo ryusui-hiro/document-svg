@@ -457,3 +457,46 @@ fn absent_string_results_and_empty_numeric_placeholders_still_use_the_evaluator(
         converted.report.warnings
     );
 }
+
+#[test]
+fn right_to_left_views_warn_once_per_affected_page_without_reversing_text() {
+    let worksheet = |views: &str| {
+        format!(
+            r#"<worksheet><sheetViews>{views}</sheetViews>
+            <cols><col min="1" max="1" width="16"/><col min="2" max="2" width="24"/></cols>
+            <sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>אבג</t></is></c>
+            <c r="B1" t="inlineStr"><is><t>USD 12</t></is></c></row></sheetData>
+            <mergeCells count="1"><mergeCell ref="B1:C1"/></mergeCells></worksheet>"#
+        )
+    };
+    let nested = worksheet(
+        r#"<sheetView workbookViewId="0" showGridLines="0" rightToLeft="true"><selection activeCell="A1"/></sheetView>"#,
+    );
+    let repeated = worksheet(
+        r#"<sheetView workbookViewId="0" rightToLeft="1"/><sheetView workbookViewId="1" rightToLeft="1"/>"#,
+    );
+    let ltr = worksheet(r#"<sheetView workbookViewId="0" rightToLeft="0"/>"#);
+    let default = worksheet(r#"<sheetView workbookViewId="0"/>"#);
+    let converted = convert(
+        &[
+            ("Nested", &nested),
+            ("LTR", &ltr),
+            ("Repeated", &repeated),
+            ("Default", &default),
+        ],
+        &[],
+    );
+    assert_eq!(converted.report.page_count, 4);
+    for (index, page) in converted.report.pages.iter().enumerate() {
+        assert_eq!(
+            page.warnings
+                .iter()
+                .filter(|s| s.contains("sheetView rightToLeft"))
+                .count(),
+            usize::from(index == 0 || index == 2),
+            "{page:?}"
+        );
+        assert_eq!(text_of(&converted.pages[index], "cell-text-1-1"), "אבג");
+        assert_eq!(text_of(&converted.pages[index], "cell-text-1-2"), "USD 12");
+    }
+}

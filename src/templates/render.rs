@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use super::bind::{
     CopyProvider, Dropped, Truncated, ValueSource, fill, finding, instantiate, record_id,
@@ -15,6 +14,7 @@ use super::bind::{
 use super::check::{check_template, valid_file_name};
 use super::data::{DataKind, DataSet, read_data};
 use super::model::{BrandStatus, Template};
+use crate::digest::sha256_hex as sha256;
 use crate::visual_spec::{
     AssetResolver, ComposeOptions, Diagnostic, EditableCounts, ExportOptions, FolderAssets,
     MissingGlyphs, OutputFormat, Rejected, Severity, TextFinding, compose, export, has_errors,
@@ -258,12 +258,7 @@ pub struct Manifest {
 /// The SHA-256 of `bytes` in lower-case hex, as the manifest writes it.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    sha256(bytes)
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::digest::sha256_hex(bytes)
 }
 
 fn failure(code: &'static str, message: String) -> Rejected {
