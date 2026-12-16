@@ -3404,7 +3404,7 @@ fn evaluate_formula_expression(
     }
     match value {
         FormulaValue::Number(value) => Some(value.is_finite() && value != 0.0),
-        FormulaValue::Text(value) => Some(!value.is_empty()),
+        FormulaValue::Text(value) | FormulaValue::CellText(value) => Some(!value.is_empty()),
         FormulaValue::Range { values, .. } => Some(values.iter().any(|value| match value {
             FormulaScalar::Number(value) => value.is_finite() && *value != 0.0,
             FormulaScalar::Text(value) => !value.is_empty(),
@@ -3422,6 +3422,8 @@ enum FormulaValue {
         columns: usize,
     },
     Text(String),
+    // Aggregates ignore text in referenced cells but may coerce direct arguments.
+    CellText(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -3453,18 +3455,24 @@ impl FormulaValue {
     fn as_number(&self) -> Option<f64> {
         match self {
             Self::Number(value) => Some(*value),
-            Self::Text(value) => value.parse().ok(),
+            Self::Text(value) | Self::CellText(value) => value.parse().ok(),
             Self::Range { .. } => None,
         }
     }
 
-    fn numbers(&self) -> Vec<f64> {
+    fn numbers(&self, coerce_cell_text: bool) -> Vec<f64> {
         match self {
             Self::Number(value) => vec![*value],
-            Self::Range { values, .. } => {
-                values.iter().filter_map(FormulaScalar::as_number).collect()
-            }
-            Self::Text(value) => value.parse().ok().into_iter().collect(),
+            Self::Range { values, .. } => values
+                .iter()
+                .filter_map(|value| match value {
+                    FormulaScalar::Number(n) => Some(*n),
+                    _ if coerce_cell_text => value.as_number(),
+                    _ => None,
+                })
+                .collect(),
+            Self::CellText(_) if !coerce_cell_text => Vec::new(),
+            Self::Text(value) | Self::CellText(value) => value.parse().ok().into_iter().collect(),
         }
     }
 
@@ -3472,15 +3480,17 @@ impl FormulaValue {
         match self {
             Self::Number(value) => vec![FormulaScalar::Number(*value)],
             Self::Range { values, .. } => values.clone(),
-            Self::Text(value) => vec![FormulaScalar::Text(value.clone())],
+            Self::Text(value) | Self::CellText(value) => vec![FormulaScalar::Text(value.clone())],
         }
     }
 
     fn scalar(&self) -> Option<FormulaScalar> {
         match self {
             Self::Number(value) => Some(FormulaScalar::Number(*value)),
-            Self::Text(value) if value.is_empty() => Some(FormulaScalar::Blank),
-            Self::Text(value) => Some(FormulaScalar::Text(value.clone())),
+            Self::Text(value) | Self::CellText(value) if value.is_empty() => {
+                Some(FormulaScalar::Blank)
+            }
+            Self::Text(value) | Self::CellText(value) => Some(FormulaScalar::Text(value.clone())),
             Self::Range { .. } => None,
         }
     }
@@ -3711,11 +3721,7 @@ impl FormulaParser<'_, '_> {
             });
         }
         let value = self.cell_scalar(first);
-        match value {
-            FormulaScalar::Number(value) => self.apply_percent(FormulaValue::Number(value)),
-            FormulaScalar::Text(value) => self.apply_percent(FormulaValue::Text(value)),
-            FormulaScalar::Blank => self.apply_percent(FormulaValue::Text(String::new())),
-        }
+        self.apply_percent(formula_value_from_reference(value))
     }
 
     fn parse_quoted_sheet_reference(&mut self) -> Option<FormulaValue> {
@@ -3766,7 +3772,7 @@ impl FormulaParser<'_, '_> {
         } else {
             self.context.external_values.get(target)?.clone()
         };
-        Some(formula_value_from_scalar(value))
+        Some(formula_value_from_reference(value))
     }
 
     fn parse_function(&mut self, identifier: &str) -> Option<FormulaValue> {
@@ -3793,7 +3799,7 @@ impl FormulaParser<'_, '_> {
         let flattened = || {
             arguments
                 .iter()
-                .flat_map(FormulaValue::numbers)
+                .flat_map(|arg| arg.numbers(matches!(name.as_str(), "AND" | "OR")))
                 .collect::<Vec<_>>()
         };
         if name == "VLOOKUP" {
@@ -3833,7 +3839,7 @@ impl FormulaParser<'_, '_> {
                 .scalar()
                 .map(formula_value_from_scalar)
                 .and_then(|value| match value {
-                    FormulaValue::Text(value) => Some(value),
+                    FormulaValue::Text(value) | FormulaValue::CellText(value) => Some(value),
                     FormulaValue::Number(value) => Some(value.to_string()),
                     FormulaValue::Range { .. } => None,
                 })?;
@@ -3842,13 +3848,17 @@ impl FormulaParser<'_, '_> {
             ));
         }
         let value = match name.as_str() {
-            "SUM" => flattened().iter().sum(),
+            // An empty f64 sum is -0; Excel displays 0 for all-text references.
+            "SUM" => flattened().into_iter().reduce(|a, b| a + b).unwrap_or(0.0),
             "AVERAGE" => {
                 let values = flattened();
-                values.iter().sum::<f64>() / values.len().max(1) as f64
+                if values.is_empty() {
+                    return None;
+                }
+                values.iter().sum::<f64>() / values.len() as f64
             }
-            "MIN" => flattened().into_iter().fold(f64::INFINITY, f64::min),
-            "MAX" => flattened().into_iter().fold(f64::NEG_INFINITY, f64::max),
+            "MIN" => flattened().into_iter().reduce(f64::min).unwrap_or(0.0),
+            "MAX" => flattened().into_iter().reduce(f64::max).unwrap_or(0.0),
             "COUNT" => flattened().len() as f64,
             "COUNTA" => arguments
                 .iter()
@@ -3860,7 +3870,9 @@ impl FormulaParser<'_, '_> {
                 .scalar()
                 .map(formula_value_from_scalar)
                 .and_then(|value| match value {
-                    FormulaValue::Text(value) => Some(value.chars().count() as f64),
+                    FormulaValue::Text(value) | FormulaValue::CellText(value) => {
+                        Some(value.chars().count() as f64)
+                    }
                     FormulaValue::Number(value) => Some(value.to_string().chars().count() as f64),
                     FormulaValue::Range { .. } => None,
                 })?,
@@ -3971,6 +3983,10 @@ impl FormulaParser<'_, '_> {
         if let Ok(value) = cell.raw_value.parse::<f64>() {
             return FormulaScalar::Number(value);
         }
+        // A cached string is authoritative even when the formula is supported.
+        if cell.data_type == "str" && !cell.value.is_empty() {
+            return FormulaScalar::Text(cell.value.clone());
+        }
         if !cell.formula.is_empty()
             && let Some(value) = evaluate_formula_position(
                 position,
@@ -3985,11 +4001,7 @@ impl FormulaParser<'_, '_> {
             return value;
         }
         if !cell.value.is_empty() {
-            if let Ok(value) = cell.value.parse::<f64>() {
-                FormulaScalar::Number(value)
-            } else {
-                FormulaScalar::Text(cell.value.clone())
-            }
+            FormulaScalar::Text(cell.value.clone())
         } else if !cell.raw_value.is_empty() {
             FormulaScalar::Text(cell.raw_value.clone())
         } else {
@@ -4023,6 +4035,13 @@ impl FormulaParser<'_, '_> {
     fn bump(&mut self) -> Option<()> {
         *self.operations += 1;
         (*self.operations <= 100_000).then_some(())
+    }
+}
+
+fn formula_value_from_reference(value: FormulaScalar) -> FormulaValue {
+    match value {
+        FormulaScalar::Text(text) => FormulaValue::CellText(text),
+        other => formula_value_from_scalar(other),
     }
 }
 
@@ -4180,7 +4199,7 @@ fn formula_criterion_matches(value: &FormulaScalar, criterion: &FormulaValue) ->
                 .as_number()
                 .is_some_and(|value| (value - number).abs() <= 1e-12);
         }
-        FormulaValue::Text(text) => text.as_str(),
+        FormulaValue::Text(text) | FormulaValue::CellText(text) => text.as_str(),
         FormulaValue::Range { .. } => return false,
     };
     let (operator, operand) = ["<=", ">=", "<>", "=", "<", ">"]
@@ -4816,6 +4835,8 @@ fn resolve_cell_value(
     styles: &Styles,
 ) -> String {
     match data_type {
+        // A cached formula string can be an ID, not a formatted number.
+        "str" => raw.into(),
         "s" => raw
             .parse::<usize>()
             .ok()
@@ -7215,6 +7236,76 @@ mod tests {
         )
         .and_then(|value| value.as_number());
         assert_eq!(value, Some(10.0));
+    }
+
+    #[test]
+    fn numeric_aggregates_ignore_referenced_text_but_not_numeric_literals() {
+        let xml = r#"<worksheet><sheetData>
+            <row r="1"><c r="A1"><v>100</v></c></row>
+            <row r="2"><c r="A2" t="inlineStr"><is><t>00123</t></is></c></row>
+            <row r="3"><c r="A3" t="s"><v>0</v></c></row>
+            <row r="4"><c r="A4" t="str"><f>7</f><v>00007</v></c></row>
+            <row r="5"><c r="A5"><v>0</v></c></row>
+            <row r="6"><c r="A6"><v>123</v></c></row>
+        </sheetData></worksheet>"#;
+        let mut sheet = parse_sheet(
+            xml.as_bytes(),
+            "Audit",
+            &["00456".to_owned()],
+            &Styles::default(),
+            &Relationships::default(),
+            "xl/worksheets/sheet1.xml",
+            Vec::new(),
+            PrintTitles::default(),
+            1_000,
+        )
+        .unwrap();
+        assert_eq!(sheet.cells[&(4, 1)].value, "00007");
+        let mut context = FormulaContext::default();
+        context.external_values.insert(
+            CellTarget {
+                sheet: "IDs".into(),
+                row: 1,
+                column: 1,
+            },
+            FormulaScalar::Text("00123".into()),
+        );
+        for (formula, expected) in [
+            ("SUM(A1:A5)", Some(100.0)),
+            ("COUNT(A1:A5)", Some(2.0)),
+            ("AVERAGE(A1:A5)", Some(50.0)),
+            ("AVERAGE(A2:A3)", None),
+            ("MAX(A1:A5)", Some(100.0)),
+            ("MIN(A2:A3)", Some(0.0)),
+            ("SUM(A2,A3,A4,A6)", Some(123.0)),
+            ("SUM(A2:A4)", Some(0.0)),
+            ("COUNT(A2)", Some(0.0)),
+            ("COUNT(IDs!A1)", Some(0.0)),
+            (r#"COUNT("00123")"#, Some(1.0)),
+            ("A2+1", Some(124.0)),
+            ("LEN(A2)", Some(5.0)),
+        ] {
+            sheet.cells.insert(
+                (1, 2),
+                Cell {
+                    formula: formula.into(),
+                    ..Cell::default()
+                },
+            );
+            let result = evaluate_formula_position(
+                (1, 2),
+                &sheet.cells,
+                &context,
+                &mut HashMap::new(),
+                &mut HashSet::new(),
+                &mut 0,
+                0,
+            );
+            assert_eq!(result, expected.map(FormulaScalar::Number), "{formula}");
+            if let Some(FormulaScalar::Number(value)) = result {
+                assert_ne!(value.to_string(), "-0", "{formula}");
+            }
+        }
     }
 
     #[test]
