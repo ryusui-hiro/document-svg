@@ -456,11 +456,7 @@ pub fn prompt(
 /// The SHA-256 of a source, in lowercase hex, to identify the original
 /// apart from how it was converted or shown.
 pub fn source_sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    crate::digest::sha256_hex(bytes)
 }
 
 /// Text boxes of an SVG page, read back from its `<text>` elements.

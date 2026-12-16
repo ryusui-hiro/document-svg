@@ -231,6 +231,57 @@ fn the_read_back_catches_a_file_that_is_off_by_more_than_the_tolerance() {
 }
 
 #[test]
+fn warn_about_r12_units_once_per_written_profile() {
+    for unit in [Unit::In, Unit::Mm, Unit::Cm, Unit::M] {
+        let folder = tempfile::tempdir().unwrap();
+        let document = run(
+            "plate-mm.svg",
+            &PlanOptions {
+                unit,
+                thickness: 3.0 / unit.millimetres(),
+                exports: vec![ExportFormat::Dxf, ExportFormat::Dxf],
+                ..PlanOptions::default()
+            },
+            folder.path(),
+        );
+        assert_eq!(result(&document).status, Status::Ok);
+        assert_eq!(codes(&document, Severity::Warning), ["dxf-r12-units"]);
+        let warning = result(&document)
+            .checks
+            .iter()
+            .find(|c| c.code == "dxf-r12-units")
+            .unwrap();
+        assert_eq!(warning.subject.as_deref(), Some("profile.dxf"));
+        assert!(warning.message.contains(&format!(
+            "Import as {} (fabrication.json frame.unit)",
+            unit.name()
+        )));
+        assert!(fabrication::describe(&document).contains(&warning.message));
+    }
+    for (input, format, status) in [
+        ("plate-mm.svg", ExportFormat::Svg, Status::Ok),
+        ("open-contour.svg", ExportFormat::Dxf, Status::Refused),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let document = run(
+            input,
+            &PlanOptions {
+                exports: vec![format],
+                ..PlanOptions::default()
+            },
+            folder.path(),
+        );
+        assert_eq!(result(&document).status, status);
+        assert!(!folder.path().join("profile.dxf").exists());
+        assert!(
+            !codes(&document, Severity::Warning)
+                .iter()
+                .any(|code| code == "dxf-r12-units")
+        );
+    }
+}
+
+#[test]
 fn other_units_convert_the_declared_size() {
     let folder = tempfile::tempdir().unwrap();
     let document = run(

@@ -10,6 +10,7 @@ use std::str::FromStr;
 use resvg::usvg::{self, roxmltree};
 use serde::Serialize;
 
+use crate::xml_escape::quoted as escape;
 use crate::{Error, Result};
 
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
@@ -78,14 +79,6 @@ pub struct ExtractedAsset {
     pub external: Vec<String>,
     /// Ids it refers to that the drawing does not have.
     pub missing: Vec<String>,
-}
-
-fn escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// Ids in `url(#id)` references in `text`.

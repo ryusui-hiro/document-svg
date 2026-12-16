@@ -183,6 +183,7 @@ pub(crate) mod collada;
 pub mod color;
 pub(crate) mod dwg;
 pub mod dxf;
+#[cfg(feature = "pointcloud")]
 pub(crate) mod e57;
 pub mod eagle;
 pub mod excellon;
@@ -195,6 +196,7 @@ pub mod iges;
 pub mod kicad;
 pub mod kicad_sch;
 pub mod kicad_sch_modern;
+#[cfg(feature = "pointcloud")]
 pub(crate) mod las;
 pub mod ltspice;
 pub(crate) mod nurbs;
@@ -216,6 +218,11 @@ pub mod threemf;
 pub(crate) mod vrml;
 pub(crate) mod x3d;
 pub(crate) mod xyz;
+
+#[cfg(not(feature = "pointcloud"))]
+mod without_pointcloud;
+#[cfg(not(feature = "pointcloud"))]
+pub(crate) use without_pointcloud::{e57, las};
 
 use std::fs::File;
 use std::io::{BufReader, Read};
