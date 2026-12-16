@@ -1056,13 +1056,13 @@ fn parse_number(value: &str) -> Option<f64> {
     value.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// A value written into the frame, to four decimals, as the rest of the
+/// crate writes SVG numbers: an interpolation that overflows writes `0`, not
+/// `NaN` or `inf`, which no SVG reader accepts.
 fn number(value: f64) -> String {
-    let rounded = (value * 10_000.0).round() / 10_000.0;
-    if rounded == 0.0 {
-        "0".into()
-    } else {
-        format!("{rounded}")
-    }
+    let mut text = String::new();
+    crate::svg::compact::push_number(&mut text, value, 4, false);
+    text
 }
 
 // ---------------------------------------------------------------- CSS
@@ -2233,6 +2233,18 @@ mod tests {
 
     fn frame(svg: &str, seconds: f64) -> String {
         Scene::parse(svg).unwrap().frame(seconds).svg
+    }
+
+    #[test]
+    fn frame_numbers_stay_finite_when_an_interpolation_overflows() {
+        assert_eq!(number(0.123_449), "0.1234");
+        assert_eq!(number(-0.000_01), "0");
+        assert_eq!(number(12.5), "12.5");
+        assert_eq!(number(f64::NAN), "0");
+        assert_eq!(number(f64::INFINITY), "0");
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="10" height="10"><animate attributeName="x" from="-1e308" to="1e308" begin="0s" dur="2s"/></rect></svg>"#;
+        let shown = frame(svg, 1.0);
+        assert!(!shown.contains("NaN") && !shown.contains("inf"), "{shown}");
     }
 
     #[test]

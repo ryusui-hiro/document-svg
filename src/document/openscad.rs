@@ -55,6 +55,15 @@ impl PageConsumer for OpenScadPageSink<'_> {
 
 pub(crate) fn looks_like_prefix(prefix: &[u8]) -> bool {
     let text = String::from_utf8_lossy(prefix);
+    // SVG, HTML and other markup often carries `rotate(` or `translate(` in
+    // transform attributes; OpenSCAD source never starts with a tag.
+    if text
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .starts_with('<')
+    {
+        return false;
+    }
     let call = [
         "cube(",
         "sphere(",

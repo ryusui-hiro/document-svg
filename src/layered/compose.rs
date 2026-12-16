@@ -10,6 +10,7 @@ use quick_xml::events::{BytesStart, Event};
 use serde::Serialize;
 
 use super::{Layer, LayerKind, LayeredAsset, Limits, LoadedAsset, MaskType, Origin, Structure};
+pub(crate) use crate::xml_escape::markup as escape;
 use crate::{Error, Result};
 
 // --------------------------------------------------------------- fragments
@@ -536,10 +537,6 @@ fn matrix(t: &[f64; 6]) -> String {
         num(t[4]),
         num(t[5])
     )
-}
-
-pub(crate) fn escape(value: &str) -> String {
-    quick_xml::escape::escape(value).into_owned()
 }
 
 pub(crate) fn data_uri(loaded: &LoadedAsset) -> String {
