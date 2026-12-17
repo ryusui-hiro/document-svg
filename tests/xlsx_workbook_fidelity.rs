@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 #[allow(dead_code)]
 mod common;
 
-use document_svg::{ConversionReport, ConvertOptions, convert_path};
+use document_svg::{ConversionReport, ConvertOptions, Error, convert_bytes, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -404,6 +404,113 @@ fn make_zip(path: &Path, entries: &[(&str, &[u8])]) {
         zip.write_all(content).unwrap();
     }
     zip.finish().unwrap();
+}
+
+#[test]
+fn page_limit_counts_the_chart_and_both_picture_pages_but_not_hidden_sheets() {
+    let input = fs::read(FIXTURE).unwrap();
+    let convert = |max_pages| {
+        let options = ConvertOptions {
+            max_pages,
+            ..Default::default()
+        };
+        let mut pages = Vec::new();
+        let report = convert_bytes("book.xlsx", &input, &options, Default::default(), |page| {
+            pages.push(page.svg);
+            Ok(())
+        })?;
+        Ok::<_, Error>((report, pages))
+    };
+    // Six sheets, four visible, five pages.
+    let (report, pages) = convert(5).unwrap();
+    assert_eq!(report.page_count, 5);
+    // convert_bytes sorts warnings; convert_path retains document order.
+    let mut expected_warnings = workbook().report.warnings.clone();
+    expected_warnings.sort();
+    assert_eq!(report.warnings, expected_warnings);
+    assert!(pages == workbook().pages, "the page budget changed an SVG");
+    assert!(matches!(convert(4), Err(Error::LimitExceeded(_))));
+}
+
+#[test]
+fn a_hidden_formula_source_is_read_but_does_not_spend_a_page() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("book.xlsx");
+    let output = temporary.path().join("out");
+    let options = ConvertOptions {
+        max_pages: 1,
+        ..Default::default()
+    };
+    let write = |state: &str| {
+        let xml = format!(
+            r#"<workbook xmlns:r="r"><sheets><sheet name="Data" sheetId="1" state="veryHidden" r:id="a"/><sheet name="Main" sheetId="2" state="{state}" r:id="b"/></sheets></workbook>"#
+        );
+        make_zip(&input, &[
+            ("xl/workbook.xml", xml.as_bytes()),
+            ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="a" Type="worksheet" Target="worksheets/data.xml"/><Relationship Id="b" Type="worksheet" Target="worksheets/main.xml"/></Relationships>"#),
+            ("xl/worksheets/data.xml", br#"<worksheet><sheetData><row r="1"><c r="A1"><v>41</v></c></row></sheetData></worksheet>"#),
+            ("xl/worksheets/main.xml", br#"<worksheet><sheetData><row r="1"><c r="A1"><f>Data!A1+1</f></c></row></sheetData></worksheet>"#),
+        ]);
+    };
+    write("visible");
+    let report = convert_path(&input, &output, &options).unwrap();
+    assert_eq!(report.page_count, 1);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|s| s.contains("Data is veryHidden"))
+    );
+    let page = fs::read_to_string(output.join(&report.pages[0].svg)).unwrap();
+    assert!(page.contains(">42</tspan>"));
+
+    // No visible sheet: the fallback prints both, so reject before the first page.
+    write("hidden");
+    let bytes = fs::read(&input).unwrap();
+    let result = convert_bytes("book.xlsx", &bytes, &options, Default::default(), |_| {
+        panic!("unexpected page")
+    });
+    assert!(matches!(result, Err(Error::LimitExceeded(_))));
+    let report = convert_path(
+        &input,
+        temporary.path().join("all"),
+        &ConvertOptions {
+            max_pages: 2,
+            ..options
+        },
+    )
+    .unwrap();
+    assert_eq!(report.page_count, 2);
+}
+
+#[test]
+fn hidden_sheets_still_count_towards_the_workbook_input_limit() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("book.xlsx");
+    let hidden = r#"<sheet name="Data" state="hidden" r:id="a"/>"#.repeat(10_000);
+    let xml = format!(
+        r#"<workbook xmlns:r="r"><sheets>{hidden}<sheet name="Main" r:id="b"/></sheets></workbook>"#
+    );
+    // A repeated declaration still spends the input budget. No hidden part
+    // is needed: none of those sheets is referenced or printed.
+    make_zip(&input, &[
+        ("xl/workbook.xml", xml.as_bytes()),
+        ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="b" Type="worksheet" Target="worksheets/main.xml"/></Relationships>"#),
+        ("xl/worksheets/main.xml", b"<worksheet><sheetData/></worksheet>"),
+    ]);
+    let options = ConvertOptions {
+        max_pages: 1,
+        ..Default::default()
+    };
+    let result = convert_path(&input, temporary.path().join("out"), &options);
+    assert!(matches!(result, Err(Error::LimitExceeded(message)) if message.contains("10000")));
+
+    let raised = ConvertOptions {
+        max_pages: 10_001,
+        ..options
+    };
+    let report = convert_path(&input, temporary.path().join("raised"), &raised).unwrap();
+    assert_eq!(report.page_count, 1);
 }
 
 fn convert_single_sheet(sheet: &str, extra: &[(&str, &[u8])]) -> (String, Vec<String>) {
