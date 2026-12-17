@@ -33,6 +33,7 @@ const KNOWN_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
 
 mod annotations;
+mod capabilities;
 mod documents;
 mod generation;
 pub mod http;
@@ -221,7 +222,7 @@ impl Server {
             "spatial_map" => self.spatial_map(arguments),
             "plan_work" => self.plan_work(arguments),
             "validate_action_sketch" => self.validate_action_sketch(arguments),
-            "capabilities" => capabilities(arguments),
+            "capabilities" => capabilities::capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
             "condition_composite" => self.condition_composite(arguments),
             _ => Err(format!("unknown tool {name:?}")),
@@ -313,20 +314,6 @@ fn number_list(value: &Value) -> Vec<f64> {
     }
 }
 
-/// The capability table, for the MCP server unless another runtime is asked
-/// for.
-fn capabilities(arguments: &Value) -> Result<Value, String> {
-    use crate::capabilities::Runtime;
-    let runtime = match arguments["runtime"].as_str() {
-        Some(name) => Runtime::from_name(name)
-            .ok_or_else(|| format!("runtime is one of {}", Runtime::NAMES.join(", ")))?,
-        None => Runtime::Mcp,
-    };
-    let table = crate::capabilities::capabilities(runtime);
-    let text = serde_json::to_string(&table).map_err(|problem| problem.to_string())?;
-    Ok(json!([{"type": "text", "text": text}]))
-}
-
 fn string_list(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
@@ -405,18 +392,7 @@ fn tools() -> Value {
         recipes::work_card_tool(&read_only),
         documents::web_page_tool(),
         documents::library_search_tool(&read_only),
-        {
-            "name": "capabilities",
-            "title": "What this server can do",
-            "description": "The capability table as JSON: operations and the tool or function that runs each, input formats read by path or from memory, output formats written as a picture or as editable shapes, limits and error codes, with a reason for everything unsupported. Defaults to this MCP server; runtime asks about another (native, node, python, wasm, cli).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "runtime": {"type": "string", "enum": crate::capabilities::Runtime::NAMES}
-                }
-            },
-            "annotations": read_only
-        }
+        capabilities::capabilities_tool(&read_only)
     ]);
     let list = tools.as_array_mut().expect("the tools are a list");
     let after_work_card = list
