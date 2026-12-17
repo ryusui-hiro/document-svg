@@ -734,3 +734,311 @@ SXF*/";
     assert_eq!(marked.svg, beside.svg);
     assert_eq!(page(&marked.manifest), page(&beside.manifest));
 }
+
+/// The nine SFC base points (1 = bottom left … 9 = top right) at 0° and 90°.
+const TEXT_HEIGHT: f64 = 4.0;
+
+fn anchor_cases() -> Vec<(u32, f64, String, (f64, f64))> {
+    let mut cases = Vec::new();
+    for (row, angle) in [0.0, 90.0].into_iter().enumerate() {
+        for base in 1..=9u32 {
+            let point = (30.0 * f64::from(base), 40.0 + 40.0 * row as f64);
+            cases.push((base, angle, format!("b{base}a{angle}"), point));
+        }
+    }
+    cases
+}
+
+/// Where the renderer's stand-in baseline is for a text given at `point`:
+/// along the text's up direction, 0, ½ or 1 height below the bottom, middle
+/// or top base points. Worked out here, not read back from the converter.
+fn stand_in_baseline(base: u32, angle: f64, point: (f64, f64)) -> (f64, f64) {
+    let rows_down = f64::from((base - 1) / 3) * 0.5;
+    let (sin, cos) = angle.to_radians().sin_cos();
+    (
+        point.0 + rows_down * TEXT_HEIGHT * sin,
+        point.1 - rows_down * TEXT_HEIGHT * cos,
+    )
+}
+
+fn text_report<'a>(manifest: &'a serde_json::Value, label: &str) -> &'a serde_json::Value {
+    page(manifest)["source_report"]["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|text| text["text"] == label)
+        .unwrap_or_else(|| panic!("{label} is not in the text report"))
+}
+
+/// `(text-anchor, [a, b, c, d, e, f])` of the SVG text that shows `label`.
+fn svg_text(svg: &str, label: &str) -> (String, Vec<f64>) {
+    let end = svg
+        .find(&format!(">{label}<"))
+        .unwrap_or_else(|| panic!("{label} is not drawn"));
+    let start = svg[..end].rfind("<text").unwrap();
+    let element = &svg[start..end];
+    let attribute = |name: &str| {
+        let key = format!(" {name}=\"");
+        element.find(&key).map(|at| {
+            let rest = &element[at + key.len()..];
+            rest[..rest.find('"').unwrap()].to_string()
+        })
+    };
+    let transform = attribute("transform").unwrap_or_else(|| panic!("no transform: {element}"));
+    let numbers = |text: &str| -> Vec<f64> {
+        text.trim_end_matches(')')
+            .split([' ', ','])
+            .filter(|part| !part.is_empty())
+            .map(|part| part.parse::<f64>().unwrap())
+            .collect()
+    };
+    // An unrotated text is written as a translation.
+    let numbers = if let Some(shift) = transform.strip_prefix("translate(") {
+        [vec![1.0, 0.0, 0.0, 1.0], numbers(shift)].concat()
+    } else {
+        numbers(
+            transform
+                .strip_prefix("matrix(")
+                .expect("a matrix or a translation"),
+        )
+    };
+    (
+        attribute("text-anchor").unwrap_or_else(|| "start".into()),
+        numbers,
+    )
+}
+
+fn close(actual: f64, expected: f64, tolerance: f64, what: &str) {
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "{what}: {actual} is not {expected}"
+    );
+}
+
+/// Checks one text's report numbers and, separately, where the SVG puts it
+/// on a 297 mm high sheet.
+fn assert_text_at(
+    result: &Result,
+    label: &str,
+    baseline_mm: (f64, f64),
+    rotation: f64,
+    height_mm: f64,
+    anchor: &str,
+) {
+    const MM_TO_PT: f64 = 72.0 / 25.4;
+    let report = text_report(&result.manifest, label);
+    close(report["x_mm"].as_f64().unwrap(), baseline_mm.0, 1e-3, label);
+    close(report["y_mm"].as_f64().unwrap(), baseline_mm.1, 1e-3, label);
+    close(
+        report["height_mm"].as_f64().unwrap(),
+        height_mm,
+        1e-6,
+        label,
+    );
+    let turned = (report["rotation_degrees"].as_f64().unwrap() - rotation).rem_euclid(360.0);
+    assert!(turned.min(360.0 - turned) < 1e-4, "{label}: {report}");
+    let (svg_anchor, matrix) = svg_text(&result.svg, label);
+    assert_eq!(svg_anchor, anchor, "{label}");
+    assert_eq!(matrix.len(), 6, "{label}");
+    // SVG y grows downwards, so a counter-clockwise turn is (cos, -sin, sin, cos).
+    let (sin, cos) = rotation.to_radians().sin_cos();
+    for (actual, expected) in matrix.iter().zip([cos, -sin, sin, cos]) {
+        close(*actual, expected, 1e-4, label);
+    }
+    close(matrix[4], baseline_mm.0 * MM_TO_PT, 0.01, label);
+    close(matrix[5], (297.0 - baseline_mm.1) * MM_TO_PT, 0.01, label);
+}
+
+fn anchor_name(base: u32) -> &'static str {
+    ["start", "middle", "end"][((base - 1) % 3) as usize]
+}
+
+const BASELINE_NOTE: &str = "moved to the baseline by half or all of its height";
+
+#[test]
+fn sfc_text_base_points_are_placed_by_the_documented_stand_in_baseline() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut body = String::from(
+        "/*SXF\n#1 = layer_feature(\\'notes\\','1')\n#2 = text_font_feature(\\'Demo Face\\')\n",
+    );
+    // The same eighteen texts as members of a subfigure…
+    let mut id = 10;
+    for (base, angle, label, (x, y)) in anchor_cases() {
+        body.push_str(&format!(
+            "#{id} = text_string_feature('1','1','1',\\'s{label}\\','{x}','{y}','4','16','0','{angle}','0','{base}','1')\n"
+        ));
+        id += 1;
+    }
+    body.push_str("#50 = sfig_org_feature(\\'tags\\','1')\n");
+    // …and directly on the sheet.
+    id = 60;
+    for (base, angle, label, (x, y)) in anchor_cases() {
+        body.push_str(&format!(
+            "#{id} = text_string_feature('1','1','1',\\'{label}\\','{x}','{y}','4','16','0','{angle}','0','{base}','1')\n"
+        ));
+        id += 1;
+    }
+    body.push_str(
+        "#90 = sfig_locate_feature('1',\\'tags\\','400','150','90','0.5','0.5')\n#91 = drawing_sheet_feature(\\'paper\\','3','1','0','0')\nSXF*/\n",
+    );
+    let result = converted(
+        directory.path(),
+        "anchors.sfc",
+        &sfc("SCADEC_API_Ver3.10$$3.1", &body),
+        "anchors",
+    );
+    let source = &page(&result.manifest)["source_report"];
+    assert_eq!(source["drawn"]["texts"], 36, "{source}");
+    assert_eq!(
+        source["views"][0]["origin_mm"],
+        serde_json::json!([400.0, 150.0])
+    );
+    assert_eq!(source["views"][0]["scale"], 0.5);
+    for (base, angle, label, point) in anchor_cases() {
+        let baseline = stand_in_baseline(base, angle, point);
+        assert_text_at(
+            &result,
+            &label,
+            baseline,
+            angle,
+            TEXT_HEIGHT,
+            anchor_name(base),
+        );
+        // Placed at (400, 150), turned 90° and halved: (x, y) -> (400 - y/2, 150 + x/2).
+        let placed = (400.0 - baseline.1 / 2.0, 150.0 + baseline.0 / 2.0);
+        assert_text_at(
+            &result,
+            &format!("s{label}"),
+            placed,
+            angle + 90.0,
+            TEXT_HEIGHT / 2.0,
+            anchor_name(base),
+        );
+    }
+    // The half- and full-height moves are reported as an approximation.
+    assert!(
+        source["notes"].to_string().contains(BASELINE_NOTE),
+        "{source}"
+    );
+}
+
+/// A P21 sheet with the eighteen texts, each placed on a baseline alignment
+/// at the point `placement` gives.
+fn p21_texts(placement: impl Fn(u32, f64, (f64, f64)) -> (f64, f64)) -> Vec<u8> {
+    let mut data = String::from(
+        "#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n\
+         #2=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n\
+         #3=PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(0.0174532925199433),#2);\n\
+         #4=(CONVERSION_BASED_UNIT('DEGREE',#3)NAMED_UNIT(*)PLANE_ANGLE_UNIT());\n\
+         #5=(GEOMETRIC_REPRESENTATION_CONTEXT(2)GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#4))REPRESENTATION_CONTEXT('sheet','paper'));\n\
+         #6=CARTESIAN_POINT('',(0.,0.));\n\
+         #7=AXIS2_PLACEMENT_2D('',#6,$);\n\
+         #8=PLANAR_BOX('A3',420.,297.,#7);\n\
+         #9=PRESENTATION_SIZE(#100,#8);\n\
+         #80=DRAUGHTING_PRE_DEFINED_COLOUR('black');\n\
+         #60=DRAUGHTING_PRE_DEFINED_TEXT_FONT('Demo Face');\n\
+         #61=TEXT_STYLE_FOR_DEFINED_FONT(#80);\n\
+         #62=TEXT_STYLE_WITH_BOX_CHARACTERISTICS('',#61,(BOX_HEIGHT(4.),BOX_WIDTH(16.)));\n\
+         #63=PRESENTATION_STYLE_ASSIGNMENT((#62));\n",
+    );
+    let mut items = Vec::new();
+    for (index, (base, angle, label, point)) in anchor_cases().into_iter().enumerate() {
+        let id = 1000 + 10 * index;
+        let (x, y) = placement(base, angle, point);
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let horizontal = ["left", "centre", "right"][((base - 1) % 3) as usize];
+        data.push_str(&format!(
+            "#{}=CARTESIAN_POINT('',({x:?},{y:?}));\n\
+             #{}=DIRECTION('',({cos:?},{sin:?}));\n\
+             #{}=AXIS2_PLACEMENT_2D('',#{},#{});\n\
+             #{}=TEXT_LITERAL('','{label}',#{},'baseline {horizontal}',.RIGHT.,#60);\n\
+             #{}=ANNOTATION_TEXT_OCCURRENCE('',(#63),#{});\n",
+            id + 1,
+            id + 2,
+            id + 3,
+            id + 1,
+            id + 2,
+            id + 4,
+            id + 3,
+            id,
+            id + 4,
+        ));
+        items.push(format!("#{id}"));
+    }
+    let items = items.join(",");
+    data.push_str(&format!(
+        "#10=PRESENTATION_LAYER_ASSIGNMENT('notes','',({items}));\n\
+         #100=DRAWING_SHEET_REVISION('paper',({items}),#5,'');\n"
+    ));
+    format!(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('anchor control'),'2;1');\nFILE_NAME('t.p21','2026-12-17T00:00:00',('a'),('o'),'hand-written','t','');\nFILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));\nENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn p21_baseline_points_agree_with_sfc_base_points_only_when_they_name_the_same_line() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let mut body = String::from(
+        "/*SXF\n#1 = layer_feature(\\'notes\\','1')\n#2 = text_font_feature(\\'Demo Face\\')\n",
+    );
+    for (index, (base, angle, label, (x, y))) in anchor_cases().into_iter().enumerate() {
+        let id = 10 + index;
+        body.push_str(&format!(
+            "#{id} = text_string_feature('1','1','1',\\'{label}\\','{x}','{y}','4','16','0','{angle}','0','{base}','1')\n"
+        ));
+    }
+    body.push_str("#91 = drawing_sheet_feature(\\'paper\\','3','1','0','0')\nSXF*/\n");
+    let from_sfc = converted(root, "anchors.sfc", &sfc("SXF_Ver3.1", &body), "sfc");
+    let position = |result: &Result, label: &str| {
+        let report = text_report(&result.manifest, label);
+        (
+            report["x_mm"].as_f64().unwrap(),
+            report["y_mm"].as_f64().unwrap(),
+            svg_text(&result.svg, label),
+        )
+    };
+
+    // Control 1: the P21 file gives the baseline point for every text. All
+    // eighteen are drawn where the SFC file draws them.
+    let on_baseline = converted(
+        root,
+        "baseline.p21",
+        &p21_texts(stand_in_baseline),
+        "baseline",
+    );
+    for (_, _, label, _) in anchor_cases() {
+        assert_eq!(
+            position(&on_baseline, &label),
+            position(&from_sfc, &label),
+            "{label}"
+        );
+    }
+
+    // Control 2: the P21 file repeats the SFC base point as if it were on the
+    // baseline. Only the bottom row agrees; the others are off by exactly
+    // the half or full height the SFC side moved, and nothing is "corrected".
+    let raw = converted(root, "raw.p21", &p21_texts(|_, _, point| point), "raw");
+    let mut same = 0;
+    for (base, angle, label, point) in anchor_cases() {
+        let (x, y, _) = position(&raw, &label);
+        close(x, point.0, 1e-3, &label);
+        close(y, point.1, 1e-3, &label);
+        let (sfc_x, sfc_y, _) = position(&from_sfc, &label);
+        let moved = stand_in_baseline(base, angle, point);
+        close(sfc_x, moved.0, 1e-3, &label);
+        close(sfc_y, moved.1, 1e-3, &label);
+        if position(&raw, &label) == position(&from_sfc, &label) {
+            assert!(base <= 3, "{label}");
+            same += 1;
+        } else {
+            assert!(base > 3, "{label}");
+        }
+    }
+    assert_eq!(same, 6);
+    // Baseline alignments are drawn as given, so the P21 side has no note.
+    let notes = |result: &Result| page(&result.manifest)["source_report"]["notes"].to_string();
+    assert!(notes(&from_sfc).contains(BASELINE_NOTE));
+    assert!(!notes(&raw).contains(BASELINE_NOTE));
+}
