@@ -203,6 +203,14 @@ cargo test --locked --test conversion drawio
 |---|---|
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
+| 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
+| 读取与修复损坏的文件：重建交叉引用表、流长度、加密过滤器 | `src/pdf/load.rs` |
+| 为没有外观的注释绘制的外观：自由文本、线、多边形、墨迹、线端 | `src/pdf/annotation.rs` |
+| CMap：ToUnicode 映射表和嵌入的 CID CMap | `src/pdf/cmap.rs` |
+| 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
+| 渐变、传递函数和色调使用的函数（采样、指数、拼接、计算器） | `src/pdf/function.rs` |
+| 图像样本：PNG 预测器、补足到声明大小、模板蒙版、JPX 遮罩色、带软蒙版的重采样 | `src/pdf/image.rs` |
+| 网格渐变：读取三角形和面片网格并切成三角形 | `src/pdf/mesh.rs` |
 | 单元测试用的字体 | `src/pdf/font_test_data.rs` |
 | 测试 | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | 示例 | `samples/source/sample.pdf`，由 `scripts/make_samples.py` 中的 `build_pdf` 生成 |

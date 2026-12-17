@@ -203,6 +203,14 @@ cargo test --locked --test conversion drawio
 |---|---|
 | Pages, content streams, text, images, annotations | `src/pdf.rs`: `convert` for files, `convert_bytes` for memory |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
+| Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
+| Loading and repairing damaged files: cross-reference rebuild, stream lengths, crypt filters | `src/pdf/load.rs` |
+| Appearances drawn for annotations that have none: free text, lines, polygons, ink, line endings | `src/pdf/annotation.rs` |
+| CMaps: ToUnicode maps and embedded CID CMaps | `src/pdf/cmap.rs` |
+| Colour spaces: component counts and conversion to sRGB | `src/pdf/color.rs` |
+| Functions for shadings, transfer functions and tints (sampled, exponential, stitching, calculator) | `src/pdf/function.rs` |
+| Image samples: PNG predictors, padding to size, stencil masks, JPX matte, resampling with a soft mask | `src/pdf/image.rs` |
+| Mesh shadings: reading triangle and patch meshes and cutting them into triangles | `src/pdf/mesh.rs` |
 | Fonts made for unit tests | `src/pdf/font_test_data.rs` |
 | Tests | `tests/conversion.rs` (`pdf`), `tests/visual_verification.rs` (`pdf`), `tests/reverse.rs` (`pdf`) |
 | Sample | `samples/source/sample.pdf`, from `build_pdf` in `scripts/make_samples.py` |
