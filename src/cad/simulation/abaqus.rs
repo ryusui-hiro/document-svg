@@ -6,13 +6,49 @@ use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 
 use super::{
-    AbaqusElementTopology, AbaqusInstance, AbaqusMesh, AbaqusSection, MAX_ABAQUS_INSTANCES,
-    MAX_ABAQUS_LINE_BYTES, MAX_ABAQUS_LINES, MAX_ABAQUS_PARTS, MAX_SIMULATION_CELLS,
-    MAX_SIMULATION_POINTS, MAX_VTK_RENDERED_PRIMITIVES, MeshCell, MeshNode, SimulationParseOutput,
-    render_simulation, vtk_cell_primitives,
+    MAX_SIMULATION_CELLS, MAX_SIMULATION_POINTS, MAX_VTK_RENDERED_PRIMITIVES, MeshCell, MeshNode,
+    SimulationParseOutput, render_simulation, vtk_cell_primitives,
 };
 
 const MAX_ABAQUS_PART_NAME_BYTES: usize = 256;
+
+const MAX_ABAQUS_LINE_BYTES: usize = 1024 * 1024;
+const MAX_ABAQUS_LINES: usize = 5_000_000;
+const MAX_ABAQUS_PARTS: usize = 100_000;
+const MAX_ABAQUS_INSTANCES: usize = 100_000;
+
+#[derive(Clone, Copy, Debug)]
+struct AbaqusElementTopology {
+    node_count: usize,
+    vtk_cell_type: usize,
+    corner_count: usize,
+}
+
+#[derive(Default)]
+struct AbaqusMesh {
+    nodes: HashMap<usize, MeshNode>,
+    z_coordinates: HashMap<usize, f64>,
+    cells: Vec<MeshCell>,
+    element_ids: HashSet<usize>,
+}
+
+struct AbaqusInstance {
+    name: String,
+    part_name: String,
+    mesh: AbaqusMesh,
+    translation: [f64; 3],
+    rotation: Option<([f64; 3], [f64; 3], f64)>,
+    position_line_count: usize,
+}
+
+#[derive(Clone, Copy)]
+enum AbaqusSection {
+    Ignore,
+    Heading,
+    Nodes,
+    Elements(AbaqusElementTopology),
+    InstancePosition,
+}
 
 pub(super) fn convert<R: Read>(
     input: R,
