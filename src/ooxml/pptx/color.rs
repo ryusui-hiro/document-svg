@@ -1,0 +1,253 @@
+//! DrawingML colours: preset colour names, the colour transforms (`tint`,
+//! `shade`, `lumMod`, `alphaMod` and the like) and where a colour lands on a
+//! shape or a run.
+
+use super::{PaintTarget, Shape};
+use crate::ir::{Paint, TextRun};
+
+pub(super) fn drawingml_preset_color(name: &str) -> String {
+    match name {
+        "white" => "#FFFFFF",
+        "black" => "#000000",
+        "red" => "#FF0000",
+        "green" => "#008000",
+        "blue" => "#0000FF",
+        "yellow" => "#FFFF00",
+        "gray" | "grey" => "#808080",
+        "ltGray" | "ltGrey" => "#D3D3D3",
+        "dkGray" | "dkGrey" => "#A9A9A9",
+        _ => "#000000",
+    }
+    .into()
+}
+
+pub(super) fn paint_target(stack: &[String]) -> PaintTarget {
+    if stack.iter().any(|item| item == "ln") {
+        PaintTarget::ShapeStroke
+    } else if stack
+        .iter()
+        .any(|item| matches!(item.as_str(), "rPr" | "defRPr" | "endParaRPr" | "buClr"))
+    {
+        PaintTarget::Text
+    } else {
+        PaintTarget::ShapeFill
+    }
+}
+
+pub(super) fn apply_color(
+    shape: Option<&mut Shape>,
+    run: Option<&mut TextRun>,
+    target: PaintTarget,
+    color: String,
+) {
+    match target {
+        PaintTarget::Text => {
+            if let Some(run) = run {
+                run.fill = Paint::solid(color);
+            }
+        }
+        PaintTarget::ShapeStroke => {
+            if let Some(shape) = shape {
+                shape.stroke.paint = Paint::solid(color);
+            }
+        }
+        PaintTarget::ShapeFill => {
+            if let Some(shape) = shape {
+                shape.fill = Paint::solid(color);
+            }
+        }
+    }
+}
+
+pub(super) fn apply_paint_opacity(
+    shape: Option<&mut Shape>,
+    run: Option<&mut TextRun>,
+    target: PaintTarget,
+    opacity: f64,
+) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    let paint = match target {
+        PaintTarget::Text => run.map(|run| &mut run.fill),
+        PaintTarget::ShapeStroke => shape.map(|shape| &mut shape.stroke.paint),
+        PaintTarget::ShapeFill => shape.map(|shape| &mut shape.fill),
+    };
+    let Some(paint) = paint else {
+        return;
+    };
+    set_paint_opacity(paint, opacity);
+}
+
+pub(super) fn set_paint_opacity(paint: &mut Paint, opacity: f64) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    match paint {
+        Paint::Solid {
+            opacity: current, ..
+        } => *current = opacity,
+        Paint::LinearGradient(gradient) => {
+            for stop in &mut gradient.stops {
+                stop.opacity = opacity;
+            }
+        }
+        Paint::RadialGradient(gradient) => {
+            for stop in &mut gradient.stops {
+                stop.opacity = opacity;
+            }
+        }
+        Paint::PatternRef {
+            opacity: current, ..
+        } => *current = opacity,
+        Paint::None => {}
+    }
+}
+
+pub(super) fn apply_drawingml_color_transform(
+    shape: Option<&mut Shape>,
+    run: Option<&mut TextRun>,
+    target: PaintTarget,
+    operation: &str,
+    raw_value: f64,
+    in_gradient: bool,
+) {
+    if in_gradient {
+        if let Some(stop) = shape.and_then(|shape| shape.gradient_stops.last_mut()) {
+            if matches!(operation, "alphaOff" | "alphaMod") {
+                stop.opacity = transformed_alpha(stop.opacity, operation, raw_value);
+            } else {
+                stop.color = transformed_drawingml_color(&stop.color, operation, raw_value);
+            }
+        }
+        return;
+    }
+    let paint = match target {
+        PaintTarget::Text => run.map(|run| &mut run.fill),
+        PaintTarget::ShapeStroke => shape.map(|shape| &mut shape.stroke.paint),
+        PaintTarget::ShapeFill => shape.map(|shape| &mut shape.fill),
+    };
+    let Some(paint) = paint else {
+        return;
+    };
+    match paint {
+        Paint::Solid { color, opacity } => {
+            if matches!(operation, "alphaOff" | "alphaMod") {
+                *opacity = transformed_alpha(*opacity, operation, raw_value);
+            } else {
+                *color = transformed_drawingml_color(color, operation, raw_value);
+            }
+        }
+        Paint::LinearGradient(gradient) => {
+            for stop in &mut gradient.stops {
+                if matches!(operation, "alphaOff" | "alphaMod") {
+                    stop.opacity = transformed_alpha(stop.opacity, operation, raw_value);
+                } else {
+                    stop.color = transformed_drawingml_color(&stop.color, operation, raw_value);
+                }
+            }
+        }
+        Paint::RadialGradient(gradient) => {
+            for stop in &mut gradient.stops {
+                if matches!(operation, "alphaOff" | "alphaMod") {
+                    stop.opacity = transformed_alpha(stop.opacity, operation, raw_value);
+                } else {
+                    stop.color = transformed_drawingml_color(&stop.color, operation, raw_value);
+                }
+            }
+        }
+        Paint::PatternRef { opacity, .. } if matches!(operation, "alphaOff" | "alphaMod") => {
+            *opacity = transformed_alpha(*opacity, operation, raw_value);
+        }
+        Paint::PatternRef { .. } | Paint::None => {}
+    }
+}
+
+pub(super) fn transformed_alpha(opacity: f64, operation: &str, raw_value: f64) -> f64 {
+    match operation {
+        "alphaOff" => (opacity + raw_value / 100_000.0).clamp(0.0, 1.0),
+        "alphaMod" => (opacity * raw_value / 100_000.0).clamp(0.0, 1.0),
+        _ => opacity,
+    }
+}
+
+pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_value: f64) -> String {
+    let Some(mut rgb) = parse_hex_rgb(color) else {
+        return color.into();
+    };
+    let factor = raw_value / 100_000.0;
+    match operation {
+        "tint" => {
+            for channel in &mut rgb {
+                *channel += (1.0 - *channel) * factor.clamp(0.0, 1.0);
+            }
+        }
+        "shade" => {
+            for channel in &mut rgb {
+                *channel *= factor.clamp(0.0, 1.0);
+            }
+        }
+        _ => {
+            let (mut hue, mut saturation, mut lightness) = rgb_to_hsl(rgb);
+            match operation {
+                "hueOff" => hue = (hue + raw_value / 60_000.0).rem_euclid(360.0),
+                "hueMod" => hue = (hue * factor).rem_euclid(360.0),
+                "satOff" => saturation = (saturation + factor).clamp(0.0, 1.0),
+                "satMod" => saturation = (saturation * factor).clamp(0.0, 1.0),
+                "lumOff" => lightness = (lightness + factor).clamp(0.0, 1.0),
+                "lumMod" => lightness = (lightness * factor).clamp(0.0, 1.0),
+                _ => return color.into(),
+            }
+            rgb = hsl_to_rgb(hue, saturation, lightness);
+        }
+    }
+    format!(
+        "#{:02X}{:02X}{:02X}",
+        (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8
+    )
+}
+
+fn parse_hex_rgb(color: &str) -> Option<[f64; 3]> {
+    let color = color.trim_start_matches('#');
+    if color.len() != 6 {
+        return None;
+    }
+    Some([
+        f64::from(u8::from_str_radix(&color[0..2], 16).ok()?) / 255.0,
+        f64::from(u8::from_str_radix(&color[2..4], 16).ok()?) / 255.0,
+        f64::from(u8::from_str_radix(&color[4..6], 16).ok()?) / 255.0,
+    ])
+}
+
+fn rgb_to_hsl(rgb: [f64; 3]) -> (f64, f64, f64) {
+    let maximum = rgb.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    let minimum = rgb.into_iter().fold(f64::INFINITY, f64::min);
+    let lightness = (maximum + minimum) * 0.5;
+    let delta = maximum - minimum;
+    if delta <= 1e-12 {
+        return (0.0, 0.0, lightness);
+    }
+    let saturation = delta / (1.0 - (2.0 * lightness - 1.0).abs()).max(1e-12);
+    let hue = if (maximum - rgb[0]).abs() <= 1e-12 {
+        60.0 * ((rgb[1] - rgb[2]) / delta).rem_euclid(6.0)
+    } else if (maximum - rgb[1]).abs() <= 1e-12 {
+        60.0 * ((rgb[2] - rgb[0]) / delta + 2.0)
+    } else {
+        60.0 * ((rgb[0] - rgb[1]) / delta + 4.0)
+    };
+    (hue, saturation.clamp(0.0, 1.0), lightness)
+}
+
+fn hsl_to_rgb(hue: f64, saturation: f64, lightness: f64) -> [f64; 3] {
+    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+    let sector = hue.rem_euclid(360.0) / 60.0;
+    let x = chroma * (1.0 - (sector.rem_euclid(2.0) - 1.0).abs());
+    let rgb = match sector.floor() as usize {
+        0 => [chroma, x, 0.0],
+        1 => [x, chroma, 0.0],
+        2 => [0.0, chroma, x],
+        3 => [0.0, x, chroma],
+        4 => [x, 0.0, chroma],
+        _ => [chroma, 0.0, x],
+    };
+    let match_value = lightness - chroma * 0.5;
+    rgb.map(|channel| channel + match_value)
+}
