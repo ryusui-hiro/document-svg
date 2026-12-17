@@ -436,6 +436,7 @@ Detailed learned metrics (DINO, LPIPS, CLIP) need a model docsvg does not ship; 
 
 ## Related pages {#related}
 
+- [Markdown, screenshot or SVG](llm-input.md): the same slide given to a model three ways, and which to use when.
 - [Diagrams](diagrams.md): BPMN, draw.io and Mermaid, the sources of the few-shot example.
 - [Command line](cli.md#ai): `prompt`, `check` and `mcp`, and every way to tidy and shrink an SVG.
 - [Keep and find converted files](library.md): The library the agent tools use.

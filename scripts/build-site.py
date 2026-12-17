@@ -405,6 +405,15 @@ class Page:
 </header>
 <div class="wrap"><div class="stats">{stat_html}</div></div>"""]
 
+        agents = h["agents"]
+        agent_cards = "".join(
+            f'<div class="step-card"><h3>{e(a["title"])}</h3><p>{e(a["text"])}</p>'
+            f'{code_block_html(a["code"], a["lang"])}</div>' for a in agents["items"])
+        out.append(section("agents", agents["title"], agents["description"],
+                           f'<div class="step-grid">{agent_cards}</div>'
+                           + self.link_list([{"href": "guide-llm-input.html", "label": agents["compare"]},
+                                             {"href": "guide-ai.html", "label": agents["more"]}])))
+
         steps = h["steps"]
         step_cards = "".join(
             f'<div class="step-card"><h3>{e(st["title"])}</h3><p>{e(st["text"])}</p>'
@@ -431,7 +440,7 @@ class Page:
                            '<div class="gallery">' + "".join(self.gallery_card(*by_key[k]) for k in HOME_SAMPLES if k in by_key)
                            + "</div>" + self.link_list([{"href": "samples.html", "label": h["samples"]["more"]}])))
         out.append(section("packages", h["packages"]["title"], h["packages"]["description"], self.package_links()))
-        jumps = [("steps", steps["title"]), ("examples", h["examples"]["title"]), ("image-to-svg", h["imageToSvg"]["title"]),
+        jumps = [("agents", agents["title"]), ("steps", steps["title"]), ("examples", h["examples"]["title"]), ("image-to-svg", h["imageToSvg"]["title"]),
                  ("few-shot", h["fewShot"]["title"]), ("why", h["why"]["title"]), ("samples", h["samples"]["title"]),
                  ("packages", h["packages"]["title"]), ("docs", h["docs"]["title"])]
         toc = self.s["site"]["toc"]
@@ -680,7 +689,7 @@ GUIDE_GROUPS = [
                ("quickstart", "quickstart.html")]),
     ("guides", [("cli", "guide-cli.html"), ("library", "guide-library.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
-                ("ai", "guide-ai.html"), ("responses-api", "guide-responses-api.html"), ("annotations", "guide-annotations.html"), ("bindings", "guide-bindings.html"),
+                ("ai", "guide-ai.html"), ("llm-input", "guide-llm-input.html"), ("responses-api", "guide-responses-api.html"), ("annotations", "guide-annotations.html"), ("bindings", "guide-bindings.html"),
                 ("sessions", "guide-sessions.html"),
                 ("grounded-answers", "guide-grounded-answers.html"),
                 ("model-comparison", "guide-model-comparison.html"),
