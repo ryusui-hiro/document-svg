@@ -1603,124 +1603,8 @@ impl SourceFormat {
                 Self::Jdf
             });
         }
-        if crate::document::energyplus::looks_like_idf_prefix(&buf) {
-            return Ok(Self::EnergyPlusIdf);
-        }
-        if crate::document::energyplus::looks_like_epw_prefix(&buf) {
-            return Ok(Self::EnergyPlusEpw);
-        }
-        if crate::document::rinex::looks_like_prefix(&buf) {
-            return Ok(Self::Rinex);
-        }
-        if crate::cad::sat::looks_like_prefix(&buf) {
-            return Ok(Self::Sat);
-        }
-        if crate::document::fds::looks_like_prefix(&buf) {
-            return Ok(Self::Fds);
-        }
-
-        if crate::document::plist::looks_like_prefix(&buf) {
-            return Ok(Self::Plist);
-        }
-        if crate::document::premis::looks_like_prefix(&buf) {
-            return Ok(Self::Premis);
-        }
-        if crate::cad::openfoam_field::looks_like_prefix(&buf) {
-            return Ok(Self::OpenFoamField);
-        }
-        if crate::document::nifti::looks_like_prefix(&buf) {
-            return Ok(Self::Nifti);
-        }
-        if crate::document::fits::looks_like_prefix(&buf) {
-            return Ok(Self::Fits);
-        }
-        if crate::document::gff::looks_like_gff3_prefix(&buf) {
-            return Ok(Self::Gff3);
-        }
-        if crate::document::gff::looks_like_gtf_prefix(&buf) {
-            return Ok(Self::Gtf);
-        }
-        if crate::document::sam::looks_like_prefix(&buf) {
-            return Ok(Self::Sam);
-        }
-        if crate::document::maf::looks_like_prefix(&buf) {
-            return Ok(Self::Maf);
-        }
-        if crate::document::newick::looks_like_prefix(&buf) {
-            return Ok(Self::Newick);
-        }
-        if crate::document::stockholm::looks_like_prefix(&buf) {
-            return Ok(Self::Stockholm);
-        }
-        if crate::document::clustal::looks_like_prefix(&buf) {
-            return Ok(Self::Clustal);
-        }
-        if crate::document::nexus::looks_like_prefix(&buf) {
-            return Ok(Self::Nexus);
-        }
-        if crate::document::genbank::looks_like_prefix(&buf) {
-            return Ok(Self::Genbank);
-        }
-        if crate::document::uniprot::looks_like_prefix(&buf) {
-            return Ok(Self::Uniprot);
-        }
-        if crate::document::ris::looks_like_prefix(&buf) {
-            return Ok(Self::Ris);
-        }
-        if crate::cad::spice::looks_like_prefix(&buf) {
-            return Ok(Self::Spice);
-        }
-        if crate::document::embl::looks_like_prefix(&buf) {
-            return Ok(Self::Embl);
-        }
-        if crate::document::mrc::looks_like_prefix(&buf) {
-            return Ok(Self::Mrc);
-        }
-        if crate::document::netcdf::looks_like_prefix(&buf) {
-            return Ok(Self::Netcdf);
-        }
-        if crate::geospatial::geopackage::looks_like_geopackage_prefix(&buf) {
-            return Ok(Self::Geopackage);
-        }
-        if crate::document::sqlite::looks_like_prefix(&buf) {
-            return Ok(Self::Sqlite);
-        }
-        if crate::document::sylk::looks_like_prefix(&buf) {
-            return Ok(Self::Sylk);
-        }
-        if crate::document::dif::looks_like_prefix(&buf) {
-            return Ok(Self::Dif);
-        }
-        if crate::document::fastx::looks_like_fastq_prefix(&buf) {
-            return Ok(Self::Fastq);
-        }
-        if crate::document::fastx::looks_like_fasta_prefix(&buf) {
-            return Ok(Self::Fasta);
-        }
-        if crate::document::vcf::looks_like_prefix(&buf) {
-            return Ok(Self::Vcf);
-        }
-        if crate::document::wig::looks_like_prefix(&buf) {
-            return Ok(Self::Wig);
-        }
-        if crate::document::cif::looks_like_prefix(&buf) {
-            return Ok(Self::Cif);
-        }
-        if crate::document::cml::looks_like_prefix(&buf) {
-            return Ok(Self::Cml);
-        }
-        if crate::document::mol2::looks_like_prefix(&buf) {
-            return Ok(Self::Mol2);
-        }
-        if crate::document::turtle::looks_like_prefix(&buf) {
-            return Ok(Self::Turtle);
-        }
-        if crate::document::eps::looks_like_prefix(&buf) {
-            return Ok(Self::Eps);
-        }
-
-        if crate::document::molfile::looks_like_rxn_prefix(&buf) {
-            return Ok(Self::Rxn);
+        if let Some(format) = sniff_content(SCIENCE_FILE_SNIFFERS, &buf, path) {
+            return Ok(format);
         }
 
         if let Some(format) = crate::document::molfile::looks_like_prefix(&buf) {
@@ -1998,92 +1882,14 @@ impl SourceFormat {
         if looks_like_vcalendar(&buf) {
             return Ok(Self::Vcalendar);
         }
-        if crate::geospatial::kml::looks_like_kml_prefix(&buf) {
-            return Ok(Self::Kml);
-        }
-        if crate::geospatial::gpx::looks_like_gpx_prefix(&buf) {
-            return Ok(Self::Gpx);
-        }
-        if crate::geospatial::gml::looks_like_gml_prefix(&buf) {
-            return Ok(Self::Gml);
-        }
-        if crate::document::gml_graph::looks_like_prefix(&buf) {
-            return Ok(Self::GraphGml);
-        }
-        if crate::geospatial::georss::looks_like_georss_prefix(&buf) {
-            return Ok(Self::GeoRss);
-        }
-        if crate::document::rdfxml::looks_like_prefix(&buf) {
-            return Ok(Self::RdfXml);
-        }
-        if crate::document::feed::looks_like_prefix(&buf) {
-            return Ok(Self::Feed);
-        }
-        if crate::geospatial::wkt::looks_like_wkt_prefix(&buf) {
-            return Ok(Self::Wkt);
+        if let Some(format) = sniff_content(GEO_AND_FEED_SNIFFERS, &buf, path) {
+            return Ok(format);
         }
         if looks_like_ical(&buf) {
             return Ok(Self::Ical);
         }
-        if crate::document::vcard::looks_like_vcard_prefix(&buf) {
-            return Ok(Self::Vcard);
-        }
-        if crate::document::fb2::looks_like_prefix(&buf) {
-            return Ok(Self::Fb2);
-        }
-        if crate::document::jats::looks_like_prefix(&buf) {
-            return Ok(Self::Jats);
-        }
-        if crate::document::tei::looks_like_prefix(&buf) {
-            return Ok(Self::Tei);
-        }
-        if crate::document::ead::looks_like_prefix(&buf) {
-            return Ok(Self::Ead);
-        }
-        if crate::document::eac_cpf::looks_like_prefix(&buf) {
-            return Ok(Self::EacCpf);
-        }
-        if crate::document::dc::looks_like_prefix(&buf) {
-            return Ok(Self::DublinCore);
-        }
-        if crate::document::iso19115::looks_like_prefix(&buf) {
-            return Ok(Self::Iso19115);
-        }
-        if crate::document::ubl::looks_like_prefix(&buf) {
-            return Ok(Self::Ubl);
-        }
-        if crate::document::xbrl::looks_like_prefix(&buf) {
-            return Ok(Self::Xbrl);
-        }
-        if crate::document::s1000d::looks_like_prefix(&buf) {
-            return Ok(Self::S1000d);
-        }
-        if crate::document::alto::looks_like_prefix(&buf) {
-            return Ok(Self::Alto);
-        }
-        if crate::document::mets::looks_like_prefix(&buf) {
-            return Ok(Self::Mets);
-        }
-        if crate::document::marcxml::looks_like_prefix(&buf) {
-            return Ok(Self::Marcxml);
-        }
-        if crate::document::marc::looks_like_prefix(&buf) {
-            return Ok(Self::Marc);
-        }
-        if crate::document::mods::looks_like_prefix(&buf) {
-            return Ok(Self::Mods);
-        }
-        if crate::document::docbook::looks_like_prefix(&buf) {
-            return Ok(Self::Docbook);
-        }
-        if crate::document::dita::looks_like_prefix(&buf) {
-            return Ok(Self::Dita);
-        }
-        if crate::document::pdb::looks_like_prefix(&buf) {
-            return Ok(Self::Pdb);
-        }
-        if crate::document::mobi::looks_like_prefix(&buf) {
-            return Ok(Self::Mobi);
+        if let Some(format) = sniff_content(PUBLISHING_SNIFFERS, &buf, path) {
+            return Ok(format);
         }
         if crate::document::legacy_visio::looks_like_legacy_visio(path) {
             return Ok(Self::Vsd);
@@ -2230,41 +2036,8 @@ impl SourceFormat {
         {
             return Ok(Self::Tex);
         }
-        if crate::document::jsonpatch::looks_like_prefix(&buf) {
-            return Ok(Self::JsonPatch);
-        }
-        if crate::document::jsonfeed::looks_like_prefix(&buf) {
-            return Ok(Self::JsonFeed);
-        }
-        if crate::document::iiif::looks_like_prefix(&buf) {
-            return Ok(Self::Iiif);
-        }
-        if crate::document::csl_json::looks_like_prefix(&buf) {
-            return Ok(Self::CslJson);
-        }
-        if crate::document::cloudevents::looks_like_prefix(&buf) {
-            return Ok(Self::CloudEvents);
-        }
-        if crate::document::fhir::looks_like_prefix(&buf) {
-            return Ok(Self::FhirJson);
-        }
-        if crate::document::avro::looks_like_prefix(&buf) {
-            return Ok(Self::Avro);
-        }
-        if crate::document::otlp::looks_like_prefix(&buf) {
-            return Ok(Self::OtlpJson);
-        }
-        if crate::document::ocel::looks_like_prefix(&buf) {
-            return Ok(Self::OcelJson);
-        }
-        if crate::document::jsonapi::looks_like_prefix(&buf) {
-            return Ok(Self::JsonApi);
-        }
-        if crate::document::openlabel::looks_like_prefix(&buf) {
-            return Ok(Self::OpenLabel);
-        }
-        if crate::document::cityjson::looks_like_prefix(&buf) {
-            return Ok(Self::CityJson);
+        if let Some(format) = sniff_content(JSON_RECORD_SNIFFERS, &buf, path) {
+            return Ok(format);
         }
         if crate::document::json::looks_like_json_prefix(&buf) {
             if looks_like_chart_json_text(trimmed) {
@@ -2769,6 +2542,352 @@ const YAML_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
     (
         Sniff::Prefix(crate::document::jsonschema::looks_like_yaml_prefix),
         SourceFormat::JsonSchema,
+    ),
+];
+
+/// Science and engineering files, in the order they are tried: building
+/// energy models, GNSS observations, simulation input and fields, medical
+/// and astronomy images, genome and sequence alignments, bibliographies,
+/// circuit netlists, chemistry files, old spreadsheet interchange formats,
+/// SQLite databases and Encapsulated PostScript.
+#[cfg(not(target_arch = "wasm32"))]
+const SCIENCE_FILE_SNIFFERS: &[ContentSniffer] = &[
+    (
+        Sniff::Prefix(crate::document::energyplus::looks_like_idf_prefix),
+        SourceFormat::EnergyPlusIdf,
+    ),
+    (
+        Sniff::Prefix(crate::document::energyplus::looks_like_epw_prefix),
+        SourceFormat::EnergyPlusEpw,
+    ),
+    (
+        Sniff::Prefix(crate::document::rinex::looks_like_prefix),
+        SourceFormat::Rinex,
+    ),
+    (
+        Sniff::Prefix(crate::cad::sat::looks_like_prefix),
+        SourceFormat::Sat,
+    ),
+    (
+        Sniff::Prefix(crate::document::fds::looks_like_prefix),
+        SourceFormat::Fds,
+    ),
+    (
+        Sniff::Prefix(crate::document::plist::looks_like_prefix),
+        SourceFormat::Plist,
+    ),
+    (
+        Sniff::Prefix(crate::document::premis::looks_like_prefix),
+        SourceFormat::Premis,
+    ),
+    (
+        Sniff::Prefix(crate::cad::openfoam_field::looks_like_prefix),
+        SourceFormat::OpenFoamField,
+    ),
+    (
+        Sniff::Prefix(crate::document::nifti::looks_like_prefix),
+        SourceFormat::Nifti,
+    ),
+    (
+        Sniff::Prefix(crate::document::fits::looks_like_prefix),
+        SourceFormat::Fits,
+    ),
+    (
+        Sniff::Prefix(crate::document::gff::looks_like_gff3_prefix),
+        SourceFormat::Gff3,
+    ),
+    (
+        Sniff::Prefix(crate::document::gff::looks_like_gtf_prefix),
+        SourceFormat::Gtf,
+    ),
+    (
+        Sniff::Prefix(crate::document::sam::looks_like_prefix),
+        SourceFormat::Sam,
+    ),
+    (
+        Sniff::Prefix(crate::document::maf::looks_like_prefix),
+        SourceFormat::Maf,
+    ),
+    (
+        Sniff::Prefix(crate::document::newick::looks_like_prefix),
+        SourceFormat::Newick,
+    ),
+    (
+        Sniff::Prefix(crate::document::stockholm::looks_like_prefix),
+        SourceFormat::Stockholm,
+    ),
+    (
+        Sniff::Prefix(crate::document::clustal::looks_like_prefix),
+        SourceFormat::Clustal,
+    ),
+    (
+        Sniff::Prefix(crate::document::nexus::looks_like_prefix),
+        SourceFormat::Nexus,
+    ),
+    (
+        Sniff::Prefix(crate::document::genbank::looks_like_prefix),
+        SourceFormat::Genbank,
+    ),
+    (
+        Sniff::Prefix(crate::document::uniprot::looks_like_prefix),
+        SourceFormat::Uniprot,
+    ),
+    (
+        Sniff::Prefix(crate::document::ris::looks_like_prefix),
+        SourceFormat::Ris,
+    ),
+    (
+        Sniff::Prefix(crate::cad::spice::looks_like_prefix),
+        SourceFormat::Spice,
+    ),
+    (
+        Sniff::Prefix(crate::document::embl::looks_like_prefix),
+        SourceFormat::Embl,
+    ),
+    (
+        Sniff::Prefix(crate::document::mrc::looks_like_prefix),
+        SourceFormat::Mrc,
+    ),
+    (
+        Sniff::Prefix(crate::document::netcdf::looks_like_prefix),
+        SourceFormat::Netcdf,
+    ),
+    (
+        Sniff::Prefix(crate::geospatial::geopackage::looks_like_geopackage_prefix),
+        SourceFormat::Geopackage,
+    ),
+    (
+        Sniff::Prefix(crate::document::sqlite::looks_like_prefix),
+        SourceFormat::Sqlite,
+    ),
+    (
+        Sniff::Prefix(crate::document::sylk::looks_like_prefix),
+        SourceFormat::Sylk,
+    ),
+    (
+        Sniff::Prefix(crate::document::dif::looks_like_prefix),
+        SourceFormat::Dif,
+    ),
+    (
+        Sniff::Prefix(crate::document::fastx::looks_like_fastq_prefix),
+        SourceFormat::Fastq,
+    ),
+    (
+        Sniff::Prefix(crate::document::fastx::looks_like_fasta_prefix),
+        SourceFormat::Fasta,
+    ),
+    (
+        Sniff::Prefix(crate::document::vcf::looks_like_prefix),
+        SourceFormat::Vcf,
+    ),
+    (
+        Sniff::Prefix(crate::document::wig::looks_like_prefix),
+        SourceFormat::Wig,
+    ),
+    (
+        Sniff::Prefix(crate::document::cif::looks_like_prefix),
+        SourceFormat::Cif,
+    ),
+    (
+        Sniff::Prefix(crate::document::cml::looks_like_prefix),
+        SourceFormat::Cml,
+    ),
+    (
+        Sniff::Prefix(crate::document::mol2::looks_like_prefix),
+        SourceFormat::Mol2,
+    ),
+    (
+        Sniff::Prefix(crate::document::turtle::looks_like_prefix),
+        SourceFormat::Turtle,
+    ),
+    (
+        Sniff::Prefix(crate::document::eps::looks_like_prefix),
+        SourceFormat::Eps,
+    ),
+    (
+        Sniff::Prefix(crate::document::molfile::looks_like_rxn_prefix),
+        SourceFormat::Rxn,
+    ),
+];
+
+/// Geographic XML (KML, GPX, GML, GeoRSS), GML graphs, RDF/XML, web feeds
+/// and Well-Known Text, in the order they are tried.
+#[cfg(not(target_arch = "wasm32"))]
+const GEO_AND_FEED_SNIFFERS: &[ContentSniffer] = &[
+    (
+        Sniff::Prefix(crate::geospatial::kml::looks_like_kml_prefix),
+        SourceFormat::Kml,
+    ),
+    (
+        Sniff::Prefix(crate::geospatial::gpx::looks_like_gpx_prefix),
+        SourceFormat::Gpx,
+    ),
+    (
+        Sniff::Prefix(crate::geospatial::gml::looks_like_gml_prefix),
+        SourceFormat::Gml,
+    ),
+    (
+        Sniff::Prefix(crate::document::gml_graph::looks_like_prefix),
+        SourceFormat::GraphGml,
+    ),
+    (
+        Sniff::Prefix(crate::geospatial::georss::looks_like_georss_prefix),
+        SourceFormat::GeoRss,
+    ),
+    (
+        Sniff::Prefix(crate::document::rdfxml::looks_like_prefix),
+        SourceFormat::RdfXml,
+    ),
+    (
+        Sniff::Prefix(crate::document::feed::looks_like_prefix),
+        SourceFormat::Feed,
+    ),
+    (
+        Sniff::Prefix(crate::geospatial::wkt::looks_like_wkt_prefix),
+        SourceFormat::Wkt,
+    ),
+];
+
+/// Contact cards, e-books, scholarly and archival XML (JATS, TEI, EAD,
+/// METS, MODS, MARC), metadata, business reports (UBL, XBRL), technical
+/// publications (S1000D, DocBook, DITA) and Palm and Mobipocket books, in
+/// the order they are tried.
+#[cfg(not(target_arch = "wasm32"))]
+const PUBLISHING_SNIFFERS: &[ContentSniffer] = &[
+    (
+        Sniff::Prefix(crate::document::vcard::looks_like_vcard_prefix),
+        SourceFormat::Vcard,
+    ),
+    (
+        Sniff::Prefix(crate::document::fb2::looks_like_prefix),
+        SourceFormat::Fb2,
+    ),
+    (
+        Sniff::Prefix(crate::document::jats::looks_like_prefix),
+        SourceFormat::Jats,
+    ),
+    (
+        Sniff::Prefix(crate::document::tei::looks_like_prefix),
+        SourceFormat::Tei,
+    ),
+    (
+        Sniff::Prefix(crate::document::ead::looks_like_prefix),
+        SourceFormat::Ead,
+    ),
+    (
+        Sniff::Prefix(crate::document::eac_cpf::looks_like_prefix),
+        SourceFormat::EacCpf,
+    ),
+    (
+        Sniff::Prefix(crate::document::dc::looks_like_prefix),
+        SourceFormat::DublinCore,
+    ),
+    (
+        Sniff::Prefix(crate::document::iso19115::looks_like_prefix),
+        SourceFormat::Iso19115,
+    ),
+    (
+        Sniff::Prefix(crate::document::ubl::looks_like_prefix),
+        SourceFormat::Ubl,
+    ),
+    (
+        Sniff::Prefix(crate::document::xbrl::looks_like_prefix),
+        SourceFormat::Xbrl,
+    ),
+    (
+        Sniff::Prefix(crate::document::s1000d::looks_like_prefix),
+        SourceFormat::S1000d,
+    ),
+    (
+        Sniff::Prefix(crate::document::alto::looks_like_prefix),
+        SourceFormat::Alto,
+    ),
+    (
+        Sniff::Prefix(crate::document::mets::looks_like_prefix),
+        SourceFormat::Mets,
+    ),
+    (
+        Sniff::Prefix(crate::document::marcxml::looks_like_prefix),
+        SourceFormat::Marcxml,
+    ),
+    (
+        Sniff::Prefix(crate::document::marc::looks_like_prefix),
+        SourceFormat::Marc,
+    ),
+    (
+        Sniff::Prefix(crate::document::mods::looks_like_prefix),
+        SourceFormat::Mods,
+    ),
+    (
+        Sniff::Prefix(crate::document::docbook::looks_like_prefix),
+        SourceFormat::Docbook,
+    ),
+    (
+        Sniff::Prefix(crate::document::dita::looks_like_prefix),
+        SourceFormat::Dita,
+    ),
+    (
+        Sniff::Prefix(crate::document::pdb::looks_like_prefix),
+        SourceFormat::Pdb,
+    ),
+    (
+        Sniff::Prefix(crate::document::mobi::looks_like_prefix),
+        SourceFormat::Mobi,
+    ),
+];
+
+/// JSON vocabularies tried after the text formats: patches, feeds, IIIF,
+/// citations, events, FHIR, Avro schemas, telemetry, event logs, JSON:API,
+/// labels and CityJSON, in this order.
+#[cfg(not(target_arch = "wasm32"))]
+const JSON_RECORD_SNIFFERS: &[ContentSniffer] = &[
+    (
+        Sniff::Prefix(crate::document::jsonpatch::looks_like_prefix),
+        SourceFormat::JsonPatch,
+    ),
+    (
+        Sniff::Prefix(crate::document::jsonfeed::looks_like_prefix),
+        SourceFormat::JsonFeed,
+    ),
+    (
+        Sniff::Prefix(crate::document::iiif::looks_like_prefix),
+        SourceFormat::Iiif,
+    ),
+    (
+        Sniff::Prefix(crate::document::csl_json::looks_like_prefix),
+        SourceFormat::CslJson,
+    ),
+    (
+        Sniff::Prefix(crate::document::cloudevents::looks_like_prefix),
+        SourceFormat::CloudEvents,
+    ),
+    (
+        Sniff::Prefix(crate::document::fhir::looks_like_prefix),
+        SourceFormat::FhirJson,
+    ),
+    (
+        Sniff::Prefix(crate::document::avro::looks_like_prefix),
+        SourceFormat::Avro,
+    ),
+    (
+        Sniff::Prefix(crate::document::otlp::looks_like_prefix),
+        SourceFormat::OtlpJson,
+    ),
+    (
+        Sniff::Prefix(crate::document::ocel::looks_like_prefix),
+        SourceFormat::OcelJson,
+    ),
+    (
+        Sniff::Prefix(crate::document::jsonapi::looks_like_prefix),
+        SourceFormat::JsonApi,
+    ),
+    (
+        Sniff::Prefix(crate::document::openlabel::looks_like_prefix),
+        SourceFormat::OpenLabel,
+    ),
+    (
+        Sniff::Prefix(crate::document::cityjson::looks_like_prefix),
+        SourceFormat::CityJson,
     ),
 ];
 
