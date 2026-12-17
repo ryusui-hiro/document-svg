@@ -210,6 +210,7 @@ cargo test --locked --test conversion drawio
 | 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
 | 渐变、传递函数和色调使用的函数（采样、指数、拼接、计算器） | `src/pdf/function.rs` |
 | 图像样本：PNG 预测器、补足到声明大小、模板蒙版、JPX 遮罩色、带软蒙版的重采样 | `src/pdf/image.rs` |
+| 图像数据：内嵌图像、CCITT 传真及损坏行的修复、JBIG2、JPEG、色键蒙版、软蒙版及其传递函数 | `src/pdf/codec.rs` |
 | 网格渐变：读取三角形和面片网格并切成三角形 | `src/pdf/mesh.rs` |
 | 渐变：轴向和径向渐变的延伸、按单元格绘制的函数渐变、两圆互不包含的径向渐变、网格三角形的节点 | `src/pdf/shading.rs` |
 | 单元测试用的字体 | `src/pdf/font_test_data.rs` |

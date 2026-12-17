@@ -210,6 +210,7 @@ cargo test --locked --test conversion drawio
 | 色空間。成分の数と sRGB への変換 | `src/pdf/color.rs` |
 | シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
 | 画像のサンプル。PNG 予測子、大きさまでの補い、ステンシルマスク、JPX のマット、ソフトマスク付きの縮小拡大 | `src/pdf/image.rs` |
+| 画像のデータ。インライン画像、CCITT ファクスと壊れた行の修復、JBIG2、JPEG、カラーキーのマスク、ソフトマスクとその転送関数 | `src/pdf/codec.rs` |
 | メッシュのシェーディング。三角形とパッチのメッシュを読み、三角形に分ける | `src/pdf/mesh.rs` |
 | シェーディング。軸方向と放射状のグラデーションの延長、関数によるシェーディングをセルで描く処理、円が互いに含まれない放射状のシェーディング、メッシュの三角形のノード | `src/pdf/shading.rs` |
 | 単体テスト用のフォント | `src/pdf/font_test_data.rs` |

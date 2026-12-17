@@ -210,6 +210,7 @@ cargo test --locked --test conversion drawio
 | Colour spaces: component counts and conversion to sRGB | `src/pdf/color.rs` |
 | Functions for shadings, transfer functions and tints (sampled, exponential, stitching, calculator) | `src/pdf/function.rs` |
 | Image samples: PNG predictors, padding to size, stencil masks, JPX matte, resampling with a soft mask | `src/pdf/image.rs` |
+| Image data: inline images, CCITT fax and the repair of damaged rows, JBIG2, JPEG, colour-key masks, soft masks and their transfer functions | `src/pdf/codec.rs` |
 | Mesh shadings: reading triangle and patch meshes and cutting them into triangles | `src/pdf/mesh.rs` |
 | Shadings: extending axial and radial gradients, function-based shadings drawn as cells, radial shadings whose circles do not contain each other, nodes for mesh triangles | `src/pdf/shading.rs` |
 | Fonts made for unit tests | `src/pdf/font_test_data.rs` |
