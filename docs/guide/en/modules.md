@@ -205,6 +205,7 @@ cargo test --locked --test conversion drawio
 | Content stream interpreter: its methods, one file for each kind of operator | `src/pdf/interpreter.rs`, `src/pdf/interpreter/` |
 | Interpreter, text operators: moving the text position, showing strings and their advances, Type3 glyphs, text clips | `src/pdf/interpreter/text.rs` |
 | Interpreter, path painting: filling and stroking the current path, the clip that `W` and `W*` install | `src/pdf/interpreter/path.rs` |
+| Interpreter, colour operators: colour spaces, the current colour, patterns turned into paints (gradients, function-based and mesh shadings, tiling patterns) | `src/pdf/interpreter/color.rs` |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
 | Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |
