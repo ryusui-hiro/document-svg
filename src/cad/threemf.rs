@@ -5,22 +5,29 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::Read;
+use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, LineCap, LineJoin, Node, Page, Paint, SourceMeta, Stroke};
-use crate::ooxml::{attribute, local_name};
+use crate::ooxml::{ZipLimits, ZipPackage, attribute, invalid_archive, local_name};
 
 const TARGET_PAGE_LONG_EDGE: f64 = 1200.0;
 const MIN_PAGE_DIMENSION: f64 = 400.0;
 const MAX_3MF_RELATIONSHIP_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_3MF_ARCHIVE_ENTRIES: usize = 100_000;
+/// 3MF had no limit of its own on one entry or on the total: one entry is
+/// bounded by `ConvertOptions::max_zip_entry_bytes` and the total is left
+/// open, as `ZipPackage` leaves it by default.
+const THREEMF_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_3MF_ARCHIVE_ENTRIES,
+    entry_bytes: u64::MAX,
+    total_bytes: u64::MAX,
+};
 const MAX_3MF_VERTICES: usize = 1_000_000;
 const MAX_3MF_FACES: usize = 200_000;
 const MAX_3MF_OBJECTS: usize = 100_000;
@@ -154,32 +161,18 @@ pub(crate) fn convert(
     options: &ConvertOptions,
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
-    let file = File::open(path)?;
-    let mut archive = ZipArchive::new(file)
-        .map_err(|e| Error::InvalidInput(format!("failed to open 3MF zip archive: {e}")))?;
-    if archive.len() > MAX_3MF_ARCHIVE_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "3MF package exceeds {MAX_3MF_ARCHIVE_ENTRIES} archive entries"
-        )));
-    }
+    let limits = ZipLimits {
+        entry_bytes: options.max_zip_entry_bytes,
+        ..THREEMF_ZIP_LIMITS
+    };
+    let mut archive =
+        ZipPackage::from_reader_with_limits(BufReader::new(File::open(path)?), limits)
+            .map_err(|error| invalid_archive("3MF", error))?;
 
     let model_path = locate_model_part(&mut archive, options.max_xml_events)?;
-    let mut model_part = archive.by_name(&model_path).map_err(|error| {
-        Error::InvalidInput(format!("3MF model part '{model_path}' is missing: {error}"))
-    })?;
-    let model_size = model_part.size();
-    if model_size > options.max_zip_entry_bytes {
-        return Err(Error::LimitExceeded(format!(
-            "3MF model exceeds maximum entry size of {} bytes",
-            options.max_zip_entry_bytes
-        )));
-    }
-    let model_bytes = read_entry_limited(
-        &mut model_part,
-        &model_path,
-        options.max_zip_entry_bytes,
-        model_size,
-    )?;
+    let model_bytes = archive
+        .read_optional(&model_path)?
+        .ok_or_else(|| Error::InvalidInput(format!("3MF model part '{model_path}' is missing")))?;
     let model_xml = String::from_utf8(model_bytes)
         .map_err(|error| Error::InvalidInput(format!("3MF model XML is not UTF-8: {error}")))?;
 
@@ -813,23 +806,14 @@ fn expand_3mf_object(
     Ok(())
 }
 
-fn locate_model_part(archive: &mut ZipArchive<File>, max_xml_events: usize) -> Result<String> {
-    let relationship_bytes = match archive.by_name("_rels/.rels") {
-        Ok(mut entry) => {
-            let size = entry.size();
-            if size > MAX_3MF_RELATIONSHIP_BYTES {
-                return Err(Error::LimitExceeded(format!(
-                    "3MF root relationships exceed {MAX_3MF_RELATIONSHIP_BYTES} bytes"
-                )));
-            }
-            read_entry_limited(&mut entry, "_rels/.rels", MAX_3MF_RELATIONSHIP_BYTES, size)?
-        }
-        Err(zip::result::ZipError::FileNotFound) => return Ok("3D/3dmodel.model".into()),
-        Err(error) => {
-            return Err(Error::InvalidInput(format!(
-                "failed to read 3MF root relationships: {error}"
-            )));
-        }
+fn locate_model_part<R: Read + Seek>(
+    archive: &mut ZipPackage<R>,
+    max_xml_events: usize,
+) -> Result<String> {
+    let Some(relationship_bytes) =
+        archive.read_optional_limited("_rels/.rels", MAX_3MF_RELATIONSHIP_BYTES)?
+    else {
+        return Ok("3D/3dmodel.model".into());
     };
     Ok(
         read_model_relationship(&relationship_bytes, max_xml_events)?
@@ -907,25 +891,6 @@ fn normalize_3mf_target(target: &str) -> Result<String> {
         ));
     }
     Ok(components.join("/"))
-}
-
-fn read_entry_limited<R: Read>(
-    reader: R,
-    name: &str,
-    limit: u64,
-    size_hint: u64,
-) -> Result<Vec<u8>> {
-    let capacity = usize::try_from(size_hint.min(limit).min(8 * 1024 * 1024)).unwrap_or(0);
-    let mut bytes = Vec::with_capacity(capacity);
-    reader
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > limit {
-        return Err(Error::LimitExceeded(format!(
-            "3MF ZIP entry {name} expanded beyond {limit} bytes"
-        )));
-    }
-    Ok(bytes)
 }
 
 fn required_f64_attribute(

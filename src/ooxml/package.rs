@@ -85,6 +85,7 @@ pub(crate) struct ZipEntryInfo {
     /// The expanded size the entry declares.
     pub(crate) size: u64,
     pub(crate) is_dir: bool,
+    pub(crate) is_symlink: bool,
 }
 
 /// Report a file that is not a ZIP archive as invalid input that names the
@@ -173,9 +174,37 @@ impl<R: Read + Seek> ZipPackage<R> {
                     name: entry.name()?.into_owned(),
                     size: entry.size(),
                     is_dir: entry.is_dir(),
+                    is_symlink: entry.is_symlink(),
                 })
             })
             .collect()
+    }
+
+    /// Refuse the package if its central directory declares an entry larger
+    /// than the entry limit, or entries that together pass the expanded
+    /// total, whether or not those entries will be read.
+    ///
+    /// For formats that bound the whole package up front (KMZ, XLSB,
+    /// IfcZIP) rather than only the parts they read. Nothing is expanded;
+    /// the reads that follow are still checked and counted as usual.
+    pub fn check_declared_sizes(&self) -> Result<()> {
+        let mut declared = 0u64;
+        for index in 0..self.archive.len() {
+            let entry = self.archive.by_index_data(index)?;
+            let size = entry.size();
+            if size > self.limits.entry_bytes {
+                return Err(Error::LimitExceeded(format!(
+                    "ZIP entry {} is {size} bytes; maximum is {} bytes",
+                    entry.name()?,
+                    self.limits.entry_bytes,
+                )));
+            }
+            declared = declared.saturating_add(size);
+            if declared > self.limits.total_bytes {
+                return Err(total_exceeded(&entry.name()?, self.limits.total_bytes));
+            }
+        }
+        Ok(())
     }
 
     /// Read an entry without counting it towards the expanded total, for a
@@ -585,6 +614,7 @@ mod tests {
             name: name.into(),
             size,
             is_dir,
+            is_symlink: false,
         };
         assert_eq!(
             package.entries().unwrap(),
@@ -595,6 +625,38 @@ mod tests {
             ]
         );
         assert_eq!(package.expanded_bytes(), 0);
+    }
+
+    #[test]
+    fn declared_sizes_are_checked_for_every_entry_without_reading() {
+        let package_of = |sizes: &[usize]| {
+            let names: Vec<String> = (0..sizes.len())
+                .map(|index| format!("{index}.bin"))
+                .collect();
+            let entries: Vec<(&str, Vec<u8>)> = names
+                .iter()
+                .zip(sizes)
+                .map(|(name, size)| (name.as_str(), vec![0; *size]))
+                .collect();
+            let borrowed: Vec<(&str, &[u8])> = entries
+                .iter()
+                .map(|(name, data)| (*name, data.as_slice()))
+                .collect();
+            package(&borrowed, limits(8, 16, 30))
+        };
+        let fits = package_of(&[16, 14]);
+        assert!(fits.check_declared_sizes().is_ok());
+        assert_eq!(fits.expanded_bytes(), 0);
+        assert!(matches!(
+            package_of(&[17]).check_declared_sizes(),
+            Err(Error::LimitExceeded(message))
+                if message == "ZIP entry 0.bin is 17 bytes; maximum is 16 bytes"
+        ));
+        assert!(matches!(
+            package_of(&[16, 10, 5]).check_declared_sizes(),
+            Err(Error::LimitExceeded(message))
+                if message == "ZIP package expands beyond 30 bytes in total at entry 2.bin"
+        ));
     }
 
     #[test]

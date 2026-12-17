@@ -17,7 +17,7 @@ mod xlsx_sparkline;
 mod xml;
 
 pub(crate) use package::{
-    MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipLimits, ZipPackage, invalid_archive,
+    MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipEntryInfo, ZipLimits, ZipPackage, invalid_archive,
     may_be_zip_archive, resolve_part_target,
 };
 pub(crate) use xml::{

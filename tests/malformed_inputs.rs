@@ -1035,6 +1035,13 @@ fn zip_formats_refuse_an_entry_over_their_own_limit_in_the_same_words() {
         ("big.idml", "designmap.xml", 32 * MIB),
         ("big.hwpx", "Contents/section0.xml", 64 * MIB),
         ("big.xmind", "content.xml", 64 * MIB),
+        ("big.cbz", "page1.png", 96 * MIB),
+        ("big.fb2.zip", "book.fb2", 128 * MIB),
+        ("big.kmz", "doc.kml", 32 * MIB),
+        ("big.xlsb", "xl/workbook.bin", 64 * MIB),
+        ("big.3mf", "3D/3dmodel.model", 128 * MIB),
+        ("big-rels.3mf", "_rels/.rels", 4 * MIB),
+        ("big.ifczip", "model.ifc", 64 * MIB),
     ];
     for &(file, part, limit) in cases {
         let mut package = zip(&[(part, b"<x/>")]);
@@ -1067,6 +1074,12 @@ fn zip_formats_refuse_more_entries_than_their_own_limit_in_the_same_words() {
         ("many.idml", 100_000),
         ("many.hwpx", 100_000),
         ("many.xmind", 100_000),
+        ("many.cbz", 100_000),
+        ("many.fb2.zip", 10_000),
+        ("many.kmz", 10_000),
+        ("many.xlsb", 10_000),
+        ("many.3mf", 100_000),
+        ("many.ifczip", 10_000),
     ];
     for &(file, limit) in cases {
         let package = zip_with_many_entries(limit + 1, &[]);
@@ -1090,6 +1103,12 @@ fn a_file_that_is_not_a_zip_names_the_format_it_was_read_as() {
         ("text.idml", "IDML"),
         ("text.hwpx", "HWPX"),
         ("text.xmind", "XMind"),
+        ("text.cbz", "CBZ"),
+        ("text.fb2.zip", "FictionBook"),
+        ("text.kmz", "KMZ"),
+        ("text.xlsb", "XLSB"),
+        ("text.3mf", "3MF"),
+        ("text.ifczip", "IfcZIP"),
     ] {
         expect_error(
             file,
@@ -1097,4 +1116,73 @@ fn a_file_that_is_not_a_zip_names_the_format_it_was_read_as() {
             &format!("invalid {format} ZIP package"),
         );
     }
+}
+
+#[test]
+fn zip_formats_that_bound_every_entry_refuse_a_declared_total_over_their_limit() {
+    // KMZ, XLSB and IfcZIP add up the sizes the central directory declares
+    // for every entry, read or not, before reading anything.
+    let cases: &[(&str, &[&str], u32)] = &[
+        (
+            "total.kmz",
+            &["doc.kml", "a.png", "b.png", "c.png", "d.png"],
+            32 * MIB,
+        ),
+        (
+            "total.xlsb",
+            &["xl/workbook.bin", "a.bin", "b.bin"],
+            64 * MIB,
+        ),
+        ("total.ifczip", &["model.ifc", "side.txt"], 40 * MIB),
+    ];
+    let totals = [128 * MIB, 128 * MIB, 64 * MIB];
+    for (&(file, names, each), total) in cases.iter().zip(totals) {
+        let parts: Vec<(&str, &[u8])> = names.iter().map(|name| (*name, &b"<x/>"[..])).collect();
+        let mut package = zip(&parts);
+        for name in names {
+            declare_zip_entry_size(&mut package, name, each);
+        }
+        let last = names.last().unwrap();
+        expect_error(
+            file,
+            &package,
+            &format!("ZIP package expands beyond {total} bytes in total at entry {last}"),
+        );
+        // One entry fewer stays within the total.
+        let parts = &parts[..parts.len() - 1];
+        let mut package = zip(parts);
+        for (name, _) in parts {
+            declare_zip_entry_size(&mut package, name, each);
+        }
+        if let Err(error) = convert(file, &package) {
+            let message = error.to_string();
+            assert!(!message.contains("in total"), "{file}: {message}");
+        }
+    }
+}
+
+#[test]
+fn cbz_stops_at_the_total_of_the_images_it_has_read() {
+    // The total of the images read is the input limit when that is below
+    // 384 MiB; three 400-byte pages compress to far less than that.
+    let page = [0_u8; 400];
+    let package = zip(&[
+        ("1.png", &page[..]),
+        ("2.png", &page[..]),
+        ("3.png", &page[..]),
+    ]);
+    assert!(package.len() < 1_000, "{} bytes", package.len());
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("total.cbz");
+    std::fs::write(&input, &package).unwrap();
+    let options = ConvertOptions {
+        max_input_bytes: 1_000,
+        ..ConvertOptions::default()
+    };
+    let error = convert_path(&input, directory.path().join("out"), &options).unwrap_err();
+    assert!(
+        matches!(&error, Error::LimitExceeded(message)
+            if message == "ZIP package expands beyond 1000 bytes in total at entry 3.png"),
+        "{error}"
+    );
 }
