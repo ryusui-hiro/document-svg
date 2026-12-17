@@ -1309,3 +1309,119 @@ fn sxf_reference_shape_requires_an_unscaled_paper_frame_and_the_right_end_name()
     let n = &paths.iter().find(|p| p.source == "#203").unwrap().numbers;
     assert!(((n[2] - (n[0] + n[4]) / 2.).abs() * 25.4 / 72. - 1.5).abs() < 1e-3);
 }
+
+/// The axis length of the open arrow drawn for `source` whose tip is at
+/// `tip`, and the diameter of the filled dot centred at `centre`, in mm.
+fn arrow_and_dot(svg: &str, tip: Mm, centre: Mm) -> (f64, f64, f64) {
+    let paths = svg_paths(svg, &["sxf:terminator"]);
+    let arrow = paths
+        .iter()
+        .find(|p| p.numbers.len() == 6 && near(sheet_mm(p.numbers[2], p.numbers[3]), tip))
+        .unwrap();
+    let n = &arrow.numbers;
+    let (first, last) = (sheet_mm(n[0], n[1]), sheet_mm(n[4], n[5]));
+    let axis = (tip.0 - (first.0 + last.0) / 2.).hypot(tip.1 - (first.1 + last.1) / 2.);
+    let width = (first.0 - last.0).hypot(first.1 - last.1);
+    let dot = paths
+        .iter()
+        .find(|p| {
+            let n = &p.numbers;
+            n.len() == 16 && near(sheet_mm((n[0] + n[7]) / 2., n[1]), centre)
+        })
+        .unwrap();
+    (axis, width, (dot.numbers[0] - dot.numbers[7]) * 25.4 / 72.)
+}
+
+#[test]
+fn sxf_factors_reach_diameter_and_arc_length_dimensions_only_with_the_sxf_end_names() {
+    let sheet = factor_sheet();
+    let linear = convert(&sheet, "linear");
+    let legacy = convert(
+        &sheet.replace("SCADEC level2 AP202_mode", "generic"),
+        "legacy",
+    );
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    // Sheet; 1:50; 1:200; 1:100 turned; turned and mirrored.
+    let places = [
+        ((150., 150.), (180., 150.)),
+        ((40., 150.), (80., 150.)),
+        ((40., 100.), (50., 100.)),
+        ((200., 60.), (200., 80.)),
+        ((120., 50.), (120., 30.)),
+    ];
+    for kind in ["DIAMETER_DIMENSION()", "CURVE_DIMENSION()"] {
+        let input = sheet.replace("LINEAR_DIMENSION()", kind);
+        assert_ne!(input, sheet);
+        let drawing = convert(&input, "kind");
+        // Tips, centres, directions, solid 0.25 mm strokes and every other
+        // path are those of the linear dimension with the same factors.
+        assert_eq!(drawing.svg, linear.svg, "{kind}");
+        for (tip, centre) in places {
+            // Factor 0.2 on the 7.5 by 2.5 mm open arrow, 0.24 on the
+            // 2.5 mm filled dot; the subfigure scales do not enter.
+            let (axis, width, dot) = arrow_and_dot(&drawing.svg, tip, centre);
+            assert!(
+                close(axis, 1.5) && close(width, 0.5) && close(dot, 0.6),
+                "{kind} {tip:?}: {axis} {width} {dot}"
+            );
+            // Before: the factor itself was drawn as a length in mm.
+            let (axis, width, dot) = arrow_and_dot(&legacy.svg, tip, centre);
+            assert!(close(axis, 0.2) && close(dot, 0.12), "{axis} {width} {dot}");
+        }
+        for path in svg_paths(&drawing.svg, &["sxf:terminator"]) {
+            assert_eq!(path.stroke_width, "0.70866");
+        }
+        assert!(
+            report(&drawing)["notes"]
+                .to_string()
+                .contains("SXF dimension terminator symbols")
+        );
+        // The dimension lines and values are untouched.
+        assert_eq!(
+            report(&drawing)["callouts"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "dimension")
+                .map(|item| (item["texts"].clone(), item["curves"].clone()))
+                .collect::<Vec<_>>(),
+            report(&linear)["callouts"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "dimension")
+                .map(|item| (item["texts"].clone(), item["curves"].clone()))
+                .collect::<Vec<_>>()
+        );
+
+        // No SXF end name, the radius form of the name, or ends named
+        // the other way round: the earlier approximation, unchanged.
+        for unproven in [
+            input.replace("$$SXF_arw_", "unknown_"),
+            input
+                .replace("'$$SXF_arw_1'", "' '")
+                .replace("'$$SXF_arw_2'", "' '"),
+            input
+                .replace("$$SXF_arw_1", "$$SXF_arw_9")
+                .replace("$$SXF_arw_2", "$$SXF_arw_1")
+                .replace("$$SXF_arw_9", "$$SXF_arw_2"),
+            input.replace("test$$3.0", "test"),
+        ] {
+            assert_ne!(unproven, input);
+            let drawing = convert(&unproven, "unproven");
+            assert_eq!(drawing.svg, legacy.svg, "{kind}");
+            assert!(
+                !report(&drawing)["notes"]
+                    .to_string()
+                    .contains("SXF dimension terminator symbols")
+            );
+        }
+    }
+    // An ordinate dimension is not an SXF dimension feature: even with the
+    // names it keeps the earlier approximation.
+    let ordinate = convert(
+        &sheet.replace("LINEAR_DIMENSION()", "ORDINATE_DIMENSION()"),
+        "ordinate",
+    );
+    assert_eq!(ordinate.svg, legacy.svg);
+}
