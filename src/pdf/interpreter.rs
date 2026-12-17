@@ -5,6 +5,7 @@
 //! methods moved here unchanged; those called from another file are
 //! `pub(in crate::pdf)`.
 
+mod annotation;
 mod color;
 mod image;
 mod path;
