@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod reader;
 
 pub use color::{ParsedStyle, parse_color, parse_color_hex, parse_style};
+pub(crate) use compact::number;
 
 /// Path data in its shortest equivalent spelling, the way the writer emits
 /// it: absolute or relative per segment, whichever is shorter, `H`/`V` for
@@ -1590,12 +1591,6 @@ fn has_drawingml_effects(nodes: &[Node]) -> bool {
             drawingml_filter_prefix(meta).is_some() || has_drawingml_effects(nodes)
         }
     })
-}
-
-fn number(value: f64, precision: usize) -> String {
-    let mut out = String::with_capacity(12);
-    compact::push_number(&mut out, value, precision, false);
-    out
 }
 
 pub(crate) fn convert(
