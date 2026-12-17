@@ -34,3 +34,41 @@ pub(super) fn capabilities_tool(read_only: &Value) -> Value {
             "annotations": read_only
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn capabilities_describe_the_server() {
+        let folder = tempfile::tempdir().unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "capabilities", json!({})),
+                call(2, "capabilities", json!({"runtime": "wasm"})),
+                call(3, "capabilities", json!({"runtime": "nope"})),
+            ],
+        );
+        let table: Value =
+            serde_json::from_str(replies[0]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(table["runtime"], "mcp");
+        let check = table["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|operation| operation["id"] == "check_svg")
+            .unwrap();
+        assert_eq!(check["access"], "tool");
+        assert_eq!(check["entry_point"], "check_svg");
+        let wasm: Value =
+            serde_json::from_str(replies[1]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(wasm["runtime"], "wasm");
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+}

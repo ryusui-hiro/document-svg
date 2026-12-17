@@ -393,3 +393,39 @@ pub(super) fn render_svg_tool(read_only: &Value) -> Value {
             "annotations": read_only
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn checks_renders_and_reads_svg() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect x="2" y="2" width="40" height="20" fill="#eee"/><text x="4" y="16" font-size="10">A label that is too long</text></svg>"##;
+        std::fs::write(folder.path().join("a.svg"), svg).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "check_svg", json!({"svg": svg})),
+                call(2, "render_svg", json!({"path": "a.svg"})),
+                call(3, "read_pages", json!({"input": "a.svg"})),
+            ],
+        );
+        let check = &replies[0]["result"];
+        assert_eq!(check["isError"], false);
+        assert!(
+            check["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("text-overflow")
+        );
+        let render = &replies[1]["result"]["content"][0];
+        assert_eq!(render["type"], "image");
+        assert!(render["data"].as_str().unwrap().starts_with("iVBOR"));
+        let read = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(read.contains("(4, 16) A label that is too long"), "{read}");
+    }
+}

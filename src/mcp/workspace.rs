@@ -263,3 +263,93 @@ pub(super) fn tools(read_only: &Value) -> Vec<Value> {
         }),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::{Value, json};
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn workspace_tools_look_measure_and_apply_on_a_revision() {
+        let folder = tempfile::tempdir().unwrap();
+        let scene = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace/sheet.scene.json"),
+        )
+        .unwrap();
+        let workspace = crate::workspace::Workspace::from_scene_json(&scene, None).unwrap();
+        let path = folder.path().join("plan.workspace.json");
+        std::fs::write(&path, workspace.to_json().unwrap()).unwrap();
+        let path = path.to_str().unwrap();
+        let call_on = |revision: u64, x: f64| {
+            json!({"expected_revision": revision, "units": "px", "actor": "ai",
+                   "ops": [{"op": "move_to", "id": "a", "x": x, "y": 50}]})
+        };
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "workspace_render",
+                    json!({"path": path, "image": "none"}),
+                ),
+                call(
+                    2,
+                    "workspace_query",
+                    json!({"path": path, "queries": [
+                        {"query": "intersect", "a": "b", "b": "c"},
+                        {"query": "contains", "outer": "sheet", "inner": "a"}
+                    ]}),
+                ),
+                call(
+                    3,
+                    "workspace_apply",
+                    json!({"path": path, "call": call_on(0, 60.0)}),
+                ),
+                call(
+                    4,
+                    "workspace_apply",
+                    json!({"path": path, "call": call_on(0, 90.0)}),
+                ),
+                call(5, "workspace_render", json!({"path": path})),
+                call(
+                    6,
+                    "workspace_apply",
+                    json!({"path": "/etc/passwd", "call": call_on(0, 1.0)}),
+                ),
+            ],
+        );
+        let text = |reply: &Value, index: usize| {
+            reply["result"]["content"][index]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        assert_eq!(replies[0]["result"]["isError"], false);
+        let view: Value = serde_json::from_str(&text(&replies[0], 0)).unwrap();
+        assert_eq!(view["revision"], 0);
+        assert!(view.get("svg").is_none());
+        assert_eq!(view["elements"].as_array().unwrap().len(), 4);
+        let measured = text(&replies[1], 0);
+        assert!(
+            measured.contains(r#""relation":"overlapping""#),
+            "{measured}"
+        );
+        assert!(measured.contains(r#""contains":false"#), "{measured}");
+        assert_eq!(replies[2]["result"]["isError"], false, "{}", replies[2]);
+        assert!(text(&replies[2], 0).contains("revision 1"));
+        // The second call was made on revision 0 too: a conflict, and the
+        // first call's move stays.
+        assert_eq!(replies[3]["result"]["isError"], true);
+        assert!(text(&replies[3], 0).contains("conflict"), "{}", replies[3]);
+        let saved =
+            crate::workspace::parse_workspace(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(saved.revision, 1);
+        assert_eq!(saved.scene.placement["a"].x, Some(60.0));
+        assert_eq!(replies[4]["result"]["content"][0]["type"], "image");
+        assert_eq!(replies[5]["result"]["isError"], true);
+    }
+}

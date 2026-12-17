@@ -271,3 +271,53 @@ pub(super) fn library_search_tool(read_only: &Value) -> Value {
             "annotations": read_only
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::json;
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn builds_a_web_page_inside_the_roots_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("work");
+        std::fs::create_dir(&root).unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web/event-flyer.pdf");
+        std::fs::copy(&fixture, root.join("flyer.pdf")).unwrap();
+        let replies = session(
+            &root,
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "site", "widths": [360, 1024],
+                           "behavior": {"alt": []}}),
+                ),
+                call(
+                    2,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "../elsewhere"}),
+                ),
+                call(
+                    3,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "site2", "behavior": {"actions": 3}}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("\"passed\": true"), "{text}");
+        assert!(root.join("site/index.html").is_file());
+        assert!(root.join("site/web.json").is_file());
+        assert_eq!(replies[1]["result"]["isError"], true);
+        assert!(!folder.path().join("elsewhere").exists());
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+}
