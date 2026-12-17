@@ -297,8 +297,11 @@ fn unreadable_sfc_and_unknown_versions_are_not_converted() {
     let line = "/*SXF\n#110 = line_feature('1','1','1','4','0','0','10','0')\nSXF*/\n";
     let layer = "/*SXF\n#10 = layer_feature('a','1')\nSXF*/\n";
     let good = format!("{layer}{SHEET}{line}");
-    // The control converts.
-    converted(root, "good.sfc", &sfc("SXF_Ver3.1", &good), "good");
+    // The control converts. A field without `$$` states no API version.
+    let control = converted(root, "good.sfc", &sfc("SXF_Ver3.1", &good), "good");
+    let stated = &page(&control.manifest)["source_report"]["sfc"];
+    assert_eq!(stated["version"], "3.1");
+    assert!(stated.get("api_version").is_none(), "{stated}");
     for (index, (contents, expected)) in [
         (sfc("SXF_Ver4.0", &good), "SXF version 4.0"),
         (sfc("SXF_Ver1.0", &good), "SXF version 1.0"),
@@ -504,6 +507,8 @@ SXF*/
         );
         let source = &page(&converted.manifest)["source_report"];
         assert_eq!(source["sfc"]["version"], version);
+        // The library version is reported beside the file version, as written.
+        assert_eq!(source["sfc"]["api_version"], "3.10");
         assert_eq!(source["sheet"]["width_mm"], 841.0);
         assert_eq!(source["sheet"]["height_mm"], 594.0);
         assert_eq!(source["drawn"]["lines"], 1);
