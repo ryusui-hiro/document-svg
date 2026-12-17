@@ -564,26 +564,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".wadl") || filename.ends_with(".wadl.xml") {
-            return Ok(Self::Wadl);
-        }
-        if filename.ends_with(".osdd")
-            || filename.ends_with(".opensearch")
-            || filename.ends_with(".opensearchdescription.xml")
-        {
-            return Ok(Self::OpenSearch);
-        }
-        if filename.ends_with(".saml")
-            || filename.ends_with(".saml.xml")
-            || filename.ends_with(".saml-metadata.xml")
-        {
-            return Ok(Self::Saml);
-        }
-        if filename.ends_with(".xacml")
-            || filename.ends_with(".xacml.xml")
-            || filename.ends_with(".policy.xml")
-        {
-            return Ok(Self::Xacml);
+        if let Some(format) = format_of_file_name(WEB_SERVICE_FORMATS, &filename) {
+            return Ok(format);
         }
 
         let in_github_workflows = path
@@ -2312,6 +2294,46 @@ const XML_TOOLING_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Web service descriptions and access policies in XML: WADL service
+/// descriptions, OpenSearch description documents, SAML assertions and
+/// metadata, and XACML policies.
+///
+/// Their endings are tried in this order, after the XML tooling names
+/// ([`XML_TOOLING_FORMATS`]) and before the GitHub Actions workflows and
+/// the JUnit names. None of them has an extension of its own: the
+/// extension arms of [`SourceFormat::detect`] never named them, and every
+/// one of their extensions is already one of their endings.
+const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Wadl,
+        name: "WADL",
+        suffixes: &[".wadl", ".wadl.xml"],
+        extensions: &[],
+        convert: crate::document::wadl::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenSearch,
+        name: "OPENSEARCH",
+        suffixes: &[".osdd", ".opensearch", ".opensearchdescription.xml"],
+        extensions: &[],
+        convert: crate::document::opensearch::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Saml,
+        name: "SAML",
+        suffixes: &[".saml", ".saml.xml", ".saml-metadata.xml"],
+        extensions: &[],
+        convert: crate::document::saml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xacml,
+        name: "XACML",
+        suffixes: &[".xacml", ".xacml.xml", ".policy.xml"],
+        extensions: &[],
+        convert: crate::document::xacml::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2319,6 +2341,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     ASAM_OPENX_FORMATS,
     ARCHIVAL_DESCRIPTION_FORMATS,
     XML_TOOLING_FORMATS,
+    WEB_SERVICE_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3625,10 +3648,6 @@ impl std::fmt::Display for SourceFormat {
             Self::ThreeDXml => "3DXML",
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
-            Self::Wadl => "WADL",
-            Self::OpenSearch => "OPENSEARCH",
-            Self::Saml => "SAML",
-            Self::Xacml => "XACML",
             Self::Mol2 => "MOL2",
             Self::Turtle => "TURTLE",
             Self::Eps => "EPS",
@@ -3741,7 +3760,11 @@ impl std::fmt::Display for SourceFormat {
             | Self::Xsd
             | Self::Xslt
             | Self::XslFo
-            | Self::Xproc => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Xproc
+            | Self::Wadl
+            | Self::OpenSearch
+            | Self::Saml
+            | Self::Xacml => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4214,10 +4237,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Biopax => crate::document::biopax::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
-        SourceFormat::Wadl => crate::document::wadl::convert(input, options, sink)?,
-        SourceFormat::OpenSearch => crate::document::opensearch::convert(input, options, sink)?,
-        SourceFormat::Saml => crate::document::saml::convert(input, options, sink)?,
-        SourceFormat::Xacml => crate::document::xacml::convert(input, options, sink)?,
         SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
         SourceFormat::Turtle => crate::document::turtle::convert(input, options, sink)?,
         SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
@@ -4427,7 +4446,11 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Xsd
         | SourceFormat::Xslt
         | SourceFormat::XslFo
-        | SourceFormat::Xproc => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Xproc
+        | SourceFormat::Wadl
+        | SourceFormat::OpenSearch
+        | SourceFormat::Saml
+        | SourceFormat::Xacml => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -5962,6 +5985,71 @@ mod tests {
             ("doc.xsd.wadl", b"", Wadl),
             ("doc.fo.policy.xml", b"", Xacml),
             ("doc.xsd.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn web_service_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = WEB_SERVICE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (Wadl, "WADL", &[".wadl", ".wadl.xml"], &[]),
+            (
+                OpenSearch,
+                "OPENSEARCH",
+                &[".osdd", ".opensearch", ".opensearchdescription.xml"],
+                &[],
+            ),
+            (
+                Saml,
+                "SAML",
+                &[".saml", ".saml.xml", ".saml-metadata.xml"],
+                &[],
+            ),
+            (
+                Xacml,
+                "XACML",
+                &[".xacml", ".xacml.xml", ".policy.xml"],
+                &[],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: the XML
+        // tooling names before it still win, its endings still win over
+        // later checks (the JUnit and coverage names among them) and over
+        // the content, and names that only contain one of its endings go on
+        // to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let wadl = b"<?xml version=\"1.0\"?>\
+            <application xmlns=\"http://wadl.dev.java.net/2009/02\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 17] = [
+            ("doc.wadl.xsd", wadl, Xsd),
+            ("doc.xsd.wadl", b"", Wadl),
+            ("doc.wadl.biopax", wadl, Biopax),
+            ("DOC.WADL", b"{}", Wadl),
+            ("doc.wadl.xml", b"", Wadl),
+            ("doc.osdd", wadl, OpenSearch),
+            ("doc.opensearchdescription.xml", wadl, OpenSearch),
+            ("doc.saml.xml", wadl, Saml),
+            ("doc.saml-metadata.xml", b"", Saml),
+            ("doc.wadl.saml", b"", Saml),
+            ("doc.saml.xacml", b"", Xacml),
+            ("doc.policy.xml", wadl, Xacml),
+            ("test-doc.policy.xml", wadl, Xacml),
+            ("test-doc.xml", wadl, Junit),
+            ("doc.jacoco.saml.xml", b"", Saml),
+            ("doc.saml.jacoco.xml", b"", Coverage),
+            ("doc.xacml.json", b"{}", Json),
         ];
         for (name, body, format) in cases {
             let path = directory.path().join(name);
