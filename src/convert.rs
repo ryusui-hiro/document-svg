@@ -561,30 +561,8 @@ impl SourceFormat {
         if filename.ends_with(".biopax") || filename.ends_with(".biopax.xml") {
             return Ok(Self::Biopax);
         }
-        if filename.ends_with(".xsd")
-            || filename.ends_with(".xsd.xml")
-            || filename.ends_with(".schema.xsd")
-        {
-            return Ok(Self::Xsd);
-        }
-        if filename.ends_with(".xsl")
-            || filename.ends_with(".xslt")
-            || filename.ends_with(".xsl.xml")
-        {
-            return Ok(Self::Xslt);
-        }
-        if filename.ends_with(".fo")
-            || filename.ends_with(".xslfo")
-            || filename.ends_with(".xsl-fo.xml")
-            || filename.ends_with(".fo.xml")
-        {
-            return Ok(Self::XslFo);
-        }
-        if filename.ends_with(".xpl")
-            || filename.ends_with(".xproc")
-            || filename.ends_with(".xproc.xml")
-        {
-            return Ok(Self::Xproc);
+        if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".wadl") || filename.ends_with(".wadl.xml") {
             return Ok(Self::Wadl);
@@ -2296,12 +2274,51 @@ const ARCHIVAL_DESCRIPTION_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// W3C XML tooling files: XML Schema definitions, XSLT stylesheets, XSL-FO
+/// formatting objects and XProc pipelines.
+///
+/// Their endings are tried in this order, after the BioPAX names and before
+/// WADL. None of them has an extension of its own: the extension arms of
+/// [`SourceFormat::detect`] never named them, and every one of their
+/// extensions is already one of their endings.
+const XML_TOOLING_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Xsd,
+        name: "XSD",
+        suffixes: &[".xsd", ".xsd.xml", ".schema.xsd"],
+        extensions: &[],
+        convert: crate::document::xsd::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xslt,
+        name: "XSLT",
+        suffixes: &[".xsl", ".xslt", ".xsl.xml"],
+        extensions: &[],
+        convert: crate::document::xslt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::XslFo,
+        name: "XSL-FO",
+        suffixes: &[".fo", ".xslfo", ".xsl-fo.xml", ".fo.xml"],
+        extensions: &[],
+        convert: crate::document::xslfo::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xproc,
+        name: "XPROC",
+        suffixes: &[".xpl", ".xproc", ".xproc.xml"],
+        extensions: &[],
+        convert: crate::document::xproc::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
     LIBRARY_RECORD_FORMATS,
     ASAM_OPENX_FORMATS,
     ARCHIVAL_DESCRIPTION_FORMATS,
+    XML_TOOLING_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3598,9 +3615,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Abiword => "ABIWORD",
             Self::Neuroml => "NEUROML",
             Self::Biopax => "BIOPAX",
-            Self::Xsd => "XSD",
-            Self::Xslt => "XSLT",
-            Self::XslFo => "XSL-FO",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
@@ -3611,7 +3625,6 @@ impl std::fmt::Display for SourceFormat {
             Self::ThreeDXml => "3DXML",
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
-            Self::Xproc => "XPROC",
             Self::Wadl => "WADL",
             Self::OpenSearch => "OPENSEARCH",
             Self::Saml => "SAML",
@@ -3724,7 +3737,11 @@ impl std::fmt::Display for SourceFormat {
             | Self::Tei
             | Self::Ead
             | Self::EacCpf
-            | Self::DublinCore => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::DublinCore
+            | Self::Xsd
+            | Self::Xslt
+            | Self::XslFo
+            | Self::Xproc => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4195,12 +4212,8 @@ pub(crate) fn convert_path_with(
         SourceFormat::Abiword => crate::document::abiword::convert(input, options, sink)?,
         SourceFormat::Neuroml => crate::document::neuroml::convert(input, options, sink)?,
         SourceFormat::Biopax => crate::document::biopax::convert(input, options, sink)?,
-        SourceFormat::Xsd => crate::document::xsd::convert(input, options, sink)?,
-        SourceFormat::Xslt => crate::document::xslt::convert(input, options, sink)?,
-        SourceFormat::XslFo => crate::document::xslfo::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
-        SourceFormat::Xproc => crate::document::xproc::convert(input, options, sink)?,
         SourceFormat::Wadl => crate::document::wadl::convert(input, options, sink)?,
         SourceFormat::OpenSearch => crate::document::opensearch::convert(input, options, sink)?,
         SourceFormat::Saml => crate::document::saml::convert(input, options, sink)?,
@@ -4410,7 +4423,11 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Tei
         | SourceFormat::Ead
         | SourceFormat::EacCpf
-        | SourceFormat::DublinCore => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::DublinCore
+        | SourceFormat::Xsd
+        | SourceFormat::Xslt
+        | SourceFormat::XslFo
+        | SourceFormat::Xproc => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -5892,6 +5909,59 @@ mod tests {
             ("doc.premis.gmd.xml", b"", Iso19115),
             ("doc.tei.json", b"{}", Json),
             ("doc.dc.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn xml_tooling_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = XML_TOOLING_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (Xsd, "XSD", &[".xsd", ".xsd.xml", ".schema.xsd"], &[]),
+            (Xslt, "XSLT", &[".xsl", ".xslt", ".xsl.xml"], &[]),
+            (
+                XslFo,
+                "XSL-FO",
+                &[".fo", ".xslfo", ".xsl-fo.xml", ".fo.xml"],
+                &[],
+            ),
+            (Xproc, "XPROC", &[".xpl", ".xproc", ".xproc.xml"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: earlier
+        // names still win, its endings still win over later checks (the
+        // JUnit names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let xslt = b"<?xml version=\"1.0\"?><xsl:stylesheet version=\"1.0\" \
+            xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 16] = [
+            ("doc.xsd.biopax", xslt, Biopax),
+            ("doc.biopax.xsd", b"", Xsd),
+            ("test-doc.xsd.xml", xslt, Xsd),
+            ("test-doc.xml", xslt, Junit),
+            ("DOC.XSD", b"{}", Xsd),
+            ("doc.schema.xsd", xslt, Xsd),
+            ("doc.xsd.xml", xslt, Xsd),
+            ("doc.xsl.xml", b"", Xslt),
+            ("doc.xslt", b"{}", Xslt),
+            ("doc.fo.xml", xslt, XslFo),
+            ("doc.xsl-fo.xml", b"", XslFo),
+            ("doc.xproc.xml", xslt, Xproc),
+            ("doc.wadl.xsd", b"", Xsd),
+            ("doc.xsd.wadl", b"", Wadl),
+            ("doc.fo.policy.xml", b"", Xacml),
+            ("doc.xsd.json", b"{}", Json),
         ];
         for (name, body, format) in cases {
             let path = directory.path().join(name);
