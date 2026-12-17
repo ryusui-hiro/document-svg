@@ -691,6 +691,224 @@ fn broken_ambiguous_or_separated_primary_links_cannot_authorize_a_label_or_line(
     assert!(!result.svg.contains(r##"data-source-id="#343""##));
 }
 
+/// The φ1200 diameter of the plan view, given the structured value partner
+/// AP202 allows for every dimension subtype.
+fn diameter_fixture() -> String {
+    primary_fixture()
+        .replace("#283,#284,#22", "#283,#760,#284,#22")
+        .replace("#284,#340,#710", "#284,#760,#340,#710")
+        .replace("#287=ANNOTATION_TEXT_OCCURRENCE(''", "#287=ANNOTATION_TEXT_OCCURRENCE('dimension value'")
+        .replace("#650=DRAWING_SHEET_REVISION", "\
+#760=(DRAUGHTING_CALLOUT((#287))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STRUCTURED_DIMENSION_CALLOUT());\n\
+#761=DIMENSION_CALLOUT_RELATIONSHIP('primary',' ',#284,#760);\n\
+#650=DRAWING_SHEET_REVISION")
+}
+
+#[test]
+fn diameter_and_arc_length_primaries_are_drawn_once_like_their_unpaired_controls() {
+    let control = convert(&fixture("dimensions.p21"), "control");
+    let input = diameter_fixture();
+    assert!(input.contains("#283,#760,#284,#22") && input.contains("#284,#760,#340,#710"));
+    let paired = convert(&input, "diameter");
+    // Text, dimension line and placement are those of the same diameter
+    // with a single owner: nothing is drawn twice and nothing moves.
+    assert_eq!(paired.svg, control.svg);
+    assert_eq!(paired.svg.matches("φ1200").count(), 1);
+    assert_eq!(paired.svg.matches(r##"data-source-id="#285""##).count(), 1);
+    let item = callout(report(&paired), "#284", &["#303"]);
+    let plain = callout(report(&control), "#284", &["#303"]);
+    assert_eq!(item["entity"], "DIAMETER_DIMENSION");
+    assert_eq!(
+        item["primary"],
+        serde_json::json!({"relationship":"#761","structured_callout":"#760"})
+    );
+    assert_eq!(item["drawn"], true);
+    assert_eq!(item["texts"], serde_json::json!(["φ1200"]));
+    for field in ["texts", "value", "dimension_line", "check", "curves"] {
+        assert_eq!(item[field], plain[field], "{field}");
+    }
+    // One report row for the pair; both source references stay listed.
+    let rows = report(&paired)["callouts"]["items"].as_array().unwrap();
+    assert!(rows.iter().all(|row| row["id"] != "#760"));
+    let links = report(&paired)["callout_text_references"]["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["occurrence"] == "#287")
+        .unwrap();
+    let owners: Vec<_> = links["callouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(owners, ["#760", "#284"]);
+
+    // An arc length: the dimension line is an arc, and its span is not a
+    // length to compare the value with.
+    let input = primary_fixture()
+        .replace("#240=(DIMENSION_CURVE_DIRECTED_CALLOUT()", "#240=(CURVE_DIMENSION()DIMENSION_CURVE_DIRECTED_CALLOUT()")
+        .replace("#241,#243))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()LINEAR_DIMENSION()", "#241,#243))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()")
+        .replace("#242=POLYLINE('',(#244,#245));", "#242=TRIMMED_CURVE('',#282,(PARAMETER_VALUE(0.)),(PARAMETER_VALUE(90.)),.T.,.PARAMETER.);")
+        .replace("'5000'", "'942'");
+    let arc = convert(&input, "arc");
+    let item = callout(report(&arc), "#240", &["#303"]);
+    assert_eq!(item["entity"], "CURVE_DIMENSION");
+    assert_eq!(item["primary"]["relationship"], "#721");
+    assert_eq!(item["texts"], serde_json::json!(["942"]));
+    assert_eq!(
+        item["check"],
+        "not compared: CURVE_DIMENSION is not a straight length"
+    );
+    assert!(item.get("dimension_line").is_none());
+    assert_eq!(
+        svg_texts(&arc.svg, CALLOUT_TEXT)
+            .iter()
+            .filter(|(_, _, s)| s == "942")
+            .count(),
+        1
+    );
+    let line = arc
+        .svg
+        .split("<path ")
+        .skip(1)
+        .map(|s| s.split('>').next().unwrap())
+        .filter(|p| p.contains(r##"data-source-id="#241""##))
+        .collect::<Vec<_>>();
+    assert_eq!(line.len(), 1);
+    assert!(line[0].contains('A') && line[0].contains("sxf:dimension-curve"));
+}
+
+#[test]
+fn every_paired_dimension_kind_follows_the_scale_and_turn_of_each_subfigure_placement() {
+    // The 20 mm dimension of the subfigure placed at scale 2 turned 30
+    // degrees and at scale 1, as each SXF dimension kind in turn.
+    let control = convert(&fixture("dimensions.p21"), "control");
+    let from = "#340=(DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#341,#343))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()LINEAR_DIMENSION()REPRESENTATION_ITEM(''));";
+    for (kind, record, check) in [
+        (
+            "ANGULAR_DIMENSION",
+            "#340=(ANGULAR_DIMENSION()DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#341,#343))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM(''));",
+            "not compared: ANGULAR_DIMENSION does not measure the line span",
+        ),
+        (
+            "RADIUS_DIMENSION",
+            "#340=(DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#341,#343))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()RADIUS_DIMENSION()REPRESENTATION_ITEM(''));",
+            "not compared: RADIUS_DIMENSION does not measure the line span",
+        ),
+        (
+            "DIAMETER_DIMENSION",
+            "#340=(DIAMETER_DIMENSION()DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#341,#343))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM(''));",
+            "agrees",
+        ),
+        (
+            "CURVE_DIMENSION",
+            "#340=(CURVE_DIMENSION()DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#341,#343))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM(''));",
+            "not compared: CURVE_DIMENSION is not a straight length",
+        ),
+    ] {
+        let input = primary_fixture().replace(from, record);
+        assert!(input.contains(record), "{kind}");
+        let result = convert(&input, "kind");
+        // The same label, line, position, turn and scale as the linear
+        // dimension with one owner, once per placement.
+        assert_eq!(result.svg, control.svg, "{kind}");
+        assert_eq!(result.svg.matches(r##"data-source-id="#341""##).count(), 2);
+        let page = report(&result);
+        let labels = page["texts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["callout"] == "#340")
+            .collect::<Vec<_>>();
+        assert_eq!(labels.len(), 2, "{kind}");
+        for (i, placement, x, y, height, turn) in [
+            (0, "#359", 269.8205, 205.6699, 5.0, 30.0),
+            (1, "#364", 260.0, 57.5, 2.5, 0.0),
+        ] {
+            let item = callout(page, "#340", &[placement]);
+            assert_eq!(item["entity"], kind);
+            assert_eq!(item["drawn"], true, "{kind}");
+            assert_eq!(item["primary"]["relationship"], "#741");
+            assert_eq!(item["primary"]["structured_callout"], "#740");
+            assert_eq!(item["texts"], serde_json::json!(["20"]));
+            assert_eq!(item["curves"], 1);
+            assert_eq!(item["check"], check, "{kind}");
+            if matches!(kind, "ANGULAR_DIMENSION" | "RADIUS_DIMENSION") {
+                // The displayed angle or radius is not read as a length.
+                assert!(item.get("value").is_none() && item.get("dimension_line").is_none());
+            }
+            assert_eq!(labels[i]["x_mm"], x);
+            assert_eq!(labels[i]["y_mm"], y);
+            assert_eq!(labels[i]["height_mm"], height);
+            assert_eq!(labels[i]["rotation_degrees"], turn);
+        }
+    }
+}
+
+#[test]
+fn a_shared_text_without_a_provable_pair_stays_undrawn_for_diameter_and_other_kinds() {
+    let input = diameter_fixture();
+    let structured = "#760=(DRAUGHTING_CALLOUT((#287))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STRUCTURED_DIMENSION_CALLOUT());";
+    let radius = "#760=(DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#287))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()RADIUS_DIMENSION()REPRESENTATION_ITEM(''));";
+    let link = "#761=DIMENSION_CALLOUT_RELATIONSHIP('primary',' ',#284,#760);";
+    for (name, altered, reason) in [
+        (
+            "two independent dimensions that only share the text",
+            input.replace(structured, radius).replace(link, ""),
+            "text occurrence #287 belongs to 2 callouts",
+        ),
+        (
+            "a relationship between two graphical dimensions",
+            input.replace(structured, radius),
+            "no unambiguous primary dimension and structured value in this placement",
+        ),
+        (
+            "a structured value without its relationship",
+            input.replace(link, ""),
+            "text occurrence #287 belongs to 2 callouts",
+        ),
+        (
+            "a diameter with a projection line, which the kind does not have",
+            input
+                .replace("((#285,#287))", "((#285,#762,#287))")
+                .replace(link, &format!("{link}\n#762=PROJECTION_CURVE('',(#38),#286);")),
+            "no unambiguous primary dimension and structured value in this placement",
+        ),
+        (
+            "an ordinate dimension, which SXF does not pair",
+            input.replace(
+                "#284=(DIAMETER_DIMENSION()DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#285,#287))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()",
+                "#284=(DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#285,#287))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()ORDINATE_DIMENSION()",
+            ),
+            "no unambiguous primary dimension and structured value in this placement",
+        ),
+        (
+            "the structured value placed in another view than the diameter",
+            input
+                .replace("#283,#760,#284,#22", "#283,#284,#22")
+                .replace("#421,#500", "#421,#760,#500"),
+            "no unambiguous primary dimension and structured value in this placement",
+        ),
+    ] {
+        assert_ne!(altered, input, "{name}");
+        let result = convert(&altered, "bad");
+        let page = report(&result);
+        let item = callout(page, "#284", &["#303"]);
+        assert_eq!(item["drawn"], false, "{name}");
+        assert_eq!(item["reason"], reason, "{name}");
+        assert!(item.get("value").is_none() && item.get("texts").is_none());
+        assert!(!result.svg.contains("φ1200"), "{name}");
+        assert!(
+            !result.svg.contains(r##"data-source-id="#285""##),
+            "{name}"
+        );
+        assert_eq!(page["partial"], true, "{name}");
+        // The other pairs of the sheet are still drawn.
+        assert_eq!(callout(page, "#210", &["#303"])["drawn"], true, "{name}");
+    }
+}
+
 /// A path drawn for one of `roles`, read from the SVG alone: source id,
 /// role, stroke width and the numbers of its `d`, in page points.
 struct SvgPath {
@@ -1090,4 +1308,120 @@ fn sxf_reference_shape_requires_an_unscaled_paper_frame_and_the_right_end_name()
     let paths = svg_paths(&drawing.svg, &["sxf:terminator"]);
     let n = &paths.iter().find(|p| p.source == "#203").unwrap().numbers;
     assert!(((n[2] - (n[0] + n[4]) / 2.).abs() * 25.4 / 72. - 1.5).abs() < 1e-3);
+}
+
+/// The axis length of the open arrow drawn for `source` whose tip is at
+/// `tip`, and the diameter of the filled dot centred at `centre`, in mm.
+fn arrow_and_dot(svg: &str, tip: Mm, centre: Mm) -> (f64, f64, f64) {
+    let paths = svg_paths(svg, &["sxf:terminator"]);
+    let arrow = paths
+        .iter()
+        .find(|p| p.numbers.len() == 6 && near(sheet_mm(p.numbers[2], p.numbers[3]), tip))
+        .unwrap();
+    let n = &arrow.numbers;
+    let (first, last) = (sheet_mm(n[0], n[1]), sheet_mm(n[4], n[5]));
+    let axis = (tip.0 - (first.0 + last.0) / 2.).hypot(tip.1 - (first.1 + last.1) / 2.);
+    let width = (first.0 - last.0).hypot(first.1 - last.1);
+    let dot = paths
+        .iter()
+        .find(|p| {
+            let n = &p.numbers;
+            n.len() == 16 && near(sheet_mm((n[0] + n[7]) / 2., n[1]), centre)
+        })
+        .unwrap();
+    (axis, width, (dot.numbers[0] - dot.numbers[7]) * 25.4 / 72.)
+}
+
+#[test]
+fn sxf_factors_reach_diameter_and_arc_length_dimensions_only_with_the_sxf_end_names() {
+    let sheet = factor_sheet();
+    let linear = convert(&sheet, "linear");
+    let legacy = convert(
+        &sheet.replace("SCADEC level2 AP202_mode", "generic"),
+        "legacy",
+    );
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    // Sheet; 1:50; 1:200; 1:100 turned; turned and mirrored.
+    let places = [
+        ((150., 150.), (180., 150.)),
+        ((40., 150.), (80., 150.)),
+        ((40., 100.), (50., 100.)),
+        ((200., 60.), (200., 80.)),
+        ((120., 50.), (120., 30.)),
+    ];
+    for kind in ["DIAMETER_DIMENSION()", "CURVE_DIMENSION()"] {
+        let input = sheet.replace("LINEAR_DIMENSION()", kind);
+        assert_ne!(input, sheet);
+        let drawing = convert(&input, "kind");
+        // Tips, centres, directions, solid 0.25 mm strokes and every other
+        // path are those of the linear dimension with the same factors.
+        assert_eq!(drawing.svg, linear.svg, "{kind}");
+        for (tip, centre) in places {
+            // Factor 0.2 on the 7.5 by 2.5 mm open arrow, 0.24 on the
+            // 2.5 mm filled dot; the subfigure scales do not enter.
+            let (axis, width, dot) = arrow_and_dot(&drawing.svg, tip, centre);
+            assert!(
+                close(axis, 1.5) && close(width, 0.5) && close(dot, 0.6),
+                "{kind} {tip:?}: {axis} {width} {dot}"
+            );
+            // Before: the factor itself was drawn as a length in mm.
+            let (axis, width, dot) = arrow_and_dot(&legacy.svg, tip, centre);
+            assert!(close(axis, 0.2) && close(dot, 0.12), "{axis} {width} {dot}");
+        }
+        for path in svg_paths(&drawing.svg, &["sxf:terminator"]) {
+            assert_eq!(path.stroke_width, "0.70866");
+        }
+        assert!(
+            report(&drawing)["notes"]
+                .to_string()
+                .contains("SXF dimension terminator symbols")
+        );
+        // The dimension lines and values are untouched.
+        assert_eq!(
+            report(&drawing)["callouts"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "dimension")
+                .map(|item| (item["texts"].clone(), item["curves"].clone()))
+                .collect::<Vec<_>>(),
+            report(&linear)["callouts"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "dimension")
+                .map(|item| (item["texts"].clone(), item["curves"].clone()))
+                .collect::<Vec<_>>()
+        );
+
+        // No SXF end name, the radius form of the name, or ends named
+        // the other way round: the earlier approximation, unchanged.
+        for unproven in [
+            input.replace("$$SXF_arw_", "unknown_"),
+            input
+                .replace("'$$SXF_arw_1'", "' '")
+                .replace("'$$SXF_arw_2'", "' '"),
+            input
+                .replace("$$SXF_arw_1", "$$SXF_arw_9")
+                .replace("$$SXF_arw_2", "$$SXF_arw_1")
+                .replace("$$SXF_arw_9", "$$SXF_arw_2"),
+            input.replace("test$$3.0", "test"),
+        ] {
+            assert_ne!(unproven, input);
+            let drawing = convert(&unproven, "unproven");
+            assert_eq!(drawing.svg, legacy.svg, "{kind}");
+            assert!(
+                !report(&drawing)["notes"]
+                    .to_string()
+                    .contains("SXF dimension terminator symbols")
+            );
+        }
+    }
+    // An ordinate dimension is not an SXF dimension feature: even with the
+    // names it keeps the earlier approximation.
+    let ordinate = convert(
+        &sheet.replace("LINEAR_DIMENSION()", "ORDINATE_DIMENSION()"),
+        "ordinate",
+    );
+    assert_eq!(ordinate.svg, legacy.svg);
 }
