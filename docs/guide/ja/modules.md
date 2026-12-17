@@ -211,6 +211,7 @@ cargo test --locked --test conversion drawio
 | シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
 | 画像のサンプル。PNG 予測子、大きさまでの補い、ステンシルマスク、JPX のマット、ソフトマスク付きの縮小拡大 | `src/pdf/image.rs` |
 | メッシュのシェーディング。三角形とパッチのメッシュを読み、三角形に分ける | `src/pdf/mesh.rs` |
+| シェーディング。軸方向と放射状のグラデーションの延長、関数によるシェーディングをセルで描く処理、円が互いに含まれない放射状のシェーディング、メッシュの三角形のノード | `src/pdf/shading.rs` |
 | 単体テスト用のフォント | `src/pdf/font_test_data.rs` |
 | テスト | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | サンプル | `samples/source/sample.pdf`。`scripts/make_samples.py` の `build_pdf` で作ります |

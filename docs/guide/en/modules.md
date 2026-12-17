@@ -211,6 +211,7 @@ cargo test --locked --test conversion drawio
 | Functions for shadings, transfer functions and tints (sampled, exponential, stitching, calculator) | `src/pdf/function.rs` |
 | Image samples: PNG predictors, padding to size, stencil masks, JPX matte, resampling with a soft mask | `src/pdf/image.rs` |
 | Mesh shadings: reading triangle and patch meshes and cutting them into triangles | `src/pdf/mesh.rs` |
+| Shadings: extending axial and radial gradients, function-based shadings drawn as cells, radial shadings whose circles do not contain each other, nodes for mesh triangles | `src/pdf/shading.rs` |
 | Fonts made for unit tests | `src/pdf/font_test_data.rs` |
 | Tests | `tests/conversion.rs` (`pdf`), `tests/visual_verification.rs` (`pdf`), `tests/reverse.rs` (`pdf`) |
 | Sample | `samples/source/sample.pdf`, from `build_pdf` in `scripts/make_samples.py` |
