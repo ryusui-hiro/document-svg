@@ -710,26 +710,8 @@ impl SourceFormat {
         if filename.ends_with(".plist") || filename.ends_with(".plist.xml") {
             return Ok(Self::Plist);
         }
-        if filename.ends_with(".premis") || filename.ends_with(".premis.xml") {
-            return Ok(Self::Premis);
-        }
-        if filename.ends_with(".tei") || filename.ends_with(".tei.xml") {
-            return Ok(Self::Tei);
-        }
-        if filename.ends_with(".ead") || filename.ends_with(".ead.xml") {
-            return Ok(Self::Ead);
-        }
-        if filename.ends_with(".eac-cpf")
-            || filename.ends_with(".eac-cpf.xml")
-            || filename.ends_with(".eac")
-        {
-            return Ok(Self::EacCpf);
-        }
-        if filename.ends_with(".dublin-core.xml")
-            || filename.ends_with(".dublin.xml")
-            || filename.ends_with(".dc.xml")
-        {
-            return Ok(Self::DublinCore);
+        if let Some(format) = format_of_file_name(ARCHIVAL_DESCRIPTION_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".iso19115")
             || filename.ends_with(".iso19115.xml")
@@ -915,7 +897,6 @@ impl SourceFormat {
                 "properties" => return Ok(Self::Properties),
                 "opml" => return Ok(Self::Opml),
                 "plist" => return Ok(Self::Plist),
-                "premis" => return Ok(Self::Premis),
                 "topojson" => return Ok(Self::TopoJson),
                 "gpkg" => return Ok(Self::Geopackage),
                 "rss" | "atom" | "georss" => {
@@ -1117,13 +1098,10 @@ impl SourceFormat {
                 "excalidraw" => return Ok(Self::Excalidraw),
                 "html" | "htm" | "xhtml" => return Ok(Self::Html),
                 "dbk" | "docbook" => return Ok(Self::Docbook),
-                "dc" | "dublin" | "dublincore" => return Ok(Self::DublinCore),
                 "dif" => return Ok(Self::Dif),
                 "fa" | "fasta" | "fna" | "faa" => return Ok(Self::Fasta),
                 "fq" | "fastq" => return Ok(Self::Fastq),
                 "dita" | "ditamap" => return Ok(Self::Dita),
-                "ead" => return Ok(Self::Ead),
-                "eac" | "eac-cpf" => return Ok(Self::EacCpf),
                 "pdb" | "ent" => return Ok(Self::Pdb),
                 "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
@@ -1212,7 +1190,6 @@ impl SourceFormat {
                 "pages" | "numbers" => return Ok(Self::Iwork),
                 "ipynb" => return Ok(Self::Jupyter),
                 "jats" | "nxml" => return Ok(Self::Jats),
-                "tei" => return Ok(Self::Tei),
                 "qmd" | "rmd" | "rmarkdown" => return Ok(Self::Quarto),
                 "meshb" => return Ok(Self::Medit),
                 "medit" => return Ok(Self::Medit),
@@ -2271,11 +2248,60 @@ const ASAM_OPENX_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Archival and scholarly descriptions in XML: PREMIS preservation
+/// metadata, TEI texts, EAD finding aids, EAC-CPF authority records and
+/// Dublin Core records.
+///
+/// Their endings are tried in this order, after the plist names and before
+/// ISO 19115. The extensions are looked up only once no file-name ending
+/// and no other extension arm of [`SourceFormat::detect`] has decided.
+/// `.premis`, `.tei`, `.ead`, `.eac` and `.eac-cpf` are also endings of the
+/// same format, so the endings decide them first; `.dc`, `.dublin` and
+/// `.dublincore` are decided by the extension lookup.
+const ARCHIVAL_DESCRIPTION_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Premis,
+        name: "PREMIS",
+        suffixes: &[".premis", ".premis.xml"],
+        extensions: &["premis"],
+        convert: crate::document::premis::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tei,
+        name: "TEI",
+        suffixes: &[".tei", ".tei.xml"],
+        extensions: &["tei"],
+        convert: crate::document::tei::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ead,
+        name: "EAD",
+        suffixes: &[".ead", ".ead.xml"],
+        extensions: &["ead"],
+        convert: crate::document::ead::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::EacCpf,
+        name: "EAC-CPF",
+        suffixes: &[".eac-cpf", ".eac-cpf.xml", ".eac"],
+        extensions: &["eac", "eac-cpf"],
+        convert: crate::document::eac_cpf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::DublinCore,
+        name: "DUBLIN-CORE",
+        suffixes: &[".dublin-core.xml", ".dublin.xml", ".dc.xml"],
+        extensions: &["dc", "dublin", "dublincore"],
+        convert: crate::document::dc::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
     LIBRARY_RECORD_FORMATS,
     ASAM_OPENX_FORMATS,
+    ARCHIVAL_DESCRIPTION_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3453,7 +3479,6 @@ impl std::fmt::Display for SourceFormat {
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
             Self::Properties => "JAVA PROPERTIES",
             Self::Plist => "PLIST",
-            Self::Premis => "PREMIS",
             Self::Docx => "DOCX",
             Self::Drawio => "DRAWIO",
             Self::Dxf => "DXF",
@@ -3516,7 +3541,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Excalidraw => "EXCALIDRAW",
             Self::Html => "HTML",
             Self::Docbook => "DOCBOOK",
-            Self::DublinCore => "DUBLIN-CORE",
             Self::Iso19115 => "ISO 19115",
             Self::Ubl => "UBL",
             Self::Xbrl => "XBRL",
@@ -3524,8 +3548,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Fasta => "FASTA",
             Self::Fastq => "FASTQ",
             Self::Dita => "DITA",
-            Self::Ead => "EAD",
-            Self::EacCpf => "EAC-CPF",
             Self::Pdb => "PDB",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
@@ -3653,7 +3675,6 @@ impl std::fmt::Display for SourceFormat {
             Self::LsDyna => "LSDYNA",
             Self::Jupyter => "JUPYTER",
             Self::Jats => "JATS",
-            Self::Tei => "TEI",
             Self::Quarto => "QUARTO",
             Self::Medit => "MEDIT",
             Self::Off => "OFF",
@@ -3698,7 +3719,12 @@ impl std::fmt::Display for SourceFormat {
             | Self::OpenDrive
             | Self::OpenCrg
             | Self::OpenScenario
-            | Self::OpenLabel => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::OpenLabel
+            | Self::Premis
+            | Self::Tei
+            | Self::Ead
+            | Self::EacCpf
+            | Self::DublinCore => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4090,7 +4116,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Excalidraw => crate::diagram::excalidraw::convert(input, options, sink)?,
         SourceFormat::Html => crate::document::html::convert(input, options, sink)?,
         SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
-        SourceFormat::DublinCore => crate::document::dc::convert(input, options, sink)?,
         SourceFormat::Iso19115 => crate::document::iso19115::convert(input, options, sink)?,
         SourceFormat::Ubl => crate::document::ubl::convert(input, options, sink)?,
         SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
@@ -4098,8 +4123,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Fasta => crate::document::fastx::convert_fasta(input, options, sink)?,
         SourceFormat::Fastq => crate::document::fastx::convert_fastq(input, options, sink)?,
         SourceFormat::Dita => crate::document::dita::convert(input, options, sink)?,
-        SourceFormat::Ead => crate::document::ead::convert(input, options, sink)?,
-        SourceFormat::EacCpf => crate::document::eac_cpf::convert(input, options, sink)?,
         SourceFormat::Pdb => crate::document::pdb::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
@@ -4279,7 +4302,6 @@ pub(crate) fn convert_path_with(
             crate::document::jupyter::convert(file, options, sink)?
         }
         SourceFormat::Jats => crate::document::jats::convert(input, options, sink)?,
-        SourceFormat::Tei => crate::document::tei::convert(input, options, sink)?,
         SourceFormat::Quarto => crate::document::quarto::convert(input, options, sink)?,
         SourceFormat::Medit => {
             let file = std::fs::File::open(input)?;
@@ -4383,7 +4405,12 @@ pub(crate) fn convert_path_with(
         | SourceFormat::OpenDrive
         | SourceFormat::OpenCrg
         | SourceFormat::OpenScenario
-        | SourceFormat::OpenLabel => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::OpenLabel
+        | SourceFormat::Premis
+        | SourceFormat::Tei
+        | SourceFormat::Ead
+        | SourceFormat::EacCpf
+        | SourceFormat::DublinCore => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -4394,7 +4421,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
         SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
         SourceFormat::Plist => crate::document::plist::convert(input, options, sink)?,
-        SourceFormat::Premis => crate::document::premis::convert(input, options, sink)?,
         SourceFormat::Tex => crate::math::convert(input, options, sink)?,
         SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
         SourceFormat::Raster => crate::vectorize::convert(input, options, sink)?,
@@ -5803,6 +5829,69 @@ mod tests {
             ("scene.openlabel.wsdl", b"", Wsdl),
             ("road.xodr.json", b"{}", Json),
             ("road.opendrive.xml.wsdl", b"", Wsdl),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn archival_description_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = ARCHIVAL_DESCRIPTION_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Premis, "PREMIS", &[".premis", ".premis.xml"], &["premis"]),
+            (Tei, "TEI", &[".tei", ".tei.xml"], &["tei"]),
+            (Ead, "EAD", &[".ead", ".ead.xml"], &["ead"]),
+            (
+                EacCpf,
+                "EAC-CPF",
+                &[".eac-cpf", ".eac-cpf.xml", ".eac"],
+                &["eac", "eac-cpf"],
+            ),
+            (
+                DublinCore,
+                "DUBLIN-CORE",
+                &[".dublin-core.xml", ".dublin.xml", ".dc.xml"],
+                &["dc", "dublin", "dublincore"],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // No other descriptor claims these extensions, so looking them up
+        // after the remaining extension arms gives the same format.
+        for spec in ARCHIVAL_DESCRIPTION_FORMATS {
+            for extension in spec.extensions {
+                assert_eq!(format_of_extension(extension), Some(spec.format));
+            }
+        }
+
+        // The family keeps its place among the file-name checks: earlier
+        // names still win, its endings still win over later checks and over
+        // the content, and the extensions decide only after every ending.
+        let directory = tempfile::tempdir().unwrap();
+        let tei = b"<?xml version=\"1.0\"?><TEI xmlns=\"http://www.tei-c.org/ns/1.0\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 14] = [
+            ("test-doc.tei.xml", tei, Junit),
+            ("doc.tei.plist", tei, Plist),
+            ("doc.plist.tei", b"", Tei),
+            ("DOC.TEI.XML", b"{}", Tei),
+            ("doc.ead.xml", tei, Ead),
+            ("doc.eac", b"", EacCpf),
+            ("doc.eac-cpf.xml", tei, EacCpf),
+            ("doc.premis.xml", tei, Premis),
+            ("doc.dc", b"", DublinCore),
+            ("doc.DUBLINCORE", tei, DublinCore),
+            ("doc.gmd.xml.dc.xml", b"", DublinCore),
+            ("doc.premis.gmd.xml", b"", Iso19115),
+            ("doc.tei.json", b"{}", Json),
+            ("doc.dc.json", b"{}", Json),
         ];
         for (name, body, format) in cases {
             let path = directory.path().join(name);
