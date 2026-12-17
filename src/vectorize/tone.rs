@@ -1,0 +1,1842 @@
+//! Tracing a grayscale raster as stacked flat-gray layers: the fidelity
+//! presets, splitting luminance into tone bands, tracing each band's mask
+//! (in tiles when asked) and measuring how closely the layers match.
+
+use std::borrow::Cow;
+
+use super::{
+    ActiveSpan, MAX_VECTOR_SPANS, contour, pixel_exact_path, validate_dimensions, write_rect,
+};
+use crate::error::{Error, Result};
+use crate::ir::{IDENTITY, Node, Page, Paint, SourceMeta, Stroke};
+
+/// Iso-level of the single outline traced when only one level is asked for.
+const INK_THRESHOLD: u8 = 128;
+/// Upper bound for [`vectorize_tones`] levels.
+pub const MAX_RASTER_TONES: u8 = 16;
+/// Path commands a standard tone trace may write before it drops to fewer
+/// levels; a high-fidelity one may write four times as many.
+const MAX_TONE_COMMANDS: usize = 1_000_000;
+
+/// How closely [`vectorize_tones_at`] follows the image.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RasterFidelity {
+    /// Outlines within about an eighth of a pixel of the image's contours,
+    /// and faint specks of scan noise left out.
+    #[default]
+    Standard,
+    /// Outlines within a twentieth of a pixel on a grid twice as fine, every
+    /// speck kept and the blur correction run further. Closer to the source
+    /// by one to two decibels, in a file about two thirds larger.
+    High,
+}
+
+impl RasterFidelity {
+    /// The names the command line and the bindings use.
+    pub const NAMES: [&'static str; 2] = ["standard", "high"];
+
+    /// The fidelity called `name`, as in [`Self::NAMES`].
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "standard" => Some(Self::Standard),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+
+    /// Path units per pixel the curves are written in: the `units` of the
+    /// `scale(1 / units)` transform their paths carry. 4 for standard, 8 for
+    /// high.
+    pub fn path_units(self) -> f64 {
+        self.settings().units
+    }
+
+    /// Pixels of surrounding image a [`TraceTile`] reads on each side when it
+    /// gives no margin: as far as the blur correction reaches, plus one, so
+    /// the corrected image inside the tile and along its edges is the same as
+    /// in a trace of the whole image.
+    pub fn tile_margin(self) -> usize {
+        self.settings().precompensation + 1
+    }
+
+    fn settings(self) -> TraceSettings {
+        match self {
+            Self::Standard => PRECISE,
+            Self::High => FINEST,
+        }
+    }
+}
+
+/// How closely a raster page is traced: the numbers behind a
+/// [`RasterFidelity`]. A struct so the budgets can be tightened in tests.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TraceSettings {
+    /// Largest distance, in pixels, a fitted outline may stray from its
+    /// sub-pixel contour.
+    tolerance: f64,
+    /// Loops enclosing fewer square pixels than this are dropped.
+    min_area: f64,
+    /// Van Cittert passes of [`precompensate`].
+    precompensation: usize,
+    /// How far past black and white, in gray levels, the corrected field may
+    /// go. Only its iso-lines are drawn, never its values, and a stroke
+    /// thinner than a pixel needs a value below black at its centre for those
+    /// lines to enclose as much ink as the stroke has.
+    overdrive: f32,
+    /// Loops enclosing fewer square pixels than this are tested as specks.
+    speck_area: f64,
+    /// A speck is dropped when its area times the square of its depth (how
+    /// far, in gray levels, the image inside goes past the loop's level) is
+    /// below this: a shallow ripple in a tone goes, a small dark dot stays.
+    speck_energy: f64,
+    /// Path units per pixel: the grid outline coordinates are rounded to.
+    units: f64,
+    /// A fitted curve whose control points are within this many pixels of
+    /// its chord is written as a line.
+    straight: f64,
+    /// Contour vertices one page may produce across all of its layers.
+    max_vertices: usize,
+    /// Path commands one page may produce across all of its layers.
+    max_commands: usize,
+}
+
+pub(super) const PRECISE: TraceSettings = TraceSettings {
+    tolerance: 0.12,
+    min_area: 0.1,
+    precompensation: 4,
+    overdrive: 255.0,
+    speck_area: 32.0,
+    speck_energy: 120.0,
+    units: contour::PATH_UNITS_PER_PIXEL,
+    straight: 0.12,
+    max_vertices: 8_000_000,
+    max_commands: MAX_TONE_COMMANDS,
+};
+
+/// [`RasterFidelity::High`]: each value is where measured accuracy against
+/// scanned pages stopped improving for the size it cost.
+const FINEST: TraceSettings = TraceSettings {
+    tolerance: 0.05,
+    min_area: 0.1,
+    precompensation: 8,
+    overdrive: 255.0,
+    speck_area: 32.0,
+    speck_energy: 0.0,
+    units: 8.0,
+    straight: 0.05,
+    max_vertices: 8_000_000,
+    max_commands: 4 * MAX_TONE_COMMANDS,
+};
+
+/// Converts a grayscale bitmap into smooth, stacked vector outlines that
+/// reproduce its shading.
+///
+/// The luminance range is split into `levels` bands whose boundaries and
+/// fills are fitted to the image's own histogram (Lloyd-Max quantization), so
+/// the grays used are the grays the image has. The lightest band is the paper
+/// and fills the page; every darker band is drawn on top of it as the region
+/// darker than the band's upper boundary, lightest first, so each pixel ends
+/// up showing its own band. `1` traces a single black outline at mid-gray.
+///
+/// Outlines are sub-pixel iso-contours of the image fitted with cubic Bézier
+/// curves, so anti-aliased and scanned edges come out smooth rather than as
+/// pixel staircases, and the image is first corrected for the blur that
+/// tracing and rendering add (see [`precompensate`]), so thin strokes keep
+/// their darkness. Small loops that only outline a shallow ripple in a tone,
+/// which is what sensor and JPEG noise leave along every band boundary, are
+/// dropped; small loops around something distinctly darker or lighter, such
+/// as a full stop or the glint in an eye, are kept whatever their size.
+///
+/// An image with exactly two pixel values (a QR code, pixel art, a one-bit
+/// scan), or only one, has no sub-pixel information to recover and is traced
+/// pixel-exactly by [`vectorize_grayscale`] instead. When the outlines exceed
+/// the vertex or command budget the level count is halved until they fit,
+/// with a warning.
+///
+/// # Path coordinates
+///
+/// The curves are written in whole units of a fraction of a pixel
+/// ([`RasterFidelity::path_units`]: a quarter pixel here) as compact relative
+/// path data, and each path carries the matching `scale` in its `transform`.
+/// The pixel-exact paths of a one- or two-valued image, and the paper
+/// rectangle drawn when the lightest band is not white, are written in whole
+/// pixels with absolute commands and an identity `transform` instead. Read
+/// every path's `transform`, or trace with
+/// [`ToneTraceOptions::uniform_units`] to get one grid and one form for every
+/// path. A layer with nothing in it is left out, so an all-white image gives
+/// a page with no nodes.
+pub fn vectorize_tones(width: usize, height: usize, pixels: &[u8], levels: u8) -> Result<Page> {
+    vectorize_tones_at(width, height, pixels, levels, RasterFidelity::Standard)
+}
+
+/// [`vectorize_tones`] at a chosen [`RasterFidelity`].
+pub fn vectorize_tones_at(
+    width: usize,
+    height: usize,
+    pixels: &[u8],
+    levels: u8,
+    fidelity: RasterFidelity,
+) -> Result<Page> {
+    vectorize_tones_with(width, height, pixels, levels, fidelity.settings())
+}
+
+/// A rectangle of a larger image traced on its own, as one of a grid of tiles
+/// that together cover the image.
+///
+/// The trace reads `margin` pixels of the image around the tile, so the blur
+/// correction and the outlines near the tile's edges see what lies beyond
+/// them, and draws only what falls inside the tile, in the tile's own
+/// coordinates (its top-left corner at 0, 0). Neighbouring tiles therefore
+/// meet along the same edge instead of each closing its outlines short of it,
+/// which leaves a thin light seam between them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TraceTile {
+    /// Left edge, in pixels of the whole image.
+    pub x: usize,
+    /// Top edge, in pixels of the whole image.
+    pub y: usize,
+    pub width: usize,
+    pub height: usize,
+    /// Pixels of the surrounding image read on each side, where the image
+    /// has them. `None` reads [`RasterFidelity::tile_margin`], which is what
+    /// makes the outlines inside the tile follow the same contours as a trace
+    /// of the whole image. `Some(0)` traces the tile as if it were the whole
+    /// image.
+    pub margin: Option<usize>,
+}
+
+impl TraceTile {
+    /// The tile at (`x`, `y`) of `width` x `height` pixels, with the default
+    /// margin.
+    pub fn new(x: usize, y: usize, width: usize, height: usize) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+            margin: None,
+        }
+    }
+}
+
+/// What [`vectorize_tones_with_options`] traces and how.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToneTraceOptions {
+    /// Gray levels, black included, from 1 to [`MAX_RASTER_TONES`], as in
+    /// [`vectorize_tones`]. Ignored when `thresholds` is set.
+    pub levels: u8,
+    pub fidelity: RasterFidelity,
+    /// Band boundaries in gray levels, ascending, used instead of boundaries
+    /// fitted to the image. One value traces a single black outline around
+    /// what is darker than it, as one level does at 128. More values make
+    /// one band more than there are values, each filled with the mean of the
+    /// image inside it, the lightest being the paper. Passing the same
+    /// boundaries to every tile of an image keeps a gray from being cut
+    /// differently from one tile to the next.
+    ///
+    /// Like fitted boundaries, they apply to the blur-corrected image, and a
+    /// one- or two-valued image is cut at the first of them. A trace with
+    /// fixed boundaries that exceeds the vector budget fails instead of
+    /// dropping levels.
+    pub thresholds: Option<Vec<f32>>,
+    /// When the trace has a single boundary (one level, or one threshold),
+    /// clamp the image to this many gray levels either side of it before
+    /// tracing. Only that boundary is drawn, and the blur correction
+    /// overshoots most at strong edges far from it: clamping keeps that
+    /// overshoot from moving the outline, so the outline follows the pixels
+    /// darker than the boundary more closely. Measured on a 512-pixel
+    /// illustration, the share of dark pixels outlined (IoU) at a boundary of
+    /// 60 rose from 0.906 without a window to 0.944 with 32 and 0.924 with
+    /// 64; narrower windows also make edges between pixels less smooth. Not
+    /// used with more than one boundary.
+    pub threshold_window: Option<f32>,
+    /// Trace only this part of the image; see [`TraceTile`].
+    pub tile: Option<TraceTile>,
+    /// Write every path on the same grid and in the same form: the
+    /// pixel-exact paths of one- and two-valued images and the paper
+    /// rectangle are then written like the curves, in compact relative data of
+    /// [`RasterFidelity::path_units`] per pixel with the matching `scale` as
+    /// their `transform`.
+    pub uniform_units: bool,
+    /// Measure how closely the outlines follow the image; see
+    /// [`ToneTrace::accuracy`].
+    pub measure_accuracy: bool,
+}
+
+impl ToneTraceOptions {
+    /// `levels` gray levels of the whole image at standard fidelity, written
+    /// as [`vectorize_tones`] writes them.
+    pub fn new(levels: u8) -> Self {
+        Self {
+            levels,
+            fidelity: RasterFidelity::Standard,
+            thresholds: None,
+            threshold_window: None,
+            tile: None,
+            uniform_units: false,
+            measure_accuracy: false,
+        }
+    }
+}
+
+/// The result of [`vectorize_tones_with_options`].
+#[derive(Clone, Debug)]
+pub struct ToneTrace {
+    /// The traced page, as large as the tile when one was given.
+    pub page: Page,
+    /// Present when [`ToneTraceOptions::measure_accuracy`] was set.
+    pub accuracy: Option<TraceAccuracy>,
+}
+
+/// How closely a trace follows the image it was made from.
+///
+/// Every outlined layer covers what is darker than its boundary. Its outline,
+/// as written (vertices rounded to the path grid and curves flattened), is
+/// filled the way an anti-aliasing renderer fills it, and a pixel counts as
+/// in the layer when more than half of it is covered. That is compared with
+/// the source pixels darker than the same boundary. It counts what the blur
+/// correction, the dropped specks, the curve fitting and the tile edges
+/// change, without writing or rendering the SVG.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TraceAccuracy {
+    /// Share of the pixels shown in a different band from the one their
+    /// source value falls in.
+    pub mismatch: f64,
+    /// One entry per outlined layer, darkest first; the paper has none.
+    pub layers: Vec<LayerAccuracy>,
+}
+
+/// How closely one layer of a trace follows the image; see [`TraceAccuracy`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerAccuracy {
+    /// The layer stands for the pixels darker than this, in gray levels.
+    pub threshold: f32,
+    /// Intersection over union of the outlined pixels and the source pixels
+    /// darker than `threshold`; 1 when both are empty.
+    pub iou: f64,
+    /// Share of all pixels in one of the two but not the other.
+    pub mismatch: f64,
+}
+
+/// [`vectorize_tones`] with the boundaries, tile, path form and accuracy
+/// measurement of `options`.
+pub fn vectorize_tones_with_options(
+    width: usize,
+    height: usize,
+    pixels: &[u8],
+    options: &ToneTraceOptions,
+) -> Result<ToneTrace> {
+    trace_tones(width, height, pixels, options, options.fidelity.settings())
+}
+
+pub(super) fn vectorize_tones_with(
+    width: usize,
+    height: usize,
+    pixels: &[u8],
+    levels: u8,
+    settings: TraceSettings,
+) -> Result<Page> {
+    trace_tones(
+        width,
+        height,
+        pixels,
+        &ToneTraceOptions::new(levels),
+        settings,
+    )
+    .map(|trace| trace.page)
+}
+
+pub(super) fn trace_tones(
+    width: usize,
+    height: usize,
+    pixels: &[u8],
+    options: &ToneTraceOptions,
+    settings: TraceSettings,
+) -> Result<ToneTrace> {
+    let requested = options.levels.clamp(1, MAX_RASTER_TONES);
+    let pixel_count = validate_dimensions(width, height)?;
+    check_pixel_buffer(pixels, pixel_count)?;
+    let pixels = &pixels[..pixel_count];
+    let thresholds = options
+        .thresholds
+        .as_deref()
+        .map(checked_thresholds)
+        .transpose()?;
+    let region = TraceRegion::new(width, height, options.tile, settings.precompensation)?;
+    let [_, _, tile_width, tile_height] = region.tile;
+    let source = region.tile_of_image(pixels);
+    let units = options.uniform_units.then_some(settings.units);
+    let mut page = Page::new(1, tile_width as f64, tile_height as f64, "vectorized");
+
+    if is_two_valued(&source) {
+        let threshold = thresholds.map_or(f32::from(INK_THRESHOLD), |values| values[0]);
+        page.nodes.extend(pixel_exact_path(
+            tile_width,
+            tile_height,
+            |x, y| f32::from(source[y * tile_width + x]) < threshold,
+            units,
+        )?);
+        // The rectangles are the source pixels darker than the threshold.
+        let accuracy = options.measure_accuracy.then(|| TraceAccuracy {
+            mismatch: 0.0,
+            layers: vec![LayerAccuracy {
+                threshold,
+                iou: 1.0,
+                mismatch: 0.0,
+            }],
+        });
+        return Ok(ToneTrace { page, accuracy });
+    }
+
+    let [_, _, context_width, context_height] = region.context;
+    let mut context = region.context_of(pixels);
+    let single_boundary = match thresholds {
+        Some([threshold]) => Some(*threshold),
+        Some(_) => None,
+        None => (requested == 1).then_some(f32::from(INK_THRESHOLD)),
+    };
+    if let (Some(window), Some(boundary)) = (options.threshold_window, single_boundary) {
+        if !(window.is_finite() && window > 0.0) {
+            return Err(Error::InvalidInput(
+                "a threshold window must be a positive number of gray levels".into(),
+            ));
+        }
+        let (low, high) = (boundary - window, boundary + window);
+        context = Cow::Owned(
+            context
+                .iter()
+                .map(|&value| f32::from(value).clamp(low, high).round().clamp(0.0, 255.0) as u8)
+                .collect(),
+        );
+    }
+    let field = precompensate(
+        context_width,
+        context_height,
+        &context,
+        settings.precompensation,
+        settings.overdrive,
+    );
+    let tile_field = region.tile_of_context(&field);
+    let mut levels = requested;
+    let (bands, traced) = loop {
+        let bands = match thresholds {
+            Some(values) => threshold_bands(&tile_field, values),
+            None if levels == 1 => ink_bands(f32::from(INK_THRESHOLD)),
+            None => tone_bands(&tile_field, usize::from(levels)),
+        };
+        match trace_layers(
+            &region,
+            &field,
+            &bands,
+            &settings,
+            units,
+            options.measure_accuracy,
+        ) {
+            Ok(traced) => break (bands, traced),
+            Err(Error::LimitExceeded(_)) if thresholds.is_none() && levels > 1 => levels /= 2,
+            Err(error) => return Err(error),
+        }
+    };
+    page.nodes = traced.nodes;
+    if levels < requested {
+        page.warn(format!(
+            "raster image is too detailed for {requested} tone levels within the vector budget; traced {levels} instead"
+        ));
+    }
+    let accuracy = options.measure_accuracy.then(|| {
+        measure_accuracy(
+            &source,
+            tile_width,
+            tile_height,
+            &bands[..bands.len() - 1],
+            &traced.outlines,
+        )
+    });
+    Ok(ToneTrace { page, accuracy })
+}
+
+fn checked_thresholds(values: &[f32]) -> Result<&[f32]> {
+    if values.is_empty() || values.len() >= usize::from(MAX_RASTER_TONES) {
+        return Err(Error::InvalidInput(format!(
+            "tone thresholds must number from 1 to {}",
+            MAX_RASTER_TONES - 1
+        )));
+    }
+    if values
+        .iter()
+        .any(|value| !(value.is_finite() && *value > 0.0 && *value < 256.0))
+    {
+        return Err(Error::InvalidInput(
+            "tone thresholds must be gray levels between 0 and 256".into(),
+        ));
+    }
+    if values.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err(Error::InvalidInput(
+            "tone thresholds must be in ascending order".into(),
+        ));
+    }
+    Ok(values)
+}
+
+/// The part of the image a trace reads and the part it draws.
+pub(super) struct TraceRegion {
+    /// Width of the whole image.
+    image_width: usize,
+    /// What is read, as `[x, y, width, height]` in the image.
+    context: [usize; 4],
+    /// What is drawn, as `[x, y, width, height]` within the context.
+    tile: [usize; 4],
+    /// The tile's edges `[left, top, right, bottom]` in context coordinates
+    /// where the context reaches past them; infinite where it does not, so
+    /// outlines there close as they would at the edge of the image.
+    clip: [f64; 4],
+}
+
+impl TraceRegion {
+    fn new(
+        width: usize,
+        height: usize,
+        tile: Option<TraceTile>,
+        precompensation: usize,
+    ) -> Result<Self> {
+        let Some(tile) = tile else {
+            return Ok(Self {
+                image_width: width,
+                context: [0, 0, width, height],
+                tile: [0, 0, width, height],
+                clip: [
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::INFINITY,
+                    f64::INFINITY,
+                ],
+            });
+        };
+        let right = tile.x.checked_add(tile.width);
+        let bottom = tile.y.checked_add(tile.height);
+        if tile.width == 0
+            || tile.height == 0
+            || right.is_none_or(|right| right > width)
+            || bottom.is_none_or(|bottom| bottom > height)
+        {
+            return Err(Error::InvalidInput(format!(
+                "trace tile {}x{} at {},{} is empty or outside the {width}x{height} image",
+                tile.width, tile.height, tile.x, tile.y
+            )));
+        }
+        let (right, bottom) = (tile.x + tile.width, tile.y + tile.height);
+        let margin = tile.margin.unwrap_or(precompensation + 1);
+        let left = tile.x.saturating_sub(margin);
+        let top = tile.y.saturating_sub(margin);
+        let context_right = right.saturating_add(margin).min(width);
+        let context_bottom = bottom.saturating_add(margin).min(height);
+        let (x, y) = (tile.x - left, tile.y - top);
+        let edge = |reaches: bool, at: usize, open: f64| if reaches { at as f64 } else { open };
+        Ok(Self {
+            image_width: width,
+            context: [left, top, context_right - left, context_bottom - top],
+            tile: [x, y, tile.width, tile.height],
+            clip: [
+                edge(left < tile.x, x, f64::NEG_INFINITY),
+                edge(top < tile.y, y, f64::NEG_INFINITY),
+                edge(context_right > right, x + tile.width, f64::INFINITY),
+                edge(context_bottom > bottom, y + tile.height, f64::INFINITY),
+            ],
+        })
+    }
+
+    fn clips(&self) -> bool {
+        self.clip.iter().any(|edge| edge.is_finite())
+    }
+
+    /// The context's part of the whole image.
+    fn context_of<'a, T: Copy>(&self, image: &'a [T]) -> Cow<'a, [T]> {
+        crop(image, self.image_width, self.context)
+    }
+
+    /// The tile's part of the whole image.
+    fn tile_of_image<'a, T: Copy>(&self, image: &'a [T]) -> Cow<'a, [T]> {
+        let [left, top, _, _] = self.context;
+        let [x, y, width, height] = self.tile;
+        crop(image, self.image_width, [left + x, top + y, width, height])
+    }
+
+    /// The tile's part of a buffer the size of the context.
+    fn tile_of_context<'a, T: Copy>(&self, context: &'a [T]) -> Cow<'a, [T]> {
+        crop(context, self.context[2], self.tile)
+    }
+}
+
+/// The `[x, y, width, height]` part of a row-major buffer `stride` wide.
+fn crop<T: Copy>(buffer: &[T], stride: usize, rect: [usize; 4]) -> Cow<'_, [T]> {
+    let [x, y, width, height] = rect;
+    if x == 0 && y == 0 && width == stride && buffer.len() == width * height {
+        return Cow::Borrowed(buffer);
+    }
+    let mut part = Vec::with_capacity(width * height);
+    for row in y..y + height {
+        part.extend_from_slice(&buffer[row * stride + x..row * stride + x + width]);
+    }
+    Cow::Owned(part)
+}
+
+/// What [`trace_layers`] produced.
+pub(super) struct TracedLayers {
+    nodes: Vec<Node>,
+    /// The written outline of each band but the paper, darkest first, in
+    /// tile pixels; empty unless recorded.
+    outlines: Vec<Vec<Vec<contour::Point>>>,
+}
+
+pub(super) fn trace_layers(
+    region: &TraceRegion,
+    field: &[f32],
+    bands: &[ToneBand],
+    settings: &TraceSettings,
+    uniform_units: Option<f64>,
+    record: bool,
+) -> Result<TracedLayers> {
+    // Darkest band first; the last one is the paper and needs no outline.
+    let (paper, bands) = bands.split_last().expect("at least ink and paper");
+    let [_, _, context_width, context_height] = region.context;
+    let [tile_x, tile_y, tile_width, tile_height] = region.tile;
+    let offset = [tile_x as f64, tile_y as f64];
+    let clips = region.clips();
+
+    let mut vertex_budget = settings.max_vertices;
+    let mut commands = 0usize;
+    let mut nodes = Vec::with_capacity(bands.len() + 1);
+    let mut outlines = vec![Vec::new(); bands.len()];
+    let unit = 1.0 / settings.units;
+    let scaled = [unit, 0.0, 0.0, unit, 0.0, 0.0];
+    if paper.fill < 255 {
+        nodes.push(match uniform_units {
+            None => mask_path(
+                "vectorized_paper",
+                format!("M 0,0 h {tile_width} v {tile_height} h -{tile_width} Z"),
+                &gray(paper.fill),
+            ),
+            Some(units) => {
+                let mut writer = contour::PathWriter::new(units, 0.0);
+                write_rect(&mut writer, 0, 0, tile_width, tile_height);
+                mask_path_scaled(
+                    "vectorized_paper",
+                    writer.finish(),
+                    &gray(paper.fill),
+                    scaled,
+                )
+            }
+        });
+    }
+    // Lightest first, so each darker layer is painted over the ones before.
+    for (index, band) in bands.iter().enumerate().rev() {
+        let loops = contour::iso_contours(
+            context_width,
+            context_height,
+            |x, y| field[y * context_width + x] - band.upper,
+            &mut vertex_budget,
+        )?;
+        let mut writer = contour::PathWriter::new(settings.units, settings.straight);
+        if record {
+            writer = writer.recording();
+        }
+        for points in &loops {
+            // Keep or drop the whole loop as a trace of the whole image
+            // would, then draw only its part inside the tile.
+            let area = contour::polygon_area(points).abs();
+            if area < settings.min_area {
+                continue;
+            }
+            if area < settings.speck_area {
+                let depth = loop_depth(points, context_width, context_height, field, band.upper);
+                if area * depth * depth < settings.speck_energy {
+                    continue;
+                }
+            }
+            if clips {
+                let inside: Vec<contour::Point> = contour::clip_to_rect(points, region.clip)
+                    .into_iter()
+                    .map(|point| [point[0] - offset[0], point[1] - offset[1]])
+                    .collect();
+                if !inside.is_empty() {
+                    contour::fit_loop(&inside, settings.tolerance, &mut writer);
+                }
+            } else {
+                contour::fit_loop(points, settings.tolerance, &mut writer);
+            }
+        }
+        commands = commands.saturating_add(writer.commands());
+        if commands > settings.max_commands {
+            return Err(Error::LimitExceeded(format!(
+                "raster vectorization exceeds {} path commands",
+                settings.max_commands
+            )));
+        }
+        outlines[index] = writer.take_outline();
+        let data = writer.finish();
+        if data.is_empty() {
+            continue;
+        }
+        let id = if index == 0 {
+            "vectorized_path".to_string()
+        } else {
+            format!("vectorized_tone_{index}")
+        };
+        nodes.push(mask_path_scaled(&id, data, &gray(band.fill), scaled));
+    }
+    Ok(TracedLayers { nodes, outlines })
+}
+
+/// Compares each band's written outline with the source pixels darker than
+/// its boundary; see [`TraceAccuracy`]. `bands` are the outlined ones,
+/// darkest first, without the paper.
+pub(super) fn measure_accuracy(
+    source: &[u8],
+    width: usize,
+    height: usize,
+    bands: &[ToneBand],
+    outlines: &[Vec<Vec<contour::Point>>],
+) -> TraceAccuracy {
+    const PAPER: u8 = u8::MAX;
+    let count = source.len();
+    let mut shown = vec![PAPER; count];
+    let mut expected = vec![PAPER; count];
+    let mut layers = Vec::with_capacity(bands.len());
+    for (index, (band, outline)) in bands.iter().zip(outlines).enumerate() {
+        let coverage = contour::area_coverage(outline, width, height);
+        let (mut both, mut either) = (0usize, 0usize);
+        for pixel in 0..count {
+            // Rendered, a pixel more than half covered is darker than the
+            // middle of the band's edge.
+            let traced = coverage[pixel] > 0.5;
+            let darker = f32::from(source[pixel]) < band.upper;
+            both += usize::from(traced && darker);
+            either += usize::from(traced || darker);
+            // The darkest layer covering a pixel is the one it shows.
+            if traced && shown[pixel] == PAPER {
+                shown[pixel] = index as u8;
+            }
+            if darker && expected[pixel] == PAPER {
+                expected[pixel] = index as u8;
+            }
+        }
+        layers.push(LayerAccuracy {
+            threshold: band.upper,
+            iou: if either == 0 {
+                1.0
+            } else {
+                both as f64 / either as f64
+            },
+            mismatch: (either - both) as f64 / count as f64,
+        });
+    }
+    let differ = shown
+        .iter()
+        .zip(&expected)
+        .filter(|(shown, expected)| shown != expected)
+        .count();
+    TraceAccuracy {
+        mismatch: differ as f64 / count as f64,
+        layers,
+    }
+}
+
+/// How far, in gray levels, the image enclosed by a small loop goes past the
+/// loop's own level: the depth of the dip (or height of the bump) the loop
+/// outlines. Infinite when no pixel centre lies inside, so that such a loop
+/// is never mistaken for a speck.
+fn loop_depth(
+    points: &[contour::Point],
+    width: usize,
+    height: usize,
+    field: &[f32],
+    level: f32,
+) -> f64 {
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for point in points {
+        min_x = min_x.min(point[0]);
+        max_x = max_x.max(point[0]);
+        min_y = min_y.min(point[1]);
+        max_y = max_y.max(point[1]);
+    }
+    let first_column = (min_x - 0.5).ceil().max(0.0) as usize;
+    let first_row = (min_y - 0.5).ceil().max(0.0) as usize;
+    let last_column = ((max_x - 0.5).floor().max(0.0) as usize).min(width - 1);
+    let last_row = ((max_y - 0.5).floor().max(0.0) as usize).min(height - 1);
+    let mut depth: Option<f32> = None;
+    for row in first_row..=last_row {
+        let y = row as f64 + 0.5;
+        for column in first_column..=last_column {
+            let x = column as f64 + 0.5;
+            // Even-odd ray cast towards +x.
+            let mut inside = false;
+            for (index, a) in points.iter().enumerate() {
+                let b = points[(index + 1) % points.len()];
+                if (a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+                {
+                    inside = !inside;
+                }
+            }
+            if inside {
+                let value = field[row * width + column].clamp(0.0, 255.0);
+                let distance = (value - level).abs();
+                depth = Some(depth.map_or(distance, |deepest| deepest.max(distance)));
+            }
+        }
+    }
+    depth.map_or(f64::INFINITY, f64::from)
+}
+
+pub(super) fn gray(value: u8) -> String {
+    format!("#{value:02X}{value:02X}{value:02X}")
+}
+
+/// The image whose rendering reproduces `pixels`.
+///
+/// Bands are bounded by iso-lines of the bilinear interpolant between pixel
+/// centres, and a renderer then averages what falls inside each output pixel.
+/// Together that convolves the image with a (1, 6, 1) / 8 kernel per axis,
+/// which is enough to turn a one-pixel black stroke into a 25 % gray one.
+/// Van Cittert iteration inverts the blur: starting from the image itself,
+/// each pass adds back the difference between the image and the blurred
+/// estimate.
+///
+/// The estimate is a field to take iso-lines of, not an image to show, so it
+/// may leave the displayable range by `overdrive` gray levels. That is what
+/// lets a hairline keep its ink: between a centre at black and neighbours at
+/// white the darkest iso-lines enclose only a sliver, while a centre below
+/// black pushes them out to the width the stroke really has. The bound keeps
+/// ringing from building up.
+pub(super) fn precompensate(
+    width: usize,
+    height: usize,
+    pixels: &[u8],
+    iterations: usize,
+    overdrive: f32,
+) -> Vec<f32> {
+    let mut estimate: Vec<f32> = pixels.iter().map(|&value| f32::from(value)).collect();
+    let mut rows = vec![0f32; pixels.len()];
+    for _ in 0..iterations {
+        for y in 0..height {
+            let row = &estimate[y * width..(y + 1) * width];
+            for x in 0..width {
+                let left = row[x.saturating_sub(1)];
+                let right = row[(x + 1).min(width - 1)];
+                rows[y * width + x] = (left + 6.0 * row[x] + right) / 8.0;
+            }
+        }
+        for y in 0..height {
+            let up = y.saturating_sub(1) * width;
+            let here = y * width;
+            let down = (y + 1).min(height - 1) * width;
+            for x in 0..width {
+                let blurred = (rows[up + x] + 6.0 * rows[here + x] + rows[down + x]) / 8.0;
+                let corrected = estimate[here + x] + (f32::from(pixels[here + x]) - blurred);
+                estimate[here + x] = corrected.clamp(-overdrive, 255.0 + overdrive);
+            }
+        }
+    }
+    estimate
+}
+
+fn is_two_valued(pixels: &[u8]) -> bool {
+    let first = pixels[0];
+    let mut second = None;
+    for &value in pixels {
+        if value == first {
+            continue;
+        }
+        match second {
+            None => second = Some(value),
+            Some(other) if other == value => {}
+            Some(_) => return false,
+        }
+    }
+    true
+}
+
+pub(super) struct ToneBand {
+    /// Iso-level of the band's outer edge: pixels darker than this are inside.
+    upper: f32,
+    fill: u8,
+}
+
+/// Splits the luminance range into `bands` bands with Lloyd-Max quantization
+/// over the image histogram: each fill is the mean of its band and each
+/// boundary lies midway between neighbouring fills. Darkest band first.
+///
+/// The histogram is that of the corrected field, not of the source image:
+/// the field's over- and undershoot at edges is what makes the rendering
+/// match the source, so painting bands with source means would undo it.
+fn tone_bands(field: &[f32], bands: usize) -> Vec<ToneBand> {
+    let histogram = histogram(field);
+    let (low, high) = (0.0, 256.0);
+    let mut bounds: Vec<f64> = (0..=bands)
+        .map(|k| low + (high - low) * k as f64 / bands as f64)
+        .collect();
+    let mut fills = vec![0.0; bands];
+    for _ in 0..64 {
+        fills = band_means(&histogram, &bounds);
+        let mut moved = 0.0f64;
+        for k in 1..bands {
+            let boundary = (fills[k - 1] + fills[k]) / 2.0;
+            moved = moved.max((boundary - bounds[k]).abs());
+            bounds[k] = boundary;
+        }
+        if moved < 0.05 {
+            break;
+        }
+    }
+    bands_from(&bounds, &fills)
+}
+
+/// One black band below `threshold` and white paper above it.
+pub(super) fn ink_bands(threshold: f32) -> Vec<ToneBand> {
+    vec![
+        ToneBand {
+            upper: threshold,
+            fill: 0,
+        },
+        ToneBand {
+            upper: 256.0,
+            fill: 255,
+        },
+    ]
+}
+
+/// Bands between caller-given boundaries, each filled with the mean of the
+/// field inside it; one boundary is ink and paper. Darkest band first.
+fn threshold_bands(field: &[f32], thresholds: &[f32]) -> Vec<ToneBand> {
+    if let [threshold] = thresholds {
+        return ink_bands(*threshold);
+    }
+    let bounds: Vec<f64> = std::iter::once(0.0)
+        .chain(thresholds.iter().map(|&value| f64::from(value)))
+        .chain(std::iter::once(256.0))
+        .collect();
+    bands_from(&bounds, &band_means(&histogram(field), &bounds))
+}
+
+fn histogram(field: &[f32]) -> [u64; 256] {
+    let mut histogram = [0u64; 256];
+    for &value in field {
+        histogram[value.round().clamp(0.0, 255.0) as usize] += 1;
+    }
+    histogram
+}
+
+/// The mean gray of each band between consecutive `bounds`, or its middle
+/// when the image has no pixels in it.
+fn band_means(histogram: &[u64; 256], bounds: &[f64]) -> Vec<f64> {
+    bounds
+        .windows(2)
+        .map(|band| {
+            let (from, to) = (band[0].ceil() as usize, (band[1].ceil() as usize).min(256));
+            let (mut weight, mut sum) = (0u64, 0.0);
+            for (value, &weight_at) in histogram.iter().enumerate().take(to).skip(from) {
+                weight += weight_at;
+                sum += weight_at as f64 * value as f64;
+            }
+            if weight == 0 {
+                (band[0] + band[1]) / 2.0
+            } else {
+                sum / weight as f64
+            }
+        })
+        .collect()
+}
+
+fn bands_from(bounds: &[f64], fills: &[f64]) -> Vec<ToneBand> {
+    fills
+        .iter()
+        .enumerate()
+        .map(|(k, fill)| ToneBand {
+            upper: bounds[k + 1] as f32,
+            fill: fill.round().clamp(0.0, 255.0) as u8,
+        })
+        .collect()
+}
+
+pub(super) fn check_pixel_buffer(pixels: &[u8], pixel_count: usize) -> Result<()> {
+    if pixels.len() < pixel_count {
+        return Err(Error::InvalidInput(format!(
+            "raster pixel buffer has {} bytes; expected at least {pixel_count}",
+            pixels.len()
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn mask_path(id: &str, d: String, fill: &str) -> Node {
+    mask_path_scaled(id, d, fill, IDENTITY)
+}
+
+pub(super) fn mask_path_scaled(id: &str, d: String, fill: &str, transform: [f64; 6]) -> Node {
+    Node::Path {
+        id: id.to_string(),
+        d,
+        fill_rule: "evenodd".to_string(),
+        fill: Paint::solid(fill),
+        stroke: Stroke::default(),
+        transform,
+        clip_id: None,
+        meta: SourceMeta::default(),
+    }
+}
+
+/// Traces the set pixels of a mask as rectangles, merging vertically adjacent
+/// identical row runs. `budget` is the number of rectangles still allowed and
+/// is shared between the layers of one page.
+pub(super) fn trace_mask(
+    width: usize,
+    height: usize,
+    budget: &mut usize,
+    is_dark: impl Fn(usize, usize) -> bool,
+    mut rectangle: impl FnMut(ActiveSpan),
+) -> Result<()> {
+    let mut active_spans: Vec<ActiveSpan> = Vec::new();
+    let mut row_spans: Vec<(usize, usize)> = Vec::new();
+    let mut next_active: Vec<ActiveSpan> = Vec::new();
+    let mut matched_row_indices: Vec<bool> = Vec::new();
+    let mut emit = |span: ActiveSpan| -> Result<()> {
+        if *budget == 0 {
+            return Err(Error::LimitExceeded(format!(
+                "raster vectorization exceeds {MAX_VECTOR_SPANS} path spans"
+            )));
+        }
+        *budget -= 1;
+        rectangle(span);
+        Ok(())
+    };
+
+    // 2D greedy vertical span merging
+    for y in 0..height {
+        row_spans.clear();
+        let mut in_run = false;
+        let mut run_start = 0;
+
+        for x in 0..width {
+            let dark = is_dark(x, y);
+            if dark && !in_run {
+                in_run = true;
+                run_start = x;
+            } else if !dark && in_run {
+                in_run = false;
+                if row_spans.len() >= MAX_VECTOR_SPANS {
+                    return Err(Error::LimitExceeded(format!(
+                        "raster row exceeds {MAX_VECTOR_SPANS} vector spans"
+                    )));
+                }
+                row_spans.push((run_start, x - run_start));
+            }
+        }
+        if in_run {
+            if row_spans.len() >= MAX_VECTOR_SPANS {
+                return Err(Error::LimitExceeded(format!(
+                    "raster row exceeds {MAX_VECTOR_SPANS} vector spans"
+                )));
+            }
+            row_spans.push((run_start, width - run_start));
+        }
+
+        next_active.clear();
+        matched_row_indices.clear();
+        matched_row_indices.resize(row_spans.len(), false);
+
+        for mut span in active_spans.drain(..) {
+            if let Ok(idx) = row_spans.binary_search(&(span.x, span.width))
+                && !matched_row_indices[idx]
+            {
+                span.height += 1;
+                next_active.push(span);
+                matched_row_indices[idx] = true;
+            } else {
+                emit(span)?;
+            }
+        }
+
+        for (idx, &(rx, rw)) in row_spans.iter().enumerate() {
+            if !matched_row_indices[idx] {
+                next_active.push(ActiveSpan {
+                    x: rx,
+                    width: rw,
+                    y,
+                    height: 1,
+                });
+            }
+        }
+
+        std::mem::swap(&mut active_spans, &mut next_active);
+    }
+
+    for span in active_spans {
+        emit(span)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tone_tests {
+    use super::{
+        PRECISE, RasterFidelity, ToneTrace, ToneTraceOptions, TraceSettings, TraceTile,
+        trace_tones, vectorize_tones, vectorize_tones_with, vectorize_tones_with_options,
+    };
+    use crate::ir::Node;
+
+    /// An anti-aliased dark disc on a light-gray panel on white paper.
+    fn disc_on_panel(size: usize) -> Vec<u8> {
+        let centre = size as f64 / 2.0;
+        let radius = size as f64 / 4.0;
+        (0..size * size)
+            .map(|index| {
+                let (x, y) = ((index % size) as f64 + 0.5, (index / size) as f64 + 0.5);
+                let distance = ((x - centre).powi(2) + (y - centre).powi(2)).sqrt();
+                let coverage = (radius - distance + 0.5).clamp(0.0, 1.0);
+                let background = if x > size as f64 * 0.1 && x < size as f64 * 0.9 {
+                    180.0
+                } else {
+                    255.0
+                };
+                (background * (1.0 - coverage)).round() as u8
+            })
+            .collect()
+    }
+
+    fn paths(page: &crate::ir::Page) -> Vec<(&str, &str)> {
+        page.nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Path { id, d, .. } => Some((id.as_str(), d.as_str())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tones_keep_a_gray_panel_under_smooth_ink() {
+        let page = vectorize_tones(64, 64, &disc_on_panel(64), 4).unwrap();
+        let paths = paths(&page);
+        assert_eq!(
+            paths.last().unwrap().0,
+            "vectorized_path",
+            "the darkest band is drawn last"
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|(id, d)| id.starts_with("vectorized_tone_") && !d.is_empty()),
+            "the gray panel has a band of its own"
+        );
+        let (_, ink) = paths.last().unwrap();
+        assert!(ink.contains('c'), "the disc is fitted with curves: {ink}");
+        assert!(
+            ink.len() < 600,
+            "a disc is a run of curves, not a vertex per pixel: {ink}"
+        );
+        assert!(page.warnings.is_empty());
+    }
+
+    #[test]
+    fn band_fills_are_the_grays_the_image_has() {
+        // Three flat areas: the fills must be those three values, not an even
+        // split of the range.
+        let pixels: Vec<u8> = (0..60 * 60)
+            .map(|index| match index % 60 {
+                0..20 => 30,
+                20..40 => 170,
+                _ => 250,
+            })
+            .collect();
+        let page = vectorize_tones(60, 60, &pixels, 3).unwrap();
+        let fills: Vec<String> = page
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Path { fill, .. } => Some(format!("{fill:?}")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fills.len(), 3, "paper, one tone, ink: {fills:?}");
+        // Edge correction shifts a band's mean by a level or two at most.
+        for (fill, expected) in fills.iter().zip([250i32, 170, 30]) {
+            let start = fill.find('#').unwrap() + 1;
+            let value = i32::from_str_radix(&fill[start..start + 2], 16).unwrap();
+            assert!(
+                (value - expected).abs() <= 3,
+                "{fill} should be near {expected}"
+            );
+        }
+    }
+
+    /// Black and white bars above and below two flat grays, 110 and 136, with
+    /// one pixel of the lighter gray changed to `value`. With four levels, a
+    /// band boundary falls midway between the two grays, at 123.
+    fn page_with_dot(value: u8) -> Vec<u8> {
+        let mut pixels: Vec<u8> = (0..24 * 24)
+            .map(|index| match (index / 24, index % 24) {
+                (0..4, _) => 0,
+                (20.., _) => 250,
+                (_, 0..12) => 110,
+                _ => 136,
+            })
+            .collect();
+        pixels[24 * 12 + 18] = value;
+        pixels
+    }
+
+    /// Loops no bigger than a pixel or two: their path data is a handful of
+    /// one-digit moves.
+    fn specks(page: &crate::ir::Page) -> usize {
+        paths(page)
+            .iter()
+            .flat_map(|(_, d)| d.split('z'))
+            .filter(|loop_data| loop_data.starts_with('m') && loop_data.len() < 24)
+            .count()
+    }
+
+    #[test]
+    fn a_shallow_ripple_is_dropped_but_a_small_dark_dot_is_kept() {
+        let plain = specks(&vectorize_tones(24, 24, &page_with_dot(136), 4).unwrap());
+        // One pixel twelve levels darker dips just under the boundary: noise.
+        let ripple = specks(&vectorize_tones(24, 24, &page_with_dot(124), 4).unwrap());
+        // One black pixel is a full stop.
+        let dot = specks(&vectorize_tones(24, 24, &page_with_dot(0), 4).unwrap());
+        let unfiltered = TraceSettings {
+            speck_energy: 0.0,
+            ..PRECISE
+        };
+        let kept =
+            specks(&vectorize_tones_with(24, 24, &page_with_dot(124), 4, unfiltered).unwrap());
+        assert_eq!(plain, 0);
+        assert_eq!(kept, 1, "without the filter the dip is outlined");
+        assert_eq!(ripple, 0, "a shallow one-pixel dip adds no loop");
+        assert_eq!(dot, 2, "a black pixel is outlined in both bands it reaches");
+    }
+
+    #[test]
+    fn a_hairline_keeps_its_ink_only_when_the_field_may_pass_black() {
+        // A black line one pixel wide on white paper.
+        let (width, height) = (9, 9);
+        let pixels: Vec<u8> = (0..width * height)
+            .map(|index| if index % width == 4 { 0 } else { 255 })
+            .collect();
+        // What a renderer shows of the field's iso-lines: the field blurred
+        // by (1, 6, 1) / 8 across the line.
+        let shown = |field: &[f32]| {
+            let row = &field[4 * width..5 * width];
+            (row[3] + 6.0 * row[4] + row[5]) / 8.0
+        };
+        let bounded = super::precompensate(width, height, &pixels, 4, 0.0);
+        let free = super::precompensate(width, height, &pixels, 4, 255.0);
+        assert_eq!(bounded[4 * width + 4], 0.0);
+        assert!(free[4 * width + 4] < -100.0);
+        assert!(shown(&bounded) > 60.0, "clamped at black, the line is gray");
+        assert!(shown(&free) < 25.0, "below black, the line is near black");
+    }
+
+    #[test]
+    fn high_fidelity_keeps_what_standard_leaves_out() {
+        use super::{RasterFidelity, vectorize_tones_at};
+        let ripple = page_with_dot(124);
+        let standard = vectorize_tones_at(24, 24, &ripple, 4, RasterFidelity::Standard).unwrap();
+        let high = vectorize_tones_at(24, 24, &ripple, 4, RasterFidelity::High).unwrap();
+        assert_eq!(specks(&standard), 0);
+        assert_eq!(specks(&high), 1, "the shallow dip is outlined");
+
+        // The finer grid shows in the scale the path data is drawn at.
+        let scale = |page: &crate::ir::Page| {
+            page.nodes
+                .iter()
+                .find_map(|node| match node {
+                    Node::Path { id, transform, .. } if id == "vectorized_path" => {
+                        Some(transform[0])
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(scale(&standard), 0.25);
+        assert_eq!(scale(&high), 0.125);
+
+        let disc = disc_on_panel(64);
+        let standard = vectorize_tones_at(64, 64, &disc, 4, RasterFidelity::Standard).unwrap();
+        let high = vectorize_tones_at(64, 64, &disc, 4, RasterFidelity::High).unwrap();
+        let length =
+            |page: &crate::ir::Page| paths(page).iter().map(|(_, d)| d.len()).sum::<usize>();
+        assert!(length(&high) > length(&standard));
+    }
+
+    #[test]
+    fn fidelity_names_round_trip() {
+        use super::RasterFidelity;
+        assert_eq!(
+            RasterFidelity::from_name("standard"),
+            Some(RasterFidelity::Standard)
+        );
+        assert_eq!(
+            RasterFidelity::from_name("high"),
+            Some(RasterFidelity::High)
+        );
+        assert_eq!(RasterFidelity::from_name("High"), None);
+        assert!(
+            RasterFidelity::NAMES
+                .iter()
+                .all(|name| RasterFidelity::from_name(name).is_some())
+        );
+        assert_eq!(RasterFidelity::default(), RasterFidelity::Standard);
+    }
+
+    #[test]
+    fn one_tone_traces_ink_only() {
+        let page = vectorize_tones(64, 64, &disc_on_panel(64), 1).unwrap();
+        let paths = paths(&page);
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0].0, "vectorized_path");
+    }
+
+    #[test]
+    fn two_valued_images_stay_pixel_exact() {
+        let pixels = [0u8, 255, 255, 0];
+        let page = vectorize_tones(2, 2, &pixels, 4).unwrap();
+        let paths = paths(&page);
+        assert_eq!(paths.len(), 1);
+        assert!(paths[0].1.starts_with("M 0,0 h 1 v 1"));
+    }
+
+    /// Anti-aliased dark discs and strokes of several sizes on a light gray
+    /// ground: enough edges crossing tile borders to show a seam.
+    fn drawing(size: usize) -> Vec<u8> {
+        let discs = [
+            (0.3, 0.3, 0.17),
+            (0.72, 0.35, 0.09),
+            (0.5, 0.75, 0.2),
+            (0.15, 0.8, 0.04),
+        ];
+        (0..size * size)
+            .map(|index| {
+                let (x, y) = (
+                    ((index % size) as f64 + 0.5) / size as f64,
+                    ((index / size) as f64 + 0.5) / size as f64,
+                );
+                let mut ink: f64 = 0.0;
+                for (cx, cy, r) in discs {
+                    let distance = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+                    ink = ink.max(((r - distance) * size as f64 + 0.5).clamp(0.0, 1.0));
+                }
+                // A diagonal stroke two pixels wide.
+                let off_line = ((x - y) / std::f64::consts::SQRT_2).abs() * size as f64;
+                ink = ink.max((1.5 - off_line).clamp(0.0, 1.0));
+                (230.0 * (1.0 - ink) + 10.0 * ink).round() as u8
+            })
+            .collect()
+    }
+
+    /// Fine work: a screen of dots growing from left to right, hairlines and a
+    /// soft gradient, the kind of page whose tiles most often cut through
+    /// detail.
+    fn fine_work(size: usize) -> Vec<u8> {
+        (0..size * size)
+            .map(|index| {
+                let (px, py) = ((index % size) as f64 + 0.5, (index / size) as f64 + 0.5);
+                let period = 5.0;
+                let (cx, cy) = (
+                    (px / period).floor() * period + period / 2.0,
+                    (py / period).floor() * period + period / 2.0,
+                );
+                let radius = 0.6 + 1.6 * px / size as f64;
+                let distance = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+                let mut ink: f64 = (radius - distance + 0.5).clamp(0.0, 1.0);
+                if py > size as f64 * 0.6 {
+                    ink = 0.0;
+                }
+                for line in [0.2, 0.47, 0.81] {
+                    let off = (px - (line * size as f64 + 0.3 * py)).abs();
+                    ink = ink.max((0.9 - off).clamp(0.0, 1.0));
+                }
+                let ground = 255.0 - 90.0 * (py / size as f64);
+                (ground * (1.0 - ink) + 8.0 * ink).round() as u8
+            })
+            .collect()
+    }
+
+    fn options(levels: u8) -> ToneTraceOptions {
+        ToneTraceOptions::new(levels)
+    }
+
+    #[test]
+    fn an_all_white_image_draws_nothing() {
+        let white = vec![255u8; 16 * 16];
+        assert!(vectorize_tones(16, 16, &white, 1).unwrap().nodes.is_empty());
+        assert!(vectorize_tones(16, 16, &white, 8).unwrap().nodes.is_empty());
+        assert!(
+            crate::vectorize::vectorize_grayscale(16, 16, &white, 128)
+                .unwrap()
+                .nodes
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn uniform_units_write_every_path_on_the_curve_grid() {
+        let transforms = |page: &crate::ir::Page| -> Vec<[f64; 6]> {
+            page.nodes
+                .iter()
+                .filter_map(|node| match node {
+                    Node::Path { transform, .. } => Some(*transform),
+                    _ => None,
+                })
+                .collect()
+        };
+        let uniform = ToneTraceOptions {
+            uniform_units: true,
+            ..options(1)
+        };
+        // One value, all dark: a whole-tile rectangle.
+        let dark = vectorize_tones_with_options(8, 8, &[20u8; 64], &uniform).unwrap();
+        assert_eq!(
+            paths(&dark.page),
+            [("vectorized_path", "m0 0 32 0v32h-32z")]
+        );
+        assert_eq!(transforms(&dark.page), [[0.25, 0.0, 0.0, 0.25, 0.0, 0.0]]);
+        // Without the option the same tile is written in pixels.
+        let plain = vectorize_tones(8, 8, &[20u8; 64], 1).unwrap();
+        assert_eq!(paths(&plain)[0].1, "M 0,0 h 8 v 8 h -8 Z ");
+        assert_eq!(transforms(&plain)[0][0], 1.0);
+
+        // Two values, and a paper rectangle under gray tones.
+        let two: Vec<u8> = (0..64).map(|i| if i % 8 < 3 { 0 } else { 255 }).collect();
+        let two = vectorize_tones_with_options(8, 8, &two, &uniform).unwrap();
+        assert_eq!(paths(&two.page)[0].1, "m0 0 12 0v32h-12z");
+        let panel = vectorize_tones_with_options(
+            64,
+            64,
+            &disc_on_panel(64)
+                .iter()
+                .map(|&v| v.min(240))
+                .collect::<Vec<_>>(),
+            &ToneTraceOptions {
+                uniform_units: true,
+                ..options(4)
+            },
+        )
+        .unwrap();
+        assert_eq!(paths(&panel.page)[0].0, "vectorized_paper");
+        assert!(
+            transforms(&panel.page)
+                .iter()
+                .all(|transform| transform[0] == 0.25 && transform[3] == 0.25)
+        );
+        // High fidelity writes eighths.
+        let high = vectorize_tones_with_options(
+            8,
+            8,
+            &[20u8; 64],
+            &ToneTraceOptions {
+                fidelity: RasterFidelity::High,
+                ..uniform
+            },
+        )
+        .unwrap();
+        assert_eq!(paths(&high.page)[0].1, "m0 0 64 0v64h-64z");
+        assert_eq!(RasterFidelity::High.path_units(), 8.0);
+    }
+
+    #[test]
+    fn a_threshold_moves_the_ink_outline() {
+        let pixels = drawing(64);
+        let at = |threshold: f32| {
+            vectorize_tones_with_options(
+                64,
+                64,
+                &pixels,
+                &ToneTraceOptions {
+                    thresholds: Some(vec![threshold]),
+                    measure_accuracy: true,
+                    ..options(1)
+                },
+            )
+            .unwrap()
+        };
+        // 128 is the level one tone uses on its own.
+        let default = vectorize_tones(64, 64, &pixels, 1).unwrap();
+        assert_eq!(paths(&at(128.0).page), paths(&default));
+        let light = at(200.0);
+        let dark = at(40.0);
+        let ink = |trace: &ToneTrace| paths(&trace.page)[0].1.len();
+        assert_ne!(paths(&light.page), paths(&dark.page));
+        assert!(ink(&light) > 0 && ink(&dark) > 0);
+        for trace in [&light, &dark] {
+            let accuracy = trace.accuracy.as_ref().unwrap();
+            assert_eq!(accuracy.layers.len(), 1);
+            assert!(accuracy.layers[0].iou > 0.9, "{accuracy:?}");
+        }
+        assert_eq!(light.accuracy.unwrap().layers[0].threshold, 200.0);
+    }
+
+    #[test]
+    fn several_thresholds_make_bands_filled_with_their_means() {
+        let pixels: Vec<u8> = (0..60 * 60)
+            .map(|index| match index % 60 {
+                0..20 => 30,
+                20..40 => 170,
+                _ => 250,
+            })
+            .collect();
+        let trace = vectorize_tones_with_options(
+            60,
+            60,
+            &pixels,
+            &ToneTraceOptions {
+                thresholds: Some(vec![100.0, 210.0]),
+                ..options(8)
+            },
+        )
+        .unwrap();
+        let fills: Vec<String> = trace
+            .page
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Path { fill, .. } => Some(format!("{fill:?}")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fills.len(), 3, "paper and two bands, whatever levels says");
+        for (fill, expected) in fills.iter().zip([250i32, 170, 30]) {
+            let start = fill.find('#').unwrap() + 1;
+            let value = i32::from_str_radix(&fill[start..start + 2], 16).unwrap();
+            assert!((value - expected).abs() <= 3, "{fill} near {expected}");
+        }
+    }
+
+    #[test]
+    fn thresholds_must_be_ascending_gray_levels() {
+        for thresholds in [
+            vec![],
+            vec![0.0],
+            vec![256.0],
+            vec![f32::NAN],
+            vec![120.0, 80.0],
+            vec![90.0, 90.0],
+            (1..=16).map(|k| k as f32 * 15.0).collect(),
+        ] {
+            let result = vectorize_tones_with_options(
+                4,
+                4,
+                &[
+                    0, 50, 100, 150, 200, 250, 0, 50, 100, 150, 200, 250, 0, 50, 100, 150,
+                ],
+                &ToneTraceOptions {
+                    thresholds: Some(thresholds.clone()),
+                    ..options(1)
+                },
+            );
+            assert!(result.is_err(), "{thresholds:?}");
+        }
+    }
+
+    #[test]
+    fn a_threshold_window_applies_to_one_boundary_only() {
+        let pixels = drawing(64);
+        let trace = |thresholds: Option<Vec<f32>>, window: Option<f32>, levels: u8| {
+            vectorize_tones_with_options(
+                64,
+                64,
+                &pixels,
+                &ToneTraceOptions {
+                    thresholds,
+                    threshold_window: window,
+                    ..options(levels)
+                },
+            )
+        };
+        let plain = trace(Some(vec![100.0]), None, 1).unwrap();
+        let windowed = trace(Some(vec![100.0]), Some(16.0), 1).unwrap();
+        assert_ne!(paths(&plain.page), paths(&windowed.page));
+        // One level is a single boundary at 128.
+        assert_ne!(
+            paths(&trace(None, Some(16.0), 1).unwrap().page),
+            paths(&trace(None, None, 1).unwrap().page)
+        );
+        // Several boundaries ignore it.
+        assert_eq!(
+            paths(&trace(Some(vec![80.0, 160.0]), Some(16.0), 1).unwrap().page),
+            paths(&trace(Some(vec![80.0, 160.0]), None, 1).unwrap().page)
+        );
+        assert_eq!(
+            paths(&trace(None, Some(16.0), 4).unwrap().page),
+            paths(&trace(None, None, 4).unwrap().page)
+        );
+        for window in [0.0, -4.0, f32::NAN] {
+            assert!(trace(Some(vec![100.0]), Some(window), 1).is_err());
+        }
+    }
+
+    /// The ink outline of `pixels`, traced whole or tile by tile, in image
+    /// pixels.
+    fn ink_outline(
+        pixels: &[u8],
+        size: usize,
+        tile: usize,
+        margin: Option<usize>,
+    ) -> Vec<Vec<[f64; 2]>> {
+        let mut loops = Vec::new();
+        for y in (0..size).step_by(tile) {
+            for x in (0..size).step_by(tile) {
+                let region = super::TraceRegion::new(
+                    size,
+                    size,
+                    Some(TraceTile {
+                        margin,
+                        ..TraceTile::new(x, y, tile, tile)
+                    }),
+                    PRECISE.precompensation,
+                )
+                .unwrap();
+                let [_, _, width, height] = region.context;
+                let field = super::precompensate(
+                    width,
+                    height,
+                    &region.context_of(pixels),
+                    PRECISE.precompensation,
+                    PRECISE.overdrive,
+                );
+                let traced = super::trace_layers(
+                    &region,
+                    &field,
+                    &super::ink_bands(128.0),
+                    &PRECISE,
+                    None,
+                    true,
+                )
+                .unwrap();
+                for ring in &traced.outlines[0] {
+                    loops.push(
+                        ring.iter()
+                            .map(|p| [p[0] + x as f64, p[1] + y as f64])
+                            .collect(),
+                    );
+                }
+            }
+        }
+        loops
+    }
+
+    /// Share of 4x4 subsamples covered differently by two outlines, within a
+    /// pixel of a tile edge and elsewhere.
+    fn seam_difference(
+        a: &[Vec<[f64; 2]>],
+        b: &[Vec<[f64; 2]>],
+        size: usize,
+        tile: usize,
+    ) -> (f64, f64) {
+        let scale = |loops: &[Vec<[f64; 2]>]| -> Vec<Vec<[f64; 2]>> {
+            loops
+                .iter()
+                .map(|ring| ring.iter().map(|p| [p[0] * 4.0, p[1] * 4.0]).collect())
+                .collect()
+        };
+        let fine = size * 4;
+        let (a, b) = (
+            super::contour::even_odd_coverage(&scale(a), fine, fine),
+            super::contour::even_odd_coverage(&scale(b), fine, fine),
+        );
+        let near = |v: usize| {
+            let pixel = v as f64 / 4.0;
+            let edge = (pixel / tile as f64).round() * tile as f64;
+            (pixel - edge).abs() <= 1.0 && edge > 0.0 && edge < size as f64
+        };
+        let (mut band, mut band_total, mut rest, mut rest_total) = (0usize, 0usize, 0usize, 0usize);
+        for y in 0..fine {
+            for x in 0..fine {
+                let differ = a[y * fine + x] != b[y * fine + x];
+                if near(x) || near(y) {
+                    band += usize::from(differ);
+                    band_total += 1;
+                } else {
+                    rest += usize::from(differ);
+                    rest_total += 1;
+                }
+            }
+        }
+        (
+            band as f64 / band_total as f64,
+            rest as f64 / rest_total as f64,
+        )
+    }
+
+    #[test]
+    fn tiles_read_around_themselves_and_meet_without_a_seam() {
+        for (pixels, tile) in [(drawing(128), 32), (fine_work(128), 16)] {
+            let whole = ink_outline(&pixels, 128, 128, Some(0));
+            let (isolated, _) =
+                seam_difference(&ink_outline(&pixels, 128, tile, Some(0)), &whole, 128, tile);
+            let (band, elsewhere) =
+                seam_difference(&ink_outline(&pixels, 128, tile, None), &whole, 128, tile);
+            assert!(
+                isolated > 0.05,
+                "traced alone, tiles part along their edges: {isolated}"
+            );
+            assert!(
+                band < isolated / 4.0 && band < 2.5 * elsewhere + 0.002,
+                "with context, the edges differ about as little as the rest: {band} vs {elsewhere}, alone {isolated}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tile_draws_in_its_own_coordinates_and_only_inside_itself() {
+        let size = 64;
+        let pixels = drawing(size);
+        let trace = vectorize_tones_with_options(
+            size,
+            size,
+            &pixels,
+            &ToneTraceOptions {
+                tile: Some(TraceTile::new(16, 8, 24, 16)),
+                ..options(1)
+            },
+        )
+        .unwrap();
+        assert_eq!((trace.page.width, trace.page.height), (24.0, 16.0));
+        let region = super::TraceRegion::new(
+            size,
+            size,
+            Some(TraceTile::new(16, 8, 24, 16)),
+            PRECISE.precompensation,
+        )
+        .unwrap();
+        let [_, _, width, height] = region.context;
+        let field = super::precompensate(
+            width,
+            height,
+            &region.context_of(&pixels),
+            PRECISE.precompensation,
+            PRECISE.overdrive,
+        );
+        let traced = super::trace_layers(
+            &region,
+            &field,
+            &super::ink_bands(128.0),
+            &PRECISE,
+            None,
+            true,
+        )
+        .unwrap();
+        let points: Vec<[f64; 2]> = traced.outlines[0].iter().flatten().copied().collect();
+        assert!(!points.is_empty());
+        // Curves may stray from the edge by the fit tolerance.
+        for point in points {
+            assert!(
+                (-0.13..=24.13).contains(&point[0]) && (-0.13..=16.13).contains(&point[1]),
+                "{point:?}"
+            );
+        }
+
+        for tile in [
+            TraceTile::new(60, 0, 8, 8),
+            TraceTile::new(0, 0, 0, 8),
+            TraceTile::new(usize::MAX, 0, 8, 8),
+        ] {
+            assert!(
+                vectorize_tones_with_options(
+                    size,
+                    size,
+                    &pixels,
+                    &ToneTraceOptions {
+                        tile: Some(tile),
+                        ..options(1)
+                    },
+                )
+                .is_err(),
+                "{tile:?} is refused"
+            );
+        }
+        let whole = vectorize_tones_with_options(
+            size,
+            size,
+            &pixels,
+            &ToneTraceOptions {
+                tile: Some(TraceTile::new(0, 0, size, size)),
+                ..options(4)
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            paths(&whole.page),
+            paths(&vectorize_tones(size, size, &pixels, 4).unwrap()),
+            "a tile that is the whole image is the whole-image trace"
+        );
+    }
+
+    #[test]
+    fn accuracy_falls_when_the_outline_strays() {
+        let pixels = drawing(64);
+        let measure = |settings: TraceSettings| {
+            trace_tones(
+                64,
+                64,
+                &pixels,
+                &ToneTraceOptions {
+                    measure_accuracy: true,
+                    ..options(1)
+                },
+                settings,
+            )
+            .unwrap()
+            .accuracy
+            .unwrap()
+        };
+        let close = measure(PRECISE);
+        let loose = measure(TraceSettings {
+            tolerance: 2.0,
+            straight: 2.0,
+            ..PRECISE
+        });
+        assert!(close.mismatch < 0.01, "{close:?}");
+        assert!(
+            loose.mismatch > 2.0 * close.mismatch,
+            "{loose:?} vs {close:?}"
+        );
+        assert!(loose.layers[0].iou < close.layers[0].iou);
+        // Pixel-exact traces match by construction.
+        let two: Vec<u8> = (0..64).map(|i| if i % 3 == 0 { 0 } else { 255 }).collect();
+        let exact = vectorize_tones_with_options(
+            8,
+            8,
+            &two,
+            &ToneTraceOptions {
+                measure_accuracy: true,
+                ..options(4)
+            },
+        )
+        .unwrap()
+        .accuracy
+        .unwrap();
+        assert_eq!(exact.mismatch, 0.0);
+    }
+
+    #[test]
+    fn levels_beyond_the_budget_are_halved_with_a_warning() {
+        let pixels = disc_on_panel(64);
+        let budget = |max_commands| TraceSettings {
+            max_commands,
+            ..PRECISE
+        };
+        // The smallest budget two levels fit in is too small for eight.
+        let enough_for_two = (1..256)
+            .find(|&n| {
+                vectorize_tones_with(64, 64, &pixels, 2, budget(n))
+                    .is_ok_and(|page| page.warnings.is_empty())
+            })
+            .unwrap();
+        let page = vectorize_tones_with(64, 64, &pixels, 8, budget(enough_for_two)).unwrap();
+        assert_eq!(page.warnings.len(), 1);
+        assert!(
+            page.warnings[0].contains("8 tone levels"),
+            "{}",
+            page.warnings[0]
+        );
+        assert!(paths(&page).len() <= 4);
+    }
+}
