@@ -381,11 +381,22 @@ pub(crate) fn summary_overlay(
     insert(base_overlay, &group)
 }
 
+/// A length or value on the overlay, with up to four decimals.
 fn number(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".into();
+    crate::svg::number(value, 4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::number;
+
+    #[test]
+    fn overlay_numbers_keep_four_decimals_and_stay_readable_svg() {
+        assert_eq!(number(12.345_678), "12.3457");
+        assert_eq!(number(2.5), "2.5");
+        assert_eq!(number(3.0), "3");
+        assert_eq!(number(-0.000_01), "0");
+        assert_eq!(number(f64::NAN), "0");
+        assert_eq!(number(f64::NEG_INFINITY), "0");
     }
-    let text = format!("{value:.4}");
-    let text = text.trim_end_matches('0').trim_end_matches('.').to_string();
-    if text == "-0" { "0".into() } else { text }
 }
