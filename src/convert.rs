@@ -2243,6 +2243,28 @@ fn dicom_format_of_prefix(prefix: &[u8]) -> Option<SourceFormat> {
     Some(SourceFormat::Dicom)
 }
 
+/// The header every SQLite 3 database file starts with.
+#[cfg(not(target_arch = "wasm32"))]
+const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
+
+/// Whether a file prefix starts with the SQLite 3 database header.
+///
+/// Kept beside the other content checks rather than in the SQLite reader so
+/// that a build without the `sqlite` feature still recognises the format.
+#[cfg(not(target_arch = "wasm32"))]
+fn looks_like_sqlite_prefix(bytes: &[u8]) -> bool {
+    bytes.starts_with(SQLITE_HEADER)
+}
+
+/// Whether a file prefix is a SQLite database whose application id marks it
+/// as a GeoPackage.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn looks_like_geopackage_prefix(bytes: &[u8]) -> bool {
+    bytes.len() >= 72
+        && looks_like_sqlite_prefix(bytes)
+        && matches!(&bytes[68..72], b"GPKG" | b"GP10" | b"GP11")
+}
+
 /// A check on the bounded prefix of an XML file and the format it picks.
 #[cfg(not(target_arch = "wasm32"))]
 type XmlRootSniffer = (fn(&[u8]) -> bool, SourceFormat);
@@ -2651,11 +2673,11 @@ const SCIENCE_FILE_SNIFFERS: &[ContentSniffer] = &[
         SourceFormat::Netcdf,
     ),
     (
-        Sniff::Prefix(crate::geospatial::geopackage::looks_like_geopackage_prefix),
+        Sniff::Prefix(looks_like_geopackage_prefix),
         SourceFormat::Geopackage,
     ),
     (
-        Sniff::Prefix(crate::document::sqlite::looks_like_prefix),
+        Sniff::Prefix(looks_like_sqlite_prefix),
         SourceFormat::Sqlite,
     ),
     (
@@ -3722,6 +3744,7 @@ pub(crate) fn convert_path_with(
         SourceFormat::GeoJson => crate::geospatial::geojson::convert(input, options, sink)?,
         SourceFormat::GeoJsonSeq => crate::geospatial::geojson_seq::convert(input, options, sink)?,
         SourceFormat::TopoJson => crate::geospatial::topojson::convert(input, options, sink)?,
+        #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
         SourceFormat::Gml => crate::geospatial::gml::convert(input, options, sink)?,
         SourceFormat::CityGml => crate::document::citygml::convert(input, options, sink)?,
@@ -3864,7 +3887,14 @@ pub(crate) fn convert_path_with(
         SourceFormat::Mrc => crate::document::mrc::convert(input, options, sink)?,
         SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
         SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
+        #[cfg(feature = "sqlite")]
         SourceFormat::Sqlite => crate::document::sqlite::convert(input, options, sink)?,
+        #[cfg(not(feature = "sqlite"))]
+        SourceFormat::Sqlite | SourceFormat::Geopackage => {
+            return Err(Error::Unsupported(format!(
+                "{format} input needs document-svg built with the `sqlite` feature"
+            )));
+        }
         SourceFormat::Sylk => crate::document::sylk::convert(input, options, sink)?,
         SourceFormat::Cif => crate::document::cif::convert(input, options, sink)?,
         SourceFormat::Cml => crate::document::cml::convert(input, options, sink)?,
@@ -5159,6 +5189,48 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(error.contains("`dicom` feature"), "{error}");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn detects_geo_package_sqlite_header_without_filename_extension() {
+        let mut prefix = vec![0; 72];
+        prefix[..16].copy_from_slice(b"SQLite format 3\0");
+        assert!(looks_like_sqlite_prefix(&prefix));
+        prefix[68..72].copy_from_slice(b"GPKG");
+        assert!(looks_like_geopackage_prefix(&prefix));
+        prefix[68..72].copy_from_slice(b"SQLT");
+        assert!(!looks_like_geopackage_prefix(&prefix));
+        assert!(looks_like_sqlite_prefix(&prefix));
+        assert!(!looks_like_sqlite_prefix(b"SQLite format 2\0"));
+    }
+
+    #[cfg(all(not(feature = "sqlite"), not(target_arch = "wasm32")))]
+    #[test]
+    fn sqlite_and_geopackage_without_the_sqlite_feature_say_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut database = vec![0; 100];
+        database[..16].copy_from_slice(b"SQLite format 3\0");
+        let mut geopackage = database.clone();
+        geopackage[68..72].copy_from_slice(b"GPKG");
+        for (name, bytes, format) in [
+            ("table.db", &database, SourceFormat::Sqlite),
+            ("table", &database, SourceFormat::Sqlite),
+            ("map.gpkg", &geopackage, SourceFormat::Geopackage),
+            ("map", &geopackage, SourceFormat::Geopackage),
+        ] {
+            let input = directory.path().join(name);
+            fs::write(&input, bytes).unwrap();
+            assert_eq!(SourceFormat::detect(&input).unwrap(), format, "{name}");
+            let error = convert_path(
+                &input,
+                directory.path().join("out"),
+                &ConvertOptions::default(),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains("`sqlite` feature"), "{name}: {error}");
+        }
     }
 
     #[cfg(all(not(feature = "pointcloud"), not(target_arch = "wasm32")))]

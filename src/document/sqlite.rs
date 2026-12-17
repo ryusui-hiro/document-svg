@@ -24,10 +24,6 @@ const MAX_SQLITE_CELL_CHARS: usize = 512;
 const MAX_SQLITE_TEXT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SQLITE_QUERY_SECONDS: u64 = 5;
 
-pub(crate) fn looks_like_prefix(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"SQLite format 3\0")
-}
-
 pub(crate) fn convert(
     path: &Path,
     options: &ConvertOptions,

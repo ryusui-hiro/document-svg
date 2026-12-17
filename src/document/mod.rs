@@ -171,6 +171,7 @@ pub mod sedml;
 pub mod spdx;
 pub mod spreadsheetml;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "sqlite")]
 pub mod sqlite;
 pub mod stepxml;
 pub mod stix;
