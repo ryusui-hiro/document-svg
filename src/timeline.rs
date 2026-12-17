@@ -1060,9 +1060,7 @@ fn parse_number(value: &str) -> Option<f64> {
 /// crate writes SVG numbers: an interpolation that overflows writes `0`, not
 /// `NaN` or `inf`, which no SVG reader accepts.
 fn number(value: f64) -> String {
-    let mut text = String::new();
-    crate::svg::compact::push_number(&mut text, value, 4, false);
-    text
+    crate::svg::number(value, 4)
 }
 
 // ---------------------------------------------------------------- CSS
@@ -2244,6 +2242,9 @@ mod tests {
         assert_eq!(number(f64::INFINITY), "0");
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="10" height="10"><animate attributeName="x" from="-1e308" to="1e308" begin="0s" dur="2s"/></rect></svg>"#;
         let shown = frame(svg, 1.0);
+        assert!(!shown.contains("NaN") && !shown.contains("inf"), "{shown}");
+        // At the first frame the span (infinite) times zero is NaN.
+        let shown = frame(svg, 0.0);
         assert!(!shown.contains("NaN") && !shown.contains("inf"), "{shown}");
     }
 
