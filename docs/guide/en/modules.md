@@ -208,6 +208,7 @@ cargo test --locked --test conversion drawio
 | Form fields: choice options, text strings for display, the default appearance string and its fill colours | `src/pdf/form.rs` |
 | Loading and repairing damaged files: cross-reference rebuild, stream lengths, crypt filters | `src/pdf/load.rs` |
 | Appearances drawn for annotations that have none: free text, lines, polygons, ink, line endings | `src/pdf/annotation.rs` |
+| Blend modes, knockout groups and luminosity masks on the drawn nodes | `src/pdf/blend.rs` |
 | CMaps: ToUnicode maps and embedded CID CMaps | `src/pdf/cmap.rs` |
 | Colour spaces: component counts and conversion to sRGB | `src/pdf/color.rs` |
 | Content streams: ASCIIHex and lenient decoding within the page budget, chunking long streams at operator boundaries, comments, token search | `src/pdf/content.rs` |

@@ -208,6 +208,7 @@ cargo test --locked --test conversion drawio
 | 入力欄。選択肢、表示用の文字列、既定の外観の文字列とその塗りの色 | `src/pdf/form.rs` |
 | 読み込みと壊れたファイルの修復。相互参照表の作り直し、ストリームの長さ、暗号フィルター | `src/pdf/load.rs` |
 | 外観を持たない注釈に描く外観。フリーテキスト、線、多角形、インク、線の端 | `src/pdf/annotation.rs` |
+| 描いたノードの描画モード、ノックアウトグループ、輝度マスク | `src/pdf/blend.rs` |
 | CMap。ToUnicode の対応表と埋め込みの CID CMap | `src/pdf/cmap.rs` |
 | 色空間。成分の数と sRGB への変換 | `src/pdf/color.rs` |
 | コンテンツストリーム。ASCIIHex とページの上限内での寛容な復号、長いストリームを演算子の境目で区切る処理、コメント、トークンの検索 | `src/pdf/content.rs` |

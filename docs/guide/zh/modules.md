@@ -208,6 +208,7 @@ cargo test --locked --test conversion drawio
 | 表单字段：选项、用于显示的文本字符串、默认外观字符串及其填充颜色 | `src/pdf/form.rs` |
 | 读取与修复损坏的文件：重建交叉引用表、流长度、加密过滤器 | `src/pdf/load.rs` |
 | 为没有外观的注释绘制的外观：自由文本、线、多边形、墨迹、线端 | `src/pdf/annotation.rs` |
+| 已绘制节点的混合模式、挖空组和亮度蒙版 | `src/pdf/blend.rs` |
 | CMap：ToUnicode 映射表和嵌入的 CID CMap | `src/pdf/cmap.rs` |
 | 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
 | 内容流：ASCIIHex 及页面预算内的宽松解码、在运算符边界切分长流、注释、记号查找 | `src/pdf/content.rs` |
