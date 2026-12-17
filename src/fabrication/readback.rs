@@ -277,12 +277,11 @@ pub fn check_mesh_file(path: &Path, expected: &Expected) -> Readback {
         }
     };
     let triangles = if is_glb {
-        let units_per_metre = 1000.0 / expected.unit.millimetres();
+        let frame = super::glb::GltfFrame::new(expected.unit);
         crate::cad::gltf::fabrication_triangles(&bytes)
             .map(|mut triangles| {
                 for v in triangles.iter_mut().flatten() {
-                    let [x, y, z] = *v;
-                    *v = [x, -z, y].map(|n| n * units_per_metre);
+                    *v = frame.gltf_to_placed(*v);
                 }
                 triangles
             })
