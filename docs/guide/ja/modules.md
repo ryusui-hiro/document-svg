@@ -210,6 +210,7 @@ cargo test --locked --test conversion drawio
 | 解釈器の `Do` で描くフォーム XObject。探し方、オプションコンテンツ、行列、クリップ、グループ、ソフトマスクの中でフォームを描く処理 | `src/pdf/interpreter/xobject.rs` |
 | 解釈器の `Do` とインライン画像で描く画像。フィルターと色空間ごとのサンプルの復号、JPX 画像とそのソフトマスク、画像マスク、画像のノード | `src/pdf/interpreter/image.rs` |
 | 解釈器の注釈。リンクをハイパーリンクとして記録し枠を描く処理、注釈の矩形に置く外観ストリーム、外観のない注釈と入力欄の代わりの描画 | `src/pdf/interpreter/annotation.rs` |
+| 解釈器の `d` と `gs` で決まるグラフィックス状態。破線の模様、ExtGState の項目、ExtGState が付けるソフトマスク | `src/pdf/interpreter/ext_gstate.rs` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
 | フォント。エンコーディング、文字幅、CMap から文字の読み方を組み立て、埋め込みフォントの字形を輪郭にする | `src/pdf/font.rs` |
 | フォント名。サブセットの印を外した名前、CSS のフォントの並び、記号フォントの代わり、文字を輪郭で描くかどうか | `src/pdf/font_name.rs` |

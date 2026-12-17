@@ -210,6 +210,7 @@ cargo test --locked --test conversion drawio
 | Interpreter, form XObjects drawn by `Do`: lookup, optional content, the form drawn inside its matrix, clip, group and soft mask | `src/pdf/interpreter/xobject.rs` |
 | Interpreter, images drawn by `Do` and inline images: samples of each filter and colour space, JPX images and their soft masks, image masks, the image node | `src/pdf/interpreter/image.rs` |
 | Interpreter, annotations: links recorded as hyperlinks with their borders, appearance streams in the annotation rectangle, fallbacks for annotations and form fields without one | `src/pdf/interpreter/annotation.rs` |
+| Interpreter, graphics state parameters set by `d` and `gs`: the dash pattern, ExtGState entries, the soft mask an ExtGState installs | `src/pdf/interpreter/ext_gstate.rs` |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
 | Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |

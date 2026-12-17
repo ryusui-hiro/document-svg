@@ -210,6 +210,7 @@ cargo test --locked --test conversion drawio
 | 解释器中由 `Do` 绘制的表单 XObject：查找、可选内容、在其矩阵、裁剪、组和软蒙版中绘制表单 | `src/pdf/interpreter/xobject.rs` |
 | 解释器中由 `Do` 和内嵌图像绘制的图像：按过滤器和色彩空间解码样本、JPX 图像及其软蒙版、图像蒙版、图像节点 | `src/pdf/interpreter/image.rs` |
 | 解释器的注释：把链接记录为超链接并绘制边框、放在注释矩形中的外观流、没有外观的注释和表单字段的替代绘制 | `src/pdf/interpreter/annotation.rs` |
+| 解释器中由 `d` 和 `gs` 设置的图形状态参数：虚线样式、ExtGState 的条目、ExtGState 设置的软蒙版 | `src/pdf/interpreter/ext_gstate.rs` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
 | 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
 | 字体名：去掉子集标记的名称、CSS 字体栈、符号字体的替代、是否把文字绘制为轮廓 | `src/pdf/font_name.rs` |

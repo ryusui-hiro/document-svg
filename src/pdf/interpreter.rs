@@ -7,6 +7,7 @@
 
 mod annotation;
 mod color;
+mod ext_gstate;
 mod image;
 mod path;
 mod shading;
