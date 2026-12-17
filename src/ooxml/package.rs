@@ -78,6 +78,24 @@ impl ZipLimits {
     }
 }
 
+/// One entry of a package as its central directory lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ZipEntryInfo {
+    pub(crate) name: String,
+    /// The expanded size the entry declares.
+    pub(crate) size: u64,
+    pub(crate) is_dir: bool,
+}
+
+/// Report a file that is not a ZIP archive as invalid input that names the
+/// format being read; limit errors and the rest pass through unchanged.
+pub(crate) fn invalid_archive(format: &str, error: Error) -> Error {
+    match error {
+        Error::Zip(error) => Error::InvalidInput(format!("invalid {format} ZIP package: {error}")),
+        error => error,
+    }
+}
+
 pub(crate) struct ZipPackage<R: Read + Seek> {
     archive: ZipArchive<R>,
     limits: ZipLimits,
@@ -142,6 +160,35 @@ impl<R: Read + Seek> ZipPackage<R> {
 
     pub fn entry_count(&self) -> usize {
         self.archive.len()
+    }
+
+    /// Every entry in the order of the central directory. Only the
+    /// directory is consulted: no entry is opened or expanded, so listing
+    /// costs nothing against the limits.
+    pub fn entries(&self) -> Result<Vec<ZipEntryInfo>> {
+        (0..self.archive.len())
+            .map(|index| {
+                let entry = self.archive.by_index_data(index)?;
+                Ok(ZipEntryInfo {
+                    name: entry.name()?.into_owned(),
+                    size: entry.size(),
+                    is_dir: entry.is_dir(),
+                })
+            })
+            .collect()
+    }
+
+    /// Read an entry without counting it towards the expanded total, for a
+    /// caller that bounds a class of parts (pictures, say) with a budget of
+    /// its own. The entry limit still applies.
+    pub fn read_outside_total(&mut self, name: &str) -> Result<Vec<u8>> {
+        let counted = self.expanded_bytes;
+        self.expanded_bytes = 0;
+        let total = std::mem::replace(&mut self.limits.total_bytes, u64::MAX);
+        let result = self.read(name);
+        self.limits.total_bytes = total;
+        self.expanded_bytes = counted;
+        result
     }
 
     /// Whether the archive has an entry of that name, whether or not it can
@@ -462,8 +509,8 @@ mod tests {
     use std::io::{Cursor, Write};
 
     use super::{
-        MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipLimits, ZipPackage, may_be_zip_archive,
-        validate_zip_entry_count,
+        MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipEntryInfo, ZipLimits, ZipPackage,
+        invalid_archive, may_be_zip_archive, validate_zip_entry_count,
     };
     use crate::error::Error;
 
@@ -519,6 +566,80 @@ mod tests {
             package.read_optional("a.bin"),
             Err(Error::LimitExceeded(_))
         ));
+    }
+
+    #[test]
+    fn lists_entries_without_reading_them() {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        writer.add_directory("Contents/", options).unwrap();
+        writer.start_file("Contents/a.xml", options).unwrap();
+        writer.write_all(b"<a/>").unwrap();
+        writer.start_file("big.bin", options).unwrap();
+        writer.write_all(&[0; 64]).unwrap();
+        let bytes = writer.finish().unwrap().into_inner();
+        // The listing works even though `big.bin` is over both limits.
+        let package =
+            ZipPackage::from_reader_with_limits(Cursor::new(bytes), limits(8, 16, 16)).unwrap();
+        let entry = |name: &str, size, is_dir| ZipEntryInfo {
+            name: name.into(),
+            size,
+            is_dir,
+        };
+        assert_eq!(
+            package.entries().unwrap(),
+            [
+                entry("Contents/", 0, true),
+                entry("Contents/a.xml", 4, false),
+                entry("big.bin", 64, false),
+            ]
+        );
+        assert_eq!(package.expanded_bytes(), 0);
+    }
+
+    #[test]
+    fn a_read_outside_the_total_keeps_the_entry_limit_only() {
+        let mut package = package(
+            &[
+                ("a.xml", b"<a/>"),
+                ("image.png", &[1; 12]),
+                ("big.png", &[1; 17]),
+            ],
+            limits(8, 16, 8),
+        );
+        assert_eq!(package.read("a.xml").unwrap(), b"<a/>");
+        // 4 + 12 is past the total of 8, but this read is not counted.
+        assert_eq!(package.read_outside_total("image.png").unwrap().len(), 12);
+        assert_eq!(package.expanded_bytes(), 4);
+        assert!(matches!(
+            package.read_outside_total("big.png"),
+            Err(Error::LimitExceeded(message)) if message.contains("maximum is 16 bytes")
+        ));
+        // The total still applies to counted reads afterwards.
+        assert_eq!(package.read("a.xml").unwrap(), b"<a/>");
+        assert!(matches!(
+            package.read("a.xml"),
+            Err(Error::LimitExceeded(message)) if message.contains("in total")
+        ));
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_zip_is_invalid_input_naming_the_format() {
+        let error = ZipPackage::from_reader_with_limits(
+            Cursor::new(b"not a zip archive at all".to_vec()),
+            limits(8, 16, 16),
+        )
+        .map_err(|error| invalid_archive("TEST", error))
+        .err()
+        .unwrap();
+        assert!(
+            matches!(&error, Error::InvalidInput(message)
+                if message.starts_with("invalid TEST ZIP package: ")),
+            "{error}"
+        );
+        // A limit error keeps its own kind and text.
+        let limit = invalid_archive("TEST", Error::LimitExceeded("too many".into()));
+        assert!(matches!(limit, Error::LimitExceeded(message) if message == "too many"));
     }
 
     #[test]

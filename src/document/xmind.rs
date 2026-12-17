@@ -15,12 +15,17 @@ use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages_with_warnings};
 use crate::error::{Error, Result};
 use crate::ooxml::local_name;
-use crate::ooxml::zip_budget::ZipBudget;
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 
 const MAX_XMIND_INPUT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_XMIND_ENTRIES: usize = 100_000;
 const MAX_XMIND_PART_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_XMIND_EXPANDED_BYTES: u64 = 256 * 1024 * 1024;
+const XMIND_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_XMIND_ENTRIES,
+    entry_bytes: MAX_XMIND_PART_BYTES,
+    total_bytes: MAX_XMIND_EXPANDED_BYTES,
+};
 const MAX_XMIND_XML_EVENTS: usize = 1_000_000;
 const MAX_XMIND_XML_DEPTH: usize = 256;
 const MAX_XMIND_TOPICS: usize = 200_000;
@@ -57,23 +62,15 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_XMIND_INPUT_BYTES),
         "XMind input",
     )?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| Error::InvalidInput(format!("invalid XMind ZIP package: {error}")))?;
-    if archive.len() > MAX_XMIND_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "XMind package contains more than {MAX_XMIND_ENTRIES} entries"
-        )));
-    }
-    let mut budget = ZipBudget::new("XMind", MAX_XMIND_PART_BYTES, MAX_XMIND_EXPANDED_BYTES);
+    let mut package = ZipPackage::from_reader_with_limits(Cursor::new(bytes), XMIND_ZIP_LIMITS)
+        .map_err(|error| invalid_archive("XMind", error))?;
     let mut warnings = vec![
         "XMind relationships, notes, attachments, hyperlinks, and canvas coordinates are omitted"
             .to_owned(),
     ];
-    let blocks = if let Some(index) = find_entry(&mut archive, "content.xml")? {
-        let bytes = budget.read_entry(&mut archive.by_index(index)?, "content.xml")?;
+    let blocks = if let Some(bytes) = package.read_optional("content.xml")? {
         parse_xml(&bytes, options.max_xml_events)?
-    } else if let Some(index) = find_entry(&mut archive, "content.json")? {
-        let bytes = budget.read_entry(&mut archive.by_index(index)?, "content.json")?;
+    } else if let Some(bytes) = package.read_optional("content.json")? {
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|error| Error::InvalidInput(format!("invalid XMind content.json: {error}")))?;
         parse_json(&value)?
@@ -240,15 +237,6 @@ fn visit_json_topic(
         }
     }
     Ok(count)
-}
-
-fn find_entry(archive: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Result<Option<usize>> {
-    for index in 0..archive.len() {
-        if archive.by_index(index)?.name()? == name {
-            return Ok(Some(index));
-        }
-    }
-    Ok(None)
 }
 
 fn clean_text(value: &str) -> String {

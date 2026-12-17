@@ -985,3 +985,116 @@ fn noncharacters_in_text_are_left_out_of_the_svg() {
         }
     }
 }
+
+// --- ZIP container limits shared through `ZipPackage` (#556) -------------------
+
+/// Sets the expanded size one entry declares in the central directory, so a
+/// few bytes can stand in for an entry of any size.
+fn declare_zip_entry_size(bytes: &mut [u8], name: &str, size: u32) {
+    let mut offset = 0;
+    let mut patched = false;
+    while let Some(found) = bytes[offset..]
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+    {
+        let central = offset + found;
+        let name_length = u16::from_le_bytes([bytes[central + 28], bytes[central + 29]]) as usize;
+        if &bytes[central + 46..central + 46 + name_length] == name.as_bytes() {
+            bytes[central + 24..central + 28].copy_from_slice(&size.to_le_bytes());
+            patched = true;
+        }
+        offset = central + 4;
+    }
+    assert!(patched, "no central directory entry named {name}");
+}
+
+/// A ZIP of `count` empty entries, plus the parts a reader looks for.
+fn zip_with_many_entries(count: usize, parts: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in parts {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(data).unwrap();
+    }
+    for index in parts.len()..count {
+        writer.start_file(format!("e/{index}"), options).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+const MIB: u32 = 1024 * 1024;
+
+#[test]
+fn zip_formats_refuse_an_entry_over_their_own_limit_in_the_same_words() {
+    // (file name, the part the reader opens first, that format's entry limit)
+    let cases: &[(&str, &str, u32)] = &[
+        ("big.omex", "manifest.xml", 32 * MIB),
+        ("big.bcfzip", "bcf.version", 16 * MIB),
+        ("big.aasx", "_rels/.rels", 16 * MIB),
+        ("big.idml", "designmap.xml", 32 * MIB),
+        ("big.hwpx", "Contents/section0.xml", 64 * MIB),
+        ("big.xmind", "content.xml", 64 * MIB),
+    ];
+    for &(file, part, limit) in cases {
+        let mut package = zip(&[(part, b"<x/>")]);
+        declare_zip_entry_size(&mut package, part, limit + 1);
+        expect_error(
+            file,
+            &package,
+            &format!(
+                "ZIP entry {part} is {} bytes; maximum is {limit} bytes",
+                limit + 1
+            ),
+        );
+        // At the limit the size is accepted and the reader goes on to the
+        // content; whether that content is a valid document is not the point.
+        let mut package = zip(&[(part, b"<x/>")]);
+        declare_zip_entry_size(&mut package, part, limit);
+        if let Err(error) = convert(file, &package) {
+            let message = error.to_string();
+            assert!(!message.contains("maximum is"), "{file}: {message}");
+        }
+    }
+}
+
+#[test]
+fn zip_formats_refuse_more_entries_than_their_own_limit_in_the_same_words() {
+    let cases: &[(&str, usize)] = &[
+        ("many.omex", 100_000),
+        ("many.bcfzip", 100_000),
+        ("many.aasx", 100_000),
+        ("many.idml", 100_000),
+        ("many.hwpx", 100_000),
+        ("many.xmind", 100_000),
+    ];
+    for &(file, limit) in cases {
+        let package = zip_with_many_entries(limit + 1, &[]);
+        expect_error(
+            file,
+            &package,
+            &format!(
+                "ZIP package contains {} entries; maximum is {limit}",
+                limit + 1
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_file_that_is_not_a_zip_names_the_format_it_was_read_as() {
+    for (file, format) in [
+        ("text.omex", "OMEX"),
+        ("text.bcfzip", "BCFZIP"),
+        ("text.aasx", "AASX"),
+        ("text.idml", "IDML"),
+        ("text.hwpx", "HWPX"),
+        ("text.xmind", "XMind"),
+    ] {
+        expect_error(
+            file,
+            b"this is plain text, not an archive",
+            &format!("invalid {format} ZIP package"),
+        );
+    }
+}

@@ -14,13 +14,18 @@ use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
-use crate::ooxml::zip_budget::ZipBudget;
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 use crate::table::{TableAlign, TableData};
 
 const MAX_IDML_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IDML_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_IDML_EXPANDED_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IDML_ENTRIES: usize = 100_000;
+const IDML_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_IDML_ENTRIES,
+    entry_bytes: MAX_IDML_ENTRY_BYTES,
+    total_bytes: MAX_IDML_EXPANDED_BYTES,
+};
 const MAX_IDML_XML_ENTRIES: usize = 20_000;
 const MAX_IDML_XML_EVENTS: usize = 500_000;
 const MAX_IDML_XML_NODES: usize = 300_000;
@@ -114,23 +119,16 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_IDML_BYTES),
         "IDML input",
     )?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| Error::InvalidInput(format!("invalid IDML ZIP package: {error}")))?;
-    if archive.len() > MAX_IDML_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "IDML entries exceed {MAX_IDML_ENTRIES}"
-        )));
-    }
+    let mut package = ZipPackage::from_reader_with_limits(Cursor::new(bytes), IDML_ZIP_LIMITS)
+        .map_err(|error| invalid_archive("IDML", error))?;
     let mut summary = Summary {
-        entries: archive.len(),
+        entries: package.entry_count(),
         ..Summary::default()
     };
-    let mut budget = ZipBudget::new("IDML", MAX_IDML_ENTRY_BYTES, MAX_IDML_EXPANDED_BYTES);
     let mut designmap_seen = false;
     let mut xml_names = Vec::new();
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index)?;
-        let name = entry.name()?.into_owned();
+    for entry in package.entries()? {
+        let name = entry.name;
         validate_entry_name(&name)?;
         if name.eq_ignore_ascii_case("designmap.xml") {
             designmap_seen = true;
@@ -177,7 +175,7 @@ pub(crate) fn convert(
         ));
     }
     for name in xml_names {
-        let data = budget.read_named(&mut archive, &name)?;
+        let data = package.read(&name)?;
         summary.xml_parts = summary.xml_parts.saturating_add(1);
         let root = parse_xml_tree(
             &data,
