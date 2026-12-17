@@ -1728,34 +1728,36 @@ impl SourceFormat {
         {
             return Ok(Self::Raster);
         }
-        if buf.starts_with(b"PK\x03\x04")
-            && let Ok(mut archive) =
-                zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path)?))
-        {
-            if archive.len() > crate::ooxml::MAX_ZIP_PACKAGE_ENTRIES {
-                return Err(Error::LimitExceeded(format!(
-                    "ZIP package contains {} entries; maximum is {}",
-                    archive.len(),
-                    crate::ooxml::MAX_ZIP_PACKAGE_ENTRIES
-                )));
-            }
-            let has_xps = if let Ok(mut relationships) = archive.by_name("_rels/.rels") {
-                let mut bytes = Vec::new();
-                std::io::Read::take(&mut relationships, 1024 * 1024 + 1)
-                    .read_to_end(&mut bytes)
-                    .is_ok()
-                    && bytes.len() <= 1024 * 1024
-                    && String::from_utf8_lossy(&bytes)
-                        .to_ascii_lowercase()
-                        .contains("fixedrepresentation")
-            } else {
-                false
-            };
-            if has_xps {
-                return Ok(Self::Xps);
-            }
-            if let Some(format) = sniff_zip_entries(&mut archive) {
-                return Ok(format);
+        if buf.starts_with(b"PK\x03\x04") {
+            match crate::ooxml::ZipPackage::from_reader_with_limits(
+                std::io::BufReader::new(std::fs::File::open(path)?),
+                ZIP_SNIFF_LIMITS,
+            ) {
+                Ok(mut package) => {
+                    let has_xps = package
+                        .read_optional("_rels/.rels")
+                        .ok()
+                        .flatten()
+                        .is_some_and(|bytes| {
+                            String::from_utf8_lossy(&bytes)
+                                .to_ascii_lowercase()
+                                .contains("fixedrepresentation")
+                        });
+                    if has_xps {
+                        return Ok(Self::Xps);
+                    }
+                    if let Some(format) = package
+                        .entries()
+                        .ok()
+                        .and_then(|entries| sniff_zip_entries(&entries))
+                    {
+                        return Ok(format);
+                    }
+                }
+                // Too many entries is reported; anything else is not a ZIP
+                // package and the file is sniffed further.
+                Err(error @ Error::LimitExceeded(_)) => return Err(error),
+                Err(_) => {}
             }
         }
         if crate::cad::ifc::looks_like_ifc_prefix(&buf) {
@@ -2196,22 +2198,18 @@ const ZIP_ENTRY_MARKERS: &[ZipEntryMarker] = &[
     ),
 ];
 
-/// The package format the entries of `archive` mark, looking at the first
-/// 10,000 entries.
-fn sniff_zip_entries<R: std::io::Read + std::io::Seek>(
-    archive: &mut zip::ZipArchive<R>,
-) -> Option<SourceFormat> {
+/// Limits for sniffing a ZIP file: the package-wide entry count, and 1 MiB
+/// for the one part read (`_rels/.rels`, to spot XPS).
+const ZIP_SNIFF_LIMITS: crate::ooxml::ZipLimits = crate::ooxml::ZipLimits::per_entry(1024 * 1024);
+
+/// The package format the entries of a ZIP package mark, looking at the
+/// first 10,000 entries.
+fn sniff_zip_entries(entries: &[crate::ooxml::ZipEntryInfo]) -> Option<SourceFormat> {
     let mut marked = [false; ZIP_ENTRY_MARKERS.len()];
-    for index in 0..archive.len().min(10_000) {
-        let Ok(entry) = archive.by_index(index) else {
-            continue;
-        };
-        let Ok(name) = entry.name() else {
-            continue;
-        };
+    for entry in entries.iter().take(10_000) {
         if let Some(marker) = ZIP_ENTRY_MARKERS
             .iter()
-            .position(|(matches, _)| matches(&name, entry.is_dir()))
+            .position(|(matches, _)| matches(&entry.name, entry.is_dir))
         {
             marked[marker] = true;
         }
@@ -2924,7 +2922,8 @@ fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
 /// for another ZIP-based format that also stores a `content.xml`.
 fn odf_package_format(path: &Path) -> Option<SourceFormat> {
     const MIMETYPE_LIMIT: u64 = 256;
-    let mut package = crate::ooxml::ZipPackage::open(path, MIMETYPE_LIMIT).ok()?;
+    let mut package =
+        crate::ooxml::ZipPackage::sniff(path, crate::ooxml::ZipLimits::per_entry(MIMETYPE_LIMIT))?;
     let bytes = package.read_limited("mimetype", MIMETYPE_LIMIT).ok()?;
     let mimetype = std::str::from_utf8(&bytes).ok()?.trim();
     let kind = mimetype
@@ -4906,7 +4905,7 @@ mod tests {
     #[test]
     fn zip_entry_markers_pick_the_earliest_format_marked() {
         use std::io::Write;
-        fn archive(entries: &[&str]) -> zip::ZipArchive<std::io::Cursor<Vec<u8>>> {
+        fn archive(entries: &[&str]) -> Vec<crate::ooxml::ZipEntryInfo> {
             let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
             for name in entries {
                 if let Some(folder) = name.strip_suffix('/') {
@@ -4920,7 +4919,10 @@ mod tests {
                     writer.write_all(b"x").unwrap();
                 }
             }
-            zip::ZipArchive::new(writer.finish().unwrap()).unwrap()
+            crate::ooxml::ZipPackage::from_reader(writer.finish().unwrap(), 1)
+                .unwrap()
+                .entries()
+                .unwrap()
         }
         let cases: &[(&[&str], Option<SourceFormat>)] = &[
             (&["book.fb2", "word/document.xml"], Some(SourceFormat::Docx)),
@@ -4940,7 +4942,7 @@ mod tests {
         ];
         for (entries, expected) in cases {
             assert_eq!(
-                sniff_zip_entries(&mut archive(entries)),
+                sniff_zip_entries(&archive(entries)),
                 *expected,
                 "{entries:?}"
             );
@@ -4966,6 +4968,134 @@ mod tests {
             fs::copy(root.join(fixture), &bare).unwrap();
             assert_eq!(SourceFormat::detect(&bare).unwrap(), expected, "{fixture}");
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn zip_sniffers_need_the_zip_signature_at_the_start_of_the_file() {
+        use std::io::Write;
+        fn package(parts: &[(&str, &str)]) -> Vec<u8> {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in parts {
+                writer
+                    .start_file(*name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(data.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap().into_inner()
+        }
+        /// (format, its sniffer, the parts of a minimal package of it)
+        type Case = (
+            &'static str,
+            fn(&Path) -> bool,
+            &'static [(&'static str, &'static str)],
+        );
+        const AASX_RELS: &str = r#"<Relationships><Relationship Id="r" Type="http://admin-shell.io/aasx/relationships/aasx-origin" Target="/aasx/aasx-origin"/></Relationships>"#;
+        let cases: &[Case] = &[
+            (
+                "AASX",
+                crate::document::aasx::looks_like_archive,
+                &[("_rels/.rels", AASX_RELS)],
+            ),
+            (
+                "BCF",
+                crate::document::bcf::looks_like_archive,
+                &[("bcf.version", "<Version/>"), ("t/markup.bcf", "<Markup/>")],
+            ),
+            (
+                "IDML",
+                crate::document::idml::looks_like_archive,
+                &[("designmap.xml", "<Document/>")],
+            ),
+            (
+                "OMEX",
+                crate::document::omex::looks_like_archive,
+                &[("manifest.xml", "<omexManifest/>")],
+            ),
+            (
+                "HWPX",
+                crate::document::hwpx::looks_like_hwpx_archive,
+                &[("Contents/section0.xml", "<sec/>")],
+            ),
+            (
+                "XMind",
+                crate::document::xmind::looks_like_xmind_archive,
+                &[("content.xml", "<xmap-content/>")],
+            ),
+            (
+                "WACZ",
+                crate::document::wacz::looks_like_archive,
+                &[("datapackage.json", "{}"), ("pages/pages.jsonl", "")],
+            ),
+            (
+                "iWork",
+                crate::document::iwork::looks_like_archive,
+                &[("Index/Document.iwa", "")],
+            ),
+        ];
+        let directory = tempfile::tempdir().unwrap();
+        for (index, (format, sniffer, parts)) in cases.iter().enumerate() {
+            let archive = package(parts);
+            let path = directory.path().join(format!("plain{index}"));
+            fs::write(&path, &archive).unwrap();
+            assert!(sniffer(&path), "{format}: the package itself");
+            // The same package behind other bytes is not taken for one: the
+            // file is not read past its first four bytes.
+            let mut prefixed = b"MZ not a zip header".to_vec();
+            prefixed.extend_from_slice(&archive);
+            let path = directory.path().join(format!("prefixed{index}"));
+            fs::write(&path, &prefixed).unwrap();
+            assert!(!sniffer(&path), "{format}: a package behind other bytes");
+            let path = directory.path().join(format!("text{index}"));
+            fs::write(&path, "designmap.xml manifest.xml content.xml PK\x05\x06").unwrap();
+            assert!(!sniffer(&path), "{format}: text");
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_zip_with_another_formats_content_xml_is_not_sniffed_as_xmind() {
+        use std::io::Write;
+        let directory = tempfile::tempdir().unwrap();
+        let write = |name: &str, parts: &[(&str, &str)]| {
+            let path = directory.path().join(name);
+            let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            for (part, data) in parts {
+                writer
+                    .start_file(*part, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(data.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap();
+            path
+        };
+        let other = write(
+            "other",
+            &[(
+                "content.xml",
+                "<?xml version=\"1.0\"?><data><topic/></data>",
+            )],
+        );
+        assert_ne!(SourceFormat::detect(&other).ok(), Some(SourceFormat::Xmind));
+        let odf_without_mimetype = write(
+            "odf",
+            &[(
+                "content.xml",
+                "<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\"/>",
+            )],
+        );
+        assert_ne!(
+            SourceFormat::detect(&odf_without_mimetype).ok(),
+            Some(SourceFormat::Xmind)
+        );
+        let xmind = write(
+            "map",
+            &[(
+                "content.xml",
+                "<xmap-content xmlns=\"urn:xmind:xmap:xmlns:content:2.0\"><sheet/></xmap-content>",
+            )],
+        );
+        assert_eq!(SourceFormat::detect(&xmind).unwrap(), SourceFormat::Xmind);
     }
 
     #[test]

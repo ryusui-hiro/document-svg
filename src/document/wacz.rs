@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
-use crate::ooxml::ZipPackage;
+use crate::ooxml::{ZipLimits, ZipPackage};
 use crate::table::{TableAlign, TableData};
 
 const MAX_WACZ_BYTES: u64 = 256 * 1024 * 1024;
@@ -25,7 +25,8 @@ const MAX_WACZ_VALUES: usize = 300_000;
 const MAX_WACZ_STRING_BYTES: usize = 2 * 1024 * 1024;
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
-    let Ok(mut package) = ZipPackage::open(path, MAX_WACZ_MANIFEST_BYTES) else {
+    let Some(mut package) = ZipPackage::sniff(path, ZipLimits::per_entry(MAX_WACZ_MANIFEST_BYTES))
+    else {
         return false;
     };
     package.contains("datapackage.json") && package.contains("pages/pages.jsonl")

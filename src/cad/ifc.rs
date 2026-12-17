@@ -20,6 +20,7 @@ use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
 use crate::ir::Page;
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 
 const MAX_IFC_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_IFC_ENTITIES: usize = 500_000;
@@ -43,6 +44,15 @@ const MAX_IFC_GENERATED_PROFILE_VERTICES: usize = 500_000;
 const IFC_CIRCLE_PROFILE_SEGMENTS: usize = 64;
 const MAX_IFCZIP_ENTRIES: usize = 10_000;
 const MAX_IFCZIP_NAME_BYTES: usize = 8 * 1024 * 1024;
+/// IfcZIP bounds the sizes its central directory declares for all entries
+/// together by the input limit (`MAX_IFC_BYTES`, or less when the options say
+/// so) and reads the one model under the entry limit; both are set when the
+/// package is opened.
+const IFCZIP_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_IFCZIP_ENTRIES,
+    entry_bytes: MAX_IFC_BYTES,
+    total_bytes: MAX_IFC_BYTES,
+};
 const MAX_IFC_XML_NODES: usize = 1_000_000;
 const MAX_IFC_XML_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
@@ -744,68 +754,54 @@ pub(crate) fn convert_ifczip(
             "IfcZIP input exceeds maximum limit of {input_limit} bytes"
         )));
     }
-    let mut archive = zip::ZipArchive::new(BufReader::new(File::open(path)?))
-        .map_err(|error| Error::InvalidInput(format!("invalid IfcZIP archive: {error}")))?;
-    if archive.len() > MAX_IFCZIP_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "IfcZIP contains more than {MAX_IFCZIP_ENTRIES} entries"
-        )));
-    }
     let entry_limit = input_limit
         .min(options.max_zip_entry_bytes)
         .min(MAX_IFC_BYTES);
+    // The declared sizes of all entries together are bounded by the input
+    // limit; the model itself by the entry limit when it is read.
+    let limits = ZipLimits {
+        entry_bytes: input_limit,
+        total_bytes: input_limit,
+        ..IFCZIP_ZIP_LIMITS
+    };
+    let mut archive =
+        ZipPackage::from_reader_with_limits(BufReader::new(File::open(path)?), limits)
+            .map_err(|error| invalid_archive("IfcZIP", error))?;
     let mut names_bytes = 0usize;
-    let mut total_uncompressed = 0u64;
-    let mut ifc_index = None;
+    let mut model = None;
     let mut ifc_count = 0usize;
     let mut related_entries = 0usize;
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index)?;
+    for entry in archive.entries()? {
         names_bytes = names_bytes
-            .checked_add(entry.name_raw().len())
+            .checked_add(entry.name.len())
             .ok_or_else(|| Error::LimitExceeded("IfcZIP entry-name bytes overflowed".into()))?;
         if names_bytes > MAX_IFCZIP_NAME_BYTES {
             return Err(Error::LimitExceeded(format!(
                 "IfcZIP entry names exceed {MAX_IFCZIP_NAME_BYTES} bytes"
             )));
         }
-        total_uncompressed = total_uncompressed
-            .checked_add(entry.size())
-            .ok_or_else(|| Error::LimitExceeded("IfcZIP expanded size overflowed".into()))?;
-        if total_uncompressed > input_limit {
-            return Err(Error::LimitExceeded(format!(
-                "IfcZIP declared expanded size exceeds {input_limit} bytes"
-            )));
-        }
-        let name = entry.name()?;
-        if !entry.is_dir()
+        let name = &entry.name;
+        if !entry.is_dir
             && !name.contains('/')
             && !name.contains('\\')
             && name.to_ascii_lowercase().ends_with(".ifc")
         {
             ifc_count += 1;
-            ifc_index = Some(index);
-        } else if !entry.is_dir() {
+            model = Some(entry);
+        } else if !entry.is_dir {
             related_entries += 1;
         }
     }
+    archive.check_declared_sizes()?;
     if ifc_count != 1 {
         return Err(Error::InvalidInput(format!(
             "IfcZIP must contain exactly one root-level .ifc model; found {ifc_count}"
         )));
     }
-    let index = ifc_index
-        .ok_or_else(|| Error::InvalidInput("IfcZIP has no root-level .ifc model".into()))?;
-    let mut entry = archive.by_index(index)?;
-    if entry.size() > entry_limit {
-        return Err(Error::LimitExceeded(format!(
-            "IfcZIP model exceeds maximum entry size of {entry_limit} bytes"
-        )));
-    }
-    let declared_size = entry.size();
-    let mut model = Vec::with_capacity(declared_size.min(entry_limit) as usize);
-    Read::take(&mut entry, entry_limit.saturating_add(1)).read_to_end(&mut model)?;
-    if model.len() as u64 != declared_size || model.len() as u64 > entry_limit {
+    let model_entry =
+        model.ok_or_else(|| Error::InvalidInput("IfcZIP has no root-level .ifc model".into()))?;
+    let model = archive.read_limited(&model_entry.name, entry_limit)?;
+    if model.len() as u64 != model_entry.size {
         return Err(Error::InvalidInput(
             "IfcZIP model size did not match its bounded ZIP directory entry".into(),
         ));
