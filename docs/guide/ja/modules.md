@@ -209,6 +209,7 @@ cargo test --locked --test conversion drawio
 | 外観を持たない注釈に描く外観。フリーテキスト、線、多角形、インク、線の端 | `src/pdf/annotation.rs` |
 | CMap。ToUnicode の対応表と埋め込みの CID CMap | `src/pdf/cmap.rs` |
 | 色空間。成分の数と sRGB への変換 | `src/pdf/color.rs` |
+| コンテンツストリーム。ASCIIHex とページの上限内での寛容な復号、長いストリームを演算子の境目で区切る処理、コメント、トークンの検索 | `src/pdf/content.rs` |
 | 文書とページの情報。継承されるページの箱、ユーザー単位、リソースとページの行列、隠すオプションコンテンツ、地理空間のビューポート、埋め込みファイル、署名、XFA | `src/pdf/document.rs` |
 | シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
 | 画像のサンプル。PNG 予測子、大きさまでの補い、ステンシルマスク、JPX のマット、ソフトマスク付きの縮小拡大 | `src/pdf/image.rs` |

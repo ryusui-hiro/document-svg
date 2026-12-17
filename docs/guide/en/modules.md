@@ -209,6 +209,7 @@ cargo test --locked --test conversion drawio
 | Appearances drawn for annotations that have none: free text, lines, polygons, ink, line endings | `src/pdf/annotation.rs` |
 | CMaps: ToUnicode maps and embedded CID CMaps | `src/pdf/cmap.rs` |
 | Colour spaces: component counts and conversion to sRGB | `src/pdf/color.rs` |
+| Content streams: ASCIIHex and lenient decoding within the page budget, chunking long streams at operator boundaries, comments, token search | `src/pdf/content.rs` |
 | Document and page facts: inherited page boxes, user unit, resources and page matrix, hidden optional content, geospatial viewports, embedded files, signatures, XFA | `src/pdf/document.rs` |
 | Functions for shadings, transfer functions and tints (sampled, exponential, stitching, calculator) | `src/pdf/function.rs` |
 | Image samples: PNG predictors, padding to size, stencil masks, JPX matte, resampling with a soft mask | `src/pdf/image.rs` |
