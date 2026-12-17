@@ -204,6 +204,7 @@ cargo test --locked --test conversion drawio
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
 | 内容流解释器的方法：每类运算符一个文件 | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
 | 解释器的文字运算符：移动文字位置、显示字符串及其步进、Type3 字形、文字裁剪 | `src/pdf/interpreter/text.rs` |
+| 解释器的路径绘制运算符：当前路径的填充和描边、`W` 与 `W*` 设置的裁剪 | `src/pdf/interpreter/path.rs` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
 | 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
 | 字体名：去掉子集标记的名称、CSS 字体栈、符号字体的替代、是否把文字绘制为轮廓 | `src/pdf/font_name.rs` |
