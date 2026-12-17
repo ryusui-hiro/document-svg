@@ -349,13 +349,21 @@ pub struct SourceSpace {
     /// A stable name such as `pdf-user-space`, `dxf-model-space` or
     /// `svg-user-space`.
     pub name: String,
-    /// The unit one source coordinate is measured in, such as `pt` or
-    /// `drawing-unit`.
+    /// The unit the source space is nominally measured in, such as `pt` or
+    /// `drawing-unit`: a label, not a conversion factor. For
+    /// `pdf-user-space` it is always `pt`, the size of a user space unit
+    /// before the page's `/UserUnit`; on a page with `/UserUnit` 72 one
+    /// source coordinate is 72 pt and the label is still `pt`. Lengths in
+    /// points come from [`Self::to_page`], never from this label.
     pub unit: String,
-    /// Source point to page point, in SVG's `[a, b, c, d, e, f]` order.
+    /// Source point to page point, in SVG's `[a, b, c, d, e, f]` order. The
+    /// whole mapping: for a PDF the `/UserUnit` scale, the `/Rotate` turn,
+    /// the flip to y down and the visible box's origin.
     pub to_page: Matrix,
     /// The part of the source space the page shows, `[x0, y0, x1, y1]` in
-    /// source coordinates, when there is one (a PDF's visible CropBox).
+    /// raw source coordinates, when there is one (a PDF's visible CropBox,
+    /// as the file gives it: not scaled by `/UserUnit`, not rotated).
+    /// [`Self::to_page`] takes its corners to the corners of the page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visible_box: Option<[f64; 4]>,
     /// Page rotation the reader applied, in degrees clockwise (PDF /Rotate).

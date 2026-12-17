@@ -128,6 +128,8 @@ valve-note Resolved on page-0001 at 158.0,284.0 16.2x65.4 pt [pdf-text-1-6]
 | `pixel` | 已绘制页面的像素；用 `viewport` 给出取点时的 CSS `width`、`height` 和 `devicePixelRatio`，缩放和高分屏都不会让位置偏移。 |
 | `source` | 源文件自身的坐标：PDF 用户空间（应用 `/Rotate` 和 CropBox 之前）、输入 SVG 的 `viewBox` 单位、DXF 图纸单位。 |
 
+清单中的 `sourceSpace` 按页描述这个坐标系。到页面点的换算全部在 `toPage` 矩阵里。在带 `/UserUnit` 的 PDF 页面上（用户空间的 1 个单位不是 1 pt），`visibleBox` 仍是文件中的原始坐标，`unit` 仍是 `"pt"`：它只是坐标系名义单位的标签，不是换算系数。一个 8.5 × 11 单位、`/UserUnit 72` 的页面，`visibleBox: [0, 0, 8.5, 11]`，`toPage: [72, 0, 0, -72, 0, 792]`，大小为 612 × 792 pt。以点为单位的长度请通过 `toPage` 换算，或使用页面的 `width` 和 `height`，不要只凭 `visibleBox` 和 `unit` 读取。
+
 ```json
 { "type": "PointSelector", "space": "pixel",
   "viewport": { "width": 1440, "height": 1080, "devicePixelRatio": 2 }, "x": 664, "y": 1264 }

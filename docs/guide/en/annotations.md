@@ -128,6 +128,8 @@ valve-note Resolved on page-0001 at 158.0,284.0 16.2x65.4 pt [pdf-text-1-6]
 | `pixel` | Pixels of a drawn page; give `viewport` with the CSS `width`, `height` and `devicePixelRatio` it was taken in, so zoom and HiDPI screens do not move it. |
 | `source` | The source's own space: PDF user space (before `/Rotate` and the CropBox), the input SVG's `viewBox` units, DXF drawing units. |
 
+The manifest's `sourceSpace` describes that space for a page. Its `toPage` matrix is the whole conversion to page points. On a PDF page with `/UserUnit` (one user space unit is not 1 pt), `visibleBox` stays in the file's raw coordinates and `unit` stays `"pt"`, a label rather than a conversion factor: an 8.5 × 11 unit page with `/UserUnit 72` has `visibleBox: [0, 0, 8.5, 11]`, `toPage: [72, 0, 0, -72, 0, 792]` and is 612 × 792 pt. Take lengths in points from `toPage` (or from the page's `width` and `height`), not from `visibleBox` and `unit` alone.
+
 ```json
 { "type": "PointSelector", "space": "pixel",
   "viewport": { "width": 1440, "height": 1080, "devicePixelRatio": 2 }, "x": 664, "y": 1264 }

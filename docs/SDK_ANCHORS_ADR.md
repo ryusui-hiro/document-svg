@@ -44,6 +44,42 @@ drew them: a PDF page with a CropBox and `/Rotate 90` under nested `cm`
 transforms, an SVG whose `viewBox` starts at 100,50 under nested group
 transforms, a DXF line in model space.
 
+#### `sourceSpace` on PDF pages with `/UserUnit` (#548)
+
+A PDF page may set `/UserUnit`, the size of one user space unit in points
+(default 1). On such a page the manifest stays as it has always been written:
+
+- `sourceSpace.visibleBox` is the visible box in **raw** user space
+  coordinates, as the file's MediaBox and CropBox give it. It is not scaled
+  by `/UserUnit` and not rotated. A page of 8.5 × 11 units with `/UserUnit 72`
+  has `visibleBox: [0, 0, 8.5, 11]` and is 612 × 792 pt.
+- `sourceSpace.unit` is `"pt"` for every PDF. It names the user space unit
+  before `/UserUnit`; it is a label, not a conversion factor, and one source
+  coordinate is 1 pt only when the page has no `/UserUnit`.
+- `sourceSpace.toPage` is the whole mapping from raw source coordinates to
+  page points: the `/UserUnit` scale, the `/Rotate` turn, the flip to y down
+  and the box origin. It takes the corners of `visibleBox` to the corners of
+  the page (`width` × `height`, in points), and `sqrt(|a·d − b·c|)` is the
+  number of points in one source unit. For the page above it is
+  `[72, 0, 0, -72, 0, 792]`.
+
+So a length read off `visibleBox` is in points only after it has gone through
+`toPage` (or `mapPoint` / `space_to_page` with `source`); the page's own
+`width` and `height` are already in points.
+
+Compatibility decision: no serialized field changes. `unit` is not relabelled
+(a manifest written before and after this decision is the same bytes, and a
+client comparing `unit` keeps working), `visibleBox` is not rescaled (source
+selectors and stored annotations are in raw coordinates), and no scale field
+is added: it would repeat what `toPage` already states exactly and could
+disagree with it, and `toPage` also covers the rotation a single number
+cannot. If a later schema version wants a unit that is always the size of
+one coordinate, it must be a new field or a new schema version, never a new
+meaning for `unit` in 1.0. `tests/sdk.rs` holds this on synthetic pages: the
+original shape (8.5 × 11 units of 72 pt), the same page in the default unit,
+and rotated pages cropped away from the origin, each with source →
+normalized → source round trips through the JSON functions the bindings call.
+
 Text positions count Unicode code points in the page text, which is each
 text run joined by a newline in paint order. Text boxes are estimated from
 font sizes and advances, not glyph outlines, and are marked `approximate`.

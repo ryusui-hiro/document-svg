@@ -128,6 +128,8 @@ valve-note Resolved on page-0001 at 158.0,284.0 16.2x65.4 pt [pdf-text-1-6]
 | `pixel` | 描画したページのピクセル。取得したときの CSS の `width`、`height`、`devicePixelRatio` を `viewport` に渡すので、拡大率や高解像度画面で位置がずれません。 |
 | `source` | 元文書そのものの座標。PDF のユーザー空間（`/Rotate` と CropBox の適用前）、入力 SVG の `viewBox` の単位、DXF の図面単位。 |
 
+マニフェストの `sourceSpace` は、ページごとにこの座標系を表します。ページのポイントへの変換は `toPage` の行列がすべてです。`/UserUnit` のある PDF ページ（ユーザー空間の 1 単位が 1 pt ではないページ）でも、`visibleBox` はファイルに書かれたままの座標で、`unit` は `"pt"` のままです。`unit` は座標系の名目上の単位を示すラベルで、換算係数ではありません。8.5 × 11 単位で `/UserUnit 72` のページは、`visibleBox: [0, 0, 8.5, 11]`、`toPage: [72, 0, 0, -72, 0, 792]` で、大きさは 612 × 792 pt です。ポイントでの長さは `visibleBox` と `unit` だけから読まず、`toPage` を通すか、ページの `width` と `height` を使ってください。
+
 ```json
 { "type": "PointSelector", "space": "pixel",
   "viewport": { "width": 1440, "height": 1080, "devicePixelRatio": 2 }, "x": 664, "y": 1264 }
