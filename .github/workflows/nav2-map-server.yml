@@ -1,0 +1,65 @@
+name: Nav2 map_server record
+
+# Load the trinary threshold cases of issue #422 with a real Nav2 Jazzy
+# map_server and compare what every grey became with the committed record
+# (tests/fixtures/spatial/nav2-jazzy-map-server.record.txt), which the unit
+# tests in src/spatial/nav2.rs hold the crate's reading to. This covers
+# map_server's loading only: no Costmap2D, planner or robot.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/spatial/nav2.rs'
+      - 'scripts/record-nav2-jazzy-map-server.py'
+      - 'tests/fixtures/spatial/nav2-jazzy-map-server.record.txt'
+      - '.github/workflows/nav2-map-server.yml'
+  pull_request:
+    paths:
+      - 'src/spatial/nav2.rs'
+      - 'scripts/record-nav2-jazzy-map-server.py'
+      - 'tests/fixtures/spatial/nav2-jazzy-map-server.record.txt'
+      - '.github/workflows/nav2-map-server.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # ros:jazzy-ros-base, pinned by digest. The record names this image and
+      # the nav2_map_server package version apt installed into it.
+      DOCSVG_NAV2_IMAGE: ros@sha256:72ddfbf080e5aa3f12270626523dbfd8f38a2becb494ef19d40850196bf33adb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Load every case with Jazzy's map_server
+        run: |
+          mkdir -p "$RUNNER_TEMP/record"
+          docker run --rm \
+            -e DOCSVG_NAV2_IMAGE \
+            -v "$PWD/scripts:/scripts:ro" \
+            -v "$RUNNER_TEMP/record:/record" \
+            "$DOCSVG_NAV2_IMAGE" bash -c '
+              set -eo pipefail
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+                ros-jazzy-nav2-map-server ros-jazzy-nav2-msgs > /dev/null
+              source /opt/ros/jazzy/setup.bash
+              python3 /scripts/record-nav2-jazzy-map-server.py record /record/nav2-jazzy-map-server.record.txt
+            '
+      - name: Show the record
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/record/nav2-jazzy-map-server.record.txt"
+      - name: Compare with the committed record
+        run: |
+          python3 scripts/record-nav2-jazzy-map-server.py check \
+            tests/fixtures/spatial/nav2-jazzy-map-server.record.txt \
+            "$RUNNER_TEMP/record/nav2-jazzy-map-server.record.txt"

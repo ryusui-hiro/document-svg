@@ -608,6 +608,110 @@ mod tests {
         assert_eq!(pixels(true, 1.0, 0.2), Err(Occupied));
     }
 
+    /// What a running Nav2 Jazzy map_server made of every grey, per
+    /// threshold case: tests/fixtures/spatial/nav2-jazzy-map-server.record.txt,
+    /// written by scripts/record-nav2-jazzy-map-server.py from the answers
+    /// of the node's `load_map` service (the file names the image and the
+    /// package version). Each entry is (negate, occupied_thresh,
+    /// free_thresh, the cell of pixels 0..=255).
+    fn map_server_record() -> Vec<(bool, f64, f64, Vec<i8>)> {
+        let text = include_str!("../../tests/fixtures/spatial/nav2-jazzy-map-server.record.txt");
+        text.lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                let [negate, occupied, free, runs] = fields[..] else {
+                    panic!("record line {line:?}");
+                };
+                let mut cells = Vec::new();
+                for run in runs.split(',') {
+                    let (state, count) = run.split_at(1);
+                    let cell = match state {
+                        "F" => 0,
+                        "O" => 100,
+                        "U" => -1,
+                        other => panic!("state {other:?} in {line:?}"),
+                    };
+                    cells.extend(std::iter::repeat_n(cell, count.parse().unwrap()));
+                }
+                assert_eq!(cells.len(), 256, "{line}");
+                (
+                    negate == "1",
+                    occupied.parse().unwrap(),
+                    free.parse().unwrap(),
+                    cells,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn decode_reads_every_grey_as_the_recorded_jazzy_map_server_did() {
+        let record = map_server_record();
+        // Both negate values: the named cases and both thresholds on every
+        // k/255.
+        assert!(record.len() >= 500, "{} cases", record.len());
+        for negate in [false, true] {
+            // #422's two cases are in the record.
+            for (occupied, free) in [(0.65, 0.2), (0.8, 0.2), (0.65, 0.196)] {
+                assert!(
+                    record
+                        .iter()
+                        .any(|case| (case.0, case.1, case.2) == (negate, occupied, free)),
+                    "negate {negate} occupied_thresh {occupied} free_thresh {free}"
+                );
+            }
+        }
+        for (negate, occupied, free, cells) in &record {
+            for v in 0..=255u8 {
+                assert_eq!(
+                    decode(v, *negate, *occupied, *free).value(),
+                    cells[usize::from(v)],
+                    "{v} negate {negate} occupied_thresh {occupied} free_thresh {free}"
+                );
+            }
+        }
+        // #422 as map_server answered it: 51 with negate at free_thresh 0.2
+        // is free, and 51 without negate at occupied_thresh 0.8 is occupied.
+        let cell = |negate: bool, occupied: f64, free: f64, v: usize| {
+            record
+                .iter()
+                .find(|case| (case.0, case.1, case.2) == (negate, occupied, free))
+                .unwrap()
+                .3[v]
+        };
+        assert_eq!(cell(true, 0.65, 0.2, 51), 0);
+        assert_eq!(cell(true, 0.65, 0.2, 52), -1);
+        assert_eq!(cell(false, 0.8, 0.2, 51), 100);
+        assert_eq!(cell(false, 0.8, 0.2, 52), -1);
+    }
+
+    #[test]
+    fn written_greys_read_as_meant_in_the_recorded_jazzy_map_server() {
+        let mut written = 0;
+        for (negate, occupied, free, cells) in map_server_record() {
+            let at = format!("negate {negate} occupied_thresh {occupied} free_thresh {free}");
+            match pixels(negate, occupied, free) {
+                Ok([fp, op, up]) => {
+                    written += 1;
+                    assert_eq!(cells[usize::from(fp)], 0, "free {fp}: {at}");
+                    assert_eq!(cells[usize::from(op)], 100, "occupied {op}: {at}");
+                    assert_eq!(cells[usize::from(up)], -1, "unknown {up}: {at}");
+                }
+                // A refusal stands when no grey is that state both in the
+                // record and under Humble's rule (which the record does not
+                // cover).
+                Err(state) => assert!(
+                    (0..=255u8).all(|v| decode_humble(v, negate, occupied, free) != state
+                        || cells[usize::from(v)] != state.value()),
+                    "refused for {} although a grey reads so: {at}",
+                    state.name()
+                ),
+            }
+        }
+        assert!(written >= 400, "{written} cases written");
+    }
+
     #[test]
     fn pgm_and_yaml_round_trip() {
         let image = read_pgm(&pgm(3, 2, &[0, 205, 254, 254, 254, 0])).unwrap();
