@@ -657,80 +657,8 @@ impl SourceFormat {
         if filename.ends_with(".foamfield") || filename.ends_with(".foam-field") {
             return Ok(Self::OpenFoamField);
         }
-        if filename.ends_with(".csl.json")
-            || filename.ends_with(".csl-json")
-            || filename.ends_with(".cite.json")
-        {
-            return Ok(Self::CslJson);
-        }
-        if filename.ends_with(".jsonpatch")
-            || filename.ends_with(".json-patch")
-            || filename.ends_with(".patch.json")
-        {
-            return Ok(Self::JsonPatch);
-        }
-        if filename.ends_with(".mergepatch")
-            || filename.ends_with(".json-merge-patch")
-            || filename.ends_with(".merge-patch.json")
-        {
-            return Ok(Self::JsonMergePatch);
-        }
-        if filename.ends_with(".jsonfeed")
-            || filename.ends_with(".json-feed")
-            || filename.ends_with(".feed.json")
-        {
-            return Ok(Self::JsonFeed);
-        }
-        if filename.ends_with(".iiif.json")
-            || filename.ends_with(".iiif-manifest.json")
-            || filename.ends_with(".manifest.json")
-        {
-            return Ok(Self::Iiif);
-        }
-        if filename.ends_with(".cloudevent.json")
-            || filename.ends_with(".cloud-event.json")
-            || filename.ends_with(".cloudevents.json")
-            || filename.ends_with(".ce.json")
-            || filename.ends_with(".cloudevent")
-            || filename.ends_with(".cloudevents")
-        {
-            return Ok(Self::CloudEvents);
-        }
-        if filename.ends_with(".fhir.json")
-            || filename.ends_with(".fhirjson")
-            || filename.ends_with(".fhir")
-            || filename.ends_with(".bundle.fhir.json")
-            || filename.ends_with(".fhir-bundle.json")
-        {
-            return Ok(Self::FhirJson);
-        }
-        if filename.ends_with(".avsc")
-            || filename.ends_with(".avpr")
-            || filename.ends_with(".avro.json")
-            || filename.ends_with(".avro-schema.json")
-        {
-            return Ok(Self::Avro);
-        }
-        if filename.ends_with(".otlp.json")
-            || filename.ends_with(".otlp-json")
-            || filename.ends_with(".otel.json")
-            || filename.ends_with(".otlp.trace.json")
-            || filename.ends_with(".otlp.metrics.json")
-            || filename.ends_with(".otlp.logs.json")
-        {
-            return Ok(Self::OtlpJson);
-        }
-        if filename.ends_with(".jsonocel")
-            || filename.ends_with(".ocel.json")
-            || filename.ends_with(".ocel-json")
-        {
-            return Ok(Self::OcelJson);
-        }
-        if filename.ends_with(".jsonapi")
-            || filename.ends_with(".json-api.json")
-            || filename.ends_with(".jsonapi.json")
-        {
-            return Ok(Self::JsonApi);
+        if let Some(format) = format_of_file_name(JSON_RECORD_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".sarif") || filename.ends_with(".sarif.json") {
             return Ok(Self::Sarif);
@@ -1398,11 +1326,14 @@ impl SourceFormat {
                         .unwrap_or(Self::Json));
                 }
                 "jsonld" | "json-ld" => return Ok(Self::JsonLd),
-                "iiif" => return Ok(Self::Iiif),
                 "graphml" => return Ok(Self::Graphml),
                 "gexf" => return Ok(Self::Gexf),
                 "xgmml" => return Ok(Self::Xgmml),
-                _ => {}
+                _ => {
+                    if let Some(format) = format_of_extension(ext) {
+                        return Ok(format);
+                    }
+                }
             }
         }
 
@@ -2131,6 +2062,188 @@ fn dicom_format_of_prefix(prefix: &[u8]) -> Option<SourceFormat> {
         }
     }
     Some(SourceFormat::Dicom)
+}
+
+/// Converts one source file into pages, returning its warnings.
+type ConvertFn = fn(&Path, &ConvertOptions, &mut dyn PageConsumer) -> Result<Vec<String>>;
+
+/// What the crate knows about one source format, in one place: the file
+/// names that select it, the name reports and errors show, and the
+/// converter that reads it.
+///
+/// Formats move into these descriptors family by family (#560). A format
+/// that is not in one yet keeps its arms in [`SourceFormat::detect`], in
+/// the `Display` implementation and in the converter dispatch.
+pub(crate) struct FormatSpec {
+    pub(crate) format: SourceFormat,
+    /// The name shown in reports and error messages.
+    pub(crate) name: &'static str,
+    /// Lower-case endings of the file name that select the format. They are
+    /// tried in the order of the family's table, at the family's place
+    /// among the file-name checks of [`SourceFormat::detect`].
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) suffixes: &'static [&'static str],
+    /// Lower-case extensions, without the dot, that select the format once
+    /// no file-name ending has.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) extensions: &'static [&'static str],
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) convert: ConvertFn,
+}
+
+/// JSON records and schemas named by a file-name ending such as
+/// `.csl.json` or `.otlp.json`: citations, patches, feeds, IIIF manifests,
+/// events, FHIR resources, Avro schemas, telemetry, event logs and JSON:API.
+///
+/// Their endings are tried in this order, after the coverage and OpenFOAM
+/// names and before SARIF. A file named only `.json` is sniffed by its
+/// content instead ([`JSON_FILE_SNIFFERS`]).
+const JSON_RECORD_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::CslJson,
+        name: "CSL-JSON",
+        suffixes: &[".csl.json", ".csl-json", ".cite.json"],
+        extensions: &[],
+        convert: crate::document::csl_json::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonPatch,
+        name: "JSONPATCH",
+        suffixes: &[".jsonpatch", ".json-patch", ".patch.json"],
+        extensions: &[],
+        convert: crate::document::jsonpatch::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonMergePatch,
+        name: "JSONMERGEPATCH",
+        suffixes: &[".mergepatch", ".json-merge-patch", ".merge-patch.json"],
+        extensions: &[],
+        convert: crate::document::jsonmergepatch::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonFeed,
+        name: "JSONFEED",
+        suffixes: &[".jsonfeed", ".json-feed", ".feed.json"],
+        extensions: &[],
+        convert: crate::document::jsonfeed::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Iiif,
+        name: "IIIF",
+        suffixes: &[".iiif.json", ".iiif-manifest.json", ".manifest.json"],
+        extensions: &["iiif"],
+        convert: crate::document::iiif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::CloudEvents,
+        name: "CLOUDEVENTS",
+        suffixes: &[
+            ".cloudevent.json",
+            ".cloud-event.json",
+            ".cloudevents.json",
+            ".ce.json",
+            ".cloudevent",
+            ".cloudevents",
+        ],
+        extensions: &[],
+        convert: crate::document::cloudevents::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::FhirJson,
+        name: "FHIR-JSON",
+        suffixes: &[
+            ".fhir.json",
+            ".fhirjson",
+            ".fhir",
+            ".bundle.fhir.json",
+            ".fhir-bundle.json",
+        ],
+        extensions: &[],
+        convert: crate::document::fhir::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Avro,
+        name: "AVRO",
+        suffixes: &[".avsc", ".avpr", ".avro.json", ".avro-schema.json"],
+        extensions: &[],
+        convert: crate::document::avro::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OtlpJson,
+        name: "OTLP-JSON",
+        suffixes: &[
+            ".otlp.json",
+            ".otlp-json",
+            ".otel.json",
+            ".otlp.trace.json",
+            ".otlp.metrics.json",
+            ".otlp.logs.json",
+        ],
+        extensions: &[],
+        convert: crate::document::otlp::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OcelJson,
+        name: "OCEL-JSON",
+        suffixes: &[".jsonocel", ".ocel.json", ".ocel-json"],
+        extensions: &[],
+        convert: crate::document::ocel::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonApi,
+        name: "JSON-API",
+        suffixes: &[".jsonapi", ".json-api.json", ".jsonapi.json"],
+        extensions: &[],
+        convert: crate::document::jsonapi::convert,
+    },
+];
+
+/// Every family of descriptors.
+const FORMAT_FAMILIES: &[&[FormatSpec]] = &[JSON_RECORD_FORMATS];
+
+/// The descriptor of `format`, if its family has moved into one.
+fn format_spec(format: SourceFormat) -> Option<&'static FormatSpec> {
+    FORMAT_FAMILIES
+        .iter()
+        .flat_map(|family| family.iter())
+        .find(|spec| spec.format == format)
+}
+
+/// The first format in `family` with an ending that `file_name`, already in
+/// lower case, ends with.
+#[cfg(not(target_arch = "wasm32"))]
+fn format_of_file_name(family: &[FormatSpec], file_name: &str) -> Option<SourceFormat> {
+    family
+        .iter()
+        .find(|spec| {
+            spec.suffixes
+                .iter()
+                .any(|suffix| file_name.ends_with(suffix))
+        })
+        .map(|spec| spec.format)
+}
+
+/// The format whose descriptor lists the lower-case `extension`.
+#[cfg(not(target_arch = "wasm32"))]
+fn format_of_extension(extension: &str) -> Option<SourceFormat> {
+    FORMAT_FAMILIES
+        .iter()
+        .flat_map(|family| family.iter())
+        .find(|spec| spec.extensions.contains(&extension))
+        .map(|spec| spec.format)
+}
+
+/// Converts `input` with the converter in the descriptor of `format`.
+#[cfg(not(target_arch = "wasm32"))]
+fn convert_with_spec(
+    format: SourceFormat,
+    input: &Path,
+    options: &ConvertOptions,
+    sink: &mut dyn PageConsumer,
+) -> Result<Vec<String>> {
+    let spec = format_spec(format)
+        .ok_or_else(|| Error::Unsupported(format!("no converter is registered for {format:?}")))?;
+    (spec.convert)(input, options, sink)
 }
 
 /// A check on the bounded prefix that [`read_format_prefix`] returns and the
@@ -3455,17 +3568,7 @@ impl std::fmt::Display for SourceFormat {
             Self::TaxiiJson => "TAXII-JSON",
             Self::Coverage => "COVERAGE",
             Self::Lcov => "LCOV",
-            Self::JsonPatch => "JSONPATCH",
-            Self::JsonMergePatch => "JSONMERGEPATCH",
-            Self::JsonFeed => "JSONFEED",
-            Self::CloudEvents => "CLOUDEVENTS",
-            Self::FhirJson => "FHIR-JSON",
             Self::FhirXml => "FHIR-XML",
-            Self::Avro => "AVRO",
-            Self::OtlpJson => "OTLP-JSON",
-            Self::OcelJson => "OCEL-JSON",
-            Self::JsonApi => "JSON-API",
-            Self::CslJson => "CSL-JSON",
             Self::Abaqus => "ABAQUS",
             Self::Nastran => "NASTRAN",
             Self::Op2 => "OP2",
@@ -3499,9 +3602,21 @@ impl std::fmt::Display for SourceFormat {
             Self::Csv => "CSV",
             Self::Emf => "EMF",
             Self::Chart => "CHART",
+            // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
+            // test pins.
+            Self::CslJson
+            | Self::JsonPatch
+            | Self::JsonMergePatch
+            | Self::JsonFeed
+            | Self::Iiif
+            | Self::CloudEvents
+            | Self::FhirJson
+            | Self::Avro
+            | Self::OtlpJson
+            | Self::OcelJson
+            | Self::JsonApi => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
-            Self::Iiif => "IIIF",
             Self::JsonSeq => "JSONSEQ",
             Self::Graphml => "GRAPHML",
             Self::Gexf => "GEXF",
@@ -4139,19 +4254,7 @@ pub(crate) fn convert_path_with(
         SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, sink)?,
         SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
         SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
-        SourceFormat::JsonPatch => crate::document::jsonpatch::convert(input, options, sink)?,
-        SourceFormat::JsonMergePatch => {
-            crate::document::jsonmergepatch::convert(input, options, sink)?
-        }
-        SourceFormat::JsonFeed => crate::document::jsonfeed::convert(input, options, sink)?,
-        SourceFormat::CloudEvents => crate::document::cloudevents::convert(input, options, sink)?,
-        SourceFormat::FhirJson => crate::document::fhir::convert(input, options, sink)?,
         SourceFormat::FhirXml => crate::document::fhir_xml::convert(input, options, sink)?,
-        SourceFormat::Avro => crate::document::avro::convert(input, options, sink)?,
-        SourceFormat::OtlpJson => crate::document::otlp::convert(input, options, sink)?,
-        SourceFormat::OcelJson => crate::document::ocel::convert(input, options, sink)?,
-        SourceFormat::JsonApi => crate::document::jsonapi::convert(input, options, sink)?,
-        SourceFormat::CslJson => crate::document::csl_json::convert(input, options, sink)?,
         SourceFormat::Org => crate::document::orgmode::convert(input, options, sink)?,
         SourceFormat::Po => crate::document::po::convert(input, options, sink)?,
         SourceFormat::Bib => crate::document::bib::convert(input, options, sink)?,
@@ -4177,9 +4280,20 @@ pub(crate) fn convert_path_with(
         )?,
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         SourceFormat::Chart => crate::chart::convert(input, options, sink)?,
+        // Converted through their descriptors (`FORMAT_FAMILIES`).
+        SourceFormat::CslJson
+        | SourceFormat::JsonPatch
+        | SourceFormat::JsonMergePatch
+        | SourceFormat::JsonFeed
+        | SourceFormat::Iiif
+        | SourceFormat::CloudEvents
+        | SourceFormat::FhirJson
+        | SourceFormat::Avro
+        | SourceFormat::OtlpJson
+        | SourceFormat::OcelJson
+        | SourceFormat::JsonApi => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
-        SourceFormat::Iiif => crate::document::iiif::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Graphml => crate::document::graphml::convert(input, options, sink)?,
         SourceFormat::Gexf => crate::document::gexf::convert(input, options, sink)?,
@@ -5172,6 +5286,91 @@ mod tests {
             detect_with_and_without("yaml", openapi),
             (SourceFormat::JsonSchema, SourceFormat::Openapi)
         );
+    }
+
+    #[test]
+    fn json_record_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let names: Vec<(SourceFormat, &str)> = JSON_RECORD_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                (CslJson, "CSL-JSON"),
+                (JsonPatch, "JSONPATCH"),
+                (JsonMergePatch, "JSONMERGEPATCH"),
+                (JsonFeed, "JSONFEED"),
+                (Iiif, "IIIF"),
+                (CloudEvents, "CLOUDEVENTS"),
+                (FhirJson, "FHIR-JSON"),
+                (Avro, "AVRO"),
+                (OtlpJson, "OTLP-JSON"),
+                (OcelJson, "OCEL-JSON"),
+                (JsonApi, "JSON-API"),
+            ]
+        );
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut seen = Vec::new();
+        for (index, spec) in FORMAT_FAMILIES
+            .iter()
+            .flat_map(|family| family.iter())
+            .enumerate()
+        {
+            assert!(
+                !seen.contains(&spec.format),
+                "{:?} is described twice",
+                spec.format
+            );
+            seen.push(spec.format);
+            assert_eq!(spec.format.to_string(), spec.name);
+            assert_eq!(
+                format_spec(spec.format).map(|found| found.name),
+                Some(spec.name)
+            );
+
+            for suffix in spec.suffixes {
+                assert_eq!(suffix.to_ascii_lowercase(), *suffix);
+                let named = directory.path().join(format!("input{index}{suffix}"));
+                fs::write(&named, b"{}").unwrap();
+                assert_eq!(
+                    SourceFormat::detect(&named).unwrap(),
+                    spec.format,
+                    "{suffix}"
+                );
+            }
+            for extension in spec.extensions {
+                assert_eq!(extension.to_ascii_lowercase(), *extension);
+                let named = directory.path().join(format!("input{index}.{extension}"));
+                fs::write(&named, b"{}").unwrap();
+                assert_eq!(
+                    SourceFormat::detect(&named).unwrap(),
+                    spec.format,
+                    "{extension}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn no_json_record_ending_is_hidden_by_an_earlier_descriptor() {
+        // Endings are tried descriptor by descriptor; an ending that ends
+        // with an earlier descriptor's ending could never select its format.
+        for (index, spec) in JSON_RECORD_FORMATS.iter().enumerate() {
+            for earlier in &JSON_RECORD_FORMATS[..index] {
+                for suffix in spec.suffixes {
+                    assert!(
+                        !earlier.suffixes.iter().any(|other| suffix.ends_with(other)),
+                        "{suffix} of {:?} is taken by {:?}",
+                        spec.format,
+                        earlier.format
+                    );
+                }
+            }
+        }
     }
 
     #[test]
