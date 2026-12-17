@@ -698,20 +698,8 @@ impl SourceFormat {
         {
             return Ok(Self::TaxiiJson);
         }
-        if filename.ends_with(".opendrive.xml") || filename.ends_with(".open-drive.xml") {
-            return Ok(Self::OpenDrive);
-        }
-        if filename.ends_with(".crg") || filename.ends_with(".opencrg") {
-            return Ok(Self::OpenCrg);
-        }
-        if filename.ends_with(".openscenario.xml") || filename.ends_with(".open-scenario.xml") {
-            return Ok(Self::OpenScenario);
-        }
-        if filename.ends_with(".openlabel.json")
-            || filename.ends_with(".openlabel")
-            || filename.ends_with(".open-label.json")
-        {
-            return Ok(Self::OpenLabel);
+        if let Some(format) = format_of_file_name(ASAM_OPENX_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".wsdl") || filename.ends_with(".wsdl.xml") {
             return Ok(Self::Wsdl);
@@ -1297,10 +1285,6 @@ impl SourceFormat {
                     return Ok(Self::Raster);
                 }
                 "svg" => return Ok(Self::Svg),
-                "xodr" | "opendrive" => return Ok(Self::OpenDrive),
-                "crg" | "opencrg" => return Ok(Self::OpenCrg),
-                "xosc" | "openscenario" => return Ok(Self::OpenScenario),
-                "openlabel" => return Ok(Self::OpenLabel),
                 "wsdl" => return Ok(Self::Wsdl),
                 "json" => {
                     let prefix = read_format_prefix(path)?;
@@ -2247,8 +2231,52 @@ const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// ASAM OpenX driving-simulation files: OpenDRIVE road networks, OpenCRG
+/// road surfaces, OpenSCENARIO scenarios and OpenLABEL annotations.
+///
+/// Their endings are tried in this order, after the TAXII names and before
+/// WSDL. The extensions are looked up only once no file-name ending and no
+/// other extension arm of [`SourceFormat::detect`] has decided. `.crg`,
+/// `.opencrg` and `.openlabel` are also endings of the same format, so the
+/// endings decide them first; `.xodr`, `.opendrive`, `.xosc` and
+/// `.openscenario` are decided by the extension lookup.
+const ASAM_OPENX_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::OpenDrive,
+        name: "OPENDRIVE",
+        suffixes: &[".opendrive.xml", ".open-drive.xml"],
+        extensions: &["xodr", "opendrive"],
+        convert: crate::cad::opendrive::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenCrg,
+        name: "OPENCRG",
+        suffixes: &[".crg", ".opencrg"],
+        extensions: &["crg", "opencrg"],
+        convert: crate::cad::opencrg::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenScenario,
+        name: "OPENSCENARIO",
+        suffixes: &[".openscenario.xml", ".open-scenario.xml"],
+        extensions: &["xosc", "openscenario"],
+        convert: crate::cad::openscenario::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenLabel,
+        name: "OPENLABEL",
+        suffixes: &[".openlabel.json", ".openlabel", ".open-label.json"],
+        extensions: &["openlabel"],
+        convert: crate::document::openlabel::convert,
+    },
+];
+
 /// Every family of descriptors.
-const FORMAT_FAMILIES: &[&[FormatSpec]] = &[JSON_RECORD_FORMATS, LIBRARY_RECORD_FORMATS];
+const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
+    JSON_RECORD_FORMATS,
+    LIBRARY_RECORD_FORMATS,
+    ASAM_OPENX_FORMATS,
+];
 
 /// The descriptor of `format`, if its family has moved into one.
 fn format_spec(format: SourceFormat) -> Option<&'static FormatSpec> {
@@ -3462,10 +3490,6 @@ impl std::fmt::Display for SourceFormat {
             Self::IfcZip => "IFCZIP",
             Self::Su2 => "SU2",
             Self::OpenFoam => "OPENFOAM",
-            Self::OpenDrive => "OPENDRIVE",
-            Self::OpenCrg => "OPENCRG",
-            Self::OpenScenario => "OPENSCENARIO",
-            Self::OpenLabel => "OPENLABEL",
             Self::OpenFoamField => "OPENFOAM-FIELD",
             Self::Tecplot => "TECPLOT",
             Self::Ensight => "ENSIGHT",
@@ -3670,7 +3694,11 @@ impl std::fmt::Display for SourceFormat {
             | Self::Mets
             | Self::Marcxml
             | Self::Mods
-            | Self::Marc => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Marc
+            | Self::OpenDrive
+            | Self::OpenCrg
+            | Self::OpenScenario
+            | Self::OpenLabel => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4018,10 +4046,6 @@ pub(crate) fn convert_path_with(
             crate::cad::simulation::convert_su2(file, options, sink)?
         }
         SourceFormat::OpenFoam => crate::cad::simulation::convert_openfoam(input, options, sink)?,
-        SourceFormat::OpenDrive => crate::cad::opendrive::convert(input, options, sink)?,
-        SourceFormat::OpenCrg => crate::cad::opencrg::convert(input, options, sink)?,
-        SourceFormat::OpenScenario => crate::cad::openscenario::convert(input, options, sink)?,
-        SourceFormat::OpenLabel => crate::document::openlabel::convert(input, options, sink)?,
         SourceFormat::OpenFoamField => crate::cad::openfoam_field::convert(input, options, sink)?,
         SourceFormat::Vrml => {
             let file = std::fs::File::open(input)?;
@@ -4355,7 +4379,11 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Mets
         | SourceFormat::Marcxml
         | SourceFormat::Mods
-        | SourceFormat::Marc => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Marc
+        | SourceFormat::OpenDrive
+        | SourceFormat::OpenCrg
+        | SourceFormat::OpenScenario
+        | SourceFormat::OpenLabel => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -5703,6 +5731,78 @@ mod tests {
             ("record.marc.json", b"{}", Json),
             ("city.citygml", b"", CityGml),
             ("module.dmodule.xml", b"", S1000d),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn asam_openx_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = ASAM_OPENX_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (
+                OpenDrive,
+                "OPENDRIVE",
+                &[".opendrive.xml", ".open-drive.xml"],
+                &["xodr", "opendrive"],
+            ),
+            (
+                OpenCrg,
+                "OPENCRG",
+                &[".crg", ".opencrg"],
+                &["crg", "opencrg"],
+            ),
+            (
+                OpenScenario,
+                "OPENSCENARIO",
+                &[".openscenario.xml", ".open-scenario.xml"],
+                &["xosc", "openscenario"],
+            ),
+            (
+                OpenLabel,
+                "OPENLABEL",
+                &[".openlabel.json", ".openlabel", ".open-label.json"],
+                &["openlabel"],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // No other descriptor claims these extensions, so looking them up
+        // after the remaining extension arms gives the same format.
+        for spec in ASAM_OPENX_FORMATS {
+            for extension in spec.extensions {
+                assert_eq!(format_of_extension(extension), Some(spec.format));
+            }
+        }
+
+        // The family keeps its place among the file-name checks: earlier
+        // names still win, its endings still win over later checks and over
+        // the content, and the extensions decide only after every ending.
+        let directory = tempfile::tempdir().unwrap();
+        let opendrive = b"<?xml version=\"1.0\"?><OpenDRIVE><header/></OpenDRIVE>";
+        let cases: [(&str, &[u8], SourceFormat); 14] = [
+            ("test-road.opendrive.xml", b"", Junit),
+            ("feed.taxii.openlabel", b"{}", OpenLabel),
+            ("labels.openlabel.taxii", b"{}", TaxiiJson),
+            ("road.OPENDRIVE.XML", b"{}", OpenDrive),
+            ("road.open-drive.xml", b"", OpenDrive),
+            ("road.xodr", b"", OpenDrive),
+            ("road.XOSC", opendrive, OpenScenario),
+            ("road.opendrive.crg", opendrive, OpenCrg),
+            ("scene.openscenario.xml", opendrive, OpenScenario),
+            ("scene.open-label.json", b"", OpenLabel),
+            ("scene.xosc.wsdl", b"", Wsdl),
+            ("scene.openlabel.wsdl", b"", Wsdl),
+            ("road.xodr.json", b"{}", Json),
+            ("road.opendrive.xml.wsdl", b"", Wsdl),
         ];
         for (name, body, format) in cases {
             let path = directory.path().join(name);
