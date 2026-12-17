@@ -204,6 +204,7 @@ cargo test --locked --test conversion drawio
 | Pages, content streams, text, images, annotations | `src/pdf.rs`: `convert` for files, `convert_bytes` for memory |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
+| Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |
 | Form fields: choice options, text strings for display, the default appearance string and its fill colours | `src/pdf/form.rs` |
 | Loading and repairing damaged files: cross-reference rebuild, stream lengths, crypt filters | `src/pdf/load.rs` |
 | Appearances drawn for annotations that have none: free text, lines, polygons, ink, line endings | `src/pdf/annotation.rs` |
