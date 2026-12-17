@@ -195,13 +195,28 @@ impl PageTransforms {
 }
 
 /// A source coordinate space and its matrix to page points.
+///
+/// Coordinates in this space are the source's own, untouched: for a PDF,
+/// user space as the file's boxes and content give it. `to_page` is the only
+/// conversion to points. In particular a PDF page with `/UserUnit` other
+/// than 1 keeps `unit` `"pt"` and a `visible_box` in raw user space units,
+/// and the scale is in `to_page` (issue #548); no field of this type was
+/// renamed, relabelled or added for it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceSpaceInfo {
     /// `pdf-user-space`, `dxf-model-space` or `svg-user-space`.
     pub name: String,
+    /// The space's nominal unit, a label and not a conversion factor: `pt`
+    /// for every PDF (the user space unit before `/UserUnit`), `px` or
+    /// `drawing-unit` elsewhere. Do not read lengths in points off it.
     pub unit: String,
+    /// Source point to page point: for a PDF the `/UserUnit` scale, the
+    /// `/Rotate` turn, the flip to y down and the visible box's origin.
     pub to_page: Matrix,
+    /// The part of the space the page shows, `[x0, y0, x1, y1]` in raw
+    /// source coordinates (a PDF's visible CropBox as the file gives it).
+    /// `to_page` takes its corners to the corners of the page in points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible_box: Option<[f64; 4]>,
     /// Degrees clockwise the reader turned the page (PDF /Rotate).
