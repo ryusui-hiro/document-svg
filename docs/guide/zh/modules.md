@@ -104,7 +104,7 @@ src/
 | `src/sketch_cli.rs` | 命令行的 `docsvg sketch` 子命令 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
-| `src/mcp/` | 访问这些工具的其他方式：`policy.rs`（提供哪些工具、`--read-only` 和 `--allow-tool`，以及结果的大小）、`http.rs`（回环地址上的 Streamable HTTP，带 Bearer 令牌、Origin 和 Host 检查及各项上限）、`responses.rs`（带调用日志的 Responses API 函数工具桥接）；以及从 `mcp.rs` 拆出的工具组，每组的模式定义与处理代码放在同一文件：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`）、`annotations.rs`（`index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations`）、`recipes.rs`（`validate_recipe`、`plan_recipe`、`validate_work_card`、`validate_action_sketch`、`verify_answer`、`compare_annotations`）、`sessions.rs`（`evaluate_bindings`、`read_session`、`validate_session`）、`machines.rs`（`fabricate_profile`、`simtest`、`counterexample`、`firmware_trace`、`kernel_eval`、`spatial_map`、`plan_work`）、`media.rs`（`play_media`、`animate_svg`、`read_motion_video`） |
+| `src/mcp/` | 访问这些工具的其他方式：`policy.rs`（提供哪些工具、`--read-only` 和 `--allow-tool`，以及结果的大小）、`http.rs`（回环地址上的 Streamable HTTP，带 Bearer 令牌、Origin 和 Host 检查及各项上限）、`responses.rs`（带调用日志的 Responses API 函数工具桥接）；以及从 `mcp.rs` 拆出的工具组，每组的模式定义与处理代码放在同一文件：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`）、`annotations.rs`（`index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations`）、`recipes.rs`（`validate_recipe`、`plan_recipe`、`validate_work_card`、`validate_action_sketch`、`verify_answer`、`compare_annotations`）、`sessions.rs`（`evaluate_bindings`、`read_session`、`validate_session`）、`machines.rs`（`fabricate_profile`、`simtest`、`counterexample`、`firmware_trace`、`kernel_eval`、`spatial_map`、`plan_work`）、`media.rs`（`play_media`、`animate_svg`、`read_motion_video`）、`generation.rs`（`condition_export`、`condition_composite`、`layered_asset`）、`visual.rs`（`compose_visual`、`render_template`） |
 | `src/mcp_cli.rs` | `docsvg mcp` 的传输方式选项 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
@@ -121,7 +121,7 @@ src/
 | `src/binding/` | `docsvg binding` 背后的观测绑定：图纸元素与设备测点之间的约定、套用观测并确定状态和重新观测请求的评估、单位换算、状态叠加层、迁移到图纸新版本、请求台账、记录的和假的观测适配器，以及从巡检视频读取（`video.rs`：不含正常范围的、给读视频模型的提问，把其回答变成以录像哈希和秒数为依据的推定观测，以及把请求列为下次要拍摄的内容） |
 | `src/binding_cli.rs` | 命令行的 `docsvg binding` 子命令（包括 `video-question`、`import-video`、`video-requests` 和录像的哈希计算） |
 | `src/work_cli.rs` | `docsvg work` 子命令：检查、计划、核对、模拟、对账和写出 G-code |
-| `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
+| `src/capabilities.rs`、`src/capabilities/` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
 | `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
@@ -203,7 +203,14 @@ cargo test --locked --test conversion drawio
 |---|---|
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
+| 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
+| 读取与修复损坏的文件：重建交叉引用表、流长度、加密过滤器 | `src/pdf/load.rs` |
+| 为没有外观的注释绘制的外观：自由文本、线、多边形、墨迹、线端 | `src/pdf/annotation.rs` |
+| CMap：ToUnicode 映射表和嵌入的 CID CMap | `src/pdf/cmap.rs` |
+| 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
 | 渐变、传递函数和色调使用的函数（采样、指数、拼接、计算器） | `src/pdf/function.rs` |
+| 图像样本：PNG 预测器、补足到声明大小、模板蒙版、JPX 遮罩色、带软蒙版的重采样 | `src/pdf/image.rs` |
+| 网格渐变：读取三角形和面片网格并切成三角形 | `src/pdf/mesh.rs` |
 | 单元测试用的字体 | `src/pdf/font_test_data.rs` |
 | 测试 | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | 示例 | `samples/source/sample.pdf`，由 `scripts/make_samples.py` 中的 `build_pdf` 生成 |

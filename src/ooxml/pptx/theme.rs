@@ -1,0 +1,413 @@
+//! The presentation theme (colours, fonts, effect styles) and the slide
+//! master's text styles.
+
+use std::collections::HashMap;
+
+use quick_xml::Reader;
+use quick_xml::events::Event;
+
+use super::{
+    EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow, apply_glow_color_transform,
+    drawingml_glow, drawingml_outer_shadow, office_font_stack, run_typeface, text_level,
+    transformed_alpha, transformed_drawingml_color,
+};
+use crate::error::{Error, Result};
+use crate::ir::{GlowEffect, Paint, TextAnchor};
+use crate::ooxml::{attribute, color_from_hex, local_name, parse_i64};
+
+#[derive(Clone, Debug)]
+pub(super) struct Theme {
+    colors: HashMap<String, String>,
+    pub(super) major_font: String,
+    pub(super) minor_font: String,
+    effect_styles: Vec<ThemeEffectStyle>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ThemeEffectStyle {
+    pub(super) outer_shadow: Option<ShapeShadow>,
+    pub(super) glow: Option<GlowEffect>,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        let colors = HashMap::from([
+            ("dk1".into(), "#000000".into()),
+            ("lt1".into(), "#FFFFFF".into()),
+            ("dk2".into(), "#1F1F1F".into()),
+            ("lt2".into(), "#F2F2F2".into()),
+            ("accent1".into(), "#4472C4".into()),
+            ("accent2".into(), "#ED7D31".into()),
+            ("accent3".into(), "#A5A5A5".into()),
+            ("accent4".into(), "#FFC000".into()),
+            ("accent5".into(), "#5B9BD5".into()),
+            ("accent6".into(), "#70AD47".into()),
+            ("hlink".into(), "#0563C1".into()),
+            ("folHlink".into(), "#954F72".into()),
+        ]);
+        Self {
+            colors,
+            major_font: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
+            minor_font: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
+            effect_styles: Vec::new(),
+        }
+    }
+}
+
+/// The colour scheme of a DrawingML theme part, keyed by scheme name
+/// (`dk1`, `accent1`, …), for the other Office readers.
+pub(crate) fn theme_colors(
+    xml: Option<&[u8]>,
+    max_events: usize,
+) -> Result<HashMap<String, String>> {
+    Ok(match xml {
+        Some(xml) => Theme::parse(xml, max_events)?.colors,
+        None => Theme::default().colors,
+    })
+}
+
+impl Theme {
+    pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
+        let mut theme = Self::default();
+        let mut reader = Reader::from_reader(xml);
+        reader.config_mut().trim_text(true);
+        let mut buffer = Vec::new();
+        let mut stack = Vec::<String>::new();
+        let mut current_effect_style = None::<ThemeEffectStyle>;
+        let mut events = 0usize;
+        loop {
+            events += 1;
+            if events > max_events {
+                return Err(Error::LimitExceeded(
+                    "theme XML event limit exceeded".into(),
+                ));
+            }
+            match reader.read_event_into(&mut buffer)? {
+                Event::Start(start) => {
+                    let name =
+                        String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                    if name == "effectStyle"
+                        && stack.last().is_some_and(|item| item == "effectStyleLst")
+                    {
+                        current_effect_style = Some(ThemeEffectStyle::default());
+                    } else if apply_theme_effect_event(
+                        &start,
+                        &name,
+                        &stack,
+                        &theme,
+                        current_effect_style.as_mut(),
+                    ) {
+                    } else if matches!(name.as_str(), "srgbClr" | "sysClr") {
+                        if let Some(parent) = stack.last() {
+                            let value = if name == "sysClr" {
+                                attribute(&start, b"lastClr").or_else(|| attribute(&start, b"val"))
+                            } else {
+                                attribute(&start, b"val")
+                            };
+                            if let Some(value) = value {
+                                theme
+                                    .colors
+                                    .insert(parent.clone(), color_from_hex(&value, "#000000"));
+                            }
+                        }
+                    } else if name == "latin" {
+                        let font = attribute(&start, b"typeface").unwrap_or_default();
+                        if !font.is_empty() && stack.iter().any(|item| item == "majorFont") {
+                            theme.major_font = office_font_stack(&font);
+                        } else if !font.is_empty() && stack.iter().any(|item| item == "minorFont") {
+                            theme.minor_font = office_font_stack(&font);
+                        }
+                    }
+                    stack.push(name);
+                }
+                Event::Empty(start) => {
+                    let name =
+                        String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                    if name == "effectStyle"
+                        && stack.last().is_some_and(|item| item == "effectStyleLst")
+                    {
+                        theme.effect_styles.push(ThemeEffectStyle::default());
+                    } else if apply_theme_effect_event(
+                        &start,
+                        &name,
+                        &stack,
+                        &theme,
+                        current_effect_style.as_mut(),
+                    ) {
+                    } else if matches!(name.as_str(), "srgbClr" | "sysClr") {
+                        if let Some(parent) = stack.last() {
+                            let value = if name == "sysClr" {
+                                attribute(&start, b"lastClr").or_else(|| attribute(&start, b"val"))
+                            } else {
+                                attribute(&start, b"val")
+                            };
+                            if let Some(value) = value {
+                                theme
+                                    .colors
+                                    .insert(parent.clone(), color_from_hex(&value, "#000000"));
+                            }
+                        }
+                    } else if name == "latin" {
+                        let font = attribute(&start, b"typeface").unwrap_or_default();
+                        if !font.is_empty() && stack.iter().any(|item| item == "majorFont") {
+                            theme.major_font = office_font_stack(&font);
+                        } else if !font.is_empty() && stack.iter().any(|item| item == "minorFont") {
+                            theme.minor_font = office_font_stack(&font);
+                        }
+                    }
+                }
+                Event::End(end) => {
+                    if local_name(end.name().as_ref()) == b"effectStyle"
+                        && let Some(style) = current_effect_style.take()
+                    {
+                        theme.effect_styles.push(style);
+                    }
+                    stack.pop();
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+            buffer.clear();
+        }
+        Ok(theme)
+    }
+
+    pub(super) fn color(&self, name: &str) -> String {
+        let resolved = match name {
+            "tx1" => "dk1",
+            "tx2" => "dk2",
+            "bg1" => "lt1",
+            "bg2" => "lt2",
+            _ => name,
+        };
+        self.colors
+            .get(resolved)
+            .cloned()
+            .unwrap_or_else(|| "#000000".into())
+    }
+
+    pub(super) fn effect_style(&self, index: usize) -> Option<&ThemeEffectStyle> {
+        index
+            .checked_sub(1)
+            .and_then(|index| self.effect_styles.get(index))
+    }
+}
+
+fn apply_theme_effect_event(
+    start: &quick_xml::events::BytesStart<'_>,
+    name: &str,
+    stack: &[String],
+    theme: &Theme,
+    style: Option<&mut ThemeEffectStyle>,
+) -> bool {
+    let Some(style) = style else {
+        return false;
+    };
+    match name {
+        "outerShdw" if stack.iter().any(|item| item == "effectLst") => {
+            let (effect, rotate_with_shape) = drawingml_outer_shadow(start);
+            style.outer_shadow = Some(ShapeShadow {
+                effect,
+                rotate_with_shape,
+            });
+            true
+        }
+        "glow" if stack.iter().any(|item| item == "effectLst") => {
+            style.glow = Some(drawingml_glow(start));
+            true
+        }
+        "srgbClr" | "sysClr" | "schemeClr"
+            if stack
+                .iter()
+                .any(|item| matches!(item.as_str(), "outerShdw" | "glow")) =>
+        {
+            let color = match name {
+                "schemeClr" => theme.color(&attribute(start, b"val").unwrap_or_default()),
+                "sysClr" => color_from_hex(
+                    &attribute(start, b"lastClr")
+                        .or_else(|| attribute(start, b"val"))
+                        .unwrap_or_default(),
+                    "#000000",
+                ),
+                _ => color_from_hex(&attribute(start, b"val").unwrap_or_default(), "#000000"),
+            };
+            if stack.iter().any(|item| item == "outerShdw") {
+                if let Some(shadow) = style.outer_shadow.as_mut() {
+                    shadow.effect.color = color;
+                }
+            } else if let Some(glow) = style.glow.as_mut() {
+                glow.color = color;
+            }
+            true
+        }
+        "alpha" if stack.iter().any(|item| item == "outerShdw") => {
+            if let Some(shadow) = style.outer_shadow.as_mut() {
+                shadow.effect.opacity = (parse_i64(attribute(start, b"val"), 100_000) as f64
+                    / 100_000.0)
+                    .clamp(0.0, 1.0);
+            }
+            true
+        }
+        "alpha" if stack.iter().any(|item| item == "glow") => {
+            if let Some(glow) = style.glow.as_mut() {
+                glow.opacity = (parse_i64(attribute(start, b"val"), 100_000) as f64 / 100_000.0)
+                    .clamp(0.0, 1.0);
+            }
+            true
+        }
+        "hueOff" | "hueMod" | "satOff" | "satMod" | "lumOff" | "lumMod" | "tint" | "shade"
+        | "alphaOff" | "alphaMod"
+            if stack.iter().any(|item| item == "outerShdw") =>
+        {
+            if let Some(shadow) = style.outer_shadow.as_mut() {
+                let raw_value = parse_i64(attribute(start, b"val"), 0) as f64;
+                if matches!(name, "alphaOff" | "alphaMod") {
+                    shadow.effect.opacity =
+                        transformed_alpha(shadow.effect.opacity, name, raw_value);
+                } else {
+                    shadow.effect.color =
+                        transformed_drawingml_color(&shadow.effect.color, name, raw_value);
+                }
+            }
+            true
+        }
+        "hueOff" | "hueMod" | "satOff" | "satMod" | "lumOff" | "lumMod" | "tint" | "shade"
+        | "alphaOff" | "alphaMod"
+            if stack.iter().any(|item| item == "glow") =>
+        {
+            if let Some(glow) = style.glow.as_mut() {
+                apply_glow_color_transform(
+                    glow,
+                    name,
+                    parse_i64(attribute(start, b"val"), 0) as f64,
+                );
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn parse_master_text_styles(
+    xml: &[u8],
+    theme: &Theme,
+    max_events: usize,
+) -> Result<PresentationTextStyles> {
+    let mut result = PresentationTextStyles::default();
+    let mut reader = Reader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+    let mut buffer = Vec::new();
+    let mut section = String::new();
+    let mut current = None::<(usize, PptxTextStyle)>;
+    let mut stack = Vec::<String>::new();
+    let mut events = 0usize;
+    loop {
+        events += 1;
+        if events > max_events {
+            return Err(Error::LimitExceeded(
+                "PPTX master text-style event limit exceeded".into(),
+            ));
+        }
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) => {
+                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                match name.as_str() {
+                    "titleStyle" | "bodyStyle" | "otherStyle" => section.clone_from(&name),
+                    _ => {
+                        apply_master_text_style_event(&start, &name, &stack, theme, &mut current);
+                    }
+                }
+                stack.push(name);
+            }
+            Event::Empty(start) => {
+                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                apply_master_text_style_event(&start, &name, &stack, theme, &mut current);
+            }
+            Event::End(end) => {
+                let name = String::from_utf8_lossy(local_name(end.name().as_ref())).into_owned();
+                stack.pop();
+                if text_level(&name).is_some()
+                    && let Some((level, style)) = current.take()
+                {
+                    let target = match section.as_str() {
+                        "titleStyle" => &mut result.title,
+                        "bodyStyle" => &mut result.body,
+                        _ => &mut result.other,
+                    };
+                    if target.len() <= level {
+                        target.resize(level + 1, PptxTextStyle::default());
+                    }
+                    target[level] = style;
+                } else if matches!(name.as_str(), "titleStyle" | "bodyStyle" | "otherStyle") {
+                    section.clear();
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Ok(result)
+}
+
+fn apply_master_text_style_event(
+    start: &quick_xml::events::BytesStart<'_>,
+    name: &str,
+    stack: &[String],
+    theme: &Theme,
+    current: &mut Option<(usize, PptxTextStyle)>,
+) {
+    if let Some(level) = text_level(name) {
+        *current = Some((
+            level,
+            PptxTextStyle {
+                alignment: attribute(start, b"algn").map(|alignment| match alignment.as_str() {
+                    "ctr" => TextAnchor::Middle,
+                    "r" => TextAnchor::End,
+                    _ => TextAnchor::Start,
+                }),
+                margin_left: parse_i64(attribute(start, b"marL"), 0) as f64 / EMU_PER_POINT,
+                ..PptxTextStyle::default()
+            },
+        ));
+        return;
+    }
+    let Some((_, style)) = current.as_mut() else {
+        return;
+    };
+    match name {
+        "defRPr" => {
+            if let Some(size) = attribute(start, b"sz") {
+                style.font_size = size.parse::<f64>().unwrap_or(0.0) / 100.0;
+            }
+            style.bold =
+                attribute(start, b"b").is_some_and(|value| value == "1" || value == "true");
+            style.italic =
+                attribute(start, b"i").is_some_and(|value| value == "1" || value == "true");
+        }
+        "latin" | "ea" | "cs" => {
+            if let Some(font_family) = run_typeface(name, start, theme) {
+                style.font_family = font_family;
+            }
+        }
+        "srgbClr" | "schemeClr" => {
+            let value = attribute(start, b"val").unwrap_or_default();
+            let paint = Paint::solid(if name == "schemeClr" {
+                theme.color(&value)
+            } else {
+                color_from_hex(&value, "#000000")
+            });
+            // A bullet colour must not become the level's text colour.
+            if stack.iter().any(|item| item == "buClr") {
+                style.bullet_color = Some(paint);
+            } else {
+                style.fill = Some(paint);
+            }
+        }
+        "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),
+        "buChar" => style.bullet = attribute(start, b"char").unwrap_or_default(),
+        "buFont" => style.bullet_font = attribute(start, b"typeface"),
+        "buNone" => style.bullet.clear(),
+        _ => {}
+    }
+}
