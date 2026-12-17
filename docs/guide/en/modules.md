@@ -202,6 +202,8 @@ cargo test --locked --test conversion drawio
 | To change | Look in |
 |---|---|
 | Pages, content streams, text, images, annotations | `src/pdf.rs`: `convert` for files, `convert_bytes` for memory |
+| Content stream interpreter: its methods, one file for each kind of operator | `src/pdf/interpreter.rs`, `src/pdf/interpreter/` |
+| Interpreter, text operators: moving the text position, showing strings and their advances, Type3 glyphs, text clips | `src/pdf/interpreter/text.rs` |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
 | Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |

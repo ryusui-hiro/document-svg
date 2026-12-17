@@ -202,6 +202,8 @@ cargo test --locked --test conversion drawio
 | 変えたいもの | 見る場所 |
 |---|---|
 | ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
+| コンテンツストリームの解釈器のメソッド。演算子の種類ごとに 1 ファイル | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
+| 解釈器の文字の演算子。文字の位置の移動、文字列の表示と送り幅、Type3 の字形、文字によるクリップ | `src/pdf/interpreter/text.rs` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
 | フォント。エンコーディング、文字幅、CMap から文字の読み方を組み立て、埋め込みフォントの字形を輪郭にする | `src/pdf/font.rs` |
 | フォント名。サブセットの印を外した名前、CSS のフォントの並び、記号フォントの代わり、文字を輪郭で描くかどうか | `src/pdf/font_name.rs` |
