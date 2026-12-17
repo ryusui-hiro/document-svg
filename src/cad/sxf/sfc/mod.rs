@@ -75,11 +75,12 @@ pub(crate) fn convert_bytes(bytes: &[u8], sink: &mut dyn PageConsumer) -> Result
             "FILE_SCHEMA names {schemas:?}, not ASSOCIATIVE_DRAUGHTING"
         )));
     }
-    let version = exchange
+    let preprocessor = exchange
         .header_record("FILE_NAME")
         .and_then(|record| record.params.get(4))
         .and_then(Param::string)
-        .and_then(|bytes| read::stated_version(&super::strings::decode(bytes).text));
+        .map(|bytes| super::strings::decode(bytes).text);
+    let version = preprocessor.as_deref().and_then(read::stated_version);
     let Some((major, minor, stated)) = version else {
         return Err(refuse(
             "the FILE_NAME preprocessor field does not state an SXF version, so the feature table cannot be chosen",
@@ -104,6 +105,7 @@ pub(crate) fn convert_bytes(bytes: &[u8], sink: &mut dyn PageConsumer) -> Result
     let built =
         build::build(exchange.header, &features, format!("{major}.{minor}")).map_err(refuse)?;
     let mut report = built.report;
+    report.api_version = preprocessor.as_deref().and_then(read::stated_api_version);
     if instances > 0 {
         report.problem_count += 1;
         report.problems.insert(
