@@ -207,6 +207,8 @@ cargo test --locked --test conversion drawio
 | 解释器的路径绘制运算符：当前路径的填充和描边、`W` 与 `W*` 设置的裁剪 | `src/pdf/interpreter/path.rs` |
 | 解释器的颜色运算符：色彩空间、当前颜色、由图案生成的填充（渐变、函数渐变和网格渐变、平铺图案） | `src/pdf/interpreter/color.rs` |
 | 解释器的渐变运算符 `sh`：覆盖当前裁剪的渐变、函数渐变、两圆互不包含的径向渐变、网格渐变 | `src/pdf/interpreter/shading.rs` |
+| 解释器中由 `Do` 绘制的表单 XObject：查找、可选内容、在其矩阵、裁剪、组和软蒙版中绘制表单 | `src/pdf/interpreter/xobject.rs` |
+| 解释器中由 `Do` 和内嵌图像绘制的图像：按过滤器和色彩空间解码样本、JPX 图像及其软蒙版、图像蒙版、图像节点 | `src/pdf/interpreter/image.rs` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
 | 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
 | 字体名：去掉子集标记的名称、CSS 字体栈、符号字体的替代、是否把文字绘制为轮廓 | `src/pdf/font_name.rs` |

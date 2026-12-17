@@ -6,6 +6,8 @@
 //! `pub(in crate::pdf)`.
 
 mod color;
+mod image;
 mod path;
 mod shading;
 mod text;
+mod xobject;

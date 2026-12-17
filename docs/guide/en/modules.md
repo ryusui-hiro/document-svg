@@ -207,6 +207,8 @@ cargo test --locked --test conversion drawio
 | Interpreter, path painting: filling and stroking the current path, the clip that `W` and `W*` install | `src/pdf/interpreter/path.rs` |
 | Interpreter, colour operators: colour spaces, the current colour, patterns turned into paints (gradients, function-based and mesh shadings, tiling patterns) | `src/pdf/interpreter/color.rs` |
 | Interpreter, the shading operator `sh`: gradients over the current clip, function-based, non-nested radial and mesh shadings | `src/pdf/interpreter/shading.rs` |
+| Interpreter, form XObjects drawn by `Do`: lookup, optional content, the form drawn inside its matrix, clip, group and soft mask | `src/pdf/interpreter/xobject.rs` |
+| Interpreter, images drawn by `Do` and inline images: samples of each filter and colour space, JPX images and their soft masks, image masks, the image node | `src/pdf/interpreter/image.rs` |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
 | Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |
