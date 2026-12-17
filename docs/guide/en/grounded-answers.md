@@ -120,6 +120,8 @@ At every level a match may not cut a number: `48,000 円` is not found inside `3
 
 For percentages only, a single comma with one or two fractional digits and no spaces within the number is read as a decimal: cite `0,25 %` exactly and supply `value: 0.25`, `unit: "%"`. Three-digit grouping still applies (`1,250 %` means 1250 %). This is a notation rule, not locale detection; keep separate values in separate cells or use a space after a list comma.
 
+A PDF can draw one number in pieces for kerning, so the index holds `2,`, `0` and `5` as three elements with line breaks between them. Where the element index marks the pieces as one string (`continuesPreviousText`: the same `TJ` operator, drawn end to end on one baseline), the number is read whole: cite the text as indexed (`2,\n0\n5\n \n%`) and supply `value: 2.05`. A citation that takes only some of the pieces does not support the number they would spell alone (`5 %`). The quote, its range and its elements stay as they are; pieces of separate operators, table columns and words a space apart are never joined, and nothing is joined for other formats.
+
 ## Prompting the model {#prompting}
 
 Give the model the pages as text with their ids and positions, ask for the schema, and make "not in the document" an allowed answer:

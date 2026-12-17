@@ -30,7 +30,11 @@
 //!   `unit_mismatch`. Two integer literals must match exactly within the
 //!   safe range ±(2^53 − 1); larger magnitudes cannot be verified as
 //!   literals. A computed claim's formula must give its result
-//!   (`computation_mismatch`).
+//!   (`computation_mismatch`). A number the source drew in pieces that
+//!   the element index marks as one string
+//!   ([`super::manifest::ElementEntry::continues_previous_text`]) is read
+//!   whole, and a citation that cuts it does not support its pieces;
+//!   quotes, ranges and cited elements are found as before.
 //!
 //! A claim is `supported` when all of its citations were found and its
 //! numbers are in them; `inferred` claims are at best `inferred_only`;

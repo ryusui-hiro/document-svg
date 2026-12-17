@@ -33,7 +33,7 @@ anchors/drawing/
 - For each page: `width`, `height`, `viewBox` and the matrices between [coordinate spaces](#spaces).
 - `sourceLocators`: which source references the format's reader recorded, and how many elements carry one.
 
-Each element in `page-NNNN.elements.json` has an `elementId` (the SVG `id`), its `parentId`, `paintOrder`, `role`, `sourceId`, a `bbox` in page points (and a `quad` for turned text and pictures), its page `transform`, whether it is `visible`, its clip, and for text the `text` and its `textRange` in the page text. Text boxes are estimated and marked `approximate`.
+Each element in `page-NNNN.elements.json` has an `elementId` (the SVG `id`), its `parentId`, `paintOrder`, `role`, `sourceId`, a `bbox` in page points (and a `quad` for turned text and pictures), its page `transform`, whether it is `visible`, its clip, and for text the `text` and its `textRange` in the page text. Text boxes are estimated and marked `approximate`. A text element has `continuesPreviousText: true` when the source drew it as the continuation of the text element before it: the next string of the same PDF `TJ` operator, in the same size and direction, on the same baseline, starting where the previous string ended (between 0.15 of the font size before and 0.05 after). Elements that are merely close or on one line are not marked.
 
 ## Write annotations {#write}
 

@@ -406,6 +406,7 @@ fn render_page(
         pending_clip_rule: None,
         text: TextState::default(),
         node_counter: 0,
+        text_array_nodes: None,
         clip_counter: 0,
         mask_counter: 0,
         compatibility_depth: 0,
@@ -2020,6 +2021,9 @@ struct Interpreter<'a, 'page> {
     pending_clip_rule: Option<String>,
     text: TextState,
     node_counter: usize,
+    /// The ids of the text nodes the `TJ` array being shown has drawn so
+    /// far; `None` outside a `TJ` operator.
+    text_array_nodes: Option<Vec<String>>,
     clip_counter: usize,
     mask_counter: usize,
     compatibility_depth: usize,
@@ -3166,6 +3170,7 @@ impl Interpreter<'_, '_> {
             pending_clip_rule: None,
             text: TextState::default(),
             node_counter: self.node_counter,
+            text_array_nodes: None,
             clip_counter: self.clip_counter,
             mask_counter: self.mask_counter,
             compatibility_depth: self.compatibility_depth,
@@ -3785,8 +3790,12 @@ impl Interpreter<'_, '_> {
         } else {
             Paint::None
         };
+        let node_id = format!("pdf-text-{}-{}", self.page.number, self.node_counter);
+        if let Some(shown) = &mut self.text_array_nodes {
+            shown.push(node_id.clone());
+        }
         self.page.nodes.push(Node::Text {
-            id: format!("pdf-text-{}-{}", self.page.number, self.node_counter),
+            id: node_id,
             x: 0.0,
             y: 0.0,
             runs: vec![TextRun {
@@ -3962,6 +3971,7 @@ impl Interpreter<'_, '_> {
                 pending_clip_rule: None,
                 text: TextState::default(),
                 node_counter: self.node_counter,
+                text_array_nodes: None,
                 clip_counter: self.clip_counter,
                 mask_counter: self.mask_counter,
                 compatibility_depth: self.compatibility_depth,
@@ -4055,6 +4065,19 @@ impl Interpreter<'_, '_> {
         let Some(array) = operand.and_then(|object| object.as_array().ok()) else {
             return;
         };
+        // The strings of one array become separate text nodes. Record that
+        // one operator drew them, so that a number the array splits for
+        // kerning ("[(2,) -1.1 (0) -12.3 (5)] TJ") can be read as one.
+        let outer = self.text_array_nodes.replace(Vec::new());
+        self.show_text_array_items(array);
+        if let Some(shown) = std::mem::replace(&mut self.text_array_nodes, outer)
+            && shown.len() > 1
+        {
+            self.page.text_sequences.push(shown);
+        }
+    }
+
+    fn show_text_array_items(&mut self, array: &[Object]) {
         for item in array {
             if let Some(bytes) = string_bytes(Some(item)) {
                 self.show_text(bytes);
@@ -7333,6 +7356,7 @@ impl Interpreter<'_, '_> {
             pending_clip_rule: None,
             text: TextState::default(),
             node_counter: self.node_counter,
+            text_array_nodes: None,
             clip_counter: self.clip_counter,
             mask_counter: self.mask_counter,
             compatibility_depth: self.compatibility_depth,
