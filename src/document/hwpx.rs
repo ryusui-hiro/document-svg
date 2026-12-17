@@ -13,7 +13,6 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use quick_xml::Reader;
 use quick_xml::events::Event;
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, InlineHtmlImage, render_blocks_to_pages_with_warnings};
@@ -61,25 +60,15 @@ struct HwpxTable {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn looks_like_hwpx_archive(path: &Path) -> bool {
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let Ok(mut archive) = ZipArchive::new(file) else {
-        return false;
-    };
-    (0..archive.len()).take(MAX_HWPX_ENTRIES).any(|index| {
-        archive
-            .by_index(index)
-            .ok()
-            .and_then(|entry| {
-                let name = entry.name().ok()?;
-                Some(
-                    name.starts_with("Contents/section")
-                        && name.to_ascii_lowercase().ends_with(".xml"),
-                )
+    // Only the signature and the central directory are read.
+    ZipPackage::sniff(path, HWPX_ZIP_LIMITS)
+        .and_then(|package| package.entries().ok())
+        .is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                entry.name.starts_with("Contents/section")
+                    && entry.name.to_ascii_lowercase().ends_with(".xml")
             })
-            .unwrap_or(false)
-    })
+        })
 }
 
 pub(crate) fn convert(

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Cursor, Read, Seek};
+use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Component, Path, PathBuf};
 
 use quick_xml::Reader;
@@ -21,34 +21,9 @@ pub(crate) const MAX_ZIP_PACKAGE_ENTRIES: usize = 100_000;
 /// Real documents stay well under a hundred levels.
 pub(crate) const MAX_PACKAGE_XML_DEPTH: usize = 256;
 
-/// Bytes at the end of a file that hold the ZIP end-of-central-directory
-/// record: the 22-byte record and a comment of at most 65,535 bytes.
-const ZIP_END_RECORD_SPAN: u64 = 22 + 65_535;
-
-/// Whether a file can be a ZIP archive at all: its end-of-central-directory
-/// signature (`PK\x05\x06`) is in the span where a ZIP reader looks for it.
-///
-/// Format sniffers call this before they read or open an archive, so a file
-/// that is not a ZIP costs at most 64 KiB of reading instead of the whole
-/// file. Every file that `ZipArchive` can open passes, Zip64 included, since
-/// those keep the classic record too.
-pub(crate) fn may_be_zip_archive(path: &Path) -> bool {
-    let Ok(mut file) = File::open(path) else {
-        return false;
-    };
-    let Ok(length) = file.seek(std::io::SeekFrom::End(0)) else {
-        return false;
-    };
-    let span = length.min(ZIP_END_RECORD_SPAN);
-    if span < 22 || file.seek(std::io::SeekFrom::End(-(span as i64))).is_err() {
-        return false;
-    }
-    let mut tail = Vec::with_capacity(span as usize);
-    if file.take(span).read_to_end(&mut tail).is_err() {
-        return false;
-    }
-    tail.windows(4).any(|window| window == b"PK\x05\x06")
-}
+/// The four bytes a ZIP file starts with: the local header of its first
+/// entry. Every package format read here is written that way.
+const ZIP_LOCAL_HEADER_SIGNATURE: [u8; 4] = *b"PK\x03\x04";
 
 /// The size limits of one ZIP package.
 ///
@@ -128,6 +103,26 @@ impl ZipPackage<File> {
         }
         file.rewind()?;
         Self::from_reader_with_limits(file, limits)
+    }
+}
+
+impl ZipPackage<BufReader<File>> {
+    /// Open a file only to decide what format it is.
+    ///
+    /// `None` unless the file starts with the ZIP signature `PK\x03\x04` and
+    /// its central directory opens within `limits`. Only those four bytes and
+    /// the central directory are read, so a large file that is not a ZIP, or
+    /// is one of another format, costs next to nothing; the entries a sniffer
+    /// then reads are bounded by `limits` (or by [`Self::read_prefix`]).
+    pub fn sniff(path: &Path, limits: ZipLimits) -> Option<Self> {
+        let mut file = File::open(path).ok()?;
+        let mut signature = [0u8; 4];
+        file.read_exact(&mut signature).ok()?;
+        if signature != ZIP_LOCAL_HEADER_SIGNATURE {
+            return None;
+        }
+        file.rewind().ok()?;
+        Self::from_reader_with_limits(BufReader::new(file), limits).ok()
     }
 }
 
@@ -280,6 +275,27 @@ impl<R: Read + Seek> ZipPackage<R> {
         }
         self.expanded_bytes = self.expanded_bytes.saturating_add(bytes.len() as u64);
         check_xml_depth(name, &bytes)?;
+        Ok(Some(bytes))
+    }
+
+    /// At most `max_bytes` from the start of an entry, for a sniffer that
+    /// decides from the first bytes of a part. Nothing past `max_bytes` is
+    /// expanded, so the entry limit does not apply; what is read counts
+    /// towards the expanded total. `None` when the entry is missing.
+    pub fn read_prefix(&mut self, name: &str, max_bytes: u64) -> Result<Option<Vec<u8>>> {
+        let limit = max_bytes.min(self.limits.total_bytes.saturating_sub(self.expanded_bytes));
+        let entry = match self.archive.by_name(name) {
+            Ok(entry) => entry,
+            Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+            Err(error) => return Err(entry_error(name, error)),
+        };
+        let capacity = usize::try_from(entry.size().min(limit)).unwrap_or(0);
+        let mut bytes = Vec::with_capacity(capacity.min(8 * 1024 * 1024));
+        entry
+            .take(limit)
+            .read_to_end(&mut bytes)
+            .map_err(|error| unreadable_entry(name, error))?;
+        self.expanded_bytes = self.expanded_bytes.saturating_add(bytes.len() as u64);
         Ok(Some(bytes))
     }
 
@@ -539,7 +555,7 @@ mod tests {
 
     use super::{
         MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipEntryInfo, ZipLimits, ZipPackage,
-        invalid_archive, may_be_zip_archive, validate_zip_entry_count,
+        invalid_archive, validate_zip_entry_count,
     };
     use crate::error::Error;
 
@@ -770,34 +786,54 @@ mod tests {
     }
 
     #[test]
-    fn zip_tail_check_passes_archives_and_rejects_other_files() {
+    fn sniffing_reads_nothing_of_a_file_that_does_not_start_like_a_zip() {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         writer
             .start_file("a.txt", zip::write::SimpleFileOptions::default())
             .unwrap();
         writer.write_all(b"hello").unwrap();
-        writer.set_comment("x".repeat(60_000)).unwrap();
         let archive = writer.finish().unwrap().into_inner();
-
         let dir = tempfile::tempdir().unwrap();
-        let zip_path = dir.path().join("archive");
-        std::fs::write(&zip_path, &archive).unwrap();
-        assert!(may_be_zip_archive(&zip_path));
+        let open = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            ZipPackage::sniff(&path, limits(8, 16, 16))
+        };
+        let mut package = open("archive", &archive).unwrap();
+        assert!(package.contains("a.txt"));
+        assert_eq!(package.expanded_bytes(), 0);
 
-        let mut padded = vec![b'#'; 200_000];
+        // A ZIP behind other bytes, and text that only mentions the
+        // signature, are not sniffed as ZIP packages.
+        let mut padded = b"#!/bin/sh\n".to_vec();
         padded.extend_from_slice(&archive);
-        let padded_path = dir.path().join("self-extracting");
-        std::fs::write(&padded_path, &padded).unwrap();
-        assert!(may_be_zip_archive(&padded_path));
+        assert!(open("self-extracting", &padded).is_none());
+        assert!(open("notes", b"see PK\x03\x04 and PK\x05\x06").is_none());
+        // The signature alone is not enough: the directory must open.
+        assert!(open("broken", b"PK\x03\x04 and then nothing").is_none());
+        assert!(open("tiny", b"PK").is_none());
+        assert!(ZipPackage::sniff(&dir.path().join("missing"), limits(8, 16, 16)).is_none());
+        // More entries than the limit is not this format.
+        assert!(ZipPackage::sniff(&dir.path().join("archive"), limits(0, 16, 16)).is_none());
+    }
 
-        let text_path = dir.path().join("notes");
-        std::fs::write(&text_path, "PK\x03\x04 is how a ZIP starts".repeat(10_000)).unwrap();
-        assert!(!may_be_zip_archive(&text_path));
-
-        let tiny_path = dir.path().join("tiny");
-        std::fs::write(&tiny_path, b"PK\x05\x06").unwrap();
-        assert!(!may_be_zip_archive(&tiny_path));
-        assert!(!may_be_zip_archive(&dir.path().join("missing")));
+    #[test]
+    fn a_prefix_read_expands_no_more_than_it_asks_for() {
+        let mut package = package(&[("big.xml", &[b'x'; 64])], limits(8, 16, 40));
+        // The entry is over its limit, but only the prefix is expanded.
+        assert_eq!(
+            package.read_prefix("big.xml", 10).unwrap().unwrap(),
+            [b'x'; 10]
+        );
+        assert_eq!(package.expanded_bytes(), 10);
+        assert_eq!(package.read_prefix("missing.xml", 10).unwrap(), None);
+        // The total still bounds what a prefix read may expand.
+        assert_eq!(
+            package.read_prefix("big.xml", 64).unwrap().unwrap().len(),
+            30
+        );
+        assert_eq!(package.expanded_bytes(), 40);
+        assert_eq!(package.read_prefix("big.xml", 64).unwrap().unwrap(), b"");
     }
 
     #[test]

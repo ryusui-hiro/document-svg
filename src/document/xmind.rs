@@ -9,7 +9,6 @@ use std::path::Path;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde_json::Value;
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages_with_warnings};
@@ -31,25 +30,60 @@ const MAX_XMIND_XML_DEPTH: usize = 256;
 const MAX_XMIND_TOPICS: usize = 200_000;
 const MAX_XMIND_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
+/// How much of `content.xml` or `content.json` is read to tell an XMind map
+/// from another ZIP package that has a part of that name.
+const XMIND_SNIFF_BYTES: u64 = 256 * 1024;
+
+/// Whether a ZIP file is an XMind map, by XMind's own markers rather than
+/// by part names alone (ODF packages, for one, also have a `content.xml`):
+/// a `content.xml` whose root element is XMind's `xmap-content` (XMind 8,
+/// and the compatibility copy newer versions keep), or a `content.json`
+/// that holds a sheet's `rootTopic` (XMind Zen and later).
+///
+/// Only the signature, the central directory and the start of those parts
+/// are read.
 pub(crate) fn looks_like_xmind_archive(path: &Path) -> bool {
-    let Ok(file) = std::fs::File::open(path) else {
+    let Some(mut package) = ZipPackage::sniff(path, XMIND_ZIP_LIMITS) else {
         return false;
     };
-    let Ok(mut archive) = ZipArchive::new(file) else {
-        return false;
-    };
-    (0..archive.len()).take(MAX_XMIND_ENTRIES).any(|index| {
-        archive
-            .by_index(index)
-            .ok()
-            .and_then(|entry| {
-                entry
-                    .name()
-                    .ok()
-                    .map(|name| matches!(name.as_ref(), "content.xml" | "content.json"))
-            })
-            .unwrap_or(false)
-    })
+    if package
+        .read_prefix("content.xml", XMIND_SNIFF_BYTES)
+        .ok()
+        .flatten()
+        .is_some_and(|prefix| xml_root_is_xmap_content(&prefix))
+    {
+        return true;
+    }
+    package
+        .read_prefix("content.json", XMIND_SNIFF_BYTES)
+        .ok()
+        .flatten()
+        .is_some_and(|prefix| json_holds_root_topic(&prefix))
+}
+
+/// Whether the first element of an XML document (or of its start) is
+/// XMind's `xmap-content`.
+fn xml_root_is_xmap_content(prefix: &[u8]) -> bool {
+    let mut reader = Reader::from_reader(prefix);
+    let mut buffer = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buffer) {
+            Ok(Event::Start(element) | Event::Empty(element)) => {
+                return local_name(element.name().as_ref()) == b"xmap-content";
+            }
+            Ok(Event::DocType(_) | Event::Eof) | Err(_) => return false,
+            Ok(_) => {}
+        }
+        buffer.clear();
+    }
+}
+
+/// Whether the start of a JSON document is an XMind sheet list (or sheet):
+/// an array or object that names a `rootTopic`.
+fn json_holds_root_topic(prefix: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(prefix);
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    (text.starts_with('[') || text.starts_with('{')) && text.contains("\"rootTopic\"")
 }
 
 pub(crate) fn convert(
@@ -241,4 +275,73 @@ fn visit_json_topic(
 
 fn clean_text(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::io::Write;
+
+    use super::looks_like_xmind_archive;
+
+    fn sniff(parts: &[(&str, &[u8])]) -> bool {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("package");
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (name, data) in parts {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(data).unwrap();
+        }
+        writer.finish().unwrap();
+        looks_like_xmind_archive(&path)
+    }
+
+    #[test]
+    fn xmind_maps_are_recognised_by_their_own_markers() {
+        // XMind 8: content.xml with XMind's root element.
+        assert!(sniff(&[(
+            "content.xml",
+            b"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- map -->\n<xmap-content xmlns=\"urn:xmind:xmap:xmlns:content:2.0\"><sheet/></xmap-content>"
+        )]));
+        // XMind Zen: content.json, a list of sheets or a single sheet.
+        assert!(sniff(&[(
+            "content.json",
+            br#" [{"id":"s","class":"sheet","rootTopic":{"title":"Map"}}]"#
+        )]));
+        assert!(sniff(&[(
+            "content.json",
+            br#"{"rootTopic":{"title":"Map"}}"#
+        )]));
+        // Zen keeps a content.xml for older readers; either part is enough.
+        assert!(sniff(&[
+            ("content.json", br#"[{"rootTopic":{}}]"#),
+            ("content.xml", b"<xmap-content/>"),
+        ]));
+    }
+
+    #[test]
+    fn other_zip_packages_with_a_content_part_are_not_xmind() {
+        // A ZIP that merely has a content.xml.
+        assert!(!sniff(&[(
+            "content.xml",
+            b"<?xml version=\"1.0\"?><data/>"
+        )]));
+        // ODF content without its mimetype entry.
+        assert!(!sniff(&[(
+            "content.xml",
+            b"<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\"/>"
+        )]));
+        // XMind's root element named only further down, or in a comment.
+        assert!(!sniff(&[(
+            "content.xml",
+            b"<!-- <xmap-content> --><root><xmap-content/></root>"
+        )]));
+        assert!(!sniff(&[("content.xml", b"<!DOCTYPE x><xmap-content/>")]));
+        // JSON without a root topic, or not JSON at all.
+        assert!(!sniff(&[("content.json", br#"{"items":[1,2,3]}"#)]));
+        assert!(!sniff(&[("content.json", br#"see "rootTopic""#)]));
+        assert!(!sniff(&[("content.txt", b"<xmap-content/>")]));
+        assert!(!sniff(&[]));
+    }
 }

@@ -7,8 +7,6 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use zip::ZipArchive;
-
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
@@ -69,35 +67,18 @@ impl PageConsumer for OmexPageSink<'_> {
 }
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
-    // Reading the whole file only to find it is not a ZIP is costly.
-    if !crate::ooxml::may_be_zip_archive(path) {
+    if std::fs::metadata(path).map_or(true, |metadata| metadata.len() > MAX_OMEX_BYTES) {
         return false;
     }
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if metadata.len() > MAX_OMEX_BYTES {
-        return false;
-    }
-    let Ok(bytes) = read_limited_file(path, MAX_OMEX_BYTES, "OMEX sniff") else {
-        return false;
-    };
-    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
-        return false;
-    };
-    if archive.len() > MAX_OMEX_ENTRIES {
-        return false;
-    }
-    (0..archive.len()).any(|index| {
-        archive
-            .by_index(index)
-            .ok()
-            .and_then(|entry| {
-                let name = entry.name().ok()?.to_ascii_lowercase();
-                Some(name == "manifest.xml" || name == "meta-inf/manifest.xml")
+    // Only the signature and the central directory are read.
+    ZipPackage::sniff(path, OMEX_ZIP_LIMITS)
+        .and_then(|package| package.entries().ok())
+        .is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                let name = entry.name.to_ascii_lowercase();
+                name == "manifest.xml" || name == "meta-inf/manifest.xml"
             })
-            .unwrap_or(false)
-    })
+        })
 }
 
 pub(crate) fn convert(

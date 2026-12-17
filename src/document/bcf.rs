@@ -4,11 +4,8 @@
 //! IFC models. This adapter reads only small XML metadata entries; snapshots,
 //! referenced models, document URLs and collaboration actions remain inert.
 
-use std::fs::File;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
-
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
@@ -34,45 +31,23 @@ const MAX_BCF_ROWS: usize = 100_000;
 const MAX_BCF_DISPLAY_BYTES: usize = 512;
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if metadata.len() > MAX_BCF_BYTES {
+    if std::fs::metadata(path).map_or(true, |metadata| metadata.len() > MAX_BCF_BYTES) {
         return false;
     }
-    let Ok(mut file) = File::open(path) else {
+    // Only the signature and the central directory are read.
+    let Some(package) = ZipPackage::sniff(path, BCF_ZIP_LIMITS) else {
         return false;
     };
-    let mut signature = [0_u8; 4];
-    if file.read_exact(&mut signature).is_err() || signature != [0x50, 0x4b, 0x03, 0x04] {
-        return false;
-    }
-    let Ok(bytes) = read_limited_file(path, MAX_BCF_BYTES, "BCFZIP sniff") else {
+    let Ok(entries) = package.entries() else {
         return false;
     };
-    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
-        return false;
-    };
-    if archive.len() > MAX_BCF_ENTRIES {
-        return false;
-    }
-    let mut has_version = false;
-    let mut has_markup = false;
-    for index in 0..archive.len() {
-        let Ok(entry) = archive.by_index(index) else {
-            return false;
-        };
-        let Ok(name) = entry.name() else {
-            return false;
-        };
-        let name = name.to_ascii_lowercase();
+    let names = entries.iter().map(|entry| entry.name.to_ascii_lowercase());
+    let (mut has_version, mut has_markup) = (false, false);
+    for name in names {
         has_version |= name == "bcf.version";
         has_markup |= name.ends_with("markup.bcf");
-        if has_version && has_markup {
-            return true;
-        }
     }
-    false
+    has_version && has_markup
 }
 
 struct BcfPageSink<'a> {

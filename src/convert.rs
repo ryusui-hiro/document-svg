@@ -2922,7 +2922,8 @@ fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
 /// for another ZIP-based format that also stores a `content.xml`.
 fn odf_package_format(path: &Path) -> Option<SourceFormat> {
     const MIMETYPE_LIMIT: u64 = 256;
-    let mut package = crate::ooxml::ZipPackage::open(path, MIMETYPE_LIMIT).ok()?;
+    let mut package =
+        crate::ooxml::ZipPackage::sniff(path, crate::ooxml::ZipLimits::per_entry(MIMETYPE_LIMIT))?;
     let bytes = package.read_limited("mimetype", MIMETYPE_LIMIT).ok()?;
     let mimetype = std::str::from_utf8(&bytes).ok()?.trim();
     let kind = mimetype
@@ -4967,6 +4968,134 @@ mod tests {
             fs::copy(root.join(fixture), &bare).unwrap();
             assert_eq!(SourceFormat::detect(&bare).unwrap(), expected, "{fixture}");
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn zip_sniffers_need_the_zip_signature_at_the_start_of_the_file() {
+        use std::io::Write;
+        fn package(parts: &[(&str, &str)]) -> Vec<u8> {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in parts {
+                writer
+                    .start_file(*name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(data.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap().into_inner()
+        }
+        /// (format, its sniffer, the parts of a minimal package of it)
+        type Case = (
+            &'static str,
+            fn(&Path) -> bool,
+            &'static [(&'static str, &'static str)],
+        );
+        const AASX_RELS: &str = r#"<Relationships><Relationship Id="r" Type="http://admin-shell.io/aasx/relationships/aasx-origin" Target="/aasx/aasx-origin"/></Relationships>"#;
+        let cases: &[Case] = &[
+            (
+                "AASX",
+                crate::document::aasx::looks_like_archive,
+                &[("_rels/.rels", AASX_RELS)],
+            ),
+            (
+                "BCF",
+                crate::document::bcf::looks_like_archive,
+                &[("bcf.version", "<Version/>"), ("t/markup.bcf", "<Markup/>")],
+            ),
+            (
+                "IDML",
+                crate::document::idml::looks_like_archive,
+                &[("designmap.xml", "<Document/>")],
+            ),
+            (
+                "OMEX",
+                crate::document::omex::looks_like_archive,
+                &[("manifest.xml", "<omexManifest/>")],
+            ),
+            (
+                "HWPX",
+                crate::document::hwpx::looks_like_hwpx_archive,
+                &[("Contents/section0.xml", "<sec/>")],
+            ),
+            (
+                "XMind",
+                crate::document::xmind::looks_like_xmind_archive,
+                &[("content.xml", "<xmap-content/>")],
+            ),
+            (
+                "WACZ",
+                crate::document::wacz::looks_like_archive,
+                &[("datapackage.json", "{}"), ("pages/pages.jsonl", "")],
+            ),
+            (
+                "iWork",
+                crate::document::iwork::looks_like_archive,
+                &[("Index/Document.iwa", "")],
+            ),
+        ];
+        let directory = tempfile::tempdir().unwrap();
+        for (index, (format, sniffer, parts)) in cases.iter().enumerate() {
+            let archive = package(parts);
+            let path = directory.path().join(format!("plain{index}"));
+            fs::write(&path, &archive).unwrap();
+            assert!(sniffer(&path), "{format}: the package itself");
+            // The same package behind other bytes is not taken for one: the
+            // file is not read past its first four bytes.
+            let mut prefixed = b"MZ not a zip header".to_vec();
+            prefixed.extend_from_slice(&archive);
+            let path = directory.path().join(format!("prefixed{index}"));
+            fs::write(&path, &prefixed).unwrap();
+            assert!(!sniffer(&path), "{format}: a package behind other bytes");
+            let path = directory.path().join(format!("text{index}"));
+            fs::write(&path, "designmap.xml manifest.xml content.xml PK\x05\x06").unwrap();
+            assert!(!sniffer(&path), "{format}: text");
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_zip_with_another_formats_content_xml_is_not_sniffed_as_xmind() {
+        use std::io::Write;
+        let directory = tempfile::tempdir().unwrap();
+        let write = |name: &str, parts: &[(&str, &str)]| {
+            let path = directory.path().join(name);
+            let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            for (part, data) in parts {
+                writer
+                    .start_file(*part, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(data.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap();
+            path
+        };
+        let other = write(
+            "other",
+            &[(
+                "content.xml",
+                "<?xml version=\"1.0\"?><data><topic/></data>",
+            )],
+        );
+        assert_ne!(SourceFormat::detect(&other).ok(), Some(SourceFormat::Xmind));
+        let odf_without_mimetype = write(
+            "odf",
+            &[(
+                "content.xml",
+                "<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\"/>",
+            )],
+        );
+        assert_ne!(
+            SourceFormat::detect(&odf_without_mimetype).ok(),
+            Some(SourceFormat::Xmind)
+        );
+        let xmind = write(
+            "map",
+            &[(
+                "content.xml",
+                "<xmap-content xmlns=\"urn:xmind:xmap:xmlns:content:2.0\"><sheet/></xmap-content>",
+            )],
+        );
+        assert_eq!(SourceFormat::detect(&xmind).unwrap(), SourceFormat::Xmind);
     }
 
     #[test]

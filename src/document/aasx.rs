@@ -77,25 +77,11 @@ impl PageConsumer for AasxPageSink<'_> {
 }
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
-    // Reading the whole file only to find it is not a ZIP is costly.
-    if !crate::ooxml::may_be_zip_archive(path) {
+    if std::fs::metadata(path).map_or(true, |metadata| metadata.len() > MAX_AASX_BYTES) {
         return false;
     }
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if metadata.len() > MAX_AASX_BYTES {
-        return false;
-    }
-    let Ok(bytes) = read_limited_file(path, MAX_AASX_BYTES, "AASX sniff") else {
-        return false;
-    };
-    looks_like_bytes(&bytes)
-}
-
-fn looks_like_bytes(bytes: &[u8]) -> bool {
-    let Ok(mut package) = ZipPackage::from_reader_with_limits(Cursor::new(bytes), AASX_ZIP_LIMITS)
-    else {
+    // Only the signature, the central directory and `_rels/.rels` are read.
+    let Some(mut package) = ZipPackage::sniff(path, AASX_ZIP_LIMITS) else {
         return false;
     };
     let Ok(data) = package.read("_rels/.rels") else {
