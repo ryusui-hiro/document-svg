@@ -9,7 +9,7 @@ use rusqlite::limits::Limit;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{Value, json};
 
-use crate::convert::{ConvertOptions, PageConsumer};
+use crate::convert::{ConvertOptions, PageConsumer, looks_like_geopackage_prefix};
 use crate::error::{Error, Result};
 use crate::ir::Page;
 
@@ -75,12 +75,6 @@ impl PageConsumer for SequentialPageConsumer<'_> {
         self.next_number += 1;
         self.output.consume(page)
     }
-}
-
-pub(crate) fn looks_like_geopackage_prefix(bytes: &[u8]) -> bool {
-    bytes.len() >= 72
-        && bytes.starts_with(b"SQLite format 3\0")
-        && matches!(&bytes[68..72], b"GPKG" | b"GP10" | b"GP11")
 }
 
 pub(crate) fn convert(
@@ -983,16 +977,6 @@ mod tests {
             wkb.extend(y.to_le_bytes());
         }
         wkb
-    }
-
-    #[test]
-    fn detects_geo_package_sqlite_header_without_filename_extension() {
-        let mut prefix = vec![0; 72];
-        prefix[..16].copy_from_slice(b"SQLite format 3\0");
-        prefix[68..72].copy_from_slice(b"GPKG");
-        assert!(looks_like_geopackage_prefix(&prefix));
-        prefix[68..72].copy_from_slice(b"SQLT");
-        assert!(!looks_like_geopackage_prefix(&prefix));
     }
 
     #[test]
