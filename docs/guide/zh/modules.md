@@ -209,6 +209,7 @@ cargo test --locked --test conversion drawio
 | 为没有外观的注释绘制的外观：自由文本、线、多边形、墨迹、线端 | `src/pdf/annotation.rs` |
 | CMap：ToUnicode 映射表和嵌入的 CID CMap | `src/pdf/cmap.rs` |
 | 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
+| 文档和页面的信息：继承的页面框、用户单位、资源和页面矩阵、隐藏的可选内容、地理空间视口、嵌入文件、签名、XFA | `src/pdf/document.rs` |
 | 渐变、传递函数和色调使用的函数（采样、指数、拼接、计算器） | `src/pdf/function.rs` |
 | 图像样本：PNG 预测器、补足到声明大小、模板蒙版、JPX 遮罩色、带软蒙版的重采样 | `src/pdf/image.rs` |
 | 图像数据：内嵌图像、CCITT 传真及损坏行的修复、JBIG2、JPEG、色键蒙版、软蒙版及其传递函数 | `src/pdf/codec.rs` |
