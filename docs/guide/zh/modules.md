@@ -202,15 +202,33 @@ cargo test --locked --test conversion drawio
 | 要修改 | 去这里找 |
 |---|---|
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
+| 内容流解释器：在页面预算内执行操作并分派各运算符；其他方法每类运算符一个文件 | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
+| 解释器的文字运算符：移动文字位置、显示字符串及其步进、Type3 字形、文字裁剪 | `src/pdf/interpreter/text.rs` |
+| 解释器的路径绘制运算符：当前路径的填充和描边、`W` 与 `W*` 设置的裁剪 | `src/pdf/interpreter/path.rs` |
+| 解释器的颜色运算符：色彩空间、当前颜色、由图案生成的填充（渐变、函数渐变和网格渐变、平铺图案） | `src/pdf/interpreter/color.rs` |
+| 解释器的渐变运算符 `sh`：覆盖当前裁剪的渐变、函数渐变、两圆互不包含的径向渐变、网格渐变 | `src/pdf/interpreter/shading.rs` |
+| 解释器中由 `Do` 绘制的表单 XObject：查找、可选内容、在其矩阵、裁剪、组和软蒙版中绘制表单 | `src/pdf/interpreter/xobject.rs` |
+| 解释器中由 `Do` 和内嵌图像绘制的图像：按过滤器和色彩空间解码样本、JPX 图像及其软蒙版、图像蒙版、图像节点 | `src/pdf/interpreter/image.rs` |
+| 解释器的注释：把链接记录为超链接并绘制边框、放在注释矩形中的外观流、没有外观的注释和表单字段的替代绘制 | `src/pdf/interpreter/annotation.rs` |
+| 解释器中由 `d` 和 `gs` 设置的图形状态参数：虚线样式、ExtGState 的条目、ExtGState 设置的软蒙版 | `src/pdf/interpreter/ext_gstate.rs` |
+| 解释器的命名资源：从内向外在当前内容流的资源字典中按名称查找 | `src/pdf/interpreter/resource.rs` |
+| 解释器的可选内容：判断组或成员资格字典（含可见性表达式）是否可见，用于标记内容、XObject 和注释 | `src/pdf/interpreter/optional_content.rs` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
 | 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
+| 字体名：去掉子集标记的名称、CSS 字体栈、符号字体的替代、是否把文字绘制为轮廓 | `src/pdf/font_name.rs` |
+| 表单字段：选项、用于显示的文本字符串、默认外观字符串及其填充颜色 | `src/pdf/form.rs` |
 | 读取与修复损坏的文件：重建交叉引用表、流长度、加密过滤器 | `src/pdf/load.rs` |
 | 为没有外观的注释绘制的外观：自由文本、线、多边形、墨迹、线端 | `src/pdf/annotation.rs` |
+| 已绘制节点的混合模式、挖空组和亮度蒙版 | `src/pdf/blend.rs` |
 | CMap：ToUnicode 映射表和嵌入的 CID CMap | `src/pdf/cmap.rs` |
 | 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
+| 内容流：ASCIIHex 及页面预算内的宽松解码、在运算符边界切分长流、注释、记号查找 | `src/pdf/content.rs` |
+| 文档和页面的信息：继承的页面框、用户单位、资源和页面矩阵、隐藏的可选内容、地理空间视口、嵌入文件、签名、XFA | `src/pdf/document.rs` |
 | 渐变、传递函数和色调使用的函数（采样、指数、拼接、计算器） | `src/pdf/function.rs` |
 | 图像样本：PNG 预测器、补足到声明大小、模板蒙版、JPX 遮罩色、带软蒙版的重采样 | `src/pdf/image.rs` |
+| 图像数据：内嵌图像、CCITT 传真及损坏行的修复、JBIG2、JPEG、色键蒙版、软蒙版及其传递函数 | `src/pdf/codec.rs` |
 | 网格渐变：读取三角形和面片网格并切成三角形 | `src/pdf/mesh.rs` |
+| 渐变：轴向和径向渐变的延伸、按单元格绘制的函数渐变、两圆互不包含的径向渐变、网格三角形的节点 | `src/pdf/shading.rs` |
 | 单元测试用的字体 | `src/pdf/font_test_data.rs` |
 | 测试 | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | 示例 | `samples/source/sample.pdf`，由 `scripts/make_samples.py` 中的 `build_pdf` 生成 |

@@ -202,15 +202,33 @@ cargo test --locked --test conversion drawio
 | 変えたいもの | 見る場所 |
 |---|---|
 | ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
+| コンテンツストリームの解釈器。ページの上限内での演算の実行と演算子の振り分け。ほかのメソッドは演算子の種類ごとに 1 ファイル | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
+| 解釈器の文字の演算子。文字の位置の移動、文字列の表示と送り幅、Type3 の字形、文字によるクリップ | `src/pdf/interpreter/text.rs` |
+| 解釈器のパスを塗る演算子。現在のパスの塗りと線、`W` と `W*` が付けるクリップ | `src/pdf/interpreter/path.rs` |
+| 解釈器の色の演算子。色空間、現在の色、模様から作る塗り（グラデーション、関数とメッシュのシェーディング、タイルの模様） | `src/pdf/interpreter/color.rs` |
+| 解釈器のシェーディングの演算子 `sh`。現在のクリップを塗るグラデーション、関数、円が互いに含まれない放射状、メッシュのシェーディング | `src/pdf/interpreter/shading.rs` |
+| 解釈器の `Do` で描くフォーム XObject。探し方、オプションコンテンツ、行列、クリップ、グループ、ソフトマスクの中でフォームを描く処理 | `src/pdf/interpreter/xobject.rs` |
+| 解釈器の `Do` とインライン画像で描く画像。フィルターと色空間ごとのサンプルの復号、JPX 画像とそのソフトマスク、画像マスク、画像のノード | `src/pdf/interpreter/image.rs` |
+| 解釈器の注釈。リンクをハイパーリンクとして記録し枠を描く処理、注釈の矩形に置く外観ストリーム、外観のない注釈と入力欄の代わりの描画 | `src/pdf/interpreter/annotation.rs` |
+| 解釈器の `d` と `gs` で決まるグラフィックス状態。破線の模様、ExtGState の項目、ExtGState が付けるソフトマスク | `src/pdf/interpreter/ext_gstate.rs` |
+| 解釈器の名前付きリソース。現在のコンテンツストリームのリソース辞書を内側から順に名前で引く処理 | `src/pdf/interpreter/resource.rs` |
+| 解釈器のオプションコンテンツ。グループやメンバーシップ辞書が見えるかどうか（可視性の式を含む）を、マークされたコンテンツ、XObject、注釈について判定する処理 | `src/pdf/interpreter/optional_content.rs` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
 | フォント。エンコーディング、文字幅、CMap から文字の読み方を組み立て、埋め込みフォントの字形を輪郭にする | `src/pdf/font.rs` |
+| フォント名。サブセットの印を外した名前、CSS のフォントの並び、記号フォントの代わり、文字を輪郭で描くかどうか | `src/pdf/font_name.rs` |
+| 入力欄。選択肢、表示用の文字列、既定の外観の文字列とその塗りの色 | `src/pdf/form.rs` |
 | 読み込みと壊れたファイルの修復。相互参照表の作り直し、ストリームの長さ、暗号フィルター | `src/pdf/load.rs` |
 | 外観を持たない注釈に描く外観。フリーテキスト、線、多角形、インク、線の端 | `src/pdf/annotation.rs` |
+| 描いたノードの描画モード、ノックアウトグループ、輝度マスク | `src/pdf/blend.rs` |
 | CMap。ToUnicode の対応表と埋め込みの CID CMap | `src/pdf/cmap.rs` |
 | 色空間。成分の数と sRGB への変換 | `src/pdf/color.rs` |
+| コンテンツストリーム。ASCIIHex とページの上限内での寛容な復号、長いストリームを演算子の境目で区切る処理、コメント、トークンの検索 | `src/pdf/content.rs` |
+| 文書とページの情報。継承されるページの箱、ユーザー単位、リソースとページの行列、隠すオプションコンテンツ、地理空間のビューポート、埋め込みファイル、署名、XFA | `src/pdf/document.rs` |
 | シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
 | 画像のサンプル。PNG 予測子、大きさまでの補い、ステンシルマスク、JPX のマット、ソフトマスク付きの縮小拡大 | `src/pdf/image.rs` |
+| 画像のデータ。インライン画像、CCITT ファクスと壊れた行の修復、JBIG2、JPEG、カラーキーのマスク、ソフトマスクとその転送関数 | `src/pdf/codec.rs` |
 | メッシュのシェーディング。三角形とパッチのメッシュを読み、三角形に分ける | `src/pdf/mesh.rs` |
+| シェーディング。軸方向と放射状のグラデーションの延長、関数によるシェーディングをセルで描く処理、円が互いに含まれない放射状のシェーディング、メッシュの三角形のノード | `src/pdf/shading.rs` |
 | 単体テスト用のフォント | `src/pdf/font_test_data.rs` |
 | テスト | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | サンプル | `samples/source/sample.pdf`。`scripts/make_samples.py` の `build_pdf` で作ります |

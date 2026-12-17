@@ -202,15 +202,33 @@ cargo test --locked --test conversion drawio
 | To change | Look in |
 |---|---|
 | Pages, content streams, text, images, annotations | `src/pdf.rs`: `convert` for files, `convert_bytes` for memory |
+| Content stream interpreter: running operations within the page budget and dispatching each operator; its other methods, one file for each kind of operator | `src/pdf/interpreter.rs`, `src/pdf/interpreter/` |
+| Interpreter, text operators: moving the text position, showing strings and their advances, Type3 glyphs, text clips | `src/pdf/interpreter/text.rs` |
+| Interpreter, path painting: filling and stroking the current path, the clip that `W` and `W*` install | `src/pdf/interpreter/path.rs` |
+| Interpreter, colour operators: colour spaces, the current colour, patterns turned into paints (gradients, function-based and mesh shadings, tiling patterns) | `src/pdf/interpreter/color.rs` |
+| Interpreter, the shading operator `sh`: gradients over the current clip, function-based, non-nested radial and mesh shadings | `src/pdf/interpreter/shading.rs` |
+| Interpreter, form XObjects drawn by `Do`: lookup, optional content, the form drawn inside its matrix, clip, group and soft mask | `src/pdf/interpreter/xobject.rs` |
+| Interpreter, images drawn by `Do` and inline images: samples of each filter and colour space, JPX images and their soft masks, image masks, the image node | `src/pdf/interpreter/image.rs` |
+| Interpreter, annotations: links recorded as hyperlinks with their borders, appearance streams in the annotation rectangle, fallbacks for annotations and form fields without one | `src/pdf/interpreter/annotation.rs` |
+| Interpreter, graphics state parameters set by `d` and `gs`: the dash pattern, ExtGState entries, the soft mask an ExtGState installs | `src/pdf/interpreter/ext_gstate.rs` |
+| Interpreter, named resources: a name looked up in the resource dictionaries of the current content stream, innermost first | `src/pdf/interpreter/resource.rs` |
+| Interpreter, optional content: whether a group or membership dictionary is visible, with visibility expressions, for marked content, XObjects and annotations | `src/pdf/interpreter/optional_content.rs` |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
+| Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |
+| Form fields: choice options, text strings for display, the default appearance string and its fill colours | `src/pdf/form.rs` |
 | Loading and repairing damaged files: cross-reference rebuild, stream lengths, crypt filters | `src/pdf/load.rs` |
 | Appearances drawn for annotations that have none: free text, lines, polygons, ink, line endings | `src/pdf/annotation.rs` |
+| Blend modes, knockout groups and luminosity masks on the drawn nodes | `src/pdf/blend.rs` |
 | CMaps: ToUnicode maps and embedded CID CMaps | `src/pdf/cmap.rs` |
 | Colour spaces: component counts and conversion to sRGB | `src/pdf/color.rs` |
+| Content streams: ASCIIHex and lenient decoding within the page budget, chunking long streams at operator boundaries, comments, token search | `src/pdf/content.rs` |
+| Document and page facts: inherited page boxes, user unit, resources and page matrix, hidden optional content, geospatial viewports, embedded files, signatures, XFA | `src/pdf/document.rs` |
 | Functions for shadings, transfer functions and tints (sampled, exponential, stitching, calculator) | `src/pdf/function.rs` |
 | Image samples: PNG predictors, padding to size, stencil masks, JPX matte, resampling with a soft mask | `src/pdf/image.rs` |
+| Image data: inline images, CCITT fax and the repair of damaged rows, JBIG2, JPEG, colour-key masks, soft masks and their transfer functions | `src/pdf/codec.rs` |
 | Mesh shadings: reading triangle and patch meshes and cutting them into triangles | `src/pdf/mesh.rs` |
+| Shadings: extending axial and radial gradients, function-based shadings drawn as cells, radial shadings whose circles do not contain each other, nodes for mesh triangles | `src/pdf/shading.rs` |
 | Fonts made for unit tests | `src/pdf/font_test_data.rs` |
 | Tests | `tests/conversion.rs` (`pdf`), `tests/visual_verification.rs` (`pdf`), `tests/reverse.rs` (`pdf`) |
 | Sample | `samples/source/sample.pdf`, from `build_pdf` in `scripts/make_samples.py` |
