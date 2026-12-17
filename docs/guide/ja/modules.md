@@ -202,7 +202,7 @@ cargo test --locked --test conversion drawio
 | 変えたいもの | 見る場所 |
 |---|---|
 | ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
-| コンテンツストリームの解釈器のメソッド。演算子の種類ごとに 1 ファイル | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
+| コンテンツストリームの解釈器。ページの上限内での演算の実行と演算子の振り分け。ほかのメソッドは演算子の種類ごとに 1 ファイル | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
 | 解釈器の文字の演算子。文字の位置の移動、文字列の表示と送り幅、Type3 の字形、文字によるクリップ | `src/pdf/interpreter/text.rs` |
 | 解釈器のパスを塗る演算子。現在のパスの塗りと線、`W` と `W*` が付けるクリップ | `src/pdf/interpreter/path.rs` |
 | 解釈器の色の演算子。色空間、現在の色、模様から作る塗り（グラデーション、関数とメッシュのシェーディング、タイルの模様） | `src/pdf/interpreter/color.rs` |
@@ -211,6 +211,8 @@ cargo test --locked --test conversion drawio
 | 解釈器の `Do` とインライン画像で描く画像。フィルターと色空間ごとのサンプルの復号、JPX 画像とそのソフトマスク、画像マスク、画像のノード | `src/pdf/interpreter/image.rs` |
 | 解釈器の注釈。リンクをハイパーリンクとして記録し枠を描く処理、注釈の矩形に置く外観ストリーム、外観のない注釈と入力欄の代わりの描画 | `src/pdf/interpreter/annotation.rs` |
 | 解釈器の `d` と `gs` で決まるグラフィックス状態。破線の模様、ExtGState の項目、ExtGState が付けるソフトマスク | `src/pdf/interpreter/ext_gstate.rs` |
+| 解釈器の名前付きリソース。現在のコンテンツストリームのリソース辞書を内側から順に名前で引く処理 | `src/pdf/interpreter/resource.rs` |
+| 解釈器のオプションコンテンツ。グループやメンバーシップ辞書が見えるかどうか（可視性の式を含む）を、マークされたコンテンツ、XObject、注釈について判定する処理 | `src/pdf/interpreter/optional_content.rs` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
 | フォント。エンコーディング、文字幅、CMap から文字の読み方を組み立て、埋め込みフォントの字形を輪郭にする | `src/pdf/font.rs` |
 | フォント名。サブセットの印を外した名前、CSS のフォントの並び、記号フォントの代わり、文字を輪郭で描くかどうか | `src/pdf/font_name.rs` |

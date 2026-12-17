@@ -202,7 +202,7 @@ cargo test --locked --test conversion drawio
 | 要修改 | 去这里找 |
 |---|---|
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
-| 内容流解释器的方法：每类运算符一个文件 | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
+| 内容流解释器：在页面预算内执行操作并分派各运算符；其他方法每类运算符一个文件 | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
 | 解释器的文字运算符：移动文字位置、显示字符串及其步进、Type3 字形、文字裁剪 | `src/pdf/interpreter/text.rs` |
 | 解释器的路径绘制运算符：当前路径的填充和描边、`W` 与 `W*` 设置的裁剪 | `src/pdf/interpreter/path.rs` |
 | 解释器的颜色运算符：色彩空间、当前颜色、由图案生成的填充（渐变、函数渐变和网格渐变、平铺图案） | `src/pdf/interpreter/color.rs` |
@@ -211,6 +211,8 @@ cargo test --locked --test conversion drawio
 | 解释器中由 `Do` 和内嵌图像绘制的图像：按过滤器和色彩空间解码样本、JPX 图像及其软蒙版、图像蒙版、图像节点 | `src/pdf/interpreter/image.rs` |
 | 解释器的注释：把链接记录为超链接并绘制边框、放在注释矩形中的外观流、没有外观的注释和表单字段的替代绘制 | `src/pdf/interpreter/annotation.rs` |
 | 解释器中由 `d` 和 `gs` 设置的图形状态参数：虚线样式、ExtGState 的条目、ExtGState 设置的软蒙版 | `src/pdf/interpreter/ext_gstate.rs` |
+| 解释器的命名资源：从内向外在当前内容流的资源字典中按名称查找 | `src/pdf/interpreter/resource.rs` |
+| 解释器的可选内容：判断组或成员资格字典（含可见性表达式）是否可见，用于标记内容、XObject 和注释 | `src/pdf/interpreter/optional_content.rs` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
 | 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
 | 字体名：去掉子集标记的名称、CSS 字体栈、符号字体的替代、是否把文字绘制为轮廓 | `src/pdf/font_name.rs` |

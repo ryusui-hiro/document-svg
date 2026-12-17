@@ -202,7 +202,7 @@ cargo test --locked --test conversion drawio
 | To change | Look in |
 |---|---|
 | Pages, content streams, text, images, annotations | `src/pdf.rs`: `convert` for files, `convert_bytes` for memory |
-| Content stream interpreter: its methods, one file for each kind of operator | `src/pdf/interpreter.rs`, `src/pdf/interpreter/` |
+| Content stream interpreter: running operations within the page budget and dispatching each operator; its other methods, one file for each kind of operator | `src/pdf/interpreter.rs`, `src/pdf/interpreter/` |
 | Interpreter, text operators: moving the text position, showing strings and their advances, Type3 glyphs, text clips | `src/pdf/interpreter/text.rs` |
 | Interpreter, path painting: filling and stroking the current path, the clip that `W` and `W*` install | `src/pdf/interpreter/path.rs` |
 | Interpreter, colour operators: colour spaces, the current colour, patterns turned into paints (gradients, function-based and mesh shadings, tiling patterns) | `src/pdf/interpreter/color.rs` |
@@ -211,6 +211,8 @@ cargo test --locked --test conversion drawio
 | Interpreter, images drawn by `Do` and inline images: samples of each filter and colour space, JPX images and their soft masks, image masks, the image node | `src/pdf/interpreter/image.rs` |
 | Interpreter, annotations: links recorded as hyperlinks with their borders, appearance streams in the annotation rectangle, fallbacks for annotations and form fields without one | `src/pdf/interpreter/annotation.rs` |
 | Interpreter, graphics state parameters set by `d` and `gs`: the dash pattern, ExtGState entries, the soft mask an ExtGState installs | `src/pdf/interpreter/ext_gstate.rs` |
+| Interpreter, named resources: a name looked up in the resource dictionaries of the current content stream, innermost first | `src/pdf/interpreter/resource.rs` |
+| Interpreter, optional content: whether a group or membership dictionary is visible, with visibility expressions, for marked content, XObjects and annotations | `src/pdf/interpreter/optional_content.rs` |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
 | Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |
