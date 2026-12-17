@@ -206,6 +206,7 @@ cargo test --locked --test conversion drawio
 | 解釈器の文字の演算子。文字の位置の移動、文字列の表示と送り幅、Type3 の字形、文字によるクリップ | `src/pdf/interpreter/text.rs` |
 | 解釈器のパスを塗る演算子。現在のパスの塗りと線、`W` と `W*` が付けるクリップ | `src/pdf/interpreter/path.rs` |
 | 解釈器の色の演算子。色空間、現在の色、模様から作る塗り（グラデーション、関数とメッシュのシェーディング、タイルの模様） | `src/pdf/interpreter/color.rs` |
+| 解釈器のシェーディングの演算子 `sh`。現在のクリップを塗るグラデーション、関数、円が互いに含まれない放射状、メッシュのシェーディング | `src/pdf/interpreter/shading.rs` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
 | フォント。エンコーディング、文字幅、CMap から文字の読み方を組み立て、埋め込みフォントの字形を輪郭にする | `src/pdf/font.rs` |
 | フォント名。サブセットの印を外した名前、CSS のフォントの並び、記号フォントの代わり、文字を輪郭で描くかどうか | `src/pdf/font_name.rs` |

@@ -7,4 +7,5 @@
 
 mod color;
 mod path;
+mod shading;
 mod text;
