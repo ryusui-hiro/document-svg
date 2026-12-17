@@ -688,15 +688,7 @@ fn write_image_color_effects<W: Write>(
 }
 
 fn svg_hex_rgb(color: &str) -> Option<[f64; 3]> {
-    let color = color.trim_start_matches('#');
-    if color.len() != 6 || !color.is_ascii() {
-        return None;
-    }
-    Some([
-        f64::from(u8::from_str_radix(&color[0..2], 16).ok()?) / 255.0,
-        f64::from(u8::from_str_radix(&color[2..4], 16).ok()?) / 255.0,
-        f64::from(u8::from_str_radix(&color[4..6], 16).ok()?) / 255.0,
-    ])
+    Some(color::parse_rrggbb(color)?.map(|channel| f64::from(channel) / 255.0))
 }
 
 fn drawingml_filter_prefix(meta: &crate::ir::SourceMeta) -> Option<&'static str> {

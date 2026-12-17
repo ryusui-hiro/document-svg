@@ -71,9 +71,9 @@ fn style_paint(value: &str) -> Option<Option<u32>> {
 /// an empty string and anything else that is not one colour, including a
 /// colour followed by other text.
 ///
-/// Every other colour reader in the crate (`parse_color` here, the motion,
-/// layered-asset and reverse-conversion code, draw.io, OOXML and the visual
-/// spec theme) is a conversion of this result, so that a value matches in one
+/// Every other colour reader in the crate (`parse_color` and `parse_rrggbb`
+/// here, the motion, layered-asset and reverse-conversion code, draw.io,
+/// OOXML and the visual spec theme) is a conversion of this result, so that a value matches in one
 /// if it matches in the others.
 pub(crate) fn parse_paint_color(value: &str) -> Option<svgtypes::Color> {
     let value = value.trim();
@@ -110,6 +110,24 @@ fn with_number_alpha(value: &str) -> Option<String> {
     ))
 }
 
+/// A colour as upper-case `#RRGGBB`, the form the page model, draw.io, OOXML
+/// and the visual spec theme keep colours in. The alpha is not written.
+pub(crate) fn hex_rgb(color: svgtypes::Color) -> String {
+    format!("#{:02X}{:02X}{:02X}", color.red, color.green, color.blue)
+}
+
+/// The channels of exactly six hex digits, with or without `#`: the colours
+/// the crate writes itself and the `RRGGBB` values of OOXML. No short form,
+/// alpha digits, names or functions.
+pub(crate) fn parse_rrggbb(value: &str) -> Option<[u8; 3]> {
+    let digits = value.strip_prefix('#').unwrap_or(value);
+    if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let color = parse_paint_color(&format!("#{digits}"))?;
+    Some([color.red, color.green, color.blue])
+}
+
 /// Parses a color string into `0x00RRGGBB` integer.
 ///
 /// Reads what [`parse_paint_color`] reads (`#RGB`, `#RRGGBB`, `rgb()` with
@@ -138,7 +156,9 @@ pub fn parse_color_hex(s: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod paint_tests {
-    use super::{parse_color, parse_color_hex, parse_paint_color, parse_style};
+    use super::{
+        hex_rgb, parse_color, parse_color_hex, parse_paint_color, parse_rrggbb, parse_style,
+    };
 
     fn rgba(value: &str) -> Option<(u8, u8, u8, u8)> {
         parse_paint_color(value).map(|color| (color.red, color.green, color.blue, color.alpha))
@@ -376,5 +396,41 @@ mod paint_tests {
         let style = parse_style("stroke: url(#g); fill: nonsense");
         assert_eq!(style.stroke, None);
         assert_eq!(style.fill, None);
+    }
+
+    #[test]
+    fn six_hex_digits_are_read_with_or_without_the_hash() {
+        assert_eq!(parse_rrggbb("#1a2B3c"), Some([0x1a, 0x2b, 0x3c]));
+        assert_eq!(parse_rrggbb("1A2B3C"), Some([0x1a, 0x2b, 0x3c]));
+        assert_eq!(parse_rrggbb("000000"), Some([0, 0, 0]));
+        for bad in [
+            "",
+            "#",
+            "abc",
+            "#abc",
+            "#1a2b3c80",
+            "1a2b3",
+            "+12345",
+            "#+12345",
+            "##1a2b3c",
+            " #1a2b3c",
+            "1a2b3g",
+            "ああ",
+            "#ａｂｃｄｅｆ",
+            "auto",
+            "red",
+        ] {
+            assert_eq!(parse_rrggbb(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn colours_are_written_as_upper_case_hex_without_alpha() {
+        assert_eq!(hex_rgb(parse_paint_color("#abc").unwrap()), "#AABBCC");
+        assert_eq!(hex_rgb(parse_paint_color("steelblue").unwrap()), "#4682B4");
+        assert_eq!(
+            hex_rgb(parse_paint_color("rgba(1, 2, 3, 0.5)").unwrap()),
+            "#010203"
+        );
     }
 }

@@ -9535,15 +9535,7 @@ fn object_bytes(object: &Object) -> Option<Vec<u8>> {
 }
 
 fn parse_pdf_hex_color(color: &str) -> Option<[u8; 3]> {
-    let color = color.trim_start_matches('#');
-    if color.len() != 6 {
-        return None;
-    }
-    Some([
-        u8::from_str_radix(&color[0..2], 16).ok()?,
-        u8::from_str_radix(&color[2..4], 16).ok()?,
-        u8::from_str_radix(&color[4..6], 16).ok()?,
-    ])
+    crate::svg::color::parse_rrggbb(color)
 }
 
 fn clean_font_name(name: &[u8]) -> String {
