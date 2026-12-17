@@ -781,20 +781,8 @@ impl SourceFormat {
         {
             return Ok(Self::S1000d);
         }
-        if filename.ends_with(".alto") || filename.ends_with(".alto.xml") {
-            return Ok(Self::Alto);
-        }
-        if filename.ends_with(".mets") || filename.ends_with(".mets.xml") {
-            return Ok(Self::Mets);
-        }
-        if filename.ends_with(".marcxml") || filename.ends_with(".marc.xml") {
-            return Ok(Self::Marcxml);
-        }
-        if filename.ends_with(".mods") || filename.ends_with(".mods.xml") {
-            return Ok(Self::Mods);
-        }
-        if filename.ends_with(".marc") || filename.ends_with(".iso2709") {
-            return Ok(Self::Marc);
+        if let Some(format) = format_of_file_name(LIBRARY_RECORD_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".citygml")
             || filename.ends_with(".citygml.xml")
@@ -1188,7 +1176,6 @@ impl SourceFormat {
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
                 "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "mets" => return Ok(Self::Mets),
                 "msg" => return Ok(Self::Msg),
                 "ics" => return Ok(Self::Ical),
                 "vcs" => return Ok(Self::Vcalendar),
@@ -1238,7 +1225,6 @@ impl SourceFormat {
                 "ipynb" => return Ok(Self::Jupyter),
                 "jats" | "nxml" => return Ok(Self::Jats),
                 "tei" => return Ok(Self::Tei),
-                "alto" => return Ok(Self::Alto),
                 "qmd" | "rmd" | "rmarkdown" => return Ok(Self::Quarto),
                 "meshb" => return Ok(Self::Medit),
                 "medit" => return Ok(Self::Medit),
@@ -1284,9 +1270,6 @@ impl SourceFormat {
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
                 "s1000d" | "dmodule" => return Ok(Self::S1000d),
                 "maf" => return Ok(Self::Maf),
-                "marcxml" => return Ok(Self::Marcxml),
-                "marc" | "iso2709" => return Ok(Self::Marc),
-                "mods" => return Ok(Self::Mods),
                 "nwk" | "newick" | "tree" => return Ok(Self::Newick),
                 "sto" | "stockholm" => return Ok(Self::Stockholm),
                 "aln" | "clustal" | "clustalw" => return Ok(Self::Clustal),
@@ -2218,8 +2201,54 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Library records of the Library of Congress standards: ALTO page text,
+/// METS packages, MARC 21 records in XML and in ISO 2709 binary, and MODS
+/// descriptions.
+///
+/// Their endings are tried in this order, after the S1000D names and before
+/// CityGML. Each extension is also one of the format's endings, so the
+/// endings always decide first; the extensions record which names the
+/// extension lookup in [`SourceFormat::detect`] would give the format.
+const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Alto,
+        name: "ALTO",
+        suffixes: &[".alto", ".alto.xml"],
+        extensions: &["alto"],
+        convert: crate::document::alto::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mets,
+        name: "METS",
+        suffixes: &[".mets", ".mets.xml"],
+        extensions: &["mets"],
+        convert: crate::document::mets::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Marcxml,
+        name: "MARCXML",
+        suffixes: &[".marcxml", ".marc.xml"],
+        extensions: &["marcxml"],
+        convert: crate::document::marcxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mods,
+        name: "MODS",
+        suffixes: &[".mods", ".mods.xml"],
+        extensions: &["mods"],
+        convert: crate::document::mods::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Marc,
+        name: "MARC21",
+        suffixes: &[".marc", ".iso2709"],
+        extensions: &["marc", "iso2709"],
+        convert: crate::document::marc::convert,
+    },
+];
+
 /// Every family of descriptors.
-const FORMAT_FAMILIES: &[&[FormatSpec]] = &[JSON_RECORD_FORMATS];
+const FORMAT_FAMILIES: &[&[FormatSpec]] = &[JSON_RECORD_FORMATS, LIBRARY_RECORD_FORMATS];
 
 /// The descriptor of `format`, if its family has moved into one.
 fn format_spec(format: SourceFormat) -> Option<&'static FormatSpec> {
@@ -3452,7 +3481,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Spice => "SPICE",
             Self::Openapi => "OPENAPI",
             Self::Asyncapi => "ASYNCAPI",
-            Self::Alto => "ALTO",
             Self::Wsdl => "WSDL",
             Self::Opml => "OPML",
             Self::JsonSchema => "JSONSCHEMA",
@@ -3552,7 +3580,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
-            Self::Mets => "METS",
             Self::Msg => "MSG",
             Self::Ical => "ICAL",
             Self::Vcalendar => "VCALENDAR",
@@ -3616,9 +3643,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Sam => "SAM",
             Self::S1000d => "S1000D",
             Self::Maf => "MAF",
-            Self::Marcxml => "MARCXML",
-            Self::Marc => "MARC21",
-            Self::Mods => "MODS",
             Self::Org => "ORG",
             Self::Po => "PO",
             Self::Srt => "SRT",
@@ -3641,7 +3665,12 @@ impl std::fmt::Display for SourceFormat {
             | Self::Avro
             | Self::OtlpJson
             | Self::OcelJson
-            | Self::JsonApi => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::JsonApi
+            | Self::Alto
+            | Self::Mets
+            | Self::Marcxml
+            | Self::Mods
+            | Self::Marc => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4149,7 +4178,6 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `mail` feature"
             )));
         }
-        SourceFormat::Mets => crate::document::mets::convert(input, options, sink)?,
         SourceFormat::Msg => crate::document::msg::convert(input, options, sink)?,
         SourceFormat::Ical => crate::document::ical::convert(input, options, sink)?,
         SourceFormat::Vcalendar => crate::document::ical::convert_vcalendar(input, options, sink)?,
@@ -4257,9 +4285,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Sam => crate::document::sam::convert(input, options, sink)?,
         SourceFormat::S1000d => crate::document::s1000d::convert(input, options, sink)?,
         SourceFormat::Maf => crate::document::maf::convert(input, options, sink)?,
-        SourceFormat::Marcxml => crate::document::marcxml::convert(input, options, sink)?,
-        SourceFormat::Marc => crate::document::marc::convert(input, options, sink)?,
-        SourceFormat::Mods => crate::document::mods::convert(input, options, sink)?,
         SourceFormat::Newick => crate::document::newick::convert(input, options, sink)?,
         SourceFormat::Stockholm => crate::document::stockholm::convert(input, options, sink)?,
         SourceFormat::Clustal => crate::document::clustal::convert(input, options, sink)?,
@@ -4271,7 +4296,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         SourceFormat::Openapi => crate::document::openapi::convert(input, options, sink)?,
         SourceFormat::Asyncapi => crate::document::asyncapi::convert(input, options, sink)?,
-        SourceFormat::Alto => crate::document::alto::convert(input, options, sink)?,
         SourceFormat::Wsdl => crate::document::wsdl::convert(input, options, sink)?,
         SourceFormat::Opml => crate::document::opml::convert(input, options, sink)?,
         SourceFormat::JsonSchema => crate::document::jsonschema::convert(input, options, sink)?,
@@ -4326,7 +4350,12 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Avro
         | SourceFormat::OtlpJson
         | SourceFormat::OcelJson
-        | SourceFormat::JsonApi => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::JsonApi
+        | SourceFormat::Alto
+        | SourceFormat::Mets
+        | SourceFormat::Marcxml
+        | SourceFormat::Mods
+        | SourceFormat::Marc => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -5616,20 +5645,69 @@ mod tests {
     }
 
     #[test]
-    fn no_json_record_ending_is_hidden_by_an_earlier_descriptor() {
+    fn no_ending_is_hidden_by_an_earlier_descriptor_of_its_family() {
         // Endings are tried descriptor by descriptor; an ending that ends
         // with an earlier descriptor's ending could never select its format.
-        for (index, spec) in JSON_RECORD_FORMATS.iter().enumerate() {
-            for earlier in &JSON_RECORD_FORMATS[..index] {
-                for suffix in spec.suffixes {
-                    assert!(
-                        !earlier.suffixes.iter().any(|other| suffix.ends_with(other)),
-                        "{suffix} of {:?} is taken by {:?}",
-                        spec.format,
-                        earlier.format
-                    );
+        for family in FORMAT_FAMILIES {
+            for (index, spec) in family.iter().enumerate() {
+                for earlier in &family[..index] {
+                    for suffix in spec.suffixes {
+                        assert!(
+                            !earlier.suffixes.iter().any(|other| suffix.ends_with(other)),
+                            "{suffix} of {:?} is taken by {:?}",
+                            spec.format,
+                            earlier.format
+                        );
+                    }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn library_record_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = LIBRARY_RECORD_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Alto, "ALTO", &[".alto", ".alto.xml"], &["alto"]),
+            (Mets, "METS", &[".mets", ".mets.xml"], &["mets"]),
+            (Marcxml, "MARCXML", &[".marcxml", ".marc.xml"], &["marcxml"]),
+            (Mods, "MODS", &[".mods", ".mods.xml"], &["mods"]),
+            (Marc, "MARC21", &[".marc", ".iso2709"], &["marc", "iso2709"]),
+        ];
+        assert_eq!(table, expected);
+
+        // Every extension is also an ending, so the endings decide first.
+        for spec in LIBRARY_RECORD_FORMATS {
+            for extension in spec.extensions {
+                let ending = format!(".{extension}");
+                assert!(spec.suffixes.contains(&ending.as_str()), "{ending}");
+            }
+        }
+
+        // The family keeps its place among the file-name checks: earlier
+        // names still win, and its endings still win over later checks and
+        // over the content.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 9] = [
+            ("test-page.alto.xml", b"<alto/>", Junit),
+            ("report.junit.xml", b"<alto/>", Junit),
+            ("page.ALTO.XML", b"{}", Alto),
+            ("record.marc.xml", b"<mods/>", Marcxml),
+            ("record.MODS", b"<alto/>", Mods),
+            ("record.iso2709", b"", Marc),
+            ("record.marc.json", b"{}", Json),
+            ("city.citygml", b"", CityGml),
+            ("module.dmodule.xml", b"", S1000d),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
         }
     }
 
