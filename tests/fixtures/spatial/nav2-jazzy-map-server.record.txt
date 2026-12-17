@@ -3,8 +3,8 @@
 # Written by scripts/record-nav2-jazzy-map-server.py; do not edit by hand.
 # Line: negate occupied_thresh free_thresh runs, the runs over pixels 0..255
 # (F free = 0, O occupied = 100, U unknown = -1, each with its pixel count).
-# image: unknown
-# package: ros-jazzy-nav2-map-server unknown
+# image: ros@sha256:72ddfbf080e5aa3f12270626523dbfd8f38a2becb494ef19d40850196bf33adb
+# package: ros-jazzy-nav2-map-server 1.3.14-1noble.20261105.140934
 0 0.65 0.196 O90,U116,F50
 0 0.65 0.25 O90,U102,F64
 0 0.65 0.2 O90,U114,F52

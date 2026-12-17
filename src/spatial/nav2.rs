@@ -7,8 +7,13 @@
 //! 255.0f` unless `negate: 1`, and is occupied (100) when it is `>=
 //! occupied_thresh`, free (0) when it is `<= free_thresh` and unknown (-1)
 //! otherwise. The thresholds are read as doubles and compared as floats.
-//! [`decode`] is that rule. Written from the source, not checked against a
-//! running map_server.
+//! [`decode`] is that rule, written from the source. It is also held to a
+//! record of what a running Jazzy map_server (nav2_map_server 1.3.14) made
+//! of every grey under 534 threshold cases:
+//! tests/fixtures/spatial/nav2-jazzy-map-server.record.txt, written by
+//! scripts/record-nav2-jazzy-map-server.py and re-run by the
+//! `Nav2 map_server record` workflow. That record covers map_server's
+//! loading only, not Costmap2D, a planner or a robot.
 //!
 //! The writer also requires each grey to read as its state under Humble's
 //! map_server, which compares `1.0 - v / 255.0` (`v / 255.0` with
