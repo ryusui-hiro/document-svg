@@ -104,7 +104,7 @@ src/
 | `src/sketch_cli.rs` | コマンドラインの `docsvg sketch` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
-| `src/mcp/` | 同じツールへのほかの経路。`policy.rs`（提供するツール、`--read-only` と `--allow-tool`、結果の量）、`http.rs`（ループバックの Streamable HTTP。ベアラートークン、Origin と Host の確認、各種の上限）、`responses.rs`（呼び出しログ付きの Responses API 関数ツールの橋渡し）。また `mcp.rs` から切り出したツールのまとまりで、スキーマと処理を同じファイルに置くもの：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`）、`annotations.rs`（`index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations`）、`recipes.rs`（`validate_recipe`、`plan_recipe`、`validate_work_card`、`validate_action_sketch`、`verify_answer`、`compare_annotations`）、`sessions.rs`（`evaluate_bindings`、`read_session`、`validate_session`）、`machines.rs`（`fabricate_profile`、`simtest`、`counterexample`、`firmware_trace`、`kernel_eval`、`spatial_map`、`plan_work`） |
+| `src/mcp/` | 同じツールへのほかの経路。`policy.rs`（提供するツール、`--read-only` と `--allow-tool`、結果の量）、`http.rs`（ループバックの Streamable HTTP。ベアラートークン、Origin と Host の確認、各種の上限）、`responses.rs`（呼び出しログ付きの Responses API 関数ツールの橋渡し）。また `mcp.rs` から切り出したツールのまとまりで、スキーマと処理を同じファイルに置くもの：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`）、`annotations.rs`（`index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations`）、`recipes.rs`（`validate_recipe`、`plan_recipe`、`validate_work_card`、`validate_action_sketch`、`verify_answer`、`compare_annotations`）、`sessions.rs`（`evaluate_bindings`、`read_session`、`validate_session`）、`machines.rs`（`fabricate_profile`、`simtest`、`counterexample`、`firmware_trace`、`kernel_eval`、`spatial_map`、`plan_work`）、`media.rs`（`play_media`、`animate_svg`、`read_motion_video`） |
 | `src/mcp_cli.rs` | `docsvg mcp` の経路のオプション |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
@@ -203,6 +203,7 @@ cargo test --locked --test conversion drawio
 |---|---|
 | ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
+| シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
 | 単体テスト用のフォント | `src/pdf/font_test_data.rs` |
 | テスト | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | サンプル | `samples/source/sample.pdf`。`scripts/make_samples.py` の `build_pdf` で作ります |
