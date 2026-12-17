@@ -2283,8 +2283,9 @@ type ContentSniffer = (Sniff, SourceFormat);
 /// process and model XML that the root-element table does not cover.
 ///
 /// The order matters where vocabularies overlap: TopoJSON and GeoJSON text
-/// sequences are tried before plain JSON sequences, every specific JSON
-/// vocabulary before JSON-LD, and plain GeoJSON last.
+/// sequences are tried before plain JSON sequences, Kubernetes JSON before
+/// Compose as on the `.json` path, every specific JSON vocabulary before
+/// JSON-LD, and plain GeoJSON last.
 #[cfg(not(target_arch = "wasm32"))]
 const DATA_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
     (
@@ -2307,6 +2308,10 @@ const DATA_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
     (
         Sniff::Prefix(crate::document::postman::looks_like_prefix),
         SourceFormat::Postman,
+    ),
+    (
+        Sniff::Prefix(crate::document::kubernetes::looks_like_json_prefix),
+        SourceFormat::Kubernetes,
     ),
     (
         Sniff::Prefix(crate::document::compose::looks_like_json_prefix),
@@ -2449,9 +2454,11 @@ const YAML_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
 /// is otherwise plain JSON.
 ///
 /// This order is not the one a file without an extension is sniffed in
-/// ([`DATA_DOCUMENT_SNIFFERS`], then [`JSON_RECORD_SNIFFERS`]), and only
-/// this list knows Kubernetes JSON: keeping it as it was keeps the
-/// detection of every `.json` file unchanged.
+/// ([`DATA_DOCUMENT_SNIFFERS`], then [`JSON_RECORD_SNIFFERS`]): keeping it
+/// keeps the detection of `.json` files as it was. The API descriptions are
+/// tried in the same order on both paths (OpenAPI, AsyncAPI, JSON Schema),
+/// and the JSON Schema check refuses a document with a root `openapi`,
+/// `swagger` or `asyncapi` key, so neither order lets a schema hint win.
 #[cfg(not(target_arch = "wasm32"))]
 const JSON_FILE_SNIFFERS: &[PrefixSniffer] = &[
     (
@@ -2531,16 +2538,16 @@ const JSON_FILE_SNIFFERS: &[PrefixSniffer] = &[
     ),
     (crate::document::har::looks_like_prefix, SourceFormat::Har),
     (
+        crate::document::openapi::looks_like_json_prefix,
+        SourceFormat::Openapi,
+    ),
+    (
         crate::document::asyncapi::looks_like_json_prefix,
         SourceFormat::Asyncapi,
     ),
     (
         crate::document::jsonschema::looks_like_json_prefix,
         SourceFormat::JsonSchema,
-    ),
-    (
-        crate::document::openapi::looks_like_json_prefix,
-        SourceFormat::Openapi,
     ),
     (
         crate::geospatial::topojson::looks_like_topojson_prefix,
@@ -2573,9 +2580,8 @@ const JSON_DIAGRAM_SNIFFERS: &[PrefixSniffer] = &[
 /// The vocabularies a `.yaml` or `.yml` file is checked for, in this order;
 /// a file that matches none is plain YAML.
 ///
-/// It names the same vocabularies as [`YAML_DOCUMENT_SNIFFERS`], but tries
-/// AsyncAPI and JSON Schema before OpenAPI, as the extension branch always
-/// has.
+/// It names the same vocabularies as [`YAML_DOCUMENT_SNIFFERS`], in the same
+/// order.
 #[cfg(not(target_arch = "wasm32"))]
 const YAML_FILE_SNIFFERS: &[PrefixSniffer] = &[
     (
@@ -2591,16 +2597,16 @@ const YAML_FILE_SNIFFERS: &[PrefixSniffer] = &[
         SourceFormat::GithubActions,
     ),
     (
+        crate::document::openapi::looks_like_yaml_prefix,
+        SourceFormat::Openapi,
+    ),
+    (
         crate::document::asyncapi::looks_like_yaml_prefix,
         SourceFormat::Asyncapi,
     ),
     (
         crate::document::jsonschema::looks_like_yaml_prefix,
         SourceFormat::JsonSchema,
-    ),
-    (
-        crate::document::openapi::looks_like_yaml_prefix,
-        SourceFormat::Openapi,
     ),
 ];
 
@@ -5019,6 +5025,7 @@ mod tests {
             ("tests/fixtures/sample.sxw", SourceFormat::Odt),
             ("tests/fixtures/rtf_image.rtf", SourceFormat::Rtf),
             ("samples/source/sample.puml", SourceFormat::PlantUml),
+            ("tests/fixtures/sample.k8s.json", SourceFormat::Kubernetes),
         ];
         for (index, (fixture, expected)) in cases.into_iter().enumerate() {
             let bare = directory.path().join(format!("input{index}"));
@@ -5074,9 +5081,9 @@ mod tests {
                 OpenLabel,
                 CityJson,
                 Har,
+                Openapi,
                 Asyncapi,
                 JsonSchema,
-                Openapi,
                 TopoJson,
                 GeoJsonSeq,
                 JsonSeq,
@@ -5091,22 +5098,35 @@ mod tests {
                 Kubernetes,
                 Compose,
                 GithubActions,
+                Openapi,
                 Asyncapi,
-                JsonSchema,
-                Openapi
+                JsonSchema
             ]
         );
 
-        // Both YAML lists name the same vocabularies; only the order of
-        // the last three differs.
-        let mut by_extension = formats_in(YAML_FILE_SNIFFERS);
-        let mut by_content: Vec<SourceFormat> = YAML_DOCUMENT_SNIFFERS
+        // Both YAML lists name the same vocabularies in the same order.
+        let by_content: Vec<SourceFormat> = YAML_DOCUMENT_SNIFFERS
             .iter()
             .map(|&(_, format)| format)
             .collect();
-        by_extension.sort_by_key(|format| format!("{format:?}"));
-        by_content.sort_by_key(|format| format!("{format:?}"));
-        assert_eq!(by_extension, by_content);
+        assert_eq!(formats_in(YAML_FILE_SNIFFERS), by_content);
+
+        // Both JSON paths try OpenAPI, then AsyncAPI, then JSON Schema.
+        let api_order = |formats: Vec<SourceFormat>| -> Vec<SourceFormat> {
+            formats
+                .into_iter()
+                .filter(|format| matches!(format, Openapi | Asyncapi | JsonSchema))
+                .collect()
+        };
+        let by_content: Vec<SourceFormat> = DATA_DOCUMENT_SNIFFERS
+            .iter()
+            .map(|&(_, format)| format)
+            .collect();
+        assert_eq!(
+            api_order(formats_in(JSON_FILE_SNIFFERS)),
+            [Openapi, Asyncapi, JsonSchema]
+        );
+        assert_eq!(api_order(by_content), [Openapi, Asyncapi, JsonSchema]);
     }
 
     #[test]
@@ -5163,14 +5183,94 @@ mod tests {
             (SourceFormat::Asyncapi, SourceFormat::Asyncapi)
         );
 
-        // The two YAML orders disagree on OpenAPI against JSON Schema: a
-        // `.yaml` file tries JSON Schema first, a file without an extension
-        // tries OpenAPI first. Both orders predate the tables; aligning them
-        // would change detection, so it is pinned here until that is decided.
+        // YAML that declares both OpenAPI and a JSON Schema dialect is
+        // OpenAPI either way: the root `openapi` key says what it is.
         let openapi = "openapi: 3.1.0\n$schema: https://json-schema.org/draft/2020-12/schema\n";
+        assert!(!crate::document::jsonschema::looks_like_yaml_prefix(
+            openapi.as_bytes()
+        ));
         assert_eq!(
             detect_with_and_without("yaml", openapi),
-            (SourceFormat::JsonSchema, SourceFormat::Openapi)
+            (SourceFormat::Openapi, SourceFormat::Openapi)
+        );
+    }
+
+    #[test]
+    fn openapi_json_with_schema_hints_is_openapi_not_json_schema() {
+        // `info.title` and a component schema's `properties` (and, in 3.1, a
+        // `$schema` dialect) all fit the JSON Schema hints; the root
+        // `openapi` or `swagger` key is what decides.
+        let cases = [
+            r#"{
+  "openapi": "3.0.3",
+  "info": {"title": "Pets", "version": "1"},
+  "paths": {},
+  "components": {"schemas": {"Pet": {"type": "object", "properties": {"name": {"type": "string"}}}}}
+}"#,
+            r#"{
+  "info": {"title": "Pets", "version": "1"},
+  "components": {"schemas": {"Pet": {"$schema": "https://json-schema.org/draft/2020-12/schema", "properties": {}}}},
+  "openapi": "3.1.0",
+  "paths": {}
+}"#,
+            r#"{"swagger":"2.0","info":{"title":"Pets","version":"1"},"paths":{},"definitions":{"Pet":{"properties":{"id":{"type":"integer"}}}}}"#,
+        ];
+        for source in cases {
+            assert!(
+                !crate::document::jsonschema::looks_like_json_prefix(source.as_bytes()),
+                "{source}"
+            );
+            assert_eq!(
+                detect_with_and_without("json", source),
+                (SourceFormat::Openapi, SourceFormat::Openapi),
+                "{source}"
+            );
+        }
+
+        // An AsyncAPI document with the same hints is AsyncAPI.
+        let asyncapi = r#"{"asyncapi":"2.6.0","info":{"title":"Events","version":"1"},"channels":{},"components":{"schemas":{"User":{"properties":{}}}}}"#;
+        assert_eq!(
+            detect_with_and_without("json", asyncapi),
+            (SourceFormat::Asyncapi, SourceFormat::Asyncapi)
+        );
+
+        // A schema that only describes an `openapi` property is still a
+        // schema: the key is not on the root object.
+        let schema =
+            r#"{"title":"Config","type":"object","properties":{"openapi":{"type":"string"}}}"#;
+        assert_eq!(
+            detect_with_and_without("json", schema),
+            (SourceFormat::JsonSchema, SourceFormat::JsonSchema)
+        );
+    }
+
+    #[test]
+    fn nested_services_and_kubernetes_lists_are_detected_by_their_root_keys() {
+        // `services` inside another object (here a visual spec's data
+        // block) does not make a Compose file, with or without `.json`.
+        let spec = r#"{"version":"1.0","elements":[{"id":"logo","type":"image"}],"data":{"services":[{"name":"web"}]}}"#;
+        assert_eq!(
+            detect_with_and_without("json", spec),
+            (SourceFormat::Json, SourceFormat::Json)
+        );
+        let compose = r#"{"name":"demo","services":{"web":{"image":"nginx"}}}"#;
+        assert_eq!(
+            detect_with_and_without("json", compose),
+            (SourceFormat::Compose, SourceFormat::Compose)
+        );
+
+        // A Kubernetes `v1.List` has no root `metadata`; it is Kubernetes
+        // with and without `.json`. Objects named only inside a value are not.
+        let list = r#"{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"a"}}]}"#;
+        assert_eq!(
+            detect_with_and_without("json", list),
+            (SourceFormat::Kubernetes, SourceFormat::Kubernetes)
+        );
+        let wrapped =
+            r#"{"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"a"}}]}"#;
+        assert_eq!(
+            detect_with_and_without("json", wrapped),
+            (SourceFormat::Json, SourceFormat::Json)
         );
     }
 
