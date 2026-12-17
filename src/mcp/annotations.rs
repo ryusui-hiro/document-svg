@@ -366,3 +366,107 @@ pub(super) fn tools(read_only: &Value) -> Vec<Value> {
         _ => unreachable!("the annotation tools are a list"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::{Value, json};
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn annotations_are_indexed_resolved_and_drawn_inside_the_roots() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk");
+        std::fs::copy(
+            fixtures.join("documents/report-v1.pdf"),
+            folder.path().join("v1.pdf"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixtures.join("documents/report-v2.pdf"),
+            folder.path().join("v2.pdf"),
+        )
+        .unwrap();
+        let sidecar: Value = serde_json::from_slice(
+            &std::fs::read(fixtures.join("annotations/report-v1.json")).unwrap(),
+        )
+        .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "index_document", json!({"input": "v1.pdf", "page": 1})),
+                call(
+                    2,
+                    "validate_annotations",
+                    json!({"input": "v1.pdf", "annotations": sidecar}),
+                ),
+                call(
+                    3,
+                    "resolve_annotations",
+                    json!({"input": "v1.pdf", "annotations": sidecar}),
+                ),
+                call(
+                    4,
+                    "hit_test",
+                    json!({"input": "v1.pdf", "x": 0.1, "y": 0.135, "space": "normalized"}),
+                ),
+                call(
+                    5,
+                    "draw_annotations",
+                    json!({"input": "v1.pdf", "annotations": sidecar}),
+                ),
+                call(
+                    6,
+                    "reanchor_annotations",
+                    json!({"before": "v1.pdf", "after": "v2.pdf", "annotations": sidecar}),
+                ),
+                call(
+                    7,
+                    "index_document",
+                    json!({"input": fixtures.join("documents/report-v1.pdf")}),
+                ),
+            ],
+        );
+        let text = |reply: &Value| {
+            reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(
+            text(&replies[0]).contains("\"elementId\":\"pdf-text-1-4\""),
+            "{}",
+            text(&replies[0])
+        );
+        assert!(
+            text(&replies[1]).starts_with("5 annotation(s): 0 error(s)"),
+            "{}",
+            text(&replies[1])
+        );
+        assert!(
+            text(&replies[2]).starts_with("5 of 5 annotation(s) resolved"),
+            "{}",
+            text(&replies[2])
+        );
+        assert!(
+            text(&replies[3]).contains("Pump P-7"),
+            "{}",
+            text(&replies[3])
+        );
+        assert_eq!(
+            replies[4]["result"]["content"][0]["type"], "image",
+            "{}",
+            replies[4]
+        );
+        assert!(
+            text(&replies[5]).starts_with("3 resolved, 1 orphaned, 1 ambiguous of 5"),
+            "{}",
+            text(&replies[5])
+        );
+        assert_eq!(replies[6]["result"]["isError"], true);
+        assert!(text(&replies[6]).contains("outside the folders"));
+    }
+}
