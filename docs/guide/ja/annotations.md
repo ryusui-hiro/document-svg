@@ -33,7 +33,7 @@ anchors/drawing/
 - 各ページの `width`、`height`、`viewBox` と、[座標系](#spaces)どうしの行列。
 - `sourceLocators`: その形式の読み込み処理が記録した元文書への参照と、それを持つ要素の数。
 
-`page-NNNN.elements.json` の各要素には、`elementId`（SVG の `id`）、`parentId`、`paintOrder`、`role`、`sourceId`、ページのポイント単位の `bbox`（回転した文字や画像には `quad` も）、ページ上の `transform`、`visible`、クリップ、文字なら `text` とページ本文中の `textRange` があります。文字の枠は推定値で、`approximate` が付きます。
+`page-NNNN.elements.json` の各要素には、`elementId`（SVG の `id`）、`parentId`、`paintOrder`、`role`、`sourceId`、ページのポイント単位の `bbox`（回転した文字や画像には `quad` も）、ページ上の `transform`、`visible`、クリップ、文字なら `text` とページ本文中の `textRange` があります。文字の枠は推定値で、`approximate` が付きます。文字要素に `continuesPreviousText: true` が付くのは、原本が直前の文字要素の続きとして描いた場合だけです。同じ PDF の `TJ` 命令の次の文字列で、大きさと向きが同じ、同じベースライン上にあり、直前の文字列の終わり（フォントサイズの0.15手前から0.05先まで）から始まるものです。近い、または同じ行にあるだけの要素には付きません。
 
 ## 注釈を書く {#write}
 

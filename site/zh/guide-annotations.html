@@ -52,7 +52,7 @@
   page-0001.elements.json    页面的所有元素，按绘制顺序</code></pre></div>
 <p><code>manifest.json</code> 记录：</p>
 <ul class="bullets"><li><code>sourceSha256</code> 和 <code>documentId</code>：转换的是哪些字节。要在多个版本之间使用同一个 ID，请传入 <code>--document-id</code>。</li><li><code>converter.version</code> 和 <code>converter.optionsDigest</code>，二者共同决定 <code>renditionId</code>：元素 ID 和边框只能在同一个 rendition 内比较。</li><li>每页的 <code>width</code>、<code>height</code>、<code>viewBox</code>，以及各<a href="#spaces">坐标系</a>之间的矩阵。</li><li><code>sourceLocators</code>：该格式的读取器记录了哪些源引用，以及有多少元素带有源引用。</li></ul>
-<p><code>page-NNNN.elements.json</code> 中的每个元素都有 <code>elementId</code>（SVG 的 <code>id</code>）、<code>parentId</code>、<code>paintOrder</code>、<code>role</code>、<code>sourceId</code>、以页面点为单位的 <code>bbox</code>（旋转的文字和图片还有 <code>quad</code>）、页面上的 <code>transform</code>、是否 <code>visible</code>、裁剪信息，文字元素还有 <code>text</code> 及其在页面文字中的 <code>textRange</code>。文字边框是估算值，标有 <code>approximate</code>。</p>
+<p><code>page-NNNN.elements.json</code> 中的每个元素都有 <code>elementId</code>（SVG 的 <code>id</code>）、<code>parentId</code>、<code>paintOrder</code>、<code>role</code>、<code>sourceId</code>、以页面点为单位的 <code>bbox</code>（旋转的文字和图片还有 <code>quad</code>）、页面上的 <code>transform</code>、是否 <code>visible</code>、裁剪信息，文字元素还有 <code>text</code> 及其在页面文字中的 <code>textRange</code>。文字边框是估算值，标有 <code>approximate</code>。只有当源文件把某个文字元素作为前一个文字元素的延续来绘制时，该元素才带有 <code>continuesPreviousText: true</code>：它是同一个 PDF <code>TJ</code> 操作符中的下一个字符串，字号和方向相同，位于同一基线上，并且从前一个字符串的结尾处（字号的 0.15 之前到 0.05 之后）开始。仅仅相邻或在同一行的元素不会被标记。</p>
 <h2 id="write">编写标注</h2>
 <p>一个附属文件（sidecar）保存一份文档的所有标注。每条标注针对一页，用一个或多个选择器指向同一位置的不同写法：</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{

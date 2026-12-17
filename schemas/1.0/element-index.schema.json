@@ -214,6 +214,10 @@
         "fontSize": {
           "type": "number"
         },
+        "continuesPreviousText": {
+          "description": "True when the source drew this text as the continuation of the text element right before it in the page text: the next string of the same text-showing operator (one PDF TJ array), in the same font size and direction, on the same baseline, starting where the previous string ended. The line break between the two in the page text is then the index's own. Left out when false.",
+          "type": "boolean"
+        },
         "altText": {
           "type": "string"
         }

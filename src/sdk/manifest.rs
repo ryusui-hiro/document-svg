@@ -18,7 +18,7 @@ use crate::ir::{IDENTITY, Matrix, Node, Page, Paint, TextAnchor, compose};
 use crate::{ConvertOptions, Result};
 
 use super::SCHEMA_VERSION;
-use super::geometry::{Bounds, Point, Rect, path_bounds};
+use super::geometry::{Bounds, Point, Rect, apply, invert, path_bounds};
 use super::locator::{SourceLocator, SourceLocatorCapability, format_capability, locate};
 
 /// Everything about a converted document that annotations anchor to.
@@ -340,9 +340,27 @@ pub struct ElementEntry {
     pub text_range: Option<[usize; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f64>,
+    /// True when the source drew this text as the continuation of the text
+    /// element right before it in the page text: the next string of the
+    /// same text-showing operator (one PDF `TJ` array), in the same font
+    /// size and direction, on the same baseline, starting where the
+    /// previous string ended (see [`CONTINUATION_GAP_EM`]). The line break
+    /// between the two in the page text is then the index's, not a break
+    /// in the source. Being near, or on the same line, is never enough.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continues_previous_text: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alt_text: Option<String>,
 }
+
+/// How far from the end of the previous string a string of the same
+/// text-showing operator may start and still continue it, in multiples of
+/// the font size: from 0.15 before (kerning that tightens a pair) to 0.05
+/// after. A word space is about 0.25 and a table column far more.
+pub const CONTINUATION_GAP_EM: [f64; 2] = [-0.15, 0.05];
+/// How far off the previous string's baseline, in multiples of the font
+/// size, a continuing string may start.
+pub const CONTINUATION_BASELINE_EM: f64 = 0.01;
 
 /// Where the source bytes came from, for a manifest built from pages
 /// drawn elsewhere.
@@ -797,10 +815,22 @@ pub fn index_page(
         .iter()
         .map(|clip| (clip.id.as_str(), clip))
         .collect();
+    let sequences: HashMap<&str, (usize, usize)> = page
+        .text_sequences
+        .iter()
+        .enumerate()
+        .flat_map(|(sequence, ids)| {
+            ids.iter()
+                .enumerate()
+                .map(move |(position, id)| (id.as_str(), (sequence, position)))
+        })
+        .collect();
     let mut walker = Walker {
         page,
         format,
         id_counts,
+        sequences,
+        last_text: None,
         clips,
         clip_cache: BTreeMap::new(),
         elements: Vec::new(),
@@ -879,6 +909,64 @@ struct Walker<'a> {
     text_chars: usize,
     max_elements: usize,
     truncated: bool,
+    /// Where each text node stands in the page's text sequences: the
+    /// sequence and the position in it, by node id.
+    sequences: HashMap<&'a str, (usize, usize)>,
+    /// The text element last added to the page text.
+    last_text: Option<TextEnd>,
+}
+
+/// Where a text element's string ended, for deciding whether the next one
+/// continues it.
+struct TextEnd {
+    /// The sequence and position of its node, when it is in one.
+    sequence: Option<(usize, usize)>,
+    matrix: Matrix,
+    /// The end of its advance on its baseline, in its own coordinates.
+    end: [f64; 2],
+    font_size: f64,
+}
+
+impl TextEnd {
+    /// Whether a string of `font_size` that starts at `start` (in the
+    /// coordinates of `matrix`) at `sequence` continues this one.
+    fn continued_by(
+        &self,
+        sequence: Option<(usize, usize)>,
+        matrix: Matrix,
+        start: [f64; 2],
+        font_size: f64,
+    ) -> bool {
+        let (Some((previous, position)), Some((next, next_position))) = (self.sequence, sequence)
+        else {
+            return false;
+        };
+        if previous != next || next_position != position + 1 {
+            return false;
+        }
+        if (self.font_size - font_size).abs() > 1e-6 * font_size {
+            return false;
+        }
+        // The next string in the coordinates of this one: the same scale
+        // and direction, moved along the baseline only.
+        let Some(inverse) = invert(self.matrix) else {
+            return false;
+        };
+        let relative = compose(inverse, matrix);
+        let same_direction = (relative[0] - 1.0).abs() <= 1e-6
+            && relative[1].abs() <= 1e-6
+            && relative[2].abs() <= 1e-6
+            && (relative[3] - 1.0).abs() <= 1e-6;
+        if !same_direction {
+            return false;
+        }
+        let [x, y] = apply(relative, start);
+        let gap = (x - self.end[0]) / font_size;
+        let off_baseline = (y - self.end[1]).abs() / font_size;
+        gap.is_finite()
+            && (CONTINUATION_GAP_EM[0]..=CONTINUATION_GAP_EM[1]).contains(&gap)
+            && off_baseline <= CONTINUATION_BASELINE_EM
+    }
 }
 
 impl Walker<'_> {
@@ -1022,6 +1110,7 @@ impl Walker<'_> {
             text: None,
             text_range: None,
             font_size: None,
+            continues_previous_text: false,
             alt_text: non_empty(&meta.alt_text),
         };
         self.elements.push(entry.clone());
@@ -1083,6 +1172,21 @@ impl Walker<'_> {
                     self.text.push_str(&text);
                     self.text_chars += text.chars().count();
                     entry.text_range = Some([start, self.text_chars]);
+                    // Only a node whose id is its own can be told apart
+                    // in the page's text sequences.
+                    let sequence = (self.id_counts.get(svg_id.as_str()) == Some(&1))
+                        .then(|| self.sequences.get(svg_id.as_str()).copied())
+                        .flatten();
+                    entry.continues_previous_text =
+                        self.last_text.as_ref().is_some_and(|previous| {
+                            previous.continued_by(sequence, matrix, [left, *y], font_size)
+                        });
+                    self.last_text = Some(TextEnd {
+                        sequence,
+                        matrix,
+                        end: [left + width, *y],
+                        font_size,
+                    });
                 }
                 entry.text = Some(text);
                 entry.approximation = Some(
@@ -1288,5 +1392,98 @@ mod tests {
         let limited = index_page(&page, "page-0001", "doc", "test", 2);
         assert!(limited.truncated);
         assert_eq!(limited.elements.len(), 2);
+    }
+
+    fn text_node(id: &str, text: &str, x: f64, y: f64, advance: f64) -> Node {
+        Node::Text {
+            id: id.into(),
+            x: 0.0,
+            y: 0.0,
+            runs: vec![TextRun {
+                text: text.into(),
+                font_size: 10.0,
+                target_advance: Some(advance),
+                ..TextRun::default()
+            }],
+            anchor: TextAnchor::Start,
+            transform: [1.0, 0.0, 0.0, 1.0, x, y],
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: SourceMeta::default(),
+        }
+    }
+
+    fn continuing(page: &Page) -> Vec<String> {
+        index_page(page, "page-0001", "doc", "pdf", 1000)
+            .elements
+            .into_iter()
+            .filter(|element| element.continues_previous_text)
+            .map(|element| element.element_id)
+            .collect()
+    }
+
+    #[test]
+    fn only_strings_one_operator_drew_end_to_end_continue_each_other() {
+        let mut page = Page::new(1, 300.0, 200.0, "pdf");
+        page.nodes = vec![
+            // One array, split for kerning: "2," "0" "5".
+            text_node("a1", "2,", 40.0, 50.0, 8.34),
+            text_node("a2", "0", 48.351, 50.0, 5.56),
+            text_node("a3", "5", 54.034, 50.0, 5.56),
+            // Another operator right after it, with no gap at all.
+            text_node("b1", "%", 59.594, 50.0, 8.89),
+            // One array again, but the second string is a column away,
+            // the third a word space away and the fourth on another line.
+            text_node("c1", "7", 40.0, 80.0, 5.56),
+            text_node("c2", "5", 75.56, 80.0, 5.56),
+            text_node("c3", "3", 83.92, 80.0, 5.56),
+            text_node("c4", "1", 89.48, 92.0, 5.56),
+            // End to end, in an array of which the index never heard.
+            text_node("d1", "4", 40.0, 120.0, 5.56),
+            text_node("d2", "6", 45.56, 120.0, 5.56),
+            // Kerned tighter, and then a string out of the array's order.
+            text_node("e1", "1", 40.0, 150.0, 5.56),
+            text_node("e2", "1", 44.82, 150.0, 5.56),
+            text_node("e0", "9", 50.38, 150.0, 5.56),
+        ];
+        let ids = |ids: &[&str]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
+        page.text_sequences = vec![
+            ids(&["a1", "a2", "a3"]),
+            ids(&["c1", "c2", "c3", "c4"]),
+            ids(&["e0", "e1", "e2"]),
+        ];
+        assert_eq!(continuing(&page), ["a2", "a3", "e2"]);
+
+        // Rotated with its strings, a sequence still continues; a string
+        // in another size or direction does not.
+        let quarter = |x: f64, y: f64| [0.0, 1.0, -1.0, 0.0, x, y];
+        let mut page = Page::new(1, 300.0, 200.0, "pdf");
+        page.nodes = vec![
+            text_node("r1", "2,", 0.0, 0.0, 8.34),
+            text_node("r2", "0", 0.0, 0.0, 5.56),
+            text_node("r3", "5", 0.0, 0.0, 5.56),
+            text_node("r4", "8", 0.0, 0.0, 5.56),
+        ];
+        for (node, matrix) in page.nodes.iter_mut().zip([
+            quarter(100.0, 20.0),
+            quarter(100.0, 28.34),
+            [0.0, 2.0, -2.0, 0.0, 100.0, 33.9],
+            [2.0, 0.0, 0.0, 2.0, 100.0, 45.02],
+        ]) {
+            if let Node::Text { transform, .. } = node {
+                *transform = matrix;
+            }
+        }
+        page.text_sequences = vec![ids(&["r1", "r2", "r3", "r4"])];
+        assert_eq!(continuing(&page), ["r2"]);
+
+        // The mark is written only where it is true, and read back.
+        let index = index_page(&page, "page-0001", "doc", "pdf", 1000);
+        let json = serde_json::to_value(&index).unwrap();
+        assert_eq!(json["elements"][1]["continuesPreviousText"], true);
+        assert!(json["elements"][0].get("continuesPreviousText").is_none());
+        let read: ElementIndex = serde_json::from_value(json).unwrap();
+        assert_eq!(read, index);
     }
 }

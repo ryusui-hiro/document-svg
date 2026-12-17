@@ -33,7 +33,7 @@ anchors/drawing/
 - 每页的 `width`、`height`、`viewBox`，以及各[坐标系](#spaces)之间的矩阵。
 - `sourceLocators`：该格式的读取器记录了哪些源引用，以及有多少元素带有源引用。
 
-`page-NNNN.elements.json` 中的每个元素都有 `elementId`（SVG 的 `id`）、`parentId`、`paintOrder`、`role`、`sourceId`、以页面点为单位的 `bbox`（旋转的文字和图片还有 `quad`）、页面上的 `transform`、是否 `visible`、裁剪信息，文字元素还有 `text` 及其在页面文字中的 `textRange`。文字边框是估算值，标有 `approximate`。
+`page-NNNN.elements.json` 中的每个元素都有 `elementId`（SVG 的 `id`）、`parentId`、`paintOrder`、`role`、`sourceId`、以页面点为单位的 `bbox`（旋转的文字和图片还有 `quad`）、页面上的 `transform`、是否 `visible`、裁剪信息，文字元素还有 `text` 及其在页面文字中的 `textRange`。文字边框是估算值，标有 `approximate`。只有当源文件把某个文字元素作为前一个文字元素的延续来绘制时，该元素才带有 `continuesPreviousText: true`：它是同一个 PDF `TJ` 操作符中的下一个字符串，字号和方向相同，位于同一基线上，并且从前一个字符串的结尾处（字号的 0.15 之前到 0.05 之后）开始。仅仅相邻或在同一行的元素不会被标记。
 
 ## 编写标注 {#write}
 

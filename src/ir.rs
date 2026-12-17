@@ -340,6 +340,14 @@ pub struct Page {
     /// could not draw. Copied into the page's entry in `conversion.json`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_report: Option<serde_json::Value>,
+    /// Text nodes that one text-showing operator of the source drew one
+    /// after the other, by node id in drawing order: the strings of a PDF
+    /// `TJ` array, which the reader draws as separate text nodes. Nothing
+    /// of it is drawn; [`crate::sdk::manifest`] uses it to mark text
+    /// elements that continue the one before them. Only sequences of two
+    /// or more nodes are recorded.
+    #[serde(skip)]
+    pub text_sequences: Vec<Vec<String>>,
 }
 
 /// A coordinate space of the source document and the matrix that takes a
@@ -389,6 +397,7 @@ impl Page {
             links: Vec::new(),
             source_space: None,
             source_report: None,
+            text_sequences: Vec::new(),
         }
     }
 
