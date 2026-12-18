@@ -1024,12 +1024,19 @@ fn page_size(svg: &str) -> (f64, f64) {
 }
 
 /// Every line of text on the page, in reading order: top to bottom, then left
-/// to right. A `<tspan>` with its own position starts a new line.
+/// to right, with columns of running text read one column at a time. A
+/// `<tspan>` with its own position starts a new line.
 /// Converter-labeled glyph paths contribute their original text when present.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
-    Ok(extract_positioned_text(svg, precision, true)?
+    let mut lines = join_fragments(extract_positioned_text(svg, precision, true)?);
+    strike_through(&mut lines, &horizontal_strokes(svg)?);
+    Ok(order_columns(lines)
         .into_iter()
-        .map(|positioned| positioned.line)
+        .map(|positioned| {
+            let mut line = positioned.line;
+            line.text = mark_struck(&line.text, &positioned.struck);
+            line
+        })
         .collect())
 }
 
@@ -1042,6 +1049,22 @@ pub(crate) struct PositionedTextLine {
     pub text: usize,
     /// Approximate glyph rectangle in the line's local space, transformed to page space.
     pub page_corners: [Point2D; 4],
+    /// Where the last glyph ends, in page units along the baseline: from the
+    /// glyph positions the SVG gives, plus one estimated glyph advance.
+    pub(crate) end_x: f64,
+    /// Drawn left to right on a level baseline.
+    pub(crate) level: bool,
+    /// A piece of PDF text on a level baseline, so it can be joined with
+    /// the piece that follows it on the same baseline.
+    pub(crate) joinable: bool,
+    /// The text began or ended with white space before it was trimmed.
+    pub(crate) leading_space: bool,
+    pub(crate) trailing_space: bool,
+    /// For each character of the line's text, whether it is drawn struck
+    /// through (`text-decoration: line-through` on it or an ancestor).
+    pub(crate) struck: Vec<bool>,
+    /// Where each character of the line's text starts, in page units.
+    pub(crate) char_x: Vec<f64>,
 }
 
 struct PendingTextLine {
@@ -1052,6 +1075,15 @@ struct PendingTextLine {
     size: f64,
     anchor: u8,
     text: String,
+    /// The line's start and the glyph positions written on the element that
+    /// starts it, in that element's own space.
+    local: Point2D,
+    x_list: Vec<f64>,
+    /// Part of a `<text>` the PDF reader wrote, whose lines may arrive in
+    /// pieces. Other formats write whole lines and cells, which stay apart.
+    pdf: bool,
+    /// Whether each character of `text` is struck through.
+    struck: Vec<bool>,
 }
 
 pub(crate) fn positioned_text_lines(
@@ -1089,6 +1121,10 @@ fn outlined_text(
         size: 1.0,
         anchor: 0,
         text,
+        local: Point2D::new(0.0, 0.0),
+        x_list: Vec::new(),
+        pdf: false,
+        struck: Vec::new(),
     })
 }
 
@@ -1107,10 +1143,14 @@ fn extract_positioned_text(
     let mut skip = 0usize;
     let mut font_sizes: Vec<f64> = Vec::new();
     let mut anchors: Vec<u8> = Vec::new();
+    // Whether each open element is struck through, itself or by an ancestor.
+    let mut strikes: Vec<bool> = Vec::new();
     // Elements read so far, empty ones included.
     let mut count = 0usize;
     // The number of the <text> being read.
     let mut text_element = 0usize;
+    // Whether that <text> came from the PDF reader.
+    let mut pdf_text = false;
 
     let finish = |current: &mut Option<PendingTextLine>, lines: &mut Vec<PositionedTextLine>| {
         let Some(PendingTextLine {
@@ -1121,11 +1161,38 @@ fn extract_positioned_text(
             size,
             anchor,
             text,
+            local,
+            x_list,
+            pdf,
+            struck,
         }) = current.take()
         else {
             return;
         };
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let leading_space = text.starts_with(char::is_whitespace);
+        let trailing_space = text.ends_with(char::is_whitespace);
+        // The end of the last glyph: the last position written, plus the
+        // advance of what comes after it.
+        let raw: Vec<char> = text.chars().collect();
+        let end_local = match x_list.len() {
+            0 => local.x + text_advance(raw.iter().copied(), size),
+            count => {
+                let last = (count - 1).min(raw.len().saturating_sub(1));
+                x_list[last] + text_advance(raw[last..].iter().copied(), size)
+            }
+        };
+        // Where each character starts in the element's space: at the
+        // position written for it, or one advance after the one before.
+        let mut starts = Vec::with_capacity(raw.len());
+        let mut cursor = local.x;
+        for (index, &character) in raw.iter().enumerate() {
+            if let Some(&x) = x_list.get(index) {
+                cursor = x;
+            }
+            starts.push(transform.apply(Point2D::new(cursor, local.y)).x);
+            cursor += text_advance(std::iter::once(character), size);
+        }
+        let (text, struck, char_x) = collapse_whitespace(&text, &struck, &starts);
         if text.is_empty() {
             return;
         }
@@ -1153,6 +1220,15 @@ fn extract_positioned_text(
             .abs()
             .sqrt();
         let scale = if scale > 0.0 { scale } else { 1.0 };
+        let level = transform.a > 0.0
+            && transform.b.abs() <= transform.a * 1e-3
+            && transform.c.abs() <= transform.a * 1e-3;
+        let joinable = pdf && level;
+        let end_x = if anchor == 0 {
+            transform.apply(Point2D::new(end_local, local.y)).x
+        } else {
+            origin.x - shift * scale + width * scale
+        };
         lines.push(PositionedTextLine {
             line: TextLine {
                 text,
@@ -1164,6 +1240,13 @@ fn extract_positioned_text(
             element,
             text: text_element,
             page_corners,
+            end_x,
+            level,
+            joinable,
+            leading_space,
+            trailing_space,
+            struck,
+            char_x,
         });
     };
 
@@ -1204,6 +1287,18 @@ fn extract_positioned_text(
                     })
                     .unwrap_or(inherited);
                 font_sizes.push(size);
+                let struck = strikes.last().copied().unwrap_or(false)
+                    || [
+                        b"text-decoration".as_slice(),
+                        b"text-decoration-line",
+                        b"style",
+                    ]
+                    .iter()
+                    .any(|name| {
+                        attribute(&element, name)
+                            .is_some_and(|value| value.contains("line-through"))
+                    });
+                strikes.push(struck);
                 let anchor = match attribute(&element, b"text-anchor").as_deref() {
                     Some("middle") => 1,
                     Some("end") => 2,
@@ -1215,8 +1310,14 @@ fn extract_positioned_text(
                     if name == b"text" {
                         in_text += 1;
                         text_element = index;
+                        pdf_text = attribute(&element, b"id").is_some_and(|id| {
+                            id.starts_with("pdf-text-") || id.starts_with("pdf-type3-text-")
+                        });
                     }
-                    let x = attribute(&element, b"x").and_then(|value| first_number(&value));
+                    let x_list = attribute(&element, b"x")
+                        .map(|value| numbers(&value))
+                        .unwrap_or_default();
+                    let x = x_list.first().copied();
                     let y = attribute(&element, b"y").and_then(|value| first_number(&value));
                     if name == b"text" || x.is_some() || y.is_some() {
                         let previous = current.as_ref().map(|line| line.origin);
@@ -1241,6 +1342,10 @@ fn extract_positioned_text(
                             size,
                             anchor,
                             text: String::new(),
+                            local,
+                            x_list,
+                            pdf: pdf_text,
+                            struck: Vec::new(),
                         });
                     }
                 }
@@ -1276,12 +1381,19 @@ fn extract_positioned_text(
                     let decoded = quick_xml::escape::unescape(&raw)
                         .map(|value| value.into_owned())
                         .unwrap_or(raw);
+                    let struck = strikes.last().copied().unwrap_or(false);
+                    line.struck
+                        .extend(std::iter::repeat_n(struck, decoded.chars().count()));
                     line.text.push_str(&decoded);
                 }
             }
             Event::CData(text) if skip == 0 && in_text > 0 => {
                 if let Some(line) = current.as_mut() {
-                    line.text.push_str(&String::from_utf8_lossy(&text));
+                    let text = String::from_utf8_lossy(&text);
+                    let struck = strikes.last().copied().unwrap_or(false);
+                    line.struck
+                        .extend(std::iter::repeat_n(struck, text.chars().count()));
+                    line.text.push_str(&text);
                 }
             }
             Event::GeneralRef(reference) if skip == 0 && in_text > 0 => {
@@ -1290,6 +1402,9 @@ fn extract_positioned_text(
                     let resolved = quick_xml::escape::unescape(&format!("&{name};"))
                         .map(|value| value.into_owned())
                         .unwrap_or_default();
+                    let struck = strikes.last().copied().unwrap_or(false);
+                    line.struck
+                        .extend(std::iter::repeat_n(struck, resolved.chars().count()));
                     line.text.push_str(&resolved);
                 }
             }
@@ -1301,6 +1416,7 @@ fn extract_positioned_text(
                     continue;
                 }
                 font_sizes.pop();
+                strikes.pop();
                 anchors.pop();
                 if name == b"text" && in_text > 0 {
                     in_text -= 1;
@@ -1369,6 +1485,580 @@ fn first_number(value: &str) -> Option<f64> {
         .and_then(|part| part.parse().ok())
 }
 
+/// Every number in an SVG length list such as `x="0 6.7 12.8"`.
+fn numbers(value: &str) -> Vec<f64> {
+    value
+        .split([' ', ',', '\t', '\n', '\r'])
+        .filter(|part| !part.is_empty())
+        .map_while(|part| part.parse().ok())
+        .collect()
+}
+
+/// Advance of `text` at `size`, with Helvetica's widths for ASCII: close to
+/// most proportional fonts, and far closer than one width for every letter
+/// when the question is whether the gap after a word is a space.
+fn text_advance(text: impl Iterator<Item = char>, size: f64) -> f64 {
+    // Advances of U+0020 to U+007E in thousandths of an em.
+    const ASCII: [u16; 95] = [
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556,
+        556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722,
+        722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722,
+        667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556,
+        556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500,
+        500, 334, 260, 334, 584,
+    ];
+    text.map(|character| match character {
+        ' '..='~' => f64::from(ASCII[character as usize - 0x20]) / 1000.0,
+        _ if wide(character) => 1.0,
+        _ if character.is_whitespace() => 0.278,
+        _ => 0.556,
+    })
+    .sum::<f64>()
+        * size
+}
+
+/// CJK and other characters set one em wide, which are not separated by
+/// spaces when they are joined.
+fn wide(character: char) -> bool {
+    matches!(character as u32,
+        0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
+}
+
+/// Pieces of one line drawn as separate elements, joined back into the line.
+///
+/// PDF producers break a line wherever they position a glyph: at a kerning
+/// pair, at a stretched word space, or at every character. Read as they are,
+/// "fell" arrives as `f` and `ell` on two lines and a figure as one digit per
+/// line, so a model cannot quote either. Two pieces are joined when they sit
+/// on one baseline at much the same size and the second starts where the
+/// first ends, give or take most of an em; a gap wider than a space but
+/// still inside that distance becomes one space. Wider gaps, such as
+/// between table cells, keep the pieces apart.
+fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
+    let mut joined: Vec<PositionedTextLine> = Vec::with_capacity(lines.len());
+    for line in lines {
+        if let Some(previous) = joined.last_mut()
+            && previous.joinable
+            && line.joinable
+        {
+            let size = previous.line.size.max(line.line.size);
+            let smaller = previous.line.size.min(line.line.size);
+            let gap = line.line.x - previous.end_x;
+            if size > 0.0
+                && smaller >= size * 0.8
+                && (line.line.y - previous.line.y).abs() <= size * 0.2
+                && line.line.x >= previous.line.x
+                && gap >= -size * 0.3
+                && gap <= size * JOIN_GAP
+            {
+                let before = previous.line.text.chars().next_back();
+                let after = line.line.text.chars().next();
+                let cjk = before.is_some_and(wide) && after.is_some_and(wide);
+                let space = previous.trailing_space
+                    || line.leading_space
+                    || (!cjk && gap > size * SPACE_GAP);
+                if space {
+                    previous.line.text.push(' ');
+                    let joined = previous.struck.last().copied().unwrap_or(false)
+                        && line.struck.first().copied().unwrap_or(false);
+                    previous.struck.push(joined);
+                    previous.char_x.push(previous.end_x);
+                }
+                previous.line.text.push_str(&line.line.text);
+                previous.struck.extend(&line.struck);
+                previous.char_x.extend(&line.char_x);
+                previous.line.size = size;
+                previous.end_x = line.end_x;
+                previous.trailing_space = line.trailing_space;
+                continue;
+            }
+        }
+        joined.push(line);
+    }
+    joined
+}
+
+/// Text with runs of white space made one space and the ends trimmed, with
+/// the struck-through flag of each character that is kept. A space between
+/// two struck characters is struck too, so a struck phrase stays one run.
+fn collapse_whitespace(
+    text: &str,
+    struck: &[bool],
+    starts: &[f64],
+) -> (String, Vec<bool>, Vec<f64>) {
+    let mut collapsed = String::with_capacity(text.len());
+    let mut flags = Vec::with_capacity(struck.len());
+    let mut positions = Vec::with_capacity(starts.len());
+    let mut space: Option<f64> = None;
+    for (index, character) in text.chars().enumerate() {
+        let flag = struck.get(index).copied().unwrap_or(false);
+        let x = starts.get(index).copied().unwrap_or(0.0);
+        if character.is_whitespace() {
+            if !collapsed.is_empty() && space.is_none() {
+                space = Some(x);
+            }
+            continue;
+        }
+        if let Some(space_x) = space.take() {
+            collapsed.push(' ');
+            flags.push(flags.last().copied().unwrap_or(false) && flag);
+            positions.push(space_x);
+        }
+        collapsed.push(character);
+        flags.push(flag);
+        positions.push(x);
+    }
+    (collapsed, flags, positions)
+}
+
+/// A thin horizontal stroke on the page: its baseline `y`, its ends and how
+/// thick it is, in page units.
+struct Stroke {
+    y: f64,
+    start: f64,
+    end: f64,
+    thickness: f64,
+}
+
+/// The horizontal lines drawn on the page: stroked straight path segments,
+/// `<line>`s and filled `<rect>`s, outside definitions, clips and masks.
+/// Only these can strike through PDF text, which draws its strikes apart
+/// from the glyphs.
+fn horizontal_strokes(svg: &str) -> Result<Vec<Stroke>> {
+    let mut reader = Reader::from_str(svg);
+    // The transform, stroke width and whether a stroke is painted, for each
+    // open element, and whether the element's contents are not drawn.
+    let mut stack: Vec<(Transform2D, f64, bool, bool)> = Vec::new();
+    let mut hidden = 0usize;
+    let mut strokes = Vec::new();
+    loop {
+        let event = reader
+            .read_event()
+            .map_err(|error| Error::InvalidInput(format!("SVG is not well-formed: {error}")))?;
+        let (element, empty) = match event {
+            Event::Start(element) => (element, false),
+            Event::Empty(element) => (element, true),
+            Event::End(_) => {
+                if stack.pop().is_some_and(|entry| entry.3) {
+                    hidden -= 1;
+                }
+                continue;
+            }
+            Event::Eof => break,
+            _ => continue,
+        };
+        let name = element.local_name().as_ref().to_vec();
+        let (parent, parent_width, parent_painted, _) =
+            stack
+                .last()
+                .copied()
+                .unwrap_or((Transform2D::identity(), 1.0, false, false));
+        let transform = attribute(&element, b"transform")
+            .map_or(parent, |value| parent.multiply(&parse_transform(&value)));
+        let width = attribute(&element, b"stroke-width")
+            .and_then(|value| first_number(&value))
+            .unwrap_or(parent_width);
+        let painted =
+            attribute(&element, b"stroke").map_or(parent_painted, |value| value != "none");
+        let skip = matches!(
+            name.as_slice(),
+            b"defs" | b"clipPath" | b"mask" | b"pattern" | b"symbol" | b"marker"
+        );
+        if !empty {
+            stack.push((transform, width, painted, skip));
+            if skip {
+                hidden += 1;
+            }
+        }
+        if hidden > 0 || skip {
+            continue;
+        }
+        let scale = transform.d.abs();
+        let level = transform.b.abs() <= transform.a.abs() * 1e-3
+            && transform.c.abs() <= transform.d.abs() * 1e-3;
+        if !level {
+            continue;
+        }
+        let mut add = |from: Point2D, to: Point2D, thickness: f64| {
+            let (from, to) = (transform.apply(from), transform.apply(to));
+            if (from.y - to.y).abs() <= 0.01 && (from.x - to.x).abs() > 0.0 {
+                strokes.push(Stroke {
+                    y: from.y,
+                    start: from.x.min(to.x),
+                    end: from.x.max(to.x),
+                    thickness: thickness * scale,
+                });
+            }
+        };
+        match name.as_slice() {
+            b"path" if painted => {
+                if let Some(d) = attribute(&element, b"d") {
+                    for (from, to) in straight_segments(&d) {
+                        add(from, to, width);
+                    }
+                }
+            }
+            b"line" if painted => {
+                let number = |name: &[u8]| {
+                    attribute(&element, name)
+                        .and_then(|value| first_number(&value))
+                        .unwrap_or(0.0)
+                };
+                add(
+                    Point2D::new(number(b"x1"), number(b"y1")),
+                    Point2D::new(number(b"x2"), number(b"y2")),
+                    width,
+                );
+            }
+            b"rect" if attribute(&element, b"fill").is_none_or(|fill| fill != "none") => {
+                let number = |name: &[u8]| {
+                    attribute(&element, name)
+                        .and_then(|value| first_number(&value))
+                        .unwrap_or(0.0)
+                };
+                let (x, y, w, h) = (
+                    number(b"x"),
+                    number(b"y"),
+                    number(b"width"),
+                    number(b"height"),
+                );
+                if w > 0.0 && h > 0.0 {
+                    add(
+                        Point2D::new(x, y + h / 2.0),
+                        Point2D::new(x + w, y + h / 2.0),
+                        h,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(strokes)
+}
+
+/// The straight segments of a path made only of moves and lines; a path
+/// with a curve or an arc gives none, as it is not a strike.
+fn straight_segments(d: &str) -> Vec<(Point2D, Point2D)> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut number = String::new();
+    for character in d.chars() {
+        let starts_number = character == '-' && !number.is_empty() && !number.ends_with(['e', 'E']);
+        if character.is_ascii_alphabetic() && character != 'e' && character != 'E' {
+            if !number.is_empty() {
+                tokens.push(std::mem::take(&mut number));
+            }
+            tokens.push(character.to_string());
+        } else if character.is_ascii_digit() || matches!(character, '.' | '-' | 'e' | 'E' | '+') {
+            if starts_number || (character == '.' && number.contains('.')) {
+                tokens.push(std::mem::take(&mut number));
+            }
+            number.push(character);
+        } else if !number.is_empty() {
+            tokens.push(std::mem::take(&mut number));
+        }
+    }
+    if !number.is_empty() {
+        tokens.push(number);
+    }
+    let mut segments = Vec::new();
+    let mut current = Point2D::new(0.0, 0.0);
+    let mut start = current;
+    let mut command = 'M';
+    let mut index = 0;
+    let next = |index: &mut usize| -> Option<f64> {
+        let value = tokens.get(*index)?.parse().ok()?;
+        *index += 1;
+        Some(value)
+    };
+    while index < tokens.len() {
+        if let Some(letter) = tokens[index]
+            .chars()
+            .next()
+            .filter(char::is_ascii_alphabetic)
+        {
+            command = letter;
+            index += 1;
+            if matches!(command, 'Z' | 'z') {
+                if current.x != start.x || current.y != start.y {
+                    segments.push((current, start));
+                }
+                current = start;
+                continue;
+            }
+        }
+        let point = match command {
+            'M' | 'L' => Point2D::new(
+                next(&mut index).unwrap_or(f64::NAN),
+                next(&mut index).unwrap_or(f64::NAN),
+            ),
+            'm' | 'l' => Point2D::new(
+                current.x + next(&mut index).unwrap_or(f64::NAN),
+                current.y + next(&mut index).unwrap_or(f64::NAN),
+            ),
+            'H' => Point2D::new(next(&mut index).unwrap_or(f64::NAN), current.y),
+            'h' => Point2D::new(current.x + next(&mut index).unwrap_or(f64::NAN), current.y),
+            'V' => Point2D::new(current.x, next(&mut index).unwrap_or(f64::NAN)),
+            'v' => Point2D::new(current.x, current.y + next(&mut index).unwrap_or(f64::NAN)),
+            _ => return Vec::new(),
+        };
+        if point.x.is_nan() || point.y.is_nan() {
+            return Vec::new();
+        }
+        if matches!(command, 'M' | 'm') {
+            start = point;
+            // Coordinates after a move are lines.
+            command = if command == 'M' { 'L' } else { 'l' };
+        } else {
+            segments.push((current, point));
+        }
+        current = point;
+    }
+    segments
+}
+
+/// Marks the characters of PDF text that a thin horizontal stroke crosses
+/// at mid height: between 0.1 and 0.5 em above the baseline, as strikes
+/// are drawn, and so not an underline or the rule between two rows. The
+/// stroke may run through several pieces on the baseline, such as the cells
+/// of a struck row, but neither end may reach more than one em past the
+/// text it crosses, so a rule across the page is not a strike.
+fn strike_through(lines: &mut [PositionedTextLine], strokes: &[Stroke]) {
+    for stroke in strokes {
+        let crossed: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                let size = line.line.size;
+                line.joinable
+                    && size > 0.0
+                    && stroke.thickness <= size * 0.25
+                    && stroke.y >= line.line.y - size * 0.5
+                    && stroke.y <= line.line.y - size * 0.1
+                    && stroke.start < line.end_x
+                    && stroke.end > line.line.x
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let Some(size) = crossed
+            .iter()
+            .map(|&index| lines[index].line.size)
+            .reduce(f64::max)
+        else {
+            continue;
+        };
+        let left = crossed
+            .iter()
+            .map(|&index| lines[index].line.x)
+            .fold(f64::INFINITY, f64::min);
+        let right = crossed
+            .iter()
+            .map(|&index| lines[index].end_x)
+            .fold(f64::NEG_INFINITY, f64::max);
+        if stroke.start < left - size || stroke.end > right + size {
+            continue;
+        }
+        for index in crossed {
+            let line = &mut lines[index];
+            let characters: Vec<char> = line.line.text.chars().collect();
+            for (position, character) in characters.iter().enumerate() {
+                let start = line.char_x.get(position).copied().unwrap_or(f64::NAN);
+                let end = line.char_x.get(position + 1).copied().unwrap_or(line.end_x);
+                let middle = (start + end) / 2.0;
+                if !character.is_whitespace()
+                    && middle >= stroke.start
+                    && middle <= stroke.end
+                    && let Some(flag) = line.struck.get_mut(position)
+                {
+                    *flag = true;
+                }
+            }
+            // A space between two struck characters is struck too.
+            for (position, pair) in characters.windows(3).enumerate() {
+                if pair[1].is_whitespace()
+                    && line.struck.get(position) == Some(&true)
+                    && line.struck.get(position + 2) == Some(&true)
+                    && let Some(flag) = line.struck.get_mut(position + 1)
+                {
+                    *flag = true;
+                }
+            }
+        }
+    }
+}
+
+/// The line as a model reads it, with each struck-through run between `~~`
+/// as Markdown writes it, so a crossed-out figure is not taken as current.
+/// White space at the ends of a run stays outside the marks.
+fn mark_struck(text: &str, struck: &[bool]) -> String {
+    if !struck.contains(&true) {
+        return text.to_string();
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let mut marked = String::with_capacity(text.len() + 8);
+    let mut index = 0;
+    while index < characters.len() {
+        let flag = struck.get(index).copied().unwrap_or(false);
+        let mut end = index;
+        while end < characters.len() && struck.get(end).copied().unwrap_or(false) == flag {
+            end += 1;
+        }
+        let run = &characters[index..end];
+        if flag {
+            let leading = run.iter().take_while(|c| c.is_whitespace()).count();
+            let trailing = run[leading..]
+                .iter()
+                .rev()
+                .take_while(|c| c.is_whitespace())
+                .count();
+            let inner = &run[leading..run.len() - trailing];
+            marked.extend(&run[..leading]);
+            if !inner.is_empty() {
+                marked.push_str("~~");
+                marked.extend(inner);
+                marked.push_str("~~");
+            }
+            marked.extend(&run[run.len() - trailing..]);
+        } else {
+            marked.extend(run);
+        }
+        index = end;
+    }
+    marked
+}
+
+/// Columns of running text read one column at a time.
+///
+/// Lines are first read row by row, left to right. On a two-column page
+/// that interleaves the columns: the first line of the left column, then the
+/// first of the right, and neither reads as a sentence. Where a run of rows
+/// shares a clear gap that no line crosses, and the text on each side of it
+/// reads as prose (several lines of several words), each column is read top
+/// to bottom before the next. Tables, forms and chart labels keep their rows:
+/// their cells are short, and a label belongs next to its value.
+fn order_columns(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
+    let mut rows: Vec<Vec<PositionedTextLine>> = Vec::new();
+    for line in lines {
+        if let Some(row) = rows.last_mut()
+            && let Some(first) = row.first()
+            && (line.line.y - first.line.y).abs() <= first.line.size.max(line.line.size) * 0.5
+        {
+            row.push(line);
+            continue;
+        }
+        rows.push(vec![line]);
+    }
+
+    let mut ordered = Vec::new();
+    let mut index = 0;
+    while index < rows.len() {
+        match column_band(&rows[index..]) {
+            Some((count, gutters)) => {
+                let mut columns: Vec<Vec<PositionedTextLine>> =
+                    (0..=gutters.len()).map(|_| Vec::new()).collect();
+                for row in rows.drain(index..index + count) {
+                    for line in row {
+                        let column = gutters
+                            .iter()
+                            .take_while(|gap| line.line.x >= (gap.0 + gap.1) / 2.0)
+                            .count();
+                        columns[column].push(line);
+                    }
+                }
+                let inserted: Vec<PositionedTextLine> = columns.into_iter().flatten().collect();
+                ordered.extend(inserted);
+            }
+            None => {
+                ordered.append(&mut rows[index]);
+                index += 1;
+            }
+        }
+    }
+    ordered
+}
+
+/// The rows at the start of `rows` that are set in columns, with the gaps
+/// between the columns, or `None` when the first row does not start such a
+/// run.
+fn column_band(rows: &[Vec<PositionedTextLine>]) -> Option<(usize, Vec<(f64, f64)>)> {
+    let mut first: Vec<&PositionedTextLine> = rows.first()?.iter().collect();
+    first.sort_by(|a, b| a.line.x.total_cmp(&b.line.x));
+    let size = first.iter().map(|line| line.line.size).fold(0.0, f64::max);
+    if size <= 0.0 || first.len() < 2 || first.iter().any(|line| !line.level) {
+        return None;
+    }
+    // Gaps inside the first row wide enough to be a gutter.
+    let mut gutters: Vec<(f64, f64)> = first
+        .windows(2)
+        .map(|pair| (pair[0].end_x, pair[1].line.x))
+        .filter(|(start, end)| end - start >= size * GUTTER)
+        .collect();
+    if gutters.is_empty() || gutters.len() > 3 {
+        return None;
+    }
+    let mut count = 1;
+    let mut last_y = first[0].line.y;
+    for row in &rows[1..] {
+        let y = row[0].line.y;
+        if y - last_y > size * 4.0 || row.iter().any(|line| !line.level) {
+            break;
+        }
+        // A gutter narrows to what this row leaves free, and goes when a
+        // line crosses its middle or it becomes too narrow.
+        let kept: Vec<(f64, f64)> = gutters
+            .iter()
+            .filter_map(|&(start, end)| {
+                let middle = (start + end) / 2.0;
+                let (mut start, mut end) = (start, end);
+                for line in row {
+                    if line.end_x <= middle {
+                        start = start.max(line.end_x);
+                    } else if line.line.x >= middle {
+                        end = end.min(line.line.x);
+                    } else {
+                        return None;
+                    }
+                }
+                (end - start >= size * GUTTER * 0.5).then_some((start, end))
+            })
+            .collect();
+        if kept.is_empty() {
+            break;
+        }
+        gutters = kept;
+        count += 1;
+        last_y = y;
+    }
+    // Each column must hold running text: at least three lines, averaging
+    // three words and fifteen characters.
+    let mut columns: Vec<(usize, usize, usize)> = vec![(0, 0, 0); gutters.len() + 1];
+    for line in rows[..count].iter().flatten() {
+        let column = gutters
+            .iter()
+            .take_while(|gap| line.line.x >= (gap.0 + gap.1) / 2.0)
+            .count();
+        let entry = &mut columns[column];
+        entry.0 += 1;
+        entry.1 += line.line.text.split_whitespace().count();
+        entry.2 += line.line.text.chars().count();
+    }
+    let prose = columns.iter().all(|&(lines, words, characters)| {
+        lines >= 3 && words >= lines * 3 && characters >= lines * 15
+    });
+    prose.then_some((count, gutters))
+}
+
+/// The narrowest gap, in ems, between two columns of text.
+const GUTTER: f64 = 1.0;
+
+/// The widest gap, in ems, still read as part of the same line. Word spaces
+/// in justified text stay below it; the gap between two table cells is
+/// usually wider.
+const JOIN_GAP: f64 = 0.6;
+/// The narrowest gap, in ems, read as a word space rather than kerning.
+const SPACE_GAP: f64 = 0.15;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1392,6 +2082,207 @@ mod tests {
         assert_eq!((lines[0].x, lines[0].y), (10.0, 20.4));
         assert_eq!((lines[1].x, lines[1].y), (110.0, 20.0));
         assert_eq!((lines[3].x, lines[3].y, lines[3].size), (15.0, 72.0, 8.0));
+    }
+
+    /// The lines read from a page whose `<text>` elements carry the ids the
+    /// PDF reader gives them.
+    fn texts(svg: &str) -> Vec<String> {
+        let mut numbered = String::new();
+        for (index, piece) in svg.split("<text ").enumerate() {
+            if index > 0 {
+                numbered.push_str(&format!(r#"<text id="pdf-text-1-{index}" "#));
+            }
+            numbered.push_str(piece);
+        }
+        text_lines(&numbered, 1)
+            .unwrap()
+            .into_iter()
+            .map(|line| line.text)
+            .collect()
+    }
+
+    #[test]
+    fn pieces_split_at_kerning_are_read_as_one_line() {
+        // What a PDF TJ array with a kerning pair inside "fell" becomes.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="11">
+<text transform="translate(72 72)"><tspan x="0 6.721 12.837 18.953 22.011 25.069 31.185 34.243 40.359 42.801 45.859">The total f</tspan></text>
+<text transform="translate(120.697 72)"><tspan xml:space="preserve" x="0 6.116 8.558 11 14.058 17.116 23.232">ell to </tspan></text>
+<text transform="translate(147.207 72)"><tspan x="0 6.116 9.174 15.29 21.406">1,204</tspan></text>
+<text transform="translate(72 92)"><tspan x="0 3.058 9.174 14.674 20.79 23.232 28.732">Invoice</tspan></text>
+<text transform="translate(109.928 92)"><tspan x="0 6.116 12.232 21.395 27.511 33.627">number</tspan></text>
+</svg>"#;
+        assert_eq!(texts(svg), ["The total fell to 1,204", "Invoice number"]);
+    }
+
+    #[test]
+    fn characters_placed_one_by_one_become_words() {
+        let mut svg = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="11">"#,
+        );
+        let mut x = 72.0;
+        for character in "Due 3,480.00".chars() {
+            svg.push_str(&format!(
+                r#"<text transform="translate({x} 40)"><tspan x="0">{character}</tspan></text>"#
+            ));
+            x += text_advance(std::iter::once(character), 11.0);
+        }
+        svg.push_str("</svg>");
+        assert_eq!(texts(&svg), ["Due 3,480.00"]);
+    }
+
+    #[test]
+    fn cells_and_columns_stay_apart() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" font-size="10">
+<text x="76" y="20">North</text><text x="240" y="20">1,204</text>
+<text x="72" y="40">Left column ends here.</text><text x="190" y="40">Right column</text>
+<text x="72" y="60">Base</text><text x="94" y="56" font-size="6">2</text>
+</svg>"#;
+        assert_eq!(
+            texts(svg),
+            [
+                "North",
+                "1,204",
+                "Left column ends here.",
+                "Right column",
+                "Base",
+                "2"
+            ]
+        );
+    }
+
+    #[test]
+    fn other_formats_keep_their_pieces() {
+        // Two spreadsheet cells, the figure right-aligned against the next.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" font-size="10">
+<text x="329.4" y="20">610</text><text x="350.7" y="20">$1,840.00</text>
+</svg>"#;
+        let lines = text_lines(svg, 1).unwrap();
+        let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(texts, ["610", "$1,840.00"]);
+    }
+
+    #[test]
+    fn struck_text_is_marked() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="10">
+<text x="10" y="20">Total <tspan text-decoration="line-through">1,200</tspan> 1,350</text>
+<text x="10" y="40" style="text-decoration: line-through">Old  terms <tspan>apply</tspan></text>
+<text x="10" y="60" text-decoration="underline">Underlined only</text>
+</svg>"#;
+        let lines = text_lines(svg, 1).unwrap();
+        let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Total ~~1,200~~ 1,350",
+                "~~Old terms apply~~",
+                "Underlined only"
+            ]
+        );
+        // Page checks match the text as drawn, without the marks.
+        let positioned = positioned_text_lines(svg, 1).unwrap();
+        assert_eq!(positioned[0].line.text, "Total 1,200 1,350");
+    }
+
+    #[test]
+    fn strokes_through_pdf_text_strike_it() {
+        // A red stroke through the old figure, an underline, a rule between
+        // rows and a strike drawn inside definitions.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" font-size="10">
+<text transform="translate(72 92)"><tspan x="0">Contract amount:</tspan></text>
+<text transform="translate(160 92)"><tspan x="0 5.6 8.3 13.9 19.5 25 27.8 33.4 38.9">1,200,000</tspan></text>
+<text transform="translate(220 92)"><tspan x="0 5.6 8.3 13.9 19.5 25 27.8 33.4 38.9">1,350,000</tspan></text>
+<path d="M159 88.6h46.5" fill="none" stroke="#FF0000" stroke-width="0.8"/>
+<text transform="translate(160 122)"><tspan x="0">2026-04-01</tspan></text>
+<path d="M160 124h51.1" fill="none" stroke="#000" stroke-width="0.6"/>
+<text transform="translate(72 152)"><tspan x="0">Paid to date: 600,000</tspan></text>
+<path d="M72 140h228" fill="none" stroke="#000" stroke-width="0.5"/>
+<path d="M20 160H380" fill="none" stroke="#000"/>
+<text transform="translate(72 163)"><tspan x="0">Across the page</tspan></text>
+<defs><path d="M72 179h40" stroke="#000"/></defs>
+<text transform="translate(72 182)"><tspan x="0">Only defined</tspan></text>
+</svg>"##;
+        assert_eq!(
+            texts(svg),
+            [
+                "Contract amount:",
+                "~~1,200,000~~",
+                "1,350,000",
+                "2026-04-01",
+                "Paid to date: 600,000",
+                "Across the page",
+                "Only defined"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_strike_across_a_row_strikes_each_cell() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" font-size="10">
+<text transform="translate(72 40)"><tspan x="0">Item A</tspan></text>
+<text transform="translate(200 40)"><tspan x="0">120</tspan></text>
+<path d="M70 36.5L218 36.5" stroke="#000" stroke-width="0.5"/>
+</svg>"##;
+        assert_eq!(texts(svg), ["~~Item A~~", "~~120~~"]);
+    }
+
+    #[test]
+    fn wide_characters_join_without_spaces() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="10">
+<text x="10" y="20">売上は</text><text x="40" y="20">増加</text><text x="61" y="20">した。</text>
+</svg>"#;
+        assert_eq!(texts(svg), ["売上は増加した。"]);
+    }
+
+    #[test]
+    fn two_columns_of_prose_are_read_one_after_the_other() {
+        let mut svg = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 400" font-size="9"><text x="72" y="40" font-size="16">Annual review</text>"#,
+        );
+        let left = [
+            "Revenue grew in every region.",
+            "Europe led with steady renewals.",
+            "Asia added three partners.",
+        ];
+        let right = [
+            "Next year we open in Lyon.",
+            "Hiring focuses on support staff.",
+            "Capital spending stays limited.",
+        ];
+        for (index, (a, b)) in left.iter().zip(right).enumerate() {
+            let y = 70 + index * 11;
+            svg.push_str(&format!(
+                r#"<text x="72" y="{y}">{a}</text><text x="336" y="{y}">{b}</text>"#
+            ));
+        }
+        svg.push_str(r#"<text x="72" y="140">A closing line across the whole page width, both columns and the gutter.</text></svg>"#);
+        let mut expected = vec!["Annual review"];
+        expected.extend(left);
+        expected.extend(right);
+        expected.push("A closing line across the whole page width, both columns and the gutter.");
+        assert_eq!(texts(&svg), expected);
+    }
+
+    #[test]
+    fn tables_and_forms_keep_their_rows() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 200" font-size="10">
+<text x="72" y="20">Region</text><text x="300" y="20">Revenue</text>
+<text x="72" y="40">North</text><text x="300" y="40">1,234.50</text>
+<text x="72" y="60">South</text><text x="300" y="60">(1,500.00)</text>
+<text x="72" y="80">Contract amount:</text><text x="300" y="80">1,350,000</text>
+</svg>"#;
+        assert_eq!(
+            texts(svg),
+            [
+                "Region",
+                "Revenue",
+                "North",
+                "1,234.50",
+                "South",
+                "(1,500.00)",
+                "Contract amount:",
+                "1,350,000"
+            ]
+        );
     }
 
     #[test]

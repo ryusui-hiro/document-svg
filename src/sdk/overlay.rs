@@ -76,7 +76,7 @@ pub fn render_overlay(
 ) -> String {
     let mut svg = String::new();
     let precision = options.precision.min(6);
-    let n = |value: f64| number(value, precision);
+    let n = |value: f64| crate::svg::number(value, precision);
     let _ = writeln!(
         svg,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"0 0 {} {}\" data-page-id=\"{}\">",
@@ -98,7 +98,7 @@ fn overlay_group(
     options: &OverlayOptions,
 ) -> String {
     let precision = options.precision.min(6);
-    let n = |value: f64| number(value, precision);
+    let n = |value: f64| crate::svg::number(value, precision);
     let mut svg = format!(
         "  <g id=\"{OVERLAY_GROUP_ID}\" fill=\"none\" stroke-width=\"{}\">\n",
         n(options.stroke_width)
@@ -183,7 +183,7 @@ fn overlay_group(
 }
 
 fn draw(svg: &mut String, selector: &SelectorResolution, color: &str, precision: usize) {
-    let n = |value: f64| number(value, precision);
+    let n = |value: f64| crate::svg::number(value, precision);
     if !selector.parts.is_empty() {
         for part in &selector.parts {
             draw(svg, part, color, precision);
@@ -240,7 +240,7 @@ pub fn compose(
     options: &OverlayOptions,
 ) -> String {
     let precision = options.precision.min(6);
-    let n = |value: f64| number(value, precision);
+    let n = |value: f64| crate::svg::number(value, precision);
     let mut svg = String::new();
     let _ = writeln!(
         svg,
@@ -263,19 +263,6 @@ pub fn compose(
     svg
 }
 
-fn number(value: f64, precision: usize) -> String {
-    if !value.is_finite() {
-        return "0".into();
-    }
-    let text = format!("{value:.precision$}");
-    let text = if text.contains('.') {
-        text.trim_end_matches('0').trim_end_matches('.').to_string()
-    } else {
-        text
-    };
-    if text == "-0" { "0".into() } else { text }
-}
-
 /// `#rgb` or `#rrggbb`: the only colours written from options.
 fn is_hex_color(color: &str) -> bool {
     color
@@ -293,8 +280,29 @@ mod tests {
             escape("<script>&\"x\"</script>\u{0}"),
             "&lt;script&gt;&amp;&quot;x&quot;&lt;/script&gt;"
         );
-        assert_eq!(number(1.250, 2), "1.25");
-        assert_eq!(number(-0.0001, 2), "0");
+        assert!(is_hex_color("#1a7f37") && is_hex_color("#abc"));
+        assert!(!is_hex_color("red\" onload=\"x") && !is_hex_color("#12345g"));
+    }
+
+    /// Overlay numbers come from the shared SVG number writer (#558): the
+    /// spelling is what this module wrote before, except that a value halfway
+    /// between two steps rounds away from zero (`0.125` was `0.12`).
+    #[test]
+    fn numbers_are_written_by_the_shared_svg_number_writer() {
+        let n = |value: f64, precision: usize| crate::svg::number(value, precision);
+        assert_eq!(n(1.250, 2), "1.25");
+        assert_eq!(n(12.0, 2), "12");
+        assert_eq!(n(-3.456, 2), "-3.46");
+        assert_eq!(n(7.6, 0), "8");
+        assert_eq!(n(-0.0001, 2), "0");
+        assert_eq!(n(-0.0, 2), "0");
+        assert_eq!(n(f64::NAN, 2), "0");
+        assert_eq!(n(f64::INFINITY, 2), "0");
+        assert_eq!(n(f64::NEG_INFINITY, 2), "0");
+        assert_eq!(n(0.125, 2), "0.13");
+        assert_eq!(n(-0.125, 2), "-0.13");
+        assert_eq!(n(2.5, 0), "3");
+
         assert!(is_hex_color("#1a7f37") && is_hex_color("#abc"));
         assert!(!is_hex_color("red\" onload=\"x") && !is_hex_color("#12345g"));
     }

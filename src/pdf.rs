@@ -913,11 +913,10 @@ fn parse_pdf_hex_color(color: &str) -> Option<[u8; 3]> {
     crate::svg::color::parse_rrggbb(color)
 }
 
+/// A coordinate or length of the PDF writer: five decimals, spelled by the
+/// shared SVG number writer.
 fn fmt(value: f64) -> String {
-    format!("{value:.5}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
+    crate::svg::number(value, 5)
 }
 
 fn pattern_variant_id(source_id: &str, transform: Matrix) -> String {
@@ -949,6 +948,35 @@ mod font_test_data;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PDF coordinates come from the shared SVG number writer (#558).
+    /// Ordinary values are spelled as before. What changed: `-0` and values
+    /// that round to it are `0`, NaN and infinity are `0` instead of `NaN`
+    /// and `inf`, and a value halfway between two steps rounds away from zero.
+    #[test]
+    fn coordinates_are_written_by_the_shared_svg_number_writer() {
+        assert_eq!(fmt(0.0), "0");
+        assert_eq!(fmt(12.0), "12");
+        assert_eq!(fmt(-3.5), "-3.5");
+        assert_eq!(fmt(595.276), "595.276");
+        assert_eq!(fmt(0.1 + 0.2), "0.3");
+        assert_eq!(fmt(1.0 / 3.0), "0.33333");
+        assert_eq!(fmt(-2.0 / 3.0), "-0.66667");
+        assert_eq!(fmt(0.000_004), "0");
+        assert_eq!(fmt(1e9 + 0.25), "1000000000.25");
+
+        assert_eq!(fmt(-0.0), "0");
+        assert_eq!(fmt(-0.000_001), "0");
+        assert_eq!(fmt(f64::NAN), "0");
+        assert_eq!(fmt(f64::INFINITY), "0");
+        assert_eq!(fmt(f64::NEG_INFINITY), "0");
+        // 0.328125 is exactly 21/64: halfway between 0.32812 and 0.32813.
+        assert_eq!(fmt(0.328_125), "0.32813");
+        assert_eq!(fmt(-0.328_125), "-0.32813");
+        // The nearest binary value is a little under the half; the decimal
+        // the file wrote is what rounds.
+        assert_eq!(fmt(105.197_975), "105.19798");
+    }
 
     #[test]
     fn signature_data_requires_reachable_populated_signature_fields() {
