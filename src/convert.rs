@@ -978,7 +978,6 @@ impl SourceFormat {
                 "slk" => return Ok(Self::Sylk),
                 "cif" | "mmcif" => return Ok(Self::Cif),
                 "cml" => return Ok(Self::Cml),
-                "rdf" => return Ok(Self::RdfXml),
                 "bcfzip" => return Ok(Self::Bcfzip),
                 "flatopc" | "fopc" => return Ok(Self::FlatOpc),
                 "aasx" => return Ok(Self::Aasx),
@@ -990,7 +989,6 @@ impl SourceFormat {
                 "b2mml" => return Ok(Self::B2mml),
                 "jdf" | "jmf" => return Ok(Self::Jdf),
                 "mol2" => return Ok(Self::Mol2),
-                "ttl" | "nt" | "nq" => return Ok(Self::Turtle),
                 "eps" | "ps" => return Ok(Self::Eps),
                 "eml" => return Ok(Self::Eml),
                 "emlx" => return Ok(Self::Emlx),
@@ -1111,10 +1109,6 @@ impl SourceFormat {
                         .or_else(|| sniff_prefix(JSON_DIAGRAM_SNIFFERS, &prefix))
                         .unwrap_or(Self::Json));
                 }
-                "jsonld" | "json-ld" => return Ok(Self::JsonLd),
-                "graphml" => return Ok(Self::Graphml),
-                "gexf" => return Ok(Self::Gexf),
-                "xgmml" => return Ok(Self::Xgmml),
                 _ => {
                     if let Some(format) = format_of_extension(ext) {
                         return Ok(format);
@@ -2645,6 +2639,57 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Graphs and linked data: Turtle, N-Triples and N-Quads, RDF/XML, JSON-LD,
+/// and the GraphML, GEXF and XGMML network files.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+const LINKED_DATA_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::RdfXml,
+        name: "RDF-XML",
+        suffixes: &[],
+        extensions: &["rdf"],
+        convert: crate::document::rdfxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Turtle,
+        name: "TURTLE",
+        suffixes: &[],
+        extensions: &["ttl", "nt", "nq"],
+        convert: crate::document::turtle::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonLd,
+        name: "JSON-LD",
+        suffixes: &[],
+        extensions: &["jsonld", "json-ld"],
+        convert: crate::document::jsonld::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Graphml,
+        name: "GRAPHML",
+        suffixes: &[],
+        extensions: &["graphml"],
+        convert: crate::document::graphml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Gexf,
+        name: "GEXF",
+        suffixes: &[],
+        extensions: &["gexf"],
+        convert: crate::document::gexf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xgmml,
+        name: "XGMML",
+        suffixes: &[],
+        extensions: &["xgmml"],
+        convert: crate::document::xgmml::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2660,6 +2705,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     BIOINFORMATICS_FORMATS,
     MAIL_AND_CALENDAR_FORMATS,
     GEOSPATIAL_VECTOR_FORMATS,
+    LINKED_DATA_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3904,7 +3950,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Sylk => "SYLK",
             Self::Cif => "CIF",
             Self::Cml => "CML",
-            Self::RdfXml => "RDF-XML",
             Self::Bcfzip => "BCFZIP",
             Self::FlatOpc => "FLAT-OPC",
             Self::Aasx => "AASX",
@@ -3927,7 +3972,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
             Self::Mol2 => "MOL2",
-            Self::Turtle => "TURTLE",
             Self::Eps => "EPS",
             Self::Epub => "EPUB",
             Self::Fb2 => "FB2",
@@ -4082,13 +4126,15 @@ impl std::fmt::Display for SourceFormat {
             | Self::Kml
             | Self::Kmz
             | Self::Shapefile
-            | Self::Dbf => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Dbf
+            | Self::RdfXml
+            | Self::Turtle
+            | Self::JsonLd
+            | Self::Graphml
+            | Self::Gexf
+            | Self::Xgmml => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
-            Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
-            Self::Graphml => "GRAPHML",
-            Self::Gexf => "GEXF",
-            Self::Xgmml => "XGMML",
             Self::Toml => "TOML",
             Self::Yaml => "YAML",
             Self::Bib => "BIB",
@@ -4503,7 +4549,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Sylk => crate::document::sylk::convert(input, options, sink)?,
         SourceFormat::Cif => crate::document::cif::convert(input, options, sink)?,
         SourceFormat::Cml => crate::document::cml::convert(input, options, sink)?,
-        SourceFormat::RdfXml => crate::document::rdfxml::convert(input, options, sink)?,
         SourceFormat::Bcfzip => crate::document::bcf::convert(input, options, sink)?,
         SourceFormat::FlatOpc => crate::document::flatopc::convert(input, options, sink)?,
         SourceFormat::Aasx => crate::document::aasx::convert(input, options, sink)?,
@@ -4518,7 +4563,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
         SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
-        SourceFormat::Turtle => crate::document::turtle::convert(input, options, sink)?,
         SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
         SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
         SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
@@ -4764,13 +4808,15 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Kml
         | SourceFormat::Kmz
         | SourceFormat::Shapefile
-        | SourceFormat::Dbf => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Dbf
+        | SourceFormat::RdfXml
+        | SourceFormat::Turtle
+        | SourceFormat::JsonLd
+        | SourceFormat::Graphml
+        | SourceFormat::Gexf
+        | SourceFormat::Xgmml => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
-        SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
-        SourceFormat::Graphml => crate::document::graphml::convert(input, options, sink)?,
-        SourceFormat::Gexf => crate::document::gexf::convert(input, options, sink)?,
-        SourceFormat::Xgmml => crate::document::xgmml::convert(input, options, sink)?,
         SourceFormat::Toml => crate::document::toml::convert(input, options, sink)?,
         SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
         SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
@@ -6994,6 +7040,71 @@ mod tests {
             ),
         ];
         assert_eq!(cases.len(), GEOSPATIAL_VECTOR_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn linked_data_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = LINKED_DATA_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 6] = [
+            (RdfXml, "RDF-XML", &[], &["rdf"]),
+            (Turtle, "TURTLE", &[], &["ttl", "nt", "nq"]),
+            (JsonLd, "JSON-LD", &[], &["jsonld", "json-ld"]),
+            (Graphml, "GRAPHML", &[], &["graphml"]),
+            (Gexf, "GEXF", &[], &["gexf"]),
+            (Xgmml, "XGMML", &[], &["xgmml"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let turtle = b"@prefix ex: <http://example.test/> .\nex:a ex:b ex:c .\n";
+        let cases: [(&str, &[u8], SourceFormat); 14] = [
+            ("GRAPH.RDF", b"{}", RdfXml),
+            ("graph.ttl", b"", Turtle),
+            ("graph.nt", turtle, Turtle),
+            ("graph.nq", b"{}", Turtle),
+            ("graph.jsonld", turtle, JsonLd),
+            ("graph.json-ld", b"", JsonLd),
+            ("network.graphml", turtle, Graphml),
+            ("network.gexf", turtle, Gexf),
+            ("network.xgmml", turtle, Xgmml),
+            ("model.sbml.ttl", b"", Turtle),
+            ("graph.ttl.sbml", turtle, Sbml),
+            ("graph.ttl.xsd", turtle, Xsd),
+            ("graph.csl.jsonld", b"{}", JsonLd),
+            ("graph.ttl.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn linked_data_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            ("sample.rdf", RdfXml, crate::document::rdfxml::convert),
+            ("sample.ttl", Turtle, crate::document::turtle::convert),
+            ("sample.jsonld", JsonLd, crate::document::jsonld::convert),
+            ("sample.graphml", Graphml, crate::document::graphml::convert),
+            ("sample.gexf", Gexf, crate::document::gexf::convert),
+            ("sample.xgmml", Xgmml, crate::document::xgmml::convert),
+        ];
+        assert_eq!(cases.len(), LINKED_DATA_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
