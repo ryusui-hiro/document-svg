@@ -493,30 +493,13 @@ impl SourceFormat {
         {
             return Ok(Self::GithubActions);
         }
-        if filename == "junit.xml"
-            || filename == "test-results.xml"
-            || filename == "test-report.xml"
-            || filename.ends_with(".junit.xml")
-            || filename.ends_with(".junit-report.xml")
-            || filename.ends_with(".test-results.xml")
-            || (filename.starts_with("test-") && filename.ends_with(".xml"))
-        {
+        // A JUnit report by convention; this rule is why the checks below
+        // cannot move in front of the families above.
+        if filename.starts_with("test-") && filename.ends_with(".xml") {
             return Ok(Self::Junit);
         }
-        if filename == "jacoco.xml"
-            || filename == "cobertura.xml"
-            || filename == "coverage.xml"
-            || filename.ends_with(".jacoco.xml")
-            || filename.ends_with(".cobertura.xml")
-            || filename.ends_with(".coverage.xml")
-        {
-            return Ok(Self::Coverage);
-        }
-        if filename == "lcov.info"
-            || filename == "coverage.info"
-            || filename.ends_with(".lcov.info")
-        {
-            return Ok(Self::Lcov);
+        if let Some(format) = format_of_file_name(TEST_REPORT_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".foamfield") || filename.ends_with(".foam-field") {
             return Ok(Self::OpenFoamField);
@@ -524,31 +507,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(JSON_RECORD_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".sarif") || filename.ends_with(".sarif.json") {
-            return Ok(Self::Sarif);
-        }
-        if filename == "tfplan.json"
-            || filename == "terraform-plan.json"
-            || filename.ends_with(".tfplan.json")
-            || filename.ends_with(".terraform-plan.json")
-        {
-            return Ok(Self::TerraformPlan);
-        }
-        if filename == "bom.json"
-            || filename == "bom.xml"
-            || filename.ends_with(".cdx.json")
-            || filename.ends_with(".cdx.xml")
-        {
-            return Ok(Self::CycloneDx);
-        }
-        if filename == "spdx.json"
-            || filename == "sbom.spdx.json"
-            || filename.ends_with(".spdx.json")
-            || filename == "spdx"
-            || filename.ends_with(".spdx")
-            || filename.ends_with(".spdx.txt")
-        {
-            return Ok(Self::Spdx);
+        if let Some(format) = format_of_file_name(BUILD_REPORT_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(THREAT_INTELLIGENCE_FORMATS, &filename) {
             return Ok(format);
@@ -3184,6 +3144,89 @@ const COMPOUND_ENDING_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Reports that test runs leave behind: JUnit results, coverage reports
+/// (JaCoCo, Cobertura) and LCOV traces. CI tools write them under fixed
+/// names such as `junit.xml` or `lcov.info`, so whole file names select
+/// them as well as endings.
+///
+/// Their names are tried in this order, after the GitHub workflow check and
+/// before the OpenFOAM field names, where their hand-written checks stood.
+/// One more rule names a JUnit report and stays hand-written in
+/// [`SourceFormat::detect`], just before this family: a name that starts
+/// with `test-` and ends with `.xml`. None has an extension of its own: an
+/// `.xml` file is matched by its root element and an `.info` or `.lcov`
+/// file by its content.
+const TEST_REPORT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Junit,
+        name: "JUNIT",
+        file_names: &["junit.xml", "test-results.xml", "test-report.xml"],
+        suffixes: &[".junit.xml", ".junit-report.xml", ".test-results.xml"],
+        extensions: &[],
+        convert: crate::document::junit::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Coverage,
+        name: "COVERAGE",
+        file_names: &["jacoco.xml", "cobertura.xml", "coverage.xml"],
+        suffixes: &[".jacoco.xml", ".cobertura.xml", ".coverage.xml"],
+        extensions: &[],
+        convert: crate::document::coverage::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Lcov,
+        name: "LCOV",
+        file_names: &["lcov.info", "coverage.info"],
+        suffixes: &[".lcov.info"],
+        extensions: &[],
+        convert: crate::document::lcov::convert,
+    },
+];
+
+/// Reports that build and delivery pipelines produce as JSON, XML or
+/// tagged text: SARIF analysis results, Terraform plans, and CycloneDX and
+/// SPDX bills of materials.
+///
+/// Their names are tried in this order, after the JSON records
+/// ([`JSON_RECORD_FORMATS`]) and before the threat intelligence endings,
+/// where their hand-written checks stood. None has an extension of its
+/// own; a `.json` or `.xml` file without one of these names is sniffed by
+/// its content instead.
+const BUILD_REPORT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Sarif,
+        name: "SARIF",
+        file_names: &[],
+        suffixes: &[".sarif", ".sarif.json"],
+        extensions: &[],
+        convert: crate::document::sarif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::TerraformPlan,
+        name: "TERRAFORM-PLAN",
+        file_names: &["tfplan.json", "terraform-plan.json"],
+        suffixes: &[".tfplan.json", ".terraform-plan.json"],
+        extensions: &[],
+        convert: crate::document::terraform::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::CycloneDx,
+        name: "CYCLONEDX",
+        file_names: &["bom.json", "bom.xml"],
+        suffixes: &[".cdx.json", ".cdx.xml"],
+        extensions: &[],
+        convert: crate::document::cyclonedx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Spdx,
+        name: "SPDX",
+        file_names: &["spdx.json", "sbom.spdx.json", "spdx"],
+        suffixes: &[".spdx.json", ".spdx", ".spdx.txt"],
+        extensions: &[],
+        convert: crate::document::spdx::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -3209,6 +3252,8 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     STANDARD_DOCUMENT_FORMATS,
     CITY_MODEL_FORMATS,
     COMPOUND_ENDING_FORMATS,
+    TEST_REPORT_FORMATS,
+    BUILD_REPORT_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -4476,13 +4521,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Har => "HAR",
             Self::Wacz => "WACZ",
             Self::GithubActions => "GITHUB-ACTIONS",
-            Self::Junit => "JUNIT",
-            Self::Sarif => "SARIF",
-            Self::TerraformPlan => "TERRAFORM-PLAN",
-            Self::CycloneDx => "CYCLONEDX",
-            Self::Spdx => "SPDX",
-            Self::Coverage => "COVERAGE",
-            Self::Lcov => "LCOV",
             Self::Abaqus => "ABAQUS",
             Self::Nastran => "NASTRAN",
             Self::Op2 => "OP2",
@@ -4503,6 +4541,13 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Junit
+            | Self::Coverage
+            | Self::Lcov
+            | Self::Sarif
+            | Self::TerraformPlan
+            | Self::CycloneDx
+            | Self::Spdx
             | Self::Chart
             | Self::Fb2
             | Self::Nifti
@@ -5158,13 +5203,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::GithubActions => {
             crate::document::github_actions::convert(input, options, sink)?
         }
-        SourceFormat::Junit => crate::document::junit::convert(input, options, sink)?,
-        SourceFormat::Sarif => crate::document::sarif::convert(input, options, sink)?,
-        SourceFormat::TerraformPlan => crate::document::terraform::convert(input, options, sink)?,
-        SourceFormat::CycloneDx => crate::document::cyclonedx::convert(input, options, sink)?,
-        SourceFormat::Spdx => crate::document::spdx::convert(input, options, sink)?,
-        SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
-        SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
         SourceFormat::Srt => crate::document::subtitle::convert(
             input,
             options,
@@ -5186,6 +5224,13 @@ pub(crate) fn convert_path_with(
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Junit
+        | SourceFormat::Coverage
+        | SourceFormat::Lcov
+        | SourceFormat::Sarif
+        | SourceFormat::TerraformPlan
+        | SourceFormat::CycloneDx
+        | SourceFormat::Spdx
         | SourceFormat::Chart
         | SourceFormat::Fb2
         | SourceFormat::Nifti
@@ -8849,6 +8894,232 @@ mod tests {
         for (name, body, format, direct) in written {
             let path = directory.path().join(name);
             fs::write(&path, body).unwrap();
+            assert_dispatch_matches_converter_at(&path, format, direct);
+        }
+    }
+
+    #[test]
+    fn report_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        type Row = (
+            SourceFormat,
+            &'static str,
+            &'static [&'static str],
+            &'static [&'static str],
+            &'static [&'static str],
+        );
+        let rows = |family: &'static [FormatSpec]| -> Vec<Row> {
+            family
+                .iter()
+                .map(|spec| {
+                    (
+                        spec.format,
+                        spec.name,
+                        spec.file_names,
+                        spec.suffixes,
+                        spec.extensions,
+                    )
+                })
+                .collect()
+        };
+        let test_reports: [Row; 3] = [
+            (
+                Junit,
+                "JUNIT",
+                &["junit.xml", "test-results.xml", "test-report.xml"],
+                &[".junit.xml", ".junit-report.xml", ".test-results.xml"],
+                &[],
+            ),
+            (
+                Coverage,
+                "COVERAGE",
+                &["jacoco.xml", "cobertura.xml", "coverage.xml"],
+                &[".jacoco.xml", ".cobertura.xml", ".coverage.xml"],
+                &[],
+            ),
+            (
+                Lcov,
+                "LCOV",
+                &["lcov.info", "coverage.info"],
+                &[".lcov.info"],
+                &[],
+            ),
+        ];
+        assert_eq!(rows(TEST_REPORT_FORMATS), test_reports);
+        let build_reports: [Row; 4] = [
+            (Sarif, "SARIF", &[], &[".sarif", ".sarif.json"], &[]),
+            (
+                TerraformPlan,
+                "TERRAFORM-PLAN",
+                &["tfplan.json", "terraform-plan.json"],
+                &[".tfplan.json", ".terraform-plan.json"],
+                &[],
+            ),
+            (
+                CycloneDx,
+                "CYCLONEDX",
+                &["bom.json", "bom.xml"],
+                &[".cdx.json", ".cdx.xml"],
+                &[],
+            ),
+            (
+                Spdx,
+                "SPDX",
+                &["spdx.json", "sbom.spdx.json", "spdx"],
+                &[".spdx.json", ".spdx", ".spdx.txt"],
+                &[],
+            ),
+        ];
+        assert_eq!(rows(BUILD_REPORT_FORMATS), build_reports);
+
+        // The families keep their places: the families before JUnit still
+        // win, the `test-*.xml` rule still wins over every later name, a
+        // whole file name matches only as the whole name, and names that
+        // match nothing here are still decided by their content.
+        let directory = tempfile::tempdir().unwrap();
+        let junit = b"<?xml version=\"1.0\"?><testsuite name=\"a\" tests=\"0\"/>";
+        let plain = b"<?xml version=\"1.0\"?><notes/>";
+        let cases: [(&str, &[u8], SourceFormat); 40] = [
+            ("junit.xml", plain, Junit),
+            ("JUnit.XML", plain, Junit),
+            ("test-results.xml", plain, Junit),
+            ("test-report.xml", plain, Junit),
+            ("unit.junit.xml", plain, Junit),
+            ("unit.junit-report.xml", b"", Junit),
+            ("unit.test-results.xml", b"", Junit),
+            ("TEST-com.example.AppTest.xml", plain, Junit),
+            ("test-unit.jacoco.xml", plain, Junit),
+            ("test-bom.xml", plain, Junit),
+            ("test-unit.xsd.xml", plain, Xsd),
+            ("test-unit.sbml.xml", plain, Sbml),
+            ("myjunit.xml", plain, Xml),
+            ("myjunit.xml", junit, Junit),
+            ("jacoco.xml", plain, Coverage),
+            ("cobertura.xml", plain, Coverage),
+            ("Coverage.xml", plain, Coverage),
+            ("unit.cobertura.xml", plain, Coverage),
+            ("unit.coverage.xml", b"", Coverage),
+            ("unit.junit.xml.jacoco.xml", b"", Coverage),
+            ("unit.jacoco.xml.junit.xml", b"", Junit),
+            ("lcov.info", b"", Lcov),
+            ("coverage.info", b"", Lcov),
+            ("unit.lcov.info", b"", Lcov),
+            ("scan.sarif", plain, Sarif),
+            ("scan.sarif.json", b"{}", Sarif),
+            ("scan.csl.json.sarif", b"", Sarif),
+            ("scan.sarif.csl.json", b"", CslJson),
+            ("tfplan.json", b"{}", TerraformPlan),
+            ("Terraform-Plan.json", b"{}", TerraformPlan),
+            ("prod.tfplan.json", b"{}", TerraformPlan),
+            ("mytfplan.json", b"{}", Json),
+            ("bom.json", b"{}", CycloneDx),
+            ("bom.xml", plain, CycloneDx),
+            ("app.cdx.xml", plain, CycloneDx),
+            ("mybom.json", b"{}", Json),
+            ("spdx", b"", Spdx),
+            ("sbom.spdx.json", b"{}", Spdx),
+            ("app.spdx.txt", b"", Spdx),
+            ("app.spdx.stix", b"", StixJson),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn report_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("sample.junit.xml", Junit, crate::document::junit::convert),
+            (
+                "sample.jacoco.xml",
+                Coverage,
+                crate::document::coverage::convert,
+            ),
+            ("sample.lcov.info", Lcov, crate::document::lcov::convert),
+            ("sample.sarif", Sarif, crate::document::sarif::convert),
+            (
+                "sample.tfplan.json",
+                TerraformPlan,
+                crate::document::terraform::convert,
+            ),
+            (
+                "sample.cdx.json",
+                CycloneDx,
+                crate::document::cyclonedx::convert,
+            ),
+            ("sample.spdx.json", Spdx, crate::document::spdx::convert),
+        ];
+        assert_eq!(
+            cases.len(),
+            TEST_REPORT_FORMATS.len() + BUILD_REPORT_FORMATS.len()
+        );
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // The same converters are reached from the whole file names, from
+        // the `test-*.xml` rule and from the other spellings.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let directory = tempfile::tempdir().unwrap();
+        let renamed: [(&str, &str, SourceFormat, ConvertFn); 9] = [
+            (
+                "sample.junit.xml",
+                "junit.xml",
+                Junit,
+                crate::document::junit::convert,
+            ),
+            (
+                "sample.junit.xml",
+                "TEST-com.example.AppTest.xml",
+                Junit,
+                crate::document::junit::convert,
+            ),
+            (
+                "sample.jacoco.xml",
+                "jacoco.xml",
+                Coverage,
+                crate::document::coverage::convert,
+            ),
+            (
+                "sample.cobertura.xml",
+                "coverage.xml",
+                Coverage,
+                crate::document::coverage::convert,
+            ),
+            (
+                "sample.lcov.info",
+                "lcov.info",
+                Lcov,
+                crate::document::lcov::convert,
+            ),
+            (
+                "sample.tfplan.json",
+                "tfplan.json",
+                TerraformPlan,
+                crate::document::terraform::convert,
+            ),
+            (
+                "sample.cdx.xml",
+                "bom.xml",
+                CycloneDx,
+                crate::document::cyclonedx::convert,
+            ),
+            ("sample.spdx", "spdx", Spdx, crate::document::spdx::convert),
+            (
+                "sample.spdx.json",
+                "sbom.spdx.json",
+                Spdx,
+                crate::document::spdx::convert,
+            ),
+        ];
+        for (fixture, name, format, direct) in renamed {
+            let path = directory.path().join(name);
+            fs::copy(fixtures.join(fixture), &path).unwrap();
             assert_dispatch_matches_converter_at(&path, format, direct);
         }
     }
