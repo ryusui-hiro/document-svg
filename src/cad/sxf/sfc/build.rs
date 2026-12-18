@@ -156,14 +156,13 @@ struct Builder<'a> {
     colour_ids: HashMap<usize, u64>,
     font_ids: HashMap<usize, u64>,
     curve_styles: HashMap<(u64, u64, u64), u64>,
-    text_styles: HashMap<(u64, [u64; 3]), u64>,
+    text_styles: HashMap<(u64, [u64; 2]), u64>,
     context: u64,
     null_style: u64,
     sheet_items: Vec<u64>,
     subfigures: Vec<Subfigure>,
     by_name: HashMap<String, usize>,
     spacing: usize,
-    width: usize,
     points: usize,
 }
 
@@ -722,9 +721,6 @@ impl Builder<'_> {
         if spacing != 0.0 {
             self.spacing += 1;
         }
-        if width != height && width != 0.0 {
-            self.width += 1;
-        }
         let layer = self.layer(feature);
         let colour = self.colour(feature, 1);
         let font = match self.code(feature, "text font", 2, "drawn with a substitute font") {
@@ -752,10 +748,7 @@ impl Builder<'_> {
             }
             None => None,
         };
-        let key = (
-            colour.unwrap_or(0),
-            [height.to_bits(), width.to_bits(), slant.to_bits()],
-        );
+        let key = (colour.unwrap_or(0), [height.to_bits(), slant.to_bits()]);
         let style = match self.text_styles.get(&key) {
             Some(id) => *id,
             None => {
@@ -766,10 +759,8 @@ impl Builder<'_> {
                         vec![colour.map_or(Param::Unset, Param::Ref)],
                     ),
                 );
-                let mut characteristics = vec![
-                    Param::Typed("BOX_HEIGHT".into(), Box::new(real(height))),
-                    Param::Typed("BOX_WIDTH".into(), Box::new(real(width))),
-                ];
+                let mut characteristics =
+                    vec![Param::Typed("BOX_HEIGHT".into(), Box::new(real(height)))];
                 if slant != 0.0 {
                     characteristics.push(Param::Typed(
                         "BOX_SLANT_ANGLE".into(),
@@ -797,20 +788,30 @@ impl Builder<'_> {
         };
         let content = text(feature.args.get(3));
         let placement = self.placement(x, y, angle);
-        let literal = self.add(
-            None,
-            simple(
-                "TEXT_LITERAL",
-                vec![
-                    str_param(""),
-                    str_param(&content),
-                    Param::Ref(placement),
-                    str_param(alignment),
-                    Param::Enum(path.into()),
-                    font.map_or(Param::Unset, Param::Ref),
-                ],
-            ),
-        );
+        // The feature's width and height are those of the whole string's
+        // range (not of one character): the extent of the literal, as in
+        // the P21 form of the same feature.
+        let mut literal = vec![
+            str_param(""),
+            str_param(&content),
+            Param::Ref(placement),
+            str_param(alignment),
+            Param::Enum(path.into()),
+            font.map_or(Param::Unset, Param::Ref),
+        ];
+        let literal = if width > 0.0 {
+            let extent = self.add(
+                None,
+                simple(
+                    "PLANAR_EXTENT",
+                    vec![str_param(""), real(width), real(height)],
+                ),
+            );
+            literal.push(Param::Ref(extent));
+            self.add(None, simple("TEXT_LITERAL_WITH_EXTENT", literal))
+        } else {
+            self.add(None, simple("TEXT_LITERAL", literal))
+        };
         let id = self.add(
             Some(feature.id),
             simple(
@@ -941,7 +942,6 @@ pub(crate) fn build(
         subfigures: Vec::new(),
         by_name: HashMap::new(),
         spacing: 0,
-        width: 0,
         points: 0,
     };
 
@@ -1298,12 +1298,6 @@ pub(crate) fn build(
         let count = builder.spacing;
         builder.note(format!(
             "character spacing is not applied ({count} text_string_feature(s))"
-        ));
-    }
-    if builder.width > 0 {
-        let count = builder.width;
-        builder.note(format!(
-            "character width is not applied; characters keep the font's proportions ({count} text_string_feature(s))"
         ));
     }
     Ok(Built {
