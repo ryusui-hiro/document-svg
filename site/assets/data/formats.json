@@ -1019,9 +1019,9 @@
             "ply"
           ],
           "note": {
-            "en": "3D mesh isometric projection with diffuse shading; vertex-only PLY point clouds preserve separate RGB properties in bounded point marks, quantizing only above 512 color groups. Reverse: 2.5D extruded 3D geometry.",
-            "ja": "3Dメッシュの等角投影・陰影シェーディング。PLY vertex-only point cloudは上限付き点markで描画し、separate RGB propertyを保持（512色を超える場合のみquantize）。逆変換: 2.5D押し出し3D形状。",
-            "zh": "带漫反射着色的 3D 网格等距投影；仅含顶点的 PLY 点云在有界点标记中保留分离 RGB 属性，仅在超过 512 个颜色组时量化。反向：2.5D 挤出三维几何体。"
+            "en": "OBJ and PLY: 3D mesh isometric projection with diffuse shading. STL: the cross-section at mid-height, with holes kept open, the part's size in the label, and outlines that do not close drawn dashed with a warning. Vertex-only PLY point clouds preserve separate RGB properties in bounded point marks, quantizing only above 512 color groups. Reverse: 2.5D extruded 3D geometry.",
+            "ja": "OBJ・PLY：3Dメッシュの等角投影・陰影シェーディング。STL：高さ中央の断面（穴は抜き、ラベルに寸法、閉じない輪郭は破線＋警告）。PLY vertex-only point cloudは上限付き点markで描画し、separate RGB propertyを保持（512色を超える場合のみquantize）。逆変換: 2.5D押し出し3D形状。",
+            "zh": "OBJ 与 PLY：带漫反射着色的 3D 网格等距投影。STL：高度中间的截面（孔保持镂空，标签给出尺寸，不闭合的轮廓以虚线绘制并给出警告）。仅含顶点的 PLY 点云在有界点标记中保留分离 RGB 属性，仅在超过 512 个颜色组时量化。反向：2.5D 挤出三维几何体。"
           }
         },
         {
