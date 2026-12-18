@@ -596,7 +596,6 @@ impl SourceFormat {
                     ));
                 }
                 "vss" | "vst" | "vsw" => return Ok(Self::Vsd),
-                "vsdx" | "vsdm" | "vstx" | "vstm" => return Ok(Self::Visio),
                 "xml" => {
                     let prefix = read_format_prefix(path)?;
                     let filename = path
@@ -613,7 +612,6 @@ impl SourceFormat {
                     return Self::detect_from_content(path);
                 }
                 "reqif" => return Ok(Self::Reqif),
-                "vdx" => return Ok(Self::Visio),
                 "dxf" => return Ok(Self::Dxf),
                 "cir" | "sp" | "spice" | "ckt" | "net" => return Ok(Self::Spice),
                 "kicad_pcb" => return Ok(Self::KicadPcb),
@@ -731,11 +729,6 @@ impl SourceFormat {
                         return Ok(Self::Exodus);
                     }
                 }
-                "gv" => return Ok(Self::Dot),
-                "mmd" | "mermaid" => return Ok(Self::Mermaid),
-                "puml" | "plantuml" | "iuml" | "pu" | "wsd" => return Ok(Self::PlantUml),
-                "d2" => return Ok(Self::D2),
-                "xmind" => return Ok(Self::Xmind),
                 "nc3" | "cdf" => return Ok(Self::Netcdf),
                 "nc" => {
                     let prefix = read_format_prefix(path)?;
@@ -3574,6 +3567,80 @@ const PDF_AND_PRINT_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Diagrams: Graphviz, Mermaid, PlantUML and D2 sources, XMind mind maps
+/// and Visio drawings in their package and XML forms.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// `.dot` stays in that `match`, because its content chooses between a
+/// Graphviz graph and a Word template. The older binary Visio files stay
+/// there too: their reader is left out of WebAssembly builds, and these
+/// tables are compiled for every target.
+///
+/// A Visio drawing is read as the older XML when it is named `.vdx` and as
+/// a package otherwise, as before.
+const DIAGRAM_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Dot,
+        name: "DOT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["gv"],
+        convert: crate::diagram::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mermaid,
+        name: "MERMAID",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mmd", "mermaid"],
+        convert: crate::diagram::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::PlantUml,
+        name: "PLANTUML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["puml", "plantuml", "iuml", "pu", "wsd"],
+        convert: crate::diagram::plantuml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::D2,
+        name: "D2",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["d2"],
+        convert: crate::diagram::d2::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xmind,
+        name: "XMIND",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xmind"],
+        convert: crate::document::xmind::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Visio,
+        name: "VISIO",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["vsdx", "vsdm", "vstx", "vstm", "vdx"],
+        convert: |input, options, sink| {
+            if input
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("vdx"))
+            {
+                crate::document::vdx::convert(input, options, sink)
+            } else {
+                crate::document::vsdx::convert(input, options, sink)
+            }
+        },
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3683,6 +3750,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     OPEN_DOCUMENT_FORMATS,
     BOOK_AND_MARKUP_FORMATS,
     PDF_AND_PRINT_FORMATS,
+    DIAGRAM_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4947,11 +5015,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Uniprot => "UNIPROT",
             Self::Spice => "SPICE",
             Self::Simulation => "SIMULATION",
-            Self::Dot => "DOT",
-            Self::Mermaid => "MERMAID",
-            Self::PlantUml => "PLANTUML",
-            Self::D2 => "D2",
-            Self::Xmind => "XMIND",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
             Self::Bcfzip => "BCFZIP",
@@ -4978,7 +5041,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
             Self::Vsd => "VSD",
-            Self::Visio => "VISIO",
             Self::Tiff => "TIFF",
             Self::Jpeg2000 => "JPEG2000",
             Self::Dicom => "DICOM",
@@ -5002,6 +5064,12 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Dot
+            | Self::Mermaid
+            | Self::PlantUml
+            | Self::D2
+            | Self::Xmind
+            | Self::Visio
             | Self::Fdf
             | Self::Xfdf
             | Self::Pdf
@@ -5537,10 +5605,6 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::cad::xyz::convert(file, options, sink)?
         }
-        SourceFormat::Dot | SourceFormat::Mermaid => crate::diagram::convert(input, options, sink)?,
-        SourceFormat::PlantUml => crate::diagram::plantuml::convert(input, options, sink)?,
-        SourceFormat::D2 => crate::diagram::d2::convert(input, options, sink)?,
-        SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
         SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
         SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
         #[cfg(feature = "sqlite")]
@@ -5583,17 +5647,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::ThreeDXml => crate::document::threedxml::convert(input, options, sink)?,
         SourceFormat::Ipc2581 => crate::document::ipc2581::convert(input, options, sink)?,
         SourceFormat::Jt => crate::document::jt::convert(input, options, sink)?,
-        SourceFormat::Visio => {
-            if input
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("vdx"))
-            {
-                crate::document::vdx::convert(input, options, sink)?
-            } else {
-                crate::document::vsdx::convert(input, options, sink)?
-            }
-        }
         SourceFormat::Tiff => crate::document::tiff::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
         #[cfg(feature = "dicom")]
@@ -5650,6 +5703,12 @@ pub(crate) fn convert_path_with(
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Dot
+        | SourceFormat::Mermaid
+        | SourceFormat::PlantUml
+        | SourceFormat::D2
+        | SourceFormat::Xmind
+        | SourceFormat::Visio
         | SourceFormat::Fdf
         | SourceFormat::Xfdf
         | SourceFormat::Pdf
@@ -10687,6 +10746,175 @@ mod tests {
             &package,
             Xps,
             crate::document::xps::convert,
+        );
+    }
+
+    #[test]
+    fn diagram_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = DIAGRAM_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 6] = [
+            (Dot, "DOT", &[], &[]),
+            (Mermaid, "MERMAID", &[], &[]),
+            (PlantUml, "PLANTUML", &[], &[]),
+            (D2, "D2", &[], &[]),
+            (Xmind, "XMIND", &[], &[]),
+            (Visio, "VISIO", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 7] = [
+            (&["vsdx", "vsdm", "vstx", "vstm"], Visio),
+            (&["vdx"], Visio),
+            (&["gv"], Dot),
+            (&["mmd", "mermaid"], Mermaid),
+            (&["puml", "plantuml", "iuml", "pu", "wsd"], PlantUml),
+            (&["d2"], D2),
+            (&["xmind"], Xmind),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = DIAGRAM_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, and the
+        // extensions whose format the content decides are still decided by
+        // the content: `.dot` is Graphviz unless it is a Word template. The
+        // older binary Visio files keep their arms in the `match`: `.vsd` is
+        // refused unless it is a Compound File Binary document.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 7] = [
+            ("stencil.vss", b"", Vsd),
+            ("template.vst", b"", Vsd),
+            ("workspace.vsw", b"", Vsd),
+            ("flow.mmd.sbml", b"", Sbml),
+            ("flow.puml.xsd", b"", Xsd),
+            ("test-flow.vdx.xml", b"", Junit),
+            ("flow.dot", b"digraph { a -> b }", Dot),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+        let not_visio = directory.path().join("drawing.vsd");
+        fs::write(&not_visio, b"not a compound file").unwrap();
+        let error = SourceFormat::detect(&not_visio).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("not a legacy Visio Compound File Binary document"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn diagram_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        // The converter the dispatch chose for a Visio drawing before the
+        // format moved into a descriptor.
+        fn visio_before_the_registry(
+            input: &Path,
+            options: &ConvertOptions,
+            sink: &mut dyn PageConsumer,
+        ) -> Result<Vec<String>> {
+            if input
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("vdx"))
+            {
+                crate::document::vdx::convert(input, options, sink)
+            } else {
+                crate::document::vsdx::convert(input, options, sink)
+            }
+        }
+
+        assert_dispatch_matches_converter("sample.xmind", Xmind, crate::document::xmind::convert);
+
+        // The other diagrams have no fixture, so small ones are written
+        // here.
+        let text_cases: [(&str, &[u8], SourceFormat, ConvertFn); 5] = [
+            (
+                "flow.gv",
+                b"digraph { start -> finish }\n",
+                Dot,
+                crate::diagram::convert,
+            ),
+            (
+                "flow.mmd",
+                b"flowchart TD\n  start --> finish\n",
+                Mermaid,
+                crate::diagram::convert,
+            ),
+            (
+                "flow.puml",
+                b"@startuml\nAlice -> Bob: hello\n@enduml\n",
+                PlantUml,
+                crate::diagram::plantuml::convert,
+            ),
+            (
+                "flow.d2",
+                b"start -> finish\n",
+                D2,
+                crate::diagram::d2::convert,
+            ),
+            (
+                "flow.vdx",
+                br##"<?xml version="1.0" encoding="UTF-8"?><VisioDocument xmlns="urn:visio" xml:space="preserve"><Pages><Page ID="2" NameU="Flow"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="3"/></PageSheet><Shapes><Shape ID="7" NameU="Process" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Text>Step</Text></Shape></Shapes></Page></Pages></VisioDocument>"##,
+                Visio,
+                visio_before_the_registry,
+            ),
+        ];
+        for (name, body, format, direct) in text_cases {
+            assert_dispatch_matches_converter_for(name, body, format, direct);
+        }
+
+        let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+        let relationships = |kind: &str, target: &str| {
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}{kind}" Target="{target}"/></Relationships>"#
+            )
+        };
+        let package = zip_archive_of(&[
+            (
+                "_rels/.rels",
+                relationships("document", "visio/document.xml").as_bytes(),
+            ),
+            (
+                "visio/document.xml",
+                br#"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"#,
+            ),
+            (
+                "visio/_rels/document.xml.rels",
+                relationships("pages", "pages/pages.xml").as_bytes(),
+            ),
+            (
+                "visio/pages/pages.xml",
+                br#"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Main"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="4"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"#,
+            ),
+            (
+                "visio/pages/_rels/pages.xml.rels",
+                relationships("page", "page1.xml").as_bytes(),
+            ),
+            (
+                "visio/pages/page1.xml",
+                br#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes><Shape ID="1" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Text>Step</Text></Shape></Shapes></PageContents>"#,
+            ),
+        ]);
+        assert_dispatch_matches_converter_for(
+            "flow.vsdx",
+            &package,
+            Visio,
+            visio_before_the_registry,
         );
     }
 }
