@@ -1069,14 +1069,9 @@ impl SourceFormat {
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
                 "s1000d" | "dmodule" => return Ok(Self::S1000d),
                 "uniprot" | "swissprot" => return Ok(Self::Uniprot),
-                "ris" => return Ok(Self::Ris),
-                "po" | "pot" => return Ok(Self::Po),
-                "bib" | "bibtex" => return Ok(Self::Bib),
                 "srt" => return Ok(Self::Srt),
                 "vtt" => return Ok(Self::Vtt),
                 "ass" | "ssa" => return Ok(Self::Ass),
-                "ttml" | "dfxp" => return Ok(Self::Ttml),
-                "xlf" | "xliff" => return Ok(Self::Xliff),
                 "csv" | "tsv" | "tab" => return Ok(Self::Csv),
                 "emf" | "wmf" => return Ok(Self::Emf),
                 "svgz" => return Ok(Self::Svg),
@@ -2804,6 +2799,53 @@ const AUTHORING_MARKUP_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Reference lists, translation catalogues and timed text: RIS and BibTeX
+/// bibliographies, gettext PO catalogues, XLIFF translation files and TTML
+/// captions.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// SRT, WebVTT and ASS subtitles keep their arms there and in the
+/// converter dispatch, which passes their converter the subtitle kind.
+const REFERENCE_AND_TRANSLATION_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Ris,
+        name: "RIS",
+        suffixes: &[],
+        extensions: &["ris"],
+        convert: crate::document::ris::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Po,
+        name: "PO",
+        suffixes: &[],
+        extensions: &["po", "pot"],
+        convert: crate::document::po::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Bib,
+        name: "BIB",
+        suffixes: &[],
+        extensions: &["bib", "bibtex"],
+        convert: crate::document::bib::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ttml,
+        name: "TTML",
+        suffixes: &[],
+        extensions: &["ttml", "dfxp"],
+        convert: crate::document::ttml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xliff,
+        name: "XLIFF",
+        suffixes: &[],
+        extensions: &["xlf", "xliff"],
+        convert: crate::document::xliff::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2823,6 +2865,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     PROCESS_MODEL_FORMATS,
     CHEMICAL_STRUCTURE_FORMATS,
     AUTHORING_MARKUP_FORMATS,
+    REFERENCE_AND_TRANSLATION_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -4030,7 +4073,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Ensight => "ENSIGHT",
             Self::Plot3d => "PLOT3D",
             Self::Uniprot => "UNIPROT",
-            Self::Ris => "RIS",
             Self::Spice => "SPICE",
             Self::Openapi => "OPENAPI",
             Self::Asyncapi => "ASYNCAPI",
@@ -4139,12 +4181,9 @@ impl std::fmt::Display for SourceFormat {
             Self::Bed => "BED",
             Self::BedGraph => "BEDGRAPH",
             Self::S1000d => "S1000D",
-            Self::Po => "PO",
             Self::Srt => "SRT",
-            Self::Ttml => "TTML",
             Self::Vtt => "VTT",
             Self::Ass => "ASS",
-            Self::Xliff => "XLIFF",
             Self::Csv => "CSV",
             Self::Emf => "EMF",
             Self::Chart => "CHART",
@@ -4249,12 +4288,16 @@ impl std::fmt::Display for SourceFormat {
             | Self::Jats
             | Self::Quarto
             | Self::Rst
-            | Self::Org => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Org
+            | Self::Ris
+            | Self::Po
+            | Self::Bib
+            | Self::Ttml
+            | Self::Xliff => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonSeq => "JSONSEQ",
             Self::Toml => "TOML",
             Self::Yaml => "YAML",
-            Self::Bib => "BIB",
             Self::Tex => "TEX",
             Self::Qr => "QR",
             Self::Raster => "RASTER",
@@ -4786,7 +4829,6 @@ pub(crate) fn convert_path_with(
         )?,
         SourceFormat::S1000d => crate::document::s1000d::convert(input, options, sink)?,
         SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
-        SourceFormat::Ris => crate::document::ris::convert(input, options, sink)?,
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         SourceFormat::Openapi => crate::document::openapi::convert(input, options, sink)?,
         SourceFormat::Asyncapi => crate::document::asyncapi::convert(input, options, sink)?,
@@ -4807,16 +4849,12 @@ pub(crate) fn convert_path_with(
         SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, sink)?,
         SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
         SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
-        SourceFormat::Po => crate::document::po::convert(input, options, sink)?,
-        SourceFormat::Bib => crate::document::bib::convert(input, options, sink)?,
         SourceFormat::Srt => crate::document::subtitle::convert(
             input,
             options,
             sink,
             crate::document::subtitle::SubtitleKind::Srt,
         )?,
-        SourceFormat::Ttml => crate::document::ttml::convert(input, options, sink)?,
-        SourceFormat::Xliff => crate::document::xliff::convert(input, options, sink)?,
         SourceFormat::Vtt => crate::document::subtitle::convert(
             input,
             options,
@@ -4931,7 +4969,12 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Jats
         | SourceFormat::Quarto
         | SourceFormat::Rst
-        | SourceFormat::Org => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Org
+        | SourceFormat::Ris
+        | SourceFormat::Po
+        | SourceFormat::Bib
+        | SourceFormat::Ttml
+        | SourceFormat::Xliff => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Toml => crate::document::toml::convert(input, options, sink)?,
@@ -7408,6 +7451,70 @@ mod tests {
             ("sample.org", Org, crate::document::orgmode::convert),
         ];
         assert_eq!(cases.len(), AUTHORING_MARKUP_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn reference_and_translation_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = REFERENCE_AND_TRANSLATION_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Ris, "RIS", &[], &["ris"]),
+            (Po, "PO", &[], &["po", "pot"]),
+            (Bib, "BIB", &[], &["bib", "bibtex"]),
+            (Ttml, "TTML", &[], &["ttml", "dfxp"]),
+            (Xliff, "XLIFF", &[], &["xlf", "xliff"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let ris = b"TY  - JOUR\nTI  - Title\nER  - \n";
+        let cases: [(&str, &[u8], SourceFormat); 15] = [
+            ("REFERENCES.RIS", b"{}", Ris),
+            ("messages.po", b"", Po),
+            ("messages.pot", ris, Po),
+            ("references.bib", ris, Bib),
+            ("references.bibtex", ris, Bib),
+            ("captions.ttml", ris, Ttml),
+            ("captions.dfxp", ris, Ttml),
+            ("strings.xlf", ris, Xliff),
+            ("strings.xliff", b"", Xliff),
+            ("model.sbml.ris", b"", Ris),
+            ("references.ris.sbml", ris, Sbml),
+            ("references.ris.xsd", ris, Xsd),
+            ("strings.xliff.tmx", ris, Tmx),
+            ("memory.tmx.xliff", b"", Xliff),
+            ("references.ris.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn reference_and_translation_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+            ("sample.ris", Ris, crate::document::ris::convert),
+            ("sample.po", Po, crate::document::po::convert),
+            ("sample.bib", Bib, crate::document::bib::convert),
+            ("sample.ttml", Ttml, crate::document::ttml::convert),
+            ("sample.xliff", Xliff, crate::document::xliff::convert),
+        ];
+        assert_eq!(cases.len(), REFERENCE_AND_TRANSLATION_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
