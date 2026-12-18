@@ -825,11 +825,7 @@ impl SourceFormat {
                         return Ok(Self::Lcov);
                     }
                 }
-                "bpmn" | "bpmn2" => return Ok(Self::Bpmn),
-                "dmn" => return Ok(Self::Dmn),
-                "cmmn" => return Ok(Self::Cmmn),
                 "reqif" => return Ok(Self::Reqif),
-                "xmi" => return Ok(Self::Xmi),
                 "vdx" => return Ok(Self::Visio),
                 "dxf" => return Ok(Self::Dxf),
                 "cir" | "sp" | "spice" | "ckt" | "net" => return Ok(Self::Spice),
@@ -2690,6 +2686,43 @@ const LINKED_DATA_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Process and model notations from the OMG: BPMN process diagrams, DMN
+/// decision models, CMMN case models and XMI model interchange files.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Bpmn,
+        name: "BPMN",
+        suffixes: &[],
+        extensions: &["bpmn", "bpmn2"],
+        convert: crate::document::bpmn::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Dmn,
+        name: "DMN",
+        suffixes: &[],
+        extensions: &["dmn"],
+        convert: crate::document::dmn::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cmmn,
+        name: "CMMN",
+        suffixes: &[],
+        extensions: &["cmmn"],
+        convert: crate::document::cmmn::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xmi,
+        name: "XMI",
+        suffixes: &[],
+        extensions: &["xmi"],
+        convert: crate::document::xmi::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2706,6 +2739,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     MAIL_AND_CALENDAR_FORMATS,
     GEOSPATIAL_VECTOR_FORMATS,
     LINKED_DATA_FORMATS,
+    PROCESS_MODEL_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3853,11 +3887,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Spreadsheetml => "SPREADSHEETML",
             Self::ProjectXml => "MS PROJECT XML",
             Self::Xml => "XML",
-            Self::Bpmn => "BPMN",
-            Self::Dmn => "DMN",
-            Self::Cmmn => "CMMN",
             Self::Reqif => "REQIF",
-            Self::Xmi => "XMI",
             Self::Ppt => "PPT",
             Self::Pptx => "PPTX",
             Self::Xls => "XLS",
@@ -4132,7 +4162,11 @@ impl std::fmt::Display for SourceFormat {
             | Self::JsonLd
             | Self::Graphml
             | Self::Gexf
-            | Self::Xgmml => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Xgmml
+            | Self::Bpmn
+            | Self::Dmn
+            | Self::Cmmn
+            | Self::Xmi => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonSeq => "JSONSEQ",
             Self::Toml => "TOML",
@@ -4400,11 +4434,7 @@ pub(crate) fn convert_path_with(
         }
         SourceFormat::ProjectXml => crate::document::msproject::convert(input, options, sink)?,
         SourceFormat::Xml => crate::document::xml::convert(input, options, sink)?,
-        SourceFormat::Bpmn => crate::document::bpmn::convert(input, options, sink)?,
-        SourceFormat::Dmn => crate::document::dmn::convert(input, options, sink)?,
-        SourceFormat::Cmmn => crate::document::cmmn::convert(input, options, sink)?,
         SourceFormat::Reqif => crate::document::reqif::convert(input, options, sink)?,
-        SourceFormat::Xmi => crate::document::xmi::convert(input, options, sink)?,
         SourceFormat::Pptx => crate::ooxml::pptx::convert(input, options, sink)?,
         SourceFormat::Xls => crate::ooxml::xls::convert(input, options, sink)?,
         SourceFormat::Xlsb => crate::ooxml::xlsb::convert(input, options, sink)?,
@@ -4814,7 +4844,11 @@ pub(crate) fn convert_path_with(
         | SourceFormat::JsonLd
         | SourceFormat::Graphml
         | SourceFormat::Gexf
-        | SourceFormat::Xgmml => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Xgmml
+        | SourceFormat::Bpmn
+        | SourceFormat::Dmn
+        | SourceFormat::Cmmn
+        | SourceFormat::Xmi => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Toml => crate::document::toml::convert(input, options, sink)?,
@@ -7105,6 +7139,64 @@ mod tests {
             ("sample.xgmml", Xgmml, crate::document::xgmml::convert),
         ];
         assert_eq!(cases.len(), LINKED_DATA_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn process_model_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = PROCESS_MODEL_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (Bpmn, "BPMN", &[], &["bpmn", "bpmn2"]),
+            (Dmn, "DMN", &[], &["dmn"]),
+            (Cmmn, "CMMN", &[], &["cmmn"]),
+            (Xmi, "XMI", &[], &["xmi"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let bpmn = b"<?xml version=\"1.0\"?>\
+            <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 10] = [
+            ("ORDER.BPMN", b"{}", Bpmn),
+            ("order.bpmn2", b"", Bpmn),
+            ("rules.dmn", bpmn, Dmn),
+            ("case.cmmn", bpmn, Cmmn),
+            ("model.xmi", bpmn, Xmi),
+            ("model.sbml.bpmn", b"", Bpmn),
+            ("order.bpmn.sbml", bpmn, Sbml),
+            ("order.bpmn.xsd", bpmn, Xsd),
+            ("order.bpmn.xml", bpmn, Bpmn),
+            ("order.bpmn.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn process_model_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 4] = [
+            ("sample_bpmn.bpmn", Bpmn, crate::document::bpmn::convert),
+            ("sample_dmn.dmn", Dmn, crate::document::dmn::convert),
+            ("sample_cmmn.cmmn", Cmmn, crate::document::cmmn::convert),
+            ("sample_model.xmi", Xmi, crate::document::xmi::convert),
+        ];
+        assert_eq!(cases.len(), PROCESS_MODEL_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
