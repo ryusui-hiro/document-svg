@@ -12708,6 +12708,9 @@ mod tests {
         }
     }
 
+    // Reads E57 and LAS fixtures, which only a build with the `pointcloud`
+    // feature can.
+    #[cfg(feature = "pointcloud")]
     #[test]
     fn building_and_point_cloud_descriptors_convert_like_their_converters() {
         use SourceFormat::*;
