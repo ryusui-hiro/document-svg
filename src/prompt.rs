@@ -1862,11 +1862,11 @@ fn strike_through(lines: &mut [PositionedTextLine], strokes: &[Stroke]) {
         for index in crossed {
             let line = &mut lines[index];
             let characters: Vec<char> = line.line.text.chars().collect();
-            for position in 0..characters.len() {
+            for (position, character) in characters.iter().enumerate() {
                 let start = line.char_x.get(position).copied().unwrap_or(f64::NAN);
                 let end = line.char_x.get(position + 1).copied().unwrap_or(line.end_x);
                 let middle = (start + end) / 2.0;
-                if !characters[position].is_whitespace()
+                if !character.is_whitespace()
                     && middle >= stroke.start
                     && middle <= stroke.end
                     && let Some(flag) = line.struck.get_mut(position)
@@ -1875,12 +1875,13 @@ fn strike_through(lines: &mut [PositionedTextLine], strokes: &[Stroke]) {
                 }
             }
             // A space between two struck characters is struck too.
-            for position in 1..characters.len().saturating_sub(1) {
-                if characters[position].is_whitespace()
-                    && line.struck.get(position - 1) == Some(&true)
-                    && line.struck.get(position + 1) == Some(&true)
+            for (position, pair) in characters.windows(3).enumerate() {
+                if pair[1].is_whitespace()
+                    && line.struck.get(position) == Some(&true)
+                    && line.struck.get(position + 2) == Some(&true)
+                    && let Some(flag) = line.struck.get_mut(position + 1)
                 {
-                    line.struck[position] = true;
+                    *flag = true;
                 }
             }
         }
