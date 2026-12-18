@@ -575,16 +575,6 @@ impl SourceFormat {
                     return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
                 }
                 "gpkg" => return Ok(Self::Geopackage),
-                "asc" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::geospatial::ascii_grid::looks_like_prefix(&prefix) {
-                        return Ok(Self::EsriAsciiGrid);
-                    }
-                    if crate::cad::ltspice::looks_like_prefix(&prefix) {
-                        return Ok(Self::LtspiceAsc);
-                    }
-                    return Ok(Self::Asciidoc);
-                }
                 "vsd" => {
                     if crate::document::legacy_visio::looks_like_legacy_visio(path) {
                         return Ok(Self::Vsd);
@@ -684,9 +674,6 @@ impl SourceFormat {
                     let prefix = read_format_prefix(path)?;
                     return Ok(dicom_format_of_prefix(&prefix).unwrap_or(Self::Dicom));
                 }
-                "mol" => return Ok(Self::Mol),
-                "sdf" | "sd" => return Ok(Self::Sdf),
-                "wacz" => return Ok(Self::Wacz),
                 "off" => return Ok(Self::Off),
                 // `.odf` is LibreOffice Math's own extension, but its package
                 // carries META-INF/manifest.xml like an OMEX archive does.
@@ -2251,17 +2238,21 @@ const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
     },
 ];
 
-/// Geospatial vector data: TopoJSON topologies, GPX tracks, WKT geometries,
-/// KML documents and KMZ archives, shapefiles and dBASE attribute tables.
+/// Geospatial data: TopoJSON topologies, GPX tracks, WKT geometries, KML
+/// documents and KMZ archives, shapefiles, dBASE attribute tables and ESRI
+/// ASCII grids.
 ///
-/// None of them is named by a file-name ending: each is selected by its
-/// extension alone, once no file-name check has matched, exactly as its
-/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
-/// GeoPackage keeps its arms there and in the converter dispatch, because
-/// its converter exists only with the `sqlite` feature and a build without
-/// it has to say so. GeoJSON, GML and the feeds keep their arms too,
-/// because their files are read before a format is chosen.
-const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
+/// None of them is named by a file-name ending: each extension listed
+/// selects its format alone, once no file-name check has matched, exactly
+/// as its arm in the extension `match` of [`SourceFormat::detect`] selected
+/// it. The grid lists no extension: `.asc` is also an LTspice schematic and
+/// an AsciiDoc text, so a rule in [`EXTENSION_CONTENT_RULES`] reads the
+/// file. GeoPackage keeps its arms in the `match` and in the converter
+/// dispatch, because its converter exists only with the `sqlite` feature
+/// and a build without it has to say so. GeoJSON, GML and the feeds have
+/// rules of their own, because their files are read before a format is
+/// chosen.
+const GEOSPATIAL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::TopoJson,
         name: "TOPOJSON",
@@ -2317,6 +2308,14 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
         suffixes: &[],
         extensions: &["dbf"],
         convert: crate::geospatial::dbase::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::EsriAsciiGrid,
+        name: "ESRI ASCII GRID",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::geospatial::ascii_grid::convert,
     },
 ];
 
@@ -2419,13 +2418,15 @@ const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
 ];
 
 /// Chemical and crystal structure files: PDB entries, CIF and mmCIF data
-/// blocks, CML documents, Tripos MOL2 molecules and MDL reaction files.
+/// blocks, CML documents, Tripos MOL2 molecules, and MDL reaction files,
+/// molfiles and structure-data files.
 ///
 /// None of them is named by a file-name ending: each is selected by its
 /// extension alone, once no file-name check has matched, exactly as its
 /// arm in the extension `match` of [`SourceFormat::detect`] selected it.
-/// MOL and SDF keep their arms there and in the converter dispatch, which
-/// reads both through one arm.
+/// One reader takes both molfiles and structure-data files and is told
+/// which of the two to read, so each of their converters passes its own
+/// format.
 const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Pdb,
@@ -2466,6 +2467,26 @@ const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
         suffixes: &[],
         extensions: &["rxn"],
         convert: crate::document::molfile::convert_rxn,
+    },
+    FormatSpec {
+        format: SourceFormat::Mol,
+        name: "MOL",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mol"],
+        convert: |input, options, sink| {
+            crate::document::molfile::convert(input, options, SourceFormat::Mol, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Sdf,
+        name: "SDF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["sdf", "sd"],
+        convert: |input, options, sink| {
+            crate::document::molfile::convert(input, options, SourceFormat::Sdf, sink)
+        },
     },
 ];
 
@@ -3318,8 +3339,9 @@ const OPEN_DOCUMENT_FORMATS: &[FormatSpec] = &[
 /// Plain text lists no extension here: `document::plaintext` decides its
 /// extensions and file names before any extension is looked at, so `.txt`
 /// is plain text, not Markdown, and a memo keeps its line breaks and its
-/// `#` and `*` as written. `.asc` stays in the `match`, because its content
-/// chooses between a grid, a schematic and AsciiDoc.
+/// `#` and `*` as written. `.asc` is listed by no descriptor: a rule in
+/// [`EXTENSION_CONTENT_RULES`] reads the file, which is AsciiDoc unless it
+/// is a grid or a schematic.
 const BOOK_AND_MARKUP_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Epub,
@@ -3595,8 +3617,8 @@ const IMAGE_FORMATS: &[FormatSpec] = &[
 
 /// General data files and the records read as tables or trees: CSV, JSON,
 /// JSON text sequences, YAML and XML, SpreadsheetML 2003, Microsoft Project
-/// XML, ReqIF, UniProt entries, HTTP archives, Jupyter notebooks and GitHub
-/// Actions workflows.
+/// XML, ReqIF, UniProt entries, HTTP archives, web archive collections
+/// (WACZ), Jupyter notebooks and GitHub Actions workflows.
 ///
 /// None of them is named by a file-name ending here: each extension listed
 /// selects its format alone, once no file-name check has matched, exactly
@@ -3689,6 +3711,14 @@ const DATA_DOCUMENT_FORMATS: &[FormatSpec] = &[
         suffixes: &[],
         extensions: &["har"],
         convert: crate::document::har::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Wacz,
+        name: "WACZ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["wacz"],
+        convert: crate::document::wacz::convert,
     },
     FormatSpec {
         format: SourceFormat::Jupyter,
@@ -3838,8 +3868,8 @@ const PRODUCT_DATA_FORMATS: &[FormatSpec] = &[
 /// as its arm in the extension `match` of [`SourceFormat::detect`] selected
 /// it. The older KiCad schematic, the EAGLE schematic and the LTspice
 /// schematic list no extension, because the content of the file chooses
-/// them: `.sch` is decided by a rule in [`EXTENSION_CONTENT_RULES`], and
-/// `.asc`, which is also a grid and an AsciiDoc text, stays in that `match`.
+/// them: `.sch` and `.asc`, which is also a grid and an AsciiDoc text, are
+/// decided by rules in [`EXTENSION_CONTENT_RULES`].
 const ELECTRONICS_DESIGN_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Spice,
@@ -4272,7 +4302,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     ENGINEERING_DATA_FORMATS,
     BIOINFORMATICS_FORMATS,
     MAIL_AND_CALENDAR_FORMATS,
-    GEOSPATIAL_VECTOR_FORMATS,
+    GEOSPATIAL_FORMATS,
     LINKED_DATA_FORMATS,
     PROCESS_MODEL_FORMATS,
     CHEMICAL_STRUCTURE_FORMATS,
@@ -4483,6 +4513,20 @@ const EXTENSION_CONTENT_RULES: &[ExtensionContentRule] = &[
             SourceFormat::IfcXml,
         )],
         otherwise: Some(SourceFormat::Ifc),
+    },
+    ExtensionContentRule {
+        extensions: &["asc"],
+        checks: &[
+            (
+                crate::geospatial::ascii_grid::looks_like_prefix,
+                SourceFormat::EsriAsciiGrid,
+            ),
+            (
+                crate::cad::ltspice::looks_like_prefix,
+                SourceFormat::LtspiceAsc,
+            ),
+        ],
+        otherwise: Some(SourceFormat::Asciidoc),
     },
 ];
 
@@ -5577,7 +5621,6 @@ impl std::fmt::Display for SourceFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::Geopackage => "GEOPACKAGE",
-            Self::EsriAsciiGrid => "ESRI ASCII GRID",
             Self::Dxf => "DXF",
             Self::Gerber => "GERBER",
             Self::Hpgl => "HPGL",
@@ -5610,13 +5653,14 @@ impl std::fmt::Display for SourceFormat {
             Self::Dicom => "DICOM",
             Self::DicomSr => "DICOM SR",
             Self::DicomDir => "DICOMDIR",
-            Self::Mol => "MOL",
-            Self::Sdf => "SDF",
-            Self::Wacz => "WACZ",
             Self::Off => "OFF",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::EsriAsciiGrid
+            | Self::Mol
+            | Self::Sdf
+            | Self::Wacz
             | Self::Ifc
             | Self::IfcXml
             | Self::IfcZip
@@ -6123,9 +6167,6 @@ pub(crate) fn convert_path_with(
     let warnings = match format {
         #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
-        SourceFormat::EsriAsciiGrid => {
-            crate::geospatial::ascii_grid::convert(input, options, sink)?
-        }
         SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, sink)?,
         SourceFormat::Sxf => crate::cad::sxf::convert(input, options, sink)?,
         SourceFormat::Sfc => crate::cad::sxf::sfc::convert(input, options, sink)?,
@@ -6187,16 +6228,16 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `dicom` feature"
             )));
         }
-        SourceFormat::Mol | SourceFormat::Sdf => {
-            crate::document::molfile::convert(input, options, format, sink)?
-        }
-        SourceFormat::Wacz => crate::document::wacz::convert(input, options, sink)?,
         SourceFormat::Off => {
             let file = std::fs::File::open(input)?;
             crate::cad::off::convert(file, options, sink)?
         }
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::EsriAsciiGrid
+        | SourceFormat::Mol
+        | SourceFormat::Sdf
+        | SourceFormat::Wacz
         | SourceFormat::Ifc
         | SourceFormat::IfcXml
         | SourceFormat::IfcZip
@@ -8609,14 +8650,14 @@ mod tests {
     }
 
     #[test]
-    fn geospatial_vector_descriptors_keep_their_names_order_and_file_names() {
+    fn geospatial_descriptors_keep_their_names_order_and_file_names() {
         use SourceFormat::*;
 
-        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = GEOSPATIAL_VECTOR_FORMATS
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = GEOSPATIAL_FORMATS
             .iter()
             .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
             .collect();
-        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 8] = [
             (TopoJson, "TOPOJSON", &[], &["topojson"]),
             (Gpx, "GPX", &[], &["gpx"]),
             (Wkt, "WKT", &[], &["wkt", "ewkt"]),
@@ -8624,6 +8665,7 @@ mod tests {
             (Kmz, "KMZ", &[], &["kmz"]),
             (Shapefile, "SHAPEFILE", &[], &["shp"]),
             (Dbf, "DBF", &[], &["dbf"]),
+            (EsriAsciiGrid, "ESRI ASCII GRID", &[], &[]),
         ];
         assert_eq!(table, expected);
 
@@ -8656,10 +8698,10 @@ mod tests {
     }
 
     #[test]
-    fn geospatial_vector_descriptors_convert_like_their_converters() {
+    fn geospatial_descriptors_convert_like_their_converters() {
         use SourceFormat::*;
 
-        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+        let cases: [(&str, SourceFormat, ConvertFn); 8] = [
             (
                 "sample.topojson",
                 TopoJson,
@@ -8679,8 +8721,13 @@ mod tests {
                 Dbf,
                 crate::geospatial::dbase::convert,
             ),
+            (
+                "sample_elevation.asc",
+                EsriAsciiGrid,
+                crate::geospatial::ascii_grid::convert,
+            ),
         ];
-        assert_eq!(cases.len(), GEOSPATIAL_VECTOR_FORMATS.len());
+        assert_eq!(cases.len(), GEOSPATIAL_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
@@ -8817,13 +8864,18 @@ mod tests {
             .iter()
             .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
             .collect();
-        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
             (Pdb, "PDB", &[], &["pdb", "ent"]),
             (Cif, "CIF", &[], &["cif", "mmcif"]),
             (Cml, "CML", &[], &["cml"]),
             (Mol2, "MOL2", &[], &["mol2"]),
             (Rxn, "RXN", &[], &["rxn"]),
+            (Mol, "MOL", &[], &["mol"]),
+            (Sdf, "SDF", &[], &["sdf", "sd"]),
         ];
+        // The arms the molfile and the structure-data file had in the
+        // extension `match` before they moved into their descriptors.
+        assert_extensions_select_like_their_arms(&[(&["mol"], Mol), (&["sdf", "sd"], Sdf)]);
         assert_eq!(table, expected);
 
         // An extension selects its format whatever the file holds, in any
@@ -8856,7 +8908,7 @@ mod tests {
     fn chemical_structure_descriptors_convert_like_their_converters() {
         use SourceFormat::*;
 
-        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
             ("sample.pdb", Pdb, crate::document::pdb::convert),
             ("sample.cif", Cif, crate::document::cif::convert),
             ("sample.cml", Cml, crate::document::cml::convert),
@@ -8866,6 +8918,13 @@ mod tests {
                 Rxn,
                 crate::document::molfile::convert_rxn,
             ),
+            // The one arm that read both passed the detected format on.
+            ("sample_molecule_v3000.mol", Mol, |input, options, sink| {
+                crate::document::molfile::convert(input, options, SourceFormat::Mol, sink)
+            }),
+            ("sample_molecules.sdf", Sdf, |input, options, sink| {
+                crate::document::molfile::convert(input, options, SourceFormat::Sdf, sink)
+            }),
         ];
         assert_eq!(cases.len(), CHEMICAL_STRUCTURE_FORMATS.len());
         for (fixture, format, direct) in cases {
@@ -10426,6 +10485,15 @@ mod tests {
             } else {
                 Ifc
             }),
+            "asc" => Some(
+                if crate::geospatial::ascii_grid::looks_like_prefix(prefix) {
+                    EsriAsciiGrid
+                } else if crate::cad::ltspice::looks_like_prefix(prefix) {
+                    LtspiceAsc
+                } else {
+                    Asciidoc
+                },
+            ),
             _ => return None,
         })
     }
@@ -10449,7 +10517,7 @@ mod tests {
                 )
             })
             .collect();
-        let expected: [Row; 11] = [
+        let expected: [Row; 12] = [
             (&["geojson"], vec![GeoJsonSeq], Some(GeoJson)),
             (&["rss", "atom", "georss"], vec![GeoRss], Some(Feed)),
             (&["gml"], vec![CityGml, GraphGml], Some(Gml)),
@@ -10461,6 +10529,7 @@ mod tests {
             (&["e"], vec![Exodus], None),
             (&["key"], vec![Iwork], Some(LsDyna)),
             (&["ifc"], vec![IfcXml], Some(Ifc)),
+            (&["asc"], vec![EsriAsciiGrid, LtspiceAsc], Some(Asciidoc)),
         ];
         assert_eq!(table, expected);
 
@@ -10502,6 +10571,8 @@ mod tests {
             "sample.key",
             "sample.ifc",
             "sample_ifcxml.ifcxml",
+            "sample_elevation.asc",
+            "sample_ltspice.asc",
         ]
         .iter()
         .map(|name| (name.to_string(), fs::read(fixtures.join(name)).unwrap()))
@@ -10564,6 +10635,9 @@ mod tests {
             LsDyna,
             IfcXml,
             Ifc,
+            EsriAsciiGrid,
+            LtspiceAsc,
+            Asciidoc,
         ] {
             assert!(picked.contains(&format), "{format}");
         }
@@ -11657,7 +11731,7 @@ mod tests {
             .iter()
             .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
             .collect();
-        let expected: [(SourceFormat, &str, &[&str], &[&str]); 12] = [
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 13] = [
             (Csv, "CSV", &[], &[]),
             (Json, "JSON", &[], &[]),
             (JsonSeq, "JSONSEQ", &[], &[]),
@@ -11668,6 +11742,7 @@ mod tests {
             (Reqif, "REQIF", &[], &[]),
             (Uniprot, "UNIPROT", &[], &[]),
             (Har, "HAR", &[], &[]),
+            (Wacz, "WACZ", &[], &[]),
             (Jupyter, "JUPYTER", &[], &[]),
             (GithubActions, "GITHUB-ACTIONS", &[], &[]),
         ];
@@ -11675,7 +11750,8 @@ mod tests {
 
         // The arms these formats had in the extension `match`. JSON, YAML,
         // XML and GitHub Actions had none of their own.
-        let arms: [(&[&str], SourceFormat); 8] = [
+        let arms: [(&[&str], SourceFormat); 9] = [
+            (&["wacz"], Wacz),
             (&["mspdi"], ProjectXml),
             (&["jsons", "jsonseq", "jsonl"], JsonSeq),
             (&["reqif"], Reqif),
@@ -11741,7 +11817,7 @@ mod tests {
     fn data_document_descriptors_convert_like_their_converters() {
         use SourceFormat::*;
 
-        let cases: [(&str, SourceFormat, ConvertFn); 9] = [
+        let cases: [(&str, SourceFormat, ConvertFn); 10] = [
             ("sample.json", Json, crate::document::json::convert),
             ("sample_config.yaml", Yaml, crate::document::yaml::convert),
             ("sample_config.xml", Xml, crate::document::xml::convert),
@@ -11766,6 +11842,7 @@ mod tests {
                 crate::document::uniprot::convert,
             ),
             ("sample.har", Har, crate::document::har::convert),
+            ("sample.wacz", Wacz, crate::document::wacz::convert),
             (
                 "jupyter_attachment.ipynb",
                 Jupyter,
