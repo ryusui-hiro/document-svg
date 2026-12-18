@@ -72,7 +72,7 @@ IFC materials, object properties, units, georeferencing, and project hierarchy a
 
 ## Meshes {#meshes}
 
-STL, OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part's form is easy to read. Point-only PLY files keep their colours.
+OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part's form is easy to read. Point-only PLY files keep their colours. STL is drawn as a cross-section through the middle of its height: holes stay open, the label gives the part's size, and outlines that do not close (a mesh with a gap at that height) are drawn dashed and reported as a warning.
 
 `reverse` can go the other way: SVG outlines are extruded into a printable mesh, which is handy for turning a logo or a sign into an STL:
 

@@ -108,6 +108,16 @@ pub(crate) fn convert<R: Read>(
 
     let mut page = Page::new(1, page_w, page_h, "stl");
     page.title = format!("STL Cross-Section Slice (Z={:.2}mm)", slice_z);
+    let size = if triangles.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " | Size: {:.2} x {:.2} x {:.2} mm",
+            max_x - min_x,
+            max_y - min_y,
+            max_z - min_z
+        )
+    };
 
     let map_pt = |x: f64, y: f64| -> (f64, f64) {
         let sx = (x - min_x + margin) * scale;
@@ -137,7 +147,6 @@ pub(crate) fn convert<R: Read>(
     });
 
     let contours = link_segments(segments);
-    let mut contour_nodes = Vec::new();
 
     let stroke_slice = Stroke {
         paint: Paint::solid("#38bdf8"), // Sky blue
@@ -149,24 +158,45 @@ pub(crate) fn convert<R: Read>(
         dash_offset: 0.0,
     };
 
-    for poly in contours {
-        if poly.len() >= 2 {
-            let mut d = String::new();
-            for (idx, pt) in poly.iter().enumerate() {
-                let p = map_pt(pt.0, pt.1);
-                if idx == 0 {
-                    d.push_str(&format!("M {} {}", fmt_coord(p.0), fmt_coord(p.1)));
-                } else {
-                    d.push_str(&format!(" L {} {}", fmt_coord(p.0), fmt_coord(p.1)));
-                }
+    // Closed loops go into one path filled even-odd, so a loop inside
+    // another (the hole of a tube, the inside of a hollow part) shows as a
+    // hole. Chains that do not close mean the mesh is not closed at this
+    // height; they are drawn as lines only and reported.
+    let mut closed_d = String::new();
+    let mut open_nodes = Vec::new();
+    for poly in contours.iter().filter(|poly| poly.len() >= 2) {
+        let closed = is_closed_loop(poly);
+        let points = if closed {
+            &poly[..poly.len() - 1]
+        } else {
+            &poly[..]
+        };
+        let mut d = String::new();
+        for (idx, pt) in points.iter().enumerate() {
+            let p = map_pt(pt.0, pt.1);
+            if idx == 0 {
+                d.push_str(&format!("M {} {}", fmt_coord(p.0), fmt_coord(p.1)));
+            } else {
+                d.push_str(&format!(" L {} {}", fmt_coord(p.0), fmt_coord(p.1)));
             }
+        }
+        if closed {
             d.push_str(" Z");
-            contour_nodes.push(Node::Path {
+            if !closed_d.is_empty() {
+                closed_d.push(' ');
+            }
+            closed_d.push_str(&d);
+        } else {
+            open_nodes.push(Node::Path {
                 id: String::new(),
                 d,
-                fill_rule: "evenodd".into(),
-                fill: Paint::solid("#0284c7"), // Cyan 600
-                stroke: stroke_slice.clone(),
+                fill_rule: "nonzero".into(),
+                fill: Paint::None,
+                stroke: Stroke {
+                    paint: Paint::solid("#f59e0b"), // Amber: not a closed outline
+                    dash_array: vec![6.0, 4.0],
+                    ..stroke_slice.clone()
+                },
                 transform: IDENTITY,
                 clip_id: None,
                 meta: SourceMeta::default(),
@@ -174,15 +204,42 @@ pub(crate) fn convert<R: Read>(
         }
     }
 
-    if !contour_nodes.is_empty() {
+    if !closed_d.is_empty() {
         page.nodes.push(Node::Group {
             id: "slice-contours".into(),
-            nodes: contour_nodes,
+            nodes: vec![Node::Path {
+                id: String::new(),
+                d: closed_d,
+                fill_rule: "evenodd".into(),
+                fill: Paint::solid("#0284c7"), // Cyan 600
+                stroke: stroke_slice.clone(),
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta::default(),
+            }],
             transform: IDENTITY,
             opacity: 0.85,
             clip_id: None,
             meta: SourceMeta {
                 semantic_role: "stl:slice".into(),
+                ..Default::default()
+            },
+        });
+    }
+
+    if !open_nodes.is_empty() {
+        warnings.push(format!(
+            "STL cross-section at Z={slice_z:.2} has {} open outline(s): the mesh is not closed at this height, so they are drawn as dashed lines without fill",
+            open_nodes.len()
+        ));
+        page.nodes.push(Node::Group {
+            id: "slice-open-outlines".into(),
+            nodes: open_nodes,
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta {
+                semantic_role: "stl:slice-open".into(),
                 ..Default::default()
             },
         });
@@ -195,7 +252,7 @@ pub(crate) fn convert<R: Read>(
         y: page_h - 20.0,
         runs: vec![TextRun {
             text: format!(
-                "STL Slicer | Z-Height: {:.2} mm | Triangles: {}",
+                "STL Slicer | Z-Height: {:.2} mm | Triangles: {}{size}",
                 slice_z,
                 triangles.len()
             ),
@@ -365,25 +422,33 @@ fn parse_binary_stl(bytes: &[u8]) -> Result<Vec<Triangle>> {
 }
 
 /// Slices a 3D triangle mesh with a horizontal plane Z = slice_z.
+///
+/// Each vertex is put on one side of the plane: below when `z < slice_z`,
+/// above otherwise, so a vertex lying exactly on the plane counts as above.
+/// An edge is cut only when its ends are on different sides, and its cut
+/// point is computed from the lower end to the upper one, so the two
+/// triangles that share an edge get the same point bit for bit. A triangle
+/// therefore gives either no cut or exactly one segment, and an edge or a
+/// face lying in the plane is not drawn twice by the triangles on both sides.
 fn slice_mesh(triangles: &[Triangle], slice_z: f64) -> Vec<((f64, f64), (f64, f64))> {
     let mut segments = Vec::new();
 
     for tri in triangles {
         let edges = [(tri.v1, tri.v2), (tri.v2, tri.v3), (tri.v3, tri.v1)];
-        let mut pts = Vec::new();
+        let mut pts = Vec::with_capacity(2);
 
         for (a, b) in edges {
-            let z_min = a.z.min(b.z);
-            let z_max = a.z.max(b.z);
-
-            if slice_z >= z_min && slice_z <= z_max && (b.z - a.z).abs() > 1e-9 {
-                let t = (slice_z - a.z) / (b.z - a.z);
-                if (0.0..=1.0).contains(&t) {
-                    let px = a.x + t * (b.x - a.x);
-                    let py = a.y + t * (b.y - a.y);
-                    pts.push((px, py));
-                }
+            let a_below = a.z < slice_z;
+            let b_below = b.z < slice_z;
+            if a_below == b_below {
+                continue;
             }
+            let (lo, hi) = if a_below { (a, b) } else { (b, a) };
+            let t = (slice_z - lo.z) / (hi.z - lo.z);
+            if !t.is_finite() {
+                continue;
+            }
+            pts.push((lo.x + t * (hi.x - lo.x), lo.y + t * (hi.y - lo.y)));
         }
 
         if pts.len() == 2
@@ -466,10 +531,49 @@ fn link_segments(segments: Vec<((f64, f64), (f64, f64))>) -> Vec<Vec<(f64, f64)>
             }
         }
 
+        // A chain that did not close may also continue before its first
+        // point (the slice of an open mesh); follow it backwards too.
+        if endpoint_key(poly[0]) != endpoint_key(*poly.last().unwrap()) {
+            let mut front = Vec::new();
+            let mut current = poly[0];
+            loop {
+                let Some(bucket) = point_to_segments.get_mut(&endpoint_key(current)) else {
+                    break;
+                };
+                let mut next = None;
+                while let Some((seg_idx, reversed)) = bucket.pop() {
+                    if used[seg_idx] {
+                        continue;
+                    }
+                    let (s1, s2) = segments[seg_idx];
+                    used[seg_idx] = true;
+                    remaining -= 1;
+                    next = Some(if reversed { s1 } else { s2 });
+                    break;
+                }
+                let Some(point) = next else { break };
+                front.push(point);
+                current = point;
+            }
+            if !front.is_empty() {
+                front.reverse();
+                front.extend(poly);
+                poly = front;
+            }
+        }
+
         polylines.push(poly);
     }
 
     polylines
+}
+
+/// Whether a linked polyline comes back to where it started.
+fn is_closed_loop(poly: &[(f64, f64)]) -> bool {
+    poly.len() >= 4 && {
+        let (a, b) = (poly[0], poly[poly.len() - 1]);
+        (a.0 - b.0).abs() <= 1e-4 && (a.1 - b.1).abs() <= 1e-4
+    }
 }
 
 fn fmt_coord(v: f64) -> String {
@@ -533,7 +637,9 @@ endsolid cube
         let mut sink = DummySink(Vec::new());
         let options = ConvertOptions::default();
         let warnings = convert(Cursor::new(stl_text), &options, &mut sink).expect("convert stl");
-        assert!(warnings.is_empty());
+        // Only the top and one side: the cut through the side is not closed.
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("open outline"), "{warnings:?}");
         assert_eq!(sink.0.len(), 1);
         let page = &sink.0[0];
         assert_eq!(page.source_format, "stl");
@@ -617,5 +723,212 @@ endsolid cube
             convert(Cursor::new(bin_stl), &options, &mut sink).expect("convert binary stl");
         assert!(warnings.is_empty());
         assert_eq!(sink.0.len(), 1);
+    }
+
+    fn v(x: f64, y: f64, z: f64) -> Vec3 {
+        Vec3 { x, y, z }
+    }
+
+    /// The four walls of an axis-aligned box split at `z_mid`, so a ring of
+    /// vertices lies exactly on the midpoint plane, plus top and bottom.
+    fn box_split_at(x1: f64, y1: f64, z1: f64, z_mid: f64) -> Vec<Triangle> {
+        let corners = [(0.0, 0.0), (x1, 0.0), (x1, y1), (0.0, y1)];
+        let mut tris = Vec::new();
+        for (a, b) in [(0.0, z_mid), (z_mid, z1)] {
+            for i in 0..4 {
+                let p = corners[i];
+                let q = corners[(i + 1) % 4];
+                tris.push(Triangle {
+                    v1: v(p.0, p.1, a),
+                    v2: v(q.0, q.1, a),
+                    v3: v(q.0, q.1, b),
+                });
+                tris.push(Triangle {
+                    v1: v(p.0, p.1, a),
+                    v2: v(q.0, q.1, b),
+                    v3: v(p.0, p.1, b),
+                });
+            }
+        }
+        for z in [0.0, z1] {
+            tris.push(Triangle {
+                v1: v(0.0, 0.0, z),
+                v2: v(x1, 0.0, z),
+                v3: v(x1, y1, z),
+            });
+            tris.push(Triangle {
+                v1: v(0.0, 0.0, z),
+                v2: v(x1, y1, z),
+                v3: v(0.0, y1, z),
+            });
+        }
+        tris
+    }
+
+    fn binary_stl(triangles: &[Triangle]) -> Vec<u8> {
+        let mut out = vec![0u8; 80];
+        out.extend_from_slice(&(triangles.len() as u32).to_le_bytes());
+        for t in triangles {
+            out.extend_from_slice(&[0u8; 12]);
+            for p in [t.v1, t.v2, t.v3] {
+                for c in [p.x, p.y, p.z] {
+                    out.extend_from_slice(&(c as f32).to_le_bytes());
+                }
+            }
+            out.extend_from_slice(&[0, 0]);
+        }
+        out
+    }
+
+    fn slice_path(page: &Page) -> Option<String> {
+        page.nodes.iter().find_map(|node| match node {
+            Node::Group { id, nodes, .. } if id == "slice-contours" => match &nodes[0] {
+                Node::Path { d, fill_rule, .. } => {
+                    assert_eq!(fill_rule, "evenodd");
+                    Some(d.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn a_vertex_ring_on_the_slice_plane_gives_each_edge_once() {
+        let tris = box_split_at(30.0, 20.0, 10.0, 5.0);
+        let segments = slice_mesh(&tris, 5.0);
+        assert_eq!(segments.len(), 4, "{segments:?}");
+        let loops = link_segments(segments);
+        assert_eq!(loops.len(), 1);
+        assert!(is_closed_loop(&loops[0]));
+        assert_eq!(loops[0].len(), 5);
+
+        let mut sink = DummySink(Vec::new());
+        let warnings = convert(
+            Cursor::new(binary_stl(&tris)),
+            &ConvertOptions::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let d = slice_path(&sink.0[0]).expect("a filled cross-section");
+        // One outline, four corners, not walked twice (which even-odd would
+        // leave unfilled).
+        assert_eq!(d.matches('M').count(), 1, "{d}");
+        assert_eq!(d.matches('L').count(), 3, "{d}");
+    }
+
+    #[test]
+    fn a_tube_is_drawn_with_its_hole() {
+        let mut tris = Vec::new();
+        let n = 24;
+        let ring = |r: f64, i: usize, z: f64| {
+            let a = std::f64::consts::TAU * i as f64 / n as f64;
+            v(r * a.cos(), r * a.sin(), z)
+        };
+        for i in 0..n {
+            let j = (i + 1) % n;
+            for (z0, z1) in [(0.0, 5.0), (5.0, 10.0)] {
+                for (r, flip) in [(20.0, false), (12.0, true)] {
+                    let (a0, b0, a1, b1) = (
+                        ring(r, i, z0),
+                        ring(r, j, z0),
+                        ring(r, i, z1),
+                        ring(r, j, z1),
+                    );
+                    let (p, q, pp, qq) = if flip {
+                        (b0, a0, b1, a1)
+                    } else {
+                        (a0, b0, a1, b1)
+                    };
+                    tris.push(Triangle {
+                        v1: p,
+                        v2: q,
+                        v3: qq,
+                    });
+                    tris.push(Triangle {
+                        v1: p,
+                        v2: qq,
+                        v3: pp,
+                    });
+                }
+            }
+            for z in [0.0, 10.0] {
+                tris.push(Triangle {
+                    v1: ring(20.0, i, z),
+                    v2: ring(20.0, j, z),
+                    v3: ring(12.0, j, z),
+                });
+                tris.push(Triangle {
+                    v1: ring(20.0, i, z),
+                    v2: ring(12.0, j, z),
+                    v3: ring(12.0, i, z),
+                });
+            }
+        }
+        let mut sink = DummySink(Vec::new());
+        let warnings = convert(
+            Cursor::new(binary_stl(&tris)),
+            &ConvertOptions::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let page = &sink.0[0];
+        let d = slice_path(page).expect("a filled cross-section");
+        // Outer ring and hole in the same even-odd path.
+        assert_eq!(d.matches('M').count(), 2, "{d}");
+        assert_eq!(d.matches('Z').count(), 2, "{d}");
+        let label = page
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Text { runs, .. } => Some(runs[0].text.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(label.contains("Size: 40.00 x 40.00 x 10.00 mm"), "{label}");
+    }
+
+    #[test]
+    fn an_open_mesh_is_drawn_as_lines_and_reported() {
+        // The box without one of its four walls.
+        let tris: Vec<Triangle> = box_split_at(30.0, 20.0, 10.0, 7.0)
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| !matches!(i, 2 | 3 | 10 | 11))
+            .map(|(_, t)| t)
+            .collect();
+        let mut sink = DummySink(Vec::new());
+        let warnings = convert(
+            Cursor::new(binary_stl(&tris)),
+            &ConvertOptions::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("1 open outline"), "{warnings:?}");
+        let page = &sink.0[0];
+        assert!(slice_path(page).is_none());
+        let open = page
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Group { id, nodes, .. } if id == "slice-open-outlines" => Some(nodes),
+                _ => None,
+            })
+            .expect("open outlines group");
+        assert_eq!(open.len(), 1);
+        match &open[0] {
+            Node::Path { d, fill, .. } => {
+                assert!(!d.contains('Z'), "{d}");
+                assert!(matches!(fill, Paint::None));
+                // Three walls of two triangles each: one chain of seven
+                // points from one open end to the other.
+                assert_eq!(d.matches('M').count(), 1, "{d}");
+                assert_eq!(d.matches('L').count(), 6, "{d}");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

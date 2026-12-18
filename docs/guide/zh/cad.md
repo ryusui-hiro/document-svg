@@ -72,7 +72,7 @@ IFC materials, object properties, units, georeferencing, and project hierarchy a
 
 ## 网格 {#meshes}
 
-STL、OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。
+OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。STL 绘制为高度中间处的截面：孔保持镂空，标签给出零件尺寸，该高度上不闭合的轮廓（网格在此处有缺口）以虚线绘制并作为警告报告。
 
 `reverse` 可以反向转换：把 SVG 轮廓拉伸成可打印的网格，便于把标志或标牌变成 STL：
 
