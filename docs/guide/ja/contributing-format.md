@@ -46,29 +46,31 @@ pub(crate) fn convert(
 3. **ページ数の上限を確かめる。** 何かを描く前に確かめます。
 4. **ページをシンクに渡す。** この読み込み処理は、共通の表描画 `render_blocks_to_pages` を使います。図を描くフォーマットは、自分で `Page` の値を作り、ページごとに `sink.consume(page)` を呼びます。
 
-## 手を入れる 6 か所 {#checklist}
+## 手を入れる 5 か所 {#checklist}
 
 1. **読み込み処理**。`src/<family>/<name>.rs` に、上の `convert` 関数を置きます。`src/document/mod.rs` が `pub mod properties;` としているように、そのファミリーの `mod.rs` で宣言します。
-2. **判別。** `SourceFormat` にバリアントを追加し、`SourceFormat::detect` に拡張子を追加します。
+2. **判別と振り分け。** `SourceFormat` にバリアントを追加し、`src/convert.rs` のそのファミリーの表に `FormatSpec` のエントリを足します。エントリにはフォーマット名、そのフォーマットを選ぶ拡張子、呼び出す読み込み処理を書きます。`SourceFormat::detect` も振り分けも、ここを見てフォーマットを見つけます。
 
    ```rust src/convert.rs
-   "properties" => return Ok(Self::Properties),
+   const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
+   // …
+   FormatSpec {
+       format: SourceFormat::Properties,
+       name: "JAVA PROPERTIES",
+   // …
+       extensions: &["properties"],
+       convert: crate::document::properties::convert,
+   },
    ```
 
-3. **振り分け。** 読み込み処理を呼ぶ分岐を追加します。
-
-   ```rust src/convert.rs
-   SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
-   ```
-
-4. **フォーマットの一覧。** `site/assets/data/formats.json` にエントリを追加します。拡張子、評価（`A`、`B`、`C`）、`reverse`、上限を書いた英語・日本語・中国語の注記を持たせます。`docsvg formats` と[フォーマットのページ](https://ryusui-hiro.github.io/document-svg/formats.html)はここから作られます。
-5. **サンプル。** `scripts/make_samples.py` に、小さな合成ファイルを書き出す `build_<name>` 関数を追加し、表に登録します。
+3. **フォーマットの一覧。** `site/assets/data/formats.json` にエントリを追加します。拡張子、評価（`A`、`B`、`C`）、`reverse`、上限を書いた英語・日本語・中国語の注記を持たせます。`docsvg formats` と[フォーマットのページ](https://ryusui-hiro.github.io/document-svg/formats.html)はここから作られます。
+4. **サンプル。** `scripts/make_samples.py` に、小さな合成ファイルを書き出す `build_<name>` 関数を追加し、表に登録します。
 
    ```python scripts/make_samples.py
    "sample.properties": build_properties,
    ```
 
-6. **テスト**。`tests/` に追加します。内容は[テストする](#test)で説明します。
+5. **テスト**。`tests/` に追加します。内容は[テストする](#test)で説明します。
 
 ## どの読み込み処理も守る上限 {#limits}
 
