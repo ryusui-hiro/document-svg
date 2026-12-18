@@ -753,7 +753,6 @@ impl SourceFormat {
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
                 "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "tif" | "tiff" => return Ok(Self::Tiff),
                 "jp2" | "j2k" | "j2c" | "jpc" | "jpx" => return Ok(Self::Jpeg2000),
                 "dicom-sr" | "sr" => return Ok(Self::DicomSr),
                 "dcm" | "dicom" => {
@@ -791,14 +790,6 @@ impl SourceFormat {
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
                 "uniprot" | "swissprot" => return Ok(Self::Uniprot),
                 "csv" | "tsv" | "tab" => return Ok(Self::Csv),
-                "emf" | "wmf" => return Ok(Self::Emf),
-                "svgz" => return Ok(Self::Svg),
-                "qr" | "qrcode" => return Ok(Self::Qr),
-                "png" | "jpg" | "jpeg" | "jpe" | "jfif" | "bmp" | "dib" | "gif" | "webp"
-                | "pbm" | "pgm" | "ppm" | "pnm" | "pam" => {
-                    return Ok(Self::Raster);
-                }
-                "svg" => return Ok(Self::Svg),
                 "json" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(JSON_FILE_SNIFFERS, &prefix)
@@ -3641,6 +3632,61 @@ const DIAGRAM_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Pictures: raster images that are traced into paths, TIFF, SVG and its
+/// gzip-compressed form, Windows metafiles, and the text files a QR code is
+/// drawn from.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// JPEG 2000 is not here: its reader is left out of WebAssembly builds, and
+/// these tables are compiled for every target.
+const IMAGE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Raster,
+        name: "RASTER",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[
+            "png", "jpg", "jpeg", "jpe", "jfif", "bmp", "dib", "gif", "webp", "pbm", "pgm", "ppm",
+            "pnm", "pam",
+        ],
+        convert: crate::vectorize::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tiff,
+        name: "TIFF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["tif", "tiff"],
+        convert: crate::document::tiff::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Svg,
+        name: "SVG",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["svg", "svgz"],
+        convert: crate::svg::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Emf,
+        name: "EMF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["emf", "wmf"],
+        convert: crate::metafile::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Qr,
+        name: "QR",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["qr", "qrcode"],
+        convert: crate::qr::convert,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3751,6 +3797,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     BOOK_AND_MARKUP_FORMATS,
     PDF_AND_PRINT_FORMATS,
     DIAGRAM_FORMATS,
+    IMAGE_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -5041,7 +5088,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
             Self::Vsd => "VSD",
-            Self::Tiff => "TIFF",
             Self::Jpeg2000 => "JPEG2000",
             Self::Dicom => "DICOM",
             Self::DicomSr => "DICOM SR",
@@ -5060,10 +5106,14 @@ impl std::fmt::Display for SourceFormat {
             Self::Medit => "MEDIT",
             Self::Off => "OFF",
             Self::Csv => "CSV",
-            Self::Emf => "EMF",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Raster
+            | Self::Tiff
+            | Self::Svg
+            | Self::Emf
+            | Self::Qr
             | Self::Dot
             | Self::Mermaid
             | Self::PlantUml
@@ -5265,9 +5315,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Json => "JSON",
             Self::JsonSeq => "JSONSEQ",
             Self::Yaml => "YAML",
-            Self::Qr => "QR",
-            Self::Raster => "RASTER",
-            Self::Svg => "SVG",
         })
     }
 }
@@ -5647,7 +5694,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::ThreeDXml => crate::document::threedxml::convert(input, options, sink)?,
         SourceFormat::Ipc2581 => crate::document::ipc2581::convert(input, options, sink)?,
         SourceFormat::Jt => crate::document::jt::convert(input, options, sink)?,
-        SourceFormat::Tiff => crate::document::tiff::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
         #[cfg(feature = "dicom")]
         SourceFormat::Dicom | SourceFormat::DicomSr => {
@@ -5703,6 +5749,11 @@ pub(crate) fn convert_path_with(
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Raster
+        | SourceFormat::Tiff
+        | SourceFormat::Svg
+        | SourceFormat::Emf
+        | SourceFormat::Qr
         | SourceFormat::Dot
         | SourceFormat::Mermaid
         | SourceFormat::PlantUml
@@ -5904,10 +5955,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
-        SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
-        SourceFormat::Raster => crate::vectorize::convert(input, options, sink)?,
-        SourceFormat::Emf => crate::metafile::convert(input, options, sink)?,
-        SourceFormat::Svg => crate::svg::convert(input, options, sink)?,
     };
     Ok((format, metadata.len(), warnings))
 }
@@ -10915,6 +10962,125 @@ mod tests {
             &package,
             Visio,
             visio_before_the_registry,
+        );
+    }
+
+    #[test]
+    fn image_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = IMAGE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Raster, "RASTER", &[], &[]),
+            (Tiff, "TIFF", &[], &[]),
+            (Svg, "SVG", &[], &[]),
+            (Emf, "EMF", &[], &[]),
+            (Qr, "QR", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 6] = [
+            (&["tif", "tiff"], Tiff),
+            (&["emf", "wmf"], Emf),
+            (&["svgz"], Svg),
+            (&["qr", "qrcode"], Qr),
+            (
+                &[
+                    "png", "jpg", "jpeg", "jpe", "jfif", "bmp", "dib", "gif", "webp", "pbm", "pgm",
+                    "ppm", "pnm", "pam",
+                ],
+                Raster,
+            ),
+            (&["svg"], Svg),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = IMAGE_FORMATS.iter().map(|spec| spec.extensions.len()).sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, and JPEG
+        // 2000 keeps its arm in the `match`.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 6] = [
+            ("scan.png.sbml", b"", Sbml),
+            ("scan.svg.xsd", b"", Xsd),
+            ("test-scan.svg.xml", b"", Junit),
+            ("diagram.drawio.svg", b"<svg/>", Svg),
+            ("scan.jp2", b"", Jpeg2000),
+            ("scan.jpx", b"", Jpeg2000),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn image_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        assert_dispatch_matches_converter("sample.gif", Raster, crate::vectorize::convert);
+        assert_dispatch_matches_converter("sample_rgb.ppm", Raster, crate::vectorize::convert);
+
+        // No fixture is a plain SVG drawing, a TIFF, a metafile or a QR
+        // text file, so small ones are written here.
+        assert_dispatch_matches_converter_for(
+            "drawing.svg",
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><rect x="10" y="10" width="80" height="30" fill="#2563eb"/></svg>"##,
+            Svg,
+            crate::svg::convert,
+        );
+        let mut tiff_bytes = Vec::new();
+        {
+            let mut encoder =
+                tiff::encoder::TiffEncoder::new(std::io::Cursor::new(&mut tiff_bytes)).unwrap();
+            encoder
+                .write_image::<tiff::encoder::colortype::Gray8>(2, 2, &[0, 255, 255, 0])
+                .unwrap();
+        }
+        assert_dispatch_matches_converter_for(
+            "scan.tif",
+            &tiff_bytes,
+            Tiff,
+            crate::document::tiff::convert,
+        );
+
+        let words = |values: &[i32]| {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+        let records = [
+            words(&[39, 24, 1, 0, 0x0000_00FF, 0]),
+            words(&[37, 12, 1]),
+            words(&[43, 24, 10, 10, 190, 90]),
+            words(&[14, 20, 0, 16, 20]),
+        ]
+        .concat();
+        let mut metafile = words(&[1, 88, 0, 0, 200, 100, 0, 0, 5292, 2646]);
+        metafile.extend(words(&[0x464D_4520, 0x10000, 88 + records.len() as i32, 5]));
+        metafile.extend([2, 0, 0, 0]);
+        metafile.extend(words(&[0, 0, 0, 1024, 768, 270, 203]));
+        assert_eq!(metafile.len(), 88);
+        metafile.extend(records);
+        assert_dispatch_matches_converter_for(
+            "rectangle.emf",
+            &metafile,
+            Emf,
+            crate::metafile::convert,
+        );
+
+        assert_dispatch_matches_converter_for(
+            "link.qr",
+            b"https://example.com/svg-hub",
+            Qr,
+            crate::qr::convert,
         );
     }
 }
