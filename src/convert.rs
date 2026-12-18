@@ -999,6 +999,10 @@ impl SourceFormat {
                 "mol2" => return Ok(Self::Mol2),
                 "ttl" | "nt" | "nq" => return Ok(Self::Turtle),
                 "eps" | "ps" => return Ok(Self::Eps),
+                "eml" => return Ok(Self::Eml),
+                "emlx" => return Ok(Self::Emlx),
+                "mbox" => return Ok(Self::Mbox),
+                "mht" | "mhtml" => return Ok(Self::Mhtml),
                 "vcf" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(if crate::document::vcf::looks_like_prefix(&prefix) {
@@ -2552,43 +2556,17 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     },
 ];
 
-/// Mail and calendar files: EML and EMLX messages, mbox mailboxes, MHTML
-/// web archives, Outlook MSG messages, iCalendar files and vCalendar 1.0
-/// files.
+/// Outlook messages and calendar files: MSG messages, iCalendar files and
+/// vCalendar 1.0 files.
 ///
 /// None of them is named by a file-name ending: each is selected by its
 /// extension alone, once no file-name check has matched, exactly as its
 /// arm in the extension `match` of [`SourceFormat::detect`] selected it.
-/// vCard keeps its arms there, because `.vcf` is read before it is chosen.
+/// EML, EMLX, mbox and MHTML keep their arms there and in the converter
+/// dispatch, because their converters exist only with the `mail` feature
+/// and a build without it has to say so. vCard keeps its arms too, because
+/// `.vcf` is read before it is chosen.
 const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
-    FormatSpec {
-        format: SourceFormat::Eml,
-        name: "EML",
-        suffixes: &[],
-        extensions: &["eml"],
-        convert: crate::document::eml::convert,
-    },
-    FormatSpec {
-        format: SourceFormat::Emlx,
-        name: "EMLX",
-        suffixes: &[],
-        extensions: &["emlx"],
-        convert: crate::document::emlx::convert,
-    },
-    FormatSpec {
-        format: SourceFormat::Mbox,
-        name: "MBOX",
-        suffixes: &[],
-        extensions: &["mbox"],
-        convert: crate::document::mbox::convert,
-    },
-    FormatSpec {
-        format: SourceFormat::Mhtml,
-        name: "MHTML",
-        suffixes: &[],
-        extensions: &["mht", "mhtml"],
-        convert: crate::document::mhtml::convert,
-    },
     FormatSpec {
         format: SourceFormat::Msg,
         name: "MSG",
@@ -3905,6 +3883,10 @@ impl std::fmt::Display for SourceFormat {
             Self::Epub => "EPUB",
             Self::Fb2 => "FB2",
             Self::Mobi => "MOBI",
+            Self::Eml => "EML",
+            Self::Emlx => "EMLX",
+            Self::Mbox => "MBOX",
+            Self::Mhtml => "MHTML",
             Self::Vcard => "VCARD",
             Self::Vcf => "VCF",
             Self::Odt => "ODT",
@@ -4042,10 +4024,6 @@ impl std::fmt::Display for SourceFormat {
             | Self::Nexus
             | Self::Genbank
             | Self::Embl
-            | Self::Eml
-            | Self::Emlx
-            | Self::Mbox
-            | Self::Mhtml
             | Self::Msg
             | Self::Ical
             | Self::Vcalendar => format_spec(*self).map_or("", |spec| spec.name),
@@ -4497,9 +4475,13 @@ pub(crate) fn convert_path_with(
         SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
         SourceFormat::Mobi => crate::document::mobi::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
+        SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
+        SourceFormat::Emlx => crate::document::emlx::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
+        SourceFormat::Mbox => crate::document::mbox::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
+        SourceFormat::Mhtml => crate::document::mhtml::convert(input, options, sink)?,
         #[cfg(not(feature = "mail"))]
         SourceFormat::Eml | SourceFormat::Emlx | SourceFormat::Mbox | SourceFormat::Mhtml => {
             return Err(Error::Unsupported(format!(
@@ -4724,10 +4706,6 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Nexus
         | SourceFormat::Genbank
         | SourceFormat::Embl
-        | SourceFormat::Eml
-        | SourceFormat::Emlx
-        | SourceFormat::Mbox
-        | SourceFormat::Mhtml
         | SourceFormat::Msg
         | SourceFormat::Ical
         | SourceFormat::Vcalendar => convert_with_spec(format, input, options, sink)?,
@@ -6819,11 +6797,7 @@ mod tests {
             .iter()
             .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
             .collect();
-        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
-            (Eml, "EML", &[], &["eml"]),
-            (Emlx, "EMLX", &[], &["emlx"]),
-            (Mbox, "MBOX", &[], &["mbox"]),
-            (Mhtml, "MHTML", &[], &["mht", "mhtml"]),
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 3] = [
             (Msg, "MSG", &[], &["msg"]),
             (Ical, "ICAL", &[], &["ics"]),
             (Vcalendar, "VCALENDAR", &[], &["vcs"]),
@@ -6861,9 +6835,7 @@ mod tests {
     fn mail_and_calendar_descriptors_convert_like_their_converters() {
         use SourceFormat::*;
 
-        let fixtures: [(&str, SourceFormat, ConvertFn); 4] = [
-            ("flowed_message.eml", Eml, crate::document::eml::convert),
-            ("sample.emlx", Emlx, crate::document::emlx::convert),
+        let fixtures: [(&str, SourceFormat, ConvertFn); 2] = [
             ("outlook_message.msg", Msg, crate::document::msg::convert),
             (
                 "meeting.vcs",
@@ -6875,59 +6847,22 @@ mod tests {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
 
-        // The repository has no mbox, MHTML or iCalendar fixture: write one
-        // of each.
-        let written: [(&str, &str, SourceFormat, ConvertFn); 3] = [
-            (
-                "archive.mbox",
-                concat!(
-                    "From alice@example.test Sat Sep 14 10:00:00 2024\r\n",
-                    "From: Alice <alice@example.test>\r\n",
-                    "Subject: First message\r\n",
-                    "Content-Type: text/plain; charset=utf-8\r\n\r\n",
-                    "First archived body.\r\n",
-                ),
-                Mbox,
-                crate::document::mbox::convert,
-            ),
-            (
-                "saved-page.mhtml",
-                concat!(
-                    "MIME-Version: 1.0\r\n",
-                    "Subject: Saved page\r\n",
-                    "Content-Type: multipart/related; boundary=archive; type=\"text/html\"\r\n\r\n",
-                    "--archive\r\n",
-                    "Content-Type: text/html; charset=utf-8\r\n",
-                    "Content-Location: https://example.invalid/saved/page.html\r\n\r\n",
-                    "<html><body><h1>Archived heading</h1><p>Archived content.</p></body></html>\r\n",
-                    "--archive--\r\n",
-                ),
-                Mhtml,
-                crate::document::mhtml::convert,
-            ),
-            (
-                "schedule.ics",
-                concat!(
-                    "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n",
-                    "BEGIN:VEVENT\r\nUID:event-1\r\nDTSTAMP:20240912T120000Z\r\n",
-                    "DTSTART:20240913T100000Z\r\nDTEND:20240913T110000Z\r\n",
-                    "SUMMARY:Quarterly planning\r\nEND:VEVENT\r\n",
-                    "END:VCALENDAR\r\n",
-                ),
-                Ical,
-                crate::document::ical::convert,
-            ),
-        ];
-        assert_eq!(
-            fixtures.len() + written.len(),
-            MAIL_AND_CALENDAR_FORMATS.len()
-        );
+        // The repository has no iCalendar fixture: write one.
         let directory = tempfile::tempdir().unwrap();
-        for (name, body, format, direct) in written {
-            let input = directory.path().join(name);
-            fs::write(&input, body).unwrap();
-            assert_dispatch_matches_converter_at(&input, format, direct);
-        }
+        let input = directory.path().join("schedule.ics");
+        fs::write(
+            &input,
+            concat!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n",
+                "BEGIN:VEVENT\r\nUID:event-1\r\nDTSTAMP:20240912T120000Z\r\n",
+                "DTSTART:20240913T100000Z\r\nDTEND:20240913T110000Z\r\n",
+                "SUMMARY:Quarterly planning\r\nEND:VEVENT\r\n",
+                "END:VCALENDAR\r\n",
+            ),
+        )
+        .unwrap();
+        assert_dispatch_matches_converter_at(&input, Ical, crate::document::ical::convert);
+        assert_eq!(fixtures.len() + 1, MAIL_AND_CALENDAR_FORMATS.len());
     }
 
     #[test]
