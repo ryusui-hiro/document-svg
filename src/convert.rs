@@ -559,7 +559,6 @@ impl SourceFormat {
 
         if let Some(ref ext) = extension {
             match ext.as_str() {
-                "mspdi" => return Ok(Self::ProjectXml),
                 // `.dot` is also Graphviz; identify an OLE Word template by
                 // its WordDocument stream before falling back to Graphviz.
                 "dot" => {
@@ -571,7 +570,6 @@ impl SourceFormat {
                         },
                     );
                 }
-                "jsons" | "jsonseq" | "jsonl" => return Ok(Self::JsonSeq),
                 "yaml" | "yml" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
@@ -611,7 +609,6 @@ impl SourceFormat {
                     }
                     return Self::detect_from_content(path);
                 }
-                "reqif" => return Ok(Self::Reqif),
                 "dxf" => return Ok(Self::Dxf),
                 "cir" | "sp" | "spice" | "ckt" | "net" => return Ok(Self::Spice),
                 "kicad_pcb" => return Ok(Self::KicadPcb),
@@ -762,7 +759,6 @@ impl SourceFormat {
                 "mol" => return Ok(Self::Mol),
                 "sdf" | "sd" => return Ok(Self::Sdf),
                 "cdb" => return Ok(Self::Cdb),
-                "har" => return Ok(Self::Har),
                 "wacz" => return Ok(Self::Wacz),
                 "inp" => return Ok(Self::Abaqus),
                 "op2" => return Ok(Self::Op2),
@@ -776,7 +772,6 @@ impl SourceFormat {
                         Self::LsDyna
                     });
                 }
-                "ipynb" => return Ok(Self::Jupyter),
                 "meshb" => return Ok(Self::Medit),
                 "medit" => return Ok(Self::Medit),
                 "off" => return Ok(Self::Off),
@@ -787,9 +782,6 @@ impl SourceFormat {
                 "odf" if crate::document::odf_formula::looks_like_package(path) => {
                     return Ok(Self::OdfFormula);
                 }
-                "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
-                "uniprot" | "swissprot" => return Ok(Self::Uniprot),
-                "csv" | "tsv" | "tab" => return Ok(Self::Csv),
                 "json" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(JSON_FILE_SNIFFERS, &prefix)
@@ -3687,6 +3679,123 @@ const IMAGE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// General data files and the records read as tables or trees: CSV, JSON,
+/// JSON text sequences, YAML and XML, SpreadsheetML 2003, Microsoft Project
+/// XML, ReqIF, UniProt entries, HTTP archives, Jupyter notebooks and GitHub
+/// Actions workflows.
+///
+/// None of them is named by a file-name ending here: each extension listed
+/// selects its format alone, once no file-name check has matched, exactly
+/// as its arm in the extension `match` of [`SourceFormat::detect`] selected
+/// it. JSON, YAML and XML list no extension: `.json`, `.yaml`, `.yml` and
+/// `.xml` stay in that `match`, where the content of the file chooses among
+/// the many vocabularies written in them and these three are what is left.
+/// Three more checks stay there too: `.reqif.xml`, which is looked at for
+/// a `.xml` file only; `.dat`, which is a UniProt entry only when it reads
+/// as one; and a workflow, which is known by its `.github/workflows`
+/// directory or by its content.
+const DATA_DOCUMENT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Csv,
+        name: "CSV",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["csv", "tsv", "tab"],
+        convert: crate::table::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Json,
+        name: "JSON",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::json::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonSeq,
+        name: "JSONSEQ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["jsons", "jsonseq", "jsonl"],
+        convert: crate::document::json_seq::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Yaml,
+        name: "YAML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::yaml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xml,
+        name: "XML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::xml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Spreadsheetml,
+        name: "SPREADSHEETML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["spreadsheetml", "xmlss"],
+        convert: crate::document::spreadsheetml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::ProjectXml,
+        name: "MS PROJECT XML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mspdi"],
+        convert: crate::document::msproject::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Reqif,
+        name: "REQIF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["reqif"],
+        convert: crate::document::reqif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Uniprot,
+        name: "UNIPROT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["uniprot", "swissprot"],
+        convert: crate::document::uniprot::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Har,
+        name: "HAR",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["har"],
+        convert: crate::document::har::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Jupyter,
+        name: "JUPYTER",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ipynb"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::document::jupyter::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::GithubActions,
+        name: "GITHUB-ACTIONS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::github_actions::convert,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3798,6 +3907,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     PDF_AND_PRINT_FORMATS,
     DIAGRAM_FORMATS,
     IMAGE_FORMATS,
+    DATA_DOCUMENT_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -5015,10 +5125,6 @@ fn looks_like_abaqus_inp(bytes: &[u8]) -> bool {
 impl std::fmt::Display for SourceFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Spreadsheetml => "SPREADSHEETML",
-            Self::ProjectXml => "MS PROJECT XML",
-            Self::Xml => "XML",
-            Self::Reqif => "REQIF",
             Self::Geopackage => "GEOPACKAGE",
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
             Self::Dxf => "DXF",
@@ -5059,7 +5165,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Tecplot => "TECPLOT",
             Self::Ensight => "ENSIGHT",
             Self::Plot3d => "PLOT3D",
-            Self::Uniprot => "UNIPROT",
             Self::Spice => "SPICE",
             Self::Simulation => "SIMULATION",
             Self::Netcdf => "NETCDF",
@@ -5095,20 +5200,28 @@ impl std::fmt::Display for SourceFormat {
             Self::Mol => "MOL",
             Self::Sdf => "SDF",
             Self::Cdb => "CDB",
-            Self::Har => "HAR",
             Self::Wacz => "WACZ",
-            Self::GithubActions => "GITHUB-ACTIONS",
             Self::Abaqus => "ABAQUS",
             Self::Nastran => "NASTRAN",
             Self::Op2 => "OP2",
             Self::LsDyna => "LSDYNA",
-            Self::Jupyter => "JUPYTER",
             Self::Medit => "MEDIT",
             Self::Off => "OFF",
-            Self::Csv => "CSV",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Csv
+            | Self::Json
+            | Self::JsonSeq
+            | Self::Yaml
+            | Self::Xml
+            | Self::Spreadsheetml
+            | Self::ProjectXml
+            | Self::Reqif
+            | Self::Uniprot
+            | Self::Har
+            | Self::Jupyter
+            | Self::GithubActions
             | Self::Raster
             | Self::Tiff
             | Self::Svg
@@ -5312,9 +5425,6 @@ impl std::fmt::Display for SourceFormat {
             | Self::Dif
             | Self::Sylk
             | Self::Arff => format_spec(*self).map_or("", |spec| spec.name),
-            Self::Json => "JSON",
-            Self::JsonSeq => "JSONSEQ",
-            Self::Yaml => "YAML",
         })
     }
 }
@@ -5560,12 +5670,6 @@ pub(crate) fn convert_path_with(
     }
     let format = SourceFormat::detect(input)?;
     let warnings = match format {
-        SourceFormat::Spreadsheetml => {
-            crate::document::spreadsheetml::convert(input, options, sink)?
-        }
-        SourceFormat::ProjectXml => crate::document::msproject::convert(input, options, sink)?,
-        SourceFormat::Xml => crate::document::xml::convert(input, options, sink)?,
-        SourceFormat::Reqif => crate::document::reqif::convert(input, options, sink)?,
         #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
         SourceFormat::EsriAsciiGrid => {
@@ -5715,7 +5819,6 @@ pub(crate) fn convert_path_with(
             crate::cad::simulation::convert_cdb(file, options, sink)?
         }
         SourceFormat::Op2 => crate::document::op2::convert(input, options, sink)?,
-        SourceFormat::Har => crate::document::har::convert(input, options, sink)?,
         SourceFormat::Wacz => crate::document::wacz::convert(input, options, sink)?,
         SourceFormat::Abaqus => {
             let file = std::fs::File::open(input)?;
@@ -5729,10 +5832,6 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::cad::simulation::convert_lsdyna(file, options, sink)?
         }
-        SourceFormat::Jupyter => {
-            let file = std::fs::File::open(input)?;
-            crate::document::jupyter::convert(file, options, sink)?
-        }
         SourceFormat::Medit => {
             let file = std::fs::File::open(input)?;
             crate::cad::simulation::convert_medit(file, options, sink)?
@@ -5741,14 +5840,21 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::cad::off::convert(file, options, sink)?
         }
-        SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
-        SourceFormat::GithubActions => {
-            crate::document::github_actions::convert(input, options, sink)?
-        }
-        SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Csv
+        | SourceFormat::Json
+        | SourceFormat::JsonSeq
+        | SourceFormat::Yaml
+        | SourceFormat::Xml
+        | SourceFormat::Spreadsheetml
+        | SourceFormat::ProjectXml
+        | SourceFormat::Reqif
+        | SourceFormat::Uniprot
+        | SourceFormat::Har
+        | SourceFormat::Jupyter
+        | SourceFormat::GithubActions
         | SourceFormat::Raster
         | SourceFormat::Tiff
         | SourceFormat::Svg
@@ -5952,9 +6058,6 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Dif
         | SourceFormat::Sylk
         | SourceFormat::Arff => convert_with_spec(format, input, options, sink)?,
-        SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
-        SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
-        SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
     };
     Ok((format, metadata.len(), warnings))
 }
@@ -11081,6 +11184,157 @@ mod tests {
             b"https://example.com/svg-hub",
             Qr,
             crate::qr::convert,
+        );
+    }
+
+    #[test]
+    fn data_document_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = DATA_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 12] = [
+            (Csv, "CSV", &[], &[]),
+            (Json, "JSON", &[], &[]),
+            (JsonSeq, "JSONSEQ", &[], &[]),
+            (Yaml, "YAML", &[], &[]),
+            (Xml, "XML", &[], &[]),
+            (Spreadsheetml, "SPREADSHEETML", &[], &[]),
+            (ProjectXml, "MS PROJECT XML", &[], &[]),
+            (Reqif, "REQIF", &[], &[]),
+            (Uniprot, "UNIPROT", &[], &[]),
+            (Har, "HAR", &[], &[]),
+            (Jupyter, "JUPYTER", &[], &[]),
+            (GithubActions, "GITHUB-ACTIONS", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. JSON, YAML,
+        // XML and GitHub Actions had none of their own.
+        let arms: [(&[&str], SourceFormat); 8] = [
+            (&["mspdi"], ProjectXml),
+            (&["jsons", "jsonseq", "jsonl"], JsonSeq),
+            (&["reqif"], Reqif),
+            (&["har"], Har),
+            (&["ipynb"], Jupyter),
+            (&["spreadsheetml", "xmlss"], Spreadsheetml),
+            (&["uniprot", "swissprot"], Uniprot),
+            (&["csv", "tsv", "tab"], Csv),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = DATA_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        for extension in ["json", "yaml", "yml", "xml", "dat"] {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+
+        // A file-name ending still wins over these extensions, and the
+        // checks that stay in `detect` still decide what they decided:
+        // the content of `.json`, `.yaml`, `.xml` and `.dat` files, the
+        // `.reqif.xml` ending and the workflow directory.
+        let directory = tempfile::tempdir().unwrap();
+        let workflows = directory.path().join(".github").join("workflows");
+        fs::create_dir_all(&workflows).unwrap();
+        fs::write(workflows.join("build.yml"), b"name: build\n").unwrap();
+        fs::write(workflows.join("build.csv"), b"a,b\n").unwrap();
+        assert_eq!(
+            SourceFormat::detect(&workflows.join("build.yml")).unwrap(),
+            GithubActions
+        );
+        assert_eq!(
+            SourceFormat::detect(&workflows.join("build.csv")).unwrap(),
+            Csv
+        );
+        let cases: [(&str, &[u8], SourceFormat); 11] = [
+            ("table.csv.sbml", b"", Sbml),
+            ("table.csv.xsd", b"", Xsd),
+            ("test-table.csv.xml", b"", Junit),
+            ("plain.json", b"{\"a\": 1}", Json),
+            ("plain.yaml", b"a: 1\n", Yaml),
+            ("plain.yml", b"a: 1\n", Yaml),
+            (
+                "plain.xml",
+                b"<?xml version=\"1.0\"?><root><item/></root>",
+                Xml,
+            ),
+            ("needs.reqif.xml", b"<root/>", Reqif),
+            ("log.csv.json", b"{}", Json),
+            ("records.jsonl.csv", b"{}", Csv),
+            ("notebook.ipynb.har", b"", Har),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn data_document_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 9] = [
+            ("sample.json", Json, crate::document::json::convert),
+            ("sample_config.yaml", Yaml, crate::document::yaml::convert),
+            ("sample_config.xml", Xml, crate::document::xml::convert),
+            (
+                "sample.spreadsheetml",
+                Spreadsheetml,
+                crate::document::spreadsheetml::convert,
+            ),
+            (
+                "sample.project.xml",
+                ProjectXml,
+                crate::document::msproject::convert,
+            ),
+            (
+                "sample_requirements.reqif",
+                Reqif,
+                crate::document::reqif::convert,
+            ),
+            (
+                "sample_uniprot.dat",
+                Uniprot,
+                crate::document::uniprot::convert,
+            ),
+            ("sample.har", Har, crate::document::har::convert),
+            (
+                "jupyter_attachment.ipynb",
+                Jupyter,
+                |input, options, sink| {
+                    let file = std::fs::File::open(input)?;
+                    crate::document::jupyter::convert(file, options, sink)
+                },
+            ),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+        assert_dispatch_matches_converter(
+            "sample.github.workflow.yml",
+            GithubActions,
+            crate::document::github_actions::convert,
+        );
+
+        // No fixture is a CSV table or a JSON text sequence, so small ones
+        // are written here.
+        assert_dispatch_matches_converter_for(
+            "table.csv",
+            b"name,count\nalpha,1\nbeta,2\n",
+            Csv,
+            crate::table::convert,
+        );
+        assert_dispatch_matches_converter_for(
+            "records.jsonl",
+            b"{\"name\": \"alpha\"}\n{\"name\": \"beta\"}\n",
+            JsonSeq,
+            crate::document::json_seq::convert,
         );
     }
 }
