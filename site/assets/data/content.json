@@ -46,13 +46,13 @@
       },
       "home": {
         "meta": {
-          "title": "document-svg — convert PDF, Word, Excel, PowerPoint and CAD files to SVG, locally",
-          "description": "Turn PDFs, Office files, diagrams and CAD drawings into one SVG per page on your own machine. Nothing is uploaded, macros never run, and a report tells you what didn't come across."
+          "title": "document-svg — PDF, Office and CAD to SVG, for people and AI agents",
+          "description": "Turn PDFs, Office files, diagrams and CAD drawings into one SVG per page, and give LLMs each page as text with positions. Runs locally with an MCP server; nothing is uploaded, and a report says what didn't come across."
         },
         "hero": {
-          "eyebrow": "Rust · Node.js · Python · CLI",
+          "eyebrow": "Rust · Node.js · Python · CLI · MCP",
           "title": "See every page of a file, without the app that made it.",
-          "description": "document-svg turns PDFs, Word, Excel and PowerPoint files, diagrams and CAD drawings into ordinary SVG images, one per page, that any browser can show. It runs on your own machine, never uploads the file, and tells you plainly which parts it could not reproduce.",
+          "description": "document-svg turns PDFs, Word, Excel and PowerPoint files, diagrams and CAD drawings into ordinary SVG images, one per page, that any browser can show. It runs on your own machine, never uploads the file, and tells you plainly which parts it could not reproduce. The same pages go to language models as text with positions, through the command line or an MCP server.",
           "ctaPrimary": "Quickstart",
           "ctaSecondary": "See it in practice",
           "ctaTertiary": "Check if your file works",
@@ -79,6 +79,38 @@
           "extensions": "file extensions recognized",
           "reverse": "formats it can write back to",
           "uploads": "files sent to a server"
+        },
+        "agents": {
+          "title": "For LLMs and AI agents",
+          "description": "A model can't open a .pptx, and a Markdown export loses where things sit on the page. docsvg gives it each page as text with positions and as SVG, checks what it writes back, and turns that into files people can edit. All on your machine, with no API key.",
+          "items": [
+            {
+              "title": "Read",
+              "text": "Every page as text with its place on the page, within a token budget, so a chart value stays with its label.",
+              "code": "docsvg prompt deck.pptx --mode text --max-tokens 20000",
+              "lang": "bash"
+            },
+            {
+              "title": "Check and verify",
+              "text": "Find text running out of its box in SVG a model wrote, and look up every page and quotation it cites.",
+              "code": "docsvg check answer.svg --png answer.png\ndocsvg annotate verify-answer answer.json --input report.pdf",
+              "lang": "bash"
+            },
+            {
+              "title": "Write back",
+              "text": "Turn the model's SVG into PowerPoint or draw.io with shapes and connectors you can still move.",
+              "code": "docsvg reverse answer.svg --output answer.pptx --editable",
+              "lang": "bash"
+            },
+            {
+              "title": "Give it to an agent",
+              "text": "The same tools over MCP for Claude Code, Codex, GitHub Copilot and OpenAI Responses API apps.",
+              "code": "claude mcp add docsvg -- docsvg mcp",
+              "lang": "bash"
+            }
+          ],
+          "compare": "Markdown, screenshot or SVG? Compared on one slide",
+          "more": "SVG for AI prompts"
         },
         "why": {
           "title": "Why use it",
@@ -1612,8 +1644,8 @@
       },
       "ai": {
         "meta": {
-          "title": "Use document-svg from AI agents: Claude Code, Codex and Copilot",
-          "description": "Use document-svg from Claude Code, Codex and GitHub Copilot, and the rules an AI agent should follow."
+          "title": "document-svg for AI agents: an MCP server for PDF, Office, diagrams and CAD",
+          "description": "Give Claude Code, Codex, GitHub Copilot and OpenAI Responses API apps a local MCP server that reads PDF, Word, Excel, PowerPoint, diagrams and CAD as text with positions and SVG, checks what a model draws, and turns it into editable PowerPoint."
         },
         "title": "For AI agents",
         "description": "An AI assistant can learn how to use document-svg from this site without reading any code. Here is how to give it the tool, and what it should keep in mind.",
@@ -1643,6 +1675,19 @@
               {
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/GITHUB_INTEGRATION.md",
                 "label": "Full setup steps"
+              }
+            ]
+          },
+          {
+            "id": "compare",
+            "title": "Markdown, screenshot or SVG?",
+            "paras": [
+              "The same slide given to a model three ways, with what each keeps and what it costs in tokens, and which to use for search, for slides and spreadsheets, and for answers that must cite their page."
+            ],
+            "links": [
+              {
+                "href": "guide-llm-input.html",
+                "label": "Read the comparison"
               }
             ]
           },
@@ -1877,13 +1922,13 @@
       },
       "home": {
         "meta": {
-          "title": "document-svg — PDF・Word・Excel・PowerPoint・CAD図面をSVGに変換（ローカルで動作）",
-          "description": "PDF、Office、ダイアグラム、CAD図面を、手元のマシンでページごとのSVGに変換します。ファイルは外に送らず、マクロも動かしません。再現できなかった部分はレポートに残ります。"
+          "title": "document-svg — PDF・Office・CAD図面をSVGに。人にもAIエージェントにも",
+          "description": "PDF、Office、ダイアグラム、CAD図面をページごとのSVGに変換し、LLMには各ページを位置つきのテキストで渡します。MCPサーバーつきで手元で動き、ファイルは外に送りません。再現できなかった部分はレポートに残ります。"
         },
         "hero": {
-          "eyebrow": "Rust ・ Node.js ・ Python ・ CLI",
+          "eyebrow": "Rust ・ Node.js ・ Python ・ CLI ・ MCP",
           "title": "作ったアプリがなくても、ファイルの全ページが見られる。",
-          "description": "document-svg は、PDF、Word、Excel、PowerPoint、ダイアグラム、CAD図面を、1ページ1枚のSVG画像に変換します。SVGならどのブラウザでも表示できます。変換は手元のマシンで行い、ファイルをどこにもアップロードしません。再現できなかった部分は、隠さずレポートに書き出します。",
+          "description": "document-svg は、PDF、Word、Excel、PowerPoint、ダイアグラム、CAD図面を、1ページ1枚のSVG画像に変換します。SVGならどのブラウザでも表示できます。変換は手元のマシンで行い、ファイルをどこにもアップロードしません。再現できなかった部分は、隠さずレポートに書き出します。同じページを、位置つきのテキストとして、コマンドや MCP サーバーから言語モデルにも渡せます。",
           "ctaPrimary": "クイックスタート",
           "ctaSecondary": "実践例を見る",
           "ctaTertiary": "自分のファイルが使えるか調べる",
@@ -1910,6 +1955,38 @@
           "extensions": "認識する拡張子",
           "reverse": "書き戻せる形式",
           "uploads": "外部に送るファイル"
+        },
+        "agents": {
+          "title": "LLM と AI エージェントのために",
+          "description": "モデルは .pptx を開けず、Markdown に書き出すとページのどこに何があったかが消えます。docsvg は各ページを位置つきのテキストと SVG でモデルに渡し、モデルが書いたものを点検し、人が編集できるファイルに戻します。すべて手元で動き、API キーも要りません。",
+          "items": [
+            {
+              "title": "読ませる",
+              "text": "全ページを、ページ上の位置つきのテキストで、トークンの上限内で渡します。グラフの値が見出しと離れません。",
+              "code": "docsvg prompt deck.pptx --mode text --max-tokens 20000",
+              "lang": "bash"
+            },
+            {
+              "title": "点検して裏を取る",
+              "text": "モデルが書いた SVG の、枠からはみ出した文字を見つけ、モデルが引用したページと文言を文書の中で確かめます。",
+              "code": "docsvg check answer.svg --png answer.png\ndocsvg annotate verify-answer answer.json --input report.pdf",
+              "lang": "bash"
+            },
+            {
+              "title": "書き戻す",
+              "text": "モデルの SVG を、図形とコネクタを動かせる PowerPoint や draw.io にします。",
+              "code": "docsvg reverse answer.svg --output answer.pptx --editable",
+              "lang": "bash"
+            },
+            {
+              "title": "エージェントに持たせる",
+              "text": "同じ道具を MCP で、Claude Code、Codex、GitHub Copilot、OpenAI Responses API のアプリから使えます。",
+              "code": "claude mcp add docsvg -- docsvg mcp",
+              "lang": "bash"
+            }
+          ],
+          "compare": "Markdown、スクリーンショット、SVG を同じスライドで比べる",
+          "more": "AI プロンプト向けの SVG"
         },
         "why": {
           "title": "document-svg を使う理由",
@@ -3443,8 +3520,8 @@
       },
       "ai": {
         "meta": {
-          "title": "AIエージェントから使う（Claude Code・Codex・Copilot） — document-svg",
-          "description": "Claude Code、Codex、GitHub Copilot から document-svg を使う方法と、AIエージェントに守ってほしいこと。"
+          "title": "AIエージェントから使う：PDF・Office・図・CADを読むMCPサーバー — document-svg",
+          "description": "Claude Code、Codex、GitHub Copilot、OpenAI Responses API のアプリに、PDF、Word、Excel、PowerPoint、図、CAD を位置つきのテキストと SVG で読ませるローカルの MCP サーバー。モデルが描いたものを点検し、編集できる PowerPoint に戻します。"
         },
         "title": "AIエージェント向け",
         "description": "AIアシスタントは、コードを読まなくてもこのサイトから使い方をつかめます。AIにこの道具を渡す方法と、気をつけてほしいことをまとめました。",
@@ -3474,6 +3551,19 @@
               {
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/GITHUB_INTEGRATION.md",
                 "label": "設定手順をすべて見る"
+              }
+            ]
+          },
+          {
+            "id": "compare",
+            "title": "Markdown、スクリーンショット、SVG のどれで渡すか",
+            "paras": [
+              "同じスライドを 3 通りでモデルに渡し、それぞれが何を残し、何トークンかかるかを比べました。検索用、スライドや表計算、出どころを示させたい回答で、どれを使うかも書いています。"
+            ],
+            "links": [
+              {
+                "href": "guide-llm-input.html",
+                "label": "比較を読む"
               }
             ]
           },
@@ -3708,13 +3798,13 @@
       },
       "home": {
         "meta": {
-          "title": "document-svg — 在本地把 PDF、Word、Excel、PowerPoint 和 CAD 文件转换成 SVG",
-          "description": "在你自己的机器上，把 PDF、Office、图表和 CAD 图纸转换成每页一个 SVG。文件不会上传，宏不会运行，没能还原的部分会写进报告。"
+          "title": "document-svg — 把 PDF、Office 和 CAD 转成 SVG，给人看也给 AI 智能体用",
+          "description": "把 PDF、Office、图表和 CAD 图纸转换成每页一个 SVG，并把每一页以带位置的文本交给 LLM。附带 MCP 服务器，在本地运行，文件不会上传，没能还原的部分会写进报告。"
         },
         "hero": {
-          "eyebrow": "Rust · Node.js · Python · CLI",
+          "eyebrow": "Rust · Node.js · Python · CLI · MCP",
           "title": "没有原来的软件，也能看到文件的每一页。",
-          "description": "document-svg 把 PDF、Word、Excel、PowerPoint、各类图表和 CAD 图纸转换成普通的 SVG 图片，一页一张，任何浏览器都能显示。转换在你自己的机器上完成，文件不会上传到任何地方；哪些内容没能还原，它会在报告里如实写明。",
+          "description": "document-svg 把 PDF、Word、Excel、PowerPoint、各类图表和 CAD 图纸转换成普通的 SVG 图片，一页一张，任何浏览器都能显示。转换在你自己的机器上完成，文件不会上传到任何地方；哪些内容没能还原，它会在报告里如实写明。同样的页面也能以带位置的文本，通过命令行或 MCP 服务器交给语言模型。",
           "ctaPrimary": "快速上手",
           "ctaSecondary": "看实践示例",
           "ctaTertiary": "查一查你的文件能否转换",
@@ -3741,6 +3831,38 @@
           "extensions": "可识别的扩展名",
           "reverse": "可写回的格式",
           "uploads": "上传到服务器的文件"
+        },
+        "agents": {
+          "title": "面向 LLM 和 AI 智能体",
+          "description": "模型打不开 .pptx，导出成 Markdown 又会丢掉每样东西在页面上的位置。docsvg 把每一页以带位置的文本和 SVG 交给模型，检查模型写回的内容，再把它变成人能编辑的文件。全部在你的机器上运行，不需要 API 密钥。",
+          "items": [
+            {
+              "title": "读",
+              "text": "每一页都以带页面位置的文本给出，不超过 token 上限，图表数值不会和标签分开。",
+              "code": "docsvg prompt deck.pptx --mode text --max-tokens 20000",
+              "lang": "bash"
+            },
+            {
+              "title": "检查与核实",
+              "text": "在模型写的 SVG 里找出超出框的文字，并在文档中查找它引用的每一页和每段原话。",
+              "code": "docsvg check answer.svg --png answer.png\ndocsvg annotate verify-answer answer.json --input report.pdf",
+              "lang": "bash"
+            },
+            {
+              "title": "写回",
+              "text": "把模型的 SVG 变成图形和连接线都还能拖动的 PowerPoint 或 draw.io。",
+              "code": "docsvg reverse answer.svg --output answer.pptx --editable",
+              "lang": "bash"
+            },
+            {
+              "title": "交给智能体",
+              "text": "同样的工具通过 MCP 提供给 Claude Code、Codex、GitHub Copilot 和基于 OpenAI Responses API 的应用。",
+              "code": "claude mcp add docsvg -- docsvg mcp",
+              "lang": "bash"
+            }
+          ],
+          "compare": "Markdown、截图还是 SVG？用同一张幻灯片比较",
+          "more": "用于 AI 提示词的 SVG"
         },
         "why": {
           "title": "为什么用 document-svg",
@@ -5274,8 +5396,8 @@
       },
       "ai": {
         "meta": {
-          "title": "在 AI 智能体中使用：Claude Code、Codex 和 Copilot — document-svg",
-          "description": "从 Claude Code、Codex、GitHub Copilot 使用 document-svg 的方法，以及 AI 智能体需要遵守的规则。"
+          "title": "在 AI 智能体中使用：读取 PDF、Office、图表和 CAD 的 MCP 服务器 — document-svg",
+          "description": "为 Claude Code、Codex、GitHub Copilot 和基于 OpenAI Responses API 的应用提供本地 MCP 服务器：以带位置的文本和 SVG 读取 PDF、Word、Excel、PowerPoint、图表和 CAD，检查模型画的内容，并变回可编辑的 PowerPoint。"
         },
         "title": "面向 AI 智能体",
         "description": "AI 助手不必读代码，就能从这个网站了解用法。这里介绍怎么把这个工具交给 AI，以及它需要注意什么。",
@@ -5305,6 +5427,19 @@
               {
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/GITHUB_INTEGRATION.md",
                 "label": "查看完整配置步骤"
+              }
+            ]
+          },
+          {
+            "id": "compare",
+            "title": "Markdown、截图还是 SVG？",
+            "paras": [
+              "把同一张幻灯片用三种方式交给模型，比较各自保留了什么、花多少 token，以及用于检索、幻灯片和表格、需要注明出处的回答时各该选哪一种。"
+            ],
+            "links": [
+              {
+                "href": "guide-llm-input.html",
+                "label": "阅读比较"
               }
             ]
           },

@@ -205,7 +205,7 @@ def test_pages_workflow_stages_the_viewer():
 
 # Guides that follow the full order: summary, before you begin, a quick example,
 # the details, pitfalls and related pages. Pages added later can opt in here.
-STRUCTURED_GUIDES = ["installation", "quickstart", "cli", "python", "node", "rust", "web", "images", "ai", "responses-api", "annotations", "bindings", "sessions", "grounded-answers", "model-comparison", "meeting-remarks", "inspection-recipes", "work-cards", "motion", "video-read", "layered", "compose", "approval-decks", "workspace", "simtest", "counterexample", "firmware-trace", "kernel-eval", "improvement-goals", "action-sketches", "conditions", "templates", "ci",
+STRUCTURED_GUIDES = ["installation", "quickstart", "cli", "python", "node", "rust", "web", "images", "ai", "llm-input", "responses-api", "annotations", "bindings", "sessions", "grounded-answers", "model-comparison", "meeting-remarks", "inspection-recipes", "work-cards", "motion", "video-read", "layered", "compose", "approval-decks", "workspace", "simtest", "counterexample", "firmware-trace", "kernel-eval", "improvement-goals", "action-sketches", "conditions", "templates", "ci",
                      "office", "diagrams", "cad", "fabrication", "spatial", "work-plans", "concepts", "reports", "internals", "architecture",
                      "modules", "contributing-format"]
 # Guides that end with related pages without the rest of the order.
@@ -521,7 +521,7 @@ def test_home_lists_its_sections():
         html = (SITE / build.LANG_DIRS[lang] / "index.html").read_text(encoding="utf-8")
         jump = html.split('<nav class="wrap page-jump"', 1)[1].split("</nav>", 1)[0]
         targets = re.findall(r'<a href="#([^"]+)">', jump)
-        assert len(targets) == 8 and all(f'<section id="{t}"' in html for t in targets), (lang, targets)
+        assert len(targets) == 9 and all(f'<section id="{t}"' in html for t in targets), (lang, targets)
 
 
 def test_module_map_lists_every_entry_of_src_in_every_language():
