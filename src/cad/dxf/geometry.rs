@@ -202,6 +202,62 @@ pub fn bulge_to_svg_arc(
     )
 }
 
+/// Adds the extent of one polyline segment from `(x1, y1)` to `(x2, y2)`
+/// with a DXF bulge to `bbox`, in CAD coordinates (Y up).
+///
+/// A straight segment contributes its two ends. A bulged one also
+/// contributes every point where the arc that [`bulge_to_svg_arc`] draws is
+/// furthest left, right, up or down, so the page is sized for the curve
+/// rather than for its chord. The same thresholds decide what counts as
+/// straight or degenerate, so the measured shape is the drawn one.
+pub fn update_bbox_with_bulge_segment(
+    bbox: &mut BBox,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    bulge: f64,
+) {
+    bbox.update(x1, y1);
+    bbox.update(x2, y2);
+    if !bulge.is_finite() || bulge.abs() < 1e-9 {
+        return;
+    }
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let chord_len = dx.hypot(dy);
+    if !chord_len.is_finite() || chord_len < 1e-9 {
+        return;
+    }
+    // The centre lies on the chord's perpendicular bisector, to the left of
+    // the direction of travel for a counter-clockwise (positive) minor arc.
+    let offset = (1.0 - bulge * bulge) / (4.0 * bulge);
+    let cx = (x1 + x2) / 2.0 - dy * offset;
+    let cy = (y1 + y2) / 2.0 + dx * offset;
+    let r = (chord_len * (1.0 + bulge * bulge)) / (4.0 * bulge.abs());
+    if !(cx.is_finite() && cy.is_finite() && r.is_finite()) {
+        return;
+    }
+    let start = (y1 - cy).atan2(x1 - cx);
+    let included = 4.0 * bulge.abs().atan();
+    for (quadrant, (ux, uy)) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let angle = quadrant as f64 * (PI / 2.0);
+        // Angle travelled from the start to this axis direction, measured
+        // the way the arc turns.
+        let travelled = if bulge > 0.0 {
+            (angle - start).rem_euclid(2.0 * PI)
+        } else {
+            (start - angle).rem_euclid(2.0 * PI)
+        };
+        if travelled <= included {
+            bbox.update(cx + r * ux, cy + r * uy);
+        }
+    }
+}
+
 /// Generates an SVG path segment for an ARC entity given in CAD coordinates
 /// with center `(cx, cy)`, radius `r`, start angle (deg), and end angle (deg).
 ///
@@ -313,5 +369,92 @@ mod tests {
         // Bulge = 0.0 is a straight line
         let line_cmd = bulge_to_svg_arc(0.0, 0.0, 100.0, 0.0, 0.0, true);
         assert_eq!(line_cmd, "L 100 0");
+    }
+
+    fn bulge_bounds(x1: f64, y1: f64, x2: f64, y2: f64, bulge: f64) -> [f64; 4] {
+        let mut bbox = BBox::new();
+        update_bbox_with_bulge_segment(&mut bbox, x1, y1, x2, y2, bulge);
+        [bbox.min_x, bbox.min_y, bbox.max_x, bbox.max_y]
+    }
+
+    fn assert_bounds(actual: [f64; 4], expected: [f64; 4]) {
+        for (a, e) in actual.iter().zip(expected) {
+            assert!((a - e).abs() < 1e-9, "{actual:?} != {expected:?}");
+        }
+    }
+
+    #[test]
+    fn bulge_segment_bounds_follow_the_drawn_side() {
+        // CAD Y is up: a counter-clockwise semicircle from left to right
+        // passes below its chord, a clockwise one above it.
+        assert_bounds(bulge_bounds(0., 0., 100., 0., 1.), [0., -50., 100., 0.]);
+        assert_bounds(bulge_bounds(0., 0., 100., 0., -1.), [0., 0., 100., 50.]);
+        // Reversing the chord swaps the side for the same sign.
+        assert_bounds(bulge_bounds(100., 0., 0., 0., 1.), [0., 0., 100., 50.]);
+        assert_bounds(bulge_bounds(100., 0., 0., 0., -1.), [0., -50., 100., 0.]);
+        // The X-mirrored twin of the first curve (reflected chord, negated
+        // bulge) is the same shape on the other side of the Y axis.
+        assert_bounds(bulge_bounds(0., 0., -100., 0., -1.), [-100., -50., 0., 0.]);
+        // Vertical chord.
+        assert_bounds(bulge_bounds(0., 0., 0., 100., 1.), [0., 0., 50., 100.]);
+    }
+
+    #[test]
+    fn bulge_segment_bounds_cover_minor_and_major_arcs() {
+        // Bulge 0.5: radius 62.5, centre 37.5 above the chord, sagitta 25.
+        assert_bounds(bulge_bounds(0., 0., 100., 0., 0.5), [0., -25., 100., 0.]);
+        // Bulge 2: the same circle size, but the arc is the long way round
+        // and so wider than its chord. Sagitta = bulge * chord / 2 = 100.
+        assert_bounds(
+            bulge_bounds(0., 0., 100., 0., 2.),
+            [-12.5, -100., 112.5, 0.],
+        );
+        assert_bounds(
+            bulge_bounds(0., 0., 100., 0., -2.),
+            [-12.5, 0., 112.5, 100.],
+        );
+        // A diagonal quarter-ish arc: every sampled point of the arc must be
+        // inside the bounds, and the bounds must be tight.
+        for &(x1, y1, x2, y2, bulge) in &[
+            (3.0, -2.0, 11.0, 7.0, 0.3),
+            (3.0, -2.0, 11.0, 7.0, -1.7),
+            (-5.0, 4.0, -9.0, -6.0, 4.0),
+            (1.0, 1.0, 2.0, 1.5, -0.125),
+        ] {
+            let b = bulge_bounds(x1, y1, x2, y2, bulge);
+            let (dx, dy): (f64, f64) = (x2 - x1, y2 - y1);
+            let offset = (1.0 - bulge * bulge) / (4.0 * bulge);
+            let (cx, cy) = ((x1 + x2) / 2.0 - dy * offset, (y1 + y2) / 2.0 + dx * offset);
+            let r = dx.hypot(dy) * (1.0 + bulge * bulge) / (4.0 * bulge.abs());
+            let start = (y1 - cy).atan2(x1 - cx);
+            let total = 4.0 * bulge.atan();
+            let mut sampled = BBox::new();
+            for step in 0..=20_000 {
+                let a = start + total * f64::from(step) / 20_000.0;
+                sampled.update(cx + r * a.cos(), cy + r * a.sin());
+            }
+            // The sampled arc ends at the second vertex.
+            let end = start + total;
+            assert!((cx + r * end.cos() - x2).abs() < 1e-9);
+            assert!((cy + r * end.sin() - y2).abs() < 1e-9);
+            let s = [sampled.min_x, sampled.min_y, sampled.max_x, sampled.max_y];
+            for (a, e) in b.iter().zip(s) {
+                assert!((a - e).abs() < 1e-6, "{b:?} != {s:?} for bulge {bulge}");
+            }
+        }
+    }
+
+    #[test]
+    fn bulge_segment_bounds_guard_straight_and_degenerate_input() {
+        let chord = [0., 0., 100., 0.];
+        assert_bounds(bulge_bounds(0., 0., 100., 0., 0.), chord);
+        assert_bounds(bulge_bounds(0., 0., 100., 0., 1e-12), chord);
+        assert_bounds(bulge_bounds(0., 0., 100., 0., f64::NAN), chord);
+        assert_bounds(bulge_bounds(0., 0., 100., 0., f64::INFINITY), chord);
+        // Coincident ends draw nothing, whatever the bulge says.
+        assert_bounds(bulge_bounds(7., 8., 7., 8., 1.), [7., 8., 7., 8.]);
+        // Overflowing radius: keep the chord instead of an infinite box.
+        let b = bulge_bounds(0., 0., 1e300, 0., 1e300);
+        assert!(b.iter().all(|v| v.is_finite()));
     }
 }
