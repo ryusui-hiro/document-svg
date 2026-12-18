@@ -953,7 +953,6 @@ impl SourceFormat {
                 "dbk" | "docbook" => return Ok(Self::Docbook),
                 "dif" => return Ok(Self::Dif),
                 "dita" | "ditamap" => return Ok(Self::Dita),
-                "pdb" | "ent" => return Ok(Self::Pdb),
                 "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
                 "nii" => return Ok(Self::Nifti),
@@ -972,8 +971,6 @@ impl SourceFormat {
                 }
                 "sqlite" | "sqlite3" | "db" => return Ok(Self::Sqlite),
                 "slk" => return Ok(Self::Sylk),
-                "cif" | "mmcif" => return Ok(Self::Cif),
-                "cml" => return Ok(Self::Cml),
                 "bcfzip" => return Ok(Self::Bcfzip),
                 "flatopc" | "fopc" => return Ok(Self::FlatOpc),
                 "aasx" => return Ok(Self::Aasx),
@@ -984,7 +981,6 @@ impl SourceFormat {
                 "qif" => return Ok(Self::Qif),
                 "b2mml" => return Ok(Self::B2mml),
                 "jdf" | "jmf" => return Ok(Self::Jdf),
-                "mol2" => return Ok(Self::Mol2),
                 "eps" | "ps" => return Ok(Self::Eps),
                 "eml" => return Ok(Self::Eml),
                 "emlx" => return Ok(Self::Emlx),
@@ -1010,7 +1006,6 @@ impl SourceFormat {
                 }
                 "mol" => return Ok(Self::Mol),
                 "sdf" | "sd" => return Ok(Self::Sdf),
-                "rxn" => return Ok(Self::Rxn),
                 "cbz" => return Ok(Self::Cbz),
                 "cdb" => return Ok(Self::Cdb),
                 "har" => return Ok(Self::Har),
@@ -2723,6 +2718,52 @@ const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Chemical and crystal structure files: PDB entries, CIF and mmCIF data
+/// blocks, CML documents, Tripos MOL2 molecules and MDL reaction files.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// MOL and SDF keep their arms there and in the converter dispatch, which
+/// reads both through one arm.
+const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Pdb,
+        name: "PDB",
+        suffixes: &[],
+        extensions: &["pdb", "ent"],
+        convert: crate::document::pdb::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cif,
+        name: "CIF",
+        suffixes: &[],
+        extensions: &["cif", "mmcif"],
+        convert: crate::document::cif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cml,
+        name: "CML",
+        suffixes: &[],
+        extensions: &["cml"],
+        convert: crate::document::cml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mol2,
+        name: "MOL2",
+        suffixes: &[],
+        extensions: &["mol2"],
+        convert: crate::document::mol2::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Rxn,
+        name: "RXN",
+        suffixes: &[],
+        extensions: &["rxn"],
+        convert: crate::document::molfile::convert_rxn,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2740,6 +2781,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     GEOSPATIAL_VECTOR_FORMATS,
     LINKED_DATA_FORMATS,
     PROCESS_MODEL_FORMATS,
+    CHEMICAL_STRUCTURE_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3967,7 +4009,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Xbrl => "XBRL",
             Self::Dif => "DIF",
             Self::Dita => "DITA",
-            Self::Pdb => "PDB",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
             Self::Nifti => "NIFTI",
@@ -3978,8 +4019,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
             Self::Sylk => "SYLK",
-            Self::Cif => "CIF",
-            Self::Cml => "CML",
             Self::Bcfzip => "BCFZIP",
             Self::FlatOpc => "FLAT-OPC",
             Self::Aasx => "AASX",
@@ -4001,7 +4040,6 @@ impl std::fmt::Display for SourceFormat {
             Self::ThreeDXml => "3DXML",
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
-            Self::Mol2 => "MOL2",
             Self::Eps => "EPS",
             Self::Epub => "EPUB",
             Self::Fb2 => "FB2",
@@ -4025,7 +4063,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Dicom => "DICOM",
             Self::DicomSr => "DICOM SR",
             Self::DicomDir => "DICOMDIR",
-            Self::Rxn => "RXN",
             Self::Mol => "MOL",
             Self::Sdf => "SDF",
             Self::Cbz => "CBZ",
@@ -4166,7 +4203,12 @@ impl std::fmt::Display for SourceFormat {
             | Self::Bpmn
             | Self::Dmn
             | Self::Cmmn
-            | Self::Xmi => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Xmi
+            | Self::Pdb
+            | Self::Cif
+            | Self::Cml
+            | Self::Mol2
+            | Self::Rxn => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonSeq => "JSONSEQ",
             Self::Toml => "TOML",
@@ -4548,7 +4590,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
         SourceFormat::Dif => crate::document::dif::convert(input, options, sink)?,
         SourceFormat::Dita => crate::document::dita::convert(input, options, sink)?,
-        SourceFormat::Pdb => crate::document::pdb::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
         SourceFormat::Nifti => crate::document::nifti::convert(input, options, sink)?,
@@ -4577,8 +4618,6 @@ pub(crate) fn convert_path_with(
             )));
         }
         SourceFormat::Sylk => crate::document::sylk::convert(input, options, sink)?,
-        SourceFormat::Cif => crate::document::cif::convert(input, options, sink)?,
-        SourceFormat::Cml => crate::document::cml::convert(input, options, sink)?,
         SourceFormat::Bcfzip => crate::document::bcf::convert(input, options, sink)?,
         SourceFormat::FlatOpc => crate::document::flatopc::convert(input, options, sink)?,
         SourceFormat::Aasx => crate::document::aasx::convert(input, options, sink)?,
@@ -4592,7 +4631,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Sat => crate::cad::sat::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
-        SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
         SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
         SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
         SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
@@ -4654,7 +4692,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Mol | SourceFormat::Sdf => {
             crate::document::molfile::convert(input, options, format, sink)?
         }
-        SourceFormat::Rxn => crate::document::molfile::convert_rxn(input, options, sink)?,
         SourceFormat::Cbz => crate::document::cbz::convert(input, options, sink)?,
         SourceFormat::Cdb => {
             let file = std::fs::File::open(input)?;
@@ -4848,7 +4885,12 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Bpmn
         | SourceFormat::Dmn
         | SourceFormat::Cmmn
-        | SourceFormat::Xmi => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Xmi
+        | SourceFormat::Pdb
+        | SourceFormat::Cif
+        | SourceFormat::Cml
+        | SourceFormat::Mol2
+        | SourceFormat::Rxn => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Toml => crate::document::toml::convert(input, options, sink)?,
@@ -7197,6 +7239,70 @@ mod tests {
             ("sample_model.xmi", Xmi, crate::document::xmi::convert),
         ];
         assert_eq!(cases.len(), PROCESS_MODEL_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn chemical_structure_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = CHEMICAL_STRUCTURE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Pdb, "PDB", &[], &["pdb", "ent"]),
+            (Cif, "CIF", &[], &["cif", "mmcif"]),
+            (Cml, "CML", &[], &["cml"]),
+            (Mol2, "MOL2", &[], &["mol2"]),
+            (Rxn, "RXN", &[], &["rxn"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let pdb = b"HEADER    TEST\nEND\n";
+        let cases: [(&str, &[u8], SourceFormat); 11] = [
+            ("PROTEIN.PDB", b"{}", Pdb),
+            ("protein.ent", b"", Pdb),
+            ("crystal.cif", pdb, Cif),
+            ("crystal.mmcif", pdb, Cif),
+            ("molecule.cml", pdb, Cml),
+            ("molecule.mol2", pdb, Mol2),
+            ("reaction.rxn", pdb, Rxn),
+            ("model.sbml.pdb", b"", Pdb),
+            ("protein.pdb.sbml", pdb, Sbml),
+            ("protein.pdb.xsd", pdb, Xsd),
+            ("protein.pdb.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn chemical_structure_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+            ("sample.pdb", Pdb, crate::document::pdb::convert),
+            ("sample.cif", Cif, crate::document::cif::convert),
+            ("sample.cml", Cml, crate::document::cml::convert),
+            ("sample.mol2", Mol2, crate::document::mol2::convert),
+            (
+                "sample_reaction.rxn",
+                Rxn,
+                crate::document::molfile::convert_rxn,
+            ),
+        ];
+        assert_eq!(cases.len(), CHEMICAL_STRUCTURE_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
