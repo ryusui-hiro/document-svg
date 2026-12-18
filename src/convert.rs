@@ -522,11 +522,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(ARCHIVAL_DESCRIPTION_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".fdf") {
-            return Ok(Self::Fdf);
-        }
-        if filename.ends_with(".xfdf") || filename.ends_with(".xfdf.xml") {
-            return Ok(Self::Xfdf);
+        if let Some(format) = format_of_file_name(PDF_AND_PRINT_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(LIBRARY_RECORD_FORMATS, &filename) {
             return Ok(format);
@@ -562,7 +559,6 @@ impl SourceFormat {
 
         if let Some(ref ext) = extension {
             match ext.as_str() {
-                "pdf" => return Ok(Self::Pdf),
                 "mspdi" => return Ok(Self::ProjectXml),
                 // `.dot` is also Graphviz; identify an OLE Word template by
                 // its WordDocument stream before falling back to Graphviz.
@@ -760,12 +756,10 @@ impl SourceFormat {
                 "qif" => return Ok(Self::Qif),
                 "b2mml" => return Ok(Self::B2mml),
                 "jdf" | "jmf" => return Ok(Self::Jdf),
-                "eps" | "ps" => return Ok(Self::Eps),
                 "eml" => return Ok(Self::Eml),
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
                 "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "xps" | "oxps" | "dwfx" => return Ok(Self::Xps),
                 "tif" | "tiff" => return Ok(Self::Tiff),
                 "jp2" | "j2k" | "j2c" | "jpc" | "jpx" => return Ok(Self::Jpeg2000),
                 "dicom-sr" | "sr" => return Ok(Self::DicomSr),
@@ -801,10 +795,6 @@ impl SourceFormat {
                 "odf" if crate::document::odf_formula::looks_like_package(path) => {
                     return Ok(Self::OdfFormula);
                 }
-                "fdf" => return Ok(Self::Fdf),
-                "xfdf" => return Ok(Self::Xfdf),
-                "xmp" => return Ok(Self::Xmp),
-                "xdp" => return Ok(Self::Xdp),
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
                 "uniprot" | "swissprot" => return Ok(Self::Uniprot),
                 "csv" | "tsv" | "tab" => return Ok(Self::Csv),
@@ -3515,6 +3505,75 @@ const BOOK_AND_MARKUP_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// PDF, the files that travel with it and the other page descriptions: PDF
+/// itself, FDF and XFDF form data, XMP metadata, XFA form packages (XDP),
+/// PostScript and XPS.
+///
+/// Only the form data files are named by a file-name ending. Their endings
+/// are tried in this order, after the archival description endings and
+/// before the library record endings, where their hand-written checks
+/// stood. The other formats are selected by their extension alone, once no
+/// file-name check has matched, exactly as their arms in the extension
+/// `match` of [`SourceFormat::detect`] selected them.
+const PDF_AND_PRINT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Fdf,
+        name: "FDF",
+        file_names: &[],
+        suffixes: &[".fdf"],
+        extensions: &["fdf"],
+        convert: crate::document::fdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xfdf,
+        name: "XFDF",
+        file_names: &[],
+        suffixes: &[".xfdf", ".xfdf.xml"],
+        extensions: &["xfdf"],
+        convert: crate::document::xfdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Pdf,
+        name: "PDF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["pdf"],
+        convert: crate::pdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xmp,
+        name: "XMP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xmp"],
+        convert: crate::document::xmp::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xdp,
+        name: "XDP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xdp"],
+        convert: crate::document::xdp::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Eps,
+        name: "EPS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["eps", "ps"],
+        convert: crate::document::eps::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xps,
+        name: "XPS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xps", "oxps", "dwfx"],
+        convert: crate::document::xps::convert,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3623,6 +3682,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     OFFICE_DOCUMENT_FORMATS,
     OPEN_DOCUMENT_FORMATS,
     BOOK_AND_MARKUP_FORMATS,
+    PDF_AND_PRINT_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4840,11 +4900,6 @@ fn looks_like_abaqus_inp(bytes: &[u8]) -> bool {
 impl std::fmt::Display for SourceFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Pdf => "PDF",
-            Self::Fdf => "FDF",
-            Self::Xfdf => "XFDF",
-            Self::Xmp => "XMP",
-            Self::Xdp => "XDP",
             Self::Spreadsheetml => "SPREADSHEETML",
             Self::ProjectXml => "MS PROJECT XML",
             Self::Xml => "XML",
@@ -4918,14 +4973,12 @@ impl std::fmt::Display for SourceFormat {
             Self::ThreeDXml => "3DXML",
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
-            Self::Eps => "EPS",
             Self::Eml => "EML",
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
             Self::Vsd => "VSD",
             Self::Visio => "VISIO",
-            Self::Xps => "XPS",
             Self::Tiff => "TIFF",
             Self::Jpeg2000 => "JPEG2000",
             Self::Dicom => "DICOM",
@@ -4949,6 +5002,13 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Fdf
+            | Self::Xfdf
+            | Self::Pdf
+            | Self::Xmp
+            | Self::Xdp
+            | Self::Eps
+            | Self::Xps
             | Self::Epub
             | Self::Mobi
             | Self::Cbz
@@ -5385,11 +5445,6 @@ pub(crate) fn convert_path_with(
     }
     let format = SourceFormat::detect(input)?;
     let warnings = match format {
-        SourceFormat::Pdf => crate::pdf::convert(input, options, sink)?,
-        SourceFormat::Fdf => crate::document::fdf::convert(input, options, sink)?,
-        SourceFormat::Xfdf => crate::document::xfdf::convert(input, options, sink)?,
-        SourceFormat::Xmp => crate::document::xmp::convert(input, options, sink)?,
-        SourceFormat::Xdp => crate::document::xdp::convert(input, options, sink)?,
         SourceFormat::Spreadsheetml => {
             crate::document::spreadsheetml::convert(input, options, sink)?
         }
@@ -5509,7 +5564,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Sat => crate::cad::sat::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
-        SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
         SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
@@ -5540,7 +5594,6 @@ pub(crate) fn convert_path_with(
                 crate::document::vsdx::convert(input, options, sink)?
             }
         }
-        SourceFormat::Xps => crate::document::xps::convert(input, options, sink)?,
         SourceFormat::Tiff => crate::document::tiff::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
         #[cfg(feature = "dicom")]
@@ -5597,6 +5650,13 @@ pub(crate) fn convert_path_with(
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Fdf
+        | SourceFormat::Xfdf
+        | SourceFormat::Pdf
+        | SourceFormat::Xmp
+        | SourceFormat::Xdp
+        | SourceFormat::Eps
+        | SourceFormat::Xps
         | SourceFormat::Epub
         | SourceFormat::Mobi
         | SourceFormat::Cbz
@@ -10505,6 +10565,128 @@ mod tests {
             b"# Memo\n\n* kept as written\n",
             Text,
             crate::document::plaintext::convert,
+        );
+    }
+
+    /// A ZIP archive that holds `parts`, in that order.
+    fn zip_archive_of(parts: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write as _;
+
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, bytes) in parts {
+            archive
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(bytes).unwrap();
+        }
+        archive.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn pdf_and_print_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = PDF_AND_PRINT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (Fdf, "FDF", &[".fdf"], &[]),
+            (Xfdf, "XFDF", &[".xfdf", ".xfdf.xml"], &[]),
+            (Pdf, "PDF", &[], &[]),
+            (Xmp, "XMP", &[], &[]),
+            (Xdp, "XDP", &[], &[]),
+            (Eps, "EPS", &[], &[]),
+            (Xps, "XPS", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 7] = [
+            (&["pdf"], Pdf),
+            (&["fdf"], Fdf),
+            (&["xfdf"], Xfdf),
+            (&["xmp"], Xmp),
+            (&["xdp"], Xdp),
+            (&["eps", "ps"], Eps),
+            (&["xps", "oxps", "dwfx"], Xps),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = PDF_AND_PRINT_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // The form data endings keep their place among the file-name
+        // checks: the endings before them still win, they still win over
+        // the endings after them, and the JUnit rule for `test-*.xml`
+        // still comes first. The other formats have no ending, so any
+        // ending wins over their extension.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 12] = [
+            ("form.fdf", b"", Fdf),
+            ("FORM.XFDF", b"", Xfdf),
+            ("form.xfdf.xml", b"<notxfdf/>", Xfdf),
+            ("test-form.xfdf.xml", b"", Junit),
+            ("form.ead.fdf", b"", Fdf),
+            ("form.mods.xfdf", b"", Xfdf),
+            ("form.fdf.mods", b"", Mods),
+            ("form.xfdf.ead", b"", Ead),
+            ("form.fdf.pdf", b"", Pdf),
+            ("paper.pdf.fdf", b"%PDF-1.7\n", Fdf),
+            ("paper.pdf.sbml", b"%PDF-1.7\n", Sbml),
+            ("test-print.xps.xml", b"", Junit),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn pdf_and_print_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            ("sample.fdf", Fdf, crate::document::fdf::convert),
+            ("sample.xfdf", Xfdf, crate::document::xfdf::convert),
+            ("sample_browser.pdf", Pdf, crate::pdf::convert),
+            ("sample.xmp", Xmp, crate::document::xmp::convert),
+            ("sample.xdp", Xdp, crate::document::xdp::convert),
+            ("triangle.eps", Eps, crate::document::eps::convert),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // No fixture is an XPS package, so a one-page package is written
+        // here.
+        let package = zip_archive_of(&[
+            (
+                "_rels/.rels",
+                br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/xps/2005/06/fixedrepresentation" Target="/FixedDocumentSequence.fdseq"/></Relationships>"#,
+            ),
+            (
+                "FixedDocumentSequence.fdseq",
+                br#"<FixedDocumentSequence xmlns="http://schemas.microsoft.com/xps/2005/06"><DocumentReference Source="Documents/1/FixedDocument.fdoc"/></FixedDocumentSequence>"#,
+            ),
+            (
+                "Documents/1/FixedDocument.fdoc",
+                br#"<FixedDocument xmlns="http://schemas.microsoft.com/xps/2005/06"><PageContent Source="Pages/1.fpage" Width="200" Height="120"/></FixedDocument>"#,
+            ),
+            (
+                "Documents/1/Pages/1.fpage",
+                br##"<?xml version="1.0"?><FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06" Width="200" Height="120"><Path Fill="#FFFF0000" Data="F0 M 10,10 L 190,10 190,110 10,110 Z"/></FixedPage>"##,
+            ),
+        ]);
+        assert_dispatch_matches_converter_for(
+            "print.xps",
+            &package,
+            Xps,
+            crate::document::xps::convert,
         );
     }
 }
