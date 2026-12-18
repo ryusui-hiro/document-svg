@@ -550,49 +550,17 @@ impl SourceFormat {
         {
             return Ok(Self::Spdx);
         }
-        if filename.ends_with(".stix.json")
-            || filename.ends_with(".stix-json")
-            || filename.ends_with(".stix")
-        {
-            return Ok(Self::StixJson);
-        }
-        if filename.ends_with(".taxii.json")
-            || filename.ends_with(".taxii-json")
-            || filename.ends_with(".taxii")
-        {
-            return Ok(Self::TaxiiJson);
+        if let Some(format) = format_of_file_name(THREAT_INTELLIGENCE_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(ASAM_OPENX_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".wsdl") || filename.ends_with(".wsdl.xml") {
-            return Ok(Self::Wsdl);
-        }
-        if filename.ends_with(".opml") || filename.ends_with(".opml.xml") {
-            return Ok(Self::Opml);
-        }
-        if filename.ends_with(".plist") || filename.ends_with(".plist.xml") {
-            return Ok(Self::Plist);
+        if let Some(format) = format_of_file_name(STANDARD_DOCUMENT_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(ARCHIVAL_DESCRIPTION_FORMATS, &filename) {
             return Ok(format);
-        }
-        if filename.ends_with(".iso19115")
-            || filename.ends_with(".iso19115.xml")
-            || filename.ends_with(".iso19139")
-            || filename.ends_with(".iso19139.xml")
-            || filename.ends_with(".gmd.xml")
-        {
-            return Ok(Self::Iso19115);
-        }
-        if filename.ends_with(".ubl") || filename.ends_with(".ubl.xml") {
-            return Ok(Self::Ubl);
-        }
-        if filename.ends_with(".xbrl")
-            || filename.ends_with(".xbrl.xml")
-            || filename.ends_with(".xbrli")
-        {
-            return Ok(Self::Xbrl);
         }
         if filename.ends_with(".fdf") {
             return Ok(Self::Fdf);
@@ -600,35 +568,11 @@ impl SourceFormat {
         if filename.ends_with(".xfdf") || filename.ends_with(".xfdf.xml") {
             return Ok(Self::Xfdf);
         }
-        if filename.ends_with(".landxml") || filename.ends_with(".landxml.xml") {
-            return Ok(Self::LandXml);
-        }
-        if filename.ends_with(".mathml")
-            || filename.ends_with(".mathml.xml")
-            || filename.ends_with(".mml")
-        {
-            return Ok(Self::Mathml);
-        }
-        if filename.ends_with(".s1000d")
-            || filename.ends_with(".dmodule")
-            || filename.ends_with(".dmodule.xml")
-        {
-            return Ok(Self::S1000d);
-        }
         if let Some(format) = format_of_file_name(LIBRARY_RECORD_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".citygml")
-            || filename.ends_with(".citygml.xml")
-            || filename.ends_with(".citygml.gml")
-        {
-            return Ok(Self::CityGml);
-        }
-        if filename.ends_with(".cityjson")
-            || filename.ends_with(".city.json")
-            || filename.ends_with(".cityjson.json")
-        {
-            return Ok(Self::CityJson);
+        if let Some(format) = format_of_file_name(CITY_MODEL_FORMATS, &filename) {
+            return Ok(format);
         }
 
         if filename.ends_with(".chart.json") {
@@ -757,8 +701,6 @@ impl SourceFormat {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
                 }
-                "opml" => return Ok(Self::Opml),
-                "plist" => return Ok(Self::Plist),
                 "gpkg" => return Ok(Self::Geopackage),
                 "rss" | "atom" | "georss" => {
                     let prefix = read_format_prefix(path)?;
@@ -1052,17 +994,11 @@ impl SourceFormat {
                     return Ok(Self::Bed);
                 }
                 "bedgraph" | "bg" => return Ok(Self::BedGraph),
-                "iso19115" | "iso19139" | "gmd" => return Ok(Self::Iso19115),
-                "ubl" => return Ok(Self::Ubl),
-                "xbrl" | "xbrli" => return Ok(Self::Xbrl),
                 "fdf" => return Ok(Self::Fdf),
                 "xfdf" => return Ok(Self::Xfdf),
-                "landxml" => return Ok(Self::LandXml),
-                "mathml" | "mml" => return Ok(Self::Mathml),
                 "xmp" => return Ok(Self::Xmp),
                 "xdp" => return Ok(Self::Xdp),
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
-                "s1000d" | "dmodule" => return Ok(Self::S1000d),
                 "uniprot" | "swissprot" => return Ok(Self::Uniprot),
                 "srt" => return Ok(Self::Srt),
                 "vtt" => return Ok(Self::Vtt),
@@ -1078,7 +1014,6 @@ impl SourceFormat {
                     return Ok(Self::Raster);
                 }
                 "svg" => return Ok(Self::Svg),
-                "wsdl" => return Ok(Self::Wsdl),
                 "json" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(JSON_FILE_SNIFFERS, &prefix)
@@ -1978,8 +1913,8 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
 /// METS packages, MARC 21 records in XML and in ISO 2709 binary, and MODS
 /// descriptions.
 ///
-/// Their endings are tried in this order, after the S1000D names and before
-/// CityGML. Each extension is also one of the format's endings, so the
+/// Their endings are tried in this order, after the XFDF names and before
+/// the city models. Each extension is also one of the format's endings, so the
 /// endings always decide first; the extensions record which names the
 /// extension lookup in [`SourceFormat::detect`] would give the format.
 const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
@@ -2064,8 +1999,8 @@ const ASAM_OPENX_FORMATS: &[FormatSpec] = &[
 /// metadata, TEI texts, EAD finding aids, EAC-CPF authority records and
 /// Dublin Core records.
 ///
-/// Their endings are tried in this order, after the plist names and before
-/// ISO 19115. The extensions are looked up only once no file-name ending
+/// Their endings are tried in this order, after the standards documents
+/// ([`STANDARD_DOCUMENT_FORMATS`]) and before FDF. The extensions are looked up only once no file-name ending
 /// and no other extension arm of [`SourceFormat::detect`] has decided.
 /// `.premis`, `.tei`, `.ead`, `.eac` and `.eac-cpf` are also endings of the
 /// same format, so the endings decide them first; `.dc`, `.dublin` and
@@ -2885,6 +2820,140 @@ const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Threat intelligence exchanged as JSON: STIX bundles and TAXII
+/// collections and envelopes.
+///
+/// Their endings are tried in this order, after the SPDX names and before
+/// the ASAM OpenX endings, where their hand-written checks stood. They come
+/// after the JUnit rule for `test-*.xml`, which no ending here can meet.
+/// Neither has an extension of its own.
+const THREAT_INTELLIGENCE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::StixJson,
+        name: "STIX-JSON",
+        suffixes: &[".stix.json", ".stix-json", ".stix"],
+        extensions: &[],
+        convert: crate::document::stix::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::TaxiiJson,
+        name: "TAXII-JSON",
+        suffixes: &[".taxii.json", ".taxii-json", ".taxii"],
+        extensions: &[],
+        convert: crate::document::taxii::convert,
+    },
+];
+
+/// XML documents of standards bodies: WSDL service descriptions, OPML
+/// outlines, property lists, ISO 19115 geographic metadata, UBL business
+/// documents, XBRL reports, LandXML survey data, MathML and S1000D data
+/// modules.
+///
+/// Their endings are tried in this order, after the ASAM OpenX endings and
+/// before the archival descriptions. That is after the JUnit rule for
+/// `test-*.xml`, so `test-service.wsdl.xml` is still a JUnit report. Before
+/// they moved here, other checks stood between some of them (the archival
+/// descriptions, FDF and XFDF); trying those after the whole family picks
+/// the same format for every file name, because a name can only end with
+/// two endings when one of the endings ends with the other, and no ending
+/// here does that with an ending of those formats. Every extension except
+/// `gmd` is also an ending of the same format, so the endings decide it
+/// first.
+const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Wsdl,
+        name: "WSDL",
+        suffixes: &[".wsdl", ".wsdl.xml"],
+        extensions: &["wsdl"],
+        convert: crate::document::wsdl::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Opml,
+        name: "OPML",
+        suffixes: &[".opml", ".opml.xml"],
+        extensions: &["opml"],
+        convert: crate::document::opml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Plist,
+        name: "PLIST",
+        suffixes: &[".plist", ".plist.xml"],
+        extensions: &["plist"],
+        convert: crate::document::plist::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Iso19115,
+        name: "ISO 19115",
+        suffixes: &[
+            ".iso19115",
+            ".iso19115.xml",
+            ".iso19139",
+            ".iso19139.xml",
+            ".gmd.xml",
+        ],
+        extensions: &["iso19115", "iso19139", "gmd"],
+        convert: crate::document::iso19115::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ubl,
+        name: "UBL",
+        suffixes: &[".ubl", ".ubl.xml"],
+        extensions: &["ubl"],
+        convert: crate::document::ubl::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xbrl,
+        name: "XBRL",
+        suffixes: &[".xbrl", ".xbrl.xml", ".xbrli"],
+        extensions: &["xbrl", "xbrli"],
+        convert: crate::document::xbrl::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::LandXml,
+        name: "LANDXML",
+        suffixes: &[".landxml", ".landxml.xml"],
+        extensions: &["landxml"],
+        convert: crate::document::landxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mathml,
+        name: "MATHML",
+        suffixes: &[".mathml", ".mathml.xml", ".mml"],
+        extensions: &["mathml", "mml"],
+        convert: crate::document::mathml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::S1000d,
+        name: "S1000D",
+        suffixes: &[".s1000d", ".dmodule", ".dmodule.xml"],
+        extensions: &["s1000d", "dmodule"],
+        convert: crate::document::s1000d::convert,
+    },
+];
+
+/// 3D city models: CityGML and CityJSON.
+///
+/// Their endings are tried in this order, after the library records and
+/// before the `.chart.json` check, where their hand-written checks stood.
+/// Neither has an extension of its own; a `.gml` file is CityGML only when
+/// its content says so.
+const CITY_MODEL_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::CityGml,
+        name: "CITYGML",
+        suffixes: &[".citygml", ".citygml.xml", ".citygml.gml"],
+        extensions: &[],
+        convert: crate::document::citygml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::CityJson,
+        name: "CITYJSON",
+        suffixes: &[".cityjson", ".city.json", ".cityjson.json"],
+        extensions: &[],
+        convert: crate::document::cityjson::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2906,6 +2975,9 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     AUTHORING_MARKUP_FORMATS,
     REFERENCE_AND_TRANSLATION_FORMATS,
     SETTINGS_AND_TABLE_FORMATS,
+    THREAT_INTELLIGENCE_FORMATS,
+    STANDARD_DOCUMENT_FORMATS,
+    CITY_MODEL_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -4045,8 +4117,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Pdf => "PDF",
             Self::Fdf => "FDF",
             Self::Xfdf => "XFDF",
-            Self::LandXml => "LANDXML",
-            Self::Mathml => "MATHML",
             Self::OdfFormula => "ODF",
             Self::Xmp => "XMP",
             Self::Xdp => "XDP",
@@ -4066,11 +4136,8 @@ impl std::fmt::Display for SourceFormat {
             Self::GeoRss => "GEORSS",
             Self::Feed => "FEED",
             Self::Gml => "GML",
-            Self::CityGml => "CITYGML",
-            Self::CityJson => "CITYJSON",
             Self::GraphGml => "GRAPH GML",
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
-            Self::Plist => "PLIST",
             Self::Docx => "DOCX",
             Self::Drawio => "DRAWIO",
             Self::Dxf => "DXF",
@@ -4115,8 +4182,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Spice => "SPICE",
             Self::Openapi => "OPENAPI",
             Self::Asyncapi => "ASYNCAPI",
-            Self::Wsdl => "WSDL",
-            Self::Opml => "OPML",
             Self::JsonSchema => "JSONSCHEMA",
             Self::Simulation => "SIMULATION",
             Self::Dot => "DOT",
@@ -4126,9 +4191,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Excalidraw => "EXCALIDRAW",
             Self::Html => "HTML",
             Self::Docbook => "DOCBOOK",
-            Self::Iso19115 => "ISO 19115",
-            Self::Ubl => "UBL",
-            Self::Xbrl => "XBRL",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
             Self::Nifti => "NIFTI",
@@ -4200,8 +4262,6 @@ impl std::fmt::Display for SourceFormat {
             Self::TerraformPlan => "TERRAFORM-PLAN",
             Self::CycloneDx => "CYCLONEDX",
             Self::Spdx => "SPDX",
-            Self::StixJson => "STIX-JSON",
-            Self::TaxiiJson => "TAXII-JSON",
             Self::Coverage => "COVERAGE",
             Self::Lcov => "LCOV",
             Self::Abaqus => "ABAQUS",
@@ -4216,7 +4276,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Asciidoc => "ASCIIDOC",
             Self::Bed => "BED",
             Self::BedGraph => "BEDGRAPH",
-            Self::S1000d => "S1000D",
             Self::Srt => "SRT",
             Self::Vtt => "VTT",
             Self::Ass => "ASS",
@@ -4226,6 +4285,19 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::StixJson
+            | Self::TaxiiJson
+            | Self::Wsdl
+            | Self::Opml
+            | Self::Plist
+            | Self::Iso19115
+            | Self::Ubl
+            | Self::Xbrl
+            | Self::LandXml
+            | Self::Mathml
+            | Self::S1000d
+            | Self::CityGml
+            | Self::CityJson
             | Self::JsonPatch
             | Self::JsonMergePatch
             | Self::JsonFeed
@@ -4590,8 +4662,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Pdf => crate::pdf::convert(input, options, sink)?,
         SourceFormat::Fdf => crate::document::fdf::convert(input, options, sink)?,
         SourceFormat::Xfdf => crate::document::xfdf::convert(input, options, sink)?,
-        SourceFormat::LandXml => crate::document::landxml::convert(input, options, sink)?,
-        SourceFormat::Mathml => crate::document::mathml::convert(input, options, sink)?,
         SourceFormat::OdfFormula => crate::document::odf_formula::convert(input, options, sink)?,
         SourceFormat::Xmp => crate::document::xmp::convert(input, options, sink)?,
         SourceFormat::Xdp => crate::document::xdp::convert(input, options, sink)?,
@@ -4609,8 +4679,6 @@ pub(crate) fn convert_path_with(
         #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
         SourceFormat::Gml => crate::geospatial::gml::convert(input, options, sink)?,
-        SourceFormat::CityGml => crate::document::citygml::convert(input, options, sink)?,
-        SourceFormat::CityJson => crate::document::cityjson::convert(input, options, sink)?,
         SourceFormat::GraphGml => crate::document::gml_graph::convert(input, options, sink)?,
         SourceFormat::GeoRss => crate::geospatial::georss::convert(input, options, sink)?,
         SourceFormat::Feed => crate::document::feed::convert(input, options, sink)?,
@@ -4709,9 +4777,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Excalidraw => crate::diagram::excalidraw::convert(input, options, sink)?,
         SourceFormat::Html => crate::document::html::convert(input, options, sink)?,
         SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
-        SourceFormat::Iso19115 => crate::document::iso19115::convert(input, options, sink)?,
-        SourceFormat::Ubl => crate::document::ubl::convert(input, options, sink)?,
-        SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
         SourceFormat::Nifti => crate::document::nifti::convert(input, options, sink)?,
@@ -4864,13 +4929,10 @@ pub(crate) fn convert_path_with(
             sink,
             crate::document::bed::BedFormat::BedGraph,
         )?,
-        SourceFormat::S1000d => crate::document::s1000d::convert(input, options, sink)?,
         SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         SourceFormat::Openapi => crate::document::openapi::convert(input, options, sink)?,
         SourceFormat::Asyncapi => crate::document::asyncapi::convert(input, options, sink)?,
-        SourceFormat::Wsdl => crate::document::wsdl::convert(input, options, sink)?,
-        SourceFormat::Opml => crate::document::opml::convert(input, options, sink)?,
         SourceFormat::JsonSchema => crate::document::jsonschema::convert(input, options, sink)?,
         SourceFormat::Kubernetes => crate::document::kubernetes::convert(input, options, sink)?,
         SourceFormat::Compose => crate::document::compose::convert(input, options, sink)?,
@@ -4882,8 +4944,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::TerraformPlan => crate::document::terraform::convert(input, options, sink)?,
         SourceFormat::CycloneDx => crate::document::cyclonedx::convert(input, options, sink)?,
         SourceFormat::Spdx => crate::document::spdx::convert(input, options, sink)?,
-        SourceFormat::StixJson => crate::document::stix::convert(input, options, sink)?,
-        SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, sink)?,
         SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
         SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
         SourceFormat::Srt => crate::document::subtitle::convert(
@@ -4908,6 +4968,19 @@ pub(crate) fn convert_path_with(
         SourceFormat::Chart => crate::chart::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::StixJson
+        | SourceFormat::TaxiiJson
+        | SourceFormat::Wsdl
+        | SourceFormat::Opml
+        | SourceFormat::Plist
+        | SourceFormat::Iso19115
+        | SourceFormat::Ubl
+        | SourceFormat::Xbrl
+        | SourceFormat::LandXml
+        | SourceFormat::Mathml
+        | SourceFormat::S1000d
+        | SourceFormat::CityGml
+        | SourceFormat::CityJson
         | SourceFormat::JsonPatch
         | SourceFormat::JsonMergePatch
         | SourceFormat::JsonFeed
@@ -5020,7 +5093,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
-        SourceFormat::Plist => crate::document::plist::convert(input, options, sink)?,
         SourceFormat::Tex => crate::math::convert(input, options, sink)?,
         SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
         SourceFormat::Raster => crate::vectorize::convert(input, options, sink)?,
@@ -7618,6 +7690,647 @@ mod tests {
             ("sample.arff", Arff, crate::document::arff::convert),
         ];
         assert_eq!(cases.len(), SETTINGS_AND_TABLE_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    /// One of the file-name checks that followed the GitHub workflow check
+    /// in [`SourceFormat::detect`] before any of them moved into a
+    /// descriptor.
+    enum TrailingCheck {
+        /// A hand-written check: the whole lower-case name is one of
+        /// `whole`, or it ends with one of `endings`.
+        Names {
+            format: SourceFormat,
+            whole: &'static [&'static str],
+            endings: &'static [&'static str],
+        },
+        /// The JUnit rule for a name that starts with `test-` and ends with
+        /// `.xml`.
+        TestXml,
+        /// A family that was already a table of descriptors and keeps its
+        /// place.
+        Family(&'static [FormatSpec]),
+    }
+
+    /// The checks from JUnit to the DICOM names, in the order they were
+    /// written before the registry: the first one a name met was its format.
+    const TRAILING_FILE_NAME_CHECKS: &[TrailingCheck] = &[
+        TrailingCheck::Names {
+            format: SourceFormat::Junit,
+            whole: &["junit.xml", "test-results.xml", "test-report.xml"],
+            endings: &[".junit.xml", ".junit-report.xml", ".test-results.xml"],
+        },
+        TrailingCheck::TestXml,
+        TrailingCheck::Names {
+            format: SourceFormat::Coverage,
+            whole: &["jacoco.xml", "cobertura.xml", "coverage.xml"],
+            endings: &[".jacoco.xml", ".cobertura.xml", ".coverage.xml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Lcov,
+            whole: &["lcov.info", "coverage.info"],
+            endings: &[".lcov.info"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::OpenFoamField,
+            whole: &[],
+            endings: &[".foamfield", ".foam-field"],
+        },
+        TrailingCheck::Family(JSON_RECORD_FORMATS),
+        TrailingCheck::Names {
+            format: SourceFormat::Sarif,
+            whole: &[],
+            endings: &[".sarif", ".sarif.json"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::TerraformPlan,
+            whole: &["tfplan.json", "terraform-plan.json"],
+            endings: &[".tfplan.json", ".terraform-plan.json"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::CycloneDx,
+            whole: &["bom.json", "bom.xml"],
+            endings: &[".cdx.json", ".cdx.xml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Spdx,
+            whole: &["spdx.json", "sbom.spdx.json", "spdx"],
+            endings: &[".spdx.json", ".spdx", ".spdx.txt"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::StixJson,
+            whole: &[],
+            endings: &[".stix.json", ".stix-json", ".stix"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::TaxiiJson,
+            whole: &[],
+            endings: &[".taxii.json", ".taxii-json", ".taxii"],
+        },
+        TrailingCheck::Family(ASAM_OPENX_FORMATS),
+        TrailingCheck::Names {
+            format: SourceFormat::Wsdl,
+            whole: &[],
+            endings: &[".wsdl", ".wsdl.xml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Opml,
+            whole: &[],
+            endings: &[".opml", ".opml.xml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Plist,
+            whole: &[],
+            endings: &[".plist", ".plist.xml"],
+        },
+        TrailingCheck::Family(ARCHIVAL_DESCRIPTION_FORMATS),
+        TrailingCheck::Names {
+            format: SourceFormat::Iso19115,
+            whole: &[],
+            endings: &[
+                ".iso19115",
+                ".iso19115.xml",
+                ".iso19139",
+                ".iso19139.xml",
+                ".gmd.xml",
+            ],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Ubl,
+            whole: &[],
+            endings: &[".ubl", ".ubl.xml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Xbrl,
+            whole: &[],
+            endings: &[".xbrl", ".xbrl.xml", ".xbrli"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Fdf,
+            whole: &[],
+            endings: &[".fdf"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Xfdf,
+            whole: &[],
+            endings: &[".xfdf", ".xfdf.xml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::LandXml,
+            whole: &[],
+            endings: &[".landxml", ".landxml.xml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Mathml,
+            whole: &[],
+            endings: &[".mathml", ".mathml.xml", ".mml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::S1000d,
+            whole: &[],
+            endings: &[".s1000d", ".dmodule", ".dmodule.xml"],
+        },
+        TrailingCheck::Family(LIBRARY_RECORD_FORMATS),
+        TrailingCheck::Names {
+            format: SourceFormat::CityGml,
+            whole: &[],
+            endings: &[".citygml", ".citygml.xml", ".citygml.gml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::CityJson,
+            whole: &[],
+            endings: &[".cityjson", ".city.json", ".cityjson.json"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Chart,
+            whole: &[],
+            endings: &[".chart.json"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Fb2,
+            whole: &[],
+            endings: &[".fb2.zip"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Nifti,
+            whole: &[],
+            endings: &[".nii.gz"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Fits,
+            whole: &[],
+            endings: &[".fits.gz"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Mrc,
+            whole: &[],
+            endings: &[".mrc.gz"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Excalidraw,
+            whole: &[],
+            endings: &[".excalidraw.json"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Drawio,
+            whole: &[],
+            endings: &[".drawio.xml", ".dio.xml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Openapi,
+            whole: &[],
+            endings: &[
+                ".openapi.json",
+                ".swagger.json",
+                ".openapi.yaml",
+                ".openapi.yml",
+                ".swagger.yaml",
+                ".swagger.yml",
+            ],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Asyncapi,
+            whole: &[],
+            endings: &[".asyncapi.json", ".asyncapi.yaml", ".asyncapi.yml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Warc,
+            whole: &[],
+            endings: &[".warc", ".warc.gz"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Postman,
+            whole: &[],
+            endings: &[".postman_collection.json"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Graphql,
+            whole: &[],
+            endings: &[".graphql", ".graphqls"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Protobuf,
+            whole: &[],
+            endings: &[".proto"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Kubernetes,
+            whole: &[],
+            endings: &[
+                ".k8s.yaml",
+                ".k8s.yml",
+                ".kubernetes.yaml",
+                ".kubernetes.yml",
+                ".kube.yaml",
+                ".kube.yml",
+            ],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::Compose,
+            whole: &[
+                "compose.yaml",
+                "compose.yml",
+                "docker-compose.yaml",
+                "docker-compose.yml",
+            ],
+            endings: &[".compose.yaml", ".compose.yml"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::JsonSchema,
+            whole: &[],
+            endings: &[
+                ".schema.json",
+                ".jsonschema",
+                ".schema.yaml",
+                ".schema.yml",
+                ".jsonschema.yaml",
+                ".jsonschema.yml",
+            ],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::DicomDir,
+            whole: &["dicomdir"],
+            endings: &[".dicomdir"],
+        },
+        TrailingCheck::Names {
+            format: SourceFormat::DicomSr,
+            whole: &[],
+            endings: &[".dicom-sr", ".dicom-sr.dcm", ".sr.dcm"],
+        },
+    ];
+
+    /// The format the file-name checks gave `name` before the registry: the
+    /// leading checks, the XML tooling and web service families (which
+    /// stood before JUnit from the start), then
+    /// [`TRAILING_FILE_NAME_CHECKS`].
+    fn file_name_format_before_the_registry(name: &str) -> Option<SourceFormat> {
+        let lower = name.to_ascii_lowercase();
+        leading_file_name_format(&lower)
+            .or_else(|| format_of_file_name(XML_TOOLING_FORMATS, &lower))
+            .or_else(|| format_of_file_name(WEB_SERVICE_FORMATS, &lower))
+            .or_else(|| {
+                TRAILING_FILE_NAME_CHECKS
+                    .iter()
+                    .find_map(|check| match check {
+                        TrailingCheck::Names {
+                            format,
+                            whole,
+                            endings,
+                        } => (whole.contains(&lower.as_str())
+                            || endings.iter().any(|ending| lower.ends_with(ending)))
+                        .then_some(*format),
+                        TrailingCheck::TestXml => (lower.starts_with("test-")
+                            && lower.ends_with(".xml"))
+                        .then_some(SourceFormat::Junit),
+                        TrailingCheck::Family(family) => format_of_file_name(family, &lower),
+                    })
+            })
+    }
+
+    #[test]
+    fn trailing_file_name_checks_pick_the_format_they_picked_before_the_registry() {
+        // The checks after JUnit keep their place behind the `test-*.xml`
+        // rule, and some are tried in a different order now that their
+        // formats are grouped into families. Every name that ends with one
+        // of the endings, alone, after another ending or after `test-`, and
+        // every whole-name match, still gets the format the checks gave it
+        // in their written order. None of these names needs the file: the
+        // name alone decides.
+        let mut endings: Vec<&str> = LEADING_FILE_NAME_CHECKS
+            .iter()
+            .flat_map(|(_, endings)| endings.iter().copied())
+            .collect();
+        let mut whole_names: Vec<&str> = Vec::new();
+        let family_endings = |family: &'static [FormatSpec]| {
+            family
+                .iter()
+                .flat_map(|spec| spec.suffixes.iter().copied())
+                .collect::<Vec<_>>()
+        };
+        endings.extend(family_endings(XML_TOOLING_FORMATS));
+        endings.extend(family_endings(WEB_SERVICE_FORMATS));
+        for check in TRAILING_FILE_NAME_CHECKS {
+            match check {
+                TrailingCheck::Names {
+                    whole,
+                    endings: own,
+                    ..
+                } => {
+                    whole_names.extend(whole.iter().copied());
+                    endings.extend(own.iter().copied());
+                }
+                TrailingCheck::TestXml => endings.push(".xml"),
+                TrailingCheck::Family(family) => endings.extend(family_endings(family)),
+            }
+        }
+
+        let directory = Path::new("no-such-directory");
+        let mut checked = 0;
+        let mut check = |name: &str| {
+            let expected = file_name_format_before_the_registry(name);
+            // A bare `.xml` name is decided by the content, not by a name.
+            if expected.is_some() {
+                assert_eq!(
+                    SourceFormat::detect(&directory.join(name)).ok(),
+                    expected,
+                    "{name}"
+                );
+                checked += 1;
+            }
+        };
+        for last in &endings {
+            let name = format!("input{last}");
+            check(&name);
+            check(&name.to_ascii_uppercase());
+            check(&format!("test-input{last}"));
+            for first in &endings {
+                check(&format!("input{first}{last}"));
+                check(&format!("test-input{first}{last}"));
+            }
+            for whole in &whole_names {
+                check(&format!("{whole}{last}"));
+            }
+        }
+        for whole in &whole_names {
+            check(whole);
+            check(&whole.to_ascii_uppercase());
+            check(&format!("input.{whole}"));
+            check(&format!("test-{whole}"));
+        }
+        assert!(checked > 40_000, "{checked}");
+    }
+
+    #[test]
+    fn threat_intelligence_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = THREAT_INTELLIGENCE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 2] = [
+            (
+                StixJson,
+                "STIX-JSON",
+                &[".stix.json", ".stix-json", ".stix"],
+                &[],
+            ),
+            (
+                TaxiiJson,
+                "TAXII-JSON",
+                &[".taxii.json", ".taxii-json", ".taxii"],
+                &[],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place: the SBOM names before it still win,
+        // its endings win over the ASAM OpenX endings after it and over the
+        // content, and a plain `.json` file is still sniffed.
+        let directory = tempfile::tempdir().unwrap();
+        let stix = br#"{"type":"bundle","id":"bundle--1","objects":[]}"#;
+        let cases: [(&str, &[u8], SourceFormat); 10] = [
+            ("FEED.STIX.JSON", b"{}", StixJson),
+            ("feed.stix-json", b"", StixJson),
+            ("feed.stix", b"", StixJson),
+            ("feed.taxii.json", stix, TaxiiJson),
+            ("feed.taxii-json", b"", TaxiiJson),
+            ("feed.stix.taxii", b"", TaxiiJson),
+            ("feed.stix.spdx", b"", Spdx),
+            ("feed.openlabel.stix", b"", StixJson),
+            ("feed.stix.openlabel", b"", OpenLabel),
+            ("feed.stix.txt", stix, Text),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn threat_intelligence_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 2] = [
+            ("sample.stix.json", StixJson, crate::document::stix::convert),
+            (
+                "sample.taxii.json",
+                TaxiiJson,
+                crate::document::taxii::convert,
+            ),
+        ];
+        assert_eq!(cases.len(), THREAT_INTELLIGENCE_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn standard_document_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = STANDARD_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 9] = [
+            (Wsdl, "WSDL", &[".wsdl", ".wsdl.xml"], &["wsdl"]),
+            (Opml, "OPML", &[".opml", ".opml.xml"], &["opml"]),
+            (Plist, "PLIST", &[".plist", ".plist.xml"], &["plist"]),
+            (
+                Iso19115,
+                "ISO 19115",
+                &[
+                    ".iso19115",
+                    ".iso19115.xml",
+                    ".iso19139",
+                    ".iso19139.xml",
+                    ".gmd.xml",
+                ],
+                &["iso19115", "iso19139", "gmd"],
+            ),
+            (Ubl, "UBL", &[".ubl", ".ubl.xml"], &["ubl"]),
+            (
+                Xbrl,
+                "XBRL",
+                &[".xbrl", ".xbrl.xml", ".xbrli"],
+                &["xbrl", "xbrli"],
+            ),
+            (
+                LandXml,
+                "LANDXML",
+                &[".landxml", ".landxml.xml"],
+                &["landxml"],
+            ),
+            (
+                Mathml,
+                "MATHML",
+                &[".mathml", ".mathml.xml", ".mml"],
+                &["mathml", "mml"],
+            ),
+            (
+                S1000d,
+                "S1000D",
+                &[".s1000d", ".dmodule", ".dmodule.xml"],
+                &["s1000d", "dmodule"],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // `gmd` is the only extension that is not also an ending of its
+        // format; no other descriptor claims any of them.
+        for spec in STANDARD_DOCUMENT_FORMATS {
+            for extension in spec.extensions {
+                assert_eq!(format_of_extension(extension), Some(spec.format));
+                let ending = format!(".{extension}");
+                assert_eq!(
+                    spec.suffixes.contains(&ending.as_str()),
+                    *extension != "gmd",
+                    "{ending}"
+                );
+            }
+        }
+
+        // The family stays behind the JUnit rule for `test-*.xml` and
+        // behind the ASAM OpenX endings; its endings win over the archival
+        // descriptions, FDF, XFDF and the library records, which are tried
+        // after it, and over the content.
+        let directory = tempfile::tempdir().unwrap();
+        let wsdl = b"<?xml version=\"1.0\"?>\
+            <definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 30] = [
+            ("SERVICE.WSDL", b"{}", Wsdl),
+            ("service.wsdl.xml", b"", Wsdl),
+            ("test-service.wsdl.xml", wsdl, Junit),
+            ("test-service.wsdl", b"", Wsdl),
+            ("feeds.opml", wsdl, Opml),
+            ("feeds.opml.xml", b"", Opml),
+            ("info.plist", wsdl, Plist),
+            ("info.plist.xml", b"", Plist),
+            ("meta.iso19115", b"", Iso19115),
+            ("meta.iso19139.xml", wsdl, Iso19115),
+            ("meta.gmd.xml", wsdl, Iso19115),
+            ("meta.GMD", b"", Iso19115),
+            ("invoice.ubl.xml", wsdl, Ubl),
+            ("report.xbrl", b"", Xbrl),
+            ("report.xbrli", wsdl, Xbrl),
+            ("site.landxml.xml", wsdl, LandXml),
+            ("formula.mml", wsdl, Mathml),
+            ("formula.mathml.xml", b"", Mathml),
+            ("module.dmodule", wsdl, S1000d),
+            ("module.s1000d", b"", S1000d),
+            ("road.opendrive.xml.wsdl", b"", Wsdl),
+            ("service.wsdl.opencrg", b"", OpenCrg),
+            ("doc.tei.ubl", b"", Ubl),
+            ("doc.ubl.tei", b"", Tei),
+            ("form.fdf.mml", b"", Mathml),
+            ("form.mml.fdf", b"", Fdf),
+            ("form.xbrl.xfdf.xml", b"", Xfdf),
+            ("record.mods.dmodule", b"", S1000d),
+            ("record.dmodule.mods", b"", Mods),
+            ("service.wsdl.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn standard_document_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 9] = [
+            ("sample.wsdl", Wsdl, crate::document::wsdl::convert),
+            ("sample.opml", Opml, crate::document::opml::convert),
+            ("sample.plist", Plist, crate::document::plist::convert),
+            (
+                "sample.iso19115.xml",
+                Iso19115,
+                crate::document::iso19115::convert,
+            ),
+            ("sample.ubl.xml", Ubl, crate::document::ubl::convert),
+            ("sample.xbrl.xml", Xbrl, crate::document::xbrl::convert),
+            ("sample.landxml", LandXml, crate::document::landxml::convert),
+            ("sample.mathml", Mathml, crate::document::mathml::convert),
+            ("sample.s1000d", S1000d, crate::document::s1000d::convert),
+        ];
+        assert_eq!(cases.len(), STANDARD_DOCUMENT_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn city_model_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = CITY_MODEL_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 2] = [
+            (
+                CityGml,
+                "CITYGML",
+                &[".citygml", ".citygml.xml", ".citygml.gml"],
+                &[],
+            ),
+            (
+                CityJson,
+                "CITYJSON",
+                &[".cityjson", ".city.json", ".cityjson.json"],
+                &[],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place after the library records and before
+        // the `.chart.json` check; `.gml` and `.json` files are still
+        // decided by their content.
+        let directory = tempfile::tempdir().unwrap();
+        let citygml = b"<?xml version=\"1.0\"?>\
+            <CityModel xmlns=\"http://www.opengis.net/citygml/2.0\"/>";
+        let cityjson = br#"{"type":"CityJSON","version":"2.0","CityObjects":{},"vertices":[]}"#;
+        let cases: [(&str, &[u8], SourceFormat); 13] = [
+            ("TOWN.CITYGML", b"{}", CityGml),
+            ("town.citygml.xml", b"", CityGml),
+            ("town.citygml.gml", b"", CityGml),
+            ("town.gml", citygml, CityGml),
+            ("town.cityjson", b"", CityJson),
+            ("town.city.json", b"", CityJson),
+            ("town.cityjson.json", b"", CityJson),
+            ("town.json", cityjson, CityJson),
+            ("test-town.citygml.xml", citygml, Junit),
+            ("town.citygml.mods", b"", Mods),
+            ("town.mods.citygml", b"", CityGml),
+            ("town.cityjson.chart.json", b"", Chart),
+            ("town.chart.json.cityjson", b"", CityJson),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn city_model_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 2] = [
+            ("sample.citygml", CityGml, crate::document::citygml::convert),
+            (
+                "sample.cityjson",
+                CityJson,
+                crate::document::cityjson::convert,
+            ),
+        ];
+        assert_eq!(cases.len(), CITY_MODEL_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
