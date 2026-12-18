@@ -450,17 +450,8 @@ impl SourceFormat {
             .unwrap_or("")
             .to_ascii_lowercase();
 
-        if filename.ends_with(".xjdf") {
-            return Ok(Self::Xjdf);
-        }
-        if filename.ends_with(".idml") {
-            return Ok(Self::Idml);
-        }
-        if filename.ends_with(".tmx") || filename.ends_with(".tmx.xml") {
-            return Ok(Self::Tmx);
-        }
-        if filename.ends_with(".tbx") || filename.ends_with(".tbx.xml") {
-            return Ok(Self::Tbx);
+        if let Some(format) = format_of_file_name(PUBLISHING_EXCHANGE_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".gbxml") || filename.ends_with(".gbxml.xml") {
             return Ok(Self::GbXml);
@@ -473,12 +464,6 @@ impl SourceFormat {
             || filename.ends_with(".oai.xml")
         {
             return Ok(Self::OaiPmh);
-        }
-        if filename.ends_with(".onix")
-            || filename.ends_with(".onix.xml")
-            || filename.ends_with(".onix3")
-        {
-            return Ok(Self::Onix);
         }
         if filename.ends_with(".xpdl") || filename.ends_with(".xpdl.xml") {
             return Ok(Self::Xpdl);
@@ -527,9 +512,6 @@ impl SourceFormat {
         }
         if filename.ends_with(".fds") {
             return Ok(Self::Fds);
-        }
-        if filename.ends_with(".abw") {
-            return Ok(Self::Abiword);
         }
         if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
             return Ok(format);
@@ -1064,7 +1046,6 @@ impl SourceFormat {
                 "qif" => return Ok(Self::Qif),
                 "b2mml" => return Ok(Self::B2mml),
                 "jdf" | "jmf" => return Ok(Self::Jdf),
-                "xjdf" => return Ok(Self::Xjdf),
                 "mol2" => return Ok(Self::Mol2),
                 "ttl" | "nt" | "nq" => return Ok(Self::Turtle),
                 "eps" | "ps" => return Ok(Self::Eps),
@@ -2369,6 +2350,63 @@ const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Print production, publishing and translation exchange files: XJDF job
+/// tickets, IDML layouts, TMX translation memories, TBX termbases, ONIX
+/// book metadata and AbiWord documents.
+///
+/// Their endings are tried in this order, first of all the file-name
+/// checks. Before they moved here, other checks stood between some of them
+/// (gbXML, FHIR XML, OAI-PMH, the checks from XPDL to FDS); trying those
+/// after the whole family picks the same format for every file name,
+/// because a name can only end with two endings when one of the endings
+/// ends with the other, and no ending here does that with an ending of
+/// those formats. `xjdf` was the only one with an extension arm in
+/// [`SourceFormat::detect`].
+const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Xjdf,
+        name: "XJDF",
+        suffixes: &[".xjdf"],
+        extensions: &["xjdf"],
+        convert: crate::document::jdf::convert_xjdf,
+    },
+    FormatSpec {
+        format: SourceFormat::Idml,
+        name: "IDML",
+        suffixes: &[".idml"],
+        extensions: &[],
+        convert: crate::document::idml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tmx,
+        name: "TMX",
+        suffixes: &[".tmx", ".tmx.xml"],
+        extensions: &[],
+        convert: crate::document::tmx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tbx,
+        name: "TBX",
+        suffixes: &[".tbx", ".tbx.xml"],
+        extensions: &[],
+        convert: crate::document::tbx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Onix,
+        name: "ONIX",
+        suffixes: &[".onix", ".onix.xml", ".onix3"],
+        extensions: &[],
+        convert: crate::document::onix::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Abiword,
+        name: "ABIWORD",
+        suffixes: &[".abw"],
+        extensions: &[],
+        convert: crate::document::abiword::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2378,6 +2416,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     XML_TOOLING_FORMATS,
     WEB_SERVICE_FORMATS,
     SYSTEMS_BIOLOGY_FORMATS,
+    PUBLISHING_EXCHANGE_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3648,13 +3687,8 @@ impl std::fmt::Display for SourceFormat {
             Self::Qif => "QIF",
             Self::B2mml => "B2MML",
             Self::Jdf => "JDF",
-            Self::Xjdf => "XJDF",
-            Self::Tmx => "TMX",
-            Self::Tbx => "TBX",
             Self::GbXml => "GBXML",
-            Self::Idml => "IDML",
             Self::OaiPmh => "OAIPMH",
-            Self::Onix => "ONIX",
             Self::Xpdl => "XPDL",
             Self::Cda => "CDA",
             Self::Iso20022 => "ISO20022",
@@ -3666,7 +3700,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Xdmf => "XDMF",
             Self::Pvd => "PVD",
             Self::Fds => "FDS",
-            Self::Abiword => "ABIWORD",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
@@ -3800,7 +3833,13 @@ impl std::fmt::Display for SourceFormat {
             | Self::Sbgnml
             | Self::Omex
             | Self::Neuroml
-            | Self::Biopax => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Biopax
+            | Self::Xjdf
+            | Self::Idml
+            | Self::Tmx
+            | Self::Tbx
+            | Self::Onix
+            | Self::Abiword => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4241,13 +4280,8 @@ pub(crate) fn convert_path_with(
         SourceFormat::Qif => crate::document::qif::convert(input, options, sink)?,
         SourceFormat::B2mml => crate::document::b2mml::convert(input, options, sink)?,
         SourceFormat::Jdf => crate::document::jdf::convert(input, options, sink)?,
-        SourceFormat::Xjdf => crate::document::jdf::convert_xjdf(input, options, sink)?,
-        SourceFormat::Tmx => crate::document::tmx::convert(input, options, sink)?,
-        SourceFormat::Tbx => crate::document::tbx::convert(input, options, sink)?,
         SourceFormat::GbXml => crate::document::gbxml::convert(input, options, sink)?,
-        SourceFormat::Idml => crate::document::idml::convert(input, options, sink)?,
         SourceFormat::OaiPmh => crate::document::oaipmh::convert(input, options, sink)?,
-        SourceFormat::Onix => crate::document::onix::convert(input, options, sink)?,
         SourceFormat::Xpdl => crate::document::xpdl::convert(input, options, sink)?,
         SourceFormat::Cda => crate::document::cda::convert(input, options, sink)?,
         SourceFormat::Iso20022 => crate::document::iso20022::convert(input, options, sink)?,
@@ -4263,7 +4297,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Xdmf => crate::document::xdmf::convert(input, options, sink)?,
         SourceFormat::Pvd => crate::document::pvd::convert(input, options, sink)?,
         SourceFormat::Fds => crate::document::fds::convert(input, options, sink)?,
-        SourceFormat::Abiword => crate::document::abiword::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
         SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
@@ -4486,7 +4519,13 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Sbgnml
         | SourceFormat::Omex
         | SourceFormat::Neuroml
-        | SourceFormat::Biopax => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Biopax
+        | SourceFormat::Xjdf
+        | SourceFormat::Idml
+        | SourceFormat::Tmx
+        | SourceFormat::Tbx
+        | SourceFormat::Onix
+        | SourceFormat::Abiword => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -6231,6 +6270,72 @@ mod tests {
             let path = directory.path().join(name);
             fs::write(&path, body).unwrap();
             assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn publishing_exchange_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = PUBLISHING_EXCHANGE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 6] = [
+            (Xjdf, "XJDF", &[".xjdf"], &["xjdf"]),
+            (Idml, "IDML", &[".idml"], &[]),
+            (Tmx, "TMX", &[".tmx", ".tmx.xml"], &[]),
+            (Tbx, "TBX", &[".tbx", ".tbx.xml"], &[]),
+            (Onix, "ONIX", &[".onix", ".onix.xml", ".onix3"], &[]),
+            (Abiword, "ABIWORD", &[".abw"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: its endings
+        // still win over later checks (the XML tooling, JUnit and coverage
+        // names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let tmx = b"<?xml version=\"1.0\"?><tmx version=\"1.4\"><body/></tmx>";
+        let cases: [(&str, &[u8], SourceFormat); 15] = [
+            ("JOB.XJDF", b"{}", Xjdf),
+            ("layout.idml", b"", Idml),
+            ("memory.tmx", b"", Tmx),
+            ("memory.tmx.xml", b"{}", Tmx),
+            ("terms.tbx.xml", tmx, Tbx),
+            ("books.onix", tmx, Onix),
+            ("books.onix.xml", tmx, Onix),
+            ("books.onix3", b"", Onix),
+            ("letter.abw", tmx, Abiword),
+            ("test-memory.tmx.xml", tmx, Tmx),
+            ("test-memory.xml", tmx, Junit),
+            ("memory.tmx.xsd", tmx, Xsd),
+            ("memory.xsd.tmx", b"", Tmx),
+            ("memory.tmx.jacoco.xml", b"", Coverage),
+            ("memory.tbx.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn publishing_exchange_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            ("sample.xjdf", Xjdf, crate::document::jdf::convert_xjdf),
+            ("sample.idml", Idml, crate::document::idml::convert),
+            ("sample.tmx", Tmx, crate::document::tmx::convert),
+            ("sample.tbx", Tbx, crate::document::tbx::convert),
+            ("sample.onix", Onix, crate::document::onix::convert),
+            ("sample.abw", Abiword, crate::document::abiword::convert),
+        ];
+        assert_eq!(cases.len(), PUBLISHING_EXCHANGE_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
         }
     }
 
