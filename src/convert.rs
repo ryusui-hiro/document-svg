@@ -610,18 +610,6 @@ impl SourceFormat {
                     return Self::detect_from_content(path);
                 }
                 "dxf" => return Ok(Self::Dxf),
-                "cir" | "sp" | "spice" | "ckt" | "net" => return Ok(Self::Spice),
-                "kicad_pcb" => return Ok(Self::KicadPcb),
-                "kicad_sch" => return Ok(Self::KicadSch),
-                "sch" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::cad::kicad_sch::looks_like_prefix(&prefix) {
-                        return Ok(Self::KicadSchLegacy);
-                    }
-                    if crate::cad::eagle::looks_like_prefix(&prefix) {
-                        return Ok(Self::EagleSch);
-                    }
-                }
                 "gbr" | "gerber" | "gtl" | "gbl" | "gts" | "gbs" | "gto" | "gbo" | "gko"
                 | "gm1" | "gm2" | "art" | "pho" | "cmp" | "sol" | "sts" => {
                     return Ok(Self::Gerber);
@@ -640,7 +628,6 @@ impl SourceFormat {
                 "drl" | "drd" | "xln" | "exc" => return Ok(Self::Excellon),
                 "stl" => return Ok(Self::Stl),
                 "gltf" | "glb" => return Ok(Self::Gltf),
-                "ipc2581" | "ipc-2581" | "cvg" => return Ok(Self::Ipc2581),
                 "dae" => return Ok(Self::Collada),
                 "x3d" => return Ok(Self::X3d),
                 "wrl" | "vrml" => return Ok(Self::Vrml),
@@ -3902,6 +3889,76 @@ const PRODUCT_DATA_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Electronics design files: SPICE netlists, KiCad boards and schematics
+/// in the current and the older format, LTspice and EAGLE schematics, and
+/// IPC-2581 board data.
+///
+/// None of them is named by a file-name ending: each extension listed
+/// selects its format alone, once no file-name check has matched, exactly
+/// as its arm in the extension `match` of [`SourceFormat::detect`] selected
+/// it. The older KiCad schematic, the EAGLE schematic and the LTspice
+/// schematic list no extension, because the content of the file chooses
+/// them: `.sch` is decided by a rule in [`EXTENSION_CONTENT_RULES`], and
+/// `.asc`, which is also a grid and an AsciiDoc text, stays in that `match`.
+const ELECTRONICS_DESIGN_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Spice,
+        name: "SPICE",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["cir", "sp", "spice", "ckt", "net"],
+        convert: crate::cad::spice::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::KicadPcb,
+        name: "KICAD PCB",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["kicad_pcb"],
+        convert: crate::cad::kicad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::KicadSch,
+        name: "KICAD SCH",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["kicad_sch"],
+        convert: crate::cad::kicad_sch_modern::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::KicadSchLegacy,
+        name: "KICAD LEGACY SCH",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::cad::kicad_sch::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::EagleSch,
+        name: "EAGLE SCH",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::cad::eagle::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::LtspiceAsc,
+        name: "LTSPICE ASC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::cad::ltspice::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ipc2581,
+        name: "IPC2581",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ipc2581", "ipc-2581", "cvg"],
+        convert: crate::document::ipc2581::convert,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -4015,6 +4072,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     IMAGE_FORMATS,
     DATA_DOCUMENT_FORMATS,
     PRODUCT_DATA_FORMATS,
+    ELECTRONICS_DESIGN_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4139,6 +4197,17 @@ const EXTENSION_CONTENT_RULES: &[ExtensionContentRule] = &[
         extensions: &["vcf"],
         checks: &[(crate::document::vcf::looks_like_prefix, SourceFormat::Vcf)],
         otherwise: Some(SourceFormat::Vcard),
+    },
+    ExtensionContentRule {
+        extensions: &["sch"],
+        checks: &[
+            (
+                crate::cad::kicad_sch::looks_like_prefix,
+                SourceFormat::KicadSchLegacy,
+            ),
+            (crate::cad::eagle::looks_like_prefix, SourceFormat::EagleSch),
+        ],
+        otherwise: None,
     },
 ];
 
@@ -5236,11 +5305,6 @@ impl std::fmt::Display for SourceFormat {
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
             Self::Dxf => "DXF",
             Self::Gerber => "GERBER",
-            Self::KicadPcb => "KICAD PCB",
-            Self::KicadSchLegacy => "KICAD LEGACY SCH",
-            Self::KicadSch => "KICAD SCH",
-            Self::LtspiceAsc => "LTSPICE ASC",
-            Self::EagleSch => "EAGLE SCH",
             Self::Hpgl => "HPGL",
             Self::Gcode => "GCODE",
             Self::Excellon => "EXCELLON",
@@ -5272,7 +5336,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Tecplot => "TECPLOT",
             Self::Ensight => "ENSIGHT",
             Self::Plot3d => "PLOT3D",
-            Self::Spice => "SPICE",
             Self::Simulation => "SIMULATION",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
@@ -5281,7 +5344,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
-            Self::Ipc2581 => "IPC2581",
             Self::Eml => "EML",
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
@@ -5304,6 +5366,13 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Spice
+            | Self::KicadPcb
+            | Self::KicadSch
+            | Self::KicadSchLegacy
+            | Self::EagleSch
+            | Self::LtspiceAsc
+            | Self::Ipc2581
             | Self::Sat
             | Self::Bcfzip
             | Self::FlatOpc
@@ -5783,11 +5852,6 @@ pub(crate) fn convert_path_with(
             crate::geospatial::ascii_grid::convert(input, options, sink)?
         }
         SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, sink)?,
-        SourceFormat::KicadPcb => crate::cad::kicad::convert(input, options, sink)?,
-        SourceFormat::KicadSchLegacy => crate::cad::kicad_sch::convert(input, options, sink)?,
-        SourceFormat::KicadSch => crate::cad::kicad_sch_modern::convert(input, options, sink)?,
-        SourceFormat::LtspiceAsc => crate::cad::ltspice::convert(input, options, sink)?,
-        SourceFormat::EagleSch => crate::cad::eagle::convert(input, options, sink)?,
         SourceFormat::Ifc => {
             let file = std::fs::File::open(input)?;
             crate::cad::ifc::convert(file, options, sink)?
@@ -5891,7 +5955,6 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `mail` feature"
             )));
         }
-        SourceFormat::Ipc2581 => crate::document::ipc2581::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
         #[cfg(feature = "dicom")]
         SourceFormat::Dicom | SourceFormat::DicomSr => {
@@ -5934,9 +5997,15 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::cad::off::convert(file, options, sink)?
         }
-        SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Spice
+        | SourceFormat::KicadPcb
+        | SourceFormat::KicadSch
+        | SourceFormat::KicadSchLegacy
+        | SourceFormat::EagleSch
+        | SourceFormat::LtspiceAsc
+        | SourceFormat::Ipc2581
         | SourceFormat::Sat
         | SourceFormat::Bcfzip
         | SourceFormat::FlatOpc
@@ -10105,6 +10174,15 @@ mod tests {
             } else {
                 Vcard
             }),
+            "sch" => {
+                if crate::cad::kicad_sch::looks_like_prefix(prefix) {
+                    Some(KicadSchLegacy)
+                } else if crate::cad::eagle::looks_like_prefix(prefix) {
+                    Some(EagleSch)
+                } else {
+                    None
+                }
+            }
             _ => return None,
         })
     }
@@ -10128,12 +10206,13 @@ mod tests {
                 )
             })
             .collect();
-        let expected: [Row; 5] = [
+        let expected: [Row; 6] = [
             (&["geojson"], vec![GeoJsonSeq], Some(GeoJson)),
             (&["rss", "atom", "georss"], vec![GeoRss], Some(Feed)),
             (&["gml"], vec![CityGml, GraphGml], Some(Gml)),
             (&["info", "lcov"], vec![Lcov], None),
             (&["vcf"], vec![Vcf], Some(Vcard)),
+            (&["sch"], vec![KicadSchLegacy, EagleSch], None),
         ];
         assert_eq!(table, expected);
 
@@ -10166,6 +10245,8 @@ mod tests {
             "contact.vcf",
             "legacy_contact_21.vcf",
             "sample_variants.vcf",
+            "sample_legacy.sch",
+            "sample_eagle.sch",
         ]
         .iter()
         .map(|name| (name.to_string(), fs::read(fixtures.join(name)).unwrap()))
@@ -10208,7 +10289,18 @@ mod tests {
         }
         // The files reach every outcome of every rule.
         for format in [
-            GeoJsonSeq, GeoJson, GeoRss, Feed, CityGml, GraphGml, Gml, Lcov, Vcf, Vcard,
+            GeoJsonSeq,
+            GeoJson,
+            GeoRss,
+            Feed,
+            CityGml,
+            GraphGml,
+            Gml,
+            Lcov,
+            Vcf,
+            Vcard,
+            KicadSchLegacy,
+            EagleSch,
         ] {
             assert!(picked.contains(&format), "{format}");
         }
@@ -11538,6 +11630,98 @@ mod tests {
             ("sample.dwg", Dwg, crate::document::dwg::convert),
         ];
         assert_eq!(cases.len(), PRODUCT_DATA_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn electronics_design_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = ELECTRONICS_DESIGN_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (Spice, "SPICE", &[], &[]),
+            (KicadPcb, "KICAD PCB", &[], &[]),
+            (KicadSch, "KICAD SCH", &[], &[]),
+            (KicadSchLegacy, "KICAD LEGACY SCH", &[], &[]),
+            (EagleSch, "EAGLE SCH", &[], &[]),
+            (LtspiceAsc, "LTSPICE ASC", &[], &[]),
+            (Ipc2581, "IPC2581", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. The older
+        // KiCad schematic, the EAGLE schematic and the LTspice schematic
+        // had none of their own: `.sch` and `.asc` are decided by content.
+        let arms: [(&[&str], SourceFormat); 4] = [
+            (&["cir", "sp", "spice", "ckt", "net"], Spice),
+            (&["kicad_pcb"], KicadPcb),
+            (&["kicad_sch"], KicadSch),
+            (&["ipc2581", "ipc-2581", "cvg"], Ipc2581),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = ELECTRONICS_DESIGN_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        for extension in ["sch", "asc"] {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+
+        // A file-name ending still wins over these extensions, and the
+        // content still decides `.sch` and `.asc`.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let read = |name: &str| fs::read(fixtures.join(name)).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, Vec<u8>, SourceFormat); 8] = [
+            ("amp.cir.sbml", Vec::new(), Sbml),
+            ("board.kicad_pcb.xsd", Vec::new(), Xsd),
+            ("test-board.ipc2581.xml", Vec::new(), Junit),
+            ("old.sch", read("sample_legacy.sch"), KicadSchLegacy),
+            ("OLD.SCH", read("sample_eagle.sch"), EagleSch),
+            ("filter.asc", read("sample_ltspice.asc"), LtspiceAsc),
+            ("manual.asc", b"= Title\n\nBody.\n".to_vec(), Asciidoc),
+            ("old.sch.json", b"{}".to_vec(), Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn electronics_design_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("sample.cir", Spice, crate::cad::spice::convert),
+            ("sample.kicad_pcb", KicadPcb, crate::cad::kicad::convert),
+            (
+                "sample.kicad_sch",
+                KicadSch,
+                crate::cad::kicad_sch_modern::convert,
+            ),
+            (
+                "sample_legacy.sch",
+                KicadSchLegacy,
+                crate::cad::kicad_sch::convert,
+            ),
+            ("sample_eagle.sch", EagleSch, crate::cad::eagle::convert),
+            (
+                "sample_ltspice.asc",
+                LtspiceAsc,
+                crate::cad::ltspice::convert,
+            ),
+            ("sample.ipc2581", Ipc2581, crate::document::ipc2581::convert),
+        ];
+        assert_eq!(cases.len(), ELECTRONICS_DESIGN_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
