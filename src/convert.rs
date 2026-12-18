@@ -462,8 +462,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(SYSTEMS_BIOLOGY_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".sat") {
-            return Ok(Self::Sat);
+        if let Some(format) = format_of_file_name(PRODUCT_DATA_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
             return Ok(format);
@@ -640,9 +640,6 @@ impl SourceFormat {
                 "drl" | "drd" | "xln" | "exc" => return Ok(Self::Excellon),
                 "stl" => return Ok(Self::Stl),
                 "gltf" | "glb" => return Ok(Self::Gltf),
-                "3dm" => return Ok(Self::Rhino3dm),
-                "jt" => return Ok(Self::Jt),
-                "3dxml" => return Ok(Self::ThreeDXml),
                 "ipc2581" | "ipc-2581" | "cvg" => return Ok(Self::Ipc2581),
                 "dae" => return Ok(Self::Collada),
                 "x3d" => return Ok(Self::X3d),
@@ -719,7 +716,6 @@ impl SourceFormat {
                 "cgns" => return Ok(Self::Cgns),
                 "h5" | "hdf5" | "hdf" | "h5part" => return Ok(Self::Hdf5),
                 "exo" | "ex2" | "ex2m" | "exii" => return Ok(Self::Exodus),
-                "dwg" => return Ok(Self::Dwg),
                 "e" => {
                     let prefix = read_format_prefix(path)?;
                     if crate::document::netcdf::looks_like_prefix(&prefix) {
@@ -736,16 +732,8 @@ impl SourceFormat {
                     });
                 }
                 "sqlite" | "sqlite3" | "db" => return Ok(Self::Sqlite),
-                "bcfzip" => return Ok(Self::Bcfzip),
-                "flatopc" | "fopc" => return Ok(Self::FlatOpc),
-                "aasx" => return Ok(Self::Aasx),
                 "scad" => return Ok(Self::OpenScad),
                 "amf" => return Ok(Self::Amf),
-                "plmxml" => return Ok(Self::PlmXml),
-                "stepxml" | "stpx" => return Ok(Self::StepXml),
-                "qif" => return Ok(Self::Qif),
-                "b2mml" => return Ok(Self::B2mml),
-                "jdf" | "jmf" => return Ok(Self::Jdf),
                 "eml" => return Ok(Self::Eml),
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
@@ -3796,6 +3784,124 @@ const DATA_DOCUMENT_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Product and plant data exchanged between engineering tools: ACIS SAT
+/// bodies, BCF issue archives, Flat OPC packages, Asset Administration Shell
+/// packages, PLM XML, STEP XML, QIF measurement plans, B2MML, JDF job
+/// tickets, 3DXML, JT, Rhino 3DM and DWG drawings.
+///
+/// Only SAT is named by a file-name ending, tried after the systems biology
+/// endings and before the XML tooling endings, where its hand-written check
+/// stood; it has no extension arm of its own. The other formats are
+/// selected by their extension alone, once no file-name check has matched,
+/// exactly as their arms in the extension `match` of
+/// [`SourceFormat::detect`] selected them.
+const PRODUCT_DATA_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Sat,
+        name: "SAT",
+        file_names: &[],
+        suffixes: &[".sat"],
+        extensions: &[],
+        convert: crate::cad::sat::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Bcfzip,
+        name: "BCFZIP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["bcfzip"],
+        convert: crate::document::bcf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::FlatOpc,
+        name: "FLAT-OPC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["flatopc", "fopc"],
+        convert: crate::document::flatopc::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Aasx,
+        name: "AASX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["aasx"],
+        convert: crate::document::aasx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::PlmXml,
+        name: "PLMXML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["plmxml"],
+        convert: crate::document::plmxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::StepXml,
+        name: "STEPXML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["stepxml", "stpx"],
+        convert: crate::document::stepxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Qif,
+        name: "QIF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["qif"],
+        convert: crate::document::qif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::B2mml,
+        name: "B2MML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["b2mml"],
+        convert: crate::document::b2mml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Jdf,
+        name: "JDF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["jdf", "jmf"],
+        convert: crate::document::jdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::ThreeDXml,
+        name: "3DXML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["3dxml"],
+        convert: crate::document::threedxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Jt,
+        name: "JT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["jt"],
+        convert: crate::document::jt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Rhino3dm,
+        name: "3DM",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["3dm"],
+        convert: crate::document::rhino3dm::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Dwg,
+        name: "DWG",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["dwg"],
+        convert: crate::document::dwg::convert,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3908,6 +4014,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     DIAGRAM_FORMATS,
     IMAGE_FORMATS,
     DATA_DOCUMENT_FORMATS,
+    PRODUCT_DATA_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -5169,25 +5276,12 @@ impl std::fmt::Display for SourceFormat {
             Self::Simulation => "SIMULATION",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
-            Self::Bcfzip => "BCFZIP",
-            Self::FlatOpc => "FLAT-OPC",
-            Self::Aasx => "AASX",
             Self::OpenScad => "OPENSCAD",
             Self::Amf => "AMF",
-            Self::PlmXml => "PLMXML",
-            Self::StepXml => "STEPXML",
-            Self::Qif => "QIF",
-            Self::B2mml => "B2MML",
-            Self::Jdf => "JDF",
-            Self::Sat => "SAT",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
-            Self::Dwg => "DWG",
-            Self::Rhino3dm => "3DM",
-            Self::ThreeDXml => "3DXML",
             Self::Ipc2581 => "IPC2581",
-            Self::Jt => "JT",
             Self::Eml => "EML",
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
@@ -5210,6 +5304,19 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Sat
+            | Self::Bcfzip
+            | Self::FlatOpc
+            | Self::Aasx
+            | Self::PlmXml
+            | Self::StepXml
+            | Self::Qif
+            | Self::B2mml
+            | Self::Jdf
+            | Self::ThreeDXml
+            | Self::Jt
+            | Self::Rhino3dm
+            | Self::Dwg
             | Self::Csv
             | Self::Json
             | Self::JsonSeq
@@ -5766,17 +5873,8 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `sqlite` feature"
             )));
         }
-        SourceFormat::Bcfzip => crate::document::bcf::convert(input, options, sink)?,
-        SourceFormat::FlatOpc => crate::document::flatopc::convert(input, options, sink)?,
-        SourceFormat::Aasx => crate::document::aasx::convert(input, options, sink)?,
         SourceFormat::OpenScad => crate::document::openscad::convert(input, options, sink)?,
         SourceFormat::Amf => crate::cad::amf::convert(input, options, sink)?,
-        SourceFormat::PlmXml => crate::document::plmxml::convert(input, options, sink)?,
-        SourceFormat::StepXml => crate::document::stepxml::convert(input, options, sink)?,
-        SourceFormat::Qif => crate::document::qif::convert(input, options, sink)?,
-        SourceFormat::B2mml => crate::document::b2mml::convert(input, options, sink)?,
-        SourceFormat::Jdf => crate::document::jdf::convert(input, options, sink)?,
-        SourceFormat::Sat => crate::cad::sat::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
         #[cfg(feature = "mail")]
@@ -5793,11 +5891,7 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `mail` feature"
             )));
         }
-        SourceFormat::Dwg => crate::document::dwg::convert(input, options, sink)?,
-        SourceFormat::Rhino3dm => crate::document::rhino3dm::convert(input, options, sink)?,
-        SourceFormat::ThreeDXml => crate::document::threedxml::convert(input, options, sink)?,
         SourceFormat::Ipc2581 => crate::document::ipc2581::convert(input, options, sink)?,
-        SourceFormat::Jt => crate::document::jt::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
         #[cfg(feature = "dicom")]
         SourceFormat::Dicom | SourceFormat::DicomSr => {
@@ -5843,6 +5937,19 @@ pub(crate) fn convert_path_with(
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Sat
+        | SourceFormat::Bcfzip
+        | SourceFormat::FlatOpc
+        | SourceFormat::Aasx
+        | SourceFormat::PlmXml
+        | SourceFormat::StepXml
+        | SourceFormat::Qif
+        | SourceFormat::B2mml
+        | SourceFormat::Jdf
+        | SourceFormat::ThreeDXml
+        | SourceFormat::Jt
+        | SourceFormat::Rhino3dm
+        | SourceFormat::Dwg
         | SourceFormat::Csv
         | SourceFormat::Json
         | SourceFormat::JsonSeq
@@ -11336,5 +11443,103 @@ mod tests {
             JsonSeq,
             crate::document::json_seq::convert,
         );
+    }
+
+    #[test]
+    fn product_data_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = PRODUCT_DATA_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 13] = [
+            (Sat, "SAT", &[".sat"], &[]),
+            (Bcfzip, "BCFZIP", &[], &[]),
+            (FlatOpc, "FLAT-OPC", &[], &[]),
+            (Aasx, "AASX", &[], &[]),
+            (PlmXml, "PLMXML", &[], &[]),
+            (StepXml, "STEPXML", &[], &[]),
+            (Qif, "QIF", &[], &[]),
+            (B2mml, "B2MML", &[], &[]),
+            (Jdf, "JDF", &[], &[]),
+            (ThreeDXml, "3DXML", &[], &[]),
+            (Jt, "JT", &[], &[]),
+            (Rhino3dm, "3DM", &[], &[]),
+            (Dwg, "DWG", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. SAT had
+        // none: its file-name ending selects it.
+        let arms: [(&[&str], SourceFormat); 12] = [
+            (&["3dm"], Rhino3dm),
+            (&["jt"], Jt),
+            (&["3dxml"], ThreeDXml),
+            (&["dwg"], Dwg),
+            (&["bcfzip"], Bcfzip),
+            (&["flatopc", "fopc"], FlatOpc),
+            (&["aasx"], Aasx),
+            (&["plmxml"], PlmXml),
+            (&["stepxml", "stpx"], StepXml),
+            (&["qif"], Qif),
+            (&["b2mml"], B2mml),
+            (&["jdf", "jmf"], Jdf),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = PRODUCT_DATA_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        assert_eq!(format_of_extension("sat"), None);
+
+        // The SAT ending keeps its place among the file-name checks, and
+        // any ending wins over the extensions of the other formats.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 7] = [
+            ("body.sat", b"", Sat),
+            ("BODY.SAT", b"{}", Sat),
+            ("body.sbml.sat", b"", Sat),
+            ("body.xsd.sat", b"", Sat),
+            ("body.sat.sbml", b"", Sbml),
+            ("body.sat.xsd", b"", Xsd),
+            ("drawing.dwg.sat", b"", Sat),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn product_data_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 13] = [
+            ("sample.sat", Sat, crate::cad::sat::convert),
+            ("sample.bcfzip", Bcfzip, crate::document::bcf::convert),
+            ("sample.flatopc", FlatOpc, crate::document::flatopc::convert),
+            ("sample.aasx", Aasx, crate::document::aasx::convert),
+            ("sample.plmxml", PlmXml, crate::document::plmxml::convert),
+            ("sample.stepxml", StepXml, crate::document::stepxml::convert),
+            ("sample.qif", Qif, crate::document::qif::convert),
+            ("sample.b2mml", B2mml, crate::document::b2mml::convert),
+            ("sample.jdf", Jdf, crate::document::jdf::convert),
+            (
+                "sample.3dxml",
+                ThreeDXml,
+                crate::document::threedxml::convert,
+            ),
+            ("sample.jt", Jt, crate::document::jt::convert),
+            ("sample.3dm", Rhino3dm, crate::document::rhino3dm::convert),
+            ("sample.dwg", Dwg, crate::document::dwg::convert),
+        ];
+        assert_eq!(cases.len(), PRODUCT_DATA_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
     }
 }
