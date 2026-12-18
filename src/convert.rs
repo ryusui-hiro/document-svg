@@ -564,17 +564,6 @@ impl SourceFormat {
             match ext.as_str() {
                 "pdf" => return Ok(Self::Pdf),
                 "mspdi" => return Ok(Self::ProjectXml),
-                "ppt" => return Ok(Self::Ppt),
-                "pptx" | "pptm" | "potx" | "potm" | "ppsx" | "ppam" | "sldx" | "sldm" => {
-                    return Ok(Self::Pptx);
-                }
-                "xlsx" | "xlsm" | "xltx" | "xltm" | "xlam" => return Ok(Self::Xlsx),
-                "xlsb" => return Ok(Self::Xlsb),
-                "xls" | "xlt" | "xla" => return Ok(Self::Xls),
-                "accdb" | "accde" | "accdr" | "mdb" | "mde" | "mda" | "mdt" | "accdt" | "ade" => {
-                    return Ok(Self::Access);
-                }
-                "doc" => return Ok(Self::Doc),
                 // `.dot` is also Graphviz; identify an OLE Word template by
                 // its WordDocument stream before falling back to Graphviz.
                 "dot" => {
@@ -602,7 +591,6 @@ impl SourceFormat {
                     }
                     return Ok(Self::Asciidoc);
                 }
-                "docx" | "docm" | "dotx" | "dotm" => return Ok(Self::Docx),
                 "vsd" => {
                     if crate::document::legacy_visio::looks_like_legacy_visio(path) {
                         return Ok(Self::Vsd);
@@ -753,7 +741,6 @@ impl SourceFormat {
                 "d2" => return Ok(Self::D2),
                 "html" | "htm" | "xhtml" => return Ok(Self::Html),
                 "dbk" | "docbook" => return Ok(Self::Docbook),
-                "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
                 "nc3" | "cdf" => return Ok(Self::Netcdf),
                 "nc" => {
@@ -780,7 +767,6 @@ impl SourceFormat {
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
                 "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "rtf" => return Ok(Self::Rtf),
                 "xps" | "oxps" | "dwfx" => return Ok(Self::Xps),
                 "tif" | "tiff" => return Ok(Self::Tiff),
                 "jp2" | "j2k" | "j2c" | "jpc" | "jpx" => return Ok(Self::Jpeg2000),
@@ -807,7 +793,6 @@ impl SourceFormat {
                         Self::LsDyna
                     });
                 }
-                "pages" | "numbers" => return Ok(Self::Iwork),
                 "ipynb" => return Ok(Self::Jupyter),
                 "meshb" => return Ok(Self::Medit),
                 "medit" => return Ok(Self::Medit),
@@ -3301,6 +3286,113 @@ const SUBTITLE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Office documents: PowerPoint, Excel, Access and Word files, both the
+/// Open XML packages and the older binary files, RTF, Hangul HWPX and Apple
+/// iWork documents.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// Two extensions stay in that `match` because the content of the file
+/// decides them: `.dot` is a Word template or a Graphviz graph, and `.key`
+/// is a Keynote package or an LS-DYNA deck.
+const OFFICE_DOCUMENT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Pptx,
+        name: "PPTX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[
+            "pptx", "pptm", "potx", "potm", "ppsx", "ppam", "sldx", "sldm",
+        ],
+        convert: crate::ooxml::pptx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ppt,
+        name: "PPT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ppt"],
+        convert: crate::document::legacy_ppt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xlsx,
+        name: "XLSX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xlsx", "xlsm", "xltx", "xltm", "xlam"],
+        convert: crate::ooxml::xlsx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xlsb,
+        name: "XLSB",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xlsb"],
+        convert: crate::ooxml::xlsb::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xls,
+        name: "XLS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xls", "xlt", "xla"],
+        convert: crate::ooxml::xls::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Access,
+        name: "ACCESS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[
+            "accdb", "accde", "accdr", "mdb", "mde", "mda", "mdt", "accdt", "ade",
+        ],
+        convert: crate::document::access::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Docx,
+        name: "DOCX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["docx", "docm", "dotx", "dotm"],
+        convert: crate::ooxml::docx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Doc,
+        name: "DOC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["doc"],
+        convert: |input, options, sink| {
+            crate::document::legacy_doc::convert(input, options, "doc", sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Rtf,
+        name: "RTF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["rtf"],
+        convert: crate::document::rtf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Hwpx,
+        name: "HWPX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["hwpx"],
+        convert: crate::document::hwpx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Iwork,
+        name: "IWORK",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["pages", "numbers"],
+        convert: crate::document::iwork::convert,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3406,6 +3498,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     BUILD_REPORT_FORMATS,
     GENOME_ANNOTATION_FORMATS,
     SUBTITLE_FORMATS,
+    OFFICE_DOCUMENT_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4633,15 +4726,8 @@ impl std::fmt::Display for SourceFormat {
             Self::ProjectXml => "MS PROJECT XML",
             Self::Xml => "XML",
             Self::Reqif => "REQIF",
-            Self::Ppt => "PPT",
-            Self::Pptx => "PPTX",
-            Self::Xls => "XLS",
-            Self::Xlsb => "XLSB",
-            Self::Xlsx => "XLSX",
-            Self::Doc => "DOC",
             Self::Geopackage => "GEOPACKAGE",
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
-            Self::Docx => "DOCX",
             Self::Dxf => "DXF",
             Self::Gerber => "GERBER",
             Self::KicadPcb => "KICAD PCB",
@@ -4689,7 +4775,6 @@ impl std::fmt::Display for SourceFormat {
             Self::D2 => "D2",
             Self::Html => "HTML",
             Self::Docbook => "DOCBOOK",
-            Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
@@ -4707,10 +4792,8 @@ impl std::fmt::Display for SourceFormat {
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
-            Self::Iwork => "IWORK",
             Self::Dwg => "DWG",
             Self::Rhino3dm => "3DM",
-            Self::Access => "ACCESS",
             Self::ThreeDXml => "3DXML",
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
@@ -4727,7 +4810,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Odg => "ODG",
             Self::Vsd => "VSD",
             Self::Visio => "VISIO",
-            Self::Rtf => "RTF",
             Self::Xps => "XPS",
             Self::Tiff => "TIFF",
             Self::Jpeg2000 => "JPEG2000",
@@ -4756,6 +4838,17 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Pptx
+            | Self::Ppt
+            | Self::Xlsx
+            | Self::Xlsb
+            | Self::Xls
+            | Self::Access
+            | Self::Docx
+            | Self::Doc
+            | Self::Rtf
+            | Self::Hwpx
+            | Self::Iwork
             | Self::GeoJson
             | Self::GeoJsonSeq
             | Self::GeoRss
@@ -5180,18 +5273,11 @@ pub(crate) fn convert_path_with(
         SourceFormat::ProjectXml => crate::document::msproject::convert(input, options, sink)?,
         SourceFormat::Xml => crate::document::xml::convert(input, options, sink)?,
         SourceFormat::Reqif => crate::document::reqif::convert(input, options, sink)?,
-        SourceFormat::Pptx => crate::ooxml::pptx::convert(input, options, sink)?,
-        SourceFormat::Xls => crate::ooxml::xls::convert(input, options, sink)?,
-        SourceFormat::Xlsb => crate::ooxml::xlsb::convert(input, options, sink)?,
         #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
         SourceFormat::EsriAsciiGrid => {
             crate::geospatial::ascii_grid::convert(input, options, sink)?
         }
-        SourceFormat::Xlsx => crate::ooxml::xlsx::convert(input, options, sink)?,
-        SourceFormat::Docx => crate::ooxml::docx::convert(input, options, sink)?,
-        SourceFormat::Ppt => crate::document::legacy_ppt::convert(input, options, sink)?,
-        SourceFormat::Doc => crate::document::legacy_doc::convert(input, options, "doc", sink)?,
         SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, sink)?,
         SourceFormat::KicadPcb => crate::cad::kicad::convert(input, options, sink)?,
         SourceFormat::KicadSchLegacy => crate::cad::kicad_sch::convert(input, options, sink)?,
@@ -5278,7 +5364,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::D2 => crate::diagram::d2::convert(input, options, sink)?,
         SourceFormat::Html => crate::document::html::convert(input, options, sink)?,
         SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
-        SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
         SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
         SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
@@ -5324,10 +5409,8 @@ pub(crate) fn convert_path_with(
         SourceFormat::Ods => crate::document::ods::convert(input, options, sink)?,
         SourceFormat::Odp => crate::document::odp::convert(input, options, sink)?,
         SourceFormat::Odg => crate::document::odg::convert(input, options, sink)?,
-        SourceFormat::Iwork => crate::document::iwork::convert(input, options, sink)?,
         SourceFormat::Dwg => crate::document::dwg::convert(input, options, sink)?,
         SourceFormat::Rhino3dm => crate::document::rhino3dm::convert(input, options, sink)?,
-        SourceFormat::Access => crate::document::access::convert(input, options, sink)?,
         SourceFormat::ThreeDXml => crate::document::threedxml::convert(input, options, sink)?,
         SourceFormat::Ipc2581 => crate::document::ipc2581::convert(input, options, sink)?,
         SourceFormat::Jt => crate::document::jt::convert(input, options, sink)?,
@@ -5342,7 +5425,6 @@ pub(crate) fn convert_path_with(
                 crate::document::vsdx::convert(input, options, sink)?
             }
         }
-        SourceFormat::Rtf => crate::document::rtf::convert(input, options, sink)?,
         SourceFormat::Xps => crate::document::xps::convert(input, options, sink)?,
         SourceFormat::Tiff => crate::document::tiff::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
@@ -5404,6 +5486,17 @@ pub(crate) fn convert_path_with(
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Pptx
+        | SourceFormat::Ppt
+        | SourceFormat::Xlsx
+        | SourceFormat::Xlsb
+        | SourceFormat::Xls
+        | SourceFormat::Access
+        | SourceFormat::Docx
+        | SourceFormat::Doc
+        | SourceFormat::Rtf
+        | SourceFormat::Hwpx
+        | SourceFormat::Iwork
         | SourceFormat::GeoJson
         | SourceFormat::GeoJsonSeq
         | SourceFormat::GeoRss
@@ -9917,6 +10010,143 @@ mod tests {
             .unwrap_err()
             .to_string();
             assert!(error.contains("`pointcloud` feature"), "{error}");
+        }
+    }
+
+    /// Checks that each extension selects the format its arm in the
+    /// extension `match` of [`SourceFormat::detect`] selected before the
+    /// format moved into a descriptor, whatever the file holds and in any
+    /// letter case, and that no other descriptor lists the extension.
+    fn assert_extensions_select_like_their_arms(arms: &[(&[&str], SourceFormat)]) {
+        let directory = tempfile::tempdir().unwrap();
+        for (extensions, format) in arms {
+            for extension in *extensions {
+                let listed = FORMAT_FAMILIES
+                    .iter()
+                    .flat_map(|family| family.iter())
+                    .filter(|spec| spec.extensions.contains(extension))
+                    .map(|spec| spec.format)
+                    .collect::<Vec<_>>();
+                assert_eq!(listed, [*format], "{extension}");
+                assert!(
+                    !EXTENSION_CONTENT_RULES
+                        .iter()
+                        .any(|rule| rule.extensions.contains(extension)),
+                    "{extension}"
+                );
+                for (name, body) in [
+                    (format!("input.{extension}"), &b"{}"[..]),
+                    (format!("INPUT.{}", extension.to_ascii_uppercase()), b""),
+                    (format!("input.sbml.{extension}"), b"<sbml/>"),
+                ] {
+                    let path = directory.path().join(&name);
+                    fs::write(&path, body).unwrap();
+                    assert_eq!(SourceFormat::detect(&path).unwrap(), *format, "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn office_document_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = OFFICE_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 11] = [
+            (Pptx, "PPTX", &[], &[]),
+            (Ppt, "PPT", &[], &[]),
+            (Xlsx, "XLSX", &[], &[]),
+            (Xlsb, "XLSB", &[], &[]),
+            (Xls, "XLS", &[], &[]),
+            (Access, "ACCESS", &[], &[]),
+            (Docx, "DOCX", &[], &[]),
+            (Doc, "DOC", &[], &[]),
+            (Rtf, "RTF", &[], &[]),
+            (Hwpx, "HWPX", &[], &[]),
+            (Iwork, "IWORK", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 11] = [
+            (&["ppt"], Ppt),
+            (
+                &[
+                    "pptx", "pptm", "potx", "potm", "ppsx", "ppam", "sldx", "sldm",
+                ],
+                Pptx,
+            ),
+            (&["xlsx", "xlsm", "xltx", "xltm", "xlam"], Xlsx),
+            (&["xlsb"], Xlsb),
+            (&["xls", "xlt", "xla"], Xls),
+            (
+                &[
+                    "accdb", "accde", "accdr", "mdb", "mde", "mda", "mdt", "accdt", "ade",
+                ],
+                Access,
+            ),
+            (&["doc"], Doc),
+            (&["docx", "docm", "dotx", "dotm"], Docx),
+            (&["hwpx"], Hwpx),
+            (&["pages", "numbers"], Iwork),
+            (&["rtf"], Rtf),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = OFFICE_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, and the
+        // extensions whose format the content decides are still decided by
+        // the content.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 6] = [
+            ("slides.pptx.sbml", b"", Sbml),
+            ("report.docx.xsd", b"", Xsd),
+            ("test-book.xlsx.xml", b"", Junit),
+            ("graph.dot", b"digraph { a -> b }", Dot),
+            ("deck.key", b"*KEYWORD\n", LsDyna),
+            ("deck2.key", b"PK\x03\x04", Iwork),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn office_document_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 11] = [
+            ("sample_strict.pptx", Pptx, crate::ooxml::pptx::convert),
+            (
+                "sample_legacy.ppt",
+                Ppt,
+                crate::document::legacy_ppt::convert,
+            ),
+            ("xlsx_business.xlsx", Xlsx, crate::ooxml::xlsx::convert),
+            ("calamine_date.xlsb", Xlsb, crate::ooxml::xlsb::convert),
+            ("legacy_sample.xls", Xls, crate::ooxml::xls::convert),
+            ("sample.accdb", Access, crate::document::access::convert),
+            ("sample_strict.docx", Docx, crate::ooxml::docx::convert),
+            ("sample_legacy.doc", Doc, |input, options, sink| {
+                crate::document::legacy_doc::convert(input, options, "doc", sink)
+            }),
+            ("rtf_image.rtf", Rtf, crate::document::rtf::convert),
+            ("sample.hwpx", Hwpx, crate::document::hwpx::convert),
+            ("sample.pages", Iwork, crate::document::iwork::convert),
+        ];
+        assert_eq!(cases.len(), OFFICE_DOCUMENT_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
         }
     }
 }
