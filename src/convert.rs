@@ -456,36 +456,11 @@ impl SourceFormat {
         if filename.ends_with(".gbxml") || filename.ends_with(".gbxml.xml") {
             return Ok(Self::GbXml);
         }
-        if filename.ends_with(".fhir.xml") || filename.ends_with(".fhirxml") {
-            return Ok(Self::FhirXml);
-        }
-        if filename.ends_with(".oaipmh")
-            || filename.ends_with(".oai-pmh")
-            || filename.ends_with(".oai.xml")
-        {
-            return Ok(Self::OaiPmh);
-        }
-        if filename.ends_with(".xpdl") || filename.ends_with(".xpdl.xml") {
-            return Ok(Self::Xpdl);
-        }
-        if filename.ends_with(".cda")
-            || filename.ends_with(".cda.xml")
-            || filename.ends_with(".ccd.xml")
-        {
-            return Ok(Self::Cda);
-        }
-        if filename.ends_with(".iso20022.xml")
-            || filename.ends_with(".pain.xml")
-            || filename.ends_with(".pacs.xml")
-            || filename.ends_with(".camt.xml")
-        {
-            return Ok(Self::Iso20022);
+        if let Some(format) = format_of_file_name(EXCHANGE_RECORD_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(SYSTEMS_BIOLOGY_FORMATS, &filename) {
             return Ok(format);
-        }
-        if filename.ends_with(".xmlocel") || filename.ends_with(".ocel.xml") {
-            return Ok(Self::OcelXml);
         }
         if filename.ends_with(".idf") || filename.ends_with(".energyplus.idf") {
             return Ok(Self::EnergyPlusIdf);
@@ -2289,15 +2264,15 @@ const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
 /// SED-ML simulation descriptions, SBGN-ML maps, COMBINE (OMEX) archives,
 /// NeuroML models and BioPAX pathways.
 ///
-/// Their endings are tried in this order, after the CDA and ISO 20022
-/// names and before the OCEL XML names. Before they moved here, other
-/// checks stood between some of them (OCEL XML, EnergyPlus, RINEX, SAT,
-/// XDMF, PVD, FDS and AbiWord); trying those after the whole family picks
-/// the same format for every file name, because a name can only end with
-/// two endings when one of the endings ends with the other, and no ending
-/// here does that with an ending of those formats. None of the family has
-/// an extension of its own: the extension arms of [`SourceFormat::detect`]
-/// never named them.
+/// Their endings are tried in this order, after the exchange-record names
+/// ([`EXCHANGE_RECORD_FORMATS`]) and before the EnergyPlus names. Before
+/// they moved here, other checks stood between some of them (OCEL XML,
+/// EnergyPlus, RINEX, SAT, XDMF, PVD, FDS and AbiWord); trying those after
+/// the whole family picks the same format for every file name, because a
+/// name can only end with two endings when one of the endings ends with
+/// the other, and no ending here does that with an ending of those
+/// formats. None of the family has an extension of its own: the extension
+/// arms of [`SourceFormat::detect`] never named them.
 const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Sbml,
@@ -2407,6 +2382,63 @@ const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Records exchanged between organisations in XML: FHIR resources, OAI-PMH
+/// harvest responses, XPDL process definitions, CDA clinical documents,
+/// ISO 20022 financial messages and OCEL event logs.
+///
+/// Their endings are tried in this order, after the gbXML names and before
+/// the systems-biology names ([`SYSTEMS_BIOLOGY_FORMATS`]). Before they
+/// moved here, the systems-biology names stood between ISO 20022 and OCEL
+/// XML; trying them after the whole family picks the same format for every
+/// file name, because a name can only end with two endings when one of the
+/// endings ends with the other, and no ending here does that with an
+/// ending of those formats. None of the family has an extension of its
+/// own: the extension arms of [`SourceFormat::detect`] never named them.
+const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::FhirXml,
+        name: "FHIR-XML",
+        suffixes: &[".fhir.xml", ".fhirxml"],
+        extensions: &[],
+        convert: crate::document::fhir_xml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OaiPmh,
+        name: "OAIPMH",
+        suffixes: &[".oaipmh", ".oai-pmh", ".oai.xml"],
+        extensions: &[],
+        convert: crate::document::oaipmh::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xpdl,
+        name: "XPDL",
+        suffixes: &[".xpdl", ".xpdl.xml"],
+        extensions: &[],
+        convert: crate::document::xpdl::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cda,
+        name: "CDA",
+        suffixes: &[".cda", ".cda.xml", ".ccd.xml"],
+        extensions: &[],
+        convert: crate::document::cda::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Iso20022,
+        name: "ISO20022",
+        suffixes: &[".iso20022.xml", ".pain.xml", ".pacs.xml", ".camt.xml"],
+        extensions: &[],
+        convert: crate::document::iso20022::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OcelXml,
+        name: "OCEL-XML",
+        suffixes: &[".xmlocel", ".ocel.xml"],
+        extensions: &[],
+        convert: crate::document::ocel_xml::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2417,6 +2449,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     WEB_SERVICE_FORMATS,
     SYSTEMS_BIOLOGY_FORMATS,
     PUBLISHING_EXCHANGE_FORMATS,
+    EXCHANGE_RECORD_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3688,11 +3721,6 @@ impl std::fmt::Display for SourceFormat {
             Self::B2mml => "B2MML",
             Self::Jdf => "JDF",
             Self::GbXml => "GBXML",
-            Self::OaiPmh => "OAIPMH",
-            Self::Xpdl => "XPDL",
-            Self::Cda => "CDA",
-            Self::Iso20022 => "ISO20022",
-            Self::OcelXml => "OCEL-XML",
             Self::EnergyPlusIdf => "ENERGYPLUS-IDF",
             Self::EnergyPlusEpw => "ENERGYPLUS-EPW",
             Self::Rinex => "RINEX",
@@ -3762,7 +3790,6 @@ impl std::fmt::Display for SourceFormat {
             Self::TaxiiJson => "TAXII-JSON",
             Self::Coverage => "COVERAGE",
             Self::Lcov => "LCOV",
-            Self::FhirXml => "FHIR-XML",
             Self::Abaqus => "ABAQUS",
             Self::Nastran => "NASTRAN",
             Self::Op2 => "OP2",
@@ -3839,7 +3866,13 @@ impl std::fmt::Display for SourceFormat {
             | Self::Tmx
             | Self::Tbx
             | Self::Onix
-            | Self::Abiword => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Abiword
+            | Self::FhirXml
+            | Self::OaiPmh
+            | Self::Xpdl
+            | Self::Cda
+            | Self::Iso20022
+            | Self::OcelXml => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4281,11 +4314,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::B2mml => crate::document::b2mml::convert(input, options, sink)?,
         SourceFormat::Jdf => crate::document::jdf::convert(input, options, sink)?,
         SourceFormat::GbXml => crate::document::gbxml::convert(input, options, sink)?,
-        SourceFormat::OaiPmh => crate::document::oaipmh::convert(input, options, sink)?,
-        SourceFormat::Xpdl => crate::document::xpdl::convert(input, options, sink)?,
-        SourceFormat::Cda => crate::document::cda::convert(input, options, sink)?,
-        SourceFormat::Iso20022 => crate::document::iso20022::convert(input, options, sink)?,
-        SourceFormat::OcelXml => crate::document::ocel_xml::convert(input, options, sink)?,
         SourceFormat::EnergyPlusIdf => {
             crate::document::energyplus::convert_idf(input, options, sink)?
         }
@@ -4453,7 +4481,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, sink)?,
         SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
         SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
-        SourceFormat::FhirXml => crate::document::fhir_xml::convert(input, options, sink)?,
         SourceFormat::Org => crate::document::orgmode::convert(input, options, sink)?,
         SourceFormat::Po => crate::document::po::convert(input, options, sink)?,
         SourceFormat::Bib => crate::document::bib::convert(input, options, sink)?,
@@ -4525,7 +4552,13 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Tmx
         | SourceFormat::Tbx
         | SourceFormat::Onix
-        | SourceFormat::Abiword => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Abiword
+        | SourceFormat::FhirXml
+        | SourceFormat::OaiPmh
+        | SourceFormat::Xpdl
+        | SourceFormat::Cda
+        | SourceFormat::Iso20022
+        | SourceFormat::OcelXml => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -6334,6 +6367,92 @@ mod tests {
             ("sample.abw", Abiword, crate::document::abiword::convert),
         ];
         assert_eq!(cases.len(), PUBLISHING_EXCHANGE_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn exchange_record_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = EXCHANGE_RECORD_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 6] = [
+            (FhirXml, "FHIR-XML", &[".fhir.xml", ".fhirxml"], &[]),
+            (OaiPmh, "OAIPMH", &[".oaipmh", ".oai-pmh", ".oai.xml"], &[]),
+            (Xpdl, "XPDL", &[".xpdl", ".xpdl.xml"], &[]),
+            (Cda, "CDA", &[".cda", ".cda.xml", ".ccd.xml"], &[]),
+            (
+                Iso20022,
+                "ISO20022",
+                &[".iso20022.xml", ".pain.xml", ".pacs.xml", ".camt.xml"],
+                &[],
+            ),
+            (OcelXml, "OCEL-XML", &[".xmlocel", ".ocel.xml"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: its endings
+        // still win over later checks (the XML tooling, JUnit and coverage
+        // names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let cda = b"<?xml version=\"1.0\"?><ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 18] = [
+            ("PATIENT.FHIR.XML", b"{}", FhirXml),
+            ("patient.fhirxml", cda, FhirXml),
+            ("harvest.oaipmh", cda, OaiPmh),
+            ("harvest.oai.xml", cda, OaiPmh),
+            ("process.xpdl.xml", cda, Xpdl),
+            ("summary.cda", b"", Cda),
+            ("summary.ccd.xml", b"", Cda),
+            ("payment.pain.xml", cda, Iso20022),
+            ("statement.camt.xml", cda, Iso20022),
+            ("log.xmlocel", cda, OcelXml),
+            ("log.ocel.xml", cda, OcelXml),
+            ("test-summary.cda.xml", cda, Cda),
+            ("test-summary.xml", cda, Junit),
+            ("summary.cda.xsd", cda, Xsd),
+            ("summary.xsd.cda", b"", Cda),
+            ("summary.cda.sbml", cda, Sbml),
+            ("summary.cda.jacoco.xml", b"", Coverage),
+            ("summary.cda.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn exchange_record_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            (
+                "sample.fhir.xml",
+                FhirXml,
+                crate::document::fhir_xml::convert,
+            ),
+            ("sample.oaipmh", OaiPmh, crate::document::oaipmh::convert),
+            ("sample.xpdl", Xpdl, crate::document::xpdl::convert),
+            ("sample.cda", Cda, crate::document::cda::convert),
+            (
+                "sample.iso20022.xml",
+                Iso20022,
+                crate::document::iso20022::convert,
+            ),
+            (
+                "sample.xmlocel",
+                OcelXml,
+                crate::document::ocel_xml::convert,
+            ),
+        ];
+        assert_eq!(cases.len(), EXCHANGE_RECORD_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
