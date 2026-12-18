@@ -87,14 +87,9 @@ fn evidence_annotation(evidence: &SourceEvidence) -> Annotation {
     }
 }
 
+/// Two decimals, written the way every SVG writer here does (`crate::svg::number`).
 fn number(value: f64) -> String {
-    let text = format!("{value:.2}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" {
-        "0".into()
-    } else {
-        text.into()
-    }
+    crate::svg::number(value, 2)
 }
 
 /// The page around one piece of evidence, outlined, as SVG. Only drawn on
@@ -713,4 +708,24 @@ pub fn load_bundle(folder: &std::path::Path) -> Result<(WorkCard, Bundle), Strin
         return Err("changed: the card drawn in card.svg is not card.json".into());
     }
     Ok((card, bundle))
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::number;
+
+    #[test]
+    fn evidence_numbers_keep_two_decimals_and_stay_readable_svg() {
+        assert_eq!(number(12.345), "12.35");
+        assert_eq!(number(2.5), "2.5");
+        assert_eq!(number(3.0), "3");
+        assert_eq!(number(-0.001), "0");
+        // An exact half rounds away from zero, as in the page's own SVG.
+        assert_eq!(number(92.625), "92.63");
+        // So does a value a rounding error below a half (was `102.47`).
+        assert_eq!(number(102.475), "102.48");
+        assert_eq!(number(f64::NAN), "0");
+        assert_eq!(number(f64::INFINITY), "0");
+        assert_eq!(number(f64::NEG_INFINITY), "0");
+    }
 }
