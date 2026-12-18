@@ -963,8 +963,6 @@ impl SourceFormat {
                 "html" | "htm" | "xhtml" => return Ok(Self::Html),
                 "dbk" | "docbook" => return Ok(Self::Docbook),
                 "dif" => return Ok(Self::Dif),
-                "fa" | "fasta" | "fna" | "faa" => return Ok(Self::Fasta),
-                "fq" | "fastq" => return Ok(Self::Fastq),
                 "dita" | "ditamap" => return Ok(Self::Dita),
                 "pdb" | "ent" => return Ok(Self::Pdb),
                 "hwpx" => return Ok(Self::Hwpx),
@@ -1016,7 +1014,6 @@ impl SourceFormat {
                         Self::Vcard
                     });
                 }
-                "wig" | "wiggle" => return Ok(Self::Wig),
                 "vcard" => return Ok(Self::Vcard),
                 "rtf" => return Ok(Self::Rtf),
                 "xps" | "oxps" | "dwfx" => return Ok(Self::Xps),
@@ -1085,7 +1082,6 @@ impl SourceFormat {
                 }
                 "bedgraph" | "bg" => return Ok(Self::BedGraph),
                 "rst" | "rest" => return Ok(Self::Rst),
-                "sam" => return Ok(Self::Sam),
                 "iso19115" | "iso19139" | "gmd" => return Ok(Self::Iso19115),
                 "ubl" => return Ok(Self::Ubl),
                 "xbrl" | "xbrli" => return Ok(Self::Xbrl),
@@ -1097,13 +1093,6 @@ impl SourceFormat {
                 "xdp" => return Ok(Self::Xdp),
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
                 "s1000d" | "dmodule" => return Ok(Self::S1000d),
-                "maf" => return Ok(Self::Maf),
-                "nwk" | "newick" | "tree" => return Ok(Self::Newick),
-                "sto" | "stockholm" => return Ok(Self::Stockholm),
-                "aln" | "clustal" | "clustalw" => return Ok(Self::Clustal),
-                "nex" | "nexus" => return Ok(Self::Nexus),
-                "gb" | "gbk" | "genbank" => return Ok(Self::Genbank),
-                "embl" | "emb" => return Ok(Self::Embl),
                 "uniprot" | "swissprot" => return Ok(Self::Uniprot),
                 "ris" => return Ok(Self::Ris),
                 "org" => return Ok(Self::Org),
@@ -2482,6 +2471,94 @@ const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Sequence, alignment and phylogeny files from bioinformatics: FASTA and
+/// FASTQ sequences, WIG tracks, SAM alignments, MAF, Stockholm and Clustal
+/// multiple alignments, Newick and NEXUS trees, and GenBank and EMBL
+/// records.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Fasta,
+        name: "FASTA",
+        suffixes: &[],
+        extensions: &["fa", "fasta", "fna", "faa"],
+        convert: crate::document::fastx::convert_fasta,
+    },
+    FormatSpec {
+        format: SourceFormat::Fastq,
+        name: "FASTQ",
+        suffixes: &[],
+        extensions: &["fq", "fastq"],
+        convert: crate::document::fastx::convert_fastq,
+    },
+    FormatSpec {
+        format: SourceFormat::Wig,
+        name: "WIG",
+        suffixes: &[],
+        extensions: &["wig", "wiggle"],
+        convert: crate::document::wig::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sam,
+        name: "SAM",
+        suffixes: &[],
+        extensions: &["sam"],
+        convert: crate::document::sam::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Maf,
+        name: "MAF",
+        suffixes: &[],
+        extensions: &["maf"],
+        convert: crate::document::maf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Newick,
+        name: "NEWICK",
+        suffixes: &[],
+        extensions: &["nwk", "newick", "tree"],
+        convert: crate::document::newick::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Stockholm,
+        name: "STOCKHOLM",
+        suffixes: &[],
+        extensions: &["sto", "stockholm"],
+        convert: crate::document::stockholm::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Clustal,
+        name: "CLUSTAL",
+        suffixes: &[],
+        extensions: &["aln", "clustal", "clustalw"],
+        convert: crate::document::clustal::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Nexus,
+        name: "NEXUS",
+        suffixes: &[],
+        extensions: &["nex", "nexus"],
+        convert: crate::document::nexus::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Genbank,
+        name: "GENBANK",
+        suffixes: &[],
+        extensions: &["gb", "gbk", "genbank"],
+        convert: crate::document::genbank::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Embl,
+        name: "EMBL",
+        suffixes: &[],
+        extensions: &["embl", "emb"],
+        convert: crate::document::embl::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2494,6 +2571,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     PUBLISHING_EXCHANGE_FORMATS,
     EXCHANGE_RECORD_FORMATS,
     ENGINEERING_DATA_FORMATS,
+    BIOINFORMATICS_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3711,12 +3789,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Tecplot => "TECPLOT",
             Self::Ensight => "ENSIGHT",
             Self::Plot3d => "PLOT3D",
-            Self::Newick => "NEWICK",
-            Self::Stockholm => "STOCKHOLM",
-            Self::Clustal => "CLUSTAL",
-            Self::Nexus => "NEXUS",
-            Self::Genbank => "GENBANK",
-            Self::Embl => "EMBL",
             Self::Uniprot => "UNIPROT",
             Self::Ris => "RIS",
             Self::Spice => "SPICE",
@@ -3737,8 +3809,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Ubl => "UBL",
             Self::Xbrl => "XBRL",
             Self::Dif => "DIF",
-            Self::Fasta => "FASTA",
-            Self::Fastq => "FASTQ",
             Self::Dita => "DITA",
             Self::Pdb => "PDB",
             Self::Hwpx => "HWPX",
@@ -3790,7 +3860,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Vcalendar => "VCALENDAR",
             Self::Vcard => "VCARD",
             Self::Vcf => "VCF",
-            Self::Wig => "WIG",
             Self::Odt => "ODT",
             Self::Ods => "ODS",
             Self::Odp => "ODP",
@@ -3843,9 +3912,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Bed => "BED",
             Self::BedGraph => "BEDGRAPH",
             Self::Rst => "RST",
-            Self::Sam => "SAM",
             Self::S1000d => "S1000D",
-            Self::Maf => "MAF",
             Self::Org => "ORG",
             Self::Po => "PO",
             Self::Srt => "SRT",
@@ -3916,7 +3983,18 @@ impl std::fmt::Display for SourceFormat {
             | Self::Rinex
             | Self::Xdmf
             | Self::Pvd
-            | Self::Fds => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Fds
+            | Self::Fasta
+            | Self::Fastq
+            | Self::Wig
+            | Self::Sam
+            | Self::Maf
+            | Self::Newick
+            | Self::Stockholm
+            | Self::Clustal
+            | Self::Nexus
+            | Self::Genbank
+            | Self::Embl => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4312,8 +4390,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Ubl => crate::document::ubl::convert(input, options, sink)?,
         SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
         SourceFormat::Dif => crate::document::dif::convert(input, options, sink)?,
-        SourceFormat::Fasta => crate::document::fastx::convert_fasta(input, options, sink)?,
-        SourceFormat::Fastq => crate::document::fastx::convert_fastq(input, options, sink)?,
         SourceFormat::Dita => crate::document::dita::convert(input, options, sink)?,
         SourceFormat::Pdb => crate::document::pdb::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
@@ -4385,7 +4461,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Vcalendar => crate::document::ical::convert_vcalendar(input, options, sink)?,
         SourceFormat::Vcard => crate::document::vcard::convert(input, options, sink)?,
         SourceFormat::Vcf => crate::document::vcf::convert(input, options, sink)?,
-        SourceFormat::Wig => crate::document::wig::convert(input, options, sink)?,
         SourceFormat::Odt => crate::document::odt::convert(input, options, sink)?,
         SourceFormat::Ods => crate::document::ods::convert(input, options, sink)?,
         SourceFormat::Odp => crate::document::odp::convert(input, options, sink)?,
@@ -4483,15 +4558,7 @@ pub(crate) fn convert_path_with(
             crate::document::bed::BedFormat::BedGraph,
         )?,
         SourceFormat::Rst => crate::document::rst::convert(input, options, sink)?,
-        SourceFormat::Sam => crate::document::sam::convert(input, options, sink)?,
         SourceFormat::S1000d => crate::document::s1000d::convert(input, options, sink)?,
-        SourceFormat::Maf => crate::document::maf::convert(input, options, sink)?,
-        SourceFormat::Newick => crate::document::newick::convert(input, options, sink)?,
-        SourceFormat::Stockholm => crate::document::stockholm::convert(input, options, sink)?,
-        SourceFormat::Clustal => crate::document::clustal::convert(input, options, sink)?,
-        SourceFormat::Nexus => crate::document::nexus::convert(input, options, sink)?,
-        SourceFormat::Genbank => crate::document::genbank::convert(input, options, sink)?,
-        SourceFormat::Embl => crate::document::embl::convert(input, options, sink)?,
         SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
         SourceFormat::Ris => crate::document::ris::convert(input, options, sink)?,
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
@@ -4598,7 +4665,18 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Rinex
         | SourceFormat::Xdmf
         | SourceFormat::Pvd
-        | SourceFormat::Fds => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Fds
+        | SourceFormat::Fasta
+        | SourceFormat::Fastq
+        | SourceFormat::Wig
+        | SourceFormat::Sam
+        | SourceFormat::Maf
+        | SourceFormat::Newick
+        | SourceFormat::Stockholm
+        | SourceFormat::Clustal
+        | SourceFormat::Nexus
+        | SourceFormat::Genbank
+        | SourceFormat::Embl => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -6589,6 +6667,83 @@ mod tests {
             ("sample.fds", Fds, crate::document::fds::convert),
         ];
         assert_eq!(cases.len(), ENGINEERING_DATA_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn bioinformatics_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = BIOINFORMATICS_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 11] = [
+            (Fasta, "FASTA", &[], &["fa", "fasta", "fna", "faa"]),
+            (Fastq, "FASTQ", &[], &["fq", "fastq"]),
+            (Wig, "WIG", &[], &["wig", "wiggle"]),
+            (Sam, "SAM", &[], &["sam"]),
+            (Maf, "MAF", &[], &["maf"]),
+            (Newick, "NEWICK", &[], &["nwk", "newick", "tree"]),
+            (Stockholm, "STOCKHOLM", &[], &["sto", "stockholm"]),
+            (Clustal, "CLUSTAL", &[], &["aln", "clustal", "clustalw"]),
+            (Nexus, "NEXUS", &[], &["nex", "nexus"]),
+            (Genbank, "GENBANK", &[], &["gb", "gbk", "genbank"]),
+            (Embl, "EMBL", &[], &["embl", "emb"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let fasta = b">seq1\nACGT\n";
+        let cases: [(&str, &[u8], SourceFormat); 16] = [
+            ("READS.FASTA", b"{}", Fasta),
+            ("reads.fna", b"", Fasta),
+            ("reads.fq", fasta, Fastq),
+            ("signal.wiggle", fasta, Wig),
+            ("reads.sam", fasta, Sam),
+            ("blocks.maf", fasta, Maf),
+            ("species.tree", fasta, Newick),
+            ("family.sto", fasta, Stockholm),
+            ("family.clustalw", fasta, Clustal),
+            ("trees.nex", fasta, Nexus),
+            ("record.gbk", fasta, Genbank),
+            ("record.emb", fasta, Embl),
+            ("model.sbml.fasta", b"", Fasta),
+            ("reads.fasta.sbml", fasta, Sbml),
+            ("reads.fasta.xsd", fasta, Xsd),
+            ("reads.fasta.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn bioinformatics_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 11] = [
+            ("sample.fasta", Fasta, crate::document::fastx::convert_fasta),
+            ("sample.fastq", Fastq, crate::document::fastx::convert_fastq),
+            ("sample.wig", Wig, crate::document::wig::convert),
+            ("sample.sam", Sam, crate::document::sam::convert),
+            ("sample.maf", Maf, crate::document::maf::convert),
+            ("sample.nwk", Newick, crate::document::newick::convert),
+            ("sample.sto", Stockholm, crate::document::stockholm::convert),
+            ("sample.aln", Clustal, crate::document::clustal::convert),
+            ("sample.nex", Nexus, crate::document::nexus::convert),
+            ("sample.gb", Genbank, crate::document::genbank::convert),
+            ("sample.embl", Embl, crate::document::embl::convert),
+        ];
+        assert_eq!(cases.len(), BIOINFORMATICS_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
