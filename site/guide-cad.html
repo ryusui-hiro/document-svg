@@ -70,7 +70,7 @@
 <p>IFC building models are drawn as a shaded isometric view of their elements: walls, slabs and other products with tessellated or extruded geometry, placed where the model puts them. The report says what is not shown:</p>
 <div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">IFC materials, object properties, units, georeferencing, and project hierarchy are not displayed; mesh geometry is shaded with a neutral preview style</code></pre></div>
 <h2 id="meshes">Meshes</h2>
-<p>STL, OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part&#x27;s form is easy to read. Point-only PLY files keep their colours.</p>
+<p>OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part&#x27;s form is easy to read. Point-only PLY files keep their colours. STL is drawn as a cross-section through the middle of its height: holes stay open, the label gives the part&#x27;s size, and outlines that do not close (a mesh with a gap at that height) are drawn dashed and reported as a warning.</p>
 <p><code>reverse</code> can go the other way: SVG outlines are extruded into a printable mesh, which is handy for turning a logo or a sign into an STL:</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse logo.svg <span class="hl-o">--output</span> logo.stl</code></pre></div>
 <p>The report says <code>SVG vector contours were extruded into a 3D printable STL triangle mesh</code>.</p>
