@@ -7,17 +7,16 @@
 
 use std::cmp::Ordering;
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::BufReader;
 use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Page, SourceMeta};
-use crate::ooxml::sniff_image_mime;
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive, sniff_image_mime};
 
 const MAX_CBZ_ARCHIVE_ENTRIES: usize = 100_000;
 const MAX_CBZ_IMAGE_NAME_BYTES: usize = 8 * 1024 * 1024;
@@ -25,35 +24,38 @@ const MAX_CBZ_PAGE_PIXELS: u64 = 40_000_000;
 const MAX_CBZ_TOTAL_PIXELS: u64 = 100_000_000;
 const MAX_CBZ_PAGE_BYTES: u64 = 96 * 1024 * 1024;
 const MAX_CBZ_TOTAL_IMAGE_BYTES: u64 = 384 * 1024 * 1024;
+/// One image may expand to `MAX_CBZ_PAGE_BYTES` and all the images read
+/// together to `MAX_CBZ_TOTAL_IMAGE_BYTES`; the conversion options can lower
+/// both.
+const CBZ_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_CBZ_ARCHIVE_ENTRIES,
+    entry_bytes: MAX_CBZ_PAGE_BYTES,
+    total_bytes: MAX_CBZ_TOTAL_IMAGE_BYTES,
+};
 const MAX_CBZ_TOTAL_DATA_URI_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_CBZ_PAGE_DIMENSION: f64 = 1_000_000.0;
-
-struct ImageEntry {
-    index: usize,
-    name: String,
-    size: u64,
-}
 
 pub(crate) fn convert(
     path: &Path,
     options: &ConvertOptions,
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
-    let mut archive = ZipArchive::new(BufReader::new(File::open(path)?))?;
-    if archive.len() > MAX_CBZ_ARCHIVE_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "CBZ archive contains {} entries; maximum is {MAX_CBZ_ARCHIVE_ENTRIES}",
-            archive.len()
-        )));
-    }
+    // The page and total limits can only be lowered by the options.
+    let limits = ZipLimits {
+        entry_bytes: options.max_zip_entry_bytes.min(CBZ_ZIP_LIMITS.entry_bytes),
+        total_bytes: options.max_input_bytes.min(CBZ_ZIP_LIMITS.total_bytes),
+        ..CBZ_ZIP_LIMITS
+    };
+    let mut package =
+        ZipPackage::from_reader_with_limits(BufReader::new(File::open(path)?), limits)
+            .map_err(|error| invalid_archive("CBZ", error))?;
     let mut image_entries = Vec::new();
     let mut total_image_name_bytes = 0usize;
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index)?;
-        if entry.is_dir() || entry.is_symlink() {
+    for entry in package.entries()? {
+        if entry.is_dir || entry.is_symlink {
             continue;
         }
-        let name = entry.name()?;
+        let name = entry.name;
         if !is_comic_image_filename(&name) {
             continue;
         }
@@ -65,11 +67,7 @@ pub(crate) fn convert(
                 "CBZ image member names exceed {MAX_CBZ_IMAGE_NAME_BYTES} bytes"
             )));
         }
-        image_entries.push(ImageEntry {
-            index,
-            name: name.into_owned(),
-            size: entry.size(),
-        });
+        image_entries.push(name);
         if image_entries.len() > options.max_pages {
             return Err(Error::LimitExceeded(format!(
                 "CBZ contains more than {} image members",
@@ -77,57 +75,22 @@ pub(crate) fn convert(
             )));
         }
     }
-    image_entries.sort_by(|left, right| {
-        natural_cmp(&left.name, &right.name).then_with(|| left.name.cmp(&right.name))
-    });
+    image_entries.sort_by(|left, right| natural_cmp(left, right).then_with(|| left.cmp(right)));
     if image_entries.is_empty() {
         return Err(Error::InvalidInput(
             "CBZ archive contains no PNG or JPEG page images".into(),
         ));
     }
 
-    let page_limit = options.max_zip_entry_bytes.min(MAX_CBZ_PAGE_BYTES);
-    let total_input_limit = options.max_input_bytes.min(MAX_CBZ_TOTAL_IMAGE_BYTES);
-    let mut total_image_bytes = 0u64;
     let mut total_data_uri_bytes = 0u64;
     let mut total_pixels = 0u64;
     let mut unsupported_image_count = 0usize;
     let mut invalid_image_count = 0usize;
     let mut page_number = 0usize;
-    for image_entry in image_entries {
-        if image_entry.size > page_limit {
-            return Err(Error::LimitExceeded(format!(
-                "CBZ image '{}' is {} bytes; maximum is {page_limit}",
-                image_entry.name, image_entry.size
-            )));
-        }
-        let mut entry = archive.by_index(image_entry.index)?;
-        let capacity = usize::try_from(image_entry.size).map_err(|_| {
-            Error::LimitExceeded(format!(
-                "CBZ image '{}' does not fit in memory",
-                image_entry.name
-            ))
-        })?;
-        let mut bytes = Vec::with_capacity(capacity.min(8 * 1024 * 1024));
-        entry
-            .by_ref()
-            .take(page_limit.saturating_add(1))
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > page_limit {
-            return Err(Error::LimitExceeded(format!(
-                "CBZ image '{}' expanded beyond {page_limit} bytes",
-                image_entry.name
-            )));
-        }
-        total_image_bytes = total_image_bytes
-            .checked_add(bytes.len() as u64)
-            .ok_or_else(|| Error::LimitExceeded("CBZ image byte count overflowed".into()))?;
-        if total_image_bytes > total_input_limit {
-            return Err(Error::LimitExceeded(format!(
-                "CBZ image data exceeds {total_input_limit} bytes"
-            )));
-        }
-
+    for image_name in image_entries {
+        // Every image read counts towards the total, whether or not it turns
+        // out to be a page.
+        let bytes = package.read(&image_name)?;
         let mime = match sniff_image_mime(&bytes) {
             Some("image/png") => "image/png",
             Some("image/jpeg") => "image/jpeg",
@@ -153,7 +116,7 @@ pub(crate) fn convert(
         if width == 0 || height == 0 || pixels > MAX_CBZ_PAGE_PIXELS {
             return Err(Error::LimitExceeded(format!(
                 "CBZ image '{}' is {width}x{height}; maximum is {MAX_CBZ_PAGE_PIXELS} pixels",
-                image_entry.name
+                image_name
             )));
         }
         total_pixels = total_pixels
@@ -178,7 +141,7 @@ pub(crate) fn convert(
         if width_points > MAX_CBZ_PAGE_DIMENSION || height_points > MAX_CBZ_PAGE_DIMENSION {
             return Err(Error::LimitExceeded(format!(
                 "CBZ image '{}' page dimensions exceed the supported range",
-                image_entry.name
+                image_name
             )));
         }
 

@@ -110,25 +110,46 @@ impl ResolvedTheme {
     }
 }
 
-/// `#RGB` or `#RRGGBB` as upper-case `#RRGGBB`.
+/// `#RGB` or `#RRGGBB` as upper-case `#RRGGBB`, read with the crate's shared
+/// colour reader. Only these two forms are colours here: any other value is
+/// looked up as a theme colour name.
 pub(crate) fn hex_color(value: &str) -> Option<String> {
     let digits = value.strip_prefix('#')?;
-    if !digits
-        .chars()
-        .all(|character| character.is_ascii_hexdigit())
-    {
+    if !matches!(digits.len(), 3 | 6) || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    match digits.len() {
-        6 => Some(format!("#{}", digits.to_ascii_uppercase())),
-        3 => Some(format!(
-            "#{}",
-            digits
-                .chars()
-                .flat_map(|character| [character, character])
-                .collect::<String>()
-                .to_ascii_uppercase()
-        )),
-        _ => None,
+    crate::svg::color::parse_paint_color(value).map(crate::svg::color::hex_rgb)
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::hex_color;
+
+    #[test]
+    fn only_hash_and_three_or_six_hex_digits_are_a_colour() {
+        assert_eq!(hex_color("#2f5fd0").as_deref(), Some("#2F5FD0"));
+        assert_eq!(hex_color("#2F5FD0").as_deref(), Some("#2F5FD0"));
+        assert_eq!(hex_color("#a1c").as_deref(), Some("#AA11CC"));
+        // Everything else is left to the theme's colour names.
+        for value in [
+            "",
+            "#",
+            "2f5fd0",
+            "#2f5fd",
+            "#2f5fd0ff",
+            "#a1c8",
+            "#ggg",
+            "#+12",
+            " #a1c",
+            "#a1c ",
+            "red",
+            "primary",
+            "none",
+            "transparent",
+            "rgb(1,2,3)",
+            "#ａｂｃ",
+        ] {
+            assert_eq!(hex_color(value), None, "{value}");
+        }
     }
 }

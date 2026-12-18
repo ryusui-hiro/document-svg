@@ -27,6 +27,7 @@ docsvg fabricate --plan out/fabrication.json --set thickness=8 --output out-8mm
 
 ```text
 Part: 120.0000 x 60.0000 x 3.0000 mm, 1 body, 2 hole(s), volume 21365.2365 mm^3
+- Warning dxf-r12-units [profile.dxf]: DXF R12 tools may ignore or drop unit headers. Import as mm (fabrication.json frame.unit) and verify dimensions.
 Wrote fabrication.json (operation-history, fabrication-json): not read back
 Wrote part.stl (mesh, stl): read back within tolerance
 Wrote profile.dxf (profile2d, dxf): read back within tolerance
@@ -60,6 +61,17 @@ docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6m
 在 Blender 中选择“文件 → 导入 → glTF 2.0”，打开 `prop/part.glb`。将放置后的点 `(x, y, z)` 旋转为 `(x, z, -y)` 并换算成米，不镜像也不改变原点。回读时执行逆变换，按原公差检查单精度网格。默认仍导出 STL、DXF 和 SVG。
 
 节点的 `extras` 记录源图纸的 SHA-256 和对 `fabrication.json` 中轮廓及操作的引用，不含本地路径或图纸原文。修改参数不会改变单个零件的 `partId`，但图纸字节改变时会更新。GLB 本身不是参数化 CAD，请保留操作记录以便重新生成。
+
+| `extras` 键 | 值 |
+|---|---|
+| `partId` | `sha256:<源图纸 SHA-256>#part` |
+| `sourceSha256` | 生成操作记录所用图纸的 SHA-256 |
+| `recipe` | `fabrication.json` |
+| `contours`、`operations`、`creationOperation` | 指向操作记录的 JSON Pointer：轮廓、全部操作、生成实体的拉伸 |
+| `frameUnit`、`origin` | 操作记录的单位和原点 |
+| `placedAxes`、`metresPerUnit` | glTF 各轴的来源（`["x", "z", "-y"]`）和比例：glTF = (x, z, −y) × `metresPerUnit` |
+
+要回到操作记录的坐标系，取 (x, −z, y) 再除以 `metresPerUnit`。这是旋转而非镜像，因此面的顶点顺序不变，法向仍朝外。文件只含一个由位置和索引组成的网格，没有外部 URI、扩展、材质、纹理、法线或动画。docsvg 的测试按测试能检查的 glTF 2.0 规则（文件头、块长度与填充、缓冲区和视图长度、访问器 min/max、索引范围）检查文件，并独立回读；CI 不运行 Khronos glTF Validator 和 Blender。
 
 ## 尺寸、单位与坐标轴 {#units}
 
@@ -115,6 +127,8 @@ SVG 的 `px`、`pt` 和无单位长度是屏幕或页面单位，不是物理尺
 | `part.glb` | `mesh` | 以米为单位、Y 轴向上的闭合网格。按 glTF 2.0 导入。 |
 | `profile.dxf` | `profile2d` | 放置前的 2D 切割轮廓（DXF R12，设置了 `$INSUNITS`，孔在 `CUT_INNER` 图层，圆孔写为圆） |
 | `preview.svg` | `visual-preview` | 用于查看的俯视图，不是制造文件 |
+
+**请核对 DXF 的导入单位。** 将 `fabrication.json` 与原始轮廓一起保存，按 `frame.unit` 而非源图的单位导入。回读只检查刚写出的文件。有些 R12 工具会忽略 `$INSUNITS`，或在重新保存时丢弃 `$INSUNITS` 和 `$MEASUREMENT`，即使坐标不变。例如，宽 120 mm 的板用 `--unit in` 导出后，宽度数值约为 4.724409。按英寸导入，确认换算后为 120 mm，而不是 4.724409 mm。
 
 每个网格和 DXF 都会由一个与写出代码不共享任何代码的读取器从磁盘读回并测量：宽度、深度、厚度、体积、每条边是否连接两个方向一致的三角形，以及厚度一半处的截面，由它得到实体和孔的数量、每个孔的中心和直径。比较结果保存在 `result.outputs[].readback` 中；差值超过公差时状态为 `readback-failed`。不会写出 STEP 或其他 B-rep 实体（`capabilities.brep` 为 false）。
 

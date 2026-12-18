@@ -168,7 +168,8 @@ fn attach_odp_image(
         );
         return Ok(());
     };
-    let Some((width, height)) = crate::document::mhtml::image_dimensions(&bytes, mime) else {
+    let Some((width, height)) = crate::document::inline_image::image_dimensions(&bytes, mime)
+    else {
         push_odp_warning_once(warnings, "invalid ODP PNG/JPEG images were omitted");
         return Ok(());
     };
@@ -277,7 +278,8 @@ fn attach_odp_inline_image(
         );
         return Ok(());
     };
-    let Some((width, height)) = crate::document::mhtml::image_dimensions(&bytes, mime) else {
+    let Some((width, height)) = crate::document::inline_image::image_dimensions(&bytes, mime)
+    else {
         push_odp_warning_once(warnings, "invalid ODP inline PNG/JPEG image was omitted");
         return Ok(());
     };
@@ -1531,17 +1533,22 @@ fn parse_odf_length(value: &str) -> Option<f64> {
 }
 
 fn fmt(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    if rounded.fract().abs() < 1e-6 {
-        format!("{rounded:.0}")
-    } else {
-        format!("{rounded}")
-    }
+    crate::svg::number(value, 3)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coordinates_keep_three_decimals_and_stay_readable_svg() {
+        assert_eq!(fmt(12.0), "12");
+        assert_eq!(fmt(1.234_56), "1.235");
+        assert_eq!(fmt(0.5), "0.5");
+        assert_eq!(fmt(-0.0001), "0");
+        assert_eq!(fmt(f64::NAN), "0");
+        assert_eq!(fmt(f64::INFINITY), "0");
+    }
 
     #[derive(Default)]
     struct Pages(Vec<Page>);

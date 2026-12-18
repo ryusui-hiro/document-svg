@@ -50,12 +50,12 @@ fn text_angle(rotation: u16) -> Option<f64> {
     }
 }
 
-/// The width and height of the box a line of rotated text needs.
-fn rotated_text_box(text_width: f64, line_height: f64, angle: f64) -> (f64, f64) {
+/// Width and height of the axis-aligned bounds after rotation.
+fn rotated_box(width: f64, height: f64, angle: f64) -> (f64, f64) {
     let (sin, cos) = angle.to_radians().sin_cos();
     (
-        text_width * cos.abs() + line_height * sin.abs(),
-        text_width * sin.abs() + line_height * cos.abs(),
+        width * cos.abs() + height * sin.abs(),
+        width * sin.abs() + height * cos.abs(),
     )
 }
 
@@ -140,16 +140,35 @@ fn convert_package<R: Read + Seek>(
     }
     let workbook_xml = package.read(workbook_part)?;
     let workbook_relationships = package.relationships(workbook_part, options.max_xml_events)?;
-    let workbook = parse_workbook(&workbook_xml, options.max_xml_events)?;
+    // Bound workbook metadata and potential cross-sheet lookups independently
+    // of a small output budget. Keep the previous default sheet ceiling, and
+    // continue to honor an explicitly larger budget.
+    let max_sheets = options.max_pages.max(ConvertOptions::default().max_pages);
+    let workbook = parse_workbook(&workbook_xml, options.max_xml_events, max_sheets)?;
     if workbook.sheets.is_empty() {
         return Err(Error::InvalidInput(
             "XLSX declares no worksheets; xl/workbook.xml has an empty sheets list".into(),
         ));
     }
-    if workbook.sheets.len() > options.max_pages {
+    // Excel prints only the sheets that are not hidden. A workbook whose
+    // every sheet is hidden (Excel will not save one, but other tools do)
+    // prints them all rather than nothing.
+    let visible = workbook
+        .sheets
+        .iter()
+        .filter(|(name, _)| !workbook.sheet_states.contains_key(name))
+        .count();
+    let any_visible = visible != 0;
+    let printed = if any_visible {
+        visible
+    } else {
+        workbook.sheets.len()
+    };
+    // Each printed sheet needs at least one page. Actual pagination below
+    // also accounts for print regions, chart sheets and comment pages.
+    if printed > options.max_pages {
         return Err(Error::LimitExceeded(format!(
-            "XLSX contains {} worksheets; maximum is {}",
-            workbook.sheets.len(),
+            "XLSX prints {printed} sheets; maximum is {}",
             options.max_pages
         )));
     }
@@ -185,13 +204,6 @@ fn convert_package<R: Read + Seek>(
     )?;
     let mut warnings = Vec::new();
     let mut output_page_number = 0usize;
-    // Excel prints only the sheets that are not hidden. A workbook whose
-    // every sheet is hidden (Excel will not save one, but other tools do)
-    // prints them all rather than nothing.
-    let any_visible = workbook
-        .sheets
-        .iter()
-        .any(|(name, _)| !workbook.sheet_states.contains_key(name));
     for (name, relationship_id) in &workbook.sheets {
         let is_chart_sheet = workbook_relationships
             .relationship_type(relationship_id)
@@ -391,8 +403,9 @@ fn convert_package<R: Read + Seek>(
         // Built once per sheet: rebuilding it for every printed page made a
         // sheet of many merged ranges cost pages x merges.
         let index = SheetIndex::new(&sheet)?;
-        let mut continuation = MergeContinuation::default();
-        for (region_index, (region, print_scale)) in regions.iter().enumerate() {
+        let mut pending = HashMap::<usize, MergeContinuation>::new();
+        let first_page = output_page_number + 1;
+        for (region_index, planned) in regions.iter().enumerate() {
             output_page_number += 1;
             if output_page_number > options.max_pages {
                 return Err(Error::LimitExceeded(format!(
@@ -400,6 +413,7 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 )));
             }
+            let mut continuation = pending.remove(&region_index).unwrap_or_default();
             let page = sheet.render_region(
                 output_page_number,
                 &styles,
@@ -407,13 +421,18 @@ fn convert_package<R: Read + Seek>(
                 &grid,
                 &index,
                 &conditional_expression_results,
-                *region,
-                *print_scale,
+                planned.range,
+                planned.scale,
                 region_index + 1,
                 regions.len(),
-                regions.get(region_index + 1).map(|(next, _)| *next),
+                planned.below.map(|i| (regions[i].range, first_page + i)),
                 &mut continuation,
             )?;
+            if let Some(target) = planned.below
+                && !continuation.text.is_empty()
+            {
+                pending.insert(target, continuation);
+            }
             warnings.extend(page.warnings.iter().cloned());
             sink.consume(page)?;
         }
@@ -529,7 +548,7 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
         let font = styles.font(style.font_id);
         let line_height = font.size * LINE_HEIGHT_FACTOR;
         let height = if let Some(angle) = text_angle(style.rotation) {
-            rotated_text_box(text_width(&cell.value, font.size), line_height, angle).1 + 4.0
+            rotated_box(text_width(&cell.value, font.size), line_height, angle).1 + 4.0
         } else if style.rotation == STACKED_TEXT {
             font.size * STACKED_LINE_FACTOR * cell.value.chars().count() as f64 + 4.0
         } else if style.wrap_text {
@@ -769,6 +788,44 @@ fn fill_chart_series_from_cells(
     Ok(())
 }
 
+/// Do not infer a date axis by flattening a matrix or dropping hidden
+/// cells. A date and its observation must stay paired by source index.
+fn sparkline_range_len(reference: &str, sheet: &Sheet) -> Option<usize> {
+    let (name, range) = parse_series_reference(reference, Some(&sheet.name))?;
+    if name != sheet.name {
+        return None;
+    }
+    let rows = range.end_row - range.start_row;
+    let columns = range.end_column - range.start_column;
+    (rows == 0 || columns == 0).then_some(rows.max(columns) + 1)
+}
+
+fn sparkline_days(
+    reference: &str,
+    cells: &ReferenceCells,
+    sheet: &Sheet,
+    visible_only: bool,
+) -> Option<Vec<f64>> {
+    let count = sparkline_range_len(reference, sheet)?;
+    let dates = read_reference(cells, reference, Some(sheet), visible_only)?;
+    if count < 2 || dates.len() != count {
+        return None;
+    }
+    let first = dates[0].number?;
+    let mut offsets = Vec::with_capacity(count);
+    for date in dates {
+        let day = date.number?;
+        if day.fract() != 0.0
+            || !(0.0..=2_958_465.0).contains(&day)
+            || offsets.last().is_some_and(|last| day - first <= *last)
+        {
+            return None;
+        }
+        offsets.push(day - first);
+    }
+    Some(offsets)
+}
+
 /// Read the values of every sparkline of the sheet from its cells.
 #[allow(clippy::too_many_arguments)]
 fn fill_sparklines(
@@ -789,6 +846,14 @@ fn fill_sparklines(
                 .sparklines
                 .iter()
                 .map(|sparkline| sparkline.reference.clone())
+                // Count the date range once against the same reference budget.
+                .chain(
+                    group
+                        .date_reference
+                        .iter()
+                        .filter(|r| sparkline_range_len(r, sheet).is_some())
+                        .cloned(),
+                )
         })
         .collect::<Vec<_>>();
     if references.is_empty() {
@@ -809,11 +874,14 @@ fn fill_sparklines(
         .sparklines
         .iter()
         .map(|group| {
-            group
+            let days = group.date_reference.as_deref().and_then(|reference| {
+                sparkline_days(reference, &cells, sheet, !group.display_hidden)
+            });
+            let members = group
                 .sparklines
                 .iter()
                 .map(|sparkline| {
-                    read_reference(
+                    let values = read_reference(
                         &cells,
                         &sparkline.reference,
                         Some(sheet),
@@ -822,13 +890,19 @@ fn fill_sparklines(
                     .unwrap_or_default()
                     .into_iter()
                     .map(|cell| cell.number)
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+                    let aligned = days.is_some()
+                        && sparkline_range_len(&sparkline.reference, sheet) == Some(values.len());
+                    (values, aligned)
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (days, members)
         })
         .collect::<Vec<_>>();
-    for (group, group_values) in sheet.sparklines.iter_mut().zip(values) {
-        for (sparkline, values) in group.sparklines.iter_mut().zip(group_values) {
+    for (group, (days, group_values)) in sheet.sparklines.iter_mut().zip(values) {
+        group.day_offsets = days.unwrap_or_default();
+        for (sparkline, (values, aligned)) in group.sparklines.iter_mut().zip(group_values) {
+            sparkline.date_aligned = aligned;
             sparkline.values = values;
         }
     }
@@ -1021,7 +1095,7 @@ struct PrintTitles {
     columns: Option<(usize, usize)>,
 }
 
-fn parse_workbook(xml: &[u8], max_events: usize) -> Result<WorkbookInfo> {
+fn parse_workbook(xml: &[u8], max_events: usize, max_sheets: usize) -> Result<WorkbookInfo> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
@@ -1051,6 +1125,11 @@ fn parse_workbook(xml: &[u8], max_events: usize) -> Result<WorkbookInfo> {
                         sheet_states.insert(name.clone(), state);
                     }
                     if !relationship_id.is_empty() {
+                        if result.len() >= max_sheets {
+                            return Err(Error::LimitExceeded(format!(
+                                "XLSX declares more than {max_sheets} sheets"
+                            )));
+                        }
                         result.push((name, relationship_id));
                     }
                 }
@@ -1596,6 +1675,7 @@ impl Styles {
         let Some(format_code) = format_code else {
             return raw.to_owned();
         };
+        let format_code = conditional_date_section(value, format_code).unwrap_or(format_code);
         if is_excel_datetime_format(format_code) {
             return format_excel_datetime(value, format_code, self.date_1904);
         }
@@ -1611,6 +1691,9 @@ impl Styles {
             .get(&style.number_format_id)
             .map(String::as_str)
             .or_else(|| builtin_number_format(style.number_format_id))?;
+        if let Some(section) = conditional_date_section(value, format_code) {
+            return format_section_color(section);
+        }
         let sections = number_format_sections(format_code);
         let section = if value < 0.0 && sections.len() >= 2 {
             sections[1]
@@ -1687,6 +1770,59 @@ fn number_format_sections(format_code: &str) -> Vec<&str> {
     }
     sections.push(&format_code[start..]);
     sections
+}
+
+/// Custom dates such as Excel's 元年 workaround compare the stored serial
+/// (before rounding or applying the workbook epoch). Only handle an explicit
+/// leading test, optional second test and fallback. Never select the text slot.
+fn conditional_date_section(value: f64, format_code: &str) -> Option<&str> {
+    if !value.is_finite()
+        || value < 0.0
+        || !format_code.starts_with('[')
+        || !format_code.contains(['<', '>', '='])
+        || !format_code.contains(';')
+    {
+        return None;
+    }
+    let sections = number_format_sections(format_code);
+    if !(2..=4).contains(&sections.len())
+        || !sections.iter().take(3).any(|s| is_excel_datetime_format(s))
+    {
+        return None;
+    }
+    for (index, &section) in sections.iter().take(3).enumerate() {
+        let mut rest = section;
+        let mut matched = None;
+        while let Some(bracket) = rest.strip_prefix('[') {
+            let (token, tail) = bracket.split_once(']')?;
+            rest = tail;
+            // Skip locale, colour and elapsed-time directives.
+            let Some(op) = ["<=", ">=", "<>", "<", ">", "="]
+                .into_iter()
+                .find(|op| token.starts_with(op))
+            else {
+                continue;
+            };
+            let limit = token[op.len()..].trim().parse::<f64>().ok()?;
+            if matched.is_some() || index == 2 || !limit.is_finite() {
+                return None;
+            }
+            matched = Some(match op {
+                "<=" => value <= limit,
+                ">=" => value >= limit,
+                "<>" => value != limit,
+                "<" => value < limit,
+                ">" => value > limit,
+                _ => value == limit,
+            });
+        }
+        match matched {
+            Some(true) => return Some(section),
+            Some(false) => continue,
+            None => return (index > 0).then_some(section),
+        }
+    }
+    None
 }
 
 /// One piece of a number-format section.
@@ -2205,6 +2341,14 @@ fn is_excel_datetime_format(format_code: &str) -> bool {
         .chars()
         .any(|character| matches!(character, 'y' | 'd' | 'h' | 's'))
         || format_code.to_ascii_lowercase().contains("[h]")
+        // A form may keep the month and day in separate cells. Recognize
+        // a complete era/year pattern (including ggg with a literal 元年),
+        // not individual letters in General,
+        // G/標準, scientific notation or literal labels on numeric IDs.
+        || matches!(
+            probe.split(';').next(),
+            Some("ge" | "gee" | "gge" | "ggee" | "ggg" | "ggge" | "gggee")
+        )
 }
 
 fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> String {
@@ -2738,8 +2882,15 @@ struct MergeRange {
     end_column: usize,
 }
 
-/// Only the first `<sheetView>` counts: it is the one Excel opens with.
+// A workbook can declare multiple window views. Flag any RTL request once
+// per sheet, independently of grid lines and per-cell reading order.
 fn apply_sheet_view(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
+    const RTL_WARNING: &str = "XLSX sheetView rightToLeft is unsupported: columns and drawings are laid out left-to-right even on sheets with a right-to-left view";
+    if attribute(start, b"rightToLeft").is_some_and(|value| value == "1" || value == "true")
+        && !sheet.warnings.iter().any(|warning| warning == RTL_WARNING)
+    {
+        sheet.warnings.push(RTL_WARNING.into());
+    }
     if sheet.show_grid_lines {
         sheet.show_grid_lines = !attribute(start, b"showGridLines")
             .is_some_and(|value| value == "0" || value == "false");
@@ -2787,6 +2938,7 @@ struct SheetGrid {
 
 #[derive(Clone, Debug)]
 struct PrintSetup {
+    over_then_down: bool,
     enabled: bool,
     paper_width: f64,
     paper_height: f64,
@@ -2818,6 +2970,7 @@ impl Default for PrintSetup {
     fn default() -> Self {
         Self {
             enabled: false,
+            over_then_down: false,
             paper_width: 612.0,
             paper_height: 792.0,
             margin_left: 0.7 * 72.0,
@@ -3027,7 +3180,7 @@ fn parse_sheet(
         }
         buffer.clear();
     }
-    sheet.conditional_rules = parse_conditional_rules(xml, max_events)?;
+    sheet.conditional_rules = parse_conditional_rules(xml, max_events, &mut sheet.warnings)?;
     (sheet.row_breaks, sheet.column_breaks) = parse_manual_page_breaks(xml, max_events)?;
     sheet.print_setup = parse_print_setup(xml, max_events)?;
     sheet.header_footer = parse_header_footer(xml, max_events)?;
@@ -4352,8 +4505,22 @@ struct ConditionalRuleBuilder {
     extension_id: String,
 }
 
-fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<ConditionalRule>> {
-    let mut reader = Reader::from_reader(xml);
+fn parse_conditional_rules(
+    xml: &[u8],
+    max_events: usize,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<ConditionalRule>> {
+    use quick_xml::name::{Namespace, ResolveResult};
+    const X14: &[u8] = b"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+    const XM: &[u8] = b"http://schemas.microsoft.com/office/excel/2006/main";
+    let mut reader = quick_xml::NsReader::from_reader(xml);
+    // Unlike legacy rules, x14 icon sets can exist only in the extension
+    // list. Their xm:sqref follows the rules, not an attribute on the parent.
+    let mut x14_group = false;
+    let mut has_icons = false;
+    let mut capture_range = false;
+    let mut icon_groups = 0usize;
+    let mut icon_ranges = Vec::new();
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut stack = Vec::<String>::new();
@@ -4376,6 +4543,24 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) if stack.iter().any(|item| item == "extLst") => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                let ns = reader.resolver().resolve_element(start.name()).0;
+                match (stack.len(), name.as_str(), ns) {
+                    (4, "conditionalFormatting", ResolveResult::Bound(Namespace(X14)))
+                        if stack[0] == "worksheet"
+                            && stack[1] == "extLst"
+                            && stack[2] == "ext"
+                            && stack[3] == "conditionalFormattings" =>
+                    {
+                        x14_group = true;
+                    }
+                    (5, "cfRule", ResolveResult::Bound(Namespace(X14))) if x14_group => {
+                        has_icons |= attribute(&start, b"type").as_deref() == Some("iconSet");
+                    }
+                    (5, "sqref", ResolveResult::Bound(Namespace(XM))) if has_icons => {
+                        capture_range = true
+                    }
+                    _ => {}
+                }
                 extended_data_bar_event(&start, &name, &stack, &mut extended_rule);
                 capture_id = name == "id" && builder.is_some();
                 stack.push(name);
@@ -4383,6 +4568,18 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
             Event::Empty(start) if stack.iter().any(|item| item == "extLst") => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 extended_data_bar_event(&start, &name, &stack, &mut extended_rule);
+            }
+            Event::Text(text) if capture_range && stack.len() == 6 => {
+                // Bound the worksheet-level diagnostic, repeated on its pages.
+                if icon_ranges.len() < 8 {
+                    for range in decode_xlsx_text(&text, "conditional-format range")?
+                        .split_whitespace()
+                        .filter_map(parse_merge_range)
+                        .take(8 - icon_ranges.len())
+                    {
+                        icon_ranges.push(cell_range_reference(range));
+                    }
+                }
             }
             Event::Text(text) if capture_id => {
                 if let Some(builder) = builder.as_mut() {
@@ -4431,6 +4628,14 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
             }
             Event::End(end) => {
                 capture_id = false;
+                if stack.len() == 6 {
+                    capture_range = false;
+                }
+                if x14_group && stack.len() == 5 {
+                    icon_groups += usize::from(has_icons);
+                    x14_group = false;
+                    has_icons = false;
+                }
                 if stack.iter().any(|item| item == "extLst")
                     && local_name(end.name().as_ref()) == b"cfRule"
                     && let Some((id, bar)) = extended_rule.take()
@@ -4461,6 +4666,14 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
             _ => {}
         }
         buffer.clear();
+    }
+    if icon_groups > 0 {
+        let examples = if icon_ranges.is_empty() {
+            String::new()
+        } else {
+            format!(" (including {})", icon_ranges.join(", "))
+        };
+        warnings.push(format!("XLSX worksheet has {icon_groups} conditional-format group(s) with x14 iconSet rules{examples}; extended icon rules were not applied"));
     }
     for (rule, id) in &mut output {
         if let ConditionalRuleKind::DataBar {
@@ -4590,6 +4803,8 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) | Event::Empty(start) => match local_name(start.name().as_ref()) {
                 b"pageSetup" => {
+                    setup.over_then_down =
+                        attribute(&start, b"pageOrder").as_deref() == Some("overThenDown");
                     setup.enabled = true;
                     let paper_size = parse_i64(attribute(&start, b"paperSize"), 1).max(1) as u32;
                     (setup.paper_width, setup.paper_height) = excel_paper_size(paper_size);
@@ -5245,7 +5460,14 @@ fn interpolate_hex_color(first: &str, second: &str, ratio: f64) -> String {
     format!("#{:02X}{:02X}{:02X}", mixed[0], mixed[1], mixed[2])
 }
 
-/// At most one adjacent row region ahead. Keep the original sheet-space
+struct PrintRegion {
+    range: MergeRange,
+    scale: f64,
+    /// Sheet-local output index of the page directly below in this print area.
+    below: Option<usize>,
+}
+
+/// At most one adjacent row region ahead per column stripe. Keep the original sheet-space
 /// positions and clip; never scan all the merges again for each page.
 #[derive(Default)]
 struct MergeContinuation {
@@ -5476,7 +5698,7 @@ impl Sheet {
         &self,
         drawing_objects: &[DrawingObject],
         max_regions: usize,
-    ) -> Option<Vec<(MergeRange, f64)>> {
+    ) -> Option<Vec<PrintRegion>> {
         let (drawing_max_row, drawing_max_column) = self.drawing_extent(drawing_objects);
         let full = MergeRange {
             start_row: 1,
@@ -5491,6 +5713,7 @@ impl Sheet {
         };
         let mut regions = Vec::new();
         for area in areas {
+            let first = regions.len();
             let area_width = (area.start_column..=area.end_column)
                 .map(|index| self.column_width(index))
                 .sum::<f64>();
@@ -5538,16 +5761,33 @@ impl Sheet {
                         if regions.len() >= max_regions {
                             return None;
                         }
-                        regions.push((
-                            MergeRange {
+                        regions.push(PrintRegion {
+                            range: MergeRange {
                                 start_row,
                                 start_column,
                                 end_row,
                                 end_column,
                             },
                             scale,
-                        ));
+                            below: None,
+                        });
                     }
+                }
+            }
+            // Do not transpose a rectangular grid: the cell budget can make
+            // row boundaries differ between wide and narrow column stripes.
+            if self.print_setup.over_then_down {
+                regions[first..]
+                    .sort_unstable_by_key(|page| (page.range.start_row, page.range.start_column));
+                let mut next = HashMap::new();
+                for (index, page) in regions.iter_mut().enumerate().skip(first).rev() {
+                    page.below = next.insert(page.range.start_column, index);
+                }
+            } else {
+                // The default column-major order already visits adjacent rows
+                // consecutively. The merge guard checks the column bounds.
+                for index in first..regions.len().saturating_sub(1) {
+                    regions[index].below = Some(index + 1);
                 }
             }
         }
@@ -5558,7 +5798,11 @@ impl Sheet {
                     .sum(),
                 (1..=full.end_row).map(|index| self.row_height(index)).sum(),
             );
-            regions.push((full, scale));
+            regions.push(PrintRegion {
+                range: full,
+                scale,
+                below: None,
+            });
         }
         Some(regions)
     }
@@ -5576,7 +5820,7 @@ impl Sheet {
         print_scale: f64,
         region_index: usize,
         region_count: usize,
-        next_region: Option<MergeRange>,
+        below: Option<(MergeRange, usize)>,
         continuation: &mut MergeContinuation,
     ) -> Result<Page> {
         let region_cells = (region.end_row - region.start_row + 1)
@@ -6031,7 +6275,7 @@ impl Sheet {
                 // puts it. Stacked letters are centred on one column.
                 let placements = if let Some(angle) = angle {
                     let (box_width, box_height) =
-                        rotated_text_box(text_width(&cell.value, font.size), line_height, angle);
+                        rotated_box(text_width(&cell.value, font.size), line_height, angle);
                     let cx = match anchor {
                         TextAnchor::Start => x + 3.0 + indent + icon_width + box_width / 2.0,
                         TextAnchor::Middle => x + cell_width / 2.0,
@@ -6147,7 +6391,7 @@ impl Sheet {
                         && end_column <= region.end_column
                         && self.print_titles.rows.is_none()
                         && self.print_titles.columns.is_none()
-                        && next_region.is_some_and(|next| {
+                        && below.is_some_and(|(next, _)| {
                             next.start_row == region.end_row + 1
                                 && next.start_column == region.start_column
                                 && next.end_column == region.end_column
@@ -6166,7 +6410,11 @@ impl Sheet {
                         );
                     }
                     let (target, shift_y, page_number) = if carry {
-                        (&mut continuation.text, -bottom, page_number + 1)
+                        (
+                            &mut continuation.text,
+                            -bottom,
+                            below.expect("carry requires a lower page").1,
+                        )
                     } else {
                         (&mut text_nodes, shift_y, page_number)
                     };
@@ -6211,6 +6459,11 @@ impl Sheet {
                 let cell_height = row_positions[row + 1] - row_positions[row];
                 if cell_width <= 0.0 || cell_height <= 0.0 {
                     continue;
+                }
+                if group.date_reference.is_some() && group.dates_for(sparkline).is_none() {
+                    page.warn(format!(
+                        "XLSX sparkline at row {row}, column {column}: unsupported date axis; using equal spacing instead. Expected complete same-sheet line or column data and matching strictly increasing whole-day dates in left-to-right mode."
+                    ));
                 }
                 page.nodes.extend(render_sparkline(
                     group,
@@ -6363,6 +6616,7 @@ impl Sheet {
         // Pictures, shapes and charts are cut at page breaks, as Excel prints
         // them: one that crosses a break shows its top part on one page and
         // the rest on the next, instead of running into the margins of both.
+        const OPEN: f64 = 100_000.0;
         let mut drawing_nodes = Vec::new();
         for (index, object) in drawing_objects.iter().enumerate() {
             let anchor_rectangle = object.anchor.rectangle(column_positions, row_positions);
@@ -6371,10 +6625,30 @@ impl Sheet {
             let ((from_row, from_column), _) = object.anchor.cell_span();
             let drawing_row = from_row + 1;
             let drawing_column = from_column + 1;
-            let row_in_body =
-                y + object_height >= origin_y && y <= row_positions[region.end_row + 1];
-            let column_in_body =
-                x + object_width >= origin_x && x <= column_positions[region.end_column + 1];
+            // render_object turns a picture about its centre. Test that footprint
+            // against the body, keeping the original anchor for titles and paint.
+            let rotated_picture = matches!(object.content, DrawingContent::Picture { .. })
+                && object.rotation.abs() > 1e-9
+                && object_width > 0.0
+                && object_height > 0.0;
+            let (row_in_body, column_in_body, clip_left, clip_top) = if rotated_picture {
+                let (w, h) = rotated_box(object_width, object_height, object.rotation);
+                let left = x + (object_width - w) / 2.0;
+                let top = y + (object_height - h) / 2.0;
+                (
+                    top + h > origin_y && top < row_positions[region.end_row + 1],
+                    left + w > origin_x && left < column_positions[region.end_column + 1],
+                    title_width > 0.0 && left < origin_x,
+                    title_height > 0.0 && top < origin_y,
+                )
+            } else {
+                (
+                    y + object_height >= origin_y && y <= row_positions[region.end_row + 1],
+                    x + object_width >= origin_x && x <= column_positions[region.end_column + 1],
+                    false,
+                    false,
+                )
+            };
             let row_in_title = repeated_rows
                 .is_some_and(|(start, end)| drawing_row >= start && drawing_row <= end);
             let column_in_title = repeated_columns
@@ -6415,13 +6689,24 @@ impl Sheet {
             if nodes.is_empty() {
                 continue;
             }
-            if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
+            // On continuation pages, a spill from the previous body must not
+            // paint behind the repeated titles. The group clip precedes its translation.
+            let clip_left = clip_left && !column_in_title;
+            let clip_top = clip_top && !row_in_title;
+            let body_clip = (clip_left || clip_top).then(|| {
+                let id = format!("drawing-body-{page_number}-{}", index + 1);
+                let left = if clip_left { title_width } else { -OPEN };
+                let top = if clip_top { title_height } else { -OPEN };
+                drawing_clip(&mut page, &id, left, top, width + OPEN, height + OPEN);
+                id
+            });
+            if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 || body_clip.is_some() {
                 drawing_nodes.push(Node::Group {
                     id: format!("drawing-region-{page_number}-{}", index + 1),
                     nodes,
                     transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
                     opacity: 1.0,
-                    clip_id: None,
+                    clip_id: body_clip,
                     meta: SourceMeta {
                         kind: "worksheet-drawing-region".into(),
                         source_id: object.name.clone(),
@@ -6436,7 +6721,6 @@ impl Sheet {
             // Cut only where the page meets another page. On the outer edges
             // of the sheet a chart's axis labels may sit a little outside its
             // frame, and nothing on the sheet lies beyond them.
-            const OPEN: f64 = 100_000.0;
             let last_column = column_positions.len().saturating_sub(2);
             let last_row = row_positions.len().saturating_sub(2);
             let left = if region.start_column > 1 { 0.0 } else { -OPEN };
@@ -6452,21 +6736,7 @@ impl Sheet {
                 height + OPEN
             };
             let clip_id = format!("sheet-drawings-{page_number}");
-            page.clips.push(crate::ir::ClipPath {
-                id: clip_id.clone(),
-                d: format!(
-                    "M {} {} H {} V {} H {} Z",
-                    fmt(left),
-                    fmt(top),
-                    fmt(right),
-                    fmt(bottom),
-                    fmt(left)
-                ),
-                transform: IDENTITY,
-                fill_rule: "nonzero".into(),
-                parent_id: None,
-                additional_paths: Vec::new(),
-            });
+            drawing_clip(&mut page, &clip_id, left, top, right, bottom);
             page.nodes.push(Node::Group {
                 id: format!("sheet-drawings-group-{page_number}"),
                 nodes: drawing_nodes,
@@ -6694,6 +6964,24 @@ fn append_borders(
             });
         }
     }
+}
+
+fn drawing_clip(page: &mut Page, id: &str, left: f64, top: f64, right: f64, bottom: f64) {
+    page.clips.push(crate::ir::ClipPath {
+        id: id.into(),
+        d: format!(
+            "M {} {} H {} V {} H {} Z",
+            fmt(left),
+            fmt(top),
+            fmt(right),
+            fmt(bottom),
+            fmt(left)
+        ),
+        transform: IDENTITY,
+        fill_rule: "nonzero".into(),
+        parent_id: None,
+        additional_paths: Vec::new(),
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7020,10 +7308,7 @@ fn decode_xlsx_reference(
 }
 
 fn fmt(value: f64) -> String {
-    format!("{value:.4}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
+    crate::svg::number(value, 4)
 }
 
 fn deduplicate(values: Vec<String>) -> Vec<String> {
@@ -7039,6 +7324,32 @@ fn deduplicate(values: Vec<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extended_icon_rules_warn_by_worksheet_not_by_cell() {
+        let xml = r#"<worksheet xmlns:a="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:b="http://schemas.microsoft.com/office/excel/2006/main">
+          <extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><a:conditionalFormattings>
+            <a:conditionalFormatting><a:cfRule type="iconSet"><a:iconSet iconSet="3Stars"/></a:cfRule><b:sqref>B2:B5 D2:D5</b:sqref></a:conditionalFormatting>
+            <a:conditionalFormatting><a:cfRule type="dataBar"><a:dataBar/></a:cfRule><b:sqref>A1:A2</b:sqref></a:conditionalFormatting>
+            <a:conditionalFormatting><a:cfRule type="iconSet"><a:iconSet custom="1"><a:cfIcon iconSet="NoIcons" iconId="0"/></a:iconSet></a:cfRule><b:sqref>F2:F6</b:sqref></a:conditionalFormatting>
+          </a:conditionalFormattings></ext></extLst></worksheet>"#;
+        let mut warnings = vec![];
+        assert!(
+            parse_conditional_rules(xml.as_bytes(), 1000, &mut warnings)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("B2:B5, D2:D5, F2:F6"));
+        assert!(warnings[0].contains("x14 iconSet"));
+        warnings.clear();
+        let other = xml.replace(
+            "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main",
+            "urn:other",
+        );
+        parse_conditional_rules(other.as_bytes(), 1000, &mut warnings).unwrap();
+        assert!(warnings.is_empty());
+    }
 
     #[test]
     fn phonetic_guides_are_not_part_of_cell_text() {
@@ -7118,6 +7429,71 @@ mod tests {
     }
 
     #[test]
+    fn selects_conditional_date_sections_on_raw_serials() {
+        let style = CellStyle {
+            number_format_id: 200,
+            ..CellStyle::default()
+        };
+        for offset in [0, 1462] {
+            let mut styles = Styles {
+                date_1904: offset != 0,
+                ..Styles::default()
+            };
+            let serial = |n: i32| (n - offset).to_string();
+            let era = r#"ggge"年"m"月"d"日""#;
+            styles.custom_number_formats.insert(
+                200,
+                format!(
+                    r#"[<={}][$-ja-JP]{era};[>={}]{era};ggg"元年"m"月"d"日";@"#,
+                    serial(43585),
+                    serial(43831)
+                ),
+            );
+            for (day, expected) in [
+                (43585, "平成31年4月30日"),
+                (43586, "令和元年5月1日"),
+                (43593, "令和元年5月8日"),
+                (43830, "令和元年12月31日"),
+                (43831, "令和2年1月1日"),
+            ] {
+                assert_eq!(styles.format_value(&serial(day), &style), expected);
+            }
+            styles.custom_number_formats.insert(200, era.into());
+            assert_eq!(styles.format_value(&serial(43593), &style), "令和1年5月8日");
+        }
+    }
+
+    #[test]
+    fn conditional_dates_keep_literals_colours_and_numeric_branches() {
+        let style = CellStyle {
+            number_format_id: 200,
+            ..CellStyle::default()
+        };
+        let mut styles = Styles::default();
+        styles.custom_number_formats.insert(
+            200,
+            r#"[Red][<43586]"前;日"yyyy;[Blue][>43830]"翌"\;yyyy;[Green]"元"yyyy"#.into(),
+        );
+        for (raw, expected, color) in [
+            ("43585", "前;日2019", "#FF0000"),
+            ("43586", "元2019", "#00FF00"),
+            ("43831", "翌;2020", "#0000FF"),
+        ] {
+            assert_eq!(styles.format_value(raw, &style), expected);
+            assert_eq!(styles.value_color(raw, &style).as_deref(), Some(color));
+        }
+        styles
+            .custom_number_formats
+            .insert(200, "[=43585.5]0.00;yyyy-mm-dd".into());
+        assert_eq!(styles.format_value("43585.5", &style), "43585.50");
+        assert_eq!(styles.format_value("43586", &style), "2019-05-01");
+        assert_eq!(conditional_date_section(1.0, "[<>1]yyyy;0"), Some("0"));
+        for code in ["[<bad]yyyy;0", "[>NaN]yyyy;0", "[Red]0;yyyy", "[>2]0;0.00"] {
+            assert_eq!(conditional_date_section(1.0, code), None);
+        }
+    }
+
+    #[test]
     fn formats_japanese_dates_eras_and_general() {
         let mut styles = Styles::default();
         let style = |number_format_id| CellStyle {
@@ -7155,6 +7531,32 @@ mod tests {
         assert_eq!(styles.format_value("5", &style(203)), "5個");
         assert_eq!(styles.format_value("-2.5", &style(203)), "-2.5個");
         assert_eq!(styles.format_value("3", &style(204)), "3 pcs");
+    }
+
+    #[test]
+    fn formats_japanese_era_year_without_month_or_day() {
+        let mut styles = Styles::default();
+        let style = CellStyle {
+            number_format_id: 200,
+            ..CellStyle::default()
+        };
+        for (code, raw, expected) in [
+            ("[$-411]ggge;@", "43585", "平成31"),
+            ("[$-411]ggge;@", "43831", "令和2"),
+            (r#"[$-ja-JP]GGGEE"年";@"#, "43831", "令和02年"),
+            (r#"[$-411]ggg"元年""#, "43593", "令和元年"),
+            (r#"00000"ggg""#, "123", "00123ggg"),
+            ("ge", "43593", "R1"),
+            ("[$-411]gge", "43831", "令2"),
+            (r#""ggge"00000"#, "123", "ggge00123"),
+            ("00000;ggge", "123", "00123"),
+            ("0.00E+00", "123", "1.23E+02"),
+            ("General", "123", "123"),
+            ("G/標準", "123", "123"),
+        ] {
+            styles.custom_number_formats.insert(200, code.into());
+            assert_eq!(styles.format_value(raw, &style), expected, "{code}");
+        }
     }
 
     #[test]

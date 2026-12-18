@@ -420,8 +420,19 @@ pub(super) fn sxf_dimension_factors(ex: &Exchange) -> bool {
     !producer.trim().is_empty() && matches!(version, "3.0" | "3.1")
 }
 
+/// The five SXF dimension features whose arrows carry a placement factor.
+const SXF_FACTOR_DIMENSIONS: &[&str] = &[
+    "LINEAR_DIMENSION",
+    "CURVE_DIMENSION",
+    "ANGULAR_DIMENSION",
+    "RADIUS_DIMENSION",
+    "DIAMETER_DIMENSION",
+];
+
 /// AP202 subset §2-1-23, ARROW_BODY. Radius dimensions have one
 /// unnamed end; linear and angular dimensions name each end explicitly.
+/// A diameter or arc length dimension is accepted only with the same
+/// SXF end names on the matching ends; nothing is inferred without them.
 fn sxf_dimension_end(instance: &Instance, entity: &str) -> bool {
     let Some(end) = instance.record("DIMENSION_CURVE_TERMINATOR") else {
         return false;
@@ -435,18 +446,14 @@ fn sxf_dimension_end(instance: &Instance, entity: &str) -> bool {
     }
     .and_then(Param::string);
     let role = end.params.last().and_then(Param::enumeration);
-    matches!(
-        (entity, role, name),
-        (
-            "LINEAR_DIMENSION" | "ANGULAR_DIMENSION",
-            Some("ORIGIN"),
-            Some(b"$$SXF_arw_1")
-        ) | (
-            "LINEAR_DIMENSION" | "ANGULAR_DIMENSION",
-            Some("TARGET"),
-            Some(b"$$SXF_arw_2")
-        ) | ("RADIUS_DIMENSION", Some("ORIGIN"), Some(b" "))
-    )
+    if entity == "RADIUS_DIMENSION" {
+        return matches!((role, name), (Some("ORIGIN"), Some(b" ")));
+    }
+    SXF_FACTOR_DIMENSIONS.contains(&entity)
+        && matches!(
+            (role, name),
+            (Some("ORIGIN"), Some(b"$$SXF_arw_1")) | (Some("TARGET"), Some(b"$$SXF_arw_2"))
+        )
 }
 
 /// The annotated curve of a terminator.
@@ -642,10 +649,7 @@ impl Walk<'_> {
         let sxf_curve = if self.index.sxf_dimension_factors
             && self.sheet_unit_mm == 1.0
             && self.symbol_mm == 1.0
-            && matches!(
-                entity,
-                "LINEAR_DIMENSION" | "ANGULAR_DIMENSION" | "RADIUS_DIMENSION"
-            )
+            && SXF_FACTOR_DIMENSIONS.contains(&entity)
             && !instance.has("LEADER_DIRECTED_CALLOUT")
         {
             let mut curves = classified.iter().filter_map(|m| match m {

@@ -25,6 +25,30 @@ path = "src/lib.rs"
 name = "docsvg"
 path = "src/main.rs"
 
+[features]
+default = ["mail", "dicom", "pointcloud", "sqlite"]
+# EML, EMLX, MBOX and MHTML conversion. Without it these formats are still
+# detected, and converting one reports that the build leaves them out.
+mail = ["dep:mail-parser"]
+# DICOM, DICOM SR and DICOMDIR conversion. Without it a DICOM file is still
+# recognised by its `DICM` marker, and converting one reports that the build
+# leaves it out.
+dicom = [
+    "dep:dicom-encoding",
+    "dep:dicom-object",
+    "dep:dicom-parser",
+    "dep:dicom-pixeldata",
+    "dep:dicom-transfer-syntax-registry",
+]
+# E57 and LAS/LAZ point clouds. Without it both are still recognised, and
+# converting one reports that the build leaves it out.
+pointcloud = ["dep:e57", "dep:las"]
+# SQLite and GeoPackage conversion through rusqlite, which compiles the
+# bundled SQLite C sources. Without it both are still recognised by the
+# SQLite header, and converting one reports that the build leaves it out.
+# The browser build never has it.
+sqlite = ["dep:rusqlite"]
+
 [dependencies]
 anyhow = "1.0.104"
 base64 = "0.23.1"
@@ -34,7 +58,7 @@ cfb = "0.14.0"
 clap = { version = "4.6.6", features = ["derive"] }
 encoding_rs = "0.8.35"
 emf-core = { version = "0.1.0", default-features = false, features = ["svg"] }
-e57 = { version = "0.11.13", default-features = false }
+e57 = { version = "0.11.13", default-features = false, optional = true }
 flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
 gif = "0.14.2"
 hayro-ccitt = "0.3.0"
@@ -44,7 +68,7 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 jpeg-decoder = "0.3.2"
 jpeg-encoder = "0.6.1"
 lopdf = { version = "0.44.0", default-features = false }
-mail-parser = { version = "0.11.9", features = ["full_encoding"] }
+mail-parser = { version = "0.11.9", features = ["full_encoding"], optional = true }
 png = "0.18.1"
 quick-xml = "0.41.0"
 resvg = "0.48.1"
@@ -61,7 +85,7 @@ toml = { version = "1.1.6", default-features = false, features = ["parse", "serd
 unicode-normalization = "0.1.26"
 url = "2.5.9"
 yaml-rust2 = { version = "0.13.0", default-features = false }
-las = { version = "0.11.1", features = ["laz"] }
+las = { version = "0.11.1", features = ["laz"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `lopdf`'s encryption/recovery dependencies use `getrandom` for wasm-only
@@ -73,14 +97,25 @@ web-time = "1.1.0"
 # Bearer tokens and session ids for `docsvg mcp --transport http`; already
 # in the build through tempfile.
 getrandom = "0.4.3"
-rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"], optional = true }
 rayon = "1.12.0"
-dicom-encoding = "0.10.0"
-dicom-object = "0.10.0"
-dicom-parser = "0.10.0"
-dicom-pixeldata = { version = "0.10.0", default-features = false, features = ["image", "jpeg", "rle", "openjp2"] }
-dicom-transfer-syntax-registry = { version = "0.10.0", default-features = false }
+dicom-encoding = { version = "0.10.0", optional = true }
+dicom-object = { version = "0.10.0", optional = true }
+dicom-parser = { version = "0.10.0", optional = true }
+dicom-pixeldata = { version = "0.10.0", default-features = false, features = ["image", "jpeg", "rle", "openjp2"], optional = true }
+dicom-transfer-syntax-registry = { version = "0.10.0", default-features = false, optional = true }
 jpeg2k = { version = "0.10.1", default-features = false, features = ["openjp2"] }
+
+[dev-dependencies]
+# Integration tests write E57 and LAZ fixtures, also when the library is
+# built without the `pointcloud` feature.
+e57 = { version = "0.11.13", default-features = false }
+las = { version = "0.11.1", features = ["laz"] }
+
+# Integration tests write GeoPackage fixtures, also when the library is built
+# without the `sqlite` feature.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"] }
 
 [profile.release]
 codegen-units = 1

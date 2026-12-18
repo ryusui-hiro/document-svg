@@ -41,6 +41,20 @@ pub(crate) fn push_number(out: &mut String, value: f64, precision: usize, compac
     }
 }
 
+/// `value` as an SVG number with at most `precision` decimals (12 at most).
+///
+/// This is the one spelling every writer of SVG numbers shares: rounded half
+/// away from zero, no trailing zeroes, a `0` before the decimal point, and
+/// `0` for NaN, infinity and anything that rounds to zero (never `-0`), so
+/// the output is always a number an SVG reader accepts. Callers pass the
+/// precision they write with; [`push_number`] appends the same spelling, or
+/// the shorter one without the leading zero, to a buffer.
+pub(crate) fn number(value: f64, precision: usize) -> String {
+    let mut out = String::with_capacity(12);
+    push_number(&mut out, value, precision, false);
+    out
+}
+
 /// A number that does not fit `i64` once scaled: thousands of digits in the
 /// worst case, and never seen in real pages. Formatting decides.
 #[cold]
@@ -743,6 +757,35 @@ mod tests {
         assert_eq!(number(f64::NAN, 3, true), "0");
         assert_eq!(number(1e300, 2, true).len(), 301);
         assert_eq!(number(792.0, 5, false), "792");
+    }
+
+    #[test]
+    fn the_shared_number_rounds_trims_and_never_writes_what_svg_cannot_read() {
+        // Precision is the caller's, up to twelve decimals.
+        assert_eq!(super::number(1.234_567, 2), "1.23");
+        assert_eq!(super::number(1.234_567, 4), "1.2346");
+        assert_eq!(super::number(1.234_567, 0), "1");
+        assert_eq!(super::number(0.125, 2), "0.13");
+        assert_eq!(super::number(-0.125, 2), "-0.13");
+        assert_eq!(super::number(0.1, 20), "0.1");
+        assert_eq!(super::number(1.0 / 3.0, 20), "0.333333333333");
+        // Trailing zeroes and a bare decimal point are left out; the leading
+        // zero stays.
+        assert_eq!(super::number(2.5, 4), "2.5");
+        assert_eq!(super::number(2.0, 4), "2");
+        assert_eq!(super::number(120.0, 3), "120");
+        assert_eq!(super::number(-0.5, 3), "-0.5");
+        assert_eq!(super::number(0.000_123, 5), "0.00012");
+        // NaN, infinity and negative zero, or what rounds to it, are `0`.
+        assert_eq!(super::number(f64::NAN, 4), "0");
+        assert_eq!(super::number(f64::INFINITY, 4), "0");
+        assert_eq!(super::number(f64::NEG_INFINITY, 4), "0");
+        assert_eq!(super::number(-0.0, 4), "0");
+        assert_eq!(super::number(-0.000_01, 4), "0");
+        assert_eq!(super::number(-0.004, 2), "0");
+        // Values too large for the fast path still come out whole.
+        assert_eq!(super::number(1e20, 2), "100000000000000000000");
+        assert_eq!(super::number(-1e20, 2), "-100000000000000000000");
     }
 
     #[test]

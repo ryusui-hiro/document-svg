@@ -435,6 +435,7 @@ edited.svg: requested change: 140 of 6600 approved pixel(s) changed within 280,2
 
 ## 相关页面 {#related}
 
+- [Markdown、截图还是 SVG](llm-input.md): 把同一张幻灯片用三种方式交给模型的比较，以及何时用哪种。
 - [图表](diagrams.md): BPMN、draw.io 和 Mermaid，即少样本示例的来源。
 - [命令行](cli.md#ai): `prompt`、`check` 和 `mcp`，以及整理和缩小 SVG 的所有方法。
 - [保存并查找转换结果](library.md): 代理工具使用的库。

@@ -52,6 +52,13 @@ pub const SCHEMA_ID: &str =
     "https://ryusui-hiro.github.io/document-svg/schemas/motion-1.0.schema.json";
 /// The JSON Schema of [`VERSION`].
 pub const SCHEMA: &str = include_str!("../../schemas/motion-1.0.schema.json");
+/// The `schema` name of the frame index `docsvg motion frames --index` writes.
+pub const FRAME_INDEX_SCHEMA_NAME: &str = "document-svg/motion-frame-index";
+/// The `schema_version` of that frame index.
+pub const FRAME_INDEX_VERSION: &str = "1.0";
+/// The JSON Schema of that frame index (`frames.index.json`).
+pub const FRAME_INDEX_SCHEMA: &str =
+    include_str!("../../schemas/motion-frame-index-1.0.schema.json");
 
 // ------------------------------------------------------------------ format
 
@@ -1066,11 +1073,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 /// The lowercase hex SHA-256 of `bytes`, to record which asset a motion was
 /// written for.
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::digest::sha256_hex(bytes)
 }
 
 // -------------------------------------------------------------- evaluation

@@ -6,18 +6,18 @@
 //! executes macros, or interprets embedded controls.
 
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use quick_xml::Reader;
 use quick_xml::events::Event;
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, InlineHtmlImage, render_blocks_to_pages_with_warnings};
 use crate::error::{Error, Result};
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 use crate::ooxml::{attribute, local_name, sniff_image_mime};
 use crate::table::{TableAlign, TableData};
 
@@ -25,6 +25,13 @@ const MAX_HWPX_INPUT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_HWPX_ENTRIES: usize = 100_000;
 const MAX_HWPX_PART_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_HWPX_EXPANDED_BYTES: u64 = 256 * 1024 * 1024;
+/// The expanded total bounds the section parts; pictures are read outside
+/// it because they have a byte and pixel budget of their own.
+const HWPX_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_HWPX_ENTRIES,
+    entry_bytes: MAX_HWPX_PART_BYTES,
+    total_bytes: MAX_HWPX_EXPANDED_BYTES,
+};
 const MAX_HWPX_SECTIONS: usize = 10_000;
 const MAX_HWPX_XML_EVENTS: usize = 1_000_000;
 const MAX_HWPX_XML_DEPTH: usize = 256;
@@ -53,25 +60,15 @@ struct HwpxTable {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn looks_like_hwpx_archive(path: &Path) -> bool {
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let Ok(mut archive) = ZipArchive::new(file) else {
-        return false;
-    };
-    (0..archive.len()).take(MAX_HWPX_ENTRIES).any(|index| {
-        archive
-            .by_index(index)
-            .ok()
-            .and_then(|entry| {
-                let name = entry.name().ok()?;
-                Some(
-                    name.starts_with("Contents/section")
-                        && name.to_ascii_lowercase().ends_with(".xml"),
-                )
+    // Only the signature and the central directory are read.
+    ZipPackage::sniff(path, HWPX_ZIP_LIMITS)
+        .and_then(|package| package.entries().ok())
+        .is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                entry.name.starts_with("Contents/section")
+                    && entry.name.to_ascii_lowercase().ends_with(".xml")
             })
-            .unwrap_or(false)
-    })
+        })
 }
 
 pub(crate) fn convert(
@@ -84,23 +81,17 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_HWPX_INPUT_BYTES),
         "HWPX input",
     )?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| Error::InvalidInput(format!("invalid HWPX ZIP package: {error}")))?;
-    if archive.len() > MAX_HWPX_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "HWPX package contains more than {MAX_HWPX_ENTRIES} entries"
-        )));
-    }
+    let mut package = ZipPackage::from_reader_with_limits(Cursor::new(bytes), HWPX_ZIP_LIMITS)
+        .map_err(|error| invalid_archive("HWPX", error))?;
     let mut section_names = Vec::new();
     let mut image_entries = Vec::new();
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index)?;
-        let name = entry.name()?.into_owned();
+    for entry in package.entries()? {
+        let name = entry.name;
         validate_entry_name(&name)?;
         if name.starts_with("Contents/section") && name.to_ascii_lowercase().ends_with(".xml") {
             section_names.push(name.clone());
         }
-        if name.to_ascii_lowercase().starts_with("bindata/") && !entry.is_dir() {
+        if name.to_ascii_lowercase().starts_with("bindata/") && !entry.is_dir {
             image_entries.push(name);
         }
     }
@@ -116,17 +107,10 @@ pub(crate) fn convert(
     }
     section_names.sort_by_key(|name| natural_key(name));
     image_entries.sort_by_key(|name| name.to_ascii_lowercase());
-    let (images, mut warnings) = load_images(&mut archive, &image_entries)?;
-    let mut expanded_bytes = 0u64;
+    let (images, mut warnings) = load_images(&mut package, &image_entries)?;
     let mut blocks = Vec::new();
     for section_name in section_names {
-        let xml = read_zip_part(&mut archive, &section_name)?;
-        expanded_bytes = expanded_bytes.saturating_add(xml.len() as u64);
-        if expanded_bytes > MAX_HWPX_EXPANDED_BYTES {
-            return Err(Error::LimitExceeded(format!(
-                "HWPX expanded parts exceed {MAX_HWPX_EXPANDED_BYTES} bytes"
-            )));
-        }
+        let xml = package.read(&section_name)?;
         let (section_blocks, section_warnings) =
             parse_section(&xml, &images, options.max_xml_events)?;
         blocks.extend(section_blocks);
@@ -286,14 +270,16 @@ fn parse_section(
 }
 
 fn load_images(
-    archive: &mut ZipArchive<Cursor<Vec<u8>>>,
+    package: &mut ZipPackage<Cursor<Vec<u8>>>,
     entries: &[String],
 ) -> Result<(HashMap<String, InlineHtmlImage>, Vec<String>)> {
     let mut images = HashMap::new();
     let mut warnings = Vec::new();
     let mut budget = ImageBudget::default();
+    // Pictures have their own size budget below, so the parts read here only
+    // keep the per-part limit.
     for entry_name in entries {
-        let bytes = read_zip_part(archive, entry_name)?;
+        let bytes = package.read_outside_total(entry_name)?;
         if bytes.len() > MAX_HWPX_IMAGE_BYTES {
             push_warning_once(
                 &mut warnings,
@@ -310,7 +296,8 @@ fn load_images(
             );
             continue;
         };
-        let Some((width, height)) = crate::document::mhtml::image_dimensions(&bytes, mime) else {
+        let Some((width, height)) = crate::document::inline_image::image_dimensions(&bytes, mime)
+        else {
             push_warning_once(
                 &mut warnings,
                 "invalid HWPX PNG/JPEG BinData images were omitted",
@@ -389,25 +376,6 @@ fn append_image(
             "HWPX image BinData reference was missing or unsupported",
         );
     }
-}
-
-fn read_zip_part(archive: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Result<Vec<u8>> {
-    let mut entry = archive.by_name(name)?;
-    if entry.is_dir() || entry.size() > MAX_HWPX_PART_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "HWPX part '{name}' exceeds {MAX_HWPX_PART_BYTES} bytes"
-        )));
-    }
-    let mut bytes = Vec::new();
-    Read::by_ref(&mut entry)
-        .take(MAX_HWPX_PART_BYTES.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_HWPX_PART_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "HWPX part '{name}' exceeds {MAX_HWPX_PART_BYTES} bytes"
-        )));
-    }
-    Ok(bytes)
 }
 
 fn validate_entry_name(name: &str) -> Result<()> {

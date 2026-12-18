@@ -83,11 +83,41 @@ pub(crate) fn parse_f64(value: Option<String>, default: f64) -> f64 {
         .unwrap_or(default)
 }
 
+/// An OOXML or ODF colour (`RRGGBB`, with or without `#`) as upper-case
+/// `#RRGGBB`, read with the crate's shared colour reader; `fallback` for
+/// anything else (`auto`, a short form, a name).
 pub(crate) fn color_from_hex(value: &str, fallback: &str) -> String {
-    let trimmed = value.trim().trim_start_matches('#');
-    if trimmed.len() == 6 && trimmed.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        format!("#{}", trimmed.to_ascii_uppercase())
-    } else {
-        fallback.to_owned()
+    match crate::svg::color::parse_rrggbb(value.trim()) {
+        Some([red, green, blue]) => format!("#{red:02X}{green:02X}{blue:02X}"),
+        None => fallback.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::color_from_hex;
+
+    #[test]
+    fn six_hex_digits_are_a_colour_and_anything_else_is_the_fallback() {
+        assert_eq!(color_from_hex("1f4e79", "#000000"), "#1F4E79");
+        assert_eq!(color_from_hex("#1F4E79", "#000000"), "#1F4E79");
+        assert_eq!(color_from_hex("  1f4e79\n", "#000000"), "#1F4E79");
+        for value in [
+            "",
+            "auto",
+            "abc",
+            "#abc",
+            "FF1F4E79",
+            "1f4e7",
+            "1f4e7g",
+            "+f4e79",
+            "red",
+            "rgb(1,2,3)",
+            "##1F4E79",
+            "ああ",
+        ] {
+            assert_eq!(color_from_hex(value, "#123456"), "#123456", "{value}");
+        }
+        assert_eq!(color_from_hex("auto", ""), "");
     }
 }

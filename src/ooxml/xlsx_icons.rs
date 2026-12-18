@@ -418,12 +418,7 @@ fn pair((x, y): (f64, f64)) -> String {
 }
 
 fn fmt(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    if rounded == 0.0 {
-        "0".into()
-    } else {
-        format!("{rounded}")
-    }
+    crate::svg::number(value, 3)
 }
 
 #[cfg(test)]

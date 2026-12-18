@@ -77,6 +77,7 @@ src/
 | `src/vectorize/` | PNG、JPEG などのラスター画像をトレースしてベクターのパスにする処理 |
 | `src/jpeg2000.rs` | JPEG 2000 の画像のヘッダーを、上限の範囲で読む処理 |
 | `src/library.rs` | `docsvg library` の土台になる、変換結果のライブラリ。エントリーのフォルダ、元ファイルの SHA-256 と描画の設定から決める ID、タイトル・タグ・中身での検索 |
+| `src/digest.rs` | SHA-256 と小文字の 16 進表記。ライブラリ、マニフェスト、テンプレート、モーション、レビュー、MCP で共通です |
 | `src/prompt.rs` | `docsvg prompt` の土台。ページをモデルのプロンプト向けにする。読む順の位置付きテキスト、縮小した SVG、おおよそのトークン数、ページの予算 |
 | `src/check.rs`、`src/check/` | `docsvg check` の土台。人やモデルが書いた SVG の確認。マークアップ、危険な内容、ページ外の図形（`<use>` は描かれる位置で）、箱からはみ出す文字や重なる文字（字幕は表示時刻で） |
 | `src/layered/` | `docsvg layered` の土台。1 枚の画像から作る編集できるレイヤー素材。版付きのレイヤー素材形式、共通の SVG 検査を通した読み込みと検証、レイヤー ID 付きの合成、定義ごとの部品の取り出し、元画像との並列プレビュー、移動・非表示・再配色・文字・トレースの編集、画像のまま残るものを報告する SVG・PNG・Office 出力、低信頼の文字・未解決フォント・推定した分割のレビュー、元文書のグループの取り込み、評価、推定構造のアダプターのインターフェース |
@@ -102,8 +103,8 @@ src/
 | `src/action_sketch/` | `docsvg sketch` の土台となるアクションスケッチ。RobotSketchDocument のモデルと上限、コード付きの検査、表示の手順と座標の投影、編集用オーバーレイと方策用画像、手での編集をパッチにする SVG の読み取り、版付きのパッチ、受領証と冪等な指令台帳、方策プロファイルと記録・フェイクのバックエンドを持つ Action-Sketcher アダプタ、平面・ピンホールと深度・spatial のキャリブレーションによる座標系での解決、記録とその再生、オフラインの指標 |
 | `src/sketch_cli.rs` | コマンドラインの `docsvg sketch` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
-| `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
-| `src/mcp/` | 同じツールへのほかの経路。`policy.rs`（提供するツール、`--read-only` と `--allow-tool`、結果の量）、`http.rs`（ループバックの Streamable HTTP。ベアラートークン、Origin と Host の確認、各種の上限）、`responses.rs`（呼び出しログ付きの Responses API 関数ツールの橋渡し） |
+| `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。要求を読み、パスが渡されたフォルダーの中にあるかを確かめ、ツールの呼び出しを名前で `src/mcp/` のまとまりへ振り分ける |
+| `src/mcp/` | 同じツールへのほかの経路。`policy.rs`（提供するツール、`--read-only` と `--allow-tool`、結果の量）、`http.rs`（ループバックの Streamable HTTP。ベアラートークン、Origin と Host の確認、各種の上限）、`responses.rs`（呼び出しログ付きの Responses API 関数ツールの橋渡し）。また `mcp.rs` から切り出したツールのまとまりで、スキーマと処理とテストを同じファイルに置くもの：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`）、`annotations.rs`（`index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations`）、`recipes.rs`（`validate_recipe`、`plan_recipe`、`validate_work_card`、`validate_action_sketch`、`verify_answer`、`compare_annotations`）、`sessions.rs`（`evaluate_bindings`、`read_session`、`validate_session`）、`machines.rs`（`fabricate_profile`、`simtest`、`counterexample`、`firmware_trace`、`kernel_eval`、`spatial_map`、`plan_work`）、`media.rs`（`play_media`、`animate_svg`、`read_motion_video`）、`generation.rs`（`condition_export`、`condition_composite`、`layered_asset`）、`visual.rs`（`compose_visual`、`render_template`）、`documents.rs`（`convert_document`、`read_pages`、`web_page`、`library_search`）、`svg.rs`（`check_svg`、`render_svg`）、`capabilities.rs`（`capabilities`） |
 | `src/mcp_cli.rs` | `docsvg mcp` の経路のオプション |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
@@ -120,10 +121,11 @@ src/
 | `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ、点検動画からの読み取り（`video.rs`：正常範囲を含めない動画読み取りモデルへの問い、その答えを録画のハッシュと秒を根拠にした推定の観測にする取り込み、要求を次に撮るものの一覧にする処理） |
 | `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド（`video-question`、`import-video`、`video-requests` と録画のハッシュ計算を含む） |
 | `src/work_cli.rs` | `docsvg work` サブコマンド。検証、計画、検査、シミュレーション、突き合わせ、G-code の書き出し |
-| `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
+| `src/capabilities.rs`、`src/capabilities/` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
+| `src/xml_escape.rs` | XML と SVG に書く文字列のエスケープ。すべての書き出しで共通です。SVG 用の `text` と `attr`、オーバーレイ・draw.io・テンプレート・`reverse` 用の `markup`、`quoted`、`single_line` があり、XML で使えない文字は落とします |
 
 > [!TIP]
 > ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_with` の `match format` の分岐が、読み込み処理のモジュール名を示します。
@@ -200,7 +202,33 @@ cargo test --locked --test conversion drawio
 | 変えたいもの | 見る場所 |
 |---|---|
 | ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
+| コンテンツストリームの解釈器。ページの上限内での演算の実行と演算子の振り分け。ほかのメソッドは演算子の種類ごとに 1 ファイル | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
+| 解釈器の文字の演算子。文字の位置の移動、文字列の表示と送り幅、Type3 の字形、文字によるクリップ | `src/pdf/interpreter/text.rs` |
+| 解釈器のパスを塗る演算子。現在のパスの塗りと線、`W` と `W*` が付けるクリップ | `src/pdf/interpreter/path.rs` |
+| 解釈器の色の演算子。色空間、現在の色、模様から作る塗り（グラデーション、関数とメッシュのシェーディング、タイルの模様） | `src/pdf/interpreter/color.rs` |
+| 解釈器のシェーディングの演算子 `sh`。現在のクリップを塗るグラデーション、関数、円が互いに含まれない放射状、メッシュのシェーディング | `src/pdf/interpreter/shading.rs` |
+| 解釈器の `Do` で描くフォーム XObject。探し方、オプションコンテンツ、行列、クリップ、グループ、ソフトマスクの中でフォームを描く処理 | `src/pdf/interpreter/xobject.rs` |
+| 解釈器の `Do` とインライン画像で描く画像。フィルターと色空間ごとのサンプルの復号、JPX 画像とそのソフトマスク、画像マスク、画像のノード | `src/pdf/interpreter/image.rs` |
+| 解釈器の注釈。リンクをハイパーリンクとして記録し枠を描く処理、注釈の矩形に置く外観ストリーム、外観のない注釈と入力欄の代わりの描画 | `src/pdf/interpreter/annotation.rs` |
+| 解釈器の `d` と `gs` で決まるグラフィックス状態。破線の模様、ExtGState の項目、ExtGState が付けるソフトマスク | `src/pdf/interpreter/ext_gstate.rs` |
+| 解釈器の名前付きリソース。現在のコンテンツストリームのリソース辞書を内側から順に名前で引く処理 | `src/pdf/interpreter/resource.rs` |
+| 解釈器のオプションコンテンツ。グループやメンバーシップ辞書が見えるかどうか（可視性の式を含む）を、マークされたコンテンツ、XObject、注釈について判定する処理 | `src/pdf/interpreter/optional_content.rs` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
+| フォント。エンコーディング、文字幅、CMap から文字の読み方を組み立て、埋め込みフォントの字形を輪郭にする | `src/pdf/font.rs` |
+| フォント名。サブセットの印を外した名前、CSS のフォントの並び、記号フォントの代わり、文字を輪郭で描くかどうか | `src/pdf/font_name.rs` |
+| 入力欄。選択肢、表示用の文字列、既定の外観の文字列とその塗りの色 | `src/pdf/form.rs` |
+| 読み込みと壊れたファイルの修復。相互参照表の作り直し、ストリームの長さ、暗号フィルター | `src/pdf/load.rs` |
+| 外観を持たない注釈に描く外観。フリーテキスト、線、多角形、インク、線の端 | `src/pdf/annotation.rs` |
+| 描いたノードの描画モード、ノックアウトグループ、輝度マスク | `src/pdf/blend.rs` |
+| CMap。ToUnicode の対応表と埋め込みの CID CMap | `src/pdf/cmap.rs` |
+| 色空間。成分の数と sRGB への変換 | `src/pdf/color.rs` |
+| コンテンツストリーム。ASCIIHex とページの上限内での寛容な復号、長いストリームを演算子の境目で区切る処理、コメント、トークンの検索 | `src/pdf/content.rs` |
+| 文書とページの情報。継承されるページの箱、ユーザー単位、リソースとページの行列、隠すオプションコンテンツ、地理空間のビューポート、埋め込みファイル、署名、XFA | `src/pdf/document.rs` |
+| シェーディング、転送関数、色合いに使う関数（サンプル、指数、つなぎ合わせ、計算機） | `src/pdf/function.rs` |
+| 画像のサンプル。PNG 予測子、大きさまでの補い、ステンシルマスク、JPX のマット、ソフトマスク付きの縮小拡大 | `src/pdf/image.rs` |
+| 画像のデータ。インライン画像、CCITT ファクスと壊れた行の修復、JBIG2、JPEG、カラーキーのマスク、ソフトマスクとその転送関数 | `src/pdf/codec.rs` |
+| メッシュのシェーディング。三角形とパッチのメッシュを読み、三角形に分ける | `src/pdf/mesh.rs` |
+| シェーディング。軸方向と放射状のグラデーションの延長、関数によるシェーディングをセルで描く処理、円が互いに含まれない放射状のシェーディング、メッシュの三角形のノード | `src/pdf/shading.rs` |
 | 単体テスト用のフォント | `src/pdf/font_test_data.rs` |
 | テスト | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | サンプル | `samples/source/sample.pdf`。`scripts/make_samples.py` の `build_pdf` で作ります |

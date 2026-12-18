@@ -13,6 +13,7 @@ use base64::Engine;
 use super::evaluate::{BindingState, Evaluation, PointState};
 use crate::sdk::PageManifest;
 use crate::sdk::geometry::Rect;
+use crate::xml_escape::single_line as escape;
 
 /// The id of the group that holds the state overlay.
 pub const OVERLAY_GROUP_ID: &str = "docsvg-binding-state";
@@ -277,39 +278,12 @@ fn video_time(seconds: f64) -> String {
 
 /// Seconds for an attribute, with up to three decimals.
 fn seconds_number(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".into();
-    }
-    let text = format!("{value:.3}");
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
+    crate::svg::number(value, 3)
 }
 
+/// A length on the overlay, with up to two decimals.
 fn number(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".into();
-    }
-    let text = format!("{value:.2}");
-    let text = text.trim_end_matches('0').trim_end_matches('.').to_string();
-    if text == "-0" { "0".into() } else { text }
-}
-
-/// Escapes text for an attribute or element content, dropping characters
-/// XML does not allow.
-fn escape(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&apos;"),
-            '\t' | '\n' | '\r' => escaped.push(' '),
-            character if character < ' ' || matches!(character, '\u{fffe}' | '\u{ffff}') => {}
-            character => escaped.push(character),
-        }
-    }
-    escaped
+    crate::svg::number(value, 2)
 }
 
 #[cfg(test)]
@@ -332,5 +306,8 @@ mod tests {
         assert_eq!(video_time(3_725.0), "1:02:05");
         assert_eq!(seconds_number(12.25), "12.25");
         assert_eq!(seconds_number(14.0), "14");
+        assert_eq!(seconds_number(-0.0001), "0");
+        assert_eq!(seconds_number(f64::NAN), "0");
+        assert_eq!(number(f64::INFINITY), "0");
     }
 }

@@ -77,6 +77,7 @@ src/
 | `src/vectorize/` | 把 PNG、JPEG 和其他栅格图像描摹为矢量路径 |
 | `src/jpeg2000.rs` | 在上限内读取 JPEG 2000 图像的头部 |
 | `src/library.rs` | `docsvg library` 背后的转换结果资料库：条目文件夹、由原文件 SHA-256 和绘制选项生成的 ID，以及按标题、标签或内容查找 |
+| `src/digest.rs` | SHA-256 和小写十六进制，供文件库、清单、模板、动效、审阅和 MCP 共用 |
 | `src/prompt.rs` | `docsvg prompt` 背后的提示词页面：按阅读顺序的带位置文本、压缩的 SVG、粗略的令牌数和页面预算 |
 | `src/check.rs`、`src/check/` | `docsvg check` 背后的检查：针对人或模型写出的 SVG，检查标记、不安全内容、页面外的图形（`<use>` 按其绘制位置）、溢出框或重叠的文字（字幕按显示时间） |
 | `src/layered/` | `docsvg layered` 背后由一张图片生成的可编辑分层素材：带版本的图层素材格式、经由共用 SVG 检查的读取与验证、带图层 ID 的合成、连同定义取出单个部件、与源图片并排的预览、移动/隐藏/换色/改字/描摹编辑、报告哪些仍是图片的 SVG/PNG/Office 导出、低置信度文字/未解析字体/推断拆分的审阅、导入源文档自身的分组、评估，以及推断结构的适配器接口 |
@@ -102,8 +103,8 @@ src/
 | `src/action_sketch/` | `docsvg sketch` 背后的动作草图：RobotSketchDocument 模型及其上限、带代码的校验、显示步骤与坐标投影、编辑用叠加图与策略用图片、把手工编辑变成补丁的 SVG 读取、带版本的补丁、回执与幂等指令账本、策略配置与带录制和假后端的 Action-Sketcher 适配器、通过平面、针孔加深度和 spatial 标定的坐标系解析、录制及其重放，以及离线指标 |
 | `src/sketch_cli.rs` | 命令行的 `docsvg sketch` 子命令 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
-| `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
-| `src/mcp/` | 访问这些工具的其他方式：`policy.rs`（提供哪些工具、`--read-only` 和 `--allow-tool`，以及结果的大小）、`http.rs`（回环地址上的 Streamable HTTP，带 Bearer 令牌、Origin 和 Host 检查及各项上限）、`responses.rs`（带调用日志的 Responses API 函数工具桥接） |
+| `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：读取请求，检查路径是否在给定的文件夹内，并按名称把工具调用交给 `src/mcp/` 中对应的分组 |
+| `src/mcp/` | 访问这些工具的其他方式：`policy.rs`（提供哪些工具、`--read-only` 和 `--allow-tool`，以及结果的大小）、`http.rs`（回环地址上的 Streamable HTTP，带 Bearer 令牌、Origin 和 Host 检查及各项上限）、`responses.rs`（带调用日志的 Responses API 函数工具桥接）；以及从 `mcp.rs` 拆出的工具组，每组的模式定义、处理代码和测试放在同一文件：`workspace.rs`（`workspace_render`、`workspace_query`、`workspace_apply`）、`annotations.rs`（`index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations`）、`recipes.rs`（`validate_recipe`、`plan_recipe`、`validate_work_card`、`validate_action_sketch`、`verify_answer`、`compare_annotations`）、`sessions.rs`（`evaluate_bindings`、`read_session`、`validate_session`）、`machines.rs`（`fabricate_profile`、`simtest`、`counterexample`、`firmware_trace`、`kernel_eval`、`spatial_map`、`plan_work`）、`media.rs`（`play_media`、`animate_svg`、`read_motion_video`）、`generation.rs`（`condition_export`、`condition_composite`、`layered_asset`）、`visual.rs`（`compose_visual`、`render_template`）、`documents.rs`（`convert_document`、`read_pages`、`web_page`、`library_search`）、`svg.rs`（`check_svg`、`render_svg`）、`capabilities.rs`（`capabilities`） |
 | `src/mcp_cli.rs` | `docsvg mcp` 的传输方式选项 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
@@ -120,10 +121,11 @@ src/
 | `src/binding/` | `docsvg binding` 背后的观测绑定：图纸元素与设备测点之间的约定、套用观测并确定状态和重新观测请求的评估、单位换算、状态叠加层、迁移到图纸新版本、请求台账、记录的和假的观测适配器，以及从巡检视频读取（`video.rs`：不含正常范围的、给读视频模型的提问，把其回答变成以录像哈希和秒数为依据的推定观测，以及把请求列为下次要拍摄的内容） |
 | `src/binding_cli.rs` | 命令行的 `docsvg binding` 子命令（包括 `video-question`、`import-video`、`video-requests` 和录像的哈希计算） |
 | `src/work_cli.rs` | `docsvg work` 子命令：检查、计划、核对、模拟、对账和写出 G-code |
-| `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
+| `src/capabilities.rs`、`src/capabilities/` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
 | `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
+| `src/xml_escape.rs` | 写入 XML 和 SVG 的文本转义，所有写出共用：SVG 用的 `text` 和 `attr`，覆盖层、draw.io、模板和 `reverse` 用的 `markup`、`quoted`、`single_line`；XML 不允许的字符会被丢弃 |
 
 > [!TIP]
 > 要找某个扩展名对应的读取器，请在 `src/convert.rs` 中搜索带引号的扩展名，例如 `"dxf" =>`。然后 `convert_path_with` 中 `match format` 的对应分支会给出该读取器的模块。
@@ -200,7 +202,33 @@ cargo test --locked --test conversion drawio
 | 要修改 | 去这里找 |
 |---|---|
 | 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
+| 内容流解释器：在页面预算内执行操作并分派各运算符；其他方法每类运算符一个文件 | `src/pdf/interpreter.rs`、`src/pdf/interpreter/` |
+| 解释器的文字运算符：移动文字位置、显示字符串及其步进、Type3 字形、文字裁剪 | `src/pdf/interpreter/text.rs` |
+| 解释器的路径绘制运算符：当前路径的填充和描边、`W` 与 `W*` 设置的裁剪 | `src/pdf/interpreter/path.rs` |
+| 解释器的颜色运算符：色彩空间、当前颜色、由图案生成的填充（渐变、函数渐变和网格渐变、平铺图案） | `src/pdf/interpreter/color.rs` |
+| 解释器的渐变运算符 `sh`：覆盖当前裁剪的渐变、函数渐变、两圆互不包含的径向渐变、网格渐变 | `src/pdf/interpreter/shading.rs` |
+| 解释器中由 `Do` 绘制的表单 XObject：查找、可选内容、在其矩阵、裁剪、组和软蒙版中绘制表单 | `src/pdf/interpreter/xobject.rs` |
+| 解释器中由 `Do` 和内嵌图像绘制的图像：按过滤器和色彩空间解码样本、JPX 图像及其软蒙版、图像蒙版、图像节点 | `src/pdf/interpreter/image.rs` |
+| 解释器的注释：把链接记录为超链接并绘制边框、放在注释矩形中的外观流、没有外观的注释和表单字段的替代绘制 | `src/pdf/interpreter/annotation.rs` |
+| 解释器中由 `d` 和 `gs` 设置的图形状态参数：虚线样式、ExtGState 的条目、ExtGState 设置的软蒙版 | `src/pdf/interpreter/ext_gstate.rs` |
+| 解释器的命名资源：从内向外在当前内容流的资源字典中按名称查找 | `src/pdf/interpreter/resource.rs` |
+| 解释器的可选内容：判断组或成员资格字典（含可见性表达式）是否可见，用于标记内容、XObject 和注释 | `src/pdf/interpreter/optional_content.rs` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
+| 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
+| 字体名：去掉子集标记的名称、CSS 字体栈、符号字体的替代、是否把文字绘制为轮廓 | `src/pdf/font_name.rs` |
+| 表单字段：选项、用于显示的文本字符串、默认外观字符串及其填充颜色 | `src/pdf/form.rs` |
+| 读取与修复损坏的文件：重建交叉引用表、流长度、加密过滤器 | `src/pdf/load.rs` |
+| 为没有外观的注释绘制的外观：自由文本、线、多边形、墨迹、线端 | `src/pdf/annotation.rs` |
+| 已绘制节点的混合模式、挖空组和亮度蒙版 | `src/pdf/blend.rs` |
+| CMap：ToUnicode 映射表和嵌入的 CID CMap | `src/pdf/cmap.rs` |
+| 色彩空间：分量个数和到 sRGB 的转换 | `src/pdf/color.rs` |
+| 内容流：ASCIIHex 及页面预算内的宽松解码、在运算符边界切分长流、注释、记号查找 | `src/pdf/content.rs` |
+| 文档和页面的信息：继承的页面框、用户单位、资源和页面矩阵、隐藏的可选内容、地理空间视口、嵌入文件、签名、XFA | `src/pdf/document.rs` |
+| 渐变、传递函数和色调使用的函数（采样、指数、拼接、计算器） | `src/pdf/function.rs` |
+| 图像样本：PNG 预测器、补足到声明大小、模板蒙版、JPX 遮罩色、带软蒙版的重采样 | `src/pdf/image.rs` |
+| 图像数据：内嵌图像、CCITT 传真及损坏行的修复、JBIG2、JPEG、色键蒙版、软蒙版及其传递函数 | `src/pdf/codec.rs` |
+| 网格渐变：读取三角形和面片网格并切成三角形 | `src/pdf/mesh.rs` |
+| 渐变：轴向和径向渐变的延伸、按单元格绘制的函数渐变、两圆互不包含的径向渐变、网格三角形的节点 | `src/pdf/shading.rs` |
 | 单元测试用的字体 | `src/pdf/font_test_data.rs` |
 | 测试 | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
 | 示例 | `samples/source/sample.pdf`，由 `scripts/make_samples.py` 中的 `build_pdf` 生成 |

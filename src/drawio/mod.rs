@@ -48,6 +48,7 @@ use crate::ir::{
     SourceMeta, Stroke, TextAnchor, TextRun, compose,
 };
 use crate::ooxml::{attribute, local_name, text_advance_factor};
+use crate::xml_escape::markup as escape_xml;
 
 /// draw.io lays out in CSS pixels at 96 dpi; the IR and the SVG writer use
 /// points, so a 100-pixel box has to arrive as 75 points to keep its real size.
@@ -936,65 +937,21 @@ struct Shape {
     unknown: Option<String>,
 }
 
+/// A draw.io colour as upper-case `#RRGGBB`, read with the crate's shared
+/// colour reader. What is draw.io's own stays here: `none`, `default` and
+/// `inherit` are no colour, hex digits may come without `#`, and a colour whose
+/// alpha hides it is no colour while any other alpha is dropped (`rgba()` is
+/// how a browser writes a colour back into an html label's inline style).
 fn parse_color(value: &str) -> Option<String> {
     let value = value.trim();
-    if value.is_empty()
-        || value.eq_ignore_ascii_case("none")
-        || value.eq_ignore_ascii_case("default")
-        || value.eq_ignore_ascii_case("inherit")
-        || value.eq_ignore_ascii_case("transparent")
-    {
-        return None;
-    }
-    let hex = value.trim_start_matches('#');
-    if (hex.len() == 3 || hex.len() == 6) && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Some(format!("#{}", hex.to_ascii_uppercase()));
-    }
-    // `rgb(185, 28, 28)` is how a browser writes a colour back into an html
-    // label's inline style; `rgba` keeps its colour and drops its alpha unless
-    // the alpha hides it.
-    let lower = value.to_ascii_lowercase();
-    if let Some(body) = lower
-        .strip_prefix("rgba(")
-        .or_else(|| lower.strip_prefix("rgb("))
-        .and_then(|rest| rest.strip_suffix(')'))
-    {
-        let parts: Vec<&str> = body
-            .split([',', ' ', '/'])
-            .filter(|part| !part.is_empty())
-            .collect();
-        if parts.len() == 3 || parts.len() == 4 {
-            let channel = |part: &str| -> Option<u8> {
-                let number = match part.strip_suffix('%') {
-                    Some(percent) => percent.parse::<f64>().ok()? * 2.55,
-                    None => part.parse::<f64>().ok()?,
-                };
-                Some(number.round().clamp(0.0, 255.0) as u8)
-            };
-            if parts.get(3).is_some_and(|alpha| {
-                alpha
-                    .strip_suffix('%')
-                    .map_or(alpha.parse::<f64>().ok(), |percent| {
-                        percent.parse::<f64>().ok().map(|p| p / 100.0)
-                    })
-                    == Some(0.0)
-            }) {
-                return None;
-            }
-            if let (Some(r), Some(g), Some(b)) =
-                (channel(parts[0]), channel(parts[1]), channel(parts[2]))
-            {
-                return Some(format!("#{r:02X}{g:02X}{b:02X}"));
-            }
-        }
-        return None;
-    }
-    // Named CSS colours occur in hand-written styles; pass through the ones
-    // that are safe identifiers and let anything else fall back to the default.
-    if value.bytes().all(|byte| byte.is_ascii_alphabetic()) && value.len() <= 24 {
-        return Some(value.to_ascii_lowercase());
-    }
-    None
+    let bare_hex =
+        matches!(value.len(), 3 | 6) && value.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let color = if bare_hex {
+        crate::svg::color::parse_paint_color(&format!("#{value}"))
+    } else {
+        crate::svg::color::parse_paint_color(value)
+    }?;
+    (color.alpha != 0).then(|| crate::svg::color::hex_rgb(color))
 }
 
 // ---------------------------------------------------------------------------
@@ -2515,21 +2472,6 @@ impl Diagram {
             String::from_utf8_lossy(model.trim_ascii())
         )
     }
-}
-
-fn escape_xml(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&apos;"),
-            _ => escaped.push(character),
-        }
-    }
-    escaped
 }
 
 /// Draw a shape from a library, if one has been loaded for this name.
@@ -5598,4 +5540,80 @@ fn rating_mark(at: f64, y: f64, size: f64, heart: bool) -> String {
         across(0.123),
         down(0.54),
     )
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::parse_color;
+
+    fn color(value: &str) -> Option<String> {
+        parse_color(value)
+    }
+
+    #[test]
+    fn hex_colours_become_upper_case_six_digits() {
+        assert_eq!(color("#dae8fc").as_deref(), Some("#DAE8FC"));
+        assert_eq!(color(" #6C8EBF ").as_deref(), Some("#6C8EBF"));
+        // draw.io files written by other tools leave the `#` out.
+        assert_eq!(color("dae8fc").as_deref(), Some("#DAE8FC"));
+        assert_eq!(color("fff").as_deref(), Some("#FFFFFF"));
+        // The short form is written out, as the page model keeps colours.
+        assert_eq!(color("#abc").as_deref(), Some("#AABBCC"));
+        assert_eq!(color("#ff000080").as_deref(), Some("#FF0000"));
+        assert_eq!(color("#ff00"), None);
+        assert_eq!(color("#ff000000"), None);
+        assert_eq!(color("#ff"), None);
+        assert_eq!(color("##abc"), None);
+        assert_eq!(color("#gggggg"), None);
+    }
+
+    #[test]
+    fn keywords_that_are_not_a_colour_are_refused() {
+        for value in [
+            "",
+            "  ",
+            "none",
+            "NONE",
+            "default",
+            "inherit",
+            "transparent",
+            "Transparent",
+            "currentColor",
+            "url(#g)",
+        ] {
+            assert_eq!(color(value), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn rgb_functions_keep_the_colour_and_drop_a_visible_alpha() {
+        assert_eq!(color("rgb(185, 28, 28)").as_deref(), Some("#B91C1C"));
+        assert_eq!(color("RGB(185 28 28)").as_deref(), Some("#B91C1C"));
+        assert_eq!(color("rgb(100%, 0%, 50%)").as_deref(), Some("#FF0080"));
+        assert_eq!(color("rgba(185, 28, 28, 0.5)").as_deref(), Some("#B91C1C"));
+        assert_eq!(color("rgba(185, 28, 28, 50%)").as_deref(), Some("#B91C1C"));
+        assert_eq!(color("rgb(185 28 28 / 0.5)").as_deref(), Some("#B91C1C"));
+        assert_eq!(color("rgba(185, 28, 28, 0)"), None);
+        assert_eq!(color("rgba(185, 28, 28, 0%)"), None);
+        assert_eq!(color("rgb(185 28 28 / 0)"), None);
+        assert_eq!(color("rgb(185, 28)"), None);
+        // A broken alpha or a percentage among numbers is not a colour.
+        assert_eq!(color("rgba(185, 28, 28, x)"), None);
+        assert_eq!(color("rgb(185, 28, 28%)"), None);
+        assert_eq!(color("rgb(185, 28, 28"), None);
+        assert_eq!(color("hsl(0, 100%, 50%)").as_deref(), Some("#FF0000"));
+    }
+
+    #[test]
+    fn colour_names_become_hex_and_other_words_are_no_colour() {
+        assert_eq!(color("red").as_deref(), Some("#FF0000"));
+        assert_eq!(color("Red").as_deref(), Some("#FF0000"));
+        assert_eq!(color("lightgray").as_deref(), Some("#D3D3D3"));
+        assert_eq!(color("rebeccapurple").as_deref(), Some("#663399"));
+        // A word that names no colour used to be written into the SVG as it
+        // stood, where no renderer could read it.
+        assert_eq!(color("swimlane"), None);
+        assert_eq!(color("currentColor"), None);
+        assert_eq!(color("notacolor"), None);
+    }
 }

@@ -1,6 +1,6 @@
 # document-svg
 
-**PDF、Word、Excel、PowerPoint、図、CAD図面の全ページを、作ったアプリがなくてもSVG画像で見られます。変換は手元のマシンで行います。**
+**PDF、Word、Excel、PowerPoint、図、CAD図面の全ページを、人にもAIエージェントにも。作ったアプリがなくても、SVGと位置つきのテキストで見られます。変換は手元のマシンで行います。**
 
 [English](README.md) · [简体中文](README.zh-CN.md) ·
 [プロジェクトサイト](https://ryusui-hiro.github.io/document-svg/ja/) ·
@@ -36,6 +36,58 @@ Node.js、Python、Rust のライブラリと、コマンド（`docsvg`）とし
 
 上の画像はどれも、このリポジトリのサンプルファイルを変換したままのもので、手直しはしていません。
 
+## LLM やエージェントで作る人へ
+
+言語モデルが読み書きできるのはテキストです。`.pptx` の中身は XML の ZIP で、スクリーンショットでは数字がすべて画素になり、Markdown に書き出すと、ページのどこに何があったかが消えます。document-svg は、人が見ているとおりのページを、位置つきのテキストと SVG でモデルに渡します。モデルが SVG で返した答えは、編集できる PowerPoint に戻せます。
+
+**同じスライドで比べると。** サンプルのスライド 2 には、四半期売上の棒グラフがあります。
+
+<img src="https://ryusui-hiro.github.io/document-svg/assets/samples/pptx/page-0002.svg" alt="4つの数値、Q3 FY25 から Q3 FY26 までの四半期売上の棒グラフ、3つの要点が載ったスライド" width="560">
+
+Markdown への書き出し（[MarkItDown](https://github.com/microsoft/markitdown) 0.1.10、`markitdown sample.pptx`）では、棒の値と四半期の名前が別々のリストになり、しかも並びが逆です。
+
+```text
+48.2
+…
+43.0
+41.8
+
+39.1
+36.4
+
+Q3 FY25
+Q4 FY25
+Q1 FY26
+…
+```
+
+上から順に組み合わせると、Q3 FY25 が 4,820 万ドルになってしまいます。正しくは 3,640 万ドルです。`docsvg prompt` はテキストごとの位置を残すので、モデルは値とその下の名前を位置で対応づけられます。
+
+```text
+$ docsvg prompt sample.pptx --mode text --pages 2
+(124.6, 250.2) 39.1
+(188.6, 243.7) 41.8
+…
+(117.9, 365) Q4 FY25
+(181.9, 365) Q1 FY26
+```
+
+このスライド全体で約 360 トークンです。表計算も同じで、セルは `0.714004` ではなく、画面に表示されるとおり `71.4%` として渡ります。
+
+| | できること | コマンド |
+|---|---|---|
+| **読ませる** | 全ページを位置つきのテキストで、ページごとに、トークンの上限内で渡す。図が大事なページには SVG も添える。 | `docsvg prompt deck.pptx --mode text --max-tokens 20000` |
+| **点検する** | モデルが書いた SVG の、枠からはみ出した文字、重なった文字、ページの外の図形を見つけ、PNG に描いてモデルに見せる。 | `docsvg check answer.svg --png answer.png` |
+| **裏を取る** | モデルが引用したページと文言を、別のモデルを使わずに文書の中で探し、根拠が本当にある主張だけを残す。 | `docsvg annotate verify-answer answer.json --input report.pdf` |
+| **書き戻す** | モデルが書いた SVG を、図形・コネクタ・テキストボックスを動かせる PowerPoint や draw.io にする。 | `docsvg reverse answer.svg --output answer.pptx --editable` |
+| **エージェントに持たせる** | 同じ道具を MCP で Claude Code、Codex、GitHub Copilot、OpenAI Responses API のアプリから使う。 | `claude mcp add docsvg -- docsvg mcp` |
+
+すべて手元で動きます。アップロードもアカウントも API キーも GPU も要りません。モデルに届くのは、あなたが送ったものだけです。
+
+**向き不向き。** 長い文章の文書から検索（RAG）用のきれいな Markdown を作りたいなら、MarkItDown、[Docling](https://github.com/docling-project/docling)、[Marker](https://github.com/datalab-to/marker) のようにそのために作られた変換ツールのほうが向いています。document-svg はスキャン画像の OCR もしません。document-svg が向くのは、スライド、グラフ、表計算、図、図面のようにレイアウトが意味を持つとき、モデルに根拠の場所を示させたいとき、モデルの答えを人が開けるファイルで受け取りたいときです。
+
+詳しくは [AI プロンプト向けの SVG](https://ryusui-hiro.github.io/document-svg/ja/guide-ai.html)、[根拠つき回答の検証](https://ryusui-hiro.github.io/document-svg/ja/guide-grounded-answers.html)、[稟議スライド](https://ryusui-hiro.github.io/document-svg/ja/guide-approval-decks.html)（モデルはレイアウトだけを決め、数字はすべてデータから入る）を見てください。
+
 ## PDF と DXF を手元で SVG に変換する
 
 CLI をインストールして、リポジトリのルートで実行します。出力先は新しいフォルダを指定してください。
@@ -63,7 +115,7 @@ docsvg samples/source/sample.dxf --output out/dxf --json
 - **アップロードされたファイルを自分のアプリで見せる。** サーバーに Office を入れたり、有料のビューアを契約したりする必要はありません。
 - **図をコードと一緒に最新に保つ。** draw.io、Mermaid、PlantUML、D2、Graphviz のファイルを、ドキュメントのビルドのたびに画像にします。
 - **CADがなくても図面や3Dモデルを確認する。** 間取り図、プリント基板、加工パス、3DモデルをWebページで見られます。
-- **AIアシスタントに文書を読ませる。** スクリーンショットのかわりに、確実な手順をひとつ渡せます。
+- **AIアシスタントに文書を読ませる。** スクリーンショットのかわりに、確実な手順をひとつ渡せます。AIが描いたスライドや図も、人が編集できる PowerPoint や draw.io のファイルにできます。
 
 それぞれの詳しい説明は[プロジェクトサイト](https://ryusui-hiro.github.io/document-svg/ja/use-cases.html)にあります。
 

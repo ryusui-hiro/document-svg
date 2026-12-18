@@ -8,6 +8,7 @@ use super::model::{Case, CaseStatus, DatasetSummary, Falsification};
 use super::vary::{anchor, start};
 use crate::error::{Error, Result};
 use crate::simtest::{Contract, Geometry, Point, TestResult, YAxis, overlay, read_trace};
+use crate::xml_escape::single_line as escape;
 
 /// The id of the group a case's changes are drawn in.
 pub const CASE_GROUP_ID: &str = "docsvg-counterexample";
@@ -380,28 +381,22 @@ pub(crate) fn summary_overlay(
     insert(base_overlay, &group)
 }
 
+/// A length or value on the overlay, with up to four decimals.
 fn number(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".into();
-    }
-    let text = format!("{value:.4}");
-    let text = text.trim_end_matches('0').trim_end_matches('.').to_string();
-    if text == "-0" { "0".into() } else { text }
+    crate::svg::number(value, 4)
 }
 
-fn escape(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&apos;"),
-            '\t' | '\n' | '\r' => escaped.push(' '),
-            character if character < ' ' || matches!(character, '\u{fffe}' | '\u{ffff}') => {}
-            character => escaped.push(character),
-        }
+#[cfg(test)]
+mod tests {
+    use super::number;
+
+    #[test]
+    fn overlay_numbers_keep_four_decimals_and_stay_readable_svg() {
+        assert_eq!(number(12.345_678), "12.3457");
+        assert_eq!(number(2.5), "2.5");
+        assert_eq!(number(3.0), "3");
+        assert_eq!(number(-0.000_01), "0");
+        assert_eq!(number(f64::NAN), "0");
+        assert_eq!(number(f64::NEG_INFINITY), "0");
     }
-    escaped
 }

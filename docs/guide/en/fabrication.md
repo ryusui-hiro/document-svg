@@ -27,6 +27,7 @@ The command prints the size of the part, every finding, each file with what it i
 
 ```text
 Part: 120.0000 x 60.0000 x 3.0000 mm, 1 body, 2 hole(s), volume 21365.2365 mm^3
+- Warning dxf-r12-units [profile.dxf]: DXF R12 tools may ignore or drop unit headers. Import as mm (fabrication.json frame.unit) and verify dimensions.
 Wrote fabrication.json (operation-history, fabrication-json): not read back
 Wrote part.stl (mesh, stl): read back within tolerance
 Wrote profile.dxf (profile2d, dxf): read back within tolerance
@@ -60,6 +61,17 @@ docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6m
 Open `prop/part.glb` in Blender using **File → Import → glTF 2.0**. The placed point `(x, y, z)` becomes `(x, z, -y)` in metres, without mirroring or recentering. Read-back reverses this rotation and checks the float32 mesh against the original tolerance. The default exports remain STL, DXF and SVG.
 
 The node’s `extras` identify the source revision by SHA-256 and point to the contours and operations in `fabrication.json`, not a local path or embedded drawing. The single part’s `partId` stays the same for edits to this recipe, not for different drawing bytes. Keep the recipe to regenerate the part; GLB itself is not parametric CAD.
+
+| `extras` key | Value |
+|---|---|
+| `partId` | `sha256:<source SHA-256>#part` |
+| `sourceSha256` | SHA-256 of the drawing the recipe was made from |
+| `recipe` | `fabrication.json` |
+| `contours`, `operations`, `creationOperation` | JSON Pointers into the recipe: the outline, every operation and the extrusion that made the solid |
+| `frameUnit`, `origin` | The recipe’s unit and origin |
+| `placedAxes`, `metresPerUnit` | Where each glTF axis comes from (`["x", "z", "-y"]`) and the scale: glTF = (x, z, −y) × `metresPerUnit` |
+
+To go back to the recipe’s frame, take (x, −z, y) and divide by `metresPerUnit`. This is a rotation, not a mirror, so the faces keep their winding and point outwards. The file holds one mesh with positions and indices only: no external URIs, extensions, materials, textures, normals or animation. docsvg’s tests check the file against the glTF 2.0 rules a test can check (header, chunk lengths and padding, buffer and view lengths, accessor bounds, index range) and read it back on their own; CI does not run the Khronos glTF Validator or Blender.
 
 ## Size, units and axes {#units}
 
@@ -115,6 +127,8 @@ A number may be a value or `{"param": "thickness"}`, the name of an entry in `pa
 | `part.glb` | `mesh` | Closed mesh in metres, Y up. Import it as glTF 2.0. |
 | `profile.dxf` | `profile2d` | The 2D cutting outline (DXF R12, `$INSUNITS` set, holes on layer `CUT_INNER`, round holes as circles), before placement |
 | `preview.svg` | `visual-preview` | A top view to look at; not a manufacturing file |
+
+**Check the DXF import unit.** Keep `fabrication.json` with the original profile and use `frame.unit`, not the source drawing’s unit. Read-back checks the file just written. R12 tools may ignore `$INSUNITS` or drop it and `$MEASUREMENT` on re-save without changing any coordinates. For example, a 120 mm plate exported with `--unit in` is about 4.724409 drawing units wide. Import it as inches and confirm the width is 120 mm after conversion, not 4.724409 mm.
 
 Each mesh and DXF is read back from disk by a reader that shares no code with its writer and measured: width, depth, thickness, volume, whether every edge joins two triangles wound the same way, and a cross-section at half the thickness that gives the number of bodies and holes and each hole's centre and diameter. The comparisons are stored in `result.outputs[].readback`; a difference larger than the tolerance makes the status `readback-failed`. No STEP or other B-rep solid is written (`capabilities.brep` is false).
 

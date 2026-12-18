@@ -5,21 +5,25 @@
 //! in memory only; fonts, images, scripts, links and external resources are
 //! never extracted, resolved or executed.
 
-use std::io::{Cursor, Read, Seek};
+use std::io::Cursor;
 use std::path::Path;
-
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 use crate::table::{TableAlign, TableData};
 
 const MAX_IDML_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IDML_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_IDML_EXPANDED_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IDML_ENTRIES: usize = 100_000;
+const IDML_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_IDML_ENTRIES,
+    entry_bytes: MAX_IDML_ENTRY_BYTES,
+    total_bytes: MAX_IDML_EXPANDED_BYTES,
+};
 const MAX_IDML_XML_ENTRIES: usize = 20_000;
 const MAX_IDML_XML_EVENTS: usize = 500_000;
 const MAX_IDML_XML_NODES: usize = 300_000;
@@ -70,33 +74,17 @@ impl PageConsumer for IdmlPageSink<'_> {
 }
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if metadata.len() > MAX_IDML_BYTES {
+    if std::fs::metadata(path).map_or(true, |metadata| metadata.len() > MAX_IDML_BYTES) {
         return false;
     }
-    let Ok(bytes) = read_limited_file(path, MAX_IDML_BYTES, "IDML sniff") else {
-        return false;
-    };
-    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
-        return false;
-    };
-    if archive.len() > MAX_IDML_ENTRIES {
-        return false;
-    }
-    (0..archive.len()).any(|index| {
-        archive
-            .by_index(index)
-            .ok()
-            .and_then(|entry| {
-                entry
-                    .name()
-                    .ok()
-                    .map(|name| name.eq_ignore_ascii_case("designmap.xml"))
-            })
-            .unwrap_or(false)
-    })
+    // Only the signature and the central directory are read.
+    ZipPackage::sniff(path, IDML_ZIP_LIMITS)
+        .and_then(|package| package.entries().ok())
+        .is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|entry| entry.name.eq_ignore_ascii_case("designmap.xml"))
+        })
 }
 
 pub(crate) fn convert(
@@ -109,23 +97,16 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_IDML_BYTES),
         "IDML input",
     )?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| Error::InvalidInput(format!("invalid IDML ZIP package: {error}")))?;
-    if archive.len() > MAX_IDML_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "IDML entries exceed {MAX_IDML_ENTRIES}"
-        )));
-    }
+    let mut package = ZipPackage::from_reader_with_limits(Cursor::new(bytes), IDML_ZIP_LIMITS)
+        .map_err(|error| invalid_archive("IDML", error))?;
     let mut summary = Summary {
-        entries: archive.len(),
+        entries: package.entry_count(),
         ..Summary::default()
     };
-    let mut expanded_bytes = 0_u64;
     let mut designmap_seen = false;
     let mut xml_names = Vec::new();
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index)?;
-        let name = entry.name()?.into_owned();
+    for entry in package.entries()? {
+        let name = entry.name;
         validate_entry_name(&name)?;
         if name.eq_ignore_ascii_case("designmap.xml") {
             designmap_seen = true;
@@ -172,7 +153,7 @@ pub(crate) fn convert(
         ));
     }
     for name in xml_names {
-        let data = read_entry(&mut archive, &name, &mut expanded_bytes)?;
+        let data = package.read(&name)?;
         summary.xml_parts = summary.xml_parts.saturating_add(1);
         let root = parse_xml_tree(
             &data,
@@ -250,37 +231,6 @@ pub(crate) fn convert(
     };
     render_blocks_to_pages(&blocks, &mut page_sink, options)?;
     Ok(warnings)
-}
-
-fn read_entry<R: Read + Seek>(
-    archive: &mut ZipArchive<R>,
-    name: &str,
-    expanded_bytes: &mut u64,
-) -> Result<Vec<u8>> {
-    let mut entry = archive.by_name(name)?;
-    let declared = entry.size();
-    if declared > MAX_IDML_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "IDML entry '{name}' exceeds {MAX_IDML_ENTRY_BYTES} bytes"
-        )));
-    }
-    let mut data = Vec::with_capacity(declared.min(MAX_IDML_ENTRY_BYTES) as usize);
-    entry
-        .by_ref()
-        .take(MAX_IDML_ENTRY_BYTES.saturating_add(1))
-        .read_to_end(&mut data)?;
-    if data.len() as u64 > MAX_IDML_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "IDML entry '{name}' expands beyond {MAX_IDML_ENTRY_BYTES} bytes"
-        )));
-    }
-    *expanded_bytes = expanded_bytes.saturating_add(data.len() as u64);
-    if *expanded_bytes > MAX_IDML_EXPANDED_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "IDML expanded XML exceeds {MAX_IDML_EXPANDED_BYTES} bytes"
-        )));
-    }
-    Ok(data)
 }
 
 fn validate_entry_name(name: &str) -> Result<()> {

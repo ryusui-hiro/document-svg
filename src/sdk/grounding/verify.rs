@@ -15,7 +15,7 @@ use super::model::{
 use super::normalize::{
     MatchLevel, NUMBER_RULE, Normalized, RULES, RULES_VERSION, normalize, normalize_str,
 };
-use super::numbers::{numbers, numbers_in, same_number, unit_next_to};
+use super::numbers::{NumberToken, numbers, numbers_in, same_number, unit_next_to};
 use crate::sdk::geometry::Rect;
 use crate::sdk::manifest::{DocumentManifest, ElementIndex, NodeType, PageManifest, page_id};
 use crate::sdk::resolve::{ResolutionStatus, resolve_selector};
@@ -42,6 +42,150 @@ struct Pages<'a> {
     indexes: &'a [ElementIndex],
     normalized: HashMap<(usize, MatchLevel), Normalized>,
     unindexed_outlines: HashMap<usize, bool>,
+    number_texts: HashMap<usize, NumberText>,
+}
+
+/// A page's text as numbers are read from it: its characters, and the
+/// line breaks the index put inside a number the source drew in pieces.
+struct NumberText {
+    chars: Vec<char>,
+    /// Positions in `chars`, ascending, of the line breaks that are not
+    /// read: each lies between two text elements of which the second
+    /// continues the first
+    /// ([`crate::sdk::manifest::ElementEntry::continues_previous_text`]),
+    /// with a digit, or a `,` or `.`, on both sides.
+    joins: Vec<usize>,
+}
+
+/// A character a number can be split at: a digit (full-width digits
+/// count), or a `,` or `.` that may group or end its whole part.
+fn number_char(c: char) -> bool {
+    c.is_ascii_digit() || matches!(c, '０'..='９' | ',' | '.' | '，' | '．')
+}
+
+impl NumberText {
+    fn of(index: &ElementIndex) -> Self {
+        let chars: Vec<char> = index.text.chars().collect();
+        let mut joins: Vec<usize> = index
+            .elements
+            .iter()
+            .filter(|element| element.continues_previous_text)
+            .filter_map(|element| element.text_range?[0].checked_sub(1))
+            .filter(|&at| {
+                at > 0
+                    && chars.get(at) == Some(&'\n')
+                    && number_char(chars[at - 1])
+                    && chars.get(at + 1).copied().is_some_and(number_char)
+            })
+            .collect();
+        joins.sort_unstable();
+        joins.dedup();
+        Self { chars, joins }
+    }
+
+    fn joined(&self, at: usize) -> bool {
+        self.joins.binary_search(&at).is_ok()
+    }
+
+    /// `[start, end)` without its joined line breaks, normalised for
+    /// reading numbers, and where in the page text each character of the
+    /// result came from.
+    fn read(&self, start: usize, end: usize) -> (Vec<char>, Vec<[usize; 2]>) {
+        let mut text = String::new();
+        let mut origins = Vec::new();
+        for at in start..end.min(self.chars.len()) {
+            if !self.joined(at) {
+                text.push(self.chars[at]);
+                origins.push(at);
+            }
+        }
+        let normalized = normalize(&text, MatchLevel::Hyphenation);
+        let spans = normalized
+            .spans
+            .iter()
+            .map(|span| match origins.get(span[0]..span[1]) {
+                Some([first, .., last]) => [*first, last + 1],
+                Some([only]) => [*only, only + 1],
+                _ => [start, start],
+            })
+            .collect();
+        (normalized.chars, spans)
+    }
+
+    /// The cited range `[start, end)` as numbers are read from it.
+    ///
+    /// The numbers are read with the joined line breaks left out, so that
+    /// `2,` `0` `5` drawn by one operator is 2,05. A number that the range
+    /// cuts, because the range starts or ends at a joined line break
+    /// inside it, is not read: `5 %` cited from the last piece of 2,05 %
+    /// is not five percent.
+    fn evidence(&self, start: usize, end: usize) -> NumberEvidence {
+        let end = end.min(self.chars.len());
+        let start = start.min(end);
+        let (chars, spans) = self.read(start, end);
+        let origin = |token: &NumberToken| [spans[token.range[0]][0], spans[token.range[1] - 1][1]];
+        let mut tokens = numbers_in(&chars);
+        // The pieces joined to the range from outside it.
+        let mut before = start;
+        while before > 0 && self.joined(before - 1) {
+            before -= 1;
+            while before > 0 && (self.chars[before - 1] != '\n' || self.joined(before - 1)) {
+                before -= 1;
+            }
+        }
+        let mut after = end;
+        while after < self.chars.len() && self.joined(after) {
+            after += 1;
+            while after < self.chars.len() && (self.chars[after] != '\n' || self.joined(after)) {
+                after += 1;
+            }
+        }
+        if before < start || after > end {
+            // What a number is can depend on what follows it (`2,05` is one
+            // number before a percent sign): read past the pieces as far
+            // as the next character that is not whitespace.
+            let before = before.saturating_sub(2);
+            while after < self.chars.len() && self.chars[after].is_whitespace() {
+                after += 1;
+            }
+            let after = (after + 1).min(self.chars.len());
+            let (around, around_spans) = self.read(before, after);
+            let cut: Vec<[usize; 2]> = numbers_in(&around)
+                .iter()
+                .map(|token| {
+                    [
+                        around_spans[token.range[0]][0],
+                        around_spans[token.range[1] - 1][1],
+                    ]
+                })
+                .filter(|[from, to]| (*from < start && start < *to) || (*from < end && end < *to))
+                .collect();
+            tokens.retain(|token| {
+                let [from, to] = origin(token);
+                !cut.iter()
+                    .any(|[cut_from, cut_to]| from < *cut_to && *cut_from < to)
+            });
+        }
+        NumberEvidence { chars, tokens }
+    }
+}
+
+/// Cited text as numbers are read from it: normalised, and the numbers in
+/// it that the citation does not cut.
+struct NumberEvidence {
+    chars: Vec<char>,
+    tokens: Vec<NumberToken>,
+}
+
+impl NumberEvidence {
+    /// Text that is not a range of an indexed page.
+    fn of_text(text: &str) -> Self {
+        let chars: Vec<char> = normalize_str(text, MatchLevel::Hyphenation)
+            .chars()
+            .collect();
+        let tokens = numbers_in(&chars);
+        Self { chars, tokens }
+    }
 }
 
 impl<'a> Pages<'a> {
@@ -74,6 +218,41 @@ impl<'a> Pages<'a> {
         self.normalized
             .entry((position, level))
             .or_insert_with(|| normalize(&indexes[position].text, level))
+    }
+
+    fn number_text(&mut self, position: usize) -> &NumberText {
+        let indexes = self.indexes;
+        self.number_texts
+            .entry(position)
+            .or_insert_with(|| NumberText::of(&indexes[position]))
+    }
+
+    /// The found text of `citation` as numbers are read from it: one piece
+    /// per run of the page text it cites.
+    fn number_evidence(
+        &mut self,
+        citation: &CitationReport,
+        ranges: &[[usize; 2]],
+    ) -> Vec<NumberEvidence> {
+        let position = citation
+            .page_id
+            .as_deref()
+            .and_then(|page_id| self.index(page_id))
+            .map(|(position, _)| position);
+        match position {
+            Some(position) if !ranges.is_empty() => {
+                let text = self.number_text(position);
+                ranges
+                    .iter()
+                    .map(|range| text.evidence(range[0], range[1]))
+                    .collect()
+            }
+            _ => citation
+                .document_text
+                .iter()
+                .map(|text| NumberEvidence::of_text(text))
+                .collect(),
+        }
     }
 }
 
@@ -134,6 +313,7 @@ pub fn verify(
         indexes,
         normalized: HashMap::new(),
         unindexed_outlines: HashMap::new(),
+        number_texts: HashMap::new(),
     };
     let claims: Vec<ClaimReport> = answer
         .claims
@@ -300,9 +480,17 @@ fn verify_claim(answer: &GroundedAnswer, claim: &Claim, pages: &mut Pages<'_>) -
         }),
         _ => {}
     }
+    let mut texts: Vec<(String, NumberEvidence)> = Vec::new();
     for (path, citation) in &cited {
-        let resolved = resolve_citation(answer, path, citation, pages);
+        let mut ranges = Vec::new();
+        let resolved = resolve_citation(answer, path, citation, pages, &mut ranges);
         if resolved.status == CitationStatus::Found {
+            texts.extend(
+                pages
+                    .number_evidence(&resolved, &ranges)
+                    .into_iter()
+                    .map(|evidence| (resolved.path.clone(), evidence)),
+            );
             report.evidence.push(resolved);
         } else {
             report.reasons.push(Reason {
@@ -317,7 +505,7 @@ fn verify_claim(answer: &GroundedAnswer, claim: &Claim, pages: &mut Pages<'_>) -
         }
     }
     if report.reasons.is_empty() {
-        check_numbers(claim, &mut report);
+        check_numbers(claim, &mut report, &texts);
     }
     report.status = report
         .reasons
@@ -602,6 +790,7 @@ fn resolve_citation(
     path: &str,
     citation: &Citation,
     pages: &mut Pages<'_>,
+    evidence: &mut Vec<[usize; 2]>,
 ) -> CitationReport {
     let manifest = pages.manifest;
     let document_id = citation
@@ -749,6 +938,7 @@ fn resolve_citation(
         // next to each other are one run, and text between two cited
         // elements that the citation did not name stays out.
         let runs = runs_of(&index.text, &element_ranges);
+        evidence.clone_from(&runs);
         if let [range] = runs[..] {
             report.text_range = Some(range);
             report.document_text = Some(chars_of(&index.text, range));
@@ -864,6 +1054,7 @@ fn resolve_citation(
     match fitting.len() {
         1 => {
             let place = fitting[0];
+            evidence.push(place.text_range);
             report.text_range = Some(place.text_range);
             report.document_text = Some(place.document_text.clone());
             report.bbox = place.bbox;
@@ -913,29 +1104,12 @@ fn same_literal(a: f64, b: f64) -> bool {
     }
 }
 
-/// The numbers of a claim against its evidence.
-fn check_numbers(claim: &Claim, report: &mut ClaimReport) {
+/// The numbers of a claim against its evidence: `texts` is the found text
+/// of each citation, by the citation's path.
+fn check_numbers(claim: &Claim, report: &mut ClaimReport, texts: &[(String, NumberEvidence)]) {
     if claim.kind == ClaimKind::Inferred {
         return;
     }
-    let level = MatchLevel::Hyphenation;
-    let texts: Vec<(String, Vec<char>)> = report
-        .evidence
-        .iter()
-        .flat_map(|citation| {
-            let texts: Vec<&String> = if citation.runs.is_empty() {
-                citation.document_text.iter().collect()
-            } else {
-                citation.runs.iter().collect()
-            };
-            texts.into_iter().map(|text| {
-                (
-                    citation.path.clone(),
-                    normalize_str(text, level).chars().collect(),
-                )
-            })
-        })
-        .collect();
     let mut checks = Vec::new();
     let look = |path: String,
                 value: f64,
@@ -944,15 +1118,15 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport) {
                 checks: &mut Vec<ValueCheck>| {
         let mut status = ValueStatus::NumberMissing;
         let mut found_in = None;
-        for (citation, chars) in &texts {
+        for (citation, evidence) in texts {
             if within.is_some_and(|within| within != citation) {
                 continue;
             }
-            for token in numbers_in(chars) {
+            for token in &evidence.tokens {
                 if !same_literal(token.value, value) {
                     continue;
                 }
-                if unit.is_none_or(|unit| unit_next_to(chars, token.range, unit)) {
+                if unit.is_none_or(|unit| unit_next_to(&evidence.chars, token.range, unit)) {
                     status = ValueStatus::Found;
                     found_in = Some(citation.clone());
                     break;

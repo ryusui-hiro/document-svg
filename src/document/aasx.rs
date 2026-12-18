@@ -8,22 +8,27 @@
 //! content remain inert.
 
 use std::collections::HashSet;
-use std::io::{Cursor, Read, Seek};
+use std::io::Cursor;
 use std::path::Path;
 
 use serde_json::Value;
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 use crate::table::{TableAlign, TableData};
 
 const MAX_AASX_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_AASX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_AASX_EXPANDED_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_AASX_ENTRIES: usize = 100_000;
+const AASX_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_AASX_ENTRIES,
+    entry_bytes: MAX_AASX_ENTRY_BYTES,
+    total_bytes: MAX_AASX_EXPANDED_BYTES,
+};
 const MAX_AASX_XML_EVENTS: usize = 500_000;
 const MAX_AASX_XML_NODES: usize = 300_000;
 const MAX_AASX_XML_DEPTH: usize = 96;
@@ -72,26 +77,14 @@ impl PageConsumer for AasxPageSink<'_> {
 }
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if metadata.len() > MAX_AASX_BYTES {
+    if std::fs::metadata(path).map_or(true, |metadata| metadata.len() > MAX_AASX_BYTES) {
         return false;
     }
-    let Ok(bytes) = read_limited_file(path, MAX_AASX_BYTES, "AASX sniff") else {
+    // Only the signature, the central directory and `_rels/.rels` are read.
+    let Some(mut package) = ZipPackage::sniff(path, AASX_ZIP_LIMITS) else {
         return false;
     };
-    looks_like_bytes(&bytes)
-}
-
-fn looks_like_bytes(bytes: &[u8]) -> bool {
-    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
-        return false;
-    };
-    if archive.len() > MAX_AASX_ENTRIES {
-        return false;
-    }
-    let Ok(data) = read_named_entry(&mut archive, "_rels/.rels") else {
+    let Ok(data) = package.read("_rels/.rels") else {
         return false;
     };
     let Ok(root) = parse_xml(&data) else {
@@ -112,16 +105,9 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_AASX_BYTES),
         "AASX input",
     )?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| Error::InvalidInput(format!("invalid AASX archive: {error}")))?;
-    if archive.len() > MAX_AASX_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "AASX entries exceed {MAX_AASX_ENTRIES}"
-        )));
-    }
-    let mut expanded_bytes = 0_u64;
-    let root_rels = read_named_entry(&mut archive, "_rels/.rels")?;
-    reserve_expanded(&mut expanded_bytes, root_rels.len() as u64)?;
+    let mut package = ZipPackage::from_reader_with_limits(Cursor::new(bytes), AASX_ZIP_LIMITS)
+        .map_err(|error| invalid_archive("AASX", error))?;
+    let root_rels = package.read("_rels/.rels")?;
     let root = parse_xml(&root_rels)?;
     let root_relations = relationships(&root);
     let origin_target = root_relations
@@ -131,8 +117,7 @@ pub(crate) fn convert(
         .transpose()?
         .ok_or_else(|| Error::InvalidInput("AASX root has no aasx-origin relationship".into()))?;
     let origin_rels_name = relationship_part_name(&origin_target)?;
-    let origin_rels = read_named_entry(&mut archive, &origin_rels_name)?;
-    reserve_expanded(&mut expanded_bytes, origin_rels.len() as u64)?;
+    let origin_rels = package.read(&origin_rels_name)?;
     let origin_root = parse_xml(&origin_rels)?;
     let origin_relations = relationships(&origin_root);
     let mut summary = Summary {
@@ -151,12 +136,10 @@ pub(crate) fn convert(
         }
     }
     if spec_targets.is_empty() {
-        for index in 0..archive.len() {
-            let entry = archive.by_index(index)?;
-            let name = entry.name()?;
-            let lower = name.to_ascii_lowercase();
+        for entry in package.entries()? {
+            let lower = entry.name.to_ascii_lowercase();
             if lower.ends_with(".aas.json") || lower.ends_with(".aas.xml") {
-                spec_targets.push(name.into_owned());
+                spec_targets.push(entry.name);
             }
         }
     }
@@ -165,8 +148,7 @@ pub(crate) fn convert(
         if !seen_targets.insert(target.clone()) {
             continue;
         }
-        let data = read_named_entry(&mut archive, &target)?;
-        reserve_expanded(&mut expanded_bytes, data.len() as u64)?;
+        let data = package.read(&target)?;
         summary.spec_parts = summary.spec_parts.saturating_add(1);
         if data
             .iter()
@@ -247,27 +229,6 @@ pub(crate) fn convert(
     };
     render_blocks_to_pages(&blocks, &mut page_sink, options)?;
     Ok(warnings)
-}
-
-fn read_named_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<Vec<u8>> {
-    let entry = archive.by_name(name).map_err(|error| {
-        Error::InvalidInput(format!("AASX is missing package part {name}: {error}"))
-    })?;
-    if entry.size() > MAX_AASX_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "AASX part {name} exceeds {MAX_AASX_ENTRY_BYTES} bytes"
-        )));
-    }
-    let mut data = Vec::new();
-    entry
-        .take(MAX_AASX_ENTRY_BYTES.saturating_add(1))
-        .read_to_end(&mut data)?;
-    if data.len() as u64 > MAX_AASX_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "AASX part {name} expanded beyond {MAX_AASX_ENTRY_BYTES} bytes"
-        )));
-    }
-    Ok(data)
 }
 
 fn parse_xml(bytes: &[u8]) -> Result<XmlElement> {
@@ -471,19 +432,6 @@ fn count_named(element: &XmlElement, name: &str) -> usize {
         .iter()
         .map(|child| usize::from(child.name.eq_ignore_ascii_case(name)) + count_named(child, name))
         .sum()
-}
-
-fn reserve_expanded(total: &mut u64, amount: u64) -> Result<()> {
-    let next = total
-        .checked_add(amount)
-        .ok_or_else(|| Error::LimitExceeded("AASX expanded bytes overflow".into()))?;
-    if next > MAX_AASX_EXPANDED_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "AASX expanded parts exceed {MAX_AASX_EXPANDED_BYTES} bytes"
-        )));
-    }
-    *total = next;
-    Ok(())
 }
 
 fn truncate(value: &str) -> String {

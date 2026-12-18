@@ -17,14 +17,16 @@ use crate::convert::{ConvertOptions, PageConsumer};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::ooxml::{
-    ZipPackage, attribute, decode_xml_reference, local_name, resolve_part_target, sniff_image_mime,
+    ZipLimits, ZipPackage, attribute, decode_xml_reference, local_name, resolve_part_target,
+    sniff_image_mime,
 };
 use crate::table::{TableAlign, TableData};
 
 const ODS_MIMETYPE_LIMIT: u64 = 256;
 
 pub(crate) fn looks_like_legacy_calc_archive(path: &Path) -> bool {
-    let Ok(mut package) = ZipPackage::open(path, ODS_MIMETYPE_LIMIT) else {
+    let Some(mut package) = ZipPackage::sniff(path, ZipLimits::per_entry(ODS_MIMETYPE_LIMIT))
+    else {
         return false;
     };
     let Ok(mimetype) = package.read_limited("mimetype", ODS_MIMETYPE_LIMIT) else {
@@ -753,7 +755,8 @@ fn attach_ods_image(
         );
         return Ok(());
     };
-    let Some((width, height)) = crate::document::mhtml::image_dimensions(&bytes, mime) else {
+    let Some((width, height)) = crate::document::inline_image::image_dimensions(&bytes, mime)
+    else {
         push_ods_warning_once(warnings, "invalid ODS PNG/JPEG images were omitted");
         return Ok(());
     };
@@ -845,7 +848,8 @@ fn attach_ods_inline_image(
         );
         return Ok(());
     };
-    let Some((width, height)) = crate::document::mhtml::image_dimensions(&bytes, mime) else {
+    let Some((width, height)) = crate::document::inline_image::image_dimensions(&bytes, mime)
+    else {
         push_ods_warning_once(warnings, "invalid ODS inline PNG/JPEG image was omitted");
         return Ok(());
     };

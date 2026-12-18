@@ -27,6 +27,7 @@ docsvg fabricate --plan out/fabrication.json --set thickness=8 --output out-8mm
 
 ```text
 Part: 120.0000 x 60.0000 x 3.0000 mm, 1 body, 2 hole(s), volume 21365.2365 mm^3
+- Warning dxf-r12-units [profile.dxf]: DXF R12 tools may ignore or drop unit headers. Import as mm (fabrication.json frame.unit) and verify dimensions.
 Wrote fabrication.json (operation-history, fabrication-json): not read back
 Wrote part.stl (mesh, stl): read back within tolerance
 Wrote profile.dxf (profile2d, dxf): read back within tolerance
@@ -60,6 +61,17 @@ docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6m
 Blender の「ファイル → インポート → glTF 2.0」で `prop/part.glb` を開きます。配置後の点 `(x, y, z)` を `(x, z, -y)` に回転してメートルに換算し、鏡像化や原点の移動はしません。読み戻し時は逆変換し、単精度のメッシュを元の許容差で検査します。既定の出力は STL、DXF、SVG のままです。
 
 ノードの `extras` には元図面の SHA-256 と `fabrication.json` 内の輪郭・作成操作への参照を記録し、ローカルパスや図面本体は含めません。単一部品の `partId` はパラメーターを変えても同じですが、図面のバイト列が変わると変わります。GLB 自体はパラメトリック CAD ではないので、再生成用に作成履歴を残してください。
+
+| `extras` のキー | 値 |
+|---|---|
+| `partId` | `sha256:<元図面の SHA-256>#part` |
+| `sourceSha256` | 作成履歴の元になった図面の SHA-256 |
+| `recipe` | `fabrication.json` |
+| `contours`、`operations`、`creationOperation` | 作成履歴内を指す JSON Pointer：輪郭、すべての操作、立体を作った押し出し |
+| `frameUnit`、`origin` | 作成履歴の単位と原点 |
+| `placedAxes`、`metresPerUnit` | glTF の各軸の由来（`["x", "z", "-y"]`）と倍率：glTF = (x, z, −y) × `metresPerUnit` |
+
+作成履歴の座標系に戻すには (x, −z, y) をとって `metresPerUnit` で割ります。鏡像ではなく回転なので、面の向き（頂点の巡回順）は保たれ、外向きのままです。ファイルには位置と頂点番号だけのメッシュが 1 つ入り、外部 URI、拡張、マテリアル、テクスチャ、法線、アニメーションは含みません。docsvg のテストは、テストで確かめられる glTF 2.0 の規則（ヘッダー、チャンク長とパディング、バッファーとビューの長さ、アクセサーの min/max、頂点番号の範囲）に照らし、独自に読み戻して検査します。CI では Khronos glTF Validator も Blender も実行しません。
 
 ## 寸法、単位、軸 {#units}
 
@@ -115,6 +127,8 @@ SVG の `px`、`pt`、単位なしの長さは画面やページの単位で、�
 | `part.glb` | `mesh` | メートル単位、Y 軸が上の閉じたメッシュ。glTF 2.0 として読み込みます。 |
 | `profile.dxf` | `profile2d` | 配置前の 2D 切断輪郭（DXF R12。`$INSUNITS` を設定し、穴はレイヤー `CUT_INNER`、丸穴は円） |
 | `preview.svg` | `visual-preview` | 見るための上面図。製作用のファイルではありません |
+
+**DXF の読み込み単位を確認してください。** 元の輪郭と一緒に `fabrication.json` を保管し、入力図面の単位ではなく `frame.unit` を指定します。読み戻しで確認するのは書き出し直後のファイルです。R12 対応ソフトによっては `$INSUNITS` を無視したり、座標を変えずに再保存しても `$INSUNITS` と `$MEASUREMENT` が消えたりします。例えば幅 120 mm の板を `--unit in` で出力すると、幅の値は約 4.724409 です。インチで読み込み、ミリ換算で 4.724409 mm ではなく 120 mm になることを確認します。
 
 メッシュと DXF は、書き出したコードと共通部分のない読み取り器でディスクから読み戻して測ります。幅、奥行き、厚さ、体積、すべての辺が同じ向きの 2 つの三角形をつないでいるか、厚さの半分の断面から得る本体と穴の数、各穴の中心と直径です。比較結果は `result.outputs[].readback` に保存し、許容誤差より大きな差があると状態は `readback-failed` になります。STEP などの B-rep ソリッドは書き出しません（`capabilities.brep` は false）。
 

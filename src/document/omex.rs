@@ -4,21 +4,25 @@
 //! This adapter reads only ZIP/manifest structure in memory; archive members,
 //! model references and simulation experiments are not executed or extracted.
 
-use std::io::{Cursor, Read, Seek};
+use std::io::Cursor;
 use std::path::Path;
-
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 use crate::table::{TableAlign, TableData};
 
 const MAX_OMEX_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_OMEX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_OMEX_EXPANDED_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_OMEX_ENTRIES: usize = 100_000;
+const OMEX_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_OMEX_ENTRIES,
+    entry_bytes: MAX_OMEX_ENTRY_BYTES,
+    total_bytes: MAX_OMEX_EXPANDED_BYTES,
+};
 const MAX_OMEX_XML_EVENTS: usize = 500_000;
 const MAX_OMEX_XML_NODES: usize = 300_000;
 const MAX_OMEX_XML_DEPTH: usize = 128;
@@ -63,31 +67,18 @@ impl PageConsumer for OmexPageSink<'_> {
 }
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if metadata.len() > MAX_OMEX_BYTES {
+    if std::fs::metadata(path).map_or(true, |metadata| metadata.len() > MAX_OMEX_BYTES) {
         return false;
     }
-    let Ok(bytes) = read_limited_file(path, MAX_OMEX_BYTES, "OMEX sniff") else {
-        return false;
-    };
-    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
-        return false;
-    };
-    if archive.len() > MAX_OMEX_ENTRIES {
-        return false;
-    }
-    (0..archive.len()).any(|index| {
-        archive
-            .by_index(index)
-            .ok()
-            .and_then(|entry| {
-                let name = entry.name().ok()?.to_ascii_lowercase();
-                Some(name == "manifest.xml" || name == "meta-inf/manifest.xml")
+    // Only the signature and the central directory are read.
+    ZipPackage::sniff(path, OMEX_ZIP_LIMITS)
+        .and_then(|package| package.entries().ok())
+        .is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                let name = entry.name.to_ascii_lowercase();
+                name == "manifest.xml" || name == "meta-inf/manifest.xml"
             })
-            .unwrap_or(false)
-    })
+        })
 }
 
 pub(crate) fn convert(
@@ -100,22 +91,15 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_OMEX_BYTES),
         "OMEX input",
     )?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| Error::InvalidInput(format!("invalid OMEX ZIP archive: {error}")))?;
-    if archive.len() > MAX_OMEX_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "OMEX entries exceed {MAX_OMEX_ENTRIES}"
-        )));
-    }
+    let mut package = ZipPackage::from_reader_with_limits(Cursor::new(bytes), OMEX_ZIP_LIMITS)
+        .map_err(|error| invalid_archive("OMEX", error))?;
     let mut summary = Summary {
-        entries: archive.len(),
+        entries: package.entry_count(),
         ..Summary::default()
     };
-    let mut expanded_bytes = 0_u64;
     let mut manifest_name = None;
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index)?;
-        let name = entry.name()?.into_owned();
+    for entry in package.entries()? {
+        let name = entry.name;
         validate_entry_name(&name)?;
         let lower = name.to_ascii_lowercase();
         if lower == "manifest.xml" || lower == "meta-inf/manifest.xml" {
@@ -134,7 +118,7 @@ pub(crate) fn convert(
             "OMEX archive has no manifest.xml".into(),
         ));
     };
-    let manifest = read_entry(&mut archive, &manifest_name, &mut expanded_bytes)?;
+    let manifest = package.read(&manifest_name)?;
     let manifest_root = parse_xml_tree(
         &manifest,
         &XmlLimits {
@@ -206,36 +190,6 @@ pub(crate) fn convert(
     };
     render_blocks_to_pages(&blocks, &mut page_sink, options)?;
     Ok(warnings)
-}
-
-fn read_entry<R: Read + Seek>(
-    archive: &mut ZipArchive<R>,
-    name: &str,
-    expanded_bytes: &mut u64,
-) -> Result<Vec<u8>> {
-    let mut entry = archive.by_name(name)?;
-    if entry.size() > MAX_OMEX_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "OMEX entry '{name}' exceeds {MAX_OMEX_ENTRY_BYTES} bytes"
-        )));
-    }
-    let mut data = Vec::new();
-    entry
-        .by_ref()
-        .take(MAX_OMEX_ENTRY_BYTES.saturating_add(1))
-        .read_to_end(&mut data)?;
-    if data.len() as u64 > MAX_OMEX_ENTRY_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "OMEX entry '{name}' expands beyond {MAX_OMEX_ENTRY_BYTES} bytes"
-        )));
-    }
-    *expanded_bytes = expanded_bytes.saturating_add(data.len() as u64);
-    if *expanded_bytes > MAX_OMEX_EXPANDED_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "OMEX expanded metadata exceeds {MAX_OMEX_EXPANDED_BYTES} bytes"
-        )));
-    }
-    Ok(data)
 }
 
 fn validate_entry_name(name: &str) -> Result<()> {

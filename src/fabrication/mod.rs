@@ -1282,7 +1282,20 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
                 ExportFormat::StlAscii => std::fs::write(&path, mesh.to_ascii_stl())?,
                 ExportFormat::Glb => std::fs::write(&path, glb::encode(&mesh, &document)?)?,
                 ExportFormat::Obj => std::fs::write(&path, mesh.to_obj())?,
-                ExportFormat::Dxf => std::fs::write(&path, export::profile_dxf(model))?,
+                ExportFormat::Dxf => {
+                    std::fs::write(&path, export::profile_dxf(model))?;
+                    checks.push(
+                        Check::new(
+                            "dxf-r12-units",
+                            Severity::Warning,
+                            format!(
+                                "DXF R12 tools may ignore or drop unit headers. Import as {} (fabrication.json frame.unit) and verify dimensions.",
+                                document.frame.unit.name()
+                            ),
+                        )
+                        .about(name),
+                    );
+                }
                 ExportFormat::Svg => std::fs::write(&path, export::preview_svg(model))?,
             }
             let readback = match format {
@@ -1334,7 +1347,7 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
         ],
     };
     if document.exports.contains(&ExportFormat::Glb) {
-        capabilities.notes.push("GLB is a non-parametric mesh in metres, Y up: placed (x, y, z) maps to (x, z, -y) before unit conversion.".into());
+        capabilities.notes.push(glb::GltfFrame::NOTE.into());
     }
     document.result = Some(FabricationResult {
         status,

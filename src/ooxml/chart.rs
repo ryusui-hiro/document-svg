@@ -2023,10 +2023,7 @@ fn rectangle(x: f64, y: f64, width: f64, height: f64) -> String {
 }
 
 fn number(value: f64) -> String {
-    format!("{value:.4}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
+    crate::svg::number(value, 4)
 }
 
 #[cfg(test)]

@@ -436,6 +436,7 @@ edited.svg: requested change: 140 of 6600 approved pixel(s) changed within 280,2
 
 ## 関連ページ {#related}
 
+- [Markdown、スクリーンショット、SVG](llm-input.md): 同じスライドをモデルに 3 通りで渡した比較と、使い分け。
 - [ダイアグラム](diagrams.md): few-shot の例の元になった BPMN、draw.io、Mermaid。
 - [コマンドライン](cli.md#ai): `prompt`、`check`、`mcp`、そして SVG を整理し縮小するすべての方法。
 - [変換結果を保存して参照する](library.md): エージェントのツールが使うライブラリ。

@@ -985,3 +985,204 @@ fn noncharacters_in_text_are_left_out_of_the_svg() {
         }
     }
 }
+
+// --- ZIP container limits shared through `ZipPackage` (#556) -------------------
+
+/// Sets the expanded size one entry declares in the central directory, so a
+/// few bytes can stand in for an entry of any size.
+fn declare_zip_entry_size(bytes: &mut [u8], name: &str, size: u32) {
+    let mut offset = 0;
+    let mut patched = false;
+    while let Some(found) = bytes[offset..]
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+    {
+        let central = offset + found;
+        let name_length = u16::from_le_bytes([bytes[central + 28], bytes[central + 29]]) as usize;
+        if &bytes[central + 46..central + 46 + name_length] == name.as_bytes() {
+            bytes[central + 24..central + 28].copy_from_slice(&size.to_le_bytes());
+            patched = true;
+        }
+        offset = central + 4;
+    }
+    assert!(patched, "no central directory entry named {name}");
+}
+
+/// A ZIP of `count` empty entries, plus the parts a reader looks for.
+fn zip_with_many_entries(count: usize, parts: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in parts {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(data).unwrap();
+    }
+    for index in parts.len()..count {
+        writer.start_file(format!("e/{index}"), options).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+const MIB: u32 = 1024 * 1024;
+
+#[test]
+fn zip_formats_refuse_an_entry_over_their_own_limit_in_the_same_words() {
+    // (file name, the part the reader opens first, that format's entry limit)
+    let cases: &[(&str, &str, u32)] = &[
+        ("big.omex", "manifest.xml", 32 * MIB),
+        ("big.bcfzip", "bcf.version", 16 * MIB),
+        ("big.aasx", "_rels/.rels", 16 * MIB),
+        ("big.idml", "designmap.xml", 32 * MIB),
+        ("big.hwpx", "Contents/section0.xml", 64 * MIB),
+        ("big.xmind", "content.xml", 64 * MIB),
+        ("big.cbz", "page1.png", 96 * MIB),
+        ("big.fb2.zip", "book.fb2", 128 * MIB),
+        ("big.kmz", "doc.kml", 32 * MIB),
+        ("big.xlsb", "xl/workbook.bin", 64 * MIB),
+        ("big.3mf", "3D/3dmodel.model", 128 * MIB),
+        ("big-rels.3mf", "_rels/.rels", 4 * MIB),
+        ("big.ifczip", "model.ifc", 64 * MIB),
+    ];
+    for &(file, part, limit) in cases {
+        let mut package = zip(&[(part, b"<x/>")]);
+        declare_zip_entry_size(&mut package, part, limit + 1);
+        expect_error(
+            file,
+            &package,
+            &format!(
+                "ZIP entry {part} is {} bytes; maximum is {limit} bytes",
+                limit + 1
+            ),
+        );
+        // At the limit the size is accepted and the reader goes on to the
+        // content; whether that content is a valid document is not the point.
+        let mut package = zip(&[(part, b"<x/>")]);
+        declare_zip_entry_size(&mut package, part, limit);
+        if let Err(error) = convert(file, &package) {
+            let message = error.to_string();
+            assert!(!message.contains("maximum is"), "{file}: {message}");
+        }
+    }
+}
+
+#[test]
+fn zip_formats_refuse_more_entries_than_their_own_limit_in_the_same_words() {
+    let cases: &[(&str, usize)] = &[
+        ("many.omex", 100_000),
+        ("many.bcfzip", 100_000),
+        ("many.aasx", 100_000),
+        ("many.idml", 100_000),
+        ("many.hwpx", 100_000),
+        ("many.xmind", 100_000),
+        ("many.cbz", 100_000),
+        ("many.fb2.zip", 10_000),
+        ("many.kmz", 10_000),
+        ("many.xlsb", 10_000),
+        ("many.3mf", 100_000),
+        ("many.ifczip", 10_000),
+    ];
+    for &(file, limit) in cases {
+        let package = zip_with_many_entries(limit + 1, &[]);
+        expect_error(
+            file,
+            &package,
+            &format!(
+                "ZIP package contains {} entries; maximum is {limit}",
+                limit + 1
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_file_that_is_not_a_zip_names_the_format_it_was_read_as() {
+    for (file, format) in [
+        ("text.omex", "OMEX"),
+        ("text.bcfzip", "BCFZIP"),
+        ("text.aasx", "AASX"),
+        ("text.idml", "IDML"),
+        ("text.hwpx", "HWPX"),
+        ("text.xmind", "XMind"),
+        ("text.cbz", "CBZ"),
+        ("text.fb2.zip", "FictionBook"),
+        ("text.kmz", "KMZ"),
+        ("text.xlsb", "XLSB"),
+        ("text.3mf", "3MF"),
+        ("text.ifczip", "IfcZIP"),
+    ] {
+        expect_error(
+            file,
+            b"this is plain text, not an archive",
+            &format!("invalid {format} ZIP package"),
+        );
+    }
+}
+
+#[test]
+fn zip_formats_that_bound_every_entry_refuse_a_declared_total_over_their_limit() {
+    // KMZ, XLSB and IfcZIP add up the sizes the central directory declares
+    // for every entry, read or not, before reading anything.
+    let cases: &[(&str, &[&str], u32)] = &[
+        (
+            "total.kmz",
+            &["doc.kml", "a.png", "b.png", "c.png", "d.png"],
+            32 * MIB,
+        ),
+        (
+            "total.xlsb",
+            &["xl/workbook.bin", "a.bin", "b.bin"],
+            64 * MIB,
+        ),
+        ("total.ifczip", &["model.ifc", "side.txt"], 40 * MIB),
+    ];
+    let totals = [128 * MIB, 128 * MIB, 64 * MIB];
+    for (&(file, names, each), total) in cases.iter().zip(totals) {
+        let parts: Vec<(&str, &[u8])> = names.iter().map(|name| (*name, &b"<x/>"[..])).collect();
+        let mut package = zip(&parts);
+        for name in names {
+            declare_zip_entry_size(&mut package, name, each);
+        }
+        let last = names.last().unwrap();
+        expect_error(
+            file,
+            &package,
+            &format!("ZIP package expands beyond {total} bytes in total at entry {last}"),
+        );
+        // One entry fewer stays within the total.
+        let parts = &parts[..parts.len() - 1];
+        let mut package = zip(parts);
+        for (name, _) in parts {
+            declare_zip_entry_size(&mut package, name, each);
+        }
+        if let Err(error) = convert(file, &package) {
+            let message = error.to_string();
+            assert!(!message.contains("in total"), "{file}: {message}");
+        }
+    }
+}
+
+#[test]
+fn cbz_stops_at_the_total_of_the_images_it_has_read() {
+    // The total of the images read is the input limit when that is below
+    // 384 MiB; three 400-byte pages compress to far less than that.
+    let page = [0_u8; 400];
+    let package = zip(&[
+        ("1.png", &page[..]),
+        ("2.png", &page[..]),
+        ("3.png", &page[..]),
+    ]);
+    assert!(package.len() < 1_000, "{} bytes", package.len());
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("total.cbz");
+    std::fs::write(&input, &package).unwrap();
+    let options = ConvertOptions {
+        max_input_bytes: 1_000,
+        ..ConvertOptions::default()
+    };
+    let error = convert_path(&input, directory.path().join("out"), &options).unwrap_err();
+    assert!(
+        matches!(&error, Error::LimitExceeded(message)
+            if message == "ZIP package expands beyond 1000 bytes in total at entry 3.png"),
+        "{error}"
+    );
+}

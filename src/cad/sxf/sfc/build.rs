@@ -102,6 +102,10 @@ pub(crate) struct SfcReport {
     pub(crate) kind: &'static str,
     /// The SXF version the header states.
     pub(crate) version: String,
+    /// The version of the library that wrote the file, when the header
+    /// states one beside the SXF version. It never selects the feature table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) api_version: Option<String>,
     pub(crate) features: usize,
     /// Features read, by name.
     pub(crate) by_feature: BTreeMap<String, usize>,
@@ -911,6 +915,7 @@ pub(crate) fn build(
         report: SfcReport {
             kind: "sfc",
             version,
+            api_version: None,
             features: features.len(),
             by_feature,
             not_drawn: BTreeMap::new(),

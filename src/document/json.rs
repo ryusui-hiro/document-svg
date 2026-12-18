@@ -41,6 +41,74 @@ pub(crate) fn looks_like_json_prefix(prefix: &[u8]) -> bool {
     })
 }
 
+/// The keys of the top-level JSON object that `prefix` starts with, in the
+/// order they appear, as far as the prefix reaches.
+///
+/// Format sniffing reads only the first few KiB of a file, so the prefix is
+/// usually cut off mid-document: the scan stops where the prefix ends and
+/// returns the keys it saw. Keys of nested objects and strings inside values
+/// are skipped, so a vocabulary's marker key counts only where its
+/// specification puts it, on the root object. A prefix that does not start
+/// with `{` (after a byte order mark and whitespace) has no keys. Each key is
+/// returned as written between its quotes, escapes included.
+pub(crate) fn top_level_keys(prefix: &[u8]) -> Vec<&[u8]> {
+    let bytes = prefix.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(prefix);
+    let start = bytes
+        .iter()
+        .position(|byte| !byte.is_ascii_whitespace())
+        .unwrap_or(bytes.len());
+    if bytes.get(start) != Some(&b'{') {
+        return Vec::new();
+    }
+    let mut keys = Vec::new();
+    let mut depth = 1usize;
+    let mut expect_key = true;
+    let mut pending_key = None;
+    let mut index = start + 1;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => {
+                let content = index + 1;
+                let mut end = content;
+                while end < bytes.len() && bytes[end] != b'"' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                if end >= bytes.len() {
+                    break;
+                }
+                if depth == 1 && expect_key {
+                    pending_key = Some(&bytes[content..end]);
+                }
+                index = end;
+            }
+            b':' if depth == 1 => {
+                keys.extend(pending_key.take());
+                expect_key = false;
+            }
+            b',' if depth == 1 => {
+                pending_key = None;
+                expect_key = true;
+            }
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    keys
+}
+
+/// Whether the top-level object that `prefix` starts with has `key`, as far
+/// as the prefix reaches (see [`top_level_keys`]).
+pub(crate) fn has_top_level_key(prefix: &[u8], key: &str) -> bool {
+    top_level_keys(prefix).contains(&key.as_bytes())
+}
+
 #[derive(Default)]
 struct PreviewState {
     blocks: Vec<HtmlBlock>,
@@ -378,6 +446,38 @@ fn join_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn top_level_keys_skip_nested_objects_values_and_cut_off_tails() {
+        let keys = |text: &str| -> Vec<String> {
+            top_level_keys(text.as_bytes())
+                .iter()
+                .map(|key| String::from_utf8_lossy(key).into_owned())
+                .collect()
+        };
+        assert_eq!(
+            keys(r#"{"openapi":"3.1.0","info":{"title":"t","properties":{}},"paths":[{"a":1}]}"#),
+            ["openapi", "info", "paths"]
+        );
+        // Pretty-printed, with a byte order mark, and with a value that
+        // looks like a key.
+        assert_eq!(
+            keys(
+                "\u{feff}\n{\n  \"title\": \"a\\\"b:\",\n  \"x\" : [\"y\", {\"z\": 1}],\n  \"k\\\"q\": 0\n}"
+            ),
+            ["title", "x", "k\\\"q"]
+        );
+        // A prefix cut off inside a nested value or a string keeps what it saw.
+        assert_eq!(keys(r#"{"a":{"b":1},"c":{"d":"#), ["a", "c"]);
+        assert_eq!(keys(r#"{"a":1,"long key"#), ["a"]);
+        assert!(keys(r#"[{"a":1}]"#).is_empty());
+        assert!(keys("openapi: 3.1.0").is_empty());
+        assert!(has_top_level_key(br#"{"swagger":"2.0"}"#, "swagger"));
+        assert!(!has_top_level_key(
+            br#"{"components":{"openapi":"3.1.0"}}"#,
+            "openapi"
+        ));
+    }
 
     #[test]
     fn previews_nested_json_values_and_escapes_script_like_strings() {

@@ -77,6 +77,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/vectorize/` | Tracing PNG, JPEG and other raster images into vector paths |
 | `src/jpeg2000.rs` | Reading the header of a JPEG 2000 image, within limits |
 | `src/library.rs` | The library of converted files behind `docsvg library`: entry folders, ids from the source's SHA-256 and the drawing options, lookup by title, tag or contents |
+| `src/digest.rs` | SHA-256 and lower-case hex, shared by the library, manifests, templates, motion, review and MCP |
 | `src/prompt.rs` | Pages ready for a model's prompt behind `docsvg prompt`: text with positions in reading order, compact SVG, a rough token count and a page budget |
 | `src/check.rs`, `src/check/` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page (a `<use>` where it is drawn), text overflowing its box or overlapping (captions by when they are shown) |
 | `src/layered/` | Layered design assets made from one picture, behind `docsvg layered`: the versioned layer asset format, loading and validation through the shared SVG checks, composition with per-layer ids, extraction of one part with its definitions, the side-by-side preview, move, hide, recolour, text and trace edits, SVG, PNG and Office export with what stays a picture, the review of low-confidence text, unresolved fonts and inferred splits, import of a source's own groups, evaluation, and the adapter interface for inferred structure |
@@ -102,8 +103,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/action_sketch/` | Action sketches behind `docsvg sketch`: the RobotSketchDocument model and its limits, validation with codes, view steps and coordinate projection, the editing overlay and policy picture, the SVG reader that turns hand edits into patches, revisioned patches, receipts and the idempotent command ledger, policy profiles and the Action-Sketcher adapter with recorded and fake backends, frame resolution through plane, pinhole-and-depth and spatial calibrations, recordings and their replay, and offline metrics |
 | `src/sketch_cli.rs` | The `docsvg sketch` subcommands |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
-| `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
-| `src/mcp/` | The other ways to reach those tools: `policy.rs` (which tools are offered, `--read-only` and `--allow-tool`, and the size of a result), `http.rs` (Streamable HTTP on loopback with a bearer token, Origin and Host checks and limits), `responses.rs` (the Responses API function-tool bridge with its call log) |
+| `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: reads requests, checks that paths stay in the folders it is given, and passes each tool call by name to its group in `src/mcp/` |
+| `src/mcp/` | The other ways to reach those tools: `policy.rs` (which tools are offered, `--read-only` and `--allow-tool`, and the size of a result), `http.rs` (Streamable HTTP on loopback with a bearer token, Origin and Host checks and limits), `responses.rs` (the Responses API function-tool bridge with its call log); and tool groups split out of `mcp.rs`, each with its schemas and tests beside its handlers: `workspace.rs` (`workspace_render`, `workspace_query`, `workspace_apply`), `annotations.rs` (`index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`, `draw_annotations`, `reanchor_annotations`), `recipes.rs` (`validate_recipe`, `plan_recipe`, `validate_work_card`, `validate_action_sketch`, `verify_answer`, `compare_annotations`), `sessions.rs` (`evaluate_bindings`, `read_session`, `validate_session`), `machines.rs` (`fabricate_profile`, `simtest`, `counterexample`, `firmware_trace`, `kernel_eval`, `spatial_map`, `plan_work`), `media.rs` (`play_media`, `animate_svg`, `read_motion_video`), `generation.rs` (`condition_export`, `condition_composite`, `layered_asset`), `visual.rs` (`compose_visual`, `render_template`), `documents.rs` (`convert_document`, `read_pages`, `web_page`, `library_search`), `svg.rs` (`check_svg`, `render_svg`), `capabilities.rs` (`capabilities`) |
 | `src/mcp_cli.rs` | The transport options of `docsvg mcp` |
 | `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
 | `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
@@ -120,10 +121,11 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/binding/` | Observation bindings behind `docsvg binding`: the binding contract between drawing elements and equipment data points, the evaluator that applies observations and works out states and re-observation requests, unit conversion, the state overlay, re-anchoring to a new drawing revision, the request ledger, the recorded and fake observation adapters, and readings from an inspection video (`video.rs`: the question for a video-reading model without the normal range, its answers turned into inferred observations with the recording's hash and seconds, and the requests as what to film next) |
 | `src/binding_cli.rs` | The `docsvg binding` subcommands, including `video-question`, `import-video` and `video-requests` and the recording's hash |
 | `src/work_cli.rs` | The `docsvg work` subcommand: validate, plan, check, simulate, reconcile and write G-code |
-| `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
+| `src/capabilities.rs`, `src/capabilities/` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
 | `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
+| `src/xml_escape.rs` | Escaping text written into XML and SVG, shared by every writer: `text` and `attr` for SVG, and `markup`, `quoted` and `single_line` for overlays, draw.io, templates and `reverse`; characters XML does not allow are dropped |
 
 > [!TIP]
 > To find the reader for an extension, search `src/convert.rs` for it in quotes, for example `"dxf" =>`. The arm of the `match format` in `convert_path_with` then names the reader's module.
@@ -200,7 +202,33 @@ cargo test --locked --test conversion drawio
 | To change | Look in |
 |---|---|
 | Pages, content streams, text, images, annotations | `src/pdf.rs`: `convert` for files, `convert_bytes` for memory |
+| Content stream interpreter: running operations within the page budget and dispatching each operator; its other methods, one file for each kind of operator | `src/pdf/interpreter.rs`, `src/pdf/interpreter/` |
+| Interpreter, text operators: moving the text position, showing strings and their advances, Type3 glyphs, text clips | `src/pdf/interpreter/text.rs` |
+| Interpreter, path painting: filling and stroking the current path, the clip that `W` and `W*` install | `src/pdf/interpreter/path.rs` |
+| Interpreter, colour operators: colour spaces, the current colour, patterns turned into paints (gradients, function-based and mesh shadings, tiling patterns) | `src/pdf/interpreter/color.rs` |
+| Interpreter, the shading operator `sh`: gradients over the current clip, function-based, non-nested radial and mesh shadings | `src/pdf/interpreter/shading.rs` |
+| Interpreter, form XObjects drawn by `Do`: lookup, optional content, the form drawn inside its matrix, clip, group and soft mask | `src/pdf/interpreter/xobject.rs` |
+| Interpreter, images drawn by `Do` and inline images: samples of each filter and colour space, JPX images and their soft masks, image masks, the image node | `src/pdf/interpreter/image.rs` |
+| Interpreter, annotations: links recorded as hyperlinks with their borders, appearance streams in the annotation rectangle, fallbacks for annotations and form fields without one | `src/pdf/interpreter/annotation.rs` |
+| Interpreter, graphics state parameters set by `d` and `gs`: the dash pattern, ExtGState entries, the soft mask an ExtGState installs | `src/pdf/interpreter/ext_gstate.rs` |
+| Interpreter, named resources: a name looked up in the resource dictionaries of the current content stream, innermost first | `src/pdf/interpreter/resource.rs` |
+| Interpreter, optional content: whether a group or membership dictionary is visible, with visibility expressions, for marked content, XObjects and annotations | `src/pdf/interpreter/optional_content.rs` |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
+| Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
+| Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |
+| Form fields: choice options, text strings for display, the default appearance string and its fill colours | `src/pdf/form.rs` |
+| Loading and repairing damaged files: cross-reference rebuild, stream lengths, crypt filters | `src/pdf/load.rs` |
+| Appearances drawn for annotations that have none: free text, lines, polygons, ink, line endings | `src/pdf/annotation.rs` |
+| Blend modes, knockout groups and luminosity masks on the drawn nodes | `src/pdf/blend.rs` |
+| CMaps: ToUnicode maps and embedded CID CMaps | `src/pdf/cmap.rs` |
+| Colour spaces: component counts and conversion to sRGB | `src/pdf/color.rs` |
+| Content streams: ASCIIHex and lenient decoding within the page budget, chunking long streams at operator boundaries, comments, token search | `src/pdf/content.rs` |
+| Document and page facts: inherited page boxes, user unit, resources and page matrix, hidden optional content, geospatial viewports, embedded files, signatures, XFA | `src/pdf/document.rs` |
+| Functions for shadings, transfer functions and tints (sampled, exponential, stitching, calculator) | `src/pdf/function.rs` |
+| Image samples: PNG predictors, padding to size, stencil masks, JPX matte, resampling with a soft mask | `src/pdf/image.rs` |
+| Image data: inline images, CCITT fax and the repair of damaged rows, JBIG2, JPEG, colour-key masks, soft masks and their transfer functions | `src/pdf/codec.rs` |
+| Mesh shadings: reading triangle and patch meshes and cutting them into triangles | `src/pdf/mesh.rs` |
+| Shadings: extending axial and radial gradients, function-based shadings drawn as cells, radial shadings whose circles do not contain each other, nodes for mesh triangles | `src/pdf/shading.rs` |
 | Fonts made for unit tests | `src/pdf/font_test_data.rs` |
 | Tests | `tests/conversion.rs` (`pdf`), `tests/visual_verification.rs` (`pdf`), `tests/reverse.rs` (`pdf`) |
 | Sample | `samples/source/sample.pdf`, from `build_pdf` in `scripts/make_samples.py` |

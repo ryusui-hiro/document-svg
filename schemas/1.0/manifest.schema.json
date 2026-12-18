@@ -237,12 +237,15 @@
               "description": "pdf-user-space, svg-user-space, dxf-model-space, ..."
             },
             "unit": {
-              "type": "string"
+              "type": "string",
+              "description": "The space's nominal unit: a label, not a conversion factor. Always \"pt\" for pdf-user-space, the user space unit before the page's /UserUnit; with /UserUnit 72 one source coordinate is 72 pt and this is still \"pt\". Take lengths in points from toPage."
             },
             "toPage": {
-              "$ref": "#/$defs/matrix"
+              "$ref": "#/$defs/matrix",
+              "description": "Source point to page point (points, top-left origin, y down). The whole mapping: for a PDF the /UserUnit scale, the /Rotate turn, the flip to y down and the visible box's origin."
             },
             "visibleBox": {
+              "description": "The part of the source space the page shows, [x0, y0, x1, y1] in raw source coordinates: a PDF's visible CropBox as the file gives it, not scaled by /UserUnit and not rotated. toPage takes its corners to the corners of the page.",
               "type": "array",
               "items": {
                 "type": "number"

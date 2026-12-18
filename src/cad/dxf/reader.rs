@@ -147,9 +147,15 @@ impl<R: BufRead> DxfReader<R> {
 }
 
 pub fn parse_dxf<R: BufRead>(reader: R) -> Result<DxfDocument> {
+    parse_with_warnings(reader, &mut Vec::new())
+}
+
+pub(super) fn parse_with_warnings<R: BufRead>(
+    reader: R,
+    warnings: &mut Vec<String>,
+) -> Result<DxfDocument> {
     let mut reader = DxfReader::new(reader);
     let mut doc = DxfDocument::default();
-    let mut warnings = Vec::new();
 
     // Ensure default layer "0" exists
     doc.layers.insert("0".into(), Layer::default());
@@ -158,7 +164,7 @@ pub fn parse_dxf<R: BufRead>(reader: R) -> Result<DxfDocument> {
 
     while let Some(pair) = current_pair {
         if pair.code == 0 && pair.value.eq_ignore_ascii_case("SECTION") {
-            current_pair = parse_section(&mut reader, &mut doc, &mut warnings)?;
+            current_pair = parse_section(&mut reader, &mut doc, warnings)?;
         } else if pair.code == 0 && pair.value.eq_ignore_ascii_case("EOF") {
             break;
         } else {
@@ -495,7 +501,7 @@ fn parse_entity<R: BufRead>(
     reader: &mut DxfReader<R>,
     entity_type: &str,
     entities: &mut Vec<Entity>,
-    _warnings: &mut Vec<String>,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<DxfPair>> {
     if entities.len() >= MAX_ENTITIES {
         return Err(Error::LimitExceeded(format!(
@@ -506,13 +512,13 @@ fn parse_entity<R: BufRead>(
     match entity_type {
         "LINE" => parse_line(reader, entities),
         "POINT" => parse_point(reader, entities),
-        "CIRCLE" => parse_circle(reader, entities),
-        "ARC" => parse_arc(reader, entities),
+        "CIRCLE" => parse_circle(reader, entities, warnings),
+        "ARC" => parse_arc(reader, entities, warnings),
         "ELLIPSE" => parse_ellipse(reader, entities),
-        "LWPOLYLINE" => parse_lwpolyline(reader, entities),
+        "LWPOLYLINE" => parse_lwpolyline(reader, entities, warnings),
         "POLYLINE" => parse_old_polyline(reader, entities),
         "SOLID" | "TRACE" => parse_solid(reader, entities),
-        "TEXT" => parse_text(reader, entities),
+        "TEXT" => parse_text(reader, entities, warnings),
         "MTEXT" => parse_mtext(reader, entities),
         "INSERT" => parse_insert(reader, entities),
         "SPLINE" => parse_spline(reader, entities),
@@ -649,10 +655,38 @@ fn parse_point<R: BufRead>(
     Ok(None)
 }
 
+// Only the planar OCS cases are exact in this XY preview. Autodesk's arbitrary
+// axis rule gives local axes (-X, +Y) when the extrusion points down -Z.
+// Do not apply this to WCS coordinates such as LINE endpoints or MTEXT.
+struct Extrusion([f64; 3]);
+
+impl Extrusion {
+    fn set(&mut self, pair: &DxfPair) {
+        let index = ((pair.code - 210) / 10) as usize;
+        self.0[index] = parse_cad_float(&pair.value).unwrap_or(f64::NAN);
+    }
+
+    fn reflect_x(self, kind: &str, warnings: &mut Vec<String>) -> bool {
+        let [x, y, z] = self.0;
+        if x == 0.0 && y == 0.0 && z.is_finite() && z != 0.0 {
+            return z < 0.0;
+        }
+        let message = format!(
+            "DXF {kind}: tilted or invalid extrusion is unsupported; raw XY coordinates were used"
+        );
+        if !warnings.contains(&message) {
+            warnings.push(message);
+        }
+        false
+    }
+}
+
 fn parse_circle<R: BufRead>(
     reader: &mut DxfReader<R>,
     entities: &mut Vec<Entity>,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<DxfPair>> {
+    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
     let mut layer = "0".to_string();
     let mut color = None;
     let mut line_weight = None;
@@ -664,17 +698,11 @@ fn parse_circle<R: BufRead>(
     let mut pair = reader.next_pair()?;
     while let Some(p) = pair {
         if p.code == 0 {
-            entities.push(Entity::Circle {
-                center: (cx, cy),
-                radius,
-                layer,
-                color,
-                line_weight,
-                linetype,
-            });
-            return Ok(Some(p));
+            pair = Some(p);
+            break;
         }
         match p.code {
+            210 | 220 | 230 => extrusion.set(&p),
             8 => layer = p.value,
             62 => {
                 if let Ok(aci) = p.value.parse::<i16>() {
@@ -702,6 +730,9 @@ fn parse_circle<R: BufRead>(
         pair = reader.next_pair()?;
     }
 
+    if extrusion.reflect_x("CIRCLE", warnings) {
+        cx = -cx;
+    }
     entities.push(Entity::Circle {
         center: (cx, cy),
         radius,
@@ -710,13 +741,15 @@ fn parse_circle<R: BufRead>(
         line_weight,
         linetype,
     });
-    Ok(None)
+    Ok(pair)
 }
 
 fn parse_arc<R: BufRead>(
     reader: &mut DxfReader<R>,
     entities: &mut Vec<Entity>,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<DxfPair>> {
+    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
     let mut layer = "0".to_string();
     let mut color = None;
     let mut line_weight = None;
@@ -730,19 +763,11 @@ fn parse_arc<R: BufRead>(
     let mut pair = reader.next_pair()?;
     while let Some(p) = pair {
         if p.code == 0 {
-            entities.push(Entity::Arc {
-                center: (cx, cy),
-                radius,
-                start_deg,
-                end_deg,
-                layer,
-                color,
-                line_weight,
-                linetype,
-            });
-            return Ok(Some(p));
+            pair = Some(p);
+            break;
         }
         match p.code {
+            210 | 220 | 230 => extrusion.set(&p),
             8 => layer = p.value,
             62 => {
                 if let Ok(aci) = p.value.parse::<i16>() {
@@ -772,6 +797,12 @@ fn parse_arc<R: BufRead>(
         pair = reader.next_pair()?;
     }
 
+    if extrusion.reflect_x("ARC", warnings) {
+        cx = -cx;
+        // Reflection reverses winding. Swap the reflected endpoints so that
+        // the existing counterclockwise arc represents the same locus.
+        (start_deg, end_deg) = (180.0 - end_deg, 180.0 - start_deg);
+    }
     entities.push(Entity::Arc {
         center: (cx, cy),
         radius,
@@ -782,7 +813,7 @@ fn parse_arc<R: BufRead>(
         line_weight,
         linetype,
     });
-    Ok(None)
+    Ok(pair)
 }
 
 fn parse_ellipse<R: BufRead>(
@@ -866,12 +897,15 @@ fn parse_ellipse<R: BufRead>(
 fn parse_lwpolyline<R: BufRead>(
     reader: &mut DxfReader<R>,
     entities: &mut Vec<Entity>,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<DxfPair>> {
     let mut layer = "0".to_string();
     let mut color = None;
     let mut line_weight = None;
     let mut linetype = None;
     let mut is_closed = false;
+    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
+    let mut elevation = 0.0;
     let mut vertices = Vec::new();
     let mut cur_x: Option<f64> = None;
     let mut cur_y: Option<f64> = None;
@@ -896,18 +930,12 @@ fn parse_lwpolyline<R: BufRead>(
     let mut pair = reader.next_pair()?;
     while let Some(p) = pair {
         if p.code == 0 {
-            flush_vertex(&mut vertices, &mut cur_x, &mut cur_y, &mut cur_bulge);
-            entities.push(Entity::LwPolyline {
-                vertices,
-                is_closed,
-                layer,
-                color,
-                line_weight,
-                linetype,
-            });
-            return Ok(Some(p));
+            pair = Some(p);
+            break;
         }
         match p.code {
+            38 => elevation = parse_cad_float(&p.value).unwrap_or(f64::NAN),
+            210 | 220 | 230 => extrusion.set(&p),
             8 => layer = p.value,
             70 => {
                 let flag: u16 = p.value.parse().unwrap_or(0);
@@ -945,6 +973,21 @@ fn parse_lwpolyline<R: BufRead>(
     }
 
     flush_vertex(&mut vertices, &mut cur_x, &mut cur_y, &mut cur_bulge);
+    // Some exporters retain ~1e-16 transverse components for a planar
+    // normal. Only tolerate roundoff relative to Z at zero elevation:
+    // a nonzero elevation could translate even a tiny tilt into visible XY.
+    let [x, y, z] = extrusion.0;
+    if elevation == 0.0 && z.is_finite() && x.hypot(y) <= f64::EPSILON * z.abs() {
+        extrusion = Extrusion([0.0, 0.0, z]);
+    }
+    if extrusion.reflect_x("LWPOLYLINE", warnings) {
+        // Reflection reverses the signed sweep, not vertex order. The last
+        // vertex owns the closing edge, so transform it exactly once too.
+        for v in &mut vertices {
+            v.x = -v.x;
+            v.bulge = -v.bulge;
+        }
+    }
     entities.push(Entity::LwPolyline {
         vertices,
         is_closed,
@@ -953,7 +996,7 @@ fn parse_lwpolyline<R: BufRead>(
         line_weight,
         linetype,
     });
-    Ok(None)
+    Ok(pair)
 }
 
 fn parse_old_polyline<R: BufRead>(
@@ -1126,7 +1169,9 @@ pub(crate) fn text_anchor_point(
 fn parse_text<R: BufRead>(
     reader: &mut DxfReader<R>,
     entities: &mut Vec<Entity>,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<DxfPair>> {
+    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
     let mut text = String::new();
     let mut layer = "0".to_string();
     let mut color = None;
@@ -1140,20 +1185,11 @@ fn parse_text<R: BufRead>(
     let mut pair = reader.next_pair()?;
     while let Some(p) = pair {
         if p.code == 0 {
-            let final_insert = text_anchor_point(insert, align_pt, h_align, v_align);
-            entities.push(Entity::Text {
-                text,
-                insert: final_insert,
-                height,
-                rotation_deg,
-                layer,
-                color,
-                h_align,
-                v_align,
-            });
-            return Ok(Some(p));
+            pair = Some(p);
+            break;
         }
         match p.code {
+            210 | 220 | 230 => extrusion.set(&p),
             1 => text = p.value,
             8 => layer = p.value,
             62 => {
@@ -1185,7 +1221,22 @@ fn parse_text<R: BufRead>(
         pair = reader.next_pair()?;
     }
 
-    let final_insert = text_anchor_point(insert, align_pt, h_align, v_align);
+    let mut final_insert = text_anchor_point(insert, align_pt, h_align, v_align);
+    if extrusion.reflect_x("TEXT", warnings) {
+        // Reflect the selected OCS anchor (not necessarily group 10). Keep
+        // glyphs readable, approximating the reflected baseline and anchor.
+        final_insert.0 = -final_insert.0;
+        rotation_deg = -rotation_deg;
+        h_align = match h_align {
+            0 => 2,
+            2 => 0,
+            other => other,
+        };
+        const NOTE: &str = "DXF TEXT: negative-Z anchors were reflected, but glyphs are not mirrored; text layout is approximate";
+        if !warnings.iter().any(|w| w == NOTE) {
+            warnings.push(NOTE.into());
+        }
+    }
     entities.push(Entity::Text {
         text,
         insert: final_insert,
@@ -1196,7 +1247,7 @@ fn parse_text<R: BufRead>(
         h_align,
         v_align,
     });
-    Ok(None)
+    Ok(pair)
 }
 
 fn parse_mtext<R: BufRead>(
@@ -1793,6 +1844,69 @@ EOF
                 assert_eq!(*radius, 0.5);
             }
             _ => panic!("expected Circle"),
+        }
+    }
+
+    #[test]
+    fn lwpolyline_reflects_after_all_vertices_including_closing_bulge() {
+        for normal in [
+            "230\n-1\n",
+            "210\n1e-16\n230\n-1\n",
+            "220\n1e-16\n230\n-1\n",
+        ] {
+            let src = format!(
+                "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n70\n1\n10\n1\n20\n4\n42\n1\n10\n5\n20\n4\n42\n-0.5\n{normal}0\nLINE\n10\n7\n20\n8\n11\n9\n21\n10\n0\nENDSEC\n0\nEOF\n"
+            );
+            let mut warnings = Vec::new();
+            let doc = parse_with_warnings(Cursor::new(src), &mut warnings).unwrap();
+            assert!(warnings.is_empty());
+            assert_eq!(doc.entities.len(), 2);
+            let Entity::LwPolyline {
+                vertices: v,
+                is_closed: true,
+                ..
+            } = &doc.entities[0]
+            else {
+                panic!()
+            };
+            assert_eq!(v.len(), 2);
+            assert_eq!((v[0].x, v[0].y, v[0].bulge), (-1., 4., -1.));
+            assert_eq!((v[1].x, v[1].y, v[1].bulge), (-5., 4., 0.5));
+            assert!(matches!(
+                doc.entities[1],
+                Entity::Line {
+                    start: (7., 8.),
+                    ..
+                }
+            ));
+        }
+    }
+
+    #[test]
+    fn lwpolyline_warns_once_for_tilt_or_invalid_but_keeps_raw_coordinates() {
+        let mut src = String::from("0\nSECTION\n2\nENTITIES\n");
+        for normal in [
+            "210\n0.866\n230\n-0.5\n",
+            "230\n0\n",
+            "230\nbad\n",
+            "38\n1e16\n220\n1e-16\n230\n-1\n",
+            "210\n1e-16\n230\n-1e-16\n",
+        ] {
+            src.push_str(&format!(
+                "0\nLWPOLYLINE\n{normal}10\n1\n20\n4\n42\n1\n10\n5\n20\n4\n"
+            ));
+        }
+        src.push_str("0\nENDSEC\n0\nEOF\n");
+        let mut warnings = Vec::new();
+        let doc = parse_with_warnings(Cursor::new(src), &mut warnings).unwrap();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("LWPOLYLINE"));
+        assert_eq!(doc.entities.len(), 5);
+        for e in &doc.entities {
+            let Entity::LwPolyline { vertices: v, .. } = e else {
+                panic!()
+            };
+            assert_eq!((v[0].x, v[0].y, v[0].bulge), (1., 4., 1.));
         }
     }
 }

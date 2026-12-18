@@ -32,6 +32,7 @@ pub mod csl_json;
 pub mod cyclonedx;
 pub mod dc;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "dicom")]
 pub mod dicom;
 pub mod dif;
 pub mod dita;
@@ -41,6 +42,7 @@ pub mod dwg;
 pub mod eac_cpf;
 pub mod ead;
 pub mod embl;
+#[cfg(feature = "mail")]
 pub mod eml;
 pub mod emlx;
 pub mod energyplus;
@@ -71,6 +73,7 @@ pub mod hwpx;
 pub mod ical;
 pub mod idml;
 pub mod iiif;
+pub(crate) mod inline_image;
 pub mod ipc2581;
 pub mod iso19115;
 pub mod iso20022;
@@ -105,7 +108,9 @@ pub mod markdown;
 pub mod mathml;
 pub mod mbox;
 pub mod mets;
+#[cfg(feature = "mail")]
 pub mod mhtml;
+#[cfg(feature = "mail")]
 pub(crate) mod mime_images;
 pub mod mobi;
 pub mod mods;
@@ -166,6 +171,7 @@ pub mod sedml;
 pub mod spdx;
 pub mod spreadsheetml;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "sqlite")]
 pub mod sqlite;
 pub mod stepxml;
 pub mod stix;
@@ -211,3 +217,8 @@ pub mod xsd;
 pub mod xslfo;
 pub mod xslt;
 pub mod yaml;
+
+/// Largest single e-mail message read from EML, EMLX, MBOX and MHTML input.
+/// It lives here, outside the `mail` feature, because the EMLX and MBOX
+/// sniffers check it while detecting a format.
+pub(crate) const MAX_EML_BYTES: u64 = 64 * 1024 * 1024;
