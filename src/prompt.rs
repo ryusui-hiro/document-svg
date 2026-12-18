@@ -1027,10 +1027,9 @@ fn page_size(svg: &str) -> (f64, f64) {
 /// to right. A `<tspan>` with its own position starts a new line.
 /// Converter-labeled glyph paths contribute their original text when present.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
-    Ok(extract_positioned_text(svg, precision, true)?
-        .into_iter()
-        .map(|positioned| positioned.line)
-        .collect())
+    Ok(join_fragments(extract_positioned_text(
+        svg, precision, true,
+    )?))
 }
 
 pub(crate) struct PositionedTextLine {
@@ -1042,6 +1041,15 @@ pub(crate) struct PositionedTextLine {
     pub text: usize,
     /// Approximate glyph rectangle in the line's local space, transformed to page space.
     pub page_corners: [Point2D; 4],
+    /// Where the last glyph ends, in page units along the baseline: from the
+    /// glyph positions the SVG gives, plus one estimated glyph advance.
+    pub(crate) end_x: f64,
+    /// A piece of PDF text drawn left to right on a level baseline, so it
+    /// can be joined with the piece that follows it on the same baseline.
+    pub(crate) joinable: bool,
+    /// The text began or ended with white space before it was trimmed.
+    pub(crate) leading_space: bool,
+    pub(crate) trailing_space: bool,
 }
 
 struct PendingTextLine {
@@ -1052,6 +1060,13 @@ struct PendingTextLine {
     size: f64,
     anchor: u8,
     text: String,
+    /// The line's start and the glyph positions written on the element that
+    /// starts it, in that element's own space.
+    local: Point2D,
+    x_list: Vec<f64>,
+    /// Part of a `<text>` the PDF reader wrote, whose lines may arrive in
+    /// pieces. Other formats write whole lines and cells, which stay apart.
+    pdf: bool,
 }
 
 pub(crate) fn positioned_text_lines(
@@ -1089,6 +1104,9 @@ fn outlined_text(
         size: 1.0,
         anchor: 0,
         text,
+        local: Point2D::new(0.0, 0.0),
+        x_list: Vec::new(),
+        pdf: false,
     })
 }
 
@@ -1111,6 +1129,8 @@ fn extract_positioned_text(
     let mut count = 0usize;
     // The number of the <text> being read.
     let mut text_element = 0usize;
+    // Whether that <text> came from the PDF reader.
+    let mut pdf_text = false;
 
     let finish = |current: &mut Option<PendingTextLine>, lines: &mut Vec<PositionedTextLine>| {
         let Some(PendingTextLine {
@@ -1121,9 +1141,24 @@ fn extract_positioned_text(
             size,
             anchor,
             text,
+            local,
+            x_list,
+            pdf,
         }) = current.take()
         else {
             return;
+        };
+        let leading_space = text.starts_with(char::is_whitespace);
+        let trailing_space = text.ends_with(char::is_whitespace);
+        // The end of the last glyph: the last position written, plus the
+        // advance of what comes after it.
+        let raw: Vec<char> = text.chars().collect();
+        let end_local = match x_list.len() {
+            0 => local.x + text_advance(raw.iter().copied(), size),
+            count => {
+                let last = (count - 1).min(raw.len().saturating_sub(1));
+                x_list[last] + text_advance(raw[last..].iter().copied(), size)
+            }
         };
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if text.is_empty() {
@@ -1153,6 +1188,15 @@ fn extract_positioned_text(
             .abs()
             .sqrt();
         let scale = if scale > 0.0 { scale } else { 1.0 };
+        let joinable = pdf
+            && transform.a > 0.0
+            && transform.b.abs() <= transform.a * 1e-3
+            && transform.c.abs() <= transform.a * 1e-3;
+        let end_x = if anchor == 0 {
+            transform.apply(Point2D::new(end_local, local.y)).x
+        } else {
+            origin.x - shift * scale + width * scale
+        };
         lines.push(PositionedTextLine {
             line: TextLine {
                 text,
@@ -1164,6 +1208,10 @@ fn extract_positioned_text(
             element,
             text: text_element,
             page_corners,
+            end_x,
+            joinable,
+            leading_space,
+            trailing_space,
         });
     };
 
@@ -1215,8 +1263,14 @@ fn extract_positioned_text(
                     if name == b"text" {
                         in_text += 1;
                         text_element = index;
+                        pdf_text = attribute(&element, b"id").is_some_and(|id| {
+                            id.starts_with("pdf-text-") || id.starts_with("pdf-type3-text-")
+                        });
                     }
-                    let x = attribute(&element, b"x").and_then(|value| first_number(&value));
+                    let x_list = attribute(&element, b"x")
+                        .map(|value| numbers(&value))
+                        .unwrap_or_default();
+                    let x = x_list.first().copied();
                     let y = attribute(&element, b"y").and_then(|value| first_number(&value));
                     if name == b"text" || x.is_some() || y.is_some() {
                         let previous = current.as_ref().map(|line| line.origin);
@@ -1241,6 +1295,9 @@ fn extract_positioned_text(
                             size,
                             anchor,
                             text: String::new(),
+                            local,
+                            x_list,
+                            pdf: pdf_text,
                         });
                     }
                 }
@@ -1369,6 +1426,105 @@ fn first_number(value: &str) -> Option<f64> {
         .and_then(|part| part.parse().ok())
 }
 
+/// Every number in an SVG length list such as `x="0 6.7 12.8"`.
+fn numbers(value: &str) -> Vec<f64> {
+    value
+        .split([' ', ',', '\t', '\n', '\r'])
+        .filter(|part| !part.is_empty())
+        .map_while(|part| part.parse().ok())
+        .collect()
+}
+
+/// Advance of `text` at `size`, with Helvetica's widths for ASCII: close to
+/// most proportional fonts, and far closer than one width for every letter
+/// when the question is whether the gap after a word is a space.
+fn text_advance(text: impl Iterator<Item = char>, size: f64) -> f64 {
+    // Advances of U+0020 to U+007E in thousandths of an em.
+    const ASCII: [u16; 95] = [
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556,
+        556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722,
+        722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722,
+        667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556,
+        556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500,
+        500, 334, 260, 334, 584,
+    ];
+    text.map(|character| match character {
+        ' '..='~' => f64::from(ASCII[character as usize - 0x20]) / 1000.0,
+        _ if wide(character) => 1.0,
+        _ if character.is_whitespace() => 0.278,
+        _ => 0.556,
+    })
+    .sum::<f64>()
+        * size
+}
+
+/// CJK and other characters set one em wide, which are not separated by
+/// spaces when they are joined.
+fn wide(character: char) -> bool {
+    matches!(character as u32,
+        0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
+}
+
+/// Pieces of one line drawn as separate elements, joined back into the line.
+///
+/// PDF producers break a line wherever they position a glyph: at a kerning
+/// pair, at a stretched word space, or at every character. Read as they are,
+/// "fell" arrives as `f` and `ell` on two lines and a figure as one digit per
+/// line, so a model cannot quote either. Two pieces are joined when they sit
+/// on one baseline at much the same size and the second starts where the
+/// first ends, give or take most of an em; a gap wider than a space but
+/// still inside that distance becomes one space. Wider gaps, such as
+/// between table cells, keep the pieces apart.
+fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<TextLine> {
+    let mut joined: Vec<PositionedTextLine> = Vec::with_capacity(lines.len());
+    for line in lines {
+        if let Some(previous) = joined.last_mut()
+            && previous.joinable
+            && line.joinable
+        {
+            let size = previous.line.size.max(line.line.size);
+            let smaller = previous.line.size.min(line.line.size);
+            let gap = line.line.x - previous.end_x;
+            if size > 0.0
+                && smaller >= size * 0.8
+                && (line.line.y - previous.line.y).abs() <= size * 0.2
+                && line.line.x >= previous.line.x
+                && gap >= -size * 0.3
+                && gap <= size * JOIN_GAP
+            {
+                let before = previous.line.text.chars().next_back();
+                let after = line.line.text.chars().next();
+                let cjk = before.is_some_and(wide) && after.is_some_and(wide);
+                let space = previous.trailing_space
+                    || line.leading_space
+                    || (!cjk && gap > size * SPACE_GAP);
+                if space {
+                    previous.line.text.push(' ');
+                }
+                previous.line.text.push_str(&line.line.text);
+                previous.line.size = size;
+                previous.end_x = line.end_x;
+                previous.trailing_space = line.trailing_space;
+                continue;
+            }
+        }
+        joined.push(line);
+    }
+    joined
+        .into_iter()
+        .map(|positioned| positioned.line)
+        .collect()
+}
+
+/// The widest gap, in ems, still read as part of the same line. Word spaces
+/// in justified text stay below it; the gap between two table cells is
+/// usually wider.
+const JOIN_GAP: f64 = 0.6;
+/// The narrowest gap, in ems, read as a word space rather than kerning.
+const SPACE_GAP: f64 = 0.15;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1392,6 +1548,91 @@ mod tests {
         assert_eq!((lines[0].x, lines[0].y), (10.0, 20.4));
         assert_eq!((lines[1].x, lines[1].y), (110.0, 20.0));
         assert_eq!((lines[3].x, lines[3].y, lines[3].size), (15.0, 72.0, 8.0));
+    }
+
+    /// The lines read from a page whose `<text>` elements carry the ids the
+    /// PDF reader gives them.
+    fn texts(svg: &str) -> Vec<String> {
+        let mut numbered = String::new();
+        for (index, piece) in svg.split("<text ").enumerate() {
+            if index > 0 {
+                numbered.push_str(&format!(r#"<text id="pdf-text-1-{index}" "#));
+            }
+            numbered.push_str(piece);
+        }
+        text_lines(&numbered, 1)
+            .unwrap()
+            .into_iter()
+            .map(|line| line.text)
+            .collect()
+    }
+
+    #[test]
+    fn pieces_split_at_kerning_are_read_as_one_line() {
+        // What a PDF TJ array with a kerning pair inside "fell" becomes.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="11">
+<text transform="translate(72 72)"><tspan x="0 6.721 12.837 18.953 22.011 25.069 31.185 34.243 40.359 42.801 45.859">The total f</tspan></text>
+<text transform="translate(120.697 72)"><tspan xml:space="preserve" x="0 6.116 8.558 11 14.058 17.116 23.232">ell to </tspan></text>
+<text transform="translate(147.207 72)"><tspan x="0 6.116 9.174 15.29 21.406">1,204</tspan></text>
+<text transform="translate(72 92)"><tspan x="0 3.058 9.174 14.674 20.79 23.232 28.732">Invoice</tspan></text>
+<text transform="translate(109.928 92)"><tspan x="0 6.116 12.232 21.395 27.511 33.627">number</tspan></text>
+</svg>"#;
+        assert_eq!(texts(svg), ["The total fell to 1,204", "Invoice number"]);
+    }
+
+    #[test]
+    fn characters_placed_one_by_one_become_words() {
+        let mut svg = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="11">"#,
+        );
+        let mut x = 72.0;
+        for character in "Due 3,480.00".chars() {
+            svg.push_str(&format!(
+                r#"<text transform="translate({x} 40)"><tspan x="0">{character}</tspan></text>"#
+            ));
+            x += text_advance(std::iter::once(character), 11.0);
+        }
+        svg.push_str("</svg>");
+        assert_eq!(texts(&svg), ["Due 3,480.00"]);
+    }
+
+    #[test]
+    fn cells_and_columns_stay_apart() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" font-size="10">
+<text x="76" y="20">North</text><text x="240" y="20">1,204</text>
+<text x="72" y="40">Left column ends here.</text><text x="190" y="40">Right column</text>
+<text x="72" y="60">Base</text><text x="94" y="56" font-size="6">2</text>
+</svg>"#;
+        assert_eq!(
+            texts(svg),
+            [
+                "North",
+                "1,204",
+                "Left column ends here.",
+                "Right column",
+                "Base",
+                "2"
+            ]
+        );
+    }
+
+    #[test]
+    fn other_formats_keep_their_pieces() {
+        // Two spreadsheet cells, the figure right-aligned against the next.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" font-size="10">
+<text x="329.4" y="20">610</text><text x="350.7" y="20">$1,840.00</text>
+</svg>"#;
+        let lines = text_lines(svg, 1).unwrap();
+        let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(texts, ["610", "$1,840.00"]);
+    }
+
+    #[test]
+    fn wide_characters_join_without_spaces() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="10">
+<text x="10" y="20">売上は</text><text x="40" y="20">増加</text><text x="61" y="20">した。</text>
+</svg>"#;
+        assert_eq!(texts(svg), ["売上は増加した。"]);
     }
 
     #[test]
