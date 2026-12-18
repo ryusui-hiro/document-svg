@@ -501,8 +501,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(TEST_REPORT_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".foamfield") || filename.ends_with(".foam-field") {
-            return Ok(Self::OpenFoamField);
+        if let Some(format) = format_of_file_name(SOLVER_DATA_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(JSON_RECORD_FORMATS, &filename) {
             return Ok(format);
@@ -674,42 +674,11 @@ impl SourceFormat {
                 "sfc" => return Ok(Self::Sfc),
                 "iges" | "igs" => return Ok(Self::Iges),
                 "obj" => return Ok(Self::Obj),
-                "unv" => return Ok(Self::Unv),
-                "su2" => return Ok(Self::Su2),
-                "foam" => return Ok(Self::OpenFoam),
-                "case" => return Ok(Self::Ensight),
-                "geo" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::cad::simulation::looks_like_ensight_prefix(&prefix) {
-                        return Ok(Self::Ensight);
-                    }
-                }
-                // `.dat` is used by many unrelated binary/text formats; only
-                // claim it after the conservative Tecplot signature check.
-                "dat" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::document::uniprot::looks_like_prefix(&prefix) {
-                        return Ok(Self::Uniprot);
-                    }
-                    if crate::cad::simulation::looks_like_tecplot_prefix(&prefix) {
-                        return Ok(Self::Tecplot);
-                    }
-                }
-                "tec" | "tecplot" | "tp" => return Ok(Self::Tecplot),
-                "p3d" | "plot3d" | "p3" => return Ok(Self::Plot3d),
                 "msh" | "vtk" | "vtu" | "vtp" | "vti" | "vtr" | "vts" => {
                     return Ok(Self::Simulation);
                 }
                 "cgns" => return Ok(Self::Cgns),
                 "h5" | "hdf5" | "hdf" | "h5part" => return Ok(Self::Hdf5),
-                "exo" | "ex2" | "ex2m" | "exii" => return Ok(Self::Exodus),
-                "e" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::document::netcdf::looks_like_prefix(&prefix) {
-                        return Ok(Self::Exodus);
-                    }
-                }
-                "nc3" | "cdf" => return Ok(Self::Netcdf),
                 "nc" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(if crate::document::netcdf::looks_like_prefix(&prefix) {
@@ -733,22 +702,7 @@ impl SourceFormat {
                 }
                 "mol" => return Ok(Self::Mol),
                 "sdf" | "sd" => return Ok(Self::Sdf),
-                "cdb" => return Ok(Self::Cdb),
                 "wacz" => return Ok(Self::Wacz),
-                "inp" => return Ok(Self::Abaqus),
-                "op2" => return Ok(Self::Op2),
-                "bdf" | "nas" | "nastran" => return Ok(Self::Nastran),
-                "k" => return Ok(Self::LsDyna),
-                "key" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(if prefix.starts_with(b"PK\x03\x04") {
-                        Self::Iwork
-                    } else {
-                        Self::LsDyna
-                    });
-                }
-                "meshb" => return Ok(Self::Medit),
-                "medit" => return Ok(Self::Medit),
                 "off" => return Ok(Self::Off),
                 // `.odf` is LibreOffice Math's own extension, but its package
                 // carries META-INF/manifest.xml like an OMEX archive does.
@@ -3216,9 +3170,10 @@ const SUBTITLE_FORMATS: &[FormatSpec] = &[
 /// None of them is named by a file-name ending: each is selected by its
 /// extension alone, once no file-name check has matched, exactly as its
 /// arm in the extension `match` of [`SourceFormat::detect`] selected it.
-/// Two extensions stay in that `match` because the content of the file
-/// decides them: `.dot` is a Word template or a Graphviz graph, and `.key`
-/// is a Keynote package or an LS-DYNA deck.
+/// The content of the file decides two more extensions: `.dot`, a Word
+/// template or a Graphviz graph, stays in that `match`, and `.key`, a
+/// Keynote package or an LS-DYNA deck, has a rule in
+/// [`EXTENSION_CONTENT_RULES`].
 const OFFICE_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Pptx,
@@ -3665,10 +3620,11 @@ const IMAGE_FORMATS: &[FormatSpec] = &[
 /// it. JSON, YAML and XML list no extension: `.json`, `.yaml`, `.yml` and
 /// `.xml` stay in that `match`, where the content of the file chooses among
 /// the many vocabularies written in them and these three are what is left.
-/// Three more checks stay there too: `.reqif.xml`, which is looked at for
-/// a `.xml` file only; `.dat`, which is a UniProt entry only when it reads
-/// as one; and a workflow, which is known by its `.github/workflows`
-/// directory or by its content.
+/// Two more checks stay there too: `.reqif.xml`, which is looked at for a
+/// `.xml` file only, and a workflow, which is known by its
+/// `.github/workflows` directory or by its content. `.dat` is a UniProt
+/// entry only when it reads as one, by a rule in
+/// [`EXTENSION_CONTENT_RULES`].
 const DATA_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Csv,
@@ -3959,6 +3915,185 @@ const ELECTRONICS_DESIGN_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Meshes, decks and results of simulation codes: I-deas universal files,
+/// SU2, OpenFOAM cases and fields, Tecplot, EnSight, PLOT3D, Ansys CDB,
+/// Abaqus, Nastran bulk data and OP2 results, LS-DYNA, Medit, NetCDF and
+/// Exodus II.
+///
+/// Only the OpenFOAM field is named by a file-name ending, tried after the
+/// test report names and before the JSON record endings, where its
+/// hand-written check stood; it has no extension arm of its own. The other
+/// formats are selected by their extension alone, once no file-name check
+/// has matched, exactly as their arms in the extension `match` of
+/// [`SourceFormat::detect`] selected them. Where another format uses the
+/// same extension, a rule in [`EXTENSION_CONTENT_RULES`] reads the file:
+/// `.geo`, `.dat`, `.e` and `.key`. `.nc` stays in that `match`, because a
+/// file that is not NetCDF is G-code there.
+///
+/// Most of these readers take an open file, so their converters open it
+/// first. An EnSight file is read as a case when it is named `.case` and as
+/// a geometry file otherwise, as before.
+const SOLVER_DATA_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Unv,
+        name: "UNV",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["unv"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_unv(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Su2,
+        name: "SU2",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["su2"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_su2(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::OpenFoam,
+        name: "OPENFOAM",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["foam"],
+        convert: crate::cad::simulation::convert_openfoam,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenFoamField,
+        name: "OPENFOAM-FIELD",
+        file_names: &[],
+        suffixes: &[".foamfield", ".foam-field"],
+        extensions: &[],
+        convert: crate::cad::openfoam_field::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tecplot,
+        name: "TECPLOT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["tec", "tecplot", "tp"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_tecplot(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Ensight,
+        name: "ENSIGHT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["case"],
+        convert: |input, options, sink| {
+            let extension = input
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default();
+            if extension.eq_ignore_ascii_case("case") {
+                crate::cad::simulation::convert_ensight_case(input, options, sink)
+            } else {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_ensight_geometry(file, options, sink)
+            }
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Plot3d,
+        name: "PLOT3D",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["p3d", "plot3d", "p3"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_plot3d(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Cdb,
+        name: "CDB",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["cdb"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_cdb(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Abaqus,
+        name: "ABAQUS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["inp"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_abaqus(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Nastran,
+        name: "NASTRAN",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["bdf", "nas", "nastran"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_nastran(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Op2,
+        name: "OP2",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["op2"],
+        convert: crate::document::op2::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::LsDyna,
+        name: "LSDYNA",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["k"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_lsdyna(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Medit,
+        name: "MEDIT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["meshb", "medit"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_medit(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Netcdf,
+        name: "NETCDF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["nc3", "cdf"],
+        convert: crate::document::netcdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Exodus,
+        name: "EXODUS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["exo", "ex2", "ex2m", "exii"],
+        convert: crate::document::netcdf::convert_exodus,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -4073,6 +4208,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     DATA_DOCUMENT_FORMATS,
     PRODUCT_DATA_FORMATS,
     ELECTRONICS_DESIGN_FORMATS,
+    SOLVER_DATA_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4208,6 +4344,48 @@ const EXTENSION_CONTENT_RULES: &[ExtensionContentRule] = &[
             (crate::cad::eagle::looks_like_prefix, SourceFormat::EagleSch),
         ],
         otherwise: None,
+    },
+    ExtensionContentRule {
+        extensions: &["geo"],
+        checks: &[(
+            crate::cad::simulation::looks_like_ensight_prefix,
+            SourceFormat::Ensight,
+        )],
+        otherwise: None,
+    },
+    // `.dat` is used by many unrelated binary and text formats; it is
+    // claimed only after the conservative UniProt and Tecplot checks.
+    ExtensionContentRule {
+        extensions: &["dat"],
+        checks: &[
+            (
+                crate::document::uniprot::looks_like_prefix,
+                SourceFormat::Uniprot,
+            ),
+            (
+                crate::cad::simulation::looks_like_tecplot_prefix,
+                SourceFormat::Tecplot,
+            ),
+        ],
+        otherwise: None,
+    },
+    ExtensionContentRule {
+        extensions: &["e"],
+        checks: &[(
+            crate::document::netcdf::looks_like_prefix,
+            SourceFormat::Exodus,
+        )],
+        otherwise: None,
+    },
+    // A Keynote presentation is a ZIP package; any other `.key` file is an
+    // LS-DYNA keyword deck.
+    ExtensionContentRule {
+        extensions: &["key"],
+        checks: &[(
+            |prefix| prefix.starts_with(b"PK\x03\x04"),
+            SourceFormat::Iwork,
+        )],
+        otherwise: Some(SourceFormat::LsDyna),
     },
 ];
 
@@ -5320,7 +5498,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Xyz => "XYZ",
             Self::E57 => "E57",
             Self::Las => "LAS",
-            Self::Unv => "UNV",
             Self::ThreeMf => "3MF",
             Self::Gltf => "GLTF",
             Self::Collada => "COLLADA",
@@ -5330,20 +5507,12 @@ impl std::fmt::Display for SourceFormat {
             Self::Ifc => "IFC",
             Self::IfcXml => "IFCXML",
             Self::IfcZip => "IFCZIP",
-            Self::Su2 => "SU2",
-            Self::OpenFoam => "OPENFOAM",
-            Self::OpenFoamField => "OPENFOAM-FIELD",
-            Self::Tecplot => "TECPLOT",
-            Self::Ensight => "ENSIGHT",
-            Self::Plot3d => "PLOT3D",
             Self::Simulation => "SIMULATION",
-            Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
             Self::OpenScad => "OPENSCAD",
             Self::Amf => "AMF",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
-            Self::Exodus => "EXODUS",
             Self::Eml => "EML",
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
@@ -5355,17 +5524,26 @@ impl std::fmt::Display for SourceFormat {
             Self::DicomDir => "DICOMDIR",
             Self::Mol => "MOL",
             Self::Sdf => "SDF",
-            Self::Cdb => "CDB",
             Self::Wacz => "WACZ",
-            Self::Abaqus => "ABAQUS",
-            Self::Nastran => "NASTRAN",
-            Self::Op2 => "OP2",
-            Self::LsDyna => "LSDYNA",
-            Self::Medit => "MEDIT",
             Self::Off => "OFF",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Unv
+            | Self::Su2
+            | Self::OpenFoam
+            | Self::OpenFoamField
+            | Self::Tecplot
+            | Self::Ensight
+            | Self::Plot3d
+            | Self::Cdb
+            | Self::Abaqus
+            | Self::Nastran
+            | Self::Op2
+            | Self::LsDyna
+            | Self::Medit
+            | Self::Netcdf
+            | Self::Exodus
             | Self::Spice
             | Self::KicadPcb
             | Self::KicadSch
@@ -5880,39 +6058,9 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Iges
         | SourceFormat::Obj
         | SourceFormat::Simulation => crate::cad::convert(input, options, sink)?,
-        SourceFormat::Unv => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_unv(file, options, sink)?
-        }
-        SourceFormat::Su2 => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_su2(file, options, sink)?
-        }
-        SourceFormat::OpenFoam => crate::cad::simulation::convert_openfoam(input, options, sink)?,
-        SourceFormat::OpenFoamField => crate::cad::openfoam_field::convert(input, options, sink)?,
         SourceFormat::Vrml => {
             let file = std::fs::File::open(input)?;
             crate::cad::vrml::convert(file, options, sink)?
-        }
-        SourceFormat::Tecplot => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_tecplot(file, options, sink)?
-        }
-        SourceFormat::Ensight => {
-            let extension = input
-                .extension()
-                .and_then(|value| value.to_str())
-                .unwrap_or_default();
-            if extension.eq_ignore_ascii_case("case") {
-                crate::cad::simulation::convert_ensight_case(input, options, sink)?
-            } else {
-                let file = std::fs::File::open(input)?;
-                crate::cad::simulation::convert_ensight_geometry(file, options, sink)?
-            }
-        }
-        SourceFormat::Plot3d => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_plot3d(file, options, sink)?
         }
         SourceFormat::Ptx => {
             let file = std::fs::File::open(input)?;
@@ -5927,8 +6075,6 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::cad::xyz::convert(file, options, sink)?
         }
-        SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
-        SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
         #[cfg(feature = "sqlite")]
         SourceFormat::Sqlite => crate::document::sqlite::convert(input, options, sink)?,
         #[cfg(not(feature = "sqlite"))]
@@ -5971,34 +6117,28 @@ pub(crate) fn convert_path_with(
         SourceFormat::Mol | SourceFormat::Sdf => {
             crate::document::molfile::convert(input, options, format, sink)?
         }
-        SourceFormat::Cdb => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_cdb(file, options, sink)?
-        }
-        SourceFormat::Op2 => crate::document::op2::convert(input, options, sink)?,
         SourceFormat::Wacz => crate::document::wacz::convert(input, options, sink)?,
-        SourceFormat::Abaqus => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_abaqus(file, options, sink)?
-        }
-        SourceFormat::Nastran => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_nastran(file, options, sink)?
-        }
-        SourceFormat::LsDyna => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_lsdyna(file, options, sink)?
-        }
-        SourceFormat::Medit => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_medit(file, options, sink)?
-        }
         SourceFormat::Off => {
             let file = std::fs::File::open(input)?;
             crate::cad::off::convert(file, options, sink)?
         }
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Unv
+        | SourceFormat::Su2
+        | SourceFormat::OpenFoam
+        | SourceFormat::OpenFoamField
+        | SourceFormat::Tecplot
+        | SourceFormat::Ensight
+        | SourceFormat::Plot3d
+        | SourceFormat::Cdb
+        | SourceFormat::Abaqus
+        | SourceFormat::Nastran
+        | SourceFormat::Op2
+        | SourceFormat::LsDyna
+        | SourceFormat::Medit
+        | SourceFormat::Netcdf
+        | SourceFormat::Exodus
         | SourceFormat::Spice
         | SourceFormat::KicadPcb
         | SourceFormat::KicadSch
@@ -10183,6 +10323,22 @@ mod tests {
                     None
                 }
             }
+            "geo" => crate::cad::simulation::looks_like_ensight_prefix(prefix).then_some(Ensight),
+            "dat" => {
+                if crate::document::uniprot::looks_like_prefix(prefix) {
+                    Some(Uniprot)
+                } else if crate::cad::simulation::looks_like_tecplot_prefix(prefix) {
+                    Some(Tecplot)
+                } else {
+                    None
+                }
+            }
+            "e" => crate::document::netcdf::looks_like_prefix(prefix).then_some(Exodus),
+            "key" => Some(if prefix.starts_with(b"PK\x03\x04") {
+                Iwork
+            } else {
+                LsDyna
+            }),
             _ => return None,
         })
     }
@@ -10206,13 +10362,17 @@ mod tests {
                 )
             })
             .collect();
-        let expected: [Row; 6] = [
+        let expected: [Row; 10] = [
             (&["geojson"], vec![GeoJsonSeq], Some(GeoJson)),
             (&["rss", "atom", "georss"], vec![GeoRss], Some(Feed)),
             (&["gml"], vec![CityGml, GraphGml], Some(Gml)),
             (&["info", "lcov"], vec![Lcov], None),
             (&["vcf"], vec![Vcf], Some(Vcard)),
             (&["sch"], vec![KicadSchLegacy, EagleSch], None),
+            (&["geo"], vec![Ensight], None),
+            (&["dat"], vec![Uniprot, Tecplot], None),
+            (&["e"], vec![Exodus], None),
+            (&["key"], vec![Iwork], Some(LsDyna)),
         ];
         assert_eq!(table, expected);
 
@@ -10247,6 +10407,11 @@ mod tests {
             "sample_variants.vcf",
             "sample_legacy.sch",
             "sample_eagle.sch",
+            "sample_ensight.geo",
+            "sample_uniprot.dat",
+            "sample_tecplot.dat",
+            "sample.exo",
+            "sample.key",
         ]
         .iter()
         .map(|name| (name.to_string(), fs::read(fixtures.join(name)).unwrap()))
@@ -10301,6 +10466,12 @@ mod tests {
             Vcard,
             KicadSchLegacy,
             EagleSch,
+            Ensight,
+            Uniprot,
+            Tecplot,
+            Exodus,
+            Iwork,
+            LsDyna,
         ] {
             assert!(picked.contains(&format), "{format}");
         }
@@ -11724,6 +11895,204 @@ mod tests {
         assert_eq!(cases.len(), ELECTRONICS_DESIGN_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn solver_data_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = SOLVER_DATA_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 15] = [
+            (Unv, "UNV", &[], &[]),
+            (Su2, "SU2", &[], &[]),
+            (OpenFoam, "OPENFOAM", &[], &[]),
+            (
+                OpenFoamField,
+                "OPENFOAM-FIELD",
+                &[".foamfield", ".foam-field"],
+                &[],
+            ),
+            (Tecplot, "TECPLOT", &[], &[]),
+            (Ensight, "ENSIGHT", &[], &[]),
+            (Plot3d, "PLOT3D", &[], &[]),
+            (Cdb, "CDB", &[], &[]),
+            (Abaqus, "ABAQUS", &[], &[]),
+            (Nastran, "NASTRAN", &[], &[]),
+            (Op2, "OP2", &[], &[]),
+            (LsDyna, "LSDYNA", &[], &[]),
+            (Medit, "MEDIT", &[], &[]),
+            (Netcdf, "NETCDF", &[], &[]),
+            (Exodus, "EXODUS", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. The
+        // OpenFOAM field had none: its file-name endings select it.
+        let arms: [(&[&str], SourceFormat); 15] = [
+            (&["unv"], Unv),
+            (&["su2"], Su2),
+            (&["foam"], OpenFoam),
+            (&["case"], Ensight),
+            (&["tec", "tecplot", "tp"], Tecplot),
+            (&["p3d", "plot3d", "p3"], Plot3d),
+            (&["exo", "ex2", "ex2m", "exii"], Exodus),
+            (&["nc3", "cdf"], Netcdf),
+            (&["cdb"], Cdb),
+            (&["inp"], Abaqus),
+            (&["op2"], Op2),
+            (&["bdf", "nas", "nastran"], Nastran),
+            (&["k"], LsDyna),
+            (&["meshb"], Medit),
+            (&["medit"], Medit),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = SOLVER_DATA_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        for extension in ["foamfield", "foam-field", "geo", "dat", "e", "key", "nc"] {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+
+        // The OpenFOAM field endings keep their place among the file-name
+        // checks, any ending wins over the extensions of the other
+        // formats, and `.nc` is still NetCDF or G-code by its content.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, Vec<u8>, SourceFormat); 10] = [
+            ("p.foamfield", Vec::new(), OpenFoamField),
+            ("U.FOAM-FIELD", b"{}".to_vec(), OpenFoamField),
+            ("p.csl.json.foamfield", Vec::new(), OpenFoamField),
+            ("p.foamfield.csl.json", Vec::new(), CslJson),
+            ("p.foamfield.sbml", Vec::new(), Sbml),
+            ("mesh.unv.xsd", Vec::new(), Xsd),
+            ("test-mesh.inp.xml", Vec::new(), Junit),
+            ("mesh.inp.foamfield", Vec::new(), OpenFoamField),
+            (
+                "grid.nc",
+                fs::read(fixtures.join("sample_netcdf.nc")).unwrap(),
+                Netcdf,
+            ),
+            ("path.nc", b"G1 X1 Y1\n".to_vec(), Gcode),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn solver_data_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        // The converter the dispatch chose for an EnSight file before the
+        // format moved into a descriptor.
+        fn ensight_before_the_registry(
+            input: &Path,
+            options: &ConvertOptions,
+            sink: &mut dyn PageConsumer,
+        ) -> Result<Vec<String>> {
+            let extension = input
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default();
+            if extension.eq_ignore_ascii_case("case") {
+                crate::cad::simulation::convert_ensight_case(input, options, sink)
+            } else {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_ensight_geometry(file, options, sink)
+            }
+        }
+
+        let cases: [(&str, SourceFormat, ConvertFn); 13] = [
+            ("sample.unv", Unv, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_unv(file, options, sink)
+            }),
+            ("sample.su2", Su2, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_su2(file, options, sink)
+            }),
+            (
+                "openfoam_case/sample.foam",
+                OpenFoam,
+                crate::cad::simulation::convert_openfoam,
+            ),
+            (
+                "sample.foamfield",
+                OpenFoamField,
+                crate::cad::openfoam_field::convert,
+            ),
+            ("sample_tecplot.dat", Tecplot, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_tecplot(file, options, sink)
+            }),
+            ("sample_ensight.case", Ensight, ensight_before_the_registry),
+            ("sample_ensight.geo", Ensight, ensight_before_the_registry),
+            ("sample_plot3d.p3d", Plot3d, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_plot3d(file, options, sink)
+            }),
+            ("sample.cdb", Cdb, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_cdb(file, options, sink)
+            }),
+            ("sample.op2", Op2, crate::document::op2::convert),
+            ("medit_binary_v2.meshb", Medit, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_medit(file, options, sink)
+            }),
+            ("sample_netcdf.nc", Netcdf, crate::document::netcdf::convert),
+            (
+                "sample.exo",
+                Exodus,
+                crate::document::netcdf::convert_exodus,
+            ),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // No fixture is an Abaqus, Nastran or LS-DYNA deck, so small ones
+        // are written here.
+        let decks: [(&str, &[u8], SourceFormat, ConvertFn); 3] = [
+            (
+                "part.inp",
+                b"*Heading\nOne triangle\n*Node\n1, 0, 0, 0\n2, 1, 0, 0\n3, 0, 1, 0\n*Element, type=CPS3\n1, 1, 2, 3\n",
+                Abaqus,
+                |input, options, sink| {
+                    let file = std::fs::File::open(input)?;
+                    crate::cad::simulation::convert_abaqus(file, options, sink)
+                },
+            ),
+            (
+                "plate.bdf",
+                b"$ Nastran free-field mesh\nGRID,1,,0.,0.,0.\nGRID,2,,1.,0.,0.\nGRID,3,,0.,1.,2.\nCTRIA3,10,1,1,2,3\nENDDATA\n",
+                Nastran,
+                |input, options, sink| {
+                    let file = std::fs::File::open(input)?;
+                    crate::cad::simulation::convert_nastran(file, options, sink)
+                },
+            ),
+            (
+                "panel.k",
+                b"*KEYWORD\n*ELEMENT_SHELL\n1,1,1,2,3,4\n*NODE\n1,0,0,0\n2,100,0,0\n3,100,50,2\n4,0,50,2\n*END\n",
+                LsDyna,
+                |input, options, sink| {
+                    let file = std::fs::File::open(input)?;
+                    crate::cad::simulation::convert_lsdyna(file, options, sink)
+                },
+            ),
+        ];
+        for (name, body, format, direct) in decks {
+            assert_dispatch_matches_converter_for(name, body, format, direct);
         }
     }
 }
