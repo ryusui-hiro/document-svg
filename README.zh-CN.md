@@ -1,6 +1,6 @@
 # document-svg
 
-**没有原来的软件，也能把 PDF、Word、Excel、PowerPoint、图表和 CAD 图纸的每一页变成 SVG 图片来看。转换在你自己的机器上完成。**
+**没有原来的软件，也能让人和 AI 智能体看到 PDF、Word、Excel、PowerPoint、图表和 CAD 图纸的每一页：既是 SVG，也是带精确位置的文本。转换在你自己的机器上完成。**
 
 [English](README.md) · [日本語](README.ja.md) ·
 [项目网站](https://ryusui-hiro.github.io/document-svg/zh/) ·
@@ -36,6 +36,58 @@ SVG 在任何浏览器里都能显示，放大不会模糊，也能像其他图�
 
 上面每张图都是本仓库示例文件的原样转换结果，没有任何修饰。
 
+## 给用 LLM 和智能体做东西的人
+
+语言模型擅长读写文本。可 `.pptx` 是一个装着 XML 的 ZIP，截图会把每个数字变成像素，导出成 Markdown 又会丢掉每样东西在页面上的位置。document-svg 把每一页按人看到的样子交给模型：带位置的文本，以及 SVG。模型用 SVG 回答的内容，还能变回可编辑的 PowerPoint。
+
+**拿同一张幻灯片对比。** 样例幻灯片第 2 页有一张季度营收柱状图：
+
+<img src="https://ryusui-hiro.github.io/document-svg/assets/samples/pptx/page-0002.svg" alt="一张幻灯片：四个指标、Q3 FY25 到 Q3 FY26 的季度营收柱状图和三条要点" width="560">
+
+导出成 Markdown（[MarkItDown](https://github.com/microsoft/markitdown) 0.1.10，`markitdown sample.pptx`）时，柱子的数值和季度名称成了两份分开的列表，而且顺序相反：
+
+```text
+48.2
+…
+43.0
+41.8
+
+39.1
+36.4
+
+Q3 FY25
+Q4 FY25
+Q1 FY26
+…
+```
+
+按顺序配对，Q3 FY25 就成了 4,820 万美元，实际是 3,640 万美元。`docsvg prompt` 保留每段文字的位置，模型可以按位置把数值和它下面的名称对上：
+
+```text
+$ docsvg prompt sample.pptx --mode text --pages 2
+(124.6, 250.2) 39.1
+(188.6, 243.7) 41.8
+…
+(117.9, 365) Q4 FY25
+(181.9, 365) Q1 FY26
+```
+
+这样整张幻灯片约 360 个 token。表格也一样：单元格按显示的样子给出 `71.4%`，而不是 `0.714004`。
+
+| | 做什么 | 命令 |
+|---|---|---|
+| **读** | 每一页都给出带位置的文本，逐页给出，不超过 token 上限；需要看图的页面再附上 SVG。 | `docsvg prompt deck.pptx --mode text --max-tokens 20000` |
+| **检查** | 在模型写的 SVG 里找出超出框的文字、叠在一起的文字和跑到页面外的图形，并画成 PNG 给模型看。 | `docsvg check answer.svg --png answer.png` |
+| **核实** | 不调用别的模型，在文档里查找模型引用的每一页和每段原话，只保留证据确实存在的结论。 | `docsvg annotate verify-answer answer.json --input report.pdf` |
+| **写回** | 把模型写的 SVG 变成 PowerPoint 或 draw.io，图形、连接线和文本框都还能拖动。 | `docsvg reverse answer.svg --output answer.pptx --editable` |
+| **交给智能体** | 同样的工具通过 MCP 提供给 Claude Code、Codex、GitHub Copilot 和基于 OpenAI Responses API 的应用。 | `claude mcp add docsvg -- docsvg mcp` |
+
+全部在本地运行：不上传，不需要账号、API 密钥或 GPU。模型只会看到你发给它的内容。
+
+**适用场景。** 如果你要从长篇文字文档中为检索（RAG）生成干净的 Markdown，MarkItDown、[Docling](https://github.com/docling-project/docling)、[Marker](https://github.com/datalab-to/marker) 这类专门的转换工具更合适；document-svg 也不会对扫描页做 OCR。当版面本身承载含义（幻灯片、图表、表格、流程图、图纸），需要模型指出依据在哪里，或者需要把模型的回答变回人能打开的文件时，选 document-svg。
+
+详见 [用于 AI 提示词的 SVG](https://ryusui-hiro.github.io/document-svg/zh/guide-ai.html)、[有据回答的核验](https://ryusui-hiro.github.io/document-svg/zh/guide-grounded-answers.html)和[审批幻灯片](https://ryusui-hiro.github.io/document-svg/zh/guide-approval-decks.html)（模型只负责排版，每个数字都来自你的数据）。
+
 ## 在本地将 PDF 和 DXF 转换为 SVG
 
 安装 CLI 后，在仓库根目录运行以下命令，使用新的输出目录：
@@ -63,7 +115,7 @@ docsvg samples/source/sample.dxf --output out/dxf --json
 - **在自己的应用里预览上传的文件，** 不用在服务器上装 Office，也不用购买查看器 SDK。
 - **让图和代码一起保持最新：** 每次构建文档时，把 draw.io、Mermaid、PlantUML、D2 或 Graphviz 文件渲染成图片。
 - **没有 CAD 也能检查图纸和三维模型：** 在网页上查看平面图、电路板、加工路径和模型。
-- **让 AI 助手读懂文档：** 用一个可靠的步骤代替截图。
+- **让 AI 助手读懂文档：** 用一个可靠的步骤代替截图；AI 画的幻灯片和流程图，也能变成别人可以编辑的 PowerPoint 和 draw.io 文件。
 
 每个例子在[项目网站](https://ryusui-hiro.github.io/document-svg/zh/use-cases.html)上都有更详细的说明。
 

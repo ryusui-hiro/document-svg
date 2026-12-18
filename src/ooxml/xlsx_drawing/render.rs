@@ -451,9 +451,5 @@ pub(super) fn shape_path(preset: &str, x: f64, y: f64, width: f64, height: f64) 
 }
 
 pub(super) fn fmt(value: f64) -> String {
-    let value = if value.abs() < 0.000_005 { 0.0 } else { value };
-    format!("{value:.5}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
+    crate::svg::number(value, 5)
 }

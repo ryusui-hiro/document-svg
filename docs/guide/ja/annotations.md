@@ -33,7 +33,7 @@ anchors/drawing/
 - 各ページの `width`、`height`、`viewBox` と、[座標系](#spaces)どうしの行列。
 - `sourceLocators`: その形式の読み込み処理が記録した元文書への参照と、それを持つ要素の数。
 
-`page-NNNN.elements.json` の各要素には、`elementId`（SVG の `id`）、`parentId`、`paintOrder`、`role`、`sourceId`、ページのポイント単位の `bbox`（回転した文字や画像には `quad` も）、ページ上の `transform`、`visible`、クリップ、文字なら `text` とページ本文中の `textRange` があります。文字の枠は推定値で、`approximate` が付きます。
+`page-NNNN.elements.json` の各要素には、`elementId`（SVG の `id`）、`parentId`、`paintOrder`、`role`、`sourceId`、ページのポイント単位の `bbox`（回転した文字や画像には `quad` も）、ページ上の `transform`、`visible`、クリップ、文字なら `text` とページ本文中の `textRange` があります。文字の枠は推定値で、`approximate` が付きます。文字要素に `continuesPreviousText: true` が付くのは、原本が直前の文字要素の続きとして描いた場合だけです。同じ PDF の `TJ` 命令の次の文字列で、大きさと向きが同じ、同じベースライン上にあり、直前の文字列の終わり（フォントサイズの0.15手前から0.05先まで）から始まるものです。近い、または同じ行にあるだけの要素には付きません。
 
 ## 注釈を書く {#write}
 
@@ -127,6 +127,8 @@ valve-note Resolved on page-0001 at 158.0,284.0 16.2x65.4 pt [pdf-text-1-6]
 | `svg-user` | ページ SVG のユーザー単位。 |
 | `pixel` | 描画したページのピクセル。取得したときの CSS の `width`、`height`、`devicePixelRatio` を `viewport` に渡すので、拡大率や高解像度画面で位置がずれません。 |
 | `source` | 元文書そのものの座標。PDF のユーザー空間（`/Rotate` と CropBox の適用前）、入力 SVG の `viewBox` の単位、DXF の図面単位。 |
+
+マニフェストの `sourceSpace` は、ページごとにこの座標系を表します。ページのポイントへの変換は `toPage` の行列がすべてです。`/UserUnit` のある PDF ページ（ユーザー空間の 1 単位が 1 pt ではないページ）でも、`visibleBox` はファイルに書かれたままの座標で、`unit` は `"pt"` のままです。`unit` は座標系の名目上の単位を示すラベルで、換算係数ではありません。8.5 × 11 単位で `/UserUnit 72` のページは、`visibleBox: [0, 0, 8.5, 11]`、`toPage: [72, 0, 0, -72, 0, 792]` で、大きさは 612 × 792 pt です。ポイントでの長さは `visibleBox` と `unit` だけから読まず、`toPage` を通すか、ページの `width` と `height` を使ってください。
 
 ```json
 { "type": "PointSelector", "space": "pixel",

@@ -141,6 +141,8 @@ assert!(verify(Path::new("maps/floor1"))?.passed);
 
 读回遵循 Nav2 Jazzy map_server（`nav2_map_server/src/map_io.cpp` 的 `loadMapFromFile`）的三值规则：像素 v 变为浮点数 v / 255（除非 `negate: 1`，否则为 1 − v / 255），≥ `occupied_thresh` 为占用，≤ `free_thresh` 为空闲，介于两者之间为未知，比较使用单精度 float。因此正好落在阈值上的灰度读作该阈值一侧的状态：`negate: 1`、`free_thresh` 0.2 时 51 为空闲。Humble 等较早版本的源码以双精度做严格比较（大于 `occupied_thresh` 为占用，小于 `free_thresh` 为空闲），在那里 51 读作未知。写出的灰度选用在 Jazzy 的 float 规则和 Humble 的双精度严格规则下都读作同一状态的值，所以未知写作两者都读作未知的 52。若在两种规则下都没有任何 8 位灰度能读作三种状态之一（例如 `negate: 1`、`free_thresh` 0.2、`occupied_thresh` 0.2000001，或 `free_thresh` 0，此时 Humble 不会把任何值读作空闲），则以 `out-of-range` 拒绝并指出是哪种状态，不写出任何文件。默认阈值下没有灰度落在阈值上，因此其输出不变。这一约定根据 Jazzy 和 Humble 的源码编写，没有运行 map_server 验证。
 
+Jazzy 的规则不仅对照了源码，也对照了实际运行的程序。`scripts/record-nav2-jazzy-map-server.py` 让运行中的 Jazzy `map_server` 通过 `load_map` 服务，在 534 组阈值下（`negate` 的两个取值、默认值、上述边界情况，以及两个阈值都落在 k/255 上的情况）加载一张包含 0–255 全部灰度的 PGM。每个像素被读成的状态，连同容器镜像摘要和软件包版本（`ros-jazzy-nav2-map-server` 1.3.14），记录在 `tests/fixtures/spatial/nav2-jazzy-map-server.record.txt` 中。单元测试将读回规则和 `docsvg spatial map` 写出的灰度与该记录核对，工作流 `Nav2 map_server record` 会重新加载并与记录比较。该记录只覆盖 map_server 对图像的加载，不包括 Costmap2D、规划器、仿真和实体机器人。Humble 的规则仍然取自其源码。
+
 ## 文件与读回 {#outputs}
 
 | 文件 | 内容 |

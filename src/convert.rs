@@ -561,51 +561,11 @@ impl SourceFormat {
         if filename.ends_with(".biopax") || filename.ends_with(".biopax.xml") {
             return Ok(Self::Biopax);
         }
-        if filename.ends_with(".xsd")
-            || filename.ends_with(".xsd.xml")
-            || filename.ends_with(".schema.xsd")
-        {
-            return Ok(Self::Xsd);
+        if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
+            return Ok(format);
         }
-        if filename.ends_with(".xsl")
-            || filename.ends_with(".xslt")
-            || filename.ends_with(".xsl.xml")
-        {
-            return Ok(Self::Xslt);
-        }
-        if filename.ends_with(".fo")
-            || filename.ends_with(".xslfo")
-            || filename.ends_with(".xsl-fo.xml")
-            || filename.ends_with(".fo.xml")
-        {
-            return Ok(Self::XslFo);
-        }
-        if filename.ends_with(".xpl")
-            || filename.ends_with(".xproc")
-            || filename.ends_with(".xproc.xml")
-        {
-            return Ok(Self::Xproc);
-        }
-        if filename.ends_with(".wadl") || filename.ends_with(".wadl.xml") {
-            return Ok(Self::Wadl);
-        }
-        if filename.ends_with(".osdd")
-            || filename.ends_with(".opensearch")
-            || filename.ends_with(".opensearchdescription.xml")
-        {
-            return Ok(Self::OpenSearch);
-        }
-        if filename.ends_with(".saml")
-            || filename.ends_with(".saml.xml")
-            || filename.ends_with(".saml-metadata.xml")
-        {
-            return Ok(Self::Saml);
-        }
-        if filename.ends_with(".xacml")
-            || filename.ends_with(".xacml.xml")
-            || filename.ends_with(".policy.xml")
-        {
-            return Ok(Self::Xacml);
+        if let Some(format) = format_of_file_name(WEB_SERVICE_FORMATS, &filename) {
+            return Ok(format);
         }
 
         let in_github_workflows = path
@@ -657,80 +617,8 @@ impl SourceFormat {
         if filename.ends_with(".foamfield") || filename.ends_with(".foam-field") {
             return Ok(Self::OpenFoamField);
         }
-        if filename.ends_with(".csl.json")
-            || filename.ends_with(".csl-json")
-            || filename.ends_with(".cite.json")
-        {
-            return Ok(Self::CslJson);
-        }
-        if filename.ends_with(".jsonpatch")
-            || filename.ends_with(".json-patch")
-            || filename.ends_with(".patch.json")
-        {
-            return Ok(Self::JsonPatch);
-        }
-        if filename.ends_with(".mergepatch")
-            || filename.ends_with(".json-merge-patch")
-            || filename.ends_with(".merge-patch.json")
-        {
-            return Ok(Self::JsonMergePatch);
-        }
-        if filename.ends_with(".jsonfeed")
-            || filename.ends_with(".json-feed")
-            || filename.ends_with(".feed.json")
-        {
-            return Ok(Self::JsonFeed);
-        }
-        if filename.ends_with(".iiif.json")
-            || filename.ends_with(".iiif-manifest.json")
-            || filename.ends_with(".manifest.json")
-        {
-            return Ok(Self::Iiif);
-        }
-        if filename.ends_with(".cloudevent.json")
-            || filename.ends_with(".cloud-event.json")
-            || filename.ends_with(".cloudevents.json")
-            || filename.ends_with(".ce.json")
-            || filename.ends_with(".cloudevent")
-            || filename.ends_with(".cloudevents")
-        {
-            return Ok(Self::CloudEvents);
-        }
-        if filename.ends_with(".fhir.json")
-            || filename.ends_with(".fhirjson")
-            || filename.ends_with(".fhir")
-            || filename.ends_with(".bundle.fhir.json")
-            || filename.ends_with(".fhir-bundle.json")
-        {
-            return Ok(Self::FhirJson);
-        }
-        if filename.ends_with(".avsc")
-            || filename.ends_with(".avpr")
-            || filename.ends_with(".avro.json")
-            || filename.ends_with(".avro-schema.json")
-        {
-            return Ok(Self::Avro);
-        }
-        if filename.ends_with(".otlp.json")
-            || filename.ends_with(".otlp-json")
-            || filename.ends_with(".otel.json")
-            || filename.ends_with(".otlp.trace.json")
-            || filename.ends_with(".otlp.metrics.json")
-            || filename.ends_with(".otlp.logs.json")
-        {
-            return Ok(Self::OtlpJson);
-        }
-        if filename.ends_with(".jsonocel")
-            || filename.ends_with(".ocel.json")
-            || filename.ends_with(".ocel-json")
-        {
-            return Ok(Self::OcelJson);
-        }
-        if filename.ends_with(".jsonapi")
-            || filename.ends_with(".json-api.json")
-            || filename.ends_with(".jsonapi.json")
-        {
-            return Ok(Self::JsonApi);
+        if let Some(format) = format_of_file_name(JSON_RECORD_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".sarif") || filename.ends_with(".sarif.json") {
             return Ok(Self::Sarif);
@@ -770,20 +658,8 @@ impl SourceFormat {
         {
             return Ok(Self::TaxiiJson);
         }
-        if filename.ends_with(".opendrive.xml") || filename.ends_with(".open-drive.xml") {
-            return Ok(Self::OpenDrive);
-        }
-        if filename.ends_with(".crg") || filename.ends_with(".opencrg") {
-            return Ok(Self::OpenCrg);
-        }
-        if filename.ends_with(".openscenario.xml") || filename.ends_with(".open-scenario.xml") {
-            return Ok(Self::OpenScenario);
-        }
-        if filename.ends_with(".openlabel.json")
-            || filename.ends_with(".openlabel")
-            || filename.ends_with(".open-label.json")
-        {
-            return Ok(Self::OpenLabel);
+        if let Some(format) = format_of_file_name(ASAM_OPENX_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".wsdl") || filename.ends_with(".wsdl.xml") {
             return Ok(Self::Wsdl);
@@ -794,26 +670,8 @@ impl SourceFormat {
         if filename.ends_with(".plist") || filename.ends_with(".plist.xml") {
             return Ok(Self::Plist);
         }
-        if filename.ends_with(".premis") || filename.ends_with(".premis.xml") {
-            return Ok(Self::Premis);
-        }
-        if filename.ends_with(".tei") || filename.ends_with(".tei.xml") {
-            return Ok(Self::Tei);
-        }
-        if filename.ends_with(".ead") || filename.ends_with(".ead.xml") {
-            return Ok(Self::Ead);
-        }
-        if filename.ends_with(".eac-cpf")
-            || filename.ends_with(".eac-cpf.xml")
-            || filename.ends_with(".eac")
-        {
-            return Ok(Self::EacCpf);
-        }
-        if filename.ends_with(".dublin-core.xml")
-            || filename.ends_with(".dublin.xml")
-            || filename.ends_with(".dc.xml")
-        {
-            return Ok(Self::DublinCore);
+        if let Some(format) = format_of_file_name(ARCHIVAL_DESCRIPTION_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".iso19115")
             || filename.ends_with(".iso19115.xml")
@@ -853,20 +711,8 @@ impl SourceFormat {
         {
             return Ok(Self::S1000d);
         }
-        if filename.ends_with(".alto") || filename.ends_with(".alto.xml") {
-            return Ok(Self::Alto);
-        }
-        if filename.ends_with(".mets") || filename.ends_with(".mets.xml") {
-            return Ok(Self::Mets);
-        }
-        if filename.ends_with(".marcxml") || filename.ends_with(".marc.xml") {
-            return Ok(Self::Marcxml);
-        }
-        if filename.ends_with(".mods") || filename.ends_with(".mods.xml") {
-            return Ok(Self::Mods);
-        }
-        if filename.ends_with(".marc") || filename.ends_with(".iso2709") {
-            return Ok(Self::Marc);
+        if let Some(format) = format_of_file_name(LIBRARY_RECORD_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".citygml")
             || filename.ends_with(".citygml.xml")
@@ -1006,28 +852,11 @@ impl SourceFormat {
                 "toml" => return Ok(Self::Toml),
                 "yaml" | "yml" => {
                     let prefix = read_format_prefix(path)?;
-                    return Ok(
-                        if crate::document::kubernetes::looks_like_yaml_prefix(&prefix) {
-                            Self::Kubernetes
-                        } else if crate::document::compose::looks_like_yaml_prefix(&prefix) {
-                            Self::Compose
-                        } else if crate::document::github_actions::looks_like_yaml_prefix(&prefix) {
-                            Self::GithubActions
-                        } else if crate::document::asyncapi::looks_like_yaml_prefix(&prefix) {
-                            Self::Asyncapi
-                        } else if crate::document::jsonschema::looks_like_yaml_prefix(&prefix) {
-                            Self::JsonSchema
-                        } else if crate::document::openapi::looks_like_yaml_prefix(&prefix) {
-                            Self::Openapi
-                        } else {
-                            Self::Yaml
-                        },
-                    );
+                    return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
                 }
                 "properties" => return Ok(Self::Properties),
                 "opml" => return Ok(Self::Opml),
                 "plist" => return Ok(Self::Plist),
-                "premis" => return Ok(Self::Premis),
                 "topojson" => return Ok(Self::TopoJson),
                 "gpkg" => return Ok(Self::Geopackage),
                 "rss" | "atom" | "georss" => {
@@ -1229,13 +1058,10 @@ impl SourceFormat {
                 "excalidraw" => return Ok(Self::Excalidraw),
                 "html" | "htm" | "xhtml" => return Ok(Self::Html),
                 "dbk" | "docbook" => return Ok(Self::Docbook),
-                "dc" | "dublin" | "dublincore" => return Ok(Self::DublinCore),
                 "dif" => return Ok(Self::Dif),
                 "fa" | "fasta" | "fna" | "faa" => return Ok(Self::Fasta),
                 "fq" | "fastq" => return Ok(Self::Fastq),
                 "dita" | "ditamap" => return Ok(Self::Dita),
-                "ead" => return Ok(Self::Ead),
-                "eac" | "eac-cpf" => return Ok(Self::EacCpf),
                 "pdb" | "ent" => return Ok(Self::Pdb),
                 "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
@@ -1276,7 +1102,6 @@ impl SourceFormat {
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
                 "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "mets" => return Ok(Self::Mets),
                 "msg" => return Ok(Self::Msg),
                 "ics" => return Ok(Self::Ical),
                 "vcs" => return Ok(Self::Vcalendar),
@@ -1325,8 +1150,6 @@ impl SourceFormat {
                 "pages" | "numbers" => return Ok(Self::Iwork),
                 "ipynb" => return Ok(Self::Jupyter),
                 "jats" | "nxml" => return Ok(Self::Jats),
-                "tei" => return Ok(Self::Tei),
-                "alto" => return Ok(Self::Alto),
                 "qmd" | "rmd" | "rmarkdown" => return Ok(Self::Quarto),
                 "meshb" => return Ok(Self::Medit),
                 "medit" => return Ok(Self::Medit),
@@ -1372,9 +1195,6 @@ impl SourceFormat {
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
                 "s1000d" | "dmodule" => return Ok(Self::S1000d),
                 "maf" => return Ok(Self::Maf),
-                "marcxml" => return Ok(Self::Marcxml),
-                "marc" | "iso2709" => return Ok(Self::Marc),
-                "mods" => return Ok(Self::Mods),
                 "nwk" | "newick" | "tree" => return Ok(Self::Newick),
                 "sto" | "stockholm" => return Ok(Self::Stockholm),
                 "aln" | "clustal" | "clustalw" => return Ok(Self::Clustal),
@@ -1402,118 +1222,22 @@ impl SourceFormat {
                     return Ok(Self::Raster);
                 }
                 "svg" => return Ok(Self::Svg),
-                "xodr" | "opendrive" => return Ok(Self::OpenDrive),
-                "crg" | "opencrg" => return Ok(Self::OpenCrg),
-                "xosc" | "openscenario" => return Ok(Self::OpenScenario),
-                "openlabel" => return Ok(Self::OpenLabel),
                 "wsdl" => return Ok(Self::Wsdl),
                 "json" => {
-                    let bytes = read_format_prefix(path)?;
-                    let text = String::from_utf8_lossy(&bytes);
-                    if crate::document::postman::looks_like_prefix(&bytes) {
-                        return Ok(Self::Postman);
-                    }
-                    if crate::document::kubernetes::looks_like_json_prefix(&bytes) {
-                        return Ok(Self::Kubernetes);
-                    }
-                    if crate::document::compose::looks_like_json_prefix(&bytes) {
-                        return Ok(Self::Compose);
-                    }
-                    if crate::document::sarif::looks_like_prefix(&bytes) {
-                        return Ok(Self::Sarif);
-                    }
-                    if crate::document::terraform::looks_like_prefix(&bytes) {
-                        return Ok(Self::TerraformPlan);
-                    }
-                    if crate::document::cyclonedx::looks_like_json_prefix(&bytes) {
-                        return Ok(Self::CycloneDx);
-                    }
-                    if crate::document::spdx::looks_like_prefix(&bytes) {
-                        return Ok(Self::Spdx);
-                    }
-                    if crate::document::stix::looks_like_prefix(&bytes) {
-                        return Ok(Self::StixJson);
-                    }
-                    if crate::document::taxii::looks_like_prefix(&bytes) {
-                        return Ok(Self::TaxiiJson);
-                    }
-                    if crate::document::jsonpatch::looks_like_prefix(&bytes) {
-                        return Ok(Self::JsonPatch);
-                    }
-                    if crate::document::jsonfeed::looks_like_prefix(&bytes) {
-                        return Ok(Self::JsonFeed);
-                    }
-                    if crate::document::iiif::looks_like_prefix(&bytes) {
-                        return Ok(Self::Iiif);
-                    }
-                    if crate::document::csl_json::looks_like_prefix(&bytes) {
-                        return Ok(Self::CslJson);
-                    }
-                    if crate::document::cloudevents::looks_like_prefix(&bytes) {
-                        return Ok(Self::CloudEvents);
-                    }
-                    if crate::document::fhir::looks_like_prefix(&bytes) {
-                        return Ok(Self::FhirJson);
-                    }
-                    if crate::document::avro::looks_like_prefix(&bytes) {
-                        return Ok(Self::Avro);
-                    }
-                    if crate::document::otlp::looks_like_prefix(&bytes) {
-                        return Ok(Self::OtlpJson);
-                    }
-                    if crate::document::ocel::looks_like_prefix(&bytes) {
-                        return Ok(Self::OcelJson);
-                    }
-                    if crate::document::jsonapi::looks_like_prefix(&bytes) {
-                        return Ok(Self::JsonApi);
-                    }
-                    if crate::document::openlabel::looks_like_prefix(&bytes) {
-                        return Ok(Self::OpenLabel);
-                    }
-                    if crate::document::cityjson::looks_like_prefix(&bytes) {
-                        return Ok(Self::CityJson);
-                    }
-                    if crate::document::har::looks_like_prefix(&bytes) {
-                        return Ok(Self::Har);
-                    }
-                    if crate::document::asyncapi::looks_like_json_prefix(&bytes) {
-                        return Ok(Self::Asyncapi);
-                    }
-                    if crate::document::jsonschema::looks_like_json_prefix(&bytes) {
-                        return Ok(Self::JsonSchema);
-                    }
-                    if crate::document::openapi::looks_like_json_prefix(&bytes) {
-                        return Ok(Self::Openapi);
-                    }
-                    if crate::geospatial::topojson::looks_like_topojson_prefix(&bytes) {
-                        return Ok(Self::TopoJson);
-                    }
-                    if crate::geospatial::geojson_seq::looks_like_rfc8142_prefix(&bytes) {
-                        return Ok(Self::GeoJsonSeq);
-                    }
-                    if crate::document::json_seq::looks_like_prefix(&bytes) {
-                        return Ok(Self::JsonSeq);
-                    }
-                    if crate::document::jsonld::looks_like_prefix(&bytes) {
-                        return Ok(Self::JsonLd);
-                    }
-                    if looks_like_geojson(&bytes) {
-                        return Ok(Self::GeoJson);
-                    }
-                    if looks_like_chart_json_text(&text) {
-                        return Ok(Self::Chart);
-                    }
-                    if looks_like_excalidraw_json_text(&text) {
-                        return Ok(Self::Excalidraw);
-                    }
-                    return Ok(Self::Json);
+                    let prefix = read_format_prefix(path)?;
+                    return Ok(sniff_prefix(JSON_FILE_SNIFFERS, &prefix)
+                        .or_else(|| sniff_prefix(JSON_DIAGRAM_SNIFFERS, &prefix))
+                        .unwrap_or(Self::Json));
                 }
                 "jsonld" | "json-ld" => return Ok(Self::JsonLd),
-                "iiif" => return Ok(Self::Iiif),
                 "graphml" => return Ok(Self::Graphml),
                 "gexf" => return Ok(Self::Gexf),
                 "xgmml" => return Ok(Self::Xgmml),
-                _ => {}
+                _ => {
+                    if let Some(format) = format_of_extension(ext) {
+                        return Ok(format);
+                    }
+                }
             }
         }
 
@@ -1728,34 +1452,36 @@ impl SourceFormat {
         {
             return Ok(Self::Raster);
         }
-        if buf.starts_with(b"PK\x03\x04")
-            && let Ok(mut archive) =
-                zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path)?))
-        {
-            if archive.len() > crate::ooxml::MAX_ZIP_PACKAGE_ENTRIES {
-                return Err(Error::LimitExceeded(format!(
-                    "ZIP package contains {} entries; maximum is {}",
-                    archive.len(),
-                    crate::ooxml::MAX_ZIP_PACKAGE_ENTRIES
-                )));
-            }
-            let has_xps = if let Ok(mut relationships) = archive.by_name("_rels/.rels") {
-                let mut bytes = Vec::new();
-                std::io::Read::take(&mut relationships, 1024 * 1024 + 1)
-                    .read_to_end(&mut bytes)
-                    .is_ok()
-                    && bytes.len() <= 1024 * 1024
-                    && String::from_utf8_lossy(&bytes)
-                        .to_ascii_lowercase()
-                        .contains("fixedrepresentation")
-            } else {
-                false
-            };
-            if has_xps {
-                return Ok(Self::Xps);
-            }
-            if let Some(format) = sniff_zip_entries(&mut archive) {
-                return Ok(format);
+        if buf.starts_with(b"PK\x03\x04") {
+            match crate::ooxml::ZipPackage::from_reader_with_limits(
+                std::io::BufReader::new(std::fs::File::open(path)?),
+                ZIP_SNIFF_LIMITS,
+            ) {
+                Ok(mut package) => {
+                    let has_xps = package
+                        .read_optional("_rels/.rels")
+                        .ok()
+                        .flatten()
+                        .is_some_and(|bytes| {
+                            String::from_utf8_lossy(&bytes)
+                                .to_ascii_lowercase()
+                                .contains("fixedrepresentation")
+                        });
+                    if has_xps {
+                        return Ok(Self::Xps);
+                    }
+                    if let Some(format) = package
+                        .entries()
+                        .ok()
+                        .and_then(|entries| sniff_zip_entries(&entries))
+                    {
+                        return Ok(format);
+                    }
+                }
+                // Too many entries is reported; anything else is not a ZIP
+                // package and the file is sniffed further.
+                Err(error @ Error::LimitExceeded(_)) => return Err(error),
+                Err(_) => {}
             }
         }
         if crate::cad::ifc::looks_like_ifc_prefix(&buf) {
@@ -2040,13 +1766,7 @@ impl SourceFormat {
             return Ok(format);
         }
         if crate::document::json::looks_like_json_prefix(&buf) {
-            if looks_like_chart_json_text(trimmed) {
-                return Ok(Self::Chart);
-            }
-            if looks_like_excalidraw_json_text(trimmed) {
-                return Ok(Self::Excalidraw);
-            }
-            return Ok(Self::Json);
+            return Ok(sniff_prefix(JSON_DIAGRAM_SNIFFERS, &buf).unwrap_or(Self::Json));
         }
         if crate::document::lcov::looks_like_prefix(&buf) {
             return Ok(Self::Lcov);
@@ -2133,7 +1853,9 @@ pub(crate) fn looks_like_geojson(bytes: &[u8]) -> bool {
         || (has_coordinates && has_geometry_type)
 }
 
-fn looks_like_chart_json_text(text: &str) -> bool {
+/// JSON that carries a chart's series, labels and chart type.
+fn looks_like_chart_json(prefix: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(prefix);
     text.contains("\"series\"")
         && text.contains("\"labels\"")
         && [
@@ -2148,7 +1870,10 @@ fn looks_like_chart_json_text(text: &str) -> bool {
         .any(|kind| text.contains(kind))
 }
 
-fn looks_like_excalidraw_json_text(text: &str) -> bool {
+/// JSON that names Excalidraw, or carries its elements with an app state or
+/// embedded files.
+fn looks_like_excalidraw_json(prefix: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(prefix);
     (text.contains("\"type\"") && text.contains("\"excalidraw\""))
         || (text.contains("\"elements\"")
             && (text.contains("\"appState\"") || text.contains("\"files\"")))
@@ -2196,22 +1921,18 @@ const ZIP_ENTRY_MARKERS: &[ZipEntryMarker] = &[
     ),
 ];
 
-/// The package format the entries of `archive` mark, looking at the first
-/// 10,000 entries.
-fn sniff_zip_entries<R: std::io::Read + std::io::Seek>(
-    archive: &mut zip::ZipArchive<R>,
-) -> Option<SourceFormat> {
+/// Limits for sniffing a ZIP file: the package-wide entry count, and 1 MiB
+/// for the one part read (`_rels/.rels`, to spot XPS).
+const ZIP_SNIFF_LIMITS: crate::ooxml::ZipLimits = crate::ooxml::ZipLimits::per_entry(1024 * 1024);
+
+/// The package format the entries of a ZIP package mark, looking at the
+/// first 10,000 entries.
+fn sniff_zip_entries(entries: &[crate::ooxml::ZipEntryInfo]) -> Option<SourceFormat> {
     let mut marked = [false; ZIP_ENTRY_MARKERS.len()];
-    for index in 0..archive.len().min(10_000) {
-        let Ok(entry) = archive.by_index(index) else {
-            continue;
-        };
-        let Ok(name) = entry.name() else {
-            continue;
-        };
+    for entry in entries.iter().take(10_000) {
         if let Some(marker) = ZIP_ENTRY_MARKERS
             .iter()
-            .position(|(matches, _)| matches(&name, entry.is_dir()))
+            .position(|(matches, _)| matches(&entry.name, entry.is_dir))
         {
             marked[marker] = true;
         }
@@ -2245,9 +1966,446 @@ fn dicom_format_of_prefix(prefix: &[u8]) -> Option<SourceFormat> {
     Some(SourceFormat::Dicom)
 }
 
+/// The header every SQLite 3 database file starts with.
+#[cfg(not(target_arch = "wasm32"))]
+const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
+
+/// Whether a file prefix starts with the SQLite 3 database header.
+///
+/// Kept beside the other content checks rather than in the SQLite reader so
+/// that a build without the `sqlite` feature still recognises the format.
+#[cfg(not(target_arch = "wasm32"))]
+fn looks_like_sqlite_prefix(bytes: &[u8]) -> bool {
+    bytes.starts_with(SQLITE_HEADER)
+}
+
+/// Whether a file prefix is a SQLite database whose application id marks it
+/// as a GeoPackage.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn looks_like_geopackage_prefix(bytes: &[u8]) -> bool {
+    bytes.len() >= 72
+        && looks_like_sqlite_prefix(bytes)
+        && matches!(&bytes[68..72], b"GPKG" | b"GP10" | b"GP11")
+}
+
+/// Converts one source file into pages, returning its warnings.
+type ConvertFn = fn(&Path, &ConvertOptions, &mut dyn PageConsumer) -> Result<Vec<String>>;
+
+/// What the crate knows about one source format, in one place: the file
+/// names that select it, the name reports and errors show, and the
+/// converter that reads it.
+///
+/// Formats move into these descriptors family by family (#560). A format
+/// that is not in one yet keeps its arms in [`SourceFormat::detect`], in
+/// the `Display` implementation and in the converter dispatch.
+pub(crate) struct FormatSpec {
+    pub(crate) format: SourceFormat,
+    /// The name shown in reports and error messages.
+    pub(crate) name: &'static str,
+    /// Lower-case endings of the file name that select the format. They are
+    /// tried in the order of the family's table, at the family's place
+    /// among the file-name checks of [`SourceFormat::detect`].
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) suffixes: &'static [&'static str],
+    /// Lower-case extensions, without the dot, that select the format once
+    /// no file-name ending has.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) extensions: &'static [&'static str],
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) convert: ConvertFn,
+}
+
+/// JSON records and schemas named by a file-name ending such as
+/// `.csl.json` or `.otlp.json`: citations, patches, feeds, IIIF manifests,
+/// events, FHIR resources, Avro schemas, telemetry, event logs and JSON:API.
+///
+/// Their endings are tried in this order, after the coverage and OpenFOAM
+/// names and before SARIF. A file named only `.json` is sniffed by its
+/// content instead ([`JSON_FILE_SNIFFERS`]).
+const JSON_RECORD_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::CslJson,
+        name: "CSL-JSON",
+        suffixes: &[".csl.json", ".csl-json", ".cite.json"],
+        extensions: &[],
+        convert: crate::document::csl_json::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonPatch,
+        name: "JSONPATCH",
+        suffixes: &[".jsonpatch", ".json-patch", ".patch.json"],
+        extensions: &[],
+        convert: crate::document::jsonpatch::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonMergePatch,
+        name: "JSONMERGEPATCH",
+        suffixes: &[".mergepatch", ".json-merge-patch", ".merge-patch.json"],
+        extensions: &[],
+        convert: crate::document::jsonmergepatch::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonFeed,
+        name: "JSONFEED",
+        suffixes: &[".jsonfeed", ".json-feed", ".feed.json"],
+        extensions: &[],
+        convert: crate::document::jsonfeed::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Iiif,
+        name: "IIIF",
+        suffixes: &[".iiif.json", ".iiif-manifest.json", ".manifest.json"],
+        extensions: &["iiif"],
+        convert: crate::document::iiif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::CloudEvents,
+        name: "CLOUDEVENTS",
+        suffixes: &[
+            ".cloudevent.json",
+            ".cloud-event.json",
+            ".cloudevents.json",
+            ".ce.json",
+            ".cloudevent",
+            ".cloudevents",
+        ],
+        extensions: &[],
+        convert: crate::document::cloudevents::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::FhirJson,
+        name: "FHIR-JSON",
+        suffixes: &[
+            ".fhir.json",
+            ".fhirjson",
+            ".fhir",
+            ".bundle.fhir.json",
+            ".fhir-bundle.json",
+        ],
+        extensions: &[],
+        convert: crate::document::fhir::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Avro,
+        name: "AVRO",
+        suffixes: &[".avsc", ".avpr", ".avro.json", ".avro-schema.json"],
+        extensions: &[],
+        convert: crate::document::avro::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OtlpJson,
+        name: "OTLP-JSON",
+        suffixes: &[
+            ".otlp.json",
+            ".otlp-json",
+            ".otel.json",
+            ".otlp.trace.json",
+            ".otlp.metrics.json",
+            ".otlp.logs.json",
+        ],
+        extensions: &[],
+        convert: crate::document::otlp::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OcelJson,
+        name: "OCEL-JSON",
+        suffixes: &[".jsonocel", ".ocel.json", ".ocel-json"],
+        extensions: &[],
+        convert: crate::document::ocel::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonApi,
+        name: "JSON-API",
+        suffixes: &[".jsonapi", ".json-api.json", ".jsonapi.json"],
+        extensions: &[],
+        convert: crate::document::jsonapi::convert,
+    },
+];
+
+/// Library records of the Library of Congress standards: ALTO page text,
+/// METS packages, MARC 21 records in XML and in ISO 2709 binary, and MODS
+/// descriptions.
+///
+/// Their endings are tried in this order, after the S1000D names and before
+/// CityGML. Each extension is also one of the format's endings, so the
+/// endings always decide first; the extensions record which names the
+/// extension lookup in [`SourceFormat::detect`] would give the format.
+const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Alto,
+        name: "ALTO",
+        suffixes: &[".alto", ".alto.xml"],
+        extensions: &["alto"],
+        convert: crate::document::alto::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mets,
+        name: "METS",
+        suffixes: &[".mets", ".mets.xml"],
+        extensions: &["mets"],
+        convert: crate::document::mets::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Marcxml,
+        name: "MARCXML",
+        suffixes: &[".marcxml", ".marc.xml"],
+        extensions: &["marcxml"],
+        convert: crate::document::marcxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mods,
+        name: "MODS",
+        suffixes: &[".mods", ".mods.xml"],
+        extensions: &["mods"],
+        convert: crate::document::mods::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Marc,
+        name: "MARC21",
+        suffixes: &[".marc", ".iso2709"],
+        extensions: &["marc", "iso2709"],
+        convert: crate::document::marc::convert,
+    },
+];
+
+/// ASAM OpenX driving-simulation files: OpenDRIVE road networks, OpenCRG
+/// road surfaces, OpenSCENARIO scenarios and OpenLABEL annotations.
+///
+/// Their endings are tried in this order, after the TAXII names and before
+/// WSDL. The extensions are looked up only once no file-name ending and no
+/// other extension arm of [`SourceFormat::detect`] has decided. `.crg`,
+/// `.opencrg` and `.openlabel` are also endings of the same format, so the
+/// endings decide them first; `.xodr`, `.opendrive`, `.xosc` and
+/// `.openscenario` are decided by the extension lookup.
+const ASAM_OPENX_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::OpenDrive,
+        name: "OPENDRIVE",
+        suffixes: &[".opendrive.xml", ".open-drive.xml"],
+        extensions: &["xodr", "opendrive"],
+        convert: crate::cad::opendrive::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenCrg,
+        name: "OPENCRG",
+        suffixes: &[".crg", ".opencrg"],
+        extensions: &["crg", "opencrg"],
+        convert: crate::cad::opencrg::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenScenario,
+        name: "OPENSCENARIO",
+        suffixes: &[".openscenario.xml", ".open-scenario.xml"],
+        extensions: &["xosc", "openscenario"],
+        convert: crate::cad::openscenario::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenLabel,
+        name: "OPENLABEL",
+        suffixes: &[".openlabel.json", ".openlabel", ".open-label.json"],
+        extensions: &["openlabel"],
+        convert: crate::document::openlabel::convert,
+    },
+];
+
+/// Archival and scholarly descriptions in XML: PREMIS preservation
+/// metadata, TEI texts, EAD finding aids, EAC-CPF authority records and
+/// Dublin Core records.
+///
+/// Their endings are tried in this order, after the plist names and before
+/// ISO 19115. The extensions are looked up only once no file-name ending
+/// and no other extension arm of [`SourceFormat::detect`] has decided.
+/// `.premis`, `.tei`, `.ead`, `.eac` and `.eac-cpf` are also endings of the
+/// same format, so the endings decide them first; `.dc`, `.dublin` and
+/// `.dublincore` are decided by the extension lookup.
+const ARCHIVAL_DESCRIPTION_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Premis,
+        name: "PREMIS",
+        suffixes: &[".premis", ".premis.xml"],
+        extensions: &["premis"],
+        convert: crate::document::premis::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tei,
+        name: "TEI",
+        suffixes: &[".tei", ".tei.xml"],
+        extensions: &["tei"],
+        convert: crate::document::tei::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ead,
+        name: "EAD",
+        suffixes: &[".ead", ".ead.xml"],
+        extensions: &["ead"],
+        convert: crate::document::ead::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::EacCpf,
+        name: "EAC-CPF",
+        suffixes: &[".eac-cpf", ".eac-cpf.xml", ".eac"],
+        extensions: &["eac", "eac-cpf"],
+        convert: crate::document::eac_cpf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::DublinCore,
+        name: "DUBLIN-CORE",
+        suffixes: &[".dublin-core.xml", ".dublin.xml", ".dc.xml"],
+        extensions: &["dc", "dublin", "dublincore"],
+        convert: crate::document::dc::convert,
+    },
+];
+
+/// W3C XML tooling files: XML Schema definitions, XSLT stylesheets, XSL-FO
+/// formatting objects and XProc pipelines.
+///
+/// Their endings are tried in this order, after the BioPAX names and before
+/// WADL. None of them has an extension of its own: the extension arms of
+/// [`SourceFormat::detect`] never named them, and every one of their
+/// extensions is already one of their endings.
+const XML_TOOLING_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Xsd,
+        name: "XSD",
+        suffixes: &[".xsd", ".xsd.xml", ".schema.xsd"],
+        extensions: &[],
+        convert: crate::document::xsd::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xslt,
+        name: "XSLT",
+        suffixes: &[".xsl", ".xslt", ".xsl.xml"],
+        extensions: &[],
+        convert: crate::document::xslt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::XslFo,
+        name: "XSL-FO",
+        suffixes: &[".fo", ".xslfo", ".xsl-fo.xml", ".fo.xml"],
+        extensions: &[],
+        convert: crate::document::xslfo::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xproc,
+        name: "XPROC",
+        suffixes: &[".xpl", ".xproc", ".xproc.xml"],
+        extensions: &[],
+        convert: crate::document::xproc::convert,
+    },
+];
+
+/// Web service descriptions and access policies in XML: WADL service
+/// descriptions, OpenSearch description documents, SAML assertions and
+/// metadata, and XACML policies.
+///
+/// Their endings are tried in this order, after the XML tooling names
+/// ([`XML_TOOLING_FORMATS`]) and before the GitHub Actions workflows and
+/// the JUnit names. None of them has an extension of its own: the
+/// extension arms of [`SourceFormat::detect`] never named them, and every
+/// one of their extensions is already one of their endings.
+const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Wadl,
+        name: "WADL",
+        suffixes: &[".wadl", ".wadl.xml"],
+        extensions: &[],
+        convert: crate::document::wadl::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenSearch,
+        name: "OPENSEARCH",
+        suffixes: &[".osdd", ".opensearch", ".opensearchdescription.xml"],
+        extensions: &[],
+        convert: crate::document::opensearch::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Saml,
+        name: "SAML",
+        suffixes: &[".saml", ".saml.xml", ".saml-metadata.xml"],
+        extensions: &[],
+        convert: crate::document::saml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xacml,
+        name: "XACML",
+        suffixes: &[".xacml", ".xacml.xml", ".policy.xml"],
+        extensions: &[],
+        convert: crate::document::xacml::convert,
+    },
+];
+
+/// Every family of descriptors.
+const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
+    JSON_RECORD_FORMATS,
+    LIBRARY_RECORD_FORMATS,
+    ASAM_OPENX_FORMATS,
+    ARCHIVAL_DESCRIPTION_FORMATS,
+    XML_TOOLING_FORMATS,
+    WEB_SERVICE_FORMATS,
+];
+
+/// The descriptor of `format`, if its family has moved into one.
+fn format_spec(format: SourceFormat) -> Option<&'static FormatSpec> {
+    FORMAT_FAMILIES
+        .iter()
+        .flat_map(|family| family.iter())
+        .find(|spec| spec.format == format)
+}
+
+/// The first format in `family` with an ending that `file_name`, already in
+/// lower case, ends with.
+#[cfg(not(target_arch = "wasm32"))]
+fn format_of_file_name(family: &[FormatSpec], file_name: &str) -> Option<SourceFormat> {
+    family
+        .iter()
+        .find(|spec| {
+            spec.suffixes
+                .iter()
+                .any(|suffix| file_name.ends_with(suffix))
+        })
+        .map(|spec| spec.format)
+}
+
+/// The format whose descriptor lists the lower-case `extension`.
+#[cfg(not(target_arch = "wasm32"))]
+fn format_of_extension(extension: &str) -> Option<SourceFormat> {
+    FORMAT_FAMILIES
+        .iter()
+        .flat_map(|family| family.iter())
+        .find(|spec| spec.extensions.contains(&extension))
+        .map(|spec| spec.format)
+}
+
+/// Converts `input` with the converter in the descriptor of `format`.
+#[cfg(not(target_arch = "wasm32"))]
+fn convert_with_spec(
+    format: SourceFormat,
+    input: &Path,
+    options: &ConvertOptions,
+    sink: &mut dyn PageConsumer,
+) -> Result<Vec<String>> {
+    let spec = format_spec(format)
+        .ok_or_else(|| Error::Unsupported(format!("no converter is registered for {format:?}")))?;
+    (spec.convert)(input, options, sink)
+}
+
+/// A check on the bounded prefix that [`read_format_prefix`] returns and the
+/// format it picks.
+#[cfg(not(target_arch = "wasm32"))]
+type PrefixSniffer = (fn(&[u8]) -> bool, SourceFormat);
+
+/// The format of the first check in `sniffers` that `prefix` passes.
+#[cfg(not(target_arch = "wasm32"))]
+fn sniff_prefix(sniffers: &[PrefixSniffer], prefix: &[u8]) -> Option<SourceFormat> {
+    sniffers
+        .iter()
+        .find(|(matches, _)| matches(prefix))
+        .map(|&(_, format)| format)
+}
+
 /// A check on the bounded prefix of an XML file and the format it picks.
 #[cfg(not(target_arch = "wasm32"))]
-type XmlRootSniffer = (fn(&[u8]) -> bool, SourceFormat);
+type XmlRootSniffer = PrefixSniffer;
 
 /// Root-element checks for XML vocabularies, in the order they are tried.
 ///
@@ -2359,10 +2517,7 @@ const XML_ROOT_SNIFFERS: &[XmlRootSniffer] = &[
 /// `prefix` starts with.
 #[cfg(not(target_arch = "wasm32"))]
 fn sniff_xml_root(prefix: &[u8]) -> Option<SourceFormat> {
-    XML_ROOT_SNIFFERS
-        .iter()
-        .find(|(matches, _)| matches(prefix))
-        .map(|&(_, format)| format)
+    sniff_prefix(XML_ROOT_SNIFFERS, prefix)
 }
 
 /// How a content check looks at a file: at the bounded prefix that
@@ -2384,8 +2539,9 @@ type ContentSniffer = (Sniff, SourceFormat);
 /// process and model XML that the root-element table does not cover.
 ///
 /// The order matters where vocabularies overlap: TopoJSON and GeoJSON text
-/// sequences are tried before plain JSON sequences, every specific JSON
-/// vocabulary before JSON-LD, and plain GeoJSON last.
+/// sequences are tried before plain JSON sequences, Kubernetes JSON before
+/// Compose as on the `.json` path, every specific JSON vocabulary before
+/// JSON-LD, and plain GeoJSON last.
 #[cfg(not(target_arch = "wasm32"))]
 const DATA_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
     (
@@ -2408,6 +2564,10 @@ const DATA_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
     (
         Sniff::Prefix(crate::document::postman::looks_like_prefix),
         SourceFormat::Postman,
+    ),
+    (
+        Sniff::Prefix(crate::document::kubernetes::looks_like_json_prefix),
+        SourceFormat::Kubernetes,
     ),
     (
         Sniff::Prefix(crate::document::compose::looks_like_json_prefix),
@@ -2545,6 +2705,167 @@ const YAML_DOCUMENT_SNIFFERS: &[ContentSniffer] = &[
     ),
 ];
 
+/// The vocabularies a `.json` file is checked for, in this order. A file
+/// that matches none is then checked against [`JSON_DIAGRAM_SNIFFERS`] and
+/// is otherwise plain JSON.
+///
+/// This order is not the one a file without an extension is sniffed in
+/// ([`DATA_DOCUMENT_SNIFFERS`], then [`JSON_RECORD_SNIFFERS`]): keeping it
+/// keeps the detection of `.json` files as it was. The API descriptions are
+/// tried in the same order on both paths (OpenAPI, AsyncAPI, JSON Schema),
+/// and the JSON Schema check refuses a document with a root `openapi`,
+/// `swagger` or `asyncapi` key, so neither order lets a schema hint win.
+#[cfg(not(target_arch = "wasm32"))]
+const JSON_FILE_SNIFFERS: &[PrefixSniffer] = &[
+    (
+        crate::document::postman::looks_like_prefix,
+        SourceFormat::Postman,
+    ),
+    (
+        crate::document::kubernetes::looks_like_json_prefix,
+        SourceFormat::Kubernetes,
+    ),
+    (
+        crate::document::compose::looks_like_json_prefix,
+        SourceFormat::Compose,
+    ),
+    (
+        crate::document::sarif::looks_like_prefix,
+        SourceFormat::Sarif,
+    ),
+    (
+        crate::document::terraform::looks_like_prefix,
+        SourceFormat::TerraformPlan,
+    ),
+    (
+        crate::document::cyclonedx::looks_like_json_prefix,
+        SourceFormat::CycloneDx,
+    ),
+    (crate::document::spdx::looks_like_prefix, SourceFormat::Spdx),
+    (
+        crate::document::stix::looks_like_prefix,
+        SourceFormat::StixJson,
+    ),
+    (
+        crate::document::taxii::looks_like_prefix,
+        SourceFormat::TaxiiJson,
+    ),
+    (
+        crate::document::jsonpatch::looks_like_prefix,
+        SourceFormat::JsonPatch,
+    ),
+    (
+        crate::document::jsonfeed::looks_like_prefix,
+        SourceFormat::JsonFeed,
+    ),
+    (crate::document::iiif::looks_like_prefix, SourceFormat::Iiif),
+    (
+        crate::document::csl_json::looks_like_prefix,
+        SourceFormat::CslJson,
+    ),
+    (
+        crate::document::cloudevents::looks_like_prefix,
+        SourceFormat::CloudEvents,
+    ),
+    (
+        crate::document::fhir::looks_like_prefix,
+        SourceFormat::FhirJson,
+    ),
+    (crate::document::avro::looks_like_prefix, SourceFormat::Avro),
+    (
+        crate::document::otlp::looks_like_prefix,
+        SourceFormat::OtlpJson,
+    ),
+    (
+        crate::document::ocel::looks_like_prefix,
+        SourceFormat::OcelJson,
+    ),
+    (
+        crate::document::jsonapi::looks_like_prefix,
+        SourceFormat::JsonApi,
+    ),
+    (
+        crate::document::openlabel::looks_like_prefix,
+        SourceFormat::OpenLabel,
+    ),
+    (
+        crate::document::cityjson::looks_like_prefix,
+        SourceFormat::CityJson,
+    ),
+    (crate::document::har::looks_like_prefix, SourceFormat::Har),
+    (
+        crate::document::openapi::looks_like_json_prefix,
+        SourceFormat::Openapi,
+    ),
+    (
+        crate::document::asyncapi::looks_like_json_prefix,
+        SourceFormat::Asyncapi,
+    ),
+    (
+        crate::document::jsonschema::looks_like_json_prefix,
+        SourceFormat::JsonSchema,
+    ),
+    (
+        crate::geospatial::topojson::looks_like_topojson_prefix,
+        SourceFormat::TopoJson,
+    ),
+    (
+        crate::geospatial::geojson_seq::looks_like_rfc8142_prefix,
+        SourceFormat::GeoJsonSeq,
+    ),
+    (
+        crate::document::json_seq::looks_like_prefix,
+        SourceFormat::JsonSeq,
+    ),
+    (
+        crate::document::jsonld::looks_like_prefix,
+        SourceFormat::JsonLd,
+    ),
+    (looks_like_geojson, SourceFormat::GeoJson),
+];
+
+/// Plain JSON that is drawn as a diagram, in the order tried, once no JSON
+/// vocabulary matched: a `.json` file after [`JSON_FILE_SNIFFERS`], and a
+/// file without an extension once it starts like JSON.
+#[cfg(not(target_arch = "wasm32"))]
+const JSON_DIAGRAM_SNIFFERS: &[PrefixSniffer] = &[
+    (looks_like_chart_json, SourceFormat::Chart),
+    (looks_like_excalidraw_json, SourceFormat::Excalidraw),
+];
+
+/// The vocabularies a `.yaml` or `.yml` file is checked for, in this order;
+/// a file that matches none is plain YAML.
+///
+/// It names the same vocabularies as [`YAML_DOCUMENT_SNIFFERS`], in the same
+/// order.
+#[cfg(not(target_arch = "wasm32"))]
+const YAML_FILE_SNIFFERS: &[PrefixSniffer] = &[
+    (
+        crate::document::kubernetes::looks_like_yaml_prefix,
+        SourceFormat::Kubernetes,
+    ),
+    (
+        crate::document::compose::looks_like_yaml_prefix,
+        SourceFormat::Compose,
+    ),
+    (
+        crate::document::github_actions::looks_like_yaml_prefix,
+        SourceFormat::GithubActions,
+    ),
+    (
+        crate::document::openapi::looks_like_yaml_prefix,
+        SourceFormat::Openapi,
+    ),
+    (
+        crate::document::asyncapi::looks_like_yaml_prefix,
+        SourceFormat::Asyncapi,
+    ),
+    (
+        crate::document::jsonschema::looks_like_yaml_prefix,
+        SourceFormat::JsonSchema,
+    ),
+];
+
 /// Science and engineering files, in the order they are tried: building
 /// energy models, GNSS observations, simulation input and fields, medical
 /// and astronomy images, genome and sequence alignments, bibliographies,
@@ -2653,11 +2974,11 @@ const SCIENCE_FILE_SNIFFERS: &[ContentSniffer] = &[
         SourceFormat::Netcdf,
     ),
     (
-        Sniff::Prefix(crate::geospatial::geopackage::looks_like_geopackage_prefix),
+        Sniff::Prefix(looks_like_geopackage_prefix),
         SourceFormat::Geopackage,
     ),
     (
-        Sniff::Prefix(crate::document::sqlite::looks_like_prefix),
+        Sniff::Prefix(looks_like_sqlite_prefix),
         SourceFormat::Sqlite,
     ),
     (
@@ -2924,7 +3245,8 @@ fn read_format_prefix(path: &Path) -> Result<Vec<u8>> {
 /// for another ZIP-based format that also stores a `content.xml`.
 fn odf_package_format(path: &Path) -> Option<SourceFormat> {
     const MIMETYPE_LIMIT: u64 = 256;
-    let mut package = crate::ooxml::ZipPackage::open(path, MIMETYPE_LIMIT).ok()?;
+    let mut package =
+        crate::ooxml::ZipPackage::sniff(path, crate::ooxml::ZipLimits::per_entry(MIMETYPE_LIMIT))?;
     let bytes = package.read_limited("mimetype", MIMETYPE_LIMIT).ok()?;
     let mimetype = std::str::from_utf8(&bytes).ok()?.trim();
     let kind = mimetype
@@ -3197,7 +3519,6 @@ impl std::fmt::Display for SourceFormat {
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
             Self::Properties => "JAVA PROPERTIES",
             Self::Plist => "PLIST",
-            Self::Premis => "PREMIS",
             Self::Docx => "DOCX",
             Self::Drawio => "DRAWIO",
             Self::Dxf => "DXF",
@@ -3234,10 +3555,6 @@ impl std::fmt::Display for SourceFormat {
             Self::IfcZip => "IFCZIP",
             Self::Su2 => "SU2",
             Self::OpenFoam => "OPENFOAM",
-            Self::OpenDrive => "OPENDRIVE",
-            Self::OpenCrg => "OPENCRG",
-            Self::OpenScenario => "OPENSCENARIO",
-            Self::OpenLabel => "OPENLABEL",
             Self::OpenFoamField => "OPENFOAM-FIELD",
             Self::Tecplot => "TECPLOT",
             Self::Ensight => "ENSIGHT",
@@ -3253,7 +3570,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Spice => "SPICE",
             Self::Openapi => "OPENAPI",
             Self::Asyncapi => "ASYNCAPI",
-            Self::Alto => "ALTO",
             Self::Wsdl => "WSDL",
             Self::Opml => "OPML",
             Self::JsonSchema => "JSONSCHEMA",
@@ -3265,7 +3581,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Excalidraw => "EXCALIDRAW",
             Self::Html => "HTML",
             Self::Docbook => "DOCBOOK",
-            Self::DublinCore => "DUBLIN-CORE",
             Self::Iso19115 => "ISO 19115",
             Self::Ubl => "UBL",
             Self::Xbrl => "XBRL",
@@ -3273,8 +3588,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Fasta => "FASTA",
             Self::Fastq => "FASTQ",
             Self::Dita => "DITA",
-            Self::Ead => "EAD",
-            Self::EacCpf => "EAC-CPF",
             Self::Pdb => "PDB",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
@@ -3325,9 +3638,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Abiword => "ABIWORD",
             Self::Neuroml => "NEUROML",
             Self::Biopax => "BIOPAX",
-            Self::Xsd => "XSD",
-            Self::Xslt => "XSLT",
-            Self::XslFo => "XSL-FO",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
@@ -3338,11 +3648,6 @@ impl std::fmt::Display for SourceFormat {
             Self::ThreeDXml => "3DXML",
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
-            Self::Xproc => "XPROC",
-            Self::Wadl => "WADL",
-            Self::OpenSearch => "OPENSEARCH",
-            Self::Saml => "SAML",
-            Self::Xacml => "XACML",
             Self::Mol2 => "MOL2",
             Self::Turtle => "TURTLE",
             Self::Eps => "EPS",
@@ -3353,7 +3658,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
-            Self::Mets => "METS",
             Self::Msg => "MSG",
             Self::Ical => "ICAL",
             Self::Vcalendar => "VCALENDAR",
@@ -3396,24 +3700,13 @@ impl std::fmt::Display for SourceFormat {
             Self::TaxiiJson => "TAXII-JSON",
             Self::Coverage => "COVERAGE",
             Self::Lcov => "LCOV",
-            Self::JsonPatch => "JSONPATCH",
-            Self::JsonMergePatch => "JSONMERGEPATCH",
-            Self::JsonFeed => "JSONFEED",
-            Self::CloudEvents => "CLOUDEVENTS",
-            Self::FhirJson => "FHIR-JSON",
             Self::FhirXml => "FHIR-XML",
-            Self::Avro => "AVRO",
-            Self::OtlpJson => "OTLP-JSON",
-            Self::OcelJson => "OCEL-JSON",
-            Self::JsonApi => "JSON-API",
-            Self::CslJson => "CSL-JSON",
             Self::Abaqus => "ABAQUS",
             Self::Nastran => "NASTRAN",
             Self::Op2 => "OP2",
             Self::LsDyna => "LSDYNA",
             Self::Jupyter => "JUPYTER",
             Self::Jats => "JATS",
-            Self::Tei => "TEI",
             Self::Quarto => "QUARTO",
             Self::Medit => "MEDIT",
             Self::Off => "OFF",
@@ -3427,9 +3720,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Sam => "SAM",
             Self::S1000d => "S1000D",
             Self::Maf => "MAF",
-            Self::Marcxml => "MARCXML",
-            Self::Marc => "MARC21",
-            Self::Mods => "MODS",
             Self::Org => "ORG",
             Self::Po => "PO",
             Self::Srt => "SRT",
@@ -3440,9 +3730,43 @@ impl std::fmt::Display for SourceFormat {
             Self::Csv => "CSV",
             Self::Emf => "EMF",
             Self::Chart => "CHART",
+            // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
+            // test pins.
+            Self::CslJson
+            | Self::JsonPatch
+            | Self::JsonMergePatch
+            | Self::JsonFeed
+            | Self::Iiif
+            | Self::CloudEvents
+            | Self::FhirJson
+            | Self::Avro
+            | Self::OtlpJson
+            | Self::OcelJson
+            | Self::JsonApi
+            | Self::Alto
+            | Self::Mets
+            | Self::Marcxml
+            | Self::Mods
+            | Self::Marc
+            | Self::OpenDrive
+            | Self::OpenCrg
+            | Self::OpenScenario
+            | Self::OpenLabel
+            | Self::Premis
+            | Self::Tei
+            | Self::Ead
+            | Self::EacCpf
+            | Self::DublinCore
+            | Self::Xsd
+            | Self::Xslt
+            | Self::XslFo
+            | Self::Xproc
+            | Self::Wadl
+            | Self::OpenSearch
+            | Self::Saml
+            | Self::Xacml => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
-            Self::Iiif => "IIIF",
             Self::JsonSeq => "JSONSEQ",
             Self::Graphml => "GRAPHML",
             Self::Gexf => "GEXF",
@@ -3723,6 +4047,7 @@ pub(crate) fn convert_path_with(
         SourceFormat::GeoJson => crate::geospatial::geojson::convert(input, options, sink)?,
         SourceFormat::GeoJsonSeq => crate::geospatial::geojson_seq::convert(input, options, sink)?,
         SourceFormat::TopoJson => crate::geospatial::topojson::convert(input, options, sink)?,
+        #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
         SourceFormat::Gml => crate::geospatial::gml::convert(input, options, sink)?,
         SourceFormat::CityGml => crate::document::citygml::convert(input, options, sink)?,
@@ -3787,10 +4112,6 @@ pub(crate) fn convert_path_with(
             crate::cad::simulation::convert_su2(file, options, sink)?
         }
         SourceFormat::OpenFoam => crate::cad::simulation::convert_openfoam(input, options, sink)?,
-        SourceFormat::OpenDrive => crate::cad::opendrive::convert(input, options, sink)?,
-        SourceFormat::OpenCrg => crate::cad::opencrg::convert(input, options, sink)?,
-        SourceFormat::OpenScenario => crate::cad::openscenario::convert(input, options, sink)?,
-        SourceFormat::OpenLabel => crate::document::openlabel::convert(input, options, sink)?,
         SourceFormat::OpenFoamField => crate::cad::openfoam_field::convert(input, options, sink)?,
         SourceFormat::Vrml => {
             let file = std::fs::File::open(input)?;
@@ -3835,7 +4156,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Excalidraw => crate::diagram::excalidraw::convert(input, options, sink)?,
         SourceFormat::Html => crate::document::html::convert(input, options, sink)?,
         SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
-        SourceFormat::DublinCore => crate::document::dc::convert(input, options, sink)?,
         SourceFormat::Iso19115 => crate::document::iso19115::convert(input, options, sink)?,
         SourceFormat::Ubl => crate::document::ubl::convert(input, options, sink)?,
         SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
@@ -3843,8 +4163,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Fasta => crate::document::fastx::convert_fasta(input, options, sink)?,
         SourceFormat::Fastq => crate::document::fastx::convert_fastq(input, options, sink)?,
         SourceFormat::Dita => crate::document::dita::convert(input, options, sink)?,
-        SourceFormat::Ead => crate::document::ead::convert(input, options, sink)?,
-        SourceFormat::EacCpf => crate::document::eac_cpf::convert(input, options, sink)?,
         SourceFormat::Pdb => crate::document::pdb::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
@@ -3865,7 +4183,14 @@ pub(crate) fn convert_path_with(
         SourceFormat::Mrc => crate::document::mrc::convert(input, options, sink)?,
         SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
         SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
+        #[cfg(feature = "sqlite")]
         SourceFormat::Sqlite => crate::document::sqlite::convert(input, options, sink)?,
+        #[cfg(not(feature = "sqlite"))]
+        SourceFormat::Sqlite | SourceFormat::Geopackage => {
+            return Err(Error::Unsupported(format!(
+                "{format} input needs document-svg built with the `sqlite` feature"
+            )));
+        }
         SourceFormat::Sylk => crate::document::sylk::convert(input, options, sink)?,
         SourceFormat::Cif => crate::document::cif::convert(input, options, sink)?,
         SourceFormat::Cml => crate::document::cml::convert(input, options, sink)?,
@@ -3910,16 +4235,8 @@ pub(crate) fn convert_path_with(
         SourceFormat::Abiword => crate::document::abiword::convert(input, options, sink)?,
         SourceFormat::Neuroml => crate::document::neuroml::convert(input, options, sink)?,
         SourceFormat::Biopax => crate::document::biopax::convert(input, options, sink)?,
-        SourceFormat::Xsd => crate::document::xsd::convert(input, options, sink)?,
-        SourceFormat::Xslt => crate::document::xslt::convert(input, options, sink)?,
-        SourceFormat::XslFo => crate::document::xslfo::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
-        SourceFormat::Xproc => crate::document::xproc::convert(input, options, sink)?,
-        SourceFormat::Wadl => crate::document::wadl::convert(input, options, sink)?,
-        SourceFormat::OpenSearch => crate::document::opensearch::convert(input, options, sink)?,
-        SourceFormat::Saml => crate::document::saml::convert(input, options, sink)?,
-        SourceFormat::Xacml => crate::document::xacml::convert(input, options, sink)?,
         SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
         SourceFormat::Turtle => crate::document::turtle::convert(input, options, sink)?,
         SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
@@ -3940,7 +4257,6 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `mail` feature"
             )));
         }
-        SourceFormat::Mets => crate::document::mets::convert(input, options, sink)?,
         SourceFormat::Msg => crate::document::msg::convert(input, options, sink)?,
         SourceFormat::Ical => crate::document::ical::convert(input, options, sink)?,
         SourceFormat::Vcalendar => crate::document::ical::convert_vcalendar(input, options, sink)?,
@@ -4018,7 +4334,6 @@ pub(crate) fn convert_path_with(
             crate::document::jupyter::convert(file, options, sink)?
         }
         SourceFormat::Jats => crate::document::jats::convert(input, options, sink)?,
-        SourceFormat::Tei => crate::document::tei::convert(input, options, sink)?,
         SourceFormat::Quarto => crate::document::quarto::convert(input, options, sink)?,
         SourceFormat::Medit => {
             let file = std::fs::File::open(input)?;
@@ -4048,9 +4363,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Sam => crate::document::sam::convert(input, options, sink)?,
         SourceFormat::S1000d => crate::document::s1000d::convert(input, options, sink)?,
         SourceFormat::Maf => crate::document::maf::convert(input, options, sink)?,
-        SourceFormat::Marcxml => crate::document::marcxml::convert(input, options, sink)?,
-        SourceFormat::Marc => crate::document::marc::convert(input, options, sink)?,
-        SourceFormat::Mods => crate::document::mods::convert(input, options, sink)?,
         SourceFormat::Newick => crate::document::newick::convert(input, options, sink)?,
         SourceFormat::Stockholm => crate::document::stockholm::convert(input, options, sink)?,
         SourceFormat::Clustal => crate::document::clustal::convert(input, options, sink)?,
@@ -4062,7 +4374,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         SourceFormat::Openapi => crate::document::openapi::convert(input, options, sink)?,
         SourceFormat::Asyncapi => crate::document::asyncapi::convert(input, options, sink)?,
-        SourceFormat::Alto => crate::document::alto::convert(input, options, sink)?,
         SourceFormat::Wsdl => crate::document::wsdl::convert(input, options, sink)?,
         SourceFormat::Opml => crate::document::opml::convert(input, options, sink)?,
         SourceFormat::JsonSchema => crate::document::jsonschema::convert(input, options, sink)?,
@@ -4080,19 +4391,7 @@ pub(crate) fn convert_path_with(
         SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, sink)?,
         SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
         SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
-        SourceFormat::JsonPatch => crate::document::jsonpatch::convert(input, options, sink)?,
-        SourceFormat::JsonMergePatch => {
-            crate::document::jsonmergepatch::convert(input, options, sink)?
-        }
-        SourceFormat::JsonFeed => crate::document::jsonfeed::convert(input, options, sink)?,
-        SourceFormat::CloudEvents => crate::document::cloudevents::convert(input, options, sink)?,
-        SourceFormat::FhirJson => crate::document::fhir::convert(input, options, sink)?,
         SourceFormat::FhirXml => crate::document::fhir_xml::convert(input, options, sink)?,
-        SourceFormat::Avro => crate::document::avro::convert(input, options, sink)?,
-        SourceFormat::OtlpJson => crate::document::otlp::convert(input, options, sink)?,
-        SourceFormat::OcelJson => crate::document::ocel::convert(input, options, sink)?,
-        SourceFormat::JsonApi => crate::document::jsonapi::convert(input, options, sink)?,
-        SourceFormat::CslJson => crate::document::csl_json::convert(input, options, sink)?,
         SourceFormat::Org => crate::document::orgmode::convert(input, options, sink)?,
         SourceFormat::Po => crate::document::po::convert(input, options, sink)?,
         SourceFormat::Bib => crate::document::bib::convert(input, options, sink)?,
@@ -4118,9 +4417,42 @@ pub(crate) fn convert_path_with(
         )?,
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         SourceFormat::Chart => crate::chart::convert(input, options, sink)?,
+        // Converted through their descriptors (`FORMAT_FAMILIES`).
+        SourceFormat::CslJson
+        | SourceFormat::JsonPatch
+        | SourceFormat::JsonMergePatch
+        | SourceFormat::JsonFeed
+        | SourceFormat::Iiif
+        | SourceFormat::CloudEvents
+        | SourceFormat::FhirJson
+        | SourceFormat::Avro
+        | SourceFormat::OtlpJson
+        | SourceFormat::OcelJson
+        | SourceFormat::JsonApi
+        | SourceFormat::Alto
+        | SourceFormat::Mets
+        | SourceFormat::Marcxml
+        | SourceFormat::Mods
+        | SourceFormat::Marc
+        | SourceFormat::OpenDrive
+        | SourceFormat::OpenCrg
+        | SourceFormat::OpenScenario
+        | SourceFormat::OpenLabel
+        | SourceFormat::Premis
+        | SourceFormat::Tei
+        | SourceFormat::Ead
+        | SourceFormat::EacCpf
+        | SourceFormat::DublinCore
+        | SourceFormat::Xsd
+        | SourceFormat::Xslt
+        | SourceFormat::XslFo
+        | SourceFormat::Xproc
+        | SourceFormat::Wadl
+        | SourceFormat::OpenSearch
+        | SourceFormat::Saml
+        | SourceFormat::Xacml => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
-        SourceFormat::Iiif => crate::document::iiif::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Graphml => crate::document::graphml::convert(input, options, sink)?,
         SourceFormat::Gexf => crate::document::gexf::convert(input, options, sink)?,
@@ -4129,7 +4461,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
         SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
         SourceFormat::Plist => crate::document::plist::convert(input, options, sink)?,
-        SourceFormat::Premis => crate::document::premis::convert(input, options, sink)?,
         SourceFormat::Tex => crate::math::convert(input, options, sink)?,
         SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
         SourceFormat::Raster => crate::vectorize::convert(input, options, sink)?,
@@ -4906,7 +5237,7 @@ mod tests {
     #[test]
     fn zip_entry_markers_pick_the_earliest_format_marked() {
         use std::io::Write;
-        fn archive(entries: &[&str]) -> zip::ZipArchive<std::io::Cursor<Vec<u8>>> {
+        fn archive(entries: &[&str]) -> Vec<crate::ooxml::ZipEntryInfo> {
             let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
             for name in entries {
                 if let Some(folder) = name.strip_suffix('/') {
@@ -4920,7 +5251,10 @@ mod tests {
                     writer.write_all(b"x").unwrap();
                 }
             }
-            zip::ZipArchive::new(writer.finish().unwrap()).unwrap()
+            crate::ooxml::ZipPackage::from_reader(writer.finish().unwrap(), 1)
+                .unwrap()
+                .entries()
+                .unwrap()
         }
         let cases: &[(&[&str], Option<SourceFormat>)] = &[
             (&["book.fb2", "word/document.xml"], Some(SourceFormat::Docx)),
@@ -4940,7 +5274,7 @@ mod tests {
         ];
         for (entries, expected) in cases {
             assert_eq!(
-                sniff_zip_entries(&mut archive(entries)),
+                sniff_zip_entries(&archive(entries)),
                 *expected,
                 "{entries:?}"
             );
@@ -4960,11 +5294,767 @@ mod tests {
             ("tests/fixtures/sample.sxw", SourceFormat::Odt),
             ("tests/fixtures/rtf_image.rtf", SourceFormat::Rtf),
             ("samples/source/sample.puml", SourceFormat::PlantUml),
+            ("tests/fixtures/sample.k8s.json", SourceFormat::Kubernetes),
         ];
         for (index, (fixture, expected)) in cases.into_iter().enumerate() {
             let bare = directory.path().join(format!("input{index}"));
             fs::copy(root.join(fixture), &bare).unwrap();
             assert_eq!(SourceFormat::detect(&bare).unwrap(), expected, "{fixture}");
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn zip_sniffers_need_the_zip_signature_at_the_start_of_the_file() {
+        use std::io::Write;
+        fn package(parts: &[(&str, &str)]) -> Vec<u8> {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in parts {
+                writer
+                    .start_file(*name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(data.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap().into_inner()
+        }
+        /// (format, its sniffer, the parts of a minimal package of it)
+        type Case = (
+            &'static str,
+            fn(&Path) -> bool,
+            &'static [(&'static str, &'static str)],
+        );
+        const AASX_RELS: &str = r#"<Relationships><Relationship Id="r" Type="http://admin-shell.io/aasx/relationships/aasx-origin" Target="/aasx/aasx-origin"/></Relationships>"#;
+        let cases: &[Case] = &[
+            (
+                "AASX",
+                crate::document::aasx::looks_like_archive,
+                &[("_rels/.rels", AASX_RELS)],
+            ),
+            (
+                "BCF",
+                crate::document::bcf::looks_like_archive,
+                &[("bcf.version", "<Version/>"), ("t/markup.bcf", "<Markup/>")],
+            ),
+            (
+                "IDML",
+                crate::document::idml::looks_like_archive,
+                &[("designmap.xml", "<Document/>")],
+            ),
+            (
+                "OMEX",
+                crate::document::omex::looks_like_archive,
+                &[("manifest.xml", "<omexManifest/>")],
+            ),
+            (
+                "HWPX",
+                crate::document::hwpx::looks_like_hwpx_archive,
+                &[("Contents/section0.xml", "<sec/>")],
+            ),
+            (
+                "XMind",
+                crate::document::xmind::looks_like_xmind_archive,
+                &[("content.xml", "<xmap-content/>")],
+            ),
+            (
+                "WACZ",
+                crate::document::wacz::looks_like_archive,
+                &[("datapackage.json", "{}"), ("pages/pages.jsonl", "")],
+            ),
+            (
+                "iWork",
+                crate::document::iwork::looks_like_archive,
+                &[("Index/Document.iwa", "")],
+            ),
+        ];
+        let directory = tempfile::tempdir().unwrap();
+        for (index, (format, sniffer, parts)) in cases.iter().enumerate() {
+            let archive = package(parts);
+            let path = directory.path().join(format!("plain{index}"));
+            fs::write(&path, &archive).unwrap();
+            assert!(sniffer(&path), "{format}: the package itself");
+            // The same package behind other bytes is not taken for one: the
+            // file is not read past its first four bytes.
+            let mut prefixed = b"MZ not a zip header".to_vec();
+            prefixed.extend_from_slice(&archive);
+            let path = directory.path().join(format!("prefixed{index}"));
+            fs::write(&path, &prefixed).unwrap();
+            assert!(!sniffer(&path), "{format}: a package behind other bytes");
+            let path = directory.path().join(format!("text{index}"));
+            fs::write(&path, "designmap.xml manifest.xml content.xml PK\x05\x06").unwrap();
+            assert!(!sniffer(&path), "{format}: text");
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_zip_with_another_formats_content_xml_is_not_sniffed_as_xmind() {
+        use std::io::Write;
+        let directory = tempfile::tempdir().unwrap();
+        let write = |name: &str, parts: &[(&str, &str)]| {
+            let path = directory.path().join(name);
+            let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            for (part, data) in parts {
+                writer
+                    .start_file(*part, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(data.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap();
+            path
+        };
+        let other = write(
+            "other",
+            &[(
+                "content.xml",
+                "<?xml version=\"1.0\"?><data><topic/></data>",
+            )],
+        );
+        assert_ne!(SourceFormat::detect(&other).ok(), Some(SourceFormat::Xmind));
+        let odf_without_mimetype = write(
+            "odf",
+            &[(
+                "content.xml",
+                "<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\"/>",
+            )],
+        );
+        assert_ne!(
+            SourceFormat::detect(&odf_without_mimetype).ok(),
+            Some(SourceFormat::Xmind)
+        );
+        let xmind = write(
+            "map",
+            &[(
+                "content.xml",
+                "<xmap-content xmlns=\"urn:xmind:xmap:xmlns:content:2.0\"><sheet/></xmap-content>",
+            )],
+        );
+        assert_eq!(SourceFormat::detect(&xmind).unwrap(), SourceFormat::Xmind);
+    }
+
+    fn formats_in(sniffers: &[PrefixSniffer]) -> Vec<SourceFormat> {
+        sniffers.iter().map(|&(_, format)| format).collect()
+    }
+
+    /// Detects `content` written once with `extension` and once without
+    /// one, and returns both formats.
+    fn detect_with_and_without(extension: &str, content: &str) -> (SourceFormat, SourceFormat) {
+        let directory = tempfile::tempdir().unwrap();
+        let named = directory.path().join(format!("input.{extension}"));
+        let bare = directory.path().join("input");
+        fs::write(&named, content).unwrap();
+        fs::write(&bare, content).unwrap();
+        (
+            SourceFormat::detect(&named).unwrap(),
+            SourceFormat::detect(&bare).unwrap(),
+        )
+    }
+
+    #[test]
+    fn json_and_yaml_file_tables_keep_their_order() {
+        use SourceFormat::*;
+
+        assert_eq!(
+            formats_in(JSON_FILE_SNIFFERS),
+            [
+                Postman,
+                Kubernetes,
+                Compose,
+                Sarif,
+                TerraformPlan,
+                CycloneDx,
+                Spdx,
+                StixJson,
+                TaxiiJson,
+                JsonPatch,
+                JsonFeed,
+                Iiif,
+                CslJson,
+                CloudEvents,
+                FhirJson,
+                Avro,
+                OtlpJson,
+                OcelJson,
+                JsonApi,
+                OpenLabel,
+                CityJson,
+                Har,
+                Openapi,
+                Asyncapi,
+                JsonSchema,
+                TopoJson,
+                GeoJsonSeq,
+                JsonSeq,
+                JsonLd,
+                GeoJson,
+            ]
+        );
+        assert_eq!(formats_in(JSON_DIAGRAM_SNIFFERS), [Chart, Excalidraw]);
+        assert_eq!(
+            formats_in(YAML_FILE_SNIFFERS),
+            [
+                Kubernetes,
+                Compose,
+                GithubActions,
+                Openapi,
+                Asyncapi,
+                JsonSchema
+            ]
+        );
+
+        // Both YAML lists name the same vocabularies in the same order.
+        let by_content: Vec<SourceFormat> = YAML_DOCUMENT_SNIFFERS
+            .iter()
+            .map(|&(_, format)| format)
+            .collect();
+        assert_eq!(formats_in(YAML_FILE_SNIFFERS), by_content);
+
+        // Both JSON paths try OpenAPI, then AsyncAPI, then JSON Schema.
+        let api_order = |formats: Vec<SourceFormat>| -> Vec<SourceFormat> {
+            formats
+                .into_iter()
+                .filter(|format| matches!(format, Openapi | Asyncapi | JsonSchema))
+                .collect()
+        };
+        let by_content: Vec<SourceFormat> = DATA_DOCUMENT_SNIFFERS
+            .iter()
+            .map(|&(_, format)| format)
+            .collect();
+        assert_eq!(
+            api_order(formats_in(JSON_FILE_SNIFFERS)),
+            [Openapi, Asyncapi, JsonSchema]
+        );
+        assert_eq!(api_order(by_content), [Openapi, Asyncapi, JsonSchema]);
+    }
+
+    #[test]
+    fn json_and_yaml_tables_decide_which_overlapping_vocabulary_wins() {
+        // A chart that also carries Excalidraw-like keys is a chart, with
+        // the `.json` extension and without one.
+        let chart = r#"{"type":"bar","labels":["a"],"series":[1],"elements":[],"appState":{}}"#;
+        assert!(looks_like_chart_json(chart.as_bytes()));
+        assert!(looks_like_excalidraw_json(chart.as_bytes()));
+        assert_eq!(
+            detect_with_and_without("json", chart),
+            (SourceFormat::Chart, SourceFormat::Chart)
+        );
+
+        // TopoJSON is tried before GeoJSON.
+        let topology =
+            r#"{"type":"Topology","objects":{"a":{"type":"Point","coordinates":[0,0]}},"arcs":[]}"#;
+        assert!(crate::geospatial::topojson::looks_like_topojson_prefix(
+            topology.as_bytes()
+        ));
+        assert!(looks_like_geojson(topology.as_bytes()));
+        assert_eq!(
+            sniff_prefix(JSON_FILE_SNIFFERS, topology.as_bytes()),
+            Some(SourceFormat::TopoJson)
+        );
+
+        // GeoJSON with a JSON-LD context is JSON-LD: plain GeoJSON is last.
+        let linked = r#"{"@context":{"geojson":"https://purl.org/geojson/vocab#"},"@id":"x","type":"FeatureCollection","features":[]}"#;
+        assert!(crate::document::jsonld::looks_like_prefix(
+            linked.as_bytes()
+        ));
+        assert!(looks_like_geojson(linked.as_bytes()));
+        assert_eq!(
+            detect_with_and_without("json", linked),
+            (SourceFormat::JsonLd, SourceFormat::JsonLd)
+        );
+
+        // A `.json` JSON Feed that also has a JSON-LD context stays a feed.
+        let feed = r#"{"version":"https://jsonfeed.org/version/1.1","title":"t","@context":"https://schema.org","@id":"x","items":[]}"#;
+        assert!(crate::document::jsonfeed::looks_like_prefix(
+            feed.as_bytes()
+        ));
+        assert!(crate::document::jsonld::looks_like_prefix(feed.as_bytes()));
+        assert_eq!(
+            sniff_prefix(JSON_FILE_SNIFFERS, feed.as_bytes()),
+            Some(SourceFormat::JsonFeed)
+        );
+
+        // YAML that declares both AsyncAPI and a JSON Schema dialect is
+        // AsyncAPI either way.
+        let asyncapi = "asyncapi: 2.6.0\n$schema: https://json-schema.org/draft/2020-12/schema\n";
+        assert_eq!(
+            detect_with_and_without("yaml", asyncapi),
+            (SourceFormat::Asyncapi, SourceFormat::Asyncapi)
+        );
+
+        // YAML that declares both OpenAPI and a JSON Schema dialect is
+        // OpenAPI either way: the root `openapi` key says what it is.
+        let openapi = "openapi: 3.1.0\n$schema: https://json-schema.org/draft/2020-12/schema\n";
+        assert!(!crate::document::jsonschema::looks_like_yaml_prefix(
+            openapi.as_bytes()
+        ));
+        assert_eq!(
+            detect_with_and_without("yaml", openapi),
+            (SourceFormat::Openapi, SourceFormat::Openapi)
+        );
+    }
+
+    #[test]
+    fn openapi_json_with_schema_hints_is_openapi_not_json_schema() {
+        // `info.title` and a component schema's `properties` (and, in 3.1, a
+        // `$schema` dialect) all fit the JSON Schema hints; the root
+        // `openapi` or `swagger` key is what decides.
+        let cases = [
+            r#"{
+  "openapi": "3.0.3",
+  "info": {"title": "Pets", "version": "1"},
+  "paths": {},
+  "components": {"schemas": {"Pet": {"type": "object", "properties": {"name": {"type": "string"}}}}}
+}"#,
+            r#"{
+  "info": {"title": "Pets", "version": "1"},
+  "components": {"schemas": {"Pet": {"$schema": "https://json-schema.org/draft/2020-12/schema", "properties": {}}}},
+  "openapi": "3.1.0",
+  "paths": {}
+}"#,
+            r#"{"swagger":"2.0","info":{"title":"Pets","version":"1"},"paths":{},"definitions":{"Pet":{"properties":{"id":{"type":"integer"}}}}}"#,
+        ];
+        for source in cases {
+            assert!(
+                !crate::document::jsonschema::looks_like_json_prefix(source.as_bytes()),
+                "{source}"
+            );
+            assert_eq!(
+                detect_with_and_without("json", source),
+                (SourceFormat::Openapi, SourceFormat::Openapi),
+                "{source}"
+            );
+        }
+
+        // An AsyncAPI document with the same hints is AsyncAPI.
+        let asyncapi = r#"{"asyncapi":"2.6.0","info":{"title":"Events","version":"1"},"channels":{},"components":{"schemas":{"User":{"properties":{}}}}}"#;
+        assert_eq!(
+            detect_with_and_without("json", asyncapi),
+            (SourceFormat::Asyncapi, SourceFormat::Asyncapi)
+        );
+
+        // A schema that only describes an `openapi` property is still a
+        // schema: the key is not on the root object.
+        let schema =
+            r#"{"title":"Config","type":"object","properties":{"openapi":{"type":"string"}}}"#;
+        assert_eq!(
+            detect_with_and_without("json", schema),
+            (SourceFormat::JsonSchema, SourceFormat::JsonSchema)
+        );
+    }
+
+    #[test]
+    fn nested_services_and_kubernetes_lists_are_detected_by_their_root_keys() {
+        // `services` inside another object (here a visual spec's data
+        // block) does not make a Compose file, with or without `.json`.
+        let spec = r#"{"version":"1.0","elements":[{"id":"logo","type":"image"}],"data":{"services":[{"name":"web"}]}}"#;
+        assert_eq!(
+            detect_with_and_without("json", spec),
+            (SourceFormat::Json, SourceFormat::Json)
+        );
+        let compose = r#"{"name":"demo","services":{"web":{"image":"nginx"}}}"#;
+        assert_eq!(
+            detect_with_and_without("json", compose),
+            (SourceFormat::Compose, SourceFormat::Compose)
+        );
+
+        // A Kubernetes `v1.List` has no root `metadata`; it is Kubernetes
+        // with and without `.json`. Objects named only inside a value are not.
+        let list = r#"{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"a"}}]}"#;
+        assert_eq!(
+            detect_with_and_without("json", list),
+            (SourceFormat::Kubernetes, SourceFormat::Kubernetes)
+        );
+        let wrapped =
+            r#"{"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"a"}}]}"#;
+        assert_eq!(
+            detect_with_and_without("json", wrapped),
+            (SourceFormat::Json, SourceFormat::Json)
+        );
+    }
+
+    #[test]
+    fn json_record_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let names: Vec<(SourceFormat, &str)> = JSON_RECORD_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                (CslJson, "CSL-JSON"),
+                (JsonPatch, "JSONPATCH"),
+                (JsonMergePatch, "JSONMERGEPATCH"),
+                (JsonFeed, "JSONFEED"),
+                (Iiif, "IIIF"),
+                (CloudEvents, "CLOUDEVENTS"),
+                (FhirJson, "FHIR-JSON"),
+                (Avro, "AVRO"),
+                (OtlpJson, "OTLP-JSON"),
+                (OcelJson, "OCEL-JSON"),
+                (JsonApi, "JSON-API"),
+            ]
+        );
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut seen = Vec::new();
+        for (index, spec) in FORMAT_FAMILIES
+            .iter()
+            .flat_map(|family| family.iter())
+            .enumerate()
+        {
+            assert!(
+                !seen.contains(&spec.format),
+                "{:?} is described twice",
+                spec.format
+            );
+            seen.push(spec.format);
+            assert_eq!(spec.format.to_string(), spec.name);
+            assert_eq!(
+                format_spec(spec.format).map(|found| found.name),
+                Some(spec.name)
+            );
+
+            for suffix in spec.suffixes {
+                assert_eq!(suffix.to_ascii_lowercase(), *suffix);
+                let named = directory.path().join(format!("input{index}{suffix}"));
+                fs::write(&named, b"{}").unwrap();
+                assert_eq!(
+                    SourceFormat::detect(&named).unwrap(),
+                    spec.format,
+                    "{suffix}"
+                );
+            }
+            for extension in spec.extensions {
+                assert_eq!(extension.to_ascii_lowercase(), *extension);
+                let named = directory.path().join(format!("input{index}.{extension}"));
+                fs::write(&named, b"{}").unwrap();
+                assert_eq!(
+                    SourceFormat::detect(&named).unwrap(),
+                    spec.format,
+                    "{extension}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn no_ending_is_hidden_by_an_earlier_descriptor_of_its_family() {
+        // Endings are tried descriptor by descriptor; an ending that ends
+        // with an earlier descriptor's ending could never select its format.
+        for family in FORMAT_FAMILIES {
+            for (index, spec) in family.iter().enumerate() {
+                for earlier in &family[..index] {
+                    for suffix in spec.suffixes {
+                        assert!(
+                            !earlier.suffixes.iter().any(|other| suffix.ends_with(other)),
+                            "{suffix} of {:?} is taken by {:?}",
+                            spec.format,
+                            earlier.format
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn library_record_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = LIBRARY_RECORD_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Alto, "ALTO", &[".alto", ".alto.xml"], &["alto"]),
+            (Mets, "METS", &[".mets", ".mets.xml"], &["mets"]),
+            (Marcxml, "MARCXML", &[".marcxml", ".marc.xml"], &["marcxml"]),
+            (Mods, "MODS", &[".mods", ".mods.xml"], &["mods"]),
+            (Marc, "MARC21", &[".marc", ".iso2709"], &["marc", "iso2709"]),
+        ];
+        assert_eq!(table, expected);
+
+        // Every extension is also an ending, so the endings decide first.
+        for spec in LIBRARY_RECORD_FORMATS {
+            for extension in spec.extensions {
+                let ending = format!(".{extension}");
+                assert!(spec.suffixes.contains(&ending.as_str()), "{ending}");
+            }
+        }
+
+        // The family keeps its place among the file-name checks: earlier
+        // names still win, and its endings still win over later checks and
+        // over the content.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 9] = [
+            ("test-page.alto.xml", b"<alto/>", Junit),
+            ("report.junit.xml", b"<alto/>", Junit),
+            ("page.ALTO.XML", b"{}", Alto),
+            ("record.marc.xml", b"<mods/>", Marcxml),
+            ("record.MODS", b"<alto/>", Mods),
+            ("record.iso2709", b"", Marc),
+            ("record.marc.json", b"{}", Json),
+            ("city.citygml", b"", CityGml),
+            ("module.dmodule.xml", b"", S1000d),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn asam_openx_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = ASAM_OPENX_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (
+                OpenDrive,
+                "OPENDRIVE",
+                &[".opendrive.xml", ".open-drive.xml"],
+                &["xodr", "opendrive"],
+            ),
+            (
+                OpenCrg,
+                "OPENCRG",
+                &[".crg", ".opencrg"],
+                &["crg", "opencrg"],
+            ),
+            (
+                OpenScenario,
+                "OPENSCENARIO",
+                &[".openscenario.xml", ".open-scenario.xml"],
+                &["xosc", "openscenario"],
+            ),
+            (
+                OpenLabel,
+                "OPENLABEL",
+                &[".openlabel.json", ".openlabel", ".open-label.json"],
+                &["openlabel"],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // No other descriptor claims these extensions, so looking them up
+        // after the remaining extension arms gives the same format.
+        for spec in ASAM_OPENX_FORMATS {
+            for extension in spec.extensions {
+                assert_eq!(format_of_extension(extension), Some(spec.format));
+            }
+        }
+
+        // The family keeps its place among the file-name checks: earlier
+        // names still win, its endings still win over later checks and over
+        // the content, and the extensions decide only after every ending.
+        let directory = tempfile::tempdir().unwrap();
+        let opendrive = b"<?xml version=\"1.0\"?><OpenDRIVE><header/></OpenDRIVE>";
+        let cases: [(&str, &[u8], SourceFormat); 14] = [
+            ("test-road.opendrive.xml", b"", Junit),
+            ("feed.taxii.openlabel", b"{}", OpenLabel),
+            ("labels.openlabel.taxii", b"{}", TaxiiJson),
+            ("road.OPENDRIVE.XML", b"{}", OpenDrive),
+            ("road.open-drive.xml", b"", OpenDrive),
+            ("road.xodr", b"", OpenDrive),
+            ("road.XOSC", opendrive, OpenScenario),
+            ("road.opendrive.crg", opendrive, OpenCrg),
+            ("scene.openscenario.xml", opendrive, OpenScenario),
+            ("scene.open-label.json", b"", OpenLabel),
+            ("scene.xosc.wsdl", b"", Wsdl),
+            ("scene.openlabel.wsdl", b"", Wsdl),
+            ("road.xodr.json", b"{}", Json),
+            ("road.opendrive.xml.wsdl", b"", Wsdl),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn archival_description_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = ARCHIVAL_DESCRIPTION_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Premis, "PREMIS", &[".premis", ".premis.xml"], &["premis"]),
+            (Tei, "TEI", &[".tei", ".tei.xml"], &["tei"]),
+            (Ead, "EAD", &[".ead", ".ead.xml"], &["ead"]),
+            (
+                EacCpf,
+                "EAC-CPF",
+                &[".eac-cpf", ".eac-cpf.xml", ".eac"],
+                &["eac", "eac-cpf"],
+            ),
+            (
+                DublinCore,
+                "DUBLIN-CORE",
+                &[".dublin-core.xml", ".dublin.xml", ".dc.xml"],
+                &["dc", "dublin", "dublincore"],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // No other descriptor claims these extensions, so looking them up
+        // after the remaining extension arms gives the same format.
+        for spec in ARCHIVAL_DESCRIPTION_FORMATS {
+            for extension in spec.extensions {
+                assert_eq!(format_of_extension(extension), Some(spec.format));
+            }
+        }
+
+        // The family keeps its place among the file-name checks: earlier
+        // names still win, its endings still win over later checks and over
+        // the content, and the extensions decide only after every ending.
+        let directory = tempfile::tempdir().unwrap();
+        let tei = b"<?xml version=\"1.0\"?><TEI xmlns=\"http://www.tei-c.org/ns/1.0\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 14] = [
+            ("test-doc.tei.xml", tei, Junit),
+            ("doc.tei.plist", tei, Plist),
+            ("doc.plist.tei", b"", Tei),
+            ("DOC.TEI.XML", b"{}", Tei),
+            ("doc.ead.xml", tei, Ead),
+            ("doc.eac", b"", EacCpf),
+            ("doc.eac-cpf.xml", tei, EacCpf),
+            ("doc.premis.xml", tei, Premis),
+            ("doc.dc", b"", DublinCore),
+            ("doc.DUBLINCORE", tei, DublinCore),
+            ("doc.gmd.xml.dc.xml", b"", DublinCore),
+            ("doc.premis.gmd.xml", b"", Iso19115),
+            ("doc.tei.json", b"{}", Json),
+            ("doc.dc.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn xml_tooling_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = XML_TOOLING_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (Xsd, "XSD", &[".xsd", ".xsd.xml", ".schema.xsd"], &[]),
+            (Xslt, "XSLT", &[".xsl", ".xslt", ".xsl.xml"], &[]),
+            (
+                XslFo,
+                "XSL-FO",
+                &[".fo", ".xslfo", ".xsl-fo.xml", ".fo.xml"],
+                &[],
+            ),
+            (Xproc, "XPROC", &[".xpl", ".xproc", ".xproc.xml"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: earlier
+        // names still win, its endings still win over later checks (the
+        // JUnit names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let xslt = b"<?xml version=\"1.0\"?><xsl:stylesheet version=\"1.0\" \
+            xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 16] = [
+            ("doc.xsd.biopax", xslt, Biopax),
+            ("doc.biopax.xsd", b"", Xsd),
+            ("test-doc.xsd.xml", xslt, Xsd),
+            ("test-doc.xml", xslt, Junit),
+            ("DOC.XSD", b"{}", Xsd),
+            ("doc.schema.xsd", xslt, Xsd),
+            ("doc.xsd.xml", xslt, Xsd),
+            ("doc.xsl.xml", b"", Xslt),
+            ("doc.xslt", b"{}", Xslt),
+            ("doc.fo.xml", xslt, XslFo),
+            ("doc.xsl-fo.xml", b"", XslFo),
+            ("doc.xproc.xml", xslt, Xproc),
+            ("doc.wadl.xsd", b"", Xsd),
+            ("doc.xsd.wadl", b"", Wadl),
+            ("doc.fo.policy.xml", b"", Xacml),
+            ("doc.xsd.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn web_service_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = WEB_SERVICE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (Wadl, "WADL", &[".wadl", ".wadl.xml"], &[]),
+            (
+                OpenSearch,
+                "OPENSEARCH",
+                &[".osdd", ".opensearch", ".opensearchdescription.xml"],
+                &[],
+            ),
+            (
+                Saml,
+                "SAML",
+                &[".saml", ".saml.xml", ".saml-metadata.xml"],
+                &[],
+            ),
+            (
+                Xacml,
+                "XACML",
+                &[".xacml", ".xacml.xml", ".policy.xml"],
+                &[],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: the XML
+        // tooling names before it still win, its endings still win over
+        // later checks (the JUnit and coverage names among them) and over
+        // the content, and names that only contain one of its endings go on
+        // to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let wadl = b"<?xml version=\"1.0\"?>\
+            <application xmlns=\"http://wadl.dev.java.net/2009/02\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 17] = [
+            ("doc.wadl.xsd", wadl, Xsd),
+            ("doc.xsd.wadl", b"", Wadl),
+            ("doc.wadl.biopax", wadl, Biopax),
+            ("DOC.WADL", b"{}", Wadl),
+            ("doc.wadl.xml", b"", Wadl),
+            ("doc.osdd", wadl, OpenSearch),
+            ("doc.opensearchdescription.xml", wadl, OpenSearch),
+            ("doc.saml.xml", wadl, Saml),
+            ("doc.saml-metadata.xml", b"", Saml),
+            ("doc.wadl.saml", b"", Saml),
+            ("doc.saml.xacml", b"", Xacml),
+            ("doc.policy.xml", wadl, Xacml),
+            ("test-doc.policy.xml", wadl, Xacml),
+            ("test-doc.xml", wadl, Junit),
+            ("doc.jacoco.saml.xml", b"", Saml),
+            ("doc.saml.jacoco.xml", b"", Coverage),
+            ("doc.xacml.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
         }
     }
 
@@ -5029,6 +6119,48 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(error.contains("`dicom` feature"), "{error}");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn detects_geo_package_sqlite_header_without_filename_extension() {
+        let mut prefix = vec![0; 72];
+        prefix[..16].copy_from_slice(b"SQLite format 3\0");
+        assert!(looks_like_sqlite_prefix(&prefix));
+        prefix[68..72].copy_from_slice(b"GPKG");
+        assert!(looks_like_geopackage_prefix(&prefix));
+        prefix[68..72].copy_from_slice(b"SQLT");
+        assert!(!looks_like_geopackage_prefix(&prefix));
+        assert!(looks_like_sqlite_prefix(&prefix));
+        assert!(!looks_like_sqlite_prefix(b"SQLite format 2\0"));
+    }
+
+    #[cfg(all(not(feature = "sqlite"), not(target_arch = "wasm32")))]
+    #[test]
+    fn sqlite_and_geopackage_without_the_sqlite_feature_say_which_feature_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut database = vec![0; 100];
+        database[..16].copy_from_slice(b"SQLite format 3\0");
+        let mut geopackage = database.clone();
+        geopackage[68..72].copy_from_slice(b"GPKG");
+        for (name, bytes, format) in [
+            ("table.db", &database, SourceFormat::Sqlite),
+            ("table", &database, SourceFormat::Sqlite),
+            ("map.gpkg", &geopackage, SourceFormat::Geopackage),
+            ("map", &geopackage, SourceFormat::Geopackage),
+        ] {
+            let input = directory.path().join(name);
+            fs::write(&input, bytes).unwrap();
+            assert_eq!(SourceFormat::detect(&input).unwrap(), format, "{name}");
+            let error = convert_path(
+                &input,
+                directory.path().join("out"),
+                &ConvertOptions::default(),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains("`sqlite` feature"), "{name}: {error}");
+        }
     }
 
     #[cfg(all(not(feature = "pointcloud"), not(target_arch = "wasm32")))]

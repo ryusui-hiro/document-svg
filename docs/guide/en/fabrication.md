@@ -62,6 +62,17 @@ Open `prop/part.glb` in Blender using **File → Import → glTF 2.0**. The plac
 
 The node’s `extras` identify the source revision by SHA-256 and point to the contours and operations in `fabrication.json`, not a local path or embedded drawing. The single part’s `partId` stays the same for edits to this recipe, not for different drawing bytes. Keep the recipe to regenerate the part; GLB itself is not parametric CAD.
 
+| `extras` key | Value |
+|---|---|
+| `partId` | `sha256:<source SHA-256>#part` |
+| `sourceSha256` | SHA-256 of the drawing the recipe was made from |
+| `recipe` | `fabrication.json` |
+| `contours`, `operations`, `creationOperation` | JSON Pointers into the recipe: the outline, every operation and the extrusion that made the solid |
+| `frameUnit`, `origin` | The recipe’s unit and origin |
+| `placedAxes`, `metresPerUnit` | Where each glTF axis comes from (`["x", "z", "-y"]`) and the scale: glTF = (x, z, −y) × `metresPerUnit` |
+
+To go back to the recipe’s frame, take (x, −z, y) and divide by `metresPerUnit`. This is a rotation, not a mirror, so the faces keep their winding and point outwards. The file holds one mesh with positions and indices only: no external URIs, extensions, materials, textures, normals or animation. docsvg’s tests check the file against the glTF 2.0 rules a test can check (header, chunk lengths and padding, buffer and view lengths, accessor bounds, index range) and read it back on their own; CI does not run the Khronos glTF Validator or Blender.
+
 ## Size, units and axes {#units}
 
 An SVG `px`, `pt` or unitless length is a screen or page unit, not a physical one, so docsvg does not take it as a size. Where the size comes from is recorded as `frame.scale_status`:

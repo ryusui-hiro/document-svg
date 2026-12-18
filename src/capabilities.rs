@@ -323,6 +323,7 @@ fn build_input_formats(runtime: Runtime) -> Vec<InputFormat> {
                 "dicom"
             }
             "cad:las" | "cad:e57" if !cfg!(feature = "pointcloud") => "pointcloud",
+            "data:sqlite" | "data:gpkg" if !cfg!(feature = "sqlite") => "sqlite",
             _ => continue,
         };
         format.routes.path = Support::Unsupported;
@@ -527,6 +528,11 @@ mod tests {
                     "pointcloud",
                     cfg!(feature = "pointcloud"),
                     &["cad:las", "cad:e57"][..],
+                ),
+                (
+                    "sqlite",
+                    cfg!(feature = "sqlite"),
+                    &["data:sqlite", "data:gpkg"][..],
                 ),
             ] {
                 for &id in ids {

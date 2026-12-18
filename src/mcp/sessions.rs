@@ -280,3 +280,127 @@ pub(super) fn tools(read_only: &Value) -> Vec<Value> {
         _ => unreachable!("the session tools are a list"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::{Value, json};
+
+    use super::super::tests::{call, session, session_replies};
+
+    #[test]
+    fn sessions_are_read_validated_and_dry_run_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk-session");
+        for name in [
+            "sessions/review.json",
+            "documents/layout-a.json",
+            "documents/layout-b.json",
+        ] {
+            let target = folder.path().join(name.replace('/', "-"));
+            std::fs::copy(fixtures.join(name), &target).unwrap();
+        }
+        let session: Value = serde_json::from_slice(
+            &std::fs::read(folder.path().join("sessions-review.json")).unwrap(),
+        )
+        .unwrap();
+        let before = std::fs::read(folder.path().join("sessions-review.json")).unwrap();
+        let display = session["display"]["displayRevision"].clone();
+        let replies = session_replies(
+            folder.path(),
+            &[
+                call(
+                    1,
+                    "read_session",
+                    json!({"session_path": "sessions-review.json",
+                    "document_path": "documents-layout-b.json",
+                    "commands": [
+                        {"schemaVersion": "1.0", "requestId": "m-1", "sessionId": "session-a",
+                         "documentId": "pump-record", "type": "read"},
+                        {"schemaVersion": "1.0", "requestId": "m-2", "sessionId": "session-a",
+                         "documentId": "pump-record", "type": "approve", "annotationId": "p-85",
+                         "expectedRevision": 4, "expectedDisplayRevision": display}
+                    ]}),
+                ),
+                call(
+                    2,
+                    "validate_session",
+                    json!({"value": session, "document_path": "documents-layout-a.json"}),
+                ),
+                call(
+                    3,
+                    "validate_session",
+                    json!({"value": {"sessionId": "x"}, "kind": "session"}),
+                ),
+                call(4, "read_session", json!({"session": {"not": "a session"}})),
+            ],
+        );
+        let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(replies[0]["result"]["isError"], false, "{text}");
+        assert!(
+            text.contains("review access") && text.contains("another display"),
+            "{text}"
+        );
+        assert!(text.contains("2 rejected; nothing was written"), "{text}");
+        assert!(text.contains("display_mismatch"), "{text}");
+        let valid = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(valid.starts_with("session is valid"), "{valid}");
+        let invalid = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(invalid.starts_with("session is not valid"), "{invalid}");
+        assert_eq!(replies[3]["result"]["isError"], true);
+        assert_eq!(
+            std::fs::read(folder.path().join("sessions-review.json")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn evaluate_bindings_draws_states_and_lists_requests() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binding");
+        for name in ["plant-rev-a.svg", "binding.json", "observations.jsonl"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let binding: Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("binding.json")).unwrap())
+                .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "evaluate_bindings",
+                    json!({"binding_path": "binding.json", "drawing": "plant-rev-a.svg",
+                           "observations_path": "observations.jsonl", "now": "2026-12-01T10:00:00Z",
+                           "capabilities": ["gauge-photo"]}),
+                ),
+                call(
+                    2,
+                    "evaluate_bindings",
+                    json!({"binding": binding, "drawing": "plant-rev-a.svg",
+                           "observations": [], "now": "2026-12-01T10:00:00Z"}),
+                ),
+                call(
+                    3,
+                    "evaluate_bindings",
+                    json!({"binding_path": "binding.json", "drawing": "/etc/hosts", "observations": []}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        assert_eq!(first["content"][0]["type"], "image");
+        let text = first["content"][2]["text"].as_str().unwrap();
+        assert!(
+            text.contains(
+                "1 missing, 1 ok, 1 stale, 1 unreadable. 3 re-observation request(s) ready, 0 held"
+            ),
+            "{text}"
+        );
+        let second = replies[1]["result"]["content"][2]["text"].as_str().unwrap();
+        assert!(second.contains("4 missing"), "{second}");
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+}

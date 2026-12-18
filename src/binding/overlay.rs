@@ -278,20 +278,12 @@ fn video_time(seconds: f64) -> String {
 
 /// Seconds for an attribute, with up to three decimals.
 fn seconds_number(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".into();
-    }
-    let text = format!("{value:.3}");
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
+    crate::svg::number(value, 3)
 }
 
+/// A length on the overlay, with up to two decimals.
 fn number(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".into();
-    }
-    let text = format!("{value:.2}");
-    let text = text.trim_end_matches('0').trim_end_matches('.').to_string();
-    if text == "-0" { "0".into() } else { text }
+    crate::svg::number(value, 2)
 }
 
 #[cfg(test)]
@@ -314,5 +306,8 @@ mod tests {
         assert_eq!(video_time(3_725.0), "1:02:05");
         assert_eq!(seconds_number(12.25), "12.25");
         assert_eq!(seconds_number(14.0), "14");
+        assert_eq!(seconds_number(-0.0001), "0");
+        assert_eq!(seconds_number(f64::NAN), "0");
+        assert_eq!(number(f64::INFINITY), "0");
     }
 }

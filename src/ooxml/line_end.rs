@@ -167,12 +167,7 @@ pub(crate) struct EndShape {
 }
 
 fn number(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    if rounded == 0.0 {
-        "0".into()
-    } else {
-        rounded.to_string()
-    }
+    crate::svg::number(value, 3)
 }
 
 /// The shapes that draw `head` at the start of path `d` and `tail` at its

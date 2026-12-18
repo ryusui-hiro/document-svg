@@ -403,33 +403,52 @@ impl Reader<'_> {
     }
 }
 
+/// `major.minor` at the start of `text`, as written (`3.10` stays `3.10`).
+fn version_number(text: &str) -> Option<(u32, u32, &str)> {
+    let end = text
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(text.len());
+    let digits = &text[..end];
+    let (major, minor) = digits.split_once('.')?;
+    Some((major.parse().ok()?, minor.parse().ok()?, digits))
+}
+
+/// The digits after `Ver`, `Ver.`, `Ver_` or `Version` in lower-case text.
+fn after_ver(lower: &str) -> Option<&str> {
+    let (_, rest) = lower.split_once("ver")?;
+    Some(
+        rest.strip_prefix("sion")
+            .unwrap_or(rest)
+            .trim_start_matches(['.', ' ', '_']),
+    )
+}
+
 /// OCF SFC library specification §8-3: FILE_NAME's preprocessor field
 /// separates the API and file versions with two dollar signs. A malformed
 /// file version must not make the reader fall back to the API version.
 pub(crate) fn stated_version(preprocessor: &str) -> Option<(u32, u32, String)> {
     let lower = preprocessor.to_ascii_lowercase();
-    let digits = if let Some((_, file)) = lower.split_once("$$") {
-        file.trim()
+    let (major, minor, digits) = if let Some((_, file)) = lower.split_once("$$") {
+        let file = file.trim();
+        version_number(file).filter(|(_, _, digits)| digits.len() == file.len())?
     } else {
         // Legacy hand-written input such as SXF_Ver3.0 or Version 2.00.
         if lower.contains("api_ver") {
             return None;
         }
-        let (_, rest) = lower.split_once("ver")?;
-        let rest = rest
-            .strip_prefix("sion")
-            .unwrap_or(rest)
-            .trim_start_matches(['.', ' ', '_']);
-        let end = rest
-            .find(|c: char| !c.is_ascii_digit() && c != '.')
-            .unwrap_or(rest.len());
-        &rest[..end]
+        version_number(after_ver(&lower)?)?
     };
-    let (major, minor) = digits.split_once('.')?;
-    if !digits.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
-        return None;
-    }
-    Some((major.parse().ok()?, minor.parse().ok()?, digits.to_owned()))
+    Some((major, minor, digits.to_owned()))
+}
+
+/// The API (library) version of the same field: the part before `$$`, as in
+/// `SCADEC_API_Ver3.10$$3.0`. It is reported beside the file version and is
+/// never used as one; a field without `$$` states no API version here.
+pub(crate) fn stated_api_version(preprocessor: &str) -> Option<String> {
+    let lower = preprocessor.to_ascii_lowercase();
+    let (api, _) = lower.split_once("$$")?;
+    let (_, _, digits) = version_number(after_ver(api)?)?;
+    Some(digits.to_owned())
 }
 
 #[cfg(test)]
@@ -484,6 +503,23 @@ mod tests {
             "SXF_API_Ver3.10$$3.0.1",
         ] {
             assert_eq!(stated_version(text), None);
+        }
+    }
+
+    #[test]
+    fn the_api_version_is_reported_as_written_and_only_beside_a_file_version() {
+        for (text, expected) in [
+            ("SCADEC_API_Ver3.10$$3.0", Some("3.10")),
+            ("SXF_API_Ver3.10$$2.0", Some("3.10")),
+            ("scadec_api_ver3.01$$3.1", Some("3.01")),
+            // The API version is stated even when the file version is not usable.
+            ("SCADEC_API_Ver3.10$$", Some("3.10")),
+            ("SCADEC_API_Ver3.10", None),
+            ("SXF_Ver3.0", None),
+            ("writer$$3.0", None),
+            ("SCADEC_API_Ver3$$3.0", None),
+        ] {
+            assert_eq!(stated_api_version(text).as_deref(), expected, "{text}");
         }
     }
 

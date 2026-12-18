@@ -1260,17 +1260,7 @@ pub fn clean_svg_path(d: &str) -> String {
 }
 
 fn format_coord(v: f64) -> String {
-    if v.fract() == 0.0 && v.abs() < 1e9 {
-        format!("{:.0}", v)
-    } else {
-        let s = format!("{:.6}", v);
-        let trimmed = s.trim_end_matches('0').trim_end_matches('.');
-        if trimmed.is_empty() || trimmed == "-0" {
-            "0".to_string()
-        } else {
-            trimmed.to_string()
-        }
-    }
+    crate::svg::number(v, 6)
 }
 
 #[cfg(test)]
@@ -1297,5 +1287,14 @@ mod monochrome_tests {
                 "{out}"
             );
         }
+    }
+
+    #[test]
+    fn cleaned_path_numbers_use_the_shared_spelling() {
+        assert_eq!(format_coord(12.0), "12");
+        assert_eq!(format_coord(1.234_567_89), "1.234568");
+        assert_eq!(format_coord(-0.0), "0");
+        assert_eq!(format_coord(-0.000_000_1), "0");
+        assert_eq!(format_coord(f64::NAN), "0");
     }
 }

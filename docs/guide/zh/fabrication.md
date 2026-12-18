@@ -62,6 +62,17 @@ docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6m
 
 节点的 `extras` 记录源图纸的 SHA-256 和对 `fabrication.json` 中轮廓及操作的引用，不含本地路径或图纸原文。修改参数不会改变单个零件的 `partId`，但图纸字节改变时会更新。GLB 本身不是参数化 CAD，请保留操作记录以便重新生成。
 
+| `extras` 键 | 值 |
+|---|---|
+| `partId` | `sha256:<源图纸 SHA-256>#part` |
+| `sourceSha256` | 生成操作记录所用图纸的 SHA-256 |
+| `recipe` | `fabrication.json` |
+| `contours`、`operations`、`creationOperation` | 指向操作记录的 JSON Pointer：轮廓、全部操作、生成实体的拉伸 |
+| `frameUnit`、`origin` | 操作记录的单位和原点 |
+| `placedAxes`、`metresPerUnit` | glTF 各轴的来源（`["x", "z", "-y"]`）和比例：glTF = (x, z, −y) × `metresPerUnit` |
+
+要回到操作记录的坐标系，取 (x, −z, y) 再除以 `metresPerUnit`。这是旋转而非镜像，因此面的顶点顺序不变，法向仍朝外。文件只含一个由位置和索引组成的网格，没有外部 URI、扩展、材质、纹理、法线或动画。docsvg 的测试按测试能检查的 glTF 2.0 规则（文件头、块长度与填充、缓冲区和视图长度、访问器 min/max、索引范围）检查文件，并独立回读；CI 不运行 Khronos glTF Validator 和 Blender。
+
 ## 尺寸、单位与坐标轴 {#units}
 
 SVG 的 `px`、`pt` 和无单位长度是屏幕或页面单位，不是物理尺寸，因此 docsvg 不把它们当作尺寸。尺寸的来源记录在 `frame.scale_status` 中：

@@ -21827,6 +21827,34 @@ fn converts_openapi_json_and_yaml_without_fetching_refs_or_servers() {
 }
 
 #[test]
+fn converts_openapi_json_whose_prefix_also_fits_json_schema() {
+    // `info.title` and a component schema's `properties` early in the file
+    // used to send a `.json` OpenAPI description to the JSON Schema
+    // converter, which then refused it.
+    let temporary = TempDir::new().unwrap();
+    let source = r#"{
+  "info": {"title": "Inventory API", "version": "1"},
+  "components": {
+    "schemas": {
+      "Item": {"type": "object", "properties": {"sku": {"type": "string"}}}
+    }
+  },
+  "openapi": "3.0.3",
+  "paths": {"/items": {"get": {"operationId": "listItems", "responses": {"200": {"description": "ok"}}}}}
+}"#;
+    for name in ["inventory.json", "inventory"] {
+        let input = temporary.path().join(name);
+        fs::write(&input, source).unwrap();
+        let output = temporary.path().join(format!("{name}-out"));
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        assert_eq!(report.source_format, SourceFormat::Openapi, "{name}");
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        assert!(svg.contains("Inventory API"), "{name}");
+        assert!(svg.contains("listItems"), "{name}");
+    }
+}
+
+#[test]
 fn converts_asyncapi_json_and_yaml_without_fetching_servers_or_refs() {
     let temporary = TempDir::new().unwrap();
     let json = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.asyncapi.json");

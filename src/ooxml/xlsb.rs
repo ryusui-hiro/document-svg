@@ -8,11 +8,11 @@ use std::sync::Arc;
 use calamine::{Data, DataRef, Reader, SheetType, SheetVisible, Xlsb};
 use quick_xml::Reader as XmlReader;
 use quick_xml::events::Event;
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::error::{Error, Result};
 use crate::ir::Page;
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 use crate::table::{TableAlign, TableData, layout_and_render_table};
 
 const MAX_XLSB_INPUT_BYTES: u64 = 64 * 1024 * 1024;
@@ -27,6 +27,13 @@ const MAX_XLSB_DEFINED_NAMES: usize = 10_000;
 const MAX_XLSB_NAME_FORMULA_BYTES: usize = 1024 * 1024;
 const MAX_XLSB_EXTERN_SHEET_REFS: usize = 100_000;
 const MAX_XLSB_ARCHIVE_ENTRIES: usize = 10_000;
+/// XLSB checks the sizes its central directory declares for every entry, read
+/// or not, against these limits before it reads any part.
+const XLSB_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_XLSB_ARCHIVE_ENTRIES,
+    entry_bytes: MAX_XLSB_ENTRY_BYTES,
+    total_bytes: MAX_XLSB_TOTAL_UNCOMPRESSED_BYTES,
+};
 const MAX_XLSB_SHEETS: usize = 1_000;
 const MAX_XLSB_CELLS_PER_SHEET: usize = 500_000;
 const MAX_XLSB_CELLS_TOTAL: usize = 1_000_000;
@@ -353,19 +360,12 @@ fn excel_column_label(mut column: usize) -> String {
 }
 
 fn preflight(bytes: &[u8]) -> Result<()> {
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| Error::InvalidInput(format!("invalid XLSB ZIP package: {error}")))?;
-    if archive.len() > MAX_XLSB_ARCHIVE_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "XLSB package contains {} entries; maximum is {MAX_XLSB_ARCHIVE_ENTRIES}",
-            archive.len()
-        )));
-    }
-    let mut names = HashSet::with_capacity(archive.len());
-    let mut total_uncompressed = 0u64;
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index)?;
-        let name = entry.name()?.into_owned();
+    let mut archive = ZipPackage::from_reader_with_limits(Cursor::new(bytes), XLSB_ZIP_LIMITS)
+        .map_err(|error| invalid_archive("XLSB", error))?;
+    let entries = archive.entries()?;
+    let mut names = HashMap::with_capacity(entries.len());
+    for entry in entries {
+        let name = entry.name;
         if name.len() > 4096
             || name.starts_with('/')
             || name.contains('\\')
@@ -375,34 +375,31 @@ fn preflight(bytes: &[u8]) -> Result<()> {
                 "XLSB package has an unsafe part name".into(),
             ));
         }
-        if !names.insert(name.to_owned()) {
+        if names.contains_key(&name) {
             return Err(Error::InvalidInput(format!(
                 "XLSB package repeats ZIP entry '{name}'"
             )));
         }
-        if entry.size() > MAX_XLSB_ENTRY_BYTES {
-            return Err(Error::LimitExceeded(format!(
-                "XLSB package entry '{name}' is {} bytes; maximum is {MAX_XLSB_ENTRY_BYTES}",
-                entry.size()
-            )));
-        }
-        total_uncompressed = total_uncompressed.saturating_add(entry.size());
-        if total_uncompressed > MAX_XLSB_TOTAL_UNCOMPRESSED_BYTES {
-            return Err(Error::LimitExceeded(format!(
-                "XLSB package expands beyond {MAX_XLSB_TOTAL_UNCOMPRESSED_BYTES} bytes"
-            )));
-        }
+        names.insert(name, entry.size);
     }
+    // XLSB bounds every entry it lists, not only the parts it reads.
+    archive.check_declared_sizes()?;
     for required in ["xl/workbook.bin", "xl/_rels/workbook.bin.rels"] {
-        if !names.contains(required) {
+        if !names.contains_key(required) {
             return Err(Error::InvalidInput(format!(
                 "XLSB package is missing {required}"
             )));
         }
     }
-    let workbook_bin = read_entry(&mut archive, "xl/workbook.bin", MAX_XLSB_WORKBOOK_BYTES)?;
+    let workbook_bin = read_entry(
+        &mut archive,
+        &names,
+        "xl/workbook.bin",
+        MAX_XLSB_WORKBOOK_BYTES,
+    )?;
     let rels_xml = read_entry(
         &mut archive,
+        &names,
         "xl/_rels/workbook.bin.rels",
         MAX_RELATIONSHIP_XML_BYTES,
     )?;
@@ -413,9 +410,10 @@ fn preflight(bytes: &[u8]) -> Result<()> {
             "XLSB workbook has no bounded worksheet list".into(),
         ));
     }
-    let shared_string_lengths = if names.contains("xl/sharedStrings.bin") {
+    let shared_string_lengths = if names.contains_key("xl/sharedStrings.bin") {
         let bytes = read_entry(
             &mut archive,
+            &names,
             "xl/sharedStrings.bin",
             MAX_XLSB_STRING_TABLE_BYTES,
         )?;
@@ -446,12 +444,12 @@ fn preflight(bytes: &[u8]) -> Result<()> {
                 "XLSB workbook repeats a worksheet path".into(),
             ));
         }
-        if !names.contains(path) {
+        if !names.contains_key(path) {
             return Err(Error::InvalidInput(format!(
                 "XLSB worksheet part '{path}' is missing"
             )));
         }
-        let sheet_bytes = read_entry(&mut archive, path, MAX_XLSB_ENTRY_BYTES)?;
+        let sheet_bytes = read_entry(&mut archive, &names, path, MAX_XLSB_ENTRY_BYTES)?;
         let (cells, dense_cells, text_bytes) =
             scan_worksheet(&sheet_bytes, &mut record_count, &shared_string_lengths)?;
         total_cells = total_cells.saturating_add(cells);
@@ -466,8 +464,8 @@ fn preflight(bytes: &[u8]) -> Result<()> {
             ));
         }
     }
-    let style_text_bytes = if names.contains("xl/styles.bin") {
-        let styles = read_entry(&mut archive, "xl/styles.bin", MAX_XLSB_STYLES_BYTES)?;
+    let style_text_bytes = if names.contains_key("xl/styles.bin") {
+        let styles = read_entry(&mut archive, &names, "xl/styles.bin", MAX_XLSB_STYLES_BYTES)?;
         scan_styles(&styles, &mut record_count)?
     } else {
         0
@@ -489,23 +487,16 @@ fn preflight(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Read a part, bounded by `limit`, and refuse it unless it expands to
+/// exactly the size its directory entry declares.
 fn read_entry<R: Read + std::io::Seek>(
-    archive: &mut ZipArchive<R>,
+    archive: &mut ZipPackage<R>,
+    declared: &HashMap<String, u64>,
     name: &str,
     limit: u64,
 ) -> Result<Vec<u8>> {
-    let entry = archive.by_name(name)?;
-    if entry.size() > limit {
-        return Err(Error::LimitExceeded(format!(
-            "XLSB part '{name}' exceeds {limit} bytes"
-        )));
-    }
-    let expected = entry.size();
-    let mut bytes = Vec::with_capacity(usize::try_from(expected).unwrap_or(0).min(8 * 1024 * 1024));
-    entry
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != expected {
+    let bytes = archive.read_limited(name, limit)?;
+    if declared.get(name) != Some(&(bytes.len() as u64)) {
         return Err(Error::InvalidInput(format!(
             "XLSB part '{name}' has an invalid expanded size"
         )));

@@ -4091,11 +4091,7 @@ fn unsupported_metafile_label(path: &str) -> Option<&'static str> {
 }
 
 fn fmt(value: f64) -> String {
-    let value = if value.abs() < 0.000_005 { 0.0 } else { value };
-    format!("{value:.5}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
+    crate::svg::number(value, 5)
 }
 
 fn deduplicate(values: Vec<String>) -> Vec<String> {

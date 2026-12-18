@@ -818,3 +818,416 @@ pub(super) fn plan_work_tool(read_only: &Value) -> Value {
         "annotations": read_only
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::{Value, json};
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn simtest_checks_runs_and_judges_a_contract_without_writing() {
+        use crate::simtest::{BindOptions, KinematicAdapter, bind, parse_contract, run};
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/simtest");
+        let svg = std::fs::read(fixtures.join("cell.svg")).unwrap();
+        std::fs::write(folder.path().join("cell.svg"), &svg).unwrap();
+        let draft =
+            parse_contract(&std::fs::read_to_string(fixtures.join("dropout.json")).unwrap())
+                .unwrap();
+        let contract = bind(&draft, &svg, &BindOptions::default()).unwrap();
+        std::fs::write(
+            folder.path().join("contract.json"),
+            contract.to_json().unwrap(),
+        )
+        .unwrap();
+        let trace = run(&contract, &KinematicAdapter::new()).unwrap().trace;
+        std::fs::write(folder.path().join("trace.jsonl"), &trace).unwrap();
+        let moved = String::from_utf8(svg)
+            .unwrap()
+            .replace("cx=\"180\"", "cx=\"175\"");
+        std::fs::write(folder.path().join("moved.svg"), moved).unwrap();
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "simtest",
+                    json!({"path": "contract.json", "svg": "cell.svg"}),
+                ),
+                call(
+                    2,
+                    "simtest",
+                    json!({"path": "contract.json", "svg": "moved.svg"}),
+                ),
+                call(
+                    3,
+                    "simtest",
+                    json!({"action": "run", "path": "contract.json"}),
+                ),
+                call(
+                    4,
+                    "simtest",
+                    json!({"action": "evaluate", "path": "contract.json", "trace": "trace.jsonl"}),
+                ),
+                call(5, "simtest", json!({"contract": {"format": "nope"}})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"].as_str().unwrap().to_string()
+        };
+        assert!(text(0).contains("\"ok\":true"), "{}", text(0));
+        assert!(text(1).contains("stale_document"), "{}", text(1));
+        assert!(text(2).contains("\"status\":\"complete\""), "{}", text(2));
+        assert!(text(2).contains("\"pass\":5"), "{}", text(2));
+        assert!(text(3).contains("\"pass\":5"), "{}", text(3));
+        assert_eq!(replies[4]["result"]["isError"], true);
+        // Nothing was written.
+        assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn kernel_eval_runs_compares_and_imports_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kernel-eval");
+        for name in ["small.svg", "boundary.svg", "dense.svg"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let mut plan: Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("plan.json")).unwrap())
+                .unwrap();
+        plan["kernels"] = json!([
+            {"id": "flatten.adaptive", "version": "1", "sweep": {"tolerance": {"values": [0.02], "unit": "mm"}}},
+            {"id": "flatten.uniform", "version": "1", "sweep": {"steps": {"values": [8], "unit": "count"}}}
+        ]);
+        std::fs::write(folder.path().join("plan.json"), plan.to_string()).unwrap();
+        plan["kernels"][0]["sweep"]["tolerance"]["unit"] = "in".into();
+        std::fs::write(folder.path().join("inches.json"), plan.to_string()).unwrap();
+        let report = crate::kernel_eval::evaluate(
+            &std::fs::read_to_string(folder.path().join("plan.json")).unwrap(),
+            folder.path(),
+        )
+        .unwrap();
+        std::fs::write(
+            folder.path().join("report.json"),
+            crate::kernel_eval::to_json(&report),
+        )
+        .unwrap();
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "kernel_eval", json!({"path": "plan.json"})),
+                call(2, "kernel_eval", json!({"path": "inches.json"})),
+                call(
+                    3,
+                    "kernel_eval",
+                    json!({"action": "compare", "report": "report.json", "base_kernel": "flatten.uniform@1", "candidate_kernel": "flatten.adaptive@1"}),
+                ),
+                call(4, "kernel_eval", json!({"path": "../outside.json"})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"].as_str().unwrap().to_string()
+        };
+        assert!(text(0).contains(&report.digest), "{}", text(0));
+        assert!(text(1).contains("unit_mismatch"), "{}", text(1));
+        assert!(
+            text(2).contains("\"mode\": \"at_equal_quality\""),
+            "{}",
+            text(2)
+        );
+        assert_eq!(replies[3]["result"]["isError"], true);
+        assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn counterexample_checks_and_generates_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/counterexample");
+        for name in ["aisle.json", "warehouse.svg", "warehouse.json"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let mut metres: Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("aisle.json")).unwrap())
+                .unwrap();
+        metres["scene"]["frame"]["unit"] = "m".into();
+        std::fs::write(folder.path().join("metres.json"), metres.to_string()).unwrap();
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "counterexample", json!({"path": "aisle.json"})),
+                call(2, "counterexample", json!({"path": "metres.json"})),
+                call(
+                    3,
+                    "counterexample",
+                    json!({"action": "generate", "path": "aisle.json"}),
+                ),
+                call(4, "counterexample", json!({"path": "../outside.json"})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"].as_str().unwrap().to_string()
+        };
+        assert!(text(0).contains("\"ok\":true"), "{}", text(0));
+        assert!(text(1).contains("unit_mismatch"), "{}", text(1));
+        assert!(text(2).contains("\"total\":20"), "{}", text(2));
+        assert!(text(2).contains("\"minimal\""), "{}", text(2));
+        assert_eq!(replies[3]["result"]["isError"], true);
+        // Nothing was written.
+        assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn firmware_trace_indexes_and_queries_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fwtrace");
+        for (from, to) in [
+            ("stop/session.json", "session.json"),
+            ("stop/actions.jsonl", "actions.jsonl"),
+            ("stop/cpu0.jsonl", "cpu0.jsonl"),
+            ("normal/cpu0-other-build.jsonl", "other.jsonl"),
+            ("symbols.json", "symbols.json"),
+            ("plot.svg", "plot.svg"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let inputs = json!({"session": "session.json", "actions": "actions.jsonl", "instructions": ["cpu0.jsonl"], "symbols": "symbols.json", "svg": "plot.svg"});
+        let with = |extra: Value| {
+            let mut arguments = inputs.clone();
+            for (key, value) in extra.as_object().unwrap() {
+                arguments[key] = value.clone();
+            }
+            arguments
+        };
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "firmware_trace", inputs.clone()),
+                call(
+                    2,
+                    "firmware_trace",
+                    with(json!({"query": {"kind": "code", "function": "limit_switch_isr"}})),
+                ),
+                call(
+                    3,
+                    "firmware_trace",
+                    with(json!({"query": {"kind": "element", "element_id": "stroke-c"}})),
+                ),
+                call(
+                    4,
+                    "firmware_trace",
+                    with(json!({"instructions": "other.jsonl"})),
+                ),
+                call(5, "firmware_trace", json!({"query": {"kind": "element"}})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(text(0).contains("\"confirmed\":6"), "{}", text(0));
+        assert!(
+            text(1).contains("\"elements\":[\"stroke-b\"]"),
+            "{}",
+            text(1)
+        );
+        assert!(text(2).contains("\"status\":\"empty\""), "{}", text(2));
+        assert!(text(3).contains("build_id_mismatch"), "{}", text(3));
+        assert_eq!(replies[4]["result"]["isError"], true);
+        assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn fabricate_profile_makes_and_regenerates_a_plate() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="40" height="20"/></svg>"#;
+        std::fs::write(folder.path().join("plate.svg"), svg).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "fabricate_profile",
+                    json!({"input": "plate.svg", "output": "out", "thickness": 2,
+                           "holes": [{"x": 10, "y": 10, "diameter": 4}], "formats": ["stl", "dxf"]}),
+                ),
+                call(
+                    2,
+                    "fabricate_profile",
+                    json!({"plan": "out", "output": "out5", "set": {"thickness": 5}}),
+                ),
+                call(
+                    3,
+                    "fabricate_profile",
+                    json!({"input": "plate.svg", "output": "out-code",
+                           "proposal": {"origin": "test", "code": "import os"}, "accept_proposal": true}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("40.0000 x 20.0000 x 2.0000 mm"), "{text}");
+        let second = &replies[1]["result"];
+        assert_eq!(second["isError"], false, "{second}");
+        assert!(
+            second["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("x 5.0000 mm")
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(
+            replies[2]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("never runs CAD code")
+        );
+        assert!(folder.path().join("out5/part.stl").is_file());
+    }
+
+    #[test]
+    fn spatial_map_writes_a_checked_map_and_refuses_without_calibration() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spatial");
+        for name in ["floor-mm.svg", "floor-mm.spec.json"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let mut uncalibrated: Value = serde_json::from_str(
+            &std::fs::read_to_string(fixtures.join("floor-mm.spec.json")).unwrap(),
+        )
+        .unwrap();
+        uncalibrated["calibration"] = Value::Null;
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "spatial_map",
+                    json!({"input": "floor-mm.svg", "spec": "floor-mm.spec.json", "output": "map"}),
+                ),
+                call(
+                    2,
+                    "spatial_map",
+                    json!({"input": "floor-mm.svg", "spec": uncalibrated, "output": "none"}),
+                ),
+                call(
+                    3,
+                    "spatial_map",
+                    json!({"input": "../outside.svg", "spec": "floor-mm.spec.json", "output": "map"}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        assert!(folder.path().join("map/map.pgm").is_file());
+        assert!(folder.path().join("map/map.yaml").is_file());
+        let second = &replies[1]["result"];
+        assert_eq!(second["isError"], true);
+        assert!(
+            second["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("calibration-missing")
+        );
+        assert!(!folder.path().join("none/map.pgm").exists());
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn plan_work_plans_and_refuses_without_sending_anything() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/work");
+        for name in ["drawing.svg", "drawing-px.svg", "job.json", "profile.json"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "plan_work",
+                    json!({"input": "drawing.svg", "job_path": "job.json", "profile_path": "profile.json", "adapter": "gcode"}),
+                ),
+                call(
+                    2,
+                    "plan_work",
+                    json!({"input": "drawing-px.svg", "job_path": "job.json", "profile_path": "profile.json"}),
+                ),
+                call(
+                    3,
+                    "plan_work",
+                    json!({"input": "../elsewhere.svg", "job_path": "job.json", "profile_path": "profile.json"}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("planned; ready for gcode"), "{text}");
+        assert!(text.contains("\"elementId\": \"svg-line-1\""), "{text}");
+        let second = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(second.contains("unit_not_physical"), "{second}");
+        assert_eq!(replies[2]["result"]["isError"], true);
+        let names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names.len(), 4, "plan_work writes nothing: {names:?}");
+    }
+}

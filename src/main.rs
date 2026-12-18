@@ -687,6 +687,8 @@ struct FabricateCli {
     skip_unusable: bool,
 
     /// Files to write: stl, stl-ascii, obj, dxf, svg, glb. Default stl,dxf,svg.
+    /// glb (only when listed) is one glTF 2.0 mesh in metres, Y up, with the
+    /// part ID and pointers into fabrication.json; it is not parametric CAD.
     #[arg(long, value_delimiter = ',',
           value_parser = clap::builder::PossibleValuesParser::new(document_svg::fabrication::ExportFormat::NAMES))]
     formats: Vec<String>,
