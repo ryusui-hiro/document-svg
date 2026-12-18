@@ -514,17 +514,9 @@ pub struct Composition {
     pub notes: Vec<String>,
 }
 
+/// Six decimals, written the way every SVG writer here does (`crate::svg::number`).
 pub(crate) fn num(value: f64) -> String {
-    if value == value.round() && value.abs() < 1e15 {
-        return format!("{}", value as i64);
-    }
-    let text = format!("{value:.6}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" {
-        "0".into()
-    } else {
-        text.into()
-    }
+    crate::svg::number(value, 6)
 }
 
 fn matrix(t: &[f64; 6]) -> String {
@@ -1074,4 +1066,26 @@ pub fn preview(asset: &LayeredAsset, limits: &Limits) -> Result<Preview> {
         visual_match,
         notes,
     })
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::num;
+
+    #[test]
+    fn layer_numbers_keep_six_decimals_and_stay_readable_svg() {
+        assert_eq!(num(640.0), "640");
+        assert_eq!(num(-12.0), "-12");
+        assert_eq!(num(0.123_456_78), "0.123457");
+        assert_eq!(num(1.5), "1.5");
+        assert_eq!(num(-0.0), "0");
+        assert_eq!(num(-0.000_000_1), "0");
+        assert_eq!(num(1e15), "1000000000000000");
+        // An exact half rounds away from zero, as in the page's own SVG.
+        assert_eq!(num(0.007_812_5), "0.007813");
+        // These were written as `NaN` and `inf`, which no SVG reader accepts.
+        assert_eq!(num(f64::NAN), "0");
+        assert_eq!(num(f64::INFINITY), "0");
+        assert_eq!(num(f64::NEG_INFINITY), "0");
+    }
 }

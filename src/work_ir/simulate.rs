@@ -271,9 +271,9 @@ pub fn compare(
     out
 }
 
+/// Two decimals, written the way every SVG writer here does (`crate::svg::number`).
 fn number(value: f64) -> String {
-    let rounded = (value * 100.0).round() / 100.0 + 0.0;
-    format!("{rounded}")
+    crate::svg::number(value, 2)
 }
 
 /// The page with the trace drawn over it, as one SVG: traces in blue
@@ -392,5 +392,23 @@ pub fn overlay(
     match base.rfind("</svg>") {
         Some(end) => format!("{}{}{}", &base[..end], group, &base[end..]),
         None => base + &group,
+    }
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::number;
+
+    #[test]
+    fn trace_numbers_keep_two_decimals_and_stay_readable_svg() {
+        assert_eq!(number(12.345), "12.35");
+        assert_eq!(number(0.125), "0.13");
+        assert_eq!(number(2.5), "2.5");
+        assert_eq!(number(3.0), "3");
+        assert_eq!(number(-0.001), "0");
+        // These were written as `NaN` and `inf`, which no SVG reader accepts.
+        assert_eq!(number(f64::NAN), "0");
+        assert_eq!(number(f64::INFINITY), "0");
+        assert_eq!(number(f64::NEG_INFINITY), "0");
     }
 }

@@ -160,10 +160,9 @@ fn attributes(node: roxmltree::Node<'_, '_>, skip: &[&str]) -> String {
     out
 }
 
+/// Three decimals, written the way every SVG writer here does (`crate::svg::number`).
 fn number(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    let text = format!("{rounded}");
-    if text == "-0" { "0".into() } else { text }
+    crate::svg::number(value, 3)
 }
 
 /// Cuts the element with `id` out of the SVG `source` as a standalone SVG
@@ -384,6 +383,18 @@ pub fn extract_asset(source: &[u8], id: &str) -> Result<ExtractedAsset> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_box_numbers_keep_three_decimals_and_stay_readable_svg() {
+        assert_eq!(number(12.3456), "12.346");
+        assert_eq!(number(0.0625), "0.063");
+        assert_eq!(number(3.0), "3");
+        assert_eq!(number(-0.0004), "0");
+        // These were written as `NaN` and `inf`, which no SVG reader accepts.
+        assert_eq!(number(f64::NAN), "0");
+        assert_eq!(number(f64::INFINITY), "0");
+        assert_eq!(number(f64::NEG_INFINITY), "0");
+    }
 
     #[test]
     fn refuses_definitions_the_root_and_unknown_ids() {

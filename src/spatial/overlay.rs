@@ -124,9 +124,9 @@ fn colour(class: RegionClass) -> (&'static str, &'static str) {
     }
 }
 
+/// Six decimals, written the way every SVG writer here does (`crate::svg::number`).
 fn num(v: f64) -> String {
-    let rounded = (v * 1e6).round() / 1e6;
-    format!("{}", if rounded == 0.0 { 0.0 } else { rounded })
+    crate::svg::number(v, 6)
 }
 
 /// The regions as a picture in drawing units.
@@ -539,4 +539,23 @@ pub fn overlay(
     report.length_m = Some(round(length));
     report.cells = Some(cells);
     Ok(report)
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::num;
+
+    #[test]
+    fn map_numbers_keep_six_decimals_and_stay_readable_svg() {
+        assert_eq!(num(0.123_456_78), "0.123457");
+        assert_eq!(num(0.000_03), "0.00003");
+        assert_eq!(num(1.5), "1.5");
+        assert_eq!(num(2400.0), "2400");
+        assert_eq!(num(-0.0), "0");
+        assert_eq!(num(-0.000_000_1), "0");
+        // These were written as `NaN` and `inf`, which no SVG reader accepts.
+        assert_eq!(num(f64::NAN), "0");
+        assert_eq!(num(f64::INFINITY), "0");
+        assert_eq!(num(f64::NEG_INFINITY), "0");
+    }
 }

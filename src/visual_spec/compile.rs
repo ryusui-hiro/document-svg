@@ -584,18 +584,10 @@ fn text_node(
     }
 }
 
-/// `value` with at most three decimals and no trailing zeros.
+/// `value` with at most three decimals and no trailing zeros, written the
+/// way every SVG writer here does (`crate::svg::number`).
 pub(crate) fn number(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
-    let mut text = format!("{rounded:.3}");
-    while text.ends_with('0') {
-        text.pop();
-    }
-    if text.ends_with('.') {
-        text.pop();
-    }
-    text
+    crate::svg::number(value, 3)
 }
 
 fn rectangle(frame: &Frame) -> String {
@@ -802,5 +794,24 @@ fn sidecar(spec: &VisualSpec, layout: &Layout, assets: &BTreeMap<String, LoadedA
         assets,
         data: spec.data.clone(),
         extensions: spec.extensions.clone(),
+    }
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::number;
+
+    #[test]
+    fn spec_numbers_keep_three_decimals_and_stay_readable_svg() {
+        assert_eq!(number(12.3456), "12.346");
+        assert_eq!(number(0.0625), "0.063");
+        assert_eq!(number(2.5), "2.5");
+        assert_eq!(number(3.0), "3");
+        assert_eq!(number(-0.0), "0");
+        assert_eq!(number(-0.0004), "0");
+        // These were written as `NaN` and `inf`, which no SVG reader accepts.
+        assert_eq!(number(f64::NAN), "0");
+        assert_eq!(number(f64::INFINITY), "0");
+        assert_eq!(number(f64::NEG_INFINITY), "0");
     }
 }
