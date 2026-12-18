@@ -130,7 +130,13 @@ impl Mesh {
     }
 }
 
-/// Numbers for text formats: enough digits, no exponent.
+/// Numbers of the SVG preview: nine decimals, spelled by the shared SVG
+/// number writer.
+fn svg_num(value: f64) -> String {
+    crate::svg::number(value, 9)
+}
+
+/// Numbers of the DXF profile: enough digits, no exponent.
 fn num(value: f64) -> String {
     let rounded = (value * 1e9).round() / 1e9;
     let text = format!("{rounded:.9}");
@@ -257,8 +263,8 @@ pub fn preview_svg(model: &Model) -> String {
                 path,
                 "{}{} {}",
                 if k == 0 { "M" } else { "L" },
-                num(p[0]),
-                num(-p[1])
+                svg_num(p[0]),
+                svg_num(-p[1])
             );
         }
         path.push('Z');
@@ -272,9 +278,9 @@ pub fn preview_svg(model: &Model) -> String {
     let font = (margin * 0.45).max(model.tolerance);
     let label = format!(
         "{} x {} {unit}, {} {unit} thick, {} hole(s): preview only",
-        num(b.width()),
-        num(b.height()),
-        num(model.thickness),
+        svg_num(b.width()),
+        svg_num(b.height()),
+        svg_num(model.thickness),
         model.holes.len()
     );
     let mut marks = String::new();
@@ -287,13 +293,13 @@ pub fn preview_svg(model: &Model) -> String {
         let _ = write!(
             marks,
             "<path d=\"M{} {}h{}M{} {}v{}\" stroke=\"#c0392b\" stroke-width=\"{}\"/>",
-            num(hole.center[0] - r * 0.6),
-            num(-hole.center[1]),
-            num(r * 1.2),
-            num(hole.center[0]),
-            num(-hole.center[1] - r * 0.6),
-            num(r * 1.2),
-            num(font * 0.08)
+            svg_num(hole.center[0] - r * 0.6),
+            svg_num(-hole.center[1]),
+            svg_num(r * 1.2),
+            svg_num(hole.center[0]),
+            svg_num(-hole.center[1] - r * 0.6),
+            svg_num(r * 1.2),
+            svg_num(font * 0.08)
         );
     }
     let area = model.area();
@@ -303,16 +309,51 @@ pub fn preview_svg(model: &Model) -> String {
 <desc>Visual preview only: not a manufacturing file. Cut from profile.dxf or print from the mesh. Area {} {unit}^2.</desc>\
 <path d=\"{path}\" fill=\"#d5dde6\" fill-rule=\"evenodd\" stroke=\"#1f2d3a\" stroke-width=\"{}\"/>{marks}\
 <text x=\"{}\" y=\"{}\" font-family=\"sans-serif\" font-size=\"{}\" fill=\"#1f2d3a\">{label}</text></svg>\n",
-        num(w),
-        num(h),
-        num(x0),
-        num(y0),
-        num(w),
-        num(h),
-        num(area),
-        num(font * 0.06),
-        num(b.min[0]),
-        num(-b.min[1] + margin * 1.2),
-        num(font)
+        svg_num(w),
+        svg_num(h),
+        svg_num(x0),
+        svg_num(y0),
+        svg_num(w),
+        svg_num(h),
+        svg_num(area),
+        svg_num(font * 0.06),
+        svg_num(b.min[0]),
+        svg_num(-b.min[1] + margin * 1.2),
+        svg_num(font)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{num, svg_num};
+
+    /// The preview's numbers come from the shared SVG number writer (#558).
+    /// Ordinary values are spelled as before; NaN and infinity, which were
+    /// written as `NaN` and `inf`, are `0`.
+    #[test]
+    fn preview_numbers_are_written_by_the_shared_svg_number_writer() {
+        assert_eq!(svg_num(12.0), "12");
+        assert_eq!(svg_num(-3.25), "-3.25");
+        assert_eq!(svg_num(0.1 + 0.2), "0.3");
+        assert_eq!(svg_num(1.0 / 3.0), "0.333333333");
+        assert_eq!(svg_num(0.123_456_789_5), "0.12345679");
+        assert_eq!(svg_num(-0.0), "0");
+        assert_eq!(svg_num(-1e-12), "0");
+        assert_eq!(svg_num(f64::NAN), "0");
+        assert_eq!(svg_num(f64::INFINITY), "0");
+        assert_eq!(svg_num(f64::NEG_INFINITY), "0");
+        for value in [0.0, 1.5, -2.75, 80.0, 123.456, 1e-7, 4_321.000_000_001] {
+            assert_eq!(svg_num(value), num(value), "{value}");
+        }
+    }
+
+    /// The DXF profile keeps its own writer, so its output stays as it was.
+    #[test]
+    fn dxf_numbers_are_unchanged() {
+        assert_eq!(num(12.0), "12");
+        assert_eq!(num(-0.0), "0");
+        assert_eq!(num(1.0 / 3.0), "0.333333333");
+        assert_eq!(num(f64::NAN), "NaN");
+        assert_eq!(num(f64::INFINITY), "inf");
+    }
 }
