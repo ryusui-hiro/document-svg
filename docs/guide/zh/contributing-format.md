@@ -46,29 +46,31 @@ pub(crate) fn convert(
 3. **检查页数预算**，然后才开始绘制。
 4. **把页面交给接收端。** 这个读取器复用了共用的表格渲染器 `render_blocks_to_pages`。绘图类格式则自己构建 `Page` 值，并对每页调用 `sink.consume(page)`。
 
-## 需要改动的六处 {#checklist}
+## 需要改动的五处 {#checklist}
 
 1. **读取器**，即 `src/<family>/<name>.rs`，其中包含上面的 `convert` 函数。在所属类别的 `mod.rs` 中声明它，就像 `src/document/mod.rs` 中的 `pub mod properties;` 那样。
-2. **检测。** 添加一个 `SourceFormat` 变体，并在 `SourceFormat::detect` 中加入扩展名：
+2. **检测与分发。** 添加一个 `SourceFormat` 变体，再在 `src/convert.rs` 中所属类别的表里加一条 `FormatSpec`。这一条写明格式名、选中它的扩展名和要调用的转换函数，`SourceFormat::detect` 和分发都从这里找到它：
 
    ```rust src/convert.rs
-   "properties" => return Ok(Self::Properties),
+   const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
+   // …
+   FormatSpec {
+       format: SourceFormat::Properties,
+       name: "JAVA PROPERTIES",
+   // …
+       extensions: &["properties"],
+       convert: crate::document::properties::convert,
+   },
    ```
 
-3. **分发。** 添加调用该读取器的分支：
-
-   ```rust src/convert.rs
-   SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
-   ```
-
-4. **格式列表。** 在 `site/assets/data/formats.json` 中添加一个条目，写明扩展名、评级（`A`、`B` 或 `C`）、`reverse`，以及用英文、日文和中文说明上限的注释。`docsvg formats` 和[格式页面](https://ryusui-hiro.github.io/document-svg/formats.html)都由它生成。
-5. **示例。** 在 `scripts/make_samples.py` 中添加一个写出小型合成文件的 `build_<name>` 函数，并登记到其中的表里：
+3. **格式列表。** 在 `site/assets/data/formats.json` 中添加一个条目，写明扩展名、评级（`A`、`B` 或 `C`）、`reverse`，以及用英文、日文和中文说明上限的注释。`docsvg formats` 和[格式页面](https://ryusui-hiro.github.io/document-svg/formats.html)都由它生成。
+4. **示例。** 在 `scripts/make_samples.py` 中添加一个写出小型合成文件的 `build_<name>` 函数，并登记到其中的表里：
 
    ```python scripts/make_samples.py
    "sample.properties": build_properties,
    ```
 
-6. **测试**，放在 `tests/` 中，见[测试它](#test)。
+5. **测试**，放在 `tests/` 中，见[测试它](#test)。
 
 ## 每个读取器都要执行的上限 {#limits}
 
