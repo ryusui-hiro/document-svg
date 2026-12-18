@@ -18178,7 +18178,82 @@ fn follows_3mf_primary_model_relationship_and_applies_build_selection_and_transf
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("id=\"face_0\""));
     assert!(!svg.contains("id=\"face_1\""));
+    // The selected object is one loose triangle, which cannot print as a solid.
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.warnings[0].contains("not closed"));
+}
+
+/// A 10 x 10 x 50 mm column standing on the build plate, its triangles wound
+/// counter-clockwise seen from outside as 3MF requires.
+fn write_threemf_column(path: &std::path::Path) {
+    let corners = [
+        (0, 0, 0),
+        (10, 0, 0),
+        (10, 10, 0),
+        (0, 10, 0),
+        (0, 0, 50),
+        (10, 0, 50),
+        (10, 10, 50),
+        (0, 10, 50),
+    ];
+    let triangles = [
+        (0, 2, 1),
+        (0, 3, 2),
+        (4, 5, 6),
+        (4, 6, 7),
+        (0, 1, 5),
+        (0, 5, 4),
+        (1, 2, 6),
+        (1, 6, 5),
+        (2, 3, 7),
+        (2, 7, 6),
+        (3, 0, 4),
+        (3, 4, 7),
+    ];
+    let mut xml = String::from(
+        r#"<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>"#,
+    );
+    for (x, y, z) in corners {
+        xml.push_str(&format!(r#"<vertex x="{x}" y="{y}" z="{z}"/>"#));
+    }
+    xml.push_str("</vertices><triangles>");
+    for (a, b, c) in triangles {
+        xml.push_str(&format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#));
+    }
+    xml.push_str(
+        r#"</triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#,
+    );
+    let mut zip = ZipWriter::new(File::create(path).unwrap());
+    zip.start_file("3D/3dmodel.model", SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(xml.as_bytes()).unwrap();
+    zip.finish().unwrap();
+}
+
+#[test]
+fn draws_a_3mf_part_standing_on_the_build_plate_without_its_hidden_faces() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("column.3mf");
+    let output = temporary.path().join("column_out");
+    write_threemf_column(&input);
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let viewbox = svg
+        .split("viewBox=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap();
+    let size: Vec<f64> = viewbox
+        .split_whitespace()
+        .map(|value| value.parse().unwrap())
+        .collect();
+    let (width, height) = (size[2], size[3]);
+    // 3MF is Z-up: the 50 mm column stands upright, so the page is tall.
+    assert!(height > width * 2.0, "{width} x {height}");
+    // Only the top and the two near walls face the viewer: two triangles each.
+    assert_eq!(svg.matches("<path").count(), 6);
 }
 
 #[test]
