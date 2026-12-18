@@ -739,8 +739,6 @@ impl SourceFormat {
                 "mmd" | "mermaid" => return Ok(Self::Mermaid),
                 "puml" | "plantuml" | "iuml" | "pu" | "wsd" => return Ok(Self::PlantUml),
                 "d2" => return Ok(Self::D2),
-                "html" | "htm" | "xhtml" => return Ok(Self::Html),
-                "dbk" | "docbook" => return Ok(Self::Docbook),
                 "xmind" => return Ok(Self::Xmind),
                 "nc3" | "cdf" => return Ok(Self::Netcdf),
                 "nc" => {
@@ -777,7 +775,6 @@ impl SourceFormat {
                 }
                 "mol" => return Ok(Self::Mol),
                 "sdf" | "sd" => return Ok(Self::Sdf),
-                "cbz" => return Ok(Self::Cbz),
                 "cdb" => return Ok(Self::Cdb),
                 "har" => return Ok(Self::Har),
                 "wacz" => return Ok(Self::Wacz),
@@ -797,8 +794,6 @@ impl SourceFormat {
                 "meshb" => return Ok(Self::Medit),
                 "medit" => return Ok(Self::Medit),
                 "off" => return Ok(Self::Off),
-                "epub" => return Ok(Self::Epub),
-                "mobi" | "prc" | "azw" => return Ok(Self::Mobi),
                 // `.odf` is LibreOffice Math's own extension, but its package
                 // carries META-INF/manifest.xml like an OMEX archive does.
                 // Only the formula mimetype makes it a formula; anything else
@@ -806,13 +801,6 @@ impl SourceFormat {
                 "odf" if crate::document::odf_formula::looks_like_package(path) => {
                     return Ok(Self::OdfFormula);
                 }
-                // `.txt` and `.text` are plain text (see `document::plaintext`),
-                // not Markdown: a memo's line breaks and its `#` and `*` are
-                // kept as written.
-                "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" => {
-                    return Ok(Self::Markdown);
-                }
-                "adoc" | "asciidoc" => return Ok(Self::Asciidoc),
                 "fdf" => return Ok(Self::Fdf),
                 "xfdf" => return Ok(Self::Xfdf),
                 "xmp" => return Ok(Self::Xmp),
@@ -822,7 +810,6 @@ impl SourceFormat {
                 "csv" | "tsv" | "tab" => return Ok(Self::Csv),
                 "emf" | "wmf" => return Ok(Self::Emf),
                 "svgz" => return Ok(Self::Svg),
-                "tex" | "latex" | "ltx" => return Ok(Self::Tex),
                 "qr" | "qrcode" => return Ok(Self::Qr),
                 "png" | "jpg" | "jpeg" | "jpe" | "jfif" | "bmp" | "dib" | "gif" | "webp"
                 | "pbm" | "pgm" | "ppm" | "pnm" | "pam" => {
@@ -3441,6 +3428,93 @@ const OPEN_DOCUMENT_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// E-books and written documents kept as marked-up text: EPUB, Mobipocket
+/// and comic book archives, HTML, Markdown, AsciiDoc, DocBook, LaTeX and
+/// plain text.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// Plain text lists no extension here: `document::plaintext` decides its
+/// extensions and file names before any extension is looked at, so `.txt`
+/// is plain text, not Markdown, and a memo keeps its line breaks and its
+/// `#` and `*` as written. `.asc` stays in the `match`, because its content
+/// chooses between a grid, a schematic and AsciiDoc.
+const BOOK_AND_MARKUP_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Epub,
+        name: "EPUB",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["epub"],
+        convert: crate::document::epub::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mobi,
+        name: "MOBI",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mobi", "prc", "azw"],
+        convert: crate::document::mobi::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cbz,
+        name: "CBZ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["cbz"],
+        convert: crate::document::cbz::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Html,
+        name: "HTML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["html", "htm", "xhtml"],
+        convert: crate::document::html::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Markdown,
+        name: "MARKDOWN",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["md", "markdown", "mdown", "mkd", "mkdn", "mdwn", "mdx"],
+        convert: crate::document::markdown::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Asciidoc,
+        name: "ASCIIDOC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["adoc", "asciidoc"],
+        convert: crate::document::asciidoc::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Docbook,
+        name: "DOCBOOK",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["dbk", "docbook"],
+        convert: crate::document::docbook::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tex,
+        name: "TEX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["tex", "latex", "ltx"],
+        convert: crate::math::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Text,
+        name: "TEXT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::plaintext::convert,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3548,6 +3622,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     SUBTITLE_FORMATS,
     OFFICE_DOCUMENT_FORMATS,
     OPEN_DOCUMENT_FORMATS,
+    BOOK_AND_MARKUP_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4821,8 +4896,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Mermaid => "MERMAID",
             Self::PlantUml => "PLANTUML",
             Self::D2 => "D2",
-            Self::Html => "HTML",
-            Self::Docbook => "DOCBOOK",
             Self::Xmind => "XMIND",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
@@ -4846,8 +4919,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
             Self::Eps => "EPS",
-            Self::Epub => "EPUB",
-            Self::Mobi => "MOBI",
             Self::Eml => "EML",
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
@@ -4862,7 +4933,6 @@ impl std::fmt::Display for SourceFormat {
             Self::DicomDir => "DICOMDIR",
             Self::Mol => "MOL",
             Self::Sdf => "SDF",
-            Self::Cbz => "CBZ",
             Self::Cdb => "CDB",
             Self::Har => "HAR",
             Self::Wacz => "WACZ",
@@ -4874,14 +4944,20 @@ impl std::fmt::Display for SourceFormat {
             Self::Jupyter => "JUPYTER",
             Self::Medit => "MEDIT",
             Self::Off => "OFF",
-            Self::Markdown => "MARKDOWN",
-            Self::Text => "TEXT",
-            Self::Asciidoc => "ASCIIDOC",
             Self::Csv => "CSV",
             Self::Emf => "EMF",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Epub
+            | Self::Mobi
+            | Self::Cbz
+            | Self::Html
+            | Self::Markdown
+            | Self::Asciidoc
+            | Self::Docbook
+            | Self::Tex
+            | Self::Text
             | Self::Odt
             | Self::Ods
             | Self::Odp
@@ -5061,7 +5137,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Json => "JSON",
             Self::JsonSeq => "JSONSEQ",
             Self::Yaml => "YAML",
-            Self::Tex => "TEX",
             Self::Qr => "QR",
             Self::Raster => "RASTER",
             Self::Svg => "SVG",
@@ -5410,8 +5485,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Dot | SourceFormat::Mermaid => crate::diagram::convert(input, options, sink)?,
         SourceFormat::PlantUml => crate::diagram::plantuml::convert(input, options, sink)?,
         SourceFormat::D2 => crate::diagram::d2::convert(input, options, sink)?,
-        SourceFormat::Html => crate::document::html::convert(input, options, sink)?,
-        SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
         SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
         SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
@@ -5437,8 +5510,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
         SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
-        SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
-        SourceFormat::Mobi => crate::document::mobi::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
         SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
@@ -5487,7 +5558,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Mol | SourceFormat::Sdf => {
             crate::document::molfile::convert(input, options, format, sink)?
         }
-        SourceFormat::Cbz => crate::document::cbz::convert(input, options, sink)?,
         SourceFormat::Cdb => {
             let file = std::fs::File::open(input)?;
             crate::cad::simulation::convert_cdb(file, options, sink)?
@@ -5519,9 +5589,6 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::cad::off::convert(file, options, sink)?
         }
-        SourceFormat::Markdown => crate::document::markdown::convert(input, options, sink)?,
-        SourceFormat::Text => crate::document::plaintext::convert(input, options, sink)?,
-        SourceFormat::Asciidoc => crate::document::asciidoc::convert(input, options, sink)?,
         SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         SourceFormat::GithubActions => {
@@ -5530,6 +5597,15 @@ pub(crate) fn convert_path_with(
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Epub
+        | SourceFormat::Mobi
+        | SourceFormat::Cbz
+        | SourceFormat::Html
+        | SourceFormat::Markdown
+        | SourceFormat::Asciidoc
+        | SourceFormat::Docbook
+        | SourceFormat::Tex
+        | SourceFormat::Text
         | SourceFormat::Odt
         | SourceFormat::Ods
         | SourceFormat::Odp
@@ -5709,7 +5785,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
-        SourceFormat::Tex => crate::math::convert(input, options, sink)?,
         SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
         SourceFormat::Raster => crate::vectorize::convert(input, options, sink)?,
         SourceFormat::Emf => crate::metafile::convert(input, options, sink)?,
@@ -10305,6 +10380,131 @@ mod tests {
             formula,
             OdfFormula,
             crate::document::odf_formula::convert,
+        );
+    }
+
+    #[test]
+    fn book_and_markup_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = BOOK_AND_MARKUP_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 9] = [
+            (Epub, "EPUB", &[], &[]),
+            (Mobi, "MOBI", &[], &[]),
+            (Cbz, "CBZ", &[], &[]),
+            (Html, "HTML", &[], &[]),
+            (Markdown, "MARKDOWN", &[], &[]),
+            (Asciidoc, "ASCIIDOC", &[], &[]),
+            (Docbook, "DOCBOOK", &[], &[]),
+            (Tex, "TEX", &[], &[]),
+            (Text, "TEXT", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. Plain text
+        // had none: `document::plaintext` selects it.
+        let arms: [(&[&str], SourceFormat); 8] = [
+            (&["html", "htm", "xhtml"], Html),
+            (&["dbk", "docbook"], Docbook),
+            (&["cbz"], Cbz),
+            (&["epub"], Epub),
+            (&["mobi", "prc", "azw"], Mobi),
+            (
+                &["md", "markdown", "mdown", "mkd", "mkdn", "mdwn", "mdx"],
+                Markdown,
+            ),
+            (&["adoc", "asciidoc"], Asciidoc),
+            (&["tex", "latex", "ltx"], Tex),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = BOOK_AND_MARKUP_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, plain text
+        // is still chosen by `document::plaintext` before any extension,
+        // and `.asc` is still decided by its content.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 9] = [
+            ("page.html.sbml", b"", Sbml),
+            ("guide.md.xsd", b"", Xsd),
+            ("test-page.html.xml", b"", Junit),
+            ("memo.txt", b"# not a heading\n", Text),
+            ("MEMO.TEXT", b"", Text),
+            ("page.html.txt", b"<html></html>", Text),
+            ("Makefile", b"all:\n", Text),
+            ("notes.md.log", b"", Text),
+            ("manual.asc", b"= Title\n\nBody.\n", Asciidoc),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+        for extension in crate::document::plaintext::PLAIN_TEXT_EXTENSIONS {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+    }
+
+    #[test]
+    fn book_and_markup_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+        use std::io::Write as _;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("epub_image.epub", Epub, crate::document::epub::convert),
+            ("sample.mobi", Mobi, crate::document::mobi::convert),
+            ("local_image.html", Html, crate::document::html::convert),
+            (
+                "markdown_image.md",
+                Markdown,
+                crate::document::markdown::convert,
+            ),
+            (
+                "asciidoc_image.adoc",
+                Asciidoc,
+                crate::document::asciidoc::convert,
+            ),
+            ("sample.docbook", Docbook, crate::document::docbook::convert),
+            ("sample_latex.tex", Tex, crate::math::convert),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // No fixture is a comic book archive or a plain text file, so small
+        // ones are written here.
+        let mut page = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut page, 1, 1);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&[255, 0, 0]).unwrap();
+        }
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        archive
+            .start_file("Page 1.png", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(&page).unwrap();
+        let comic = archive.finish().unwrap().into_inner();
+        assert_dispatch_matches_converter_for(
+            "comic.cbz",
+            &comic,
+            Cbz,
+            crate::document::cbz::convert,
+        );
+        assert_dispatch_matches_converter_for(
+            "memo.txt",
+            b"# Memo\n\n* kept as written\n",
+            Text,
+            crate::document::plaintext::convert,
         );
     }
 }
