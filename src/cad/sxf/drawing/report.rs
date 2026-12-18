@@ -85,6 +85,10 @@ pub(crate) struct TextReport {
     pub(crate) y_mm: f64,
     pub(crate) rotation_degrees: f64,
     pub(crate) height_mm: f64,
+    /// The width of the string's range on paper, when the source gives one
+    /// (`TEXT_LITERAL_WITH_EXTENT`). Reported, not applied to the drawing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) width_mm: Option<f64>,
     pub(crate) alignment: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) font: Option<String>,
