@@ -453,8 +453,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(PUBLISHING_EXCHANGE_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".gbxml") || filename.ends_with(".gbxml.xml") {
-            return Ok(Self::GbXml);
+        if let Some(format) = format_of_file_name(ENGINEERING_DATA_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(EXCHANGE_RECORD_FORMATS, &filename) {
             return Ok(format);
@@ -462,31 +462,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(SYSTEMS_BIOLOGY_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".idf") || filename.ends_with(".energyplus.idf") {
-            return Ok(Self::EnergyPlusIdf);
-        }
-        if filename.ends_with(".epw") || filename.ends_with(".energyplus.epw") {
-            return Ok(Self::EnergyPlusEpw);
-        }
-        if filename.ends_with(".rnx")
-            || filename.ends_with(".rinex")
-            || filename.ends_with(".obs")
-            || filename.ends_with(".nav")
-            || filename.ends_with(".gnav")
-        {
-            return Ok(Self::Rinex);
-        }
         if filename.ends_with(".sat") {
             return Ok(Self::Sat);
-        }
-        if filename.ends_with(".xdmf") || filename.ends_with(".xmf") {
-            return Ok(Self::Xdmf);
-        }
-        if filename.ends_with(".pvd") {
-            return Ok(Self::Pvd);
-        }
-        if filename.ends_with(".fds") {
-            return Ok(Self::Fds);
         }
         if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
             return Ok(format);
@@ -2265,7 +2242,7 @@ const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
 /// NeuroML models and BioPAX pathways.
 ///
 /// Their endings are tried in this order, after the exchange-record names
-/// ([`EXCHANGE_RECORD_FORMATS`]) and before the EnergyPlus names. Before
+/// ([`EXCHANGE_RECORD_FORMATS`]) and before the SAT name. Before
 /// they moved here, other checks stood between some of them (OCEL XML,
 /// EnergyPlus, RINEX, SAT, XDMF, PVD, FDS and AbiWord); trying those after
 /// the whole family picks the same format for every file name, because a
@@ -2386,9 +2363,10 @@ const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
 /// harvest responses, XPDL process definitions, CDA clinical documents,
 /// ISO 20022 financial messages and OCEL event logs.
 ///
-/// Their endings are tried in this order, after the gbXML names and before
-/// the systems-biology names ([`SYSTEMS_BIOLOGY_FORMATS`]). Before they
-/// moved here, the systems-biology names stood between ISO 20022 and OCEL
+/// Their endings are tried in this order, after the building, survey and
+/// simulation names ([`ENGINEERING_DATA_FORMATS`]) and before the
+/// systems-biology names ([`SYSTEMS_BIOLOGY_FORMATS`]). Before they moved
+/// here, the systems-biology names stood between ISO 20022 and OCEL
 /// XML; trying them after the whole family picks the same format for every
 /// file name, because a name can only end with two endings when one of the
 /// endings ends with the other, and no ending here does that with an
@@ -2439,6 +2417,71 @@ const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Building, survey and simulation data: gbXML building models, EnergyPlus
+/// input files and weather files, RINEX satellite observations, XDMF and
+/// PVD indexes of simulation results, and FDS fire-simulation inputs.
+///
+/// Their endings are tried in this order, after the publishing names
+/// ([`PUBLISHING_EXCHANGE_FORMATS`]) and before the exchange-record names
+/// ([`EXCHANGE_RECORD_FORMATS`]). Before they moved here, the
+/// exchange-record, systems-biology and SAT names stood between some of
+/// them; trying those after the whole family picks the same format for
+/// every file name, because a name can only end with two endings when one
+/// of the endings ends with the other, and no ending here does that with
+/// an ending of those formats. None of the family has an extension of its
+/// own: the extension arms of [`SourceFormat::detect`] never named them.
+const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::GbXml,
+        name: "GBXML",
+        suffixes: &[".gbxml", ".gbxml.xml"],
+        extensions: &[],
+        convert: crate::document::gbxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::EnergyPlusIdf,
+        name: "ENERGYPLUS-IDF",
+        suffixes: &[".idf", ".energyplus.idf"],
+        extensions: &[],
+        convert: crate::document::energyplus::convert_idf,
+    },
+    FormatSpec {
+        format: SourceFormat::EnergyPlusEpw,
+        name: "ENERGYPLUS-EPW",
+        suffixes: &[".epw", ".energyplus.epw"],
+        extensions: &[],
+        convert: crate::document::energyplus::convert_epw,
+    },
+    FormatSpec {
+        format: SourceFormat::Rinex,
+        name: "RINEX",
+        suffixes: &[".rnx", ".rinex", ".obs", ".nav", ".gnav"],
+        extensions: &[],
+        convert: crate::document::rinex::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xdmf,
+        name: "XDMF",
+        suffixes: &[".xdmf", ".xmf"],
+        extensions: &[],
+        convert: crate::document::xdmf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Pvd,
+        name: "PVD",
+        suffixes: &[".pvd"],
+        extensions: &[],
+        convert: crate::document::pvd::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Fds,
+        name: "FDS",
+        suffixes: &[".fds"],
+        extensions: &[],
+        convert: crate::document::fds::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2450,6 +2493,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     SYSTEMS_BIOLOGY_FORMATS,
     PUBLISHING_EXCHANGE_FORMATS,
     EXCHANGE_RECORD_FORMATS,
+    ENGINEERING_DATA_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3720,14 +3764,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Qif => "QIF",
             Self::B2mml => "B2MML",
             Self::Jdf => "JDF",
-            Self::GbXml => "GBXML",
-            Self::EnergyPlusIdf => "ENERGYPLUS-IDF",
-            Self::EnergyPlusEpw => "ENERGYPLUS-EPW",
-            Self::Rinex => "RINEX",
             Self::Sat => "SAT",
-            Self::Xdmf => "XDMF",
-            Self::Pvd => "PVD",
-            Self::Fds => "FDS",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
@@ -3872,7 +3909,14 @@ impl std::fmt::Display for SourceFormat {
             | Self::Xpdl
             | Self::Cda
             | Self::Iso20022
-            | Self::OcelXml => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::OcelXml
+            | Self::GbXml
+            | Self::EnergyPlusIdf
+            | Self::EnergyPlusEpw
+            | Self::Rinex
+            | Self::Xdmf
+            | Self::Pvd
+            | Self::Fds => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4313,18 +4357,7 @@ pub(crate) fn convert_path_with(
         SourceFormat::Qif => crate::document::qif::convert(input, options, sink)?,
         SourceFormat::B2mml => crate::document::b2mml::convert(input, options, sink)?,
         SourceFormat::Jdf => crate::document::jdf::convert(input, options, sink)?,
-        SourceFormat::GbXml => crate::document::gbxml::convert(input, options, sink)?,
-        SourceFormat::EnergyPlusIdf => {
-            crate::document::energyplus::convert_idf(input, options, sink)?
-        }
-        SourceFormat::EnergyPlusEpw => {
-            crate::document::energyplus::convert_epw(input, options, sink)?
-        }
-        SourceFormat::Rinex => crate::document::rinex::convert(input, options, sink)?,
         SourceFormat::Sat => crate::cad::sat::convert(input, options, sink)?,
-        SourceFormat::Xdmf => crate::document::xdmf::convert(input, options, sink)?,
-        SourceFormat::Pvd => crate::document::pvd::convert(input, options, sink)?,
-        SourceFormat::Fds => crate::document::fds::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
         SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
@@ -4558,7 +4591,14 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Xpdl
         | SourceFormat::Cda
         | SourceFormat::Iso20022
-        | SourceFormat::OcelXml => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::OcelXml
+        | SourceFormat::GbXml
+        | SourceFormat::EnergyPlusIdf
+        | SourceFormat::EnergyPlusEpw
+        | SourceFormat::Rinex
+        | SourceFormat::Xdmf
+        | SourceFormat::Pvd
+        | SourceFormat::Fds => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -6453,6 +6493,102 @@ mod tests {
             ),
         ];
         assert_eq!(cases.len(), EXCHANGE_RECORD_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn engineering_data_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = ENGINEERING_DATA_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (GbXml, "GBXML", &[".gbxml", ".gbxml.xml"], &[]),
+            (
+                EnergyPlusIdf,
+                "ENERGYPLUS-IDF",
+                &[".idf", ".energyplus.idf"],
+                &[],
+            ),
+            (
+                EnergyPlusEpw,
+                "ENERGYPLUS-EPW",
+                &[".epw", ".energyplus.epw"],
+                &[],
+            ),
+            (
+                Rinex,
+                "RINEX",
+                &[".rnx", ".rinex", ".obs", ".nav", ".gnav"],
+                &[],
+            ),
+            (Xdmf, "XDMF", &[".xdmf", ".xmf"], &[]),
+            (Pvd, "PVD", &[".pvd"], &[]),
+            (Fds, "FDS", &[".fds"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: its endings
+        // still win over later checks (the XML tooling, JUnit and coverage
+        // names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let gbxml = b"<?xml version=\"1.0\"?><gbXML xmlns=\"http://www.gbxml.org/schema\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 20] = [
+            ("BUILDING.GBXML", b"{}", GbXml),
+            ("building.gbxml.xml", b"", GbXml),
+            ("building.idf", gbxml, EnergyPlusIdf),
+            ("building.energyplus.idf", b"", EnergyPlusIdf),
+            ("weather.epw", gbxml, EnergyPlusEpw),
+            ("station.rnx", gbxml, Rinex),
+            ("station.obs", b"", Rinex),
+            ("station.gnav", b"", Rinex),
+            ("mesh.xdmf", gbxml, Xdmf),
+            ("mesh.xmf", b"", Xdmf),
+            ("series.pvd", gbxml, Pvd),
+            ("room.fds", gbxml, Fds),
+            ("test-building.gbxml.xml", gbxml, GbXml),
+            ("test-building.xml", gbxml, Junit),
+            ("building.gbxml.xsd", gbxml, Xsd),
+            ("building.xsd.gbxml", b"", GbXml),
+            ("building.gbxml.cda", gbxml, Cda),
+            ("building.idf.sat", b"", Sat),
+            ("building.gbxml.jacoco.xml", b"", Coverage),
+            ("building.gbxml.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn engineering_data_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("sample.gbxml", GbXml, crate::document::gbxml::convert),
+            (
+                "sample.idf",
+                EnergyPlusIdf,
+                crate::document::energyplus::convert_idf,
+            ),
+            (
+                "sample.epw",
+                EnergyPlusEpw,
+                crate::document::energyplus::convert_epw,
+            ),
+            ("sample.rnx", Rinex, crate::document::rinex::convert),
+            ("sample.xdmf", Xdmf, crate::document::xdmf::convert),
+            ("sample.pvd", Pvd, crate::document::pvd::convert),
+            ("sample.fds", Fds, crate::document::fds::convert),
+        ];
+        assert_eq!(cases.len(), ENGINEERING_DATA_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
