@@ -54,7 +54,7 @@
       ]
     },
     "unit": { "enum": ["mm", "cm", "m", "in"] },
-    "export_format": { "enum": ["stl", "stl-ascii", "obj", "dxf", "svg", "glb"] },
+    "export_format": { "enum": ["stl", "stl-ascii", "obj", "dxf", "svg", "glb", "3mf"] },
     "source": {
       "type": "object",
       "required": ["path", "format", "sha256", "bytes", "coordinate_unit", "declared_unit", "declared_millimetres_per_unit", "unit_evidence", "y_axis"],
@@ -312,7 +312,7 @@
       "additionalProperties": false,
       "properties": {
         "path": { "type": "string" },
-        "format": { "enum": ["fabrication-json", "stl", "stl-ascii", "obj", "dxf", "svg", "glb"] },
+        "format": { "enum": ["fabrication-json", "stl", "stl-ascii", "obj", "dxf", "svg", "glb", "3mf"] },
         "capability": {
           "description": "operation-history: the editable, replayable operations (fabrication.json); mesh: triangles in real units without operations; profile2d: the 2D cutting outline in real units; visual-preview: a picture only, not a manufacturing file.",
           "enum": ["operation-history", "mesh", "profile2d", "visual-preview"]
