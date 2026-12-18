@@ -462,8 +462,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(SYSTEMS_BIOLOGY_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".sat") {
-            return Ok(Self::Sat);
+        if let Some(format) = format_of_file_name(PRODUCT_DATA_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
             return Ok(format);
@@ -501,8 +501,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(TEST_REPORT_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".foamfield") || filename.ends_with(".foam-field") {
-            return Ok(Self::OpenFoamField);
+        if let Some(format) = format_of_file_name(SOLVER_DATA_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(JSON_RECORD_FORMATS, &filename) {
             return Ok(format);
@@ -522,11 +522,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(ARCHIVAL_DESCRIPTION_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename.ends_with(".fdf") {
-            return Ok(Self::Fdf);
-        }
-        if filename.ends_with(".xfdf") || filename.ends_with(".xfdf.xml") {
-            return Ok(Self::Xfdf);
+        if let Some(format) = format_of_file_name(PDF_AND_PRINT_FORMATS, &filename) {
+            return Ok(format);
         }
         if let Some(format) = format_of_file_name(LIBRARY_RECORD_FORMATS, &filename) {
             return Ok(format);
@@ -562,19 +559,6 @@ impl SourceFormat {
 
         if let Some(ref ext) = extension {
             match ext.as_str() {
-                "pdf" => return Ok(Self::Pdf),
-                "mspdi" => return Ok(Self::ProjectXml),
-                "ppt" => return Ok(Self::Ppt),
-                "pptx" | "pptm" | "potx" | "potm" | "ppsx" | "ppam" | "sldx" | "sldm" => {
-                    return Ok(Self::Pptx);
-                }
-                "xlsx" | "xlsm" | "xltx" | "xltm" | "xlam" => return Ok(Self::Xlsx),
-                "xlsb" => return Ok(Self::Xlsb),
-                "xls" | "xlt" | "xla" => return Ok(Self::Xls),
-                "accdb" | "accde" | "accdr" | "mdb" | "mde" | "mda" | "mdt" | "accdt" | "ade" => {
-                    return Ok(Self::Access);
-                }
-                "doc" => return Ok(Self::Doc),
                 // `.dot` is also Graphviz; identify an OLE Word template by
                 // its WordDocument stream before falling back to Graphviz.
                 "dot" => {
@@ -586,23 +570,11 @@ impl SourceFormat {
                         },
                     );
                 }
-                "jsons" | "jsonseq" | "jsonl" => return Ok(Self::JsonSeq),
                 "yaml" | "yml" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
                 }
                 "gpkg" => return Ok(Self::Geopackage),
-                "asc" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::geospatial::ascii_grid::looks_like_prefix(&prefix) {
-                        return Ok(Self::EsriAsciiGrid);
-                    }
-                    if crate::cad::ltspice::looks_like_prefix(&prefix) {
-                        return Ok(Self::LtspiceAsc);
-                    }
-                    return Ok(Self::Asciidoc);
-                }
-                "docx" | "docm" | "dotx" | "dotm" => return Ok(Self::Docx),
                 "vsd" => {
                     if crate::document::legacy_visio::looks_like_legacy_visio(path) {
                         return Ok(Self::Vsd);
@@ -612,7 +584,6 @@ impl SourceFormat {
                     ));
                 }
                 "vss" | "vst" | "vsw" => return Ok(Self::Vsd),
-                "vsdx" | "vsdm" | "vstx" | "vstm" => return Ok(Self::Visio),
                 "xml" => {
                     let prefix = read_format_prefix(path)?;
                     let filename = path
@@ -628,21 +599,7 @@ impl SourceFormat {
                     }
                     return Self::detect_from_content(path);
                 }
-                "reqif" => return Ok(Self::Reqif),
-                "vdx" => return Ok(Self::Visio),
                 "dxf" => return Ok(Self::Dxf),
-                "cir" | "sp" | "spice" | "ckt" | "net" => return Ok(Self::Spice),
-                "kicad_pcb" => return Ok(Self::KicadPcb),
-                "kicad_sch" => return Ok(Self::KicadSch),
-                "sch" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::cad::kicad_sch::looks_like_prefix(&prefix) {
-                        return Ok(Self::KicadSchLegacy);
-                    }
-                    if crate::cad::eagle::looks_like_prefix(&prefix) {
-                        return Ok(Self::EagleSch);
-                    }
-                }
                 "gbr" | "gerber" | "gtl" | "gbl" | "gts" | "gbs" | "gto" | "gbo" | "gko"
                 | "gm1" | "gm2" | "art" | "pho" | "cmp" | "sol" | "sts" => {
                     return Ok(Self::Gerber);
@@ -661,31 +618,11 @@ impl SourceFormat {
                 "drl" | "drd" | "xln" | "exc" => return Ok(Self::Excellon),
                 "stl" => return Ok(Self::Stl),
                 "gltf" | "glb" => return Ok(Self::Gltf),
-                "3dm" => return Ok(Self::Rhino3dm),
-                "jt" => return Ok(Self::Jt),
-                "3dxml" => return Ok(Self::ThreeDXml),
-                "ipc2581" | "ipc-2581" | "cvg" => return Ok(Self::Ipc2581),
                 "dae" => return Ok(Self::Collada),
                 "x3d" => return Ok(Self::X3d),
                 "wrl" | "vrml" => return Ok(Self::Vrml),
                 "ply" => return Ok(Self::Ply),
-                "pcd" => return Ok(Self::Pcd),
-                "pts" => return Ok(Self::Pts),
-                "ptx" => return Ok(Self::Ptx),
-                "xyz" => return Ok(Self::Xyz),
-                "e57" => return Ok(Self::E57),
-                "las" | "laz" => return Ok(Self::Las),
                 "3mf" => return Ok(Self::ThreeMf),
-                "ifc" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(if crate::cad::ifc::looks_like_ifcxml_prefix(&prefix) {
-                        Self::IfcXml
-                    } else {
-                        Self::Ifc
-                    });
-                }
-                "ifcxml" => return Ok(Self::IfcXml),
-                "ifczip" => return Ok(Self::IfcZip),
                 "step" | "stp" | "p21" | "stpnc" => {
                     return Ok(if crate::cad::sxf::declares_sfc(path)? {
                         Self::Sfc
@@ -711,51 +648,11 @@ impl SourceFormat {
                 "sfc" => return Ok(Self::Sfc),
                 "iges" | "igs" => return Ok(Self::Iges),
                 "obj" => return Ok(Self::Obj),
-                "unv" => return Ok(Self::Unv),
-                "su2" => return Ok(Self::Su2),
-                "foam" => return Ok(Self::OpenFoam),
-                "case" => return Ok(Self::Ensight),
-                "geo" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::cad::simulation::looks_like_ensight_prefix(&prefix) {
-                        return Ok(Self::Ensight);
-                    }
-                }
-                // `.dat` is used by many unrelated binary/text formats; only
-                // claim it after the conservative Tecplot signature check.
-                "dat" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::document::uniprot::looks_like_prefix(&prefix) {
-                        return Ok(Self::Uniprot);
-                    }
-                    if crate::cad::simulation::looks_like_tecplot_prefix(&prefix) {
-                        return Ok(Self::Tecplot);
-                    }
-                }
-                "tec" | "tecplot" | "tp" => return Ok(Self::Tecplot),
-                "p3d" | "plot3d" | "p3" => return Ok(Self::Plot3d),
                 "msh" | "vtk" | "vtu" | "vtp" | "vti" | "vtr" | "vts" => {
                     return Ok(Self::Simulation);
                 }
                 "cgns" => return Ok(Self::Cgns),
                 "h5" | "hdf5" | "hdf" | "h5part" => return Ok(Self::Hdf5),
-                "exo" | "ex2" | "ex2m" | "exii" => return Ok(Self::Exodus),
-                "dwg" => return Ok(Self::Dwg),
-                "e" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::document::netcdf::looks_like_prefix(&prefix) {
-                        return Ok(Self::Exodus);
-                    }
-                }
-                "gv" => return Ok(Self::Dot),
-                "mmd" | "mermaid" => return Ok(Self::Mermaid),
-                "puml" | "plantuml" | "iuml" | "pu" | "wsd" => return Ok(Self::PlantUml),
-                "d2" => return Ok(Self::D2),
-                "html" | "htm" | "xhtml" => return Ok(Self::Html),
-                "dbk" | "docbook" => return Ok(Self::Docbook),
-                "hwpx" => return Ok(Self::Hwpx),
-                "xmind" => return Ok(Self::Xmind),
-                "nc3" | "cdf" => return Ok(Self::Netcdf),
                 "nc" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(if crate::document::netcdf::looks_like_prefix(&prefix) {
@@ -765,60 +662,19 @@ impl SourceFormat {
                     });
                 }
                 "sqlite" | "sqlite3" | "db" => return Ok(Self::Sqlite),
-                "bcfzip" => return Ok(Self::Bcfzip),
-                "flatopc" | "fopc" => return Ok(Self::FlatOpc),
-                "aasx" => return Ok(Self::Aasx),
                 "scad" => return Ok(Self::OpenScad),
                 "amf" => return Ok(Self::Amf),
-                "plmxml" => return Ok(Self::PlmXml),
-                "stepxml" | "stpx" => return Ok(Self::StepXml),
-                "qif" => return Ok(Self::Qif),
-                "b2mml" => return Ok(Self::B2mml),
-                "jdf" | "jmf" => return Ok(Self::Jdf),
-                "eps" | "ps" => return Ok(Self::Eps),
                 "eml" => return Ok(Self::Eml),
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
                 "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "rtf" => return Ok(Self::Rtf),
-                "xps" | "oxps" | "dwfx" => return Ok(Self::Xps),
-                "tif" | "tiff" => return Ok(Self::Tiff),
                 "jp2" | "j2k" | "j2c" | "jpc" | "jpx" => return Ok(Self::Jpeg2000),
                 "dicom-sr" | "sr" => return Ok(Self::DicomSr),
                 "dcm" | "dicom" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(dicom_format_of_prefix(&prefix).unwrap_or(Self::Dicom));
                 }
-                "mol" => return Ok(Self::Mol),
-                "sdf" | "sd" => return Ok(Self::Sdf),
-                "cbz" => return Ok(Self::Cbz),
-                "cdb" => return Ok(Self::Cdb),
-                "har" => return Ok(Self::Har),
-                "wacz" => return Ok(Self::Wacz),
-                "inp" => return Ok(Self::Abaqus),
-                "op2" => return Ok(Self::Op2),
-                "bdf" | "nas" | "nastran" => return Ok(Self::Nastran),
-                "k" => return Ok(Self::LsDyna),
-                "key" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(if prefix.starts_with(b"PK\x03\x04") {
-                        Self::Iwork
-                    } else {
-                        Self::LsDyna
-                    });
-                }
-                "pages" | "numbers" => return Ok(Self::Iwork),
-                "ipynb" => return Ok(Self::Jupyter),
-                "meshb" => return Ok(Self::Medit),
-                "medit" => return Ok(Self::Medit),
                 "off" => return Ok(Self::Off),
-                "epub" => return Ok(Self::Epub),
-                "mobi" | "prc" | "azw" => return Ok(Self::Mobi),
-                "odt" | "ott" | "fodt" | "sxw" | "stw" | "sxg" => return Ok(Self::Odt),
-                "ods" | "ots" | "fods" | "sxc" => return Ok(Self::Ods),
-                "odp" | "otp" | "fodp" | "sxi" | "sti" => return Ok(Self::Odp),
-                "odg" | "otg" | "fodg" | "sxd" | "std" => return Ok(Self::Odg),
-                "fodf" => return Ok(Self::OdfFormula),
                 // `.odf` is LibreOffice Math's own extension, but its package
                 // carries META-INF/manifest.xml like an OMEX archive does.
                 // Only the formula mimetype makes it a formula; anything else
@@ -826,29 +682,6 @@ impl SourceFormat {
                 "odf" if crate::document::odf_formula::looks_like_package(path) => {
                     return Ok(Self::OdfFormula);
                 }
-                // `.txt` and `.text` are plain text (see `document::plaintext`),
-                // not Markdown: a memo's line breaks and its `#` and `*` are
-                // kept as written.
-                "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" => {
-                    return Ok(Self::Markdown);
-                }
-                "adoc" | "asciidoc" => return Ok(Self::Asciidoc),
-                "fdf" => return Ok(Self::Fdf),
-                "xfdf" => return Ok(Self::Xfdf),
-                "xmp" => return Ok(Self::Xmp),
-                "xdp" => return Ok(Self::Xdp),
-                "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
-                "uniprot" | "swissprot" => return Ok(Self::Uniprot),
-                "csv" | "tsv" | "tab" => return Ok(Self::Csv),
-                "emf" | "wmf" => return Ok(Self::Emf),
-                "svgz" => return Ok(Self::Svg),
-                "tex" | "latex" | "ltx" => return Ok(Self::Tex),
-                "qr" | "qrcode" => return Ok(Self::Qr),
-                "png" | "jpg" | "jpeg" | "jpe" | "jfif" | "bmp" | "dib" | "gif" | "webp"
-                | "pbm" | "pgm" | "ppm" | "pnm" | "pam" => {
-                    return Ok(Self::Raster);
-                }
-                "svg" => return Ok(Self::Svg),
                 "json" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(JSON_FILE_SNIFFERS, &prefix)
@@ -2405,17 +2238,21 @@ const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
     },
 ];
 
-/// Geospatial vector data: TopoJSON topologies, GPX tracks, WKT geometries,
-/// KML documents and KMZ archives, shapefiles and dBASE attribute tables.
+/// Geospatial data: TopoJSON topologies, GPX tracks, WKT geometries, KML
+/// documents and KMZ archives, shapefiles, dBASE attribute tables and ESRI
+/// ASCII grids.
 ///
-/// None of them is named by a file-name ending: each is selected by its
-/// extension alone, once no file-name check has matched, exactly as its
-/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
-/// GeoPackage keeps its arms there and in the converter dispatch, because
-/// its converter exists only with the `sqlite` feature and a build without
-/// it has to say so. GeoJSON, GML and the feeds keep their arms too,
-/// because their files are read before a format is chosen.
-const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
+/// None of them is named by a file-name ending: each extension listed
+/// selects its format alone, once no file-name check has matched, exactly
+/// as its arm in the extension `match` of [`SourceFormat::detect`] selected
+/// it. The grid lists no extension: `.asc` is also an LTspice schematic and
+/// an AsciiDoc text, so a rule in [`EXTENSION_CONTENT_RULES`] reads the
+/// file. GeoPackage keeps its arms in the `match` and in the converter
+/// dispatch, because its converter exists only with the `sqlite` feature
+/// and a build without it has to say so. GeoJSON, GML and the feeds have
+/// rules of their own, because their files are read before a format is
+/// chosen.
+const GEOSPATIAL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::TopoJson,
         name: "TOPOJSON",
@@ -2471,6 +2308,14 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
         suffixes: &[],
         extensions: &["dbf"],
         convert: crate::geospatial::dbase::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::EsriAsciiGrid,
+        name: "ESRI ASCII GRID",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::geospatial::ascii_grid::convert,
     },
 ];
 
@@ -2573,13 +2418,15 @@ const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
 ];
 
 /// Chemical and crystal structure files: PDB entries, CIF and mmCIF data
-/// blocks, CML documents, Tripos MOL2 molecules and MDL reaction files.
+/// blocks, CML documents, Tripos MOL2 molecules, and MDL reaction files,
+/// molfiles and structure-data files.
 ///
 /// None of them is named by a file-name ending: each is selected by its
 /// extension alone, once no file-name check has matched, exactly as its
 /// arm in the extension `match` of [`SourceFormat::detect`] selected it.
-/// MOL and SDF keep their arms there and in the converter dispatch, which
-/// reads both through one arm.
+/// One reader takes both molfiles and structure-data files and is told
+/// which of the two to read, so each of their converters passes its own
+/// format.
 const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Pdb,
@@ -2620,6 +2467,26 @@ const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
         suffixes: &[],
         extensions: &["rxn"],
         convert: crate::document::molfile::convert_rxn,
+    },
+    FormatSpec {
+        format: SourceFormat::Mol,
+        name: "MOL",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mol"],
+        convert: |input, options, sink| {
+            crate::document::molfile::convert(input, options, SourceFormat::Mol, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Sdf,
+        name: "SDF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["sdf", "sd"],
+        convert: |input, options, sink| {
+            crate::document::molfile::convert(input, options, SourceFormat::Sdf, sink)
+        },
     },
 ];
 
@@ -3301,6 +3168,1050 @@ const SUBTITLE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Office documents: PowerPoint, Excel, Access and Word files, both the
+/// Open XML packages and the older binary files, RTF, Hangul HWPX and Apple
+/// iWork documents.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// The content of the file decides two more extensions: `.dot`, a Word
+/// template or a Graphviz graph, stays in that `match`, and `.key`, a
+/// Keynote package or an LS-DYNA deck, has a rule in
+/// [`EXTENSION_CONTENT_RULES`].
+const OFFICE_DOCUMENT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Pptx,
+        name: "PPTX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[
+            "pptx", "pptm", "potx", "potm", "ppsx", "ppam", "sldx", "sldm",
+        ],
+        convert: crate::ooxml::pptx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ppt,
+        name: "PPT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ppt"],
+        convert: crate::document::legacy_ppt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xlsx,
+        name: "XLSX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xlsx", "xlsm", "xltx", "xltm", "xlam"],
+        convert: crate::ooxml::xlsx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xlsb,
+        name: "XLSB",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xlsb"],
+        convert: crate::ooxml::xlsb::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xls,
+        name: "XLS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xls", "xlt", "xla"],
+        convert: crate::ooxml::xls::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Access,
+        name: "ACCESS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[
+            "accdb", "accde", "accdr", "mdb", "mde", "mda", "mdt", "accdt", "ade",
+        ],
+        convert: crate::document::access::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Docx,
+        name: "DOCX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["docx", "docm", "dotx", "dotm"],
+        convert: crate::ooxml::docx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Doc,
+        name: "DOC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["doc"],
+        convert: |input, options, sink| {
+            crate::document::legacy_doc::convert(input, options, "doc", sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Rtf,
+        name: "RTF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["rtf"],
+        convert: crate::document::rtf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Hwpx,
+        name: "HWPX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["hwpx"],
+        convert: crate::document::hwpx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Iwork,
+        name: "IWORK",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["pages", "numbers"],
+        convert: crate::document::iwork::convert,
+    },
+];
+
+/// OpenDocument files: text, spreadsheet, presentation, drawing and formula
+/// documents, as packages, as flat XML and as the StarOffice files that
+/// came before them.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// Two extensions stay in that `match` because the content of the file
+/// decides them: `.stc` is a StarOffice Calc template or a Gerber layer, and
+/// `.odf` is a formula only when its package says so.
+const OPEN_DOCUMENT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Odt,
+        name: "ODT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["odt", "ott", "fodt", "sxw", "stw", "sxg"],
+        convert: crate::document::odt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ods,
+        name: "ODS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ods", "ots", "fods", "sxc"],
+        convert: crate::document::ods::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Odp,
+        name: "ODP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["odp", "otp", "fodp", "sxi", "sti"],
+        convert: crate::document::odp::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Odg,
+        name: "ODG",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["odg", "otg", "fodg", "sxd", "std"],
+        convert: crate::document::odg::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OdfFormula,
+        name: "ODF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["fodf"],
+        convert: crate::document::odf_formula::convert,
+    },
+];
+
+/// E-books and written documents kept as marked-up text: EPUB, Mobipocket
+/// and comic book archives, HTML, Markdown, AsciiDoc, DocBook, LaTeX and
+/// plain text.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// Plain text lists no extension here: `document::plaintext` decides its
+/// extensions and file names before any extension is looked at, so `.txt`
+/// is plain text, not Markdown, and a memo keeps its line breaks and its
+/// `#` and `*` as written. `.asc` is listed by no descriptor: a rule in
+/// [`EXTENSION_CONTENT_RULES`] reads the file, which is AsciiDoc unless it
+/// is a grid or a schematic.
+const BOOK_AND_MARKUP_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Epub,
+        name: "EPUB",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["epub"],
+        convert: crate::document::epub::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mobi,
+        name: "MOBI",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mobi", "prc", "azw"],
+        convert: crate::document::mobi::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cbz,
+        name: "CBZ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["cbz"],
+        convert: crate::document::cbz::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Html,
+        name: "HTML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["html", "htm", "xhtml"],
+        convert: crate::document::html::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Markdown,
+        name: "MARKDOWN",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["md", "markdown", "mdown", "mkd", "mkdn", "mdwn", "mdx"],
+        convert: crate::document::markdown::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Asciidoc,
+        name: "ASCIIDOC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["adoc", "asciidoc"],
+        convert: crate::document::asciidoc::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Docbook,
+        name: "DOCBOOK",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["dbk", "docbook"],
+        convert: crate::document::docbook::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tex,
+        name: "TEX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["tex", "latex", "ltx"],
+        convert: crate::math::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Text,
+        name: "TEXT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::plaintext::convert,
+    },
+];
+
+/// PDF, the files that travel with it and the other page descriptions: PDF
+/// itself, FDF and XFDF form data, XMP metadata, XFA form packages (XDP),
+/// PostScript and XPS.
+///
+/// Only the form data files are named by a file-name ending. Their endings
+/// are tried in this order, after the archival description endings and
+/// before the library record endings, where their hand-written checks
+/// stood. The other formats are selected by their extension alone, once no
+/// file-name check has matched, exactly as their arms in the extension
+/// `match` of [`SourceFormat::detect`] selected them.
+const PDF_AND_PRINT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Fdf,
+        name: "FDF",
+        file_names: &[],
+        suffixes: &[".fdf"],
+        extensions: &["fdf"],
+        convert: crate::document::fdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xfdf,
+        name: "XFDF",
+        file_names: &[],
+        suffixes: &[".xfdf", ".xfdf.xml"],
+        extensions: &["xfdf"],
+        convert: crate::document::xfdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Pdf,
+        name: "PDF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["pdf"],
+        convert: crate::pdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xmp,
+        name: "XMP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xmp"],
+        convert: crate::document::xmp::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xdp,
+        name: "XDP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xdp"],
+        convert: crate::document::xdp::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Eps,
+        name: "EPS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["eps", "ps"],
+        convert: crate::document::eps::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xps,
+        name: "XPS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xps", "oxps", "dwfx"],
+        convert: crate::document::xps::convert,
+    },
+];
+
+/// Diagrams: Graphviz, Mermaid, PlantUML and D2 sources, XMind mind maps
+/// and Visio drawings in their package and XML forms.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// `.dot` stays in that `match`, because its content chooses between a
+/// Graphviz graph and a Word template. The older binary Visio files stay
+/// there too: their reader is left out of WebAssembly builds, and these
+/// tables are compiled for every target.
+///
+/// A Visio drawing is read as the older XML when it is named `.vdx` and as
+/// a package otherwise, as before.
+const DIAGRAM_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Dot,
+        name: "DOT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["gv"],
+        convert: crate::diagram::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mermaid,
+        name: "MERMAID",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mmd", "mermaid"],
+        convert: crate::diagram::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::PlantUml,
+        name: "PLANTUML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["puml", "plantuml", "iuml", "pu", "wsd"],
+        convert: crate::diagram::plantuml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::D2,
+        name: "D2",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["d2"],
+        convert: crate::diagram::d2::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xmind,
+        name: "XMIND",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xmind"],
+        convert: crate::document::xmind::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Visio,
+        name: "VISIO",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["vsdx", "vsdm", "vstx", "vstm", "vdx"],
+        convert: |input, options, sink| {
+            if input
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("vdx"))
+            {
+                crate::document::vdx::convert(input, options, sink)
+            } else {
+                crate::document::vsdx::convert(input, options, sink)
+            }
+        },
+    },
+];
+
+/// Pictures: raster images that are traced into paths, TIFF, SVG and its
+/// gzip-compressed form, Windows metafiles, and the text files a QR code is
+/// drawn from.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// JPEG 2000 is not here: its reader is left out of WebAssembly builds, and
+/// these tables are compiled for every target.
+const IMAGE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Raster,
+        name: "RASTER",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[
+            "png", "jpg", "jpeg", "jpe", "jfif", "bmp", "dib", "gif", "webp", "pbm", "pgm", "ppm",
+            "pnm", "pam",
+        ],
+        convert: crate::vectorize::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tiff,
+        name: "TIFF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["tif", "tiff"],
+        convert: crate::document::tiff::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Svg,
+        name: "SVG",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["svg", "svgz"],
+        convert: crate::svg::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Emf,
+        name: "EMF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["emf", "wmf"],
+        convert: crate::metafile::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Qr,
+        name: "QR",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["qr", "qrcode"],
+        convert: crate::qr::convert,
+    },
+];
+
+/// General data files and the records read as tables or trees: CSV, JSON,
+/// JSON text sequences, YAML and XML, SpreadsheetML 2003, Microsoft Project
+/// XML, ReqIF, UniProt entries, HTTP archives, web archive collections
+/// (WACZ), Jupyter notebooks and GitHub Actions workflows.
+///
+/// None of them is named by a file-name ending here: each extension listed
+/// selects its format alone, once no file-name check has matched, exactly
+/// as its arm in the extension `match` of [`SourceFormat::detect`] selected
+/// it. JSON, YAML and XML list no extension: `.json`, `.yaml`, `.yml` and
+/// `.xml` stay in that `match`, where the content of the file chooses among
+/// the many vocabularies written in them and these three are what is left.
+/// Two more checks stay there too: `.reqif.xml`, which is looked at for a
+/// `.xml` file only, and a workflow, which is known by its
+/// `.github/workflows` directory or by its content. `.dat` is a UniProt
+/// entry only when it reads as one, by a rule in
+/// [`EXTENSION_CONTENT_RULES`].
+const DATA_DOCUMENT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Csv,
+        name: "CSV",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["csv", "tsv", "tab"],
+        convert: crate::table::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Json,
+        name: "JSON",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::json::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonSeq,
+        name: "JSONSEQ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["jsons", "jsonseq", "jsonl"],
+        convert: crate::document::json_seq::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Yaml,
+        name: "YAML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::yaml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xml,
+        name: "XML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::xml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Spreadsheetml,
+        name: "SPREADSHEETML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["spreadsheetml", "xmlss"],
+        convert: crate::document::spreadsheetml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::ProjectXml,
+        name: "MS PROJECT XML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mspdi"],
+        convert: crate::document::msproject::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Reqif,
+        name: "REQIF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["reqif"],
+        convert: crate::document::reqif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Uniprot,
+        name: "UNIPROT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["uniprot", "swissprot"],
+        convert: crate::document::uniprot::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Har,
+        name: "HAR",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["har"],
+        convert: crate::document::har::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Wacz,
+        name: "WACZ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["wacz"],
+        convert: crate::document::wacz::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Jupyter,
+        name: "JUPYTER",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ipynb"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::document::jupyter::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::GithubActions,
+        name: "GITHUB-ACTIONS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::github_actions::convert,
+    },
+];
+
+/// Product and plant data exchanged between engineering tools: ACIS SAT
+/// bodies, BCF issue archives, Flat OPC packages, Asset Administration Shell
+/// packages, PLM XML, STEP XML, QIF measurement plans, B2MML, JDF job
+/// tickets, 3DXML, JT, Rhino 3DM and DWG drawings.
+///
+/// Only SAT is named by a file-name ending, tried after the systems biology
+/// endings and before the XML tooling endings, where its hand-written check
+/// stood; it has no extension arm of its own. The other formats are
+/// selected by their extension alone, once no file-name check has matched,
+/// exactly as their arms in the extension `match` of
+/// [`SourceFormat::detect`] selected them.
+const PRODUCT_DATA_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Sat,
+        name: "SAT",
+        file_names: &[],
+        suffixes: &[".sat"],
+        extensions: &[],
+        convert: crate::cad::sat::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Bcfzip,
+        name: "BCFZIP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["bcfzip"],
+        convert: crate::document::bcf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::FlatOpc,
+        name: "FLAT-OPC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["flatopc", "fopc"],
+        convert: crate::document::flatopc::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Aasx,
+        name: "AASX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["aasx"],
+        convert: crate::document::aasx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::PlmXml,
+        name: "PLMXML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["plmxml"],
+        convert: crate::document::plmxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::StepXml,
+        name: "STEPXML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["stepxml", "stpx"],
+        convert: crate::document::stepxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Qif,
+        name: "QIF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["qif"],
+        convert: crate::document::qif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::B2mml,
+        name: "B2MML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["b2mml"],
+        convert: crate::document::b2mml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Jdf,
+        name: "JDF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["jdf", "jmf"],
+        convert: crate::document::jdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::ThreeDXml,
+        name: "3DXML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["3dxml"],
+        convert: crate::document::threedxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Jt,
+        name: "JT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["jt"],
+        convert: crate::document::jt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Rhino3dm,
+        name: "3DM",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["3dm"],
+        convert: crate::document::rhino3dm::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Dwg,
+        name: "DWG",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["dwg"],
+        convert: crate::document::dwg::convert,
+    },
+];
+
+/// Electronics design files: SPICE netlists, KiCad boards and schematics
+/// in the current and the older format, LTspice and EAGLE schematics, and
+/// IPC-2581 board data.
+///
+/// None of them is named by a file-name ending: each extension listed
+/// selects its format alone, once no file-name check has matched, exactly
+/// as its arm in the extension `match` of [`SourceFormat::detect`] selected
+/// it. The older KiCad schematic, the EAGLE schematic and the LTspice
+/// schematic list no extension, because the content of the file chooses
+/// them: `.sch` and `.asc`, which is also a grid and an AsciiDoc text, are
+/// decided by rules in [`EXTENSION_CONTENT_RULES`].
+const ELECTRONICS_DESIGN_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Spice,
+        name: "SPICE",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["cir", "sp", "spice", "ckt", "net"],
+        convert: crate::cad::spice::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::KicadPcb,
+        name: "KICAD PCB",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["kicad_pcb"],
+        convert: crate::cad::kicad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::KicadSch,
+        name: "KICAD SCH",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["kicad_sch"],
+        convert: crate::cad::kicad_sch_modern::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::KicadSchLegacy,
+        name: "KICAD LEGACY SCH",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::cad::kicad_sch::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::EagleSch,
+        name: "EAGLE SCH",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::cad::eagle::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::LtspiceAsc,
+        name: "LTSPICE ASC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::cad::ltspice::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ipc2581,
+        name: "IPC2581",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ipc2581", "ipc-2581", "cvg"],
+        convert: crate::document::ipc2581::convert,
+    },
+];
+
+/// Meshes, decks and results of simulation codes: I-deas universal files,
+/// SU2, OpenFOAM cases and fields, Tecplot, EnSight, PLOT3D, Ansys CDB,
+/// Abaqus, Nastran bulk data and OP2 results, LS-DYNA, Medit, NetCDF and
+/// Exodus II.
+///
+/// Only the OpenFOAM field is named by a file-name ending, tried after the
+/// test report names and before the JSON record endings, where its
+/// hand-written check stood; it has no extension arm of its own. The other
+/// formats are selected by their extension alone, once no file-name check
+/// has matched, exactly as their arms in the extension `match` of
+/// [`SourceFormat::detect`] selected them. Where another format uses the
+/// same extension, a rule in [`EXTENSION_CONTENT_RULES`] reads the file:
+/// `.geo`, `.dat`, `.e` and `.key`. `.nc` stays in that `match`, because a
+/// file that is not NetCDF is G-code there.
+///
+/// Most of these readers take an open file, so their converters open it
+/// first. An EnSight file is read as a case when it is named `.case` and as
+/// a geometry file otherwise, as before.
+const SOLVER_DATA_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Unv,
+        name: "UNV",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["unv"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_unv(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Su2,
+        name: "SU2",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["su2"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_su2(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::OpenFoam,
+        name: "OPENFOAM",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["foam"],
+        convert: crate::cad::simulation::convert_openfoam,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenFoamField,
+        name: "OPENFOAM-FIELD",
+        file_names: &[],
+        suffixes: &[".foamfield", ".foam-field"],
+        extensions: &[],
+        convert: crate::cad::openfoam_field::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tecplot,
+        name: "TECPLOT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["tec", "tecplot", "tp"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_tecplot(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Ensight,
+        name: "ENSIGHT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["case"],
+        convert: |input, options, sink| {
+            let extension = input
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default();
+            if extension.eq_ignore_ascii_case("case") {
+                crate::cad::simulation::convert_ensight_case(input, options, sink)
+            } else {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_ensight_geometry(file, options, sink)
+            }
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Plot3d,
+        name: "PLOT3D",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["p3d", "plot3d", "p3"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_plot3d(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Cdb,
+        name: "CDB",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["cdb"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_cdb(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Abaqus,
+        name: "ABAQUS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["inp"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_abaqus(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Nastran,
+        name: "NASTRAN",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["bdf", "nas", "nastran"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_nastran(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Op2,
+        name: "OP2",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["op2"],
+        convert: crate::document::op2::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::LsDyna,
+        name: "LSDYNA",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["k"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_lsdyna(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Medit,
+        name: "MEDIT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["meshb", "medit"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::simulation::convert_medit(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Netcdf,
+        name: "NETCDF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["nc3", "cdf"],
+        convert: crate::document::netcdf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Exodus,
+        name: "EXODUS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["exo", "ex2", "ex2m", "exii"],
+        convert: crate::document::netcdf::convert_exodus,
+    },
+];
+
+/// Building models and scanned point clouds: IFC as STEP text, as XML and
+/// as a ZIP archive, and E57, LAS, PCD, PTS, PTX and XYZ points.
+///
+/// None of them is named by a file-name ending: each extension listed
+/// selects its format alone, once no file-name check has matched, exactly
+/// as its arm in the extension `match` of [`SourceFormat::detect`] selected
+/// it. `.ifc` is listed by no descriptor: a rule in
+/// [`EXTENSION_CONTENT_RULES`] reads the file, which is ifcXML when it says
+/// so and STEP text otherwise.
+///
+/// LAS and PCD are read by the shared CAD converter, which the other
+/// formats of its arm in the converter dispatch still call. The readers of
+/// IFC text, ifcXML, PTS, PTX and XYZ take an open file, so their
+/// converters open it first.
+const BUILDING_AND_POINT_CLOUD_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Ifc,
+        name: "IFC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ifc::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::IfcXml,
+        name: "IFCXML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ifcxml"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ifc::convert_ifcxml(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::IfcZip,
+        name: "IFCZIP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ifczip"],
+        convert: crate::cad::ifc::convert_ifczip,
+    },
+    FormatSpec {
+        format: SourceFormat::E57,
+        name: "E57",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["e57"],
+        convert: crate::cad::e57::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Las,
+        name: "LAS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["las", "laz"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Pcd,
+        name: "PCD",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["pcd"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Pts,
+        name: "PTS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["pts"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::pts::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Ptx,
+        name: "PTX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ptx"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ptx::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Xyz,
+        name: "XYZ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xyz"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::xyz::convert(file, options, sink)
+        },
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3391,7 +4302,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     ENGINEERING_DATA_FORMATS,
     BIOINFORMATICS_FORMATS,
     MAIL_AND_CALENDAR_FORMATS,
-    GEOSPATIAL_VECTOR_FORMATS,
+    GEOSPATIAL_FORMATS,
     LINKED_DATA_FORMATS,
     PROCESS_MODEL_FORMATS,
     CHEMICAL_STRUCTURE_FORMATS,
@@ -3406,6 +4317,17 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     BUILD_REPORT_FORMATS,
     GENOME_ANNOTATION_FORMATS,
     SUBTITLE_FORMATS,
+    OFFICE_DOCUMENT_FORMATS,
+    OPEN_DOCUMENT_FORMATS,
+    BOOK_AND_MARKUP_FORMATS,
+    PDF_AND_PRINT_FORMATS,
+    DIAGRAM_FORMATS,
+    IMAGE_FORMATS,
+    DATA_DOCUMENT_FORMATS,
+    PRODUCT_DATA_FORMATS,
+    ELECTRONICS_DESIGN_FORMATS,
+    SOLVER_DATA_FORMATS,
+    BUILDING_AND_POINT_CLOUD_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -3530,6 +4452,81 @@ const EXTENSION_CONTENT_RULES: &[ExtensionContentRule] = &[
         extensions: &["vcf"],
         checks: &[(crate::document::vcf::looks_like_prefix, SourceFormat::Vcf)],
         otherwise: Some(SourceFormat::Vcard),
+    },
+    ExtensionContentRule {
+        extensions: &["sch"],
+        checks: &[
+            (
+                crate::cad::kicad_sch::looks_like_prefix,
+                SourceFormat::KicadSchLegacy,
+            ),
+            (crate::cad::eagle::looks_like_prefix, SourceFormat::EagleSch),
+        ],
+        otherwise: None,
+    },
+    ExtensionContentRule {
+        extensions: &["geo"],
+        checks: &[(
+            crate::cad::simulation::looks_like_ensight_prefix,
+            SourceFormat::Ensight,
+        )],
+        otherwise: None,
+    },
+    // `.dat` is used by many unrelated binary and text formats; it is
+    // claimed only after the conservative UniProt and Tecplot checks.
+    ExtensionContentRule {
+        extensions: &["dat"],
+        checks: &[
+            (
+                crate::document::uniprot::looks_like_prefix,
+                SourceFormat::Uniprot,
+            ),
+            (
+                crate::cad::simulation::looks_like_tecplot_prefix,
+                SourceFormat::Tecplot,
+            ),
+        ],
+        otherwise: None,
+    },
+    ExtensionContentRule {
+        extensions: &["e"],
+        checks: &[(
+            crate::document::netcdf::looks_like_prefix,
+            SourceFormat::Exodus,
+        )],
+        otherwise: None,
+    },
+    // A Keynote presentation is a ZIP package; any other `.key` file is an
+    // LS-DYNA keyword deck.
+    ExtensionContentRule {
+        extensions: &["key"],
+        checks: &[(
+            |prefix| prefix.starts_with(b"PK\x03\x04"),
+            SourceFormat::Iwork,
+        )],
+        otherwise: Some(SourceFormat::LsDyna),
+    },
+    ExtensionContentRule {
+        extensions: &["ifc"],
+        checks: &[(
+            crate::cad::ifc::looks_like_ifcxml_prefix,
+            SourceFormat::IfcXml,
+        )],
+        otherwise: Some(SourceFormat::Ifc),
+    },
+    ExtensionContentRule {
+        extensions: &["asc"],
+        checks: &[
+            (
+                crate::geospatial::ascii_grid::looks_like_prefix,
+                SourceFormat::EsriAsciiGrid,
+            ),
+            (
+                crate::cad::ltspice::looks_like_prefix,
+                SourceFormat::LtspiceAsc,
+            ),
+        ],
+        otherwise: Some(SourceFormat::Asciidoc),
     },
 ];
 
@@ -4623,32 +5620,9 @@ fn looks_like_abaqus_inp(bytes: &[u8]) -> bool {
 impl std::fmt::Display for SourceFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Pdf => "PDF",
-            Self::Fdf => "FDF",
-            Self::Xfdf => "XFDF",
-            Self::OdfFormula => "ODF",
-            Self::Xmp => "XMP",
-            Self::Xdp => "XDP",
-            Self::Spreadsheetml => "SPREADSHEETML",
-            Self::ProjectXml => "MS PROJECT XML",
-            Self::Xml => "XML",
-            Self::Reqif => "REQIF",
-            Self::Ppt => "PPT",
-            Self::Pptx => "PPTX",
-            Self::Xls => "XLS",
-            Self::Xlsb => "XLSB",
-            Self::Xlsx => "XLSX",
-            Self::Doc => "DOC",
             Self::Geopackage => "GEOPACKAGE",
-            Self::EsriAsciiGrid => "ESRI ASCII GRID",
-            Self::Docx => "DOCX",
             Self::Dxf => "DXF",
             Self::Gerber => "GERBER",
-            Self::KicadPcb => "KICAD PCB",
-            Self::KicadSchLegacy => "KICAD LEGACY SCH",
-            Self::KicadSch => "KICAD SCH",
-            Self::LtspiceAsc => "LTSPICE ASC",
-            Self::EagleSch => "EAGLE SCH",
             Self::Hpgl => "HPGL",
             Self::Gcode => "GCODE",
             Self::Excellon => "EXCELLON",
@@ -4658,104 +5632,134 @@ impl std::fmt::Display for SourceFormat {
             Self::Sfc => "SXF (SFC)",
             Self::Obj => "OBJ",
             Self::Ply => "PLY",
-            Self::Pcd => "PCD",
-            Self::Pts => "PTS",
-            Self::Ptx => "PTX",
-            Self::Xyz => "XYZ",
-            Self::E57 => "E57",
-            Self::Las => "LAS",
-            Self::Unv => "UNV",
             Self::ThreeMf => "3MF",
             Self::Gltf => "GLTF",
             Self::Collada => "COLLADA",
             Self::X3d => "X3D",
             Self::Vrml => "VRML",
             Self::Iges => "IGES",
-            Self::Ifc => "IFC",
-            Self::IfcXml => "IFCXML",
-            Self::IfcZip => "IFCZIP",
-            Self::Su2 => "SU2",
-            Self::OpenFoam => "OPENFOAM",
-            Self::OpenFoamField => "OPENFOAM-FIELD",
-            Self::Tecplot => "TECPLOT",
-            Self::Ensight => "ENSIGHT",
-            Self::Plot3d => "PLOT3D",
-            Self::Uniprot => "UNIPROT",
-            Self::Spice => "SPICE",
             Self::Simulation => "SIMULATION",
-            Self::Dot => "DOT",
-            Self::Mermaid => "MERMAID",
-            Self::PlantUml => "PLANTUML",
-            Self::D2 => "D2",
-            Self::Html => "HTML",
-            Self::Docbook => "DOCBOOK",
-            Self::Hwpx => "HWPX",
-            Self::Xmind => "XMIND",
-            Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
-            Self::Bcfzip => "BCFZIP",
-            Self::FlatOpc => "FLAT-OPC",
-            Self::Aasx => "AASX",
             Self::OpenScad => "OPENSCAD",
             Self::Amf => "AMF",
-            Self::PlmXml => "PLMXML",
-            Self::StepXml => "STEPXML",
-            Self::Qif => "QIF",
-            Self::B2mml => "B2MML",
-            Self::Jdf => "JDF",
-            Self::Sat => "SAT",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
-            Self::Exodus => "EXODUS",
-            Self::Iwork => "IWORK",
-            Self::Dwg => "DWG",
-            Self::Rhino3dm => "3DM",
-            Self::Access => "ACCESS",
-            Self::ThreeDXml => "3DXML",
-            Self::Ipc2581 => "IPC2581",
-            Self::Jt => "JT",
-            Self::Eps => "EPS",
-            Self::Epub => "EPUB",
-            Self::Mobi => "MOBI",
             Self::Eml => "EML",
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
-            Self::Odt => "ODT",
-            Self::Ods => "ODS",
-            Self::Odp => "ODP",
-            Self::Odg => "ODG",
             Self::Vsd => "VSD",
-            Self::Visio => "VISIO",
-            Self::Rtf => "RTF",
-            Self::Xps => "XPS",
-            Self::Tiff => "TIFF",
             Self::Jpeg2000 => "JPEG2000",
             Self::Dicom => "DICOM",
             Self::DicomSr => "DICOM SR",
             Self::DicomDir => "DICOMDIR",
-            Self::Mol => "MOL",
-            Self::Sdf => "SDF",
-            Self::Cbz => "CBZ",
-            Self::Cdb => "CDB",
-            Self::Har => "HAR",
-            Self::Wacz => "WACZ",
-            Self::GithubActions => "GITHUB-ACTIONS",
-            Self::Abaqus => "ABAQUS",
-            Self::Nastran => "NASTRAN",
-            Self::Op2 => "OP2",
-            Self::LsDyna => "LSDYNA",
-            Self::Jupyter => "JUPYTER",
-            Self::Medit => "MEDIT",
             Self::Off => "OFF",
-            Self::Markdown => "MARKDOWN",
-            Self::Text => "TEXT",
-            Self::Asciidoc => "ASCIIDOC",
-            Self::Csv => "CSV",
-            Self::Emf => "EMF",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::EsriAsciiGrid
+            | Self::Mol
+            | Self::Sdf
+            | Self::Wacz
+            | Self::Ifc
+            | Self::IfcXml
+            | Self::IfcZip
+            | Self::E57
+            | Self::Las
+            | Self::Pcd
+            | Self::Pts
+            | Self::Ptx
+            | Self::Xyz
+            | Self::Unv
+            | Self::Su2
+            | Self::OpenFoam
+            | Self::OpenFoamField
+            | Self::Tecplot
+            | Self::Ensight
+            | Self::Plot3d
+            | Self::Cdb
+            | Self::Abaqus
+            | Self::Nastran
+            | Self::Op2
+            | Self::LsDyna
+            | Self::Medit
+            | Self::Netcdf
+            | Self::Exodus
+            | Self::Spice
+            | Self::KicadPcb
+            | Self::KicadSch
+            | Self::KicadSchLegacy
+            | Self::EagleSch
+            | Self::LtspiceAsc
+            | Self::Ipc2581
+            | Self::Sat
+            | Self::Bcfzip
+            | Self::FlatOpc
+            | Self::Aasx
+            | Self::PlmXml
+            | Self::StepXml
+            | Self::Qif
+            | Self::B2mml
+            | Self::Jdf
+            | Self::ThreeDXml
+            | Self::Jt
+            | Self::Rhino3dm
+            | Self::Dwg
+            | Self::Csv
+            | Self::Json
+            | Self::JsonSeq
+            | Self::Yaml
+            | Self::Xml
+            | Self::Spreadsheetml
+            | Self::ProjectXml
+            | Self::Reqif
+            | Self::Uniprot
+            | Self::Har
+            | Self::Jupyter
+            | Self::GithubActions
+            | Self::Raster
+            | Self::Tiff
+            | Self::Svg
+            | Self::Emf
+            | Self::Qr
+            | Self::Dot
+            | Self::Mermaid
+            | Self::PlantUml
+            | Self::D2
+            | Self::Xmind
+            | Self::Visio
+            | Self::Fdf
+            | Self::Xfdf
+            | Self::Pdf
+            | Self::Xmp
+            | Self::Xdp
+            | Self::Eps
+            | Self::Xps
+            | Self::Epub
+            | Self::Mobi
+            | Self::Cbz
+            | Self::Html
+            | Self::Markdown
+            | Self::Asciidoc
+            | Self::Docbook
+            | Self::Tex
+            | Self::Text
+            | Self::Odt
+            | Self::Ods
+            | Self::Odp
+            | Self::Odg
+            | Self::OdfFormula
+            | Self::Pptx
+            | Self::Ppt
+            | Self::Xlsx
+            | Self::Xlsb
+            | Self::Xls
+            | Self::Access
+            | Self::Docx
+            | Self::Doc
+            | Self::Rtf
+            | Self::Hwpx
+            | Self::Iwork
             | Self::GeoJson
             | Self::GeoJsonSeq
             | Self::GeoRss
@@ -4916,13 +5920,6 @@ impl std::fmt::Display for SourceFormat {
             | Self::Dif
             | Self::Sylk
             | Self::Arff => format_spec(*self).map_or("", |spec| spec.name),
-            Self::Json => "JSON",
-            Self::JsonSeq => "JSONSEQ",
-            Self::Yaml => "YAML",
-            Self::Tex => "TEX",
-            Self::Qr => "QR",
-            Self::Raster => "RASTER",
-            Self::Svg => "SVG",
         })
     }
 }
@@ -5168,45 +6165,9 @@ pub(crate) fn convert_path_with(
     }
     let format = SourceFormat::detect(input)?;
     let warnings = match format {
-        SourceFormat::Pdf => crate::pdf::convert(input, options, sink)?,
-        SourceFormat::Fdf => crate::document::fdf::convert(input, options, sink)?,
-        SourceFormat::Xfdf => crate::document::xfdf::convert(input, options, sink)?,
-        SourceFormat::OdfFormula => crate::document::odf_formula::convert(input, options, sink)?,
-        SourceFormat::Xmp => crate::document::xmp::convert(input, options, sink)?,
-        SourceFormat::Xdp => crate::document::xdp::convert(input, options, sink)?,
-        SourceFormat::Spreadsheetml => {
-            crate::document::spreadsheetml::convert(input, options, sink)?
-        }
-        SourceFormat::ProjectXml => crate::document::msproject::convert(input, options, sink)?,
-        SourceFormat::Xml => crate::document::xml::convert(input, options, sink)?,
-        SourceFormat::Reqif => crate::document::reqif::convert(input, options, sink)?,
-        SourceFormat::Pptx => crate::ooxml::pptx::convert(input, options, sink)?,
-        SourceFormat::Xls => crate::ooxml::xls::convert(input, options, sink)?,
-        SourceFormat::Xlsb => crate::ooxml::xlsb::convert(input, options, sink)?,
         #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
-        SourceFormat::EsriAsciiGrid => {
-            crate::geospatial::ascii_grid::convert(input, options, sink)?
-        }
-        SourceFormat::Xlsx => crate::ooxml::xlsx::convert(input, options, sink)?,
-        SourceFormat::Docx => crate::ooxml::docx::convert(input, options, sink)?,
-        SourceFormat::Ppt => crate::document::legacy_ppt::convert(input, options, sink)?,
-        SourceFormat::Doc => crate::document::legacy_doc::convert(input, options, "doc", sink)?,
         SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, sink)?,
-        SourceFormat::KicadPcb => crate::cad::kicad::convert(input, options, sink)?,
-        SourceFormat::KicadSchLegacy => crate::cad::kicad_sch::convert(input, options, sink)?,
-        SourceFormat::KicadSch => crate::cad::kicad_sch_modern::convert(input, options, sink)?,
-        SourceFormat::LtspiceAsc => crate::cad::ltspice::convert(input, options, sink)?,
-        SourceFormat::EagleSch => crate::cad::eagle::convert(input, options, sink)?,
-        SourceFormat::Ifc => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::ifc::convert(file, options, sink)?
-        }
-        SourceFormat::IfcXml => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::ifc::convert_ifcxml(file, options, sink)?
-        }
-        SourceFormat::IfcZip => crate::cad::ifc::convert_ifczip(input, options, sink)?,
         SourceFormat::Sxf => crate::cad::sxf::convert(input, options, sink)?,
         SourceFormat::Sfc => crate::cad::sxf::sfc::convert(input, options, sink)?,
         SourceFormat::Dxf
@@ -5216,8 +6177,6 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Excellon
         | SourceFormat::Stl
         | SourceFormat::Ply
-        | SourceFormat::Pcd
-        | SourceFormat::Las
         | SourceFormat::ThreeMf
         | SourceFormat::Gltf
         | SourceFormat::Collada
@@ -5226,62 +6185,10 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Iges
         | SourceFormat::Obj
         | SourceFormat::Simulation => crate::cad::convert(input, options, sink)?,
-        SourceFormat::Unv => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_unv(file, options, sink)?
-        }
-        SourceFormat::Su2 => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_su2(file, options, sink)?
-        }
-        SourceFormat::OpenFoam => crate::cad::simulation::convert_openfoam(input, options, sink)?,
-        SourceFormat::OpenFoamField => crate::cad::openfoam_field::convert(input, options, sink)?,
         SourceFormat::Vrml => {
             let file = std::fs::File::open(input)?;
             crate::cad::vrml::convert(file, options, sink)?
         }
-        SourceFormat::Tecplot => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_tecplot(file, options, sink)?
-        }
-        SourceFormat::Ensight => {
-            let extension = input
-                .extension()
-                .and_then(|value| value.to_str())
-                .unwrap_or_default();
-            if extension.eq_ignore_ascii_case("case") {
-                crate::cad::simulation::convert_ensight_case(input, options, sink)?
-            } else {
-                let file = std::fs::File::open(input)?;
-                crate::cad::simulation::convert_ensight_geometry(file, options, sink)?
-            }
-        }
-        SourceFormat::Plot3d => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_plot3d(file, options, sink)?
-        }
-        SourceFormat::Ptx => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::ptx::convert(file, options, sink)?
-        }
-        SourceFormat::Pts => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::pts::convert(file, options, sink)?
-        }
-        SourceFormat::E57 => crate::cad::e57::convert(input, options, sink)?,
-        SourceFormat::Xyz => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::xyz::convert(file, options, sink)?
-        }
-        SourceFormat::Dot | SourceFormat::Mermaid => crate::diagram::convert(input, options, sink)?,
-        SourceFormat::PlantUml => crate::diagram::plantuml::convert(input, options, sink)?,
-        SourceFormat::D2 => crate::diagram::d2::convert(input, options, sink)?,
-        SourceFormat::Html => crate::document::html::convert(input, options, sink)?,
-        SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
-        SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
-        SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
-        SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
-        SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
         #[cfg(feature = "sqlite")]
         SourceFormat::Sqlite => crate::document::sqlite::convert(input, options, sink)?,
         #[cfg(not(feature = "sqlite"))]
@@ -5290,22 +6197,10 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `sqlite` feature"
             )));
         }
-        SourceFormat::Bcfzip => crate::document::bcf::convert(input, options, sink)?,
-        SourceFormat::FlatOpc => crate::document::flatopc::convert(input, options, sink)?,
-        SourceFormat::Aasx => crate::document::aasx::convert(input, options, sink)?,
         SourceFormat::OpenScad => crate::document::openscad::convert(input, options, sink)?,
         SourceFormat::Amf => crate::cad::amf::convert(input, options, sink)?,
-        SourceFormat::PlmXml => crate::document::plmxml::convert(input, options, sink)?,
-        SourceFormat::StepXml => crate::document::stepxml::convert(input, options, sink)?,
-        SourceFormat::Qif => crate::document::qif::convert(input, options, sink)?,
-        SourceFormat::B2mml => crate::document::b2mml::convert(input, options, sink)?,
-        SourceFormat::Jdf => crate::document::jdf::convert(input, options, sink)?,
-        SourceFormat::Sat => crate::cad::sat::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
-        SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
-        SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
-        SourceFormat::Mobi => crate::document::mobi::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
         SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
@@ -5320,31 +6215,6 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `mail` feature"
             )));
         }
-        SourceFormat::Odt => crate::document::odt::convert(input, options, sink)?,
-        SourceFormat::Ods => crate::document::ods::convert(input, options, sink)?,
-        SourceFormat::Odp => crate::document::odp::convert(input, options, sink)?,
-        SourceFormat::Odg => crate::document::odg::convert(input, options, sink)?,
-        SourceFormat::Iwork => crate::document::iwork::convert(input, options, sink)?,
-        SourceFormat::Dwg => crate::document::dwg::convert(input, options, sink)?,
-        SourceFormat::Rhino3dm => crate::document::rhino3dm::convert(input, options, sink)?,
-        SourceFormat::Access => crate::document::access::convert(input, options, sink)?,
-        SourceFormat::ThreeDXml => crate::document::threedxml::convert(input, options, sink)?,
-        SourceFormat::Ipc2581 => crate::document::ipc2581::convert(input, options, sink)?,
-        SourceFormat::Jt => crate::document::jt::convert(input, options, sink)?,
-        SourceFormat::Visio => {
-            if input
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("vdx"))
-            {
-                crate::document::vdx::convert(input, options, sink)?
-            } else {
-                crate::document::vsdx::convert(input, options, sink)?
-            }
-        }
-        SourceFormat::Rtf => crate::document::rtf::convert(input, options, sink)?,
-        SourceFormat::Xps => crate::document::xps::convert(input, options, sink)?,
-        SourceFormat::Tiff => crate::document::tiff::convert(input, options, sink)?,
         SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
         #[cfg(feature = "dicom")]
         SourceFormat::Dicom | SourceFormat::DicomSr => {
@@ -5358,52 +6228,115 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `dicom` feature"
             )));
         }
-        SourceFormat::Mol | SourceFormat::Sdf => {
-            crate::document::molfile::convert(input, options, format, sink)?
-        }
-        SourceFormat::Cbz => crate::document::cbz::convert(input, options, sink)?,
-        SourceFormat::Cdb => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_cdb(file, options, sink)?
-        }
-        SourceFormat::Op2 => crate::document::op2::convert(input, options, sink)?,
-        SourceFormat::Har => crate::document::har::convert(input, options, sink)?,
-        SourceFormat::Wacz => crate::document::wacz::convert(input, options, sink)?,
-        SourceFormat::Abaqus => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_abaqus(file, options, sink)?
-        }
-        SourceFormat::Nastran => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_nastran(file, options, sink)?
-        }
-        SourceFormat::LsDyna => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_lsdyna(file, options, sink)?
-        }
-        SourceFormat::Jupyter => {
-            let file = std::fs::File::open(input)?;
-            crate::document::jupyter::convert(file, options, sink)?
-        }
-        SourceFormat::Medit => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_medit(file, options, sink)?
-        }
         SourceFormat::Off => {
             let file = std::fs::File::open(input)?;
             crate::cad::off::convert(file, options, sink)?
         }
-        SourceFormat::Markdown => crate::document::markdown::convert(input, options, sink)?,
-        SourceFormat::Text => crate::document::plaintext::convert(input, options, sink)?,
-        SourceFormat::Asciidoc => crate::document::asciidoc::convert(input, options, sink)?,
-        SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
-        SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
-        SourceFormat::GithubActions => {
-            crate::document::github_actions::convert(input, options, sink)?
-        }
-        SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::EsriAsciiGrid
+        | SourceFormat::Mol
+        | SourceFormat::Sdf
+        | SourceFormat::Wacz
+        | SourceFormat::Ifc
+        | SourceFormat::IfcXml
+        | SourceFormat::IfcZip
+        | SourceFormat::E57
+        | SourceFormat::Las
+        | SourceFormat::Pcd
+        | SourceFormat::Pts
+        | SourceFormat::Ptx
+        | SourceFormat::Xyz
+        | SourceFormat::Unv
+        | SourceFormat::Su2
+        | SourceFormat::OpenFoam
+        | SourceFormat::OpenFoamField
+        | SourceFormat::Tecplot
+        | SourceFormat::Ensight
+        | SourceFormat::Plot3d
+        | SourceFormat::Cdb
+        | SourceFormat::Abaqus
+        | SourceFormat::Nastran
+        | SourceFormat::Op2
+        | SourceFormat::LsDyna
+        | SourceFormat::Medit
+        | SourceFormat::Netcdf
+        | SourceFormat::Exodus
+        | SourceFormat::Spice
+        | SourceFormat::KicadPcb
+        | SourceFormat::KicadSch
+        | SourceFormat::KicadSchLegacy
+        | SourceFormat::EagleSch
+        | SourceFormat::LtspiceAsc
+        | SourceFormat::Ipc2581
+        | SourceFormat::Sat
+        | SourceFormat::Bcfzip
+        | SourceFormat::FlatOpc
+        | SourceFormat::Aasx
+        | SourceFormat::PlmXml
+        | SourceFormat::StepXml
+        | SourceFormat::Qif
+        | SourceFormat::B2mml
+        | SourceFormat::Jdf
+        | SourceFormat::ThreeDXml
+        | SourceFormat::Jt
+        | SourceFormat::Rhino3dm
+        | SourceFormat::Dwg
+        | SourceFormat::Csv
+        | SourceFormat::Json
+        | SourceFormat::JsonSeq
+        | SourceFormat::Yaml
+        | SourceFormat::Xml
+        | SourceFormat::Spreadsheetml
+        | SourceFormat::ProjectXml
+        | SourceFormat::Reqif
+        | SourceFormat::Uniprot
+        | SourceFormat::Har
+        | SourceFormat::Jupyter
+        | SourceFormat::GithubActions
+        | SourceFormat::Raster
+        | SourceFormat::Tiff
+        | SourceFormat::Svg
+        | SourceFormat::Emf
+        | SourceFormat::Qr
+        | SourceFormat::Dot
+        | SourceFormat::Mermaid
+        | SourceFormat::PlantUml
+        | SourceFormat::D2
+        | SourceFormat::Xmind
+        | SourceFormat::Visio
+        | SourceFormat::Fdf
+        | SourceFormat::Xfdf
+        | SourceFormat::Pdf
+        | SourceFormat::Xmp
+        | SourceFormat::Xdp
+        | SourceFormat::Eps
+        | SourceFormat::Xps
+        | SourceFormat::Epub
+        | SourceFormat::Mobi
+        | SourceFormat::Cbz
+        | SourceFormat::Html
+        | SourceFormat::Markdown
+        | SourceFormat::Asciidoc
+        | SourceFormat::Docbook
+        | SourceFormat::Tex
+        | SourceFormat::Text
+        | SourceFormat::Odt
+        | SourceFormat::Ods
+        | SourceFormat::Odp
+        | SourceFormat::Odg
+        | SourceFormat::OdfFormula
+        | SourceFormat::Pptx
+        | SourceFormat::Ppt
+        | SourceFormat::Xlsx
+        | SourceFormat::Xlsb
+        | SourceFormat::Xls
+        | SourceFormat::Access
+        | SourceFormat::Docx
+        | SourceFormat::Doc
+        | SourceFormat::Rtf
+        | SourceFormat::Hwpx
+        | SourceFormat::Iwork
         | SourceFormat::GeoJson
         | SourceFormat::GeoJsonSeq
         | SourceFormat::GeoRss
@@ -5564,14 +6497,6 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Dif
         | SourceFormat::Sylk
         | SourceFormat::Arff => convert_with_spec(format, input, options, sink)?,
-        SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
-        SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
-        SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
-        SourceFormat::Tex => crate::math::convert(input, options, sink)?,
-        SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
-        SourceFormat::Raster => crate::vectorize::convert(input, options, sink)?,
-        SourceFormat::Emf => crate::metafile::convert(input, options, sink)?,
-        SourceFormat::Svg => crate::svg::convert(input, options, sink)?,
     };
     Ok((format, metadata.len(), warnings))
 }
@@ -7725,14 +8650,14 @@ mod tests {
     }
 
     #[test]
-    fn geospatial_vector_descriptors_keep_their_names_order_and_file_names() {
+    fn geospatial_descriptors_keep_their_names_order_and_file_names() {
         use SourceFormat::*;
 
-        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = GEOSPATIAL_VECTOR_FORMATS
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = GEOSPATIAL_FORMATS
             .iter()
             .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
             .collect();
-        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 8] = [
             (TopoJson, "TOPOJSON", &[], &["topojson"]),
             (Gpx, "GPX", &[], &["gpx"]),
             (Wkt, "WKT", &[], &["wkt", "ewkt"]),
@@ -7740,6 +8665,7 @@ mod tests {
             (Kmz, "KMZ", &[], &["kmz"]),
             (Shapefile, "SHAPEFILE", &[], &["shp"]),
             (Dbf, "DBF", &[], &["dbf"]),
+            (EsriAsciiGrid, "ESRI ASCII GRID", &[], &[]),
         ];
         assert_eq!(table, expected);
 
@@ -7772,10 +8698,10 @@ mod tests {
     }
 
     #[test]
-    fn geospatial_vector_descriptors_convert_like_their_converters() {
+    fn geospatial_descriptors_convert_like_their_converters() {
         use SourceFormat::*;
 
-        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+        let cases: [(&str, SourceFormat, ConvertFn); 8] = [
             (
                 "sample.topojson",
                 TopoJson,
@@ -7795,8 +8721,13 @@ mod tests {
                 Dbf,
                 crate::geospatial::dbase::convert,
             ),
+            (
+                "sample_elevation.asc",
+                EsriAsciiGrid,
+                crate::geospatial::ascii_grid::convert,
+            ),
         ];
-        assert_eq!(cases.len(), GEOSPATIAL_VECTOR_FORMATS.len());
+        assert_eq!(cases.len(), GEOSPATIAL_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
@@ -7933,13 +8864,18 @@ mod tests {
             .iter()
             .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
             .collect();
-        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
             (Pdb, "PDB", &[], &["pdb", "ent"]),
             (Cif, "CIF", &[], &["cif", "mmcif"]),
             (Cml, "CML", &[], &["cml"]),
             (Mol2, "MOL2", &[], &["mol2"]),
             (Rxn, "RXN", &[], &["rxn"]),
+            (Mol, "MOL", &[], &["mol"]),
+            (Sdf, "SDF", &[], &["sdf", "sd"]),
         ];
+        // The arms the molfile and the structure-data file had in the
+        // extension `match` before they moved into their descriptors.
+        assert_extensions_select_like_their_arms(&[(&["mol"], Mol), (&["sdf", "sd"], Sdf)]);
         assert_eq!(table, expected);
 
         // An extension selects its format whatever the file holds, in any
@@ -7972,7 +8908,7 @@ mod tests {
     fn chemical_structure_descriptors_convert_like_their_converters() {
         use SourceFormat::*;
 
-        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
             ("sample.pdb", Pdb, crate::document::pdb::convert),
             ("sample.cif", Cif, crate::document::cif::convert),
             ("sample.cml", Cml, crate::document::cml::convert),
@@ -7982,6 +8918,13 @@ mod tests {
                 Rxn,
                 crate::document::molfile::convert_rxn,
             ),
+            // The one arm that read both passed the detected format on.
+            ("sample_molecule_v3000.mol", Mol, |input, options, sink| {
+                crate::document::molfile::convert(input, options, SourceFormat::Mol, sink)
+            }),
+            ("sample_molecules.sdf", Sdf, |input, options, sink| {
+                crate::document::molfile::convert(input, options, SourceFormat::Sdf, sink)
+            }),
         ];
         assert_eq!(cases.len(), CHEMICAL_STRUCTURE_FORMATS.len());
         for (fixture, format, direct) in cases {
@@ -9512,6 +10455,45 @@ mod tests {
             } else {
                 Vcard
             }),
+            "sch" => {
+                if crate::cad::kicad_sch::looks_like_prefix(prefix) {
+                    Some(KicadSchLegacy)
+                } else if crate::cad::eagle::looks_like_prefix(prefix) {
+                    Some(EagleSch)
+                } else {
+                    None
+                }
+            }
+            "geo" => crate::cad::simulation::looks_like_ensight_prefix(prefix).then_some(Ensight),
+            "dat" => {
+                if crate::document::uniprot::looks_like_prefix(prefix) {
+                    Some(Uniprot)
+                } else if crate::cad::simulation::looks_like_tecplot_prefix(prefix) {
+                    Some(Tecplot)
+                } else {
+                    None
+                }
+            }
+            "e" => crate::document::netcdf::looks_like_prefix(prefix).then_some(Exodus),
+            "key" => Some(if prefix.starts_with(b"PK\x03\x04") {
+                Iwork
+            } else {
+                LsDyna
+            }),
+            "ifc" => Some(if crate::cad::ifc::looks_like_ifcxml_prefix(prefix) {
+                IfcXml
+            } else {
+                Ifc
+            }),
+            "asc" => Some(
+                if crate::geospatial::ascii_grid::looks_like_prefix(prefix) {
+                    EsriAsciiGrid
+                } else if crate::cad::ltspice::looks_like_prefix(prefix) {
+                    LtspiceAsc
+                } else {
+                    Asciidoc
+                },
+            ),
             _ => return None,
         })
     }
@@ -9535,12 +10517,19 @@ mod tests {
                 )
             })
             .collect();
-        let expected: [Row; 5] = [
+        let expected: [Row; 12] = [
             (&["geojson"], vec![GeoJsonSeq], Some(GeoJson)),
             (&["rss", "atom", "georss"], vec![GeoRss], Some(Feed)),
             (&["gml"], vec![CityGml, GraphGml], Some(Gml)),
             (&["info", "lcov"], vec![Lcov], None),
             (&["vcf"], vec![Vcf], Some(Vcard)),
+            (&["sch"], vec![KicadSchLegacy, EagleSch], None),
+            (&["geo"], vec![Ensight], None),
+            (&["dat"], vec![Uniprot, Tecplot], None),
+            (&["e"], vec![Exodus], None),
+            (&["key"], vec![Iwork], Some(LsDyna)),
+            (&["ifc"], vec![IfcXml], Some(Ifc)),
+            (&["asc"], vec![EsriAsciiGrid, LtspiceAsc], Some(Asciidoc)),
         ];
         assert_eq!(table, expected);
 
@@ -9573,6 +10562,17 @@ mod tests {
             "contact.vcf",
             "legacy_contact_21.vcf",
             "sample_variants.vcf",
+            "sample_legacy.sch",
+            "sample_eagle.sch",
+            "sample_ensight.geo",
+            "sample_uniprot.dat",
+            "sample_tecplot.dat",
+            "sample.exo",
+            "sample.key",
+            "sample.ifc",
+            "sample_ifcxml.ifcxml",
+            "sample_elevation.asc",
+            "sample_ltspice.asc",
         ]
         .iter()
         .map(|name| (name.to_string(), fs::read(fixtures.join(name)).unwrap()))
@@ -9615,7 +10615,29 @@ mod tests {
         }
         // The files reach every outcome of every rule.
         for format in [
-            GeoJsonSeq, GeoJson, GeoRss, Feed, CityGml, GraphGml, Gml, Lcov, Vcf, Vcard,
+            GeoJsonSeq,
+            GeoJson,
+            GeoRss,
+            Feed,
+            CityGml,
+            GraphGml,
+            Gml,
+            Lcov,
+            Vcf,
+            Vcard,
+            KicadSchLegacy,
+            EagleSch,
+            Ensight,
+            Uniprot,
+            Tecplot,
+            Exodus,
+            Iwork,
+            LsDyna,
+            IfcXml,
+            Ifc,
+            EsriAsciiGrid,
+            LtspiceAsc,
+            Asciidoc,
         ] {
             assert!(picked.contains(&format), "{format}");
         }
@@ -9918,5 +10940,1442 @@ mod tests {
             .to_string();
             assert!(error.contains("`pointcloud` feature"), "{error}");
         }
+    }
+
+    /// Checks that each extension selects the format its arm in the
+    /// extension `match` of [`SourceFormat::detect`] selected before the
+    /// format moved into a descriptor, whatever the file holds and in any
+    /// letter case, and that no other descriptor lists the extension.
+    fn assert_extensions_select_like_their_arms(arms: &[(&[&str], SourceFormat)]) {
+        let directory = tempfile::tempdir().unwrap();
+        for (extensions, format) in arms {
+            for extension in *extensions {
+                let listed = FORMAT_FAMILIES
+                    .iter()
+                    .flat_map(|family| family.iter())
+                    .filter(|spec| spec.extensions.contains(extension))
+                    .map(|spec| spec.format)
+                    .collect::<Vec<_>>();
+                assert_eq!(listed, [*format], "{extension}");
+                assert!(
+                    !EXTENSION_CONTENT_RULES
+                        .iter()
+                        .any(|rule| rule.extensions.contains(extension)),
+                    "{extension}"
+                );
+                for (name, body) in [
+                    (format!("input.{extension}"), &b"{}"[..]),
+                    (format!("INPUT.{}", extension.to_ascii_uppercase()), b""),
+                    (format!("input.sbml.{extension}"), b"<sbml/>"),
+                ] {
+                    let path = directory.path().join(&name);
+                    fs::write(&path, body).unwrap();
+                    assert_eq!(SourceFormat::detect(&path).unwrap(), *format, "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn office_document_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = OFFICE_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 11] = [
+            (Pptx, "PPTX", &[], &[]),
+            (Ppt, "PPT", &[], &[]),
+            (Xlsx, "XLSX", &[], &[]),
+            (Xlsb, "XLSB", &[], &[]),
+            (Xls, "XLS", &[], &[]),
+            (Access, "ACCESS", &[], &[]),
+            (Docx, "DOCX", &[], &[]),
+            (Doc, "DOC", &[], &[]),
+            (Rtf, "RTF", &[], &[]),
+            (Hwpx, "HWPX", &[], &[]),
+            (Iwork, "IWORK", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 11] = [
+            (&["ppt"], Ppt),
+            (
+                &[
+                    "pptx", "pptm", "potx", "potm", "ppsx", "ppam", "sldx", "sldm",
+                ],
+                Pptx,
+            ),
+            (&["xlsx", "xlsm", "xltx", "xltm", "xlam"], Xlsx),
+            (&["xlsb"], Xlsb),
+            (&["xls", "xlt", "xla"], Xls),
+            (
+                &[
+                    "accdb", "accde", "accdr", "mdb", "mde", "mda", "mdt", "accdt", "ade",
+                ],
+                Access,
+            ),
+            (&["doc"], Doc),
+            (&["docx", "docm", "dotx", "dotm"], Docx),
+            (&["hwpx"], Hwpx),
+            (&["pages", "numbers"], Iwork),
+            (&["rtf"], Rtf),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = OFFICE_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, and the
+        // extensions whose format the content decides are still decided by
+        // the content.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 6] = [
+            ("slides.pptx.sbml", b"", Sbml),
+            ("report.docx.xsd", b"", Xsd),
+            ("test-book.xlsx.xml", b"", Junit),
+            ("graph.dot", b"digraph { a -> b }", Dot),
+            ("deck.key", b"*KEYWORD\n", LsDyna),
+            ("deck2.key", b"PK\x03\x04", Iwork),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn office_document_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 11] = [
+            ("sample_strict.pptx", Pptx, crate::ooxml::pptx::convert),
+            (
+                "sample_legacy.ppt",
+                Ppt,
+                crate::document::legacy_ppt::convert,
+            ),
+            ("xlsx_business.xlsx", Xlsx, crate::ooxml::xlsx::convert),
+            ("calamine_date.xlsb", Xlsb, crate::ooxml::xlsb::convert),
+            ("legacy_sample.xls", Xls, crate::ooxml::xls::convert),
+            ("sample.accdb", Access, crate::document::access::convert),
+            ("sample_strict.docx", Docx, crate::ooxml::docx::convert),
+            ("sample_legacy.doc", Doc, |input, options, sink| {
+                crate::document::legacy_doc::convert(input, options, "doc", sink)
+            }),
+            ("rtf_image.rtf", Rtf, crate::document::rtf::convert),
+            ("sample.hwpx", Hwpx, crate::document::hwpx::convert),
+            ("sample.pages", Iwork, crate::document::iwork::convert),
+        ];
+        assert_eq!(cases.len(), OFFICE_DOCUMENT_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    /// Checks that the converter dispatch gives a file named `name` that
+    /// holds `body` the pages and warnings that `direct` gives it.
+    fn assert_dispatch_matches_converter_for(
+        name: &str,
+        body: &[u8],
+        format: SourceFormat,
+        direct: ConvertFn,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join(name);
+        fs::write(&input, body).unwrap();
+        assert_dispatch_matches_converter_at(&input, format, direct);
+    }
+
+    #[test]
+    fn open_document_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = OPEN_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Odt, "ODT", &[], &[]),
+            (Ods, "ODS", &[], &[]),
+            (Odp, "ODP", &[], &[]),
+            (Odg, "ODG", &[], &[]),
+            (OdfFormula, "ODF", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 5] = [
+            (&["odt", "ott", "fodt", "sxw", "stw", "sxg"], Odt),
+            (&["ods", "ots", "fods", "sxc"], Ods),
+            (&["odp", "otp", "fodp", "sxi", "sti"], Odp),
+            (&["odg", "otg", "fodg", "sxd", "std"], Odg),
+            (&["fodf"], OdfFormula),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = OPEN_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, and the
+        // extensions whose format the content decides are still decided by
+        // the content: `.stc` without a StarOffice package is a Gerber
+        // layer, and `.odf` without the formula package is sniffed by its content.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 5] = [
+            ("letter.odt.sbml", b"", Sbml),
+            ("sheet.ods.xsd", b"", Xsd),
+            ("test-slides.odp.xml", b"", Junit),
+            ("layer.stc", b"G04 layer*\n", Gerber),
+            ("notes.odf", b"%PDF-1.7\n", Pdf),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn open_document_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 3] = [
+            ("odt_image.odt", Odt, crate::document::odt::convert),
+            ("ods_image.ods", Ods, crate::document::ods::convert),
+            ("odp_image.odp", Odp, crate::document::odp::convert),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // No fixture holds a drawing or a formula, so small flat documents
+        // stand in for them.
+        let drawing = br#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+ xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+ office:mimetype="application/vnd.oasis.opendocument.graphics">
+ <office:body><office:drawing><draw:page draw:name="page1">
+  <draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Box</text:p></draw:rect>
+ </draw:page></office:drawing></office:body>
+</office:document>"#;
+        assert_dispatch_matches_converter_for(
+            "drawing.fodg",
+            drawing,
+            Odg,
+            crate::document::odg::convert,
+        );
+        let formula = br#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:math="http://www.w3.org/1998/Math/MathML" office:mimetype="application/vnd.oasis.opendocument.formula">
+ <office:body><office:formula><math:math><math:mfrac><math:mi>a</math:mi><math:mi>b</math:mi></math:mfrac></math:math></office:formula></office:body>
+</office:document>"#;
+        assert_dispatch_matches_converter_for(
+            "fraction.fodf",
+            formula,
+            OdfFormula,
+            crate::document::odf_formula::convert,
+        );
+    }
+
+    #[test]
+    fn book_and_markup_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = BOOK_AND_MARKUP_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 9] = [
+            (Epub, "EPUB", &[], &[]),
+            (Mobi, "MOBI", &[], &[]),
+            (Cbz, "CBZ", &[], &[]),
+            (Html, "HTML", &[], &[]),
+            (Markdown, "MARKDOWN", &[], &[]),
+            (Asciidoc, "ASCIIDOC", &[], &[]),
+            (Docbook, "DOCBOOK", &[], &[]),
+            (Tex, "TEX", &[], &[]),
+            (Text, "TEXT", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. Plain text
+        // had none: `document::plaintext` selects it.
+        let arms: [(&[&str], SourceFormat); 8] = [
+            (&["html", "htm", "xhtml"], Html),
+            (&["dbk", "docbook"], Docbook),
+            (&["cbz"], Cbz),
+            (&["epub"], Epub),
+            (&["mobi", "prc", "azw"], Mobi),
+            (
+                &["md", "markdown", "mdown", "mkd", "mkdn", "mdwn", "mdx"],
+                Markdown,
+            ),
+            (&["adoc", "asciidoc"], Asciidoc),
+            (&["tex", "latex", "ltx"], Tex),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = BOOK_AND_MARKUP_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, plain text
+        // is still chosen by `document::plaintext` before any extension,
+        // and `.asc` is still decided by its content.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 9] = [
+            ("page.html.sbml", b"", Sbml),
+            ("guide.md.xsd", b"", Xsd),
+            ("test-page.html.xml", b"", Junit),
+            ("memo.txt", b"# not a heading\n", Text),
+            ("MEMO.TEXT", b"", Text),
+            ("page.html.txt", b"<html></html>", Text),
+            ("Makefile", b"all:\n", Text),
+            ("notes.md.log", b"", Text),
+            ("manual.asc", b"= Title\n\nBody.\n", Asciidoc),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+        for extension in crate::document::plaintext::PLAIN_TEXT_EXTENSIONS {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+    }
+
+    #[test]
+    fn book_and_markup_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+        use std::io::Write as _;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("epub_image.epub", Epub, crate::document::epub::convert),
+            ("sample.mobi", Mobi, crate::document::mobi::convert),
+            ("local_image.html", Html, crate::document::html::convert),
+            (
+                "markdown_image.md",
+                Markdown,
+                crate::document::markdown::convert,
+            ),
+            (
+                "asciidoc_image.adoc",
+                Asciidoc,
+                crate::document::asciidoc::convert,
+            ),
+            ("sample.docbook", Docbook, crate::document::docbook::convert),
+            ("sample_latex.tex", Tex, crate::math::convert),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // No fixture is a comic book archive or a plain text file, so small
+        // ones are written here.
+        let mut page = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut page, 1, 1);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&[255, 0, 0]).unwrap();
+        }
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        archive
+            .start_file("Page 1.png", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(&page).unwrap();
+        let comic = archive.finish().unwrap().into_inner();
+        assert_dispatch_matches_converter_for(
+            "comic.cbz",
+            &comic,
+            Cbz,
+            crate::document::cbz::convert,
+        );
+        assert_dispatch_matches_converter_for(
+            "memo.txt",
+            b"# Memo\n\n* kept as written\n",
+            Text,
+            crate::document::plaintext::convert,
+        );
+    }
+
+    /// A ZIP archive that holds `parts`, in that order.
+    fn zip_archive_of(parts: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write as _;
+
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, bytes) in parts {
+            archive
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(bytes).unwrap();
+        }
+        archive.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn pdf_and_print_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = PDF_AND_PRINT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (Fdf, "FDF", &[".fdf"], &[]),
+            (Xfdf, "XFDF", &[".xfdf", ".xfdf.xml"], &[]),
+            (Pdf, "PDF", &[], &[]),
+            (Xmp, "XMP", &[], &[]),
+            (Xdp, "XDP", &[], &[]),
+            (Eps, "EPS", &[], &[]),
+            (Xps, "XPS", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 7] = [
+            (&["pdf"], Pdf),
+            (&["fdf"], Fdf),
+            (&["xfdf"], Xfdf),
+            (&["xmp"], Xmp),
+            (&["xdp"], Xdp),
+            (&["eps", "ps"], Eps),
+            (&["xps", "oxps", "dwfx"], Xps),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = PDF_AND_PRINT_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // The form data endings keep their place among the file-name
+        // checks: the endings before them still win, they still win over
+        // the endings after them, and the JUnit rule for `test-*.xml`
+        // still comes first. The other formats have no ending, so any
+        // ending wins over their extension.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 12] = [
+            ("form.fdf", b"", Fdf),
+            ("FORM.XFDF", b"", Xfdf),
+            ("form.xfdf.xml", b"<notxfdf/>", Xfdf),
+            ("test-form.xfdf.xml", b"", Junit),
+            ("form.ead.fdf", b"", Fdf),
+            ("form.mods.xfdf", b"", Xfdf),
+            ("form.fdf.mods", b"", Mods),
+            ("form.xfdf.ead", b"", Ead),
+            ("form.fdf.pdf", b"", Pdf),
+            ("paper.pdf.fdf", b"%PDF-1.7\n", Fdf),
+            ("paper.pdf.sbml", b"%PDF-1.7\n", Sbml),
+            ("test-print.xps.xml", b"", Junit),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn pdf_and_print_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            ("sample.fdf", Fdf, crate::document::fdf::convert),
+            ("sample.xfdf", Xfdf, crate::document::xfdf::convert),
+            ("sample_browser.pdf", Pdf, crate::pdf::convert),
+            ("sample.xmp", Xmp, crate::document::xmp::convert),
+            ("sample.xdp", Xdp, crate::document::xdp::convert),
+            ("triangle.eps", Eps, crate::document::eps::convert),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // No fixture is an XPS package, so a one-page package is written
+        // here.
+        let package = zip_archive_of(&[
+            (
+                "_rels/.rels",
+                br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/xps/2005/06/fixedrepresentation" Target="/FixedDocumentSequence.fdseq"/></Relationships>"#,
+            ),
+            (
+                "FixedDocumentSequence.fdseq",
+                br#"<FixedDocumentSequence xmlns="http://schemas.microsoft.com/xps/2005/06"><DocumentReference Source="Documents/1/FixedDocument.fdoc"/></FixedDocumentSequence>"#,
+            ),
+            (
+                "Documents/1/FixedDocument.fdoc",
+                br#"<FixedDocument xmlns="http://schemas.microsoft.com/xps/2005/06"><PageContent Source="Pages/1.fpage" Width="200" Height="120"/></FixedDocument>"#,
+            ),
+            (
+                "Documents/1/Pages/1.fpage",
+                br##"<?xml version="1.0"?><FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06" Width="200" Height="120"><Path Fill="#FFFF0000" Data="F0 M 10,10 L 190,10 190,110 10,110 Z"/></FixedPage>"##,
+            ),
+        ]);
+        assert_dispatch_matches_converter_for(
+            "print.xps",
+            &package,
+            Xps,
+            crate::document::xps::convert,
+        );
+    }
+
+    #[test]
+    fn diagram_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = DIAGRAM_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 6] = [
+            (Dot, "DOT", &[], &[]),
+            (Mermaid, "MERMAID", &[], &[]),
+            (PlantUml, "PLANTUML", &[], &[]),
+            (D2, "D2", &[], &[]),
+            (Xmind, "XMIND", &[], &[]),
+            (Visio, "VISIO", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 7] = [
+            (&["vsdx", "vsdm", "vstx", "vstm"], Visio),
+            (&["vdx"], Visio),
+            (&["gv"], Dot),
+            (&["mmd", "mermaid"], Mermaid),
+            (&["puml", "plantuml", "iuml", "pu", "wsd"], PlantUml),
+            (&["d2"], D2),
+            (&["xmind"], Xmind),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = DIAGRAM_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, and the
+        // extensions whose format the content decides are still decided by
+        // the content: `.dot` is Graphviz unless it is a Word template. The
+        // older binary Visio files keep their arms in the `match`: `.vsd` is
+        // refused unless it is a Compound File Binary document.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 7] = [
+            ("stencil.vss", b"", Vsd),
+            ("template.vst", b"", Vsd),
+            ("workspace.vsw", b"", Vsd),
+            ("flow.mmd.sbml", b"", Sbml),
+            ("flow.puml.xsd", b"", Xsd),
+            ("test-flow.vdx.xml", b"", Junit),
+            ("flow.dot", b"digraph { a -> b }", Dot),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+        let not_visio = directory.path().join("drawing.vsd");
+        fs::write(&not_visio, b"not a compound file").unwrap();
+        let error = SourceFormat::detect(&not_visio).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("not a legacy Visio Compound File Binary document"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn diagram_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        // The converter the dispatch chose for a Visio drawing before the
+        // format moved into a descriptor.
+        fn visio_before_the_registry(
+            input: &Path,
+            options: &ConvertOptions,
+            sink: &mut dyn PageConsumer,
+        ) -> Result<Vec<String>> {
+            if input
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("vdx"))
+            {
+                crate::document::vdx::convert(input, options, sink)
+            } else {
+                crate::document::vsdx::convert(input, options, sink)
+            }
+        }
+
+        assert_dispatch_matches_converter("sample.xmind", Xmind, crate::document::xmind::convert);
+
+        // The other diagrams have no fixture, so small ones are written
+        // here.
+        let text_cases: [(&str, &[u8], SourceFormat, ConvertFn); 5] = [
+            (
+                "flow.gv",
+                b"digraph { start -> finish }\n",
+                Dot,
+                crate::diagram::convert,
+            ),
+            (
+                "flow.mmd",
+                b"flowchart TD\n  start --> finish\n",
+                Mermaid,
+                crate::diagram::convert,
+            ),
+            (
+                "flow.puml",
+                b"@startuml\nAlice -> Bob: hello\n@enduml\n",
+                PlantUml,
+                crate::diagram::plantuml::convert,
+            ),
+            (
+                "flow.d2",
+                b"start -> finish\n",
+                D2,
+                crate::diagram::d2::convert,
+            ),
+            (
+                "flow.vdx",
+                br##"<?xml version="1.0" encoding="UTF-8"?><VisioDocument xmlns="urn:visio" xml:space="preserve"><Pages><Page ID="2" NameU="Flow"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="3"/></PageSheet><Shapes><Shape ID="7" NameU="Process" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Text>Step</Text></Shape></Shapes></Page></Pages></VisioDocument>"##,
+                Visio,
+                visio_before_the_registry,
+            ),
+        ];
+        for (name, body, format, direct) in text_cases {
+            assert_dispatch_matches_converter_for(name, body, format, direct);
+        }
+
+        let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+        let relationships = |kind: &str, target: &str| {
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}{kind}" Target="{target}"/></Relationships>"#
+            )
+        };
+        let package = zip_archive_of(&[
+            (
+                "_rels/.rels",
+                relationships("document", "visio/document.xml").as_bytes(),
+            ),
+            (
+                "visio/document.xml",
+                br#"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"#,
+            ),
+            (
+                "visio/_rels/document.xml.rels",
+                relationships("pages", "pages/pages.xml").as_bytes(),
+            ),
+            (
+                "visio/pages/pages.xml",
+                br#"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Main"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="4"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"#,
+            ),
+            (
+                "visio/pages/_rels/pages.xml.rels",
+                relationships("page", "page1.xml").as_bytes(),
+            ),
+            (
+                "visio/pages/page1.xml",
+                br#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes><Shape ID="1" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Text>Step</Text></Shape></Shapes></PageContents>"#,
+            ),
+        ]);
+        assert_dispatch_matches_converter_for(
+            "flow.vsdx",
+            &package,
+            Visio,
+            visio_before_the_registry,
+        );
+    }
+
+    #[test]
+    fn image_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = IMAGE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Raster, "RASTER", &[], &[]),
+            (Tiff, "TIFF", &[], &[]),
+            (Svg, "SVG", &[], &[]),
+            (Emf, "EMF", &[], &[]),
+            (Qr, "QR", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 6] = [
+            (&["tif", "tiff"], Tiff),
+            (&["emf", "wmf"], Emf),
+            (&["svgz"], Svg),
+            (&["qr", "qrcode"], Qr),
+            (
+                &[
+                    "png", "jpg", "jpeg", "jpe", "jfif", "bmp", "dib", "gif", "webp", "pbm", "pgm",
+                    "ppm", "pnm", "pam",
+                ],
+                Raster,
+            ),
+            (&["svg"], Svg),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = IMAGE_FORMATS.iter().map(|spec| spec.extensions.len()).sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, and JPEG
+        // 2000 keeps its arm in the `match`.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 6] = [
+            ("scan.png.sbml", b"", Sbml),
+            ("scan.svg.xsd", b"", Xsd),
+            ("test-scan.svg.xml", b"", Junit),
+            ("diagram.drawio.svg", b"<svg/>", Svg),
+            ("scan.jp2", b"", Jpeg2000),
+            ("scan.jpx", b"", Jpeg2000),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn image_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        assert_dispatch_matches_converter("sample.gif", Raster, crate::vectorize::convert);
+        assert_dispatch_matches_converter("sample_rgb.ppm", Raster, crate::vectorize::convert);
+
+        // No fixture is a plain SVG drawing, a TIFF, a metafile or a QR
+        // text file, so small ones are written here.
+        assert_dispatch_matches_converter_for(
+            "drawing.svg",
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><rect x="10" y="10" width="80" height="30" fill="#2563eb"/></svg>"##,
+            Svg,
+            crate::svg::convert,
+        );
+        let mut tiff_bytes = Vec::new();
+        {
+            let mut encoder =
+                tiff::encoder::TiffEncoder::new(std::io::Cursor::new(&mut tiff_bytes)).unwrap();
+            encoder
+                .write_image::<tiff::encoder::colortype::Gray8>(2, 2, &[0, 255, 255, 0])
+                .unwrap();
+        }
+        assert_dispatch_matches_converter_for(
+            "scan.tif",
+            &tiff_bytes,
+            Tiff,
+            crate::document::tiff::convert,
+        );
+
+        let words = |values: &[i32]| {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+        let records = [
+            words(&[39, 24, 1, 0, 0x0000_00FF, 0]),
+            words(&[37, 12, 1]),
+            words(&[43, 24, 10, 10, 190, 90]),
+            words(&[14, 20, 0, 16, 20]),
+        ]
+        .concat();
+        let mut metafile = words(&[1, 88, 0, 0, 200, 100, 0, 0, 5292, 2646]);
+        metafile.extend(words(&[0x464D_4520, 0x10000, 88 + records.len() as i32, 5]));
+        metafile.extend([2, 0, 0, 0]);
+        metafile.extend(words(&[0, 0, 0, 1024, 768, 270, 203]));
+        assert_eq!(metafile.len(), 88);
+        metafile.extend(records);
+        assert_dispatch_matches_converter_for(
+            "rectangle.emf",
+            &metafile,
+            Emf,
+            crate::metafile::convert,
+        );
+
+        assert_dispatch_matches_converter_for(
+            "link.qr",
+            b"https://example.com/svg-hub",
+            Qr,
+            crate::qr::convert,
+        );
+    }
+
+    #[test]
+    fn data_document_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = DATA_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 13] = [
+            (Csv, "CSV", &[], &[]),
+            (Json, "JSON", &[], &[]),
+            (JsonSeq, "JSONSEQ", &[], &[]),
+            (Yaml, "YAML", &[], &[]),
+            (Xml, "XML", &[], &[]),
+            (Spreadsheetml, "SPREADSHEETML", &[], &[]),
+            (ProjectXml, "MS PROJECT XML", &[], &[]),
+            (Reqif, "REQIF", &[], &[]),
+            (Uniprot, "UNIPROT", &[], &[]),
+            (Har, "HAR", &[], &[]),
+            (Wacz, "WACZ", &[], &[]),
+            (Jupyter, "JUPYTER", &[], &[]),
+            (GithubActions, "GITHUB-ACTIONS", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. JSON, YAML,
+        // XML and GitHub Actions had none of their own.
+        let arms: [(&[&str], SourceFormat); 9] = [
+            (&["wacz"], Wacz),
+            (&["mspdi"], ProjectXml),
+            (&["jsons", "jsonseq", "jsonl"], JsonSeq),
+            (&["reqif"], Reqif),
+            (&["har"], Har),
+            (&["ipynb"], Jupyter),
+            (&["spreadsheetml", "xmlss"], Spreadsheetml),
+            (&["uniprot", "swissprot"], Uniprot),
+            (&["csv", "tsv", "tab"], Csv),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = DATA_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        for extension in ["json", "yaml", "yml", "xml", "dat"] {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+
+        // A file-name ending still wins over these extensions, and the
+        // checks that stay in `detect` still decide what they decided:
+        // the content of `.json`, `.yaml`, `.xml` and `.dat` files, the
+        // `.reqif.xml` ending and the workflow directory.
+        let directory = tempfile::tempdir().unwrap();
+        let workflows = directory.path().join(".github").join("workflows");
+        fs::create_dir_all(&workflows).unwrap();
+        fs::write(workflows.join("build.yml"), b"name: build\n").unwrap();
+        fs::write(workflows.join("build.csv"), b"a,b\n").unwrap();
+        assert_eq!(
+            SourceFormat::detect(&workflows.join("build.yml")).unwrap(),
+            GithubActions
+        );
+        assert_eq!(
+            SourceFormat::detect(&workflows.join("build.csv")).unwrap(),
+            Csv
+        );
+        let cases: [(&str, &[u8], SourceFormat); 11] = [
+            ("table.csv.sbml", b"", Sbml),
+            ("table.csv.xsd", b"", Xsd),
+            ("test-table.csv.xml", b"", Junit),
+            ("plain.json", b"{\"a\": 1}", Json),
+            ("plain.yaml", b"a: 1\n", Yaml),
+            ("plain.yml", b"a: 1\n", Yaml),
+            (
+                "plain.xml",
+                b"<?xml version=\"1.0\"?><root><item/></root>",
+                Xml,
+            ),
+            ("needs.reqif.xml", b"<root/>", Reqif),
+            ("log.csv.json", b"{}", Json),
+            ("records.jsonl.csv", b"{}", Csv),
+            ("notebook.ipynb.har", b"", Har),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn data_document_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 10] = [
+            ("sample.json", Json, crate::document::json::convert),
+            ("sample_config.yaml", Yaml, crate::document::yaml::convert),
+            ("sample_config.xml", Xml, crate::document::xml::convert),
+            (
+                "sample.spreadsheetml",
+                Spreadsheetml,
+                crate::document::spreadsheetml::convert,
+            ),
+            (
+                "sample.project.xml",
+                ProjectXml,
+                crate::document::msproject::convert,
+            ),
+            (
+                "sample_requirements.reqif",
+                Reqif,
+                crate::document::reqif::convert,
+            ),
+            (
+                "sample_uniprot.dat",
+                Uniprot,
+                crate::document::uniprot::convert,
+            ),
+            ("sample.har", Har, crate::document::har::convert),
+            ("sample.wacz", Wacz, crate::document::wacz::convert),
+            (
+                "jupyter_attachment.ipynb",
+                Jupyter,
+                |input, options, sink| {
+                    let file = std::fs::File::open(input)?;
+                    crate::document::jupyter::convert(file, options, sink)
+                },
+            ),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+        assert_dispatch_matches_converter(
+            "sample.github.workflow.yml",
+            GithubActions,
+            crate::document::github_actions::convert,
+        );
+
+        // No fixture is a CSV table or a JSON text sequence, so small ones
+        // are written here.
+        assert_dispatch_matches_converter_for(
+            "table.csv",
+            b"name,count\nalpha,1\nbeta,2\n",
+            Csv,
+            crate::table::convert,
+        );
+        assert_dispatch_matches_converter_for(
+            "records.jsonl",
+            b"{\"name\": \"alpha\"}\n{\"name\": \"beta\"}\n",
+            JsonSeq,
+            crate::document::json_seq::convert,
+        );
+    }
+
+    #[test]
+    fn product_data_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = PRODUCT_DATA_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 13] = [
+            (Sat, "SAT", &[".sat"], &[]),
+            (Bcfzip, "BCFZIP", &[], &[]),
+            (FlatOpc, "FLAT-OPC", &[], &[]),
+            (Aasx, "AASX", &[], &[]),
+            (PlmXml, "PLMXML", &[], &[]),
+            (StepXml, "STEPXML", &[], &[]),
+            (Qif, "QIF", &[], &[]),
+            (B2mml, "B2MML", &[], &[]),
+            (Jdf, "JDF", &[], &[]),
+            (ThreeDXml, "3DXML", &[], &[]),
+            (Jt, "JT", &[], &[]),
+            (Rhino3dm, "3DM", &[], &[]),
+            (Dwg, "DWG", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. SAT had
+        // none: its file-name ending selects it.
+        let arms: [(&[&str], SourceFormat); 12] = [
+            (&["3dm"], Rhino3dm),
+            (&["jt"], Jt),
+            (&["3dxml"], ThreeDXml),
+            (&["dwg"], Dwg),
+            (&["bcfzip"], Bcfzip),
+            (&["flatopc", "fopc"], FlatOpc),
+            (&["aasx"], Aasx),
+            (&["plmxml"], PlmXml),
+            (&["stepxml", "stpx"], StepXml),
+            (&["qif"], Qif),
+            (&["b2mml"], B2mml),
+            (&["jdf", "jmf"], Jdf),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = PRODUCT_DATA_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        assert_eq!(format_of_extension("sat"), None);
+
+        // The SAT ending keeps its place among the file-name checks, and
+        // any ending wins over the extensions of the other formats.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 7] = [
+            ("body.sat", b"", Sat),
+            ("BODY.SAT", b"{}", Sat),
+            ("body.sbml.sat", b"", Sat),
+            ("body.xsd.sat", b"", Sat),
+            ("body.sat.sbml", b"", Sbml),
+            ("body.sat.xsd", b"", Xsd),
+            ("drawing.dwg.sat", b"", Sat),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn product_data_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 13] = [
+            ("sample.sat", Sat, crate::cad::sat::convert),
+            ("sample.bcfzip", Bcfzip, crate::document::bcf::convert),
+            ("sample.flatopc", FlatOpc, crate::document::flatopc::convert),
+            ("sample.aasx", Aasx, crate::document::aasx::convert),
+            ("sample.plmxml", PlmXml, crate::document::plmxml::convert),
+            ("sample.stepxml", StepXml, crate::document::stepxml::convert),
+            ("sample.qif", Qif, crate::document::qif::convert),
+            ("sample.b2mml", B2mml, crate::document::b2mml::convert),
+            ("sample.jdf", Jdf, crate::document::jdf::convert),
+            (
+                "sample.3dxml",
+                ThreeDXml,
+                crate::document::threedxml::convert,
+            ),
+            ("sample.jt", Jt, crate::document::jt::convert),
+            ("sample.3dm", Rhino3dm, crate::document::rhino3dm::convert),
+            ("sample.dwg", Dwg, crate::document::dwg::convert),
+        ];
+        assert_eq!(cases.len(), PRODUCT_DATA_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn electronics_design_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = ELECTRONICS_DESIGN_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (Spice, "SPICE", &[], &[]),
+            (KicadPcb, "KICAD PCB", &[], &[]),
+            (KicadSch, "KICAD SCH", &[], &[]),
+            (KicadSchLegacy, "KICAD LEGACY SCH", &[], &[]),
+            (EagleSch, "EAGLE SCH", &[], &[]),
+            (LtspiceAsc, "LTSPICE ASC", &[], &[]),
+            (Ipc2581, "IPC2581", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. The older
+        // KiCad schematic, the EAGLE schematic and the LTspice schematic
+        // had none of their own: `.sch` and `.asc` are decided by content.
+        let arms: [(&[&str], SourceFormat); 4] = [
+            (&["cir", "sp", "spice", "ckt", "net"], Spice),
+            (&["kicad_pcb"], KicadPcb),
+            (&["kicad_sch"], KicadSch),
+            (&["ipc2581", "ipc-2581", "cvg"], Ipc2581),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = ELECTRONICS_DESIGN_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        for extension in ["sch", "asc"] {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+
+        // A file-name ending still wins over these extensions, and the
+        // content still decides `.sch` and `.asc`.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let read = |name: &str| fs::read(fixtures.join(name)).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, Vec<u8>, SourceFormat); 8] = [
+            ("amp.cir.sbml", Vec::new(), Sbml),
+            ("board.kicad_pcb.xsd", Vec::new(), Xsd),
+            ("test-board.ipc2581.xml", Vec::new(), Junit),
+            ("old.sch", read("sample_legacy.sch"), KicadSchLegacy),
+            ("OLD.SCH", read("sample_eagle.sch"), EagleSch),
+            ("filter.asc", read("sample_ltspice.asc"), LtspiceAsc),
+            ("manual.asc", b"= Title\n\nBody.\n".to_vec(), Asciidoc),
+            ("old.sch.json", b"{}".to_vec(), Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn electronics_design_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("sample.cir", Spice, crate::cad::spice::convert),
+            ("sample.kicad_pcb", KicadPcb, crate::cad::kicad::convert),
+            (
+                "sample.kicad_sch",
+                KicadSch,
+                crate::cad::kicad_sch_modern::convert,
+            ),
+            (
+                "sample_legacy.sch",
+                KicadSchLegacy,
+                crate::cad::kicad_sch::convert,
+            ),
+            ("sample_eagle.sch", EagleSch, crate::cad::eagle::convert),
+            (
+                "sample_ltspice.asc",
+                LtspiceAsc,
+                crate::cad::ltspice::convert,
+            ),
+            ("sample.ipc2581", Ipc2581, crate::document::ipc2581::convert),
+        ];
+        assert_eq!(cases.len(), ELECTRONICS_DESIGN_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn solver_data_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = SOLVER_DATA_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 15] = [
+            (Unv, "UNV", &[], &[]),
+            (Su2, "SU2", &[], &[]),
+            (OpenFoam, "OPENFOAM", &[], &[]),
+            (
+                OpenFoamField,
+                "OPENFOAM-FIELD",
+                &[".foamfield", ".foam-field"],
+                &[],
+            ),
+            (Tecplot, "TECPLOT", &[], &[]),
+            (Ensight, "ENSIGHT", &[], &[]),
+            (Plot3d, "PLOT3D", &[], &[]),
+            (Cdb, "CDB", &[], &[]),
+            (Abaqus, "ABAQUS", &[], &[]),
+            (Nastran, "NASTRAN", &[], &[]),
+            (Op2, "OP2", &[], &[]),
+            (LsDyna, "LSDYNA", &[], &[]),
+            (Medit, "MEDIT", &[], &[]),
+            (Netcdf, "NETCDF", &[], &[]),
+            (Exodus, "EXODUS", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. The
+        // OpenFOAM field had none: its file-name endings select it.
+        let arms: [(&[&str], SourceFormat); 15] = [
+            (&["unv"], Unv),
+            (&["su2"], Su2),
+            (&["foam"], OpenFoam),
+            (&["case"], Ensight),
+            (&["tec", "tecplot", "tp"], Tecplot),
+            (&["p3d", "plot3d", "p3"], Plot3d),
+            (&["exo", "ex2", "ex2m", "exii"], Exodus),
+            (&["nc3", "cdf"], Netcdf),
+            (&["cdb"], Cdb),
+            (&["inp"], Abaqus),
+            (&["op2"], Op2),
+            (&["bdf", "nas", "nastran"], Nastran),
+            (&["k"], LsDyna),
+            (&["meshb"], Medit),
+            (&["medit"], Medit),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = SOLVER_DATA_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        for extension in ["foamfield", "foam-field", "geo", "dat", "e", "key", "nc"] {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+
+        // The OpenFOAM field endings keep their place among the file-name
+        // checks, any ending wins over the extensions of the other
+        // formats, and `.nc` is still NetCDF or G-code by its content.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, Vec<u8>, SourceFormat); 10] = [
+            ("p.foamfield", Vec::new(), OpenFoamField),
+            ("U.FOAM-FIELD", b"{}".to_vec(), OpenFoamField),
+            ("p.csl.json.foamfield", Vec::new(), OpenFoamField),
+            ("p.foamfield.csl.json", Vec::new(), CslJson),
+            ("p.foamfield.sbml", Vec::new(), Sbml),
+            ("mesh.unv.xsd", Vec::new(), Xsd),
+            ("test-mesh.inp.xml", Vec::new(), Junit),
+            ("mesh.inp.foamfield", Vec::new(), OpenFoamField),
+            (
+                "grid.nc",
+                fs::read(fixtures.join("sample_netcdf.nc")).unwrap(),
+                Netcdf,
+            ),
+            ("path.nc", b"G1 X1 Y1\n".to_vec(), Gcode),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn solver_data_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        // The converter the dispatch chose for an EnSight file before the
+        // format moved into a descriptor.
+        fn ensight_before_the_registry(
+            input: &Path,
+            options: &ConvertOptions,
+            sink: &mut dyn PageConsumer,
+        ) -> Result<Vec<String>> {
+            let extension = input
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default();
+            if extension.eq_ignore_ascii_case("case") {
+                crate::cad::simulation::convert_ensight_case(input, options, sink)
+            } else {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_ensight_geometry(file, options, sink)
+            }
+        }
+
+        let cases: [(&str, SourceFormat, ConvertFn); 13] = [
+            ("sample.unv", Unv, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_unv(file, options, sink)
+            }),
+            ("sample.su2", Su2, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_su2(file, options, sink)
+            }),
+            (
+                "openfoam_case/sample.foam",
+                OpenFoam,
+                crate::cad::simulation::convert_openfoam,
+            ),
+            (
+                "sample.foamfield",
+                OpenFoamField,
+                crate::cad::openfoam_field::convert,
+            ),
+            ("sample_tecplot.dat", Tecplot, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_tecplot(file, options, sink)
+            }),
+            ("sample_ensight.case", Ensight, ensight_before_the_registry),
+            ("sample_ensight.geo", Ensight, ensight_before_the_registry),
+            ("sample_plot3d.p3d", Plot3d, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_plot3d(file, options, sink)
+            }),
+            ("sample.cdb", Cdb, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_cdb(file, options, sink)
+            }),
+            ("sample.op2", Op2, crate::document::op2::convert),
+            ("medit_binary_v2.meshb", Medit, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::simulation::convert_medit(file, options, sink)
+            }),
+            ("sample_netcdf.nc", Netcdf, crate::document::netcdf::convert),
+            (
+                "sample.exo",
+                Exodus,
+                crate::document::netcdf::convert_exodus,
+            ),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // No fixture is an Abaqus, Nastran or LS-DYNA deck, so small ones
+        // are written here.
+        let decks: [(&str, &[u8], SourceFormat, ConvertFn); 3] = [
+            (
+                "part.inp",
+                b"*Heading\nOne triangle\n*Node\n1, 0, 0, 0\n2, 1, 0, 0\n3, 0, 1, 0\n*Element, type=CPS3\n1, 1, 2, 3\n",
+                Abaqus,
+                |input, options, sink| {
+                    let file = std::fs::File::open(input)?;
+                    crate::cad::simulation::convert_abaqus(file, options, sink)
+                },
+            ),
+            (
+                "plate.bdf",
+                b"$ Nastran free-field mesh\nGRID,1,,0.,0.,0.\nGRID,2,,1.,0.,0.\nGRID,3,,0.,1.,2.\nCTRIA3,10,1,1,2,3\nENDDATA\n",
+                Nastran,
+                |input, options, sink| {
+                    let file = std::fs::File::open(input)?;
+                    crate::cad::simulation::convert_nastran(file, options, sink)
+                },
+            ),
+            (
+                "panel.k",
+                b"*KEYWORD\n*ELEMENT_SHELL\n1,1,1,2,3,4\n*NODE\n1,0,0,0\n2,100,0,0\n3,100,50,2\n4,0,50,2\n*END\n",
+                LsDyna,
+                |input, options, sink| {
+                    let file = std::fs::File::open(input)?;
+                    crate::cad::simulation::convert_lsdyna(file, options, sink)
+                },
+            ),
+        ];
+        for (name, body, format, direct) in decks {
+            assert_dispatch_matches_converter_for(name, body, format, direct);
+        }
+    }
+
+    #[test]
+    fn building_and_point_cloud_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = BUILDING_AND_POINT_CLOUD_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 9] = [
+            (Ifc, "IFC", &[], &[]),
+            (IfcXml, "IFCXML", &[], &[]),
+            (IfcZip, "IFCZIP", &[], &[]),
+            (E57, "E57", &[], &[]),
+            (Las, "LAS", &[], &[]),
+            (Pcd, "PCD", &[], &[]),
+            (Pts, "PTS", &[], &[]),
+            (Ptx, "PTX", &[], &[]),
+            (Xyz, "XYZ", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. `.ifc` is
+        // decided by content, so no descriptor lists it.
+        let arms: [(&[&str], SourceFormat); 8] = [
+            (&["pcd"], Pcd),
+            (&["pts"], Pts),
+            (&["ptx"], Ptx),
+            (&["xyz"], Xyz),
+            (&["e57"], E57),
+            (&["las", "laz"], Las),
+            (&["ifcxml"], IfcXml),
+            (&["ifczip"], IfcZip),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = BUILDING_AND_POINT_CLOUD_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        assert_eq!(format_of_extension("ifc"), None);
+
+        // A file-name ending still wins over these extensions, and the
+        // content still decides `.ifc`.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 6] = [
+            ("scan.xyz.sbml", b"", Sbml),
+            ("scan.las.xsd", b"", Xsd),
+            ("test-model.ifcxml.xml", b"", Junit),
+            ("model.ifc", b"ISO-10303-21;\n", Ifc),
+            ("MODEL.IFC", b"", Ifc),
+            (
+                "model2.ifc",
+                b"<?xml version=\"1.0\"?><ifcXML xmlns=\"http://www.buildingsmart-tech.org/ifcXML/IFC4/Add2\"/>",
+                IfcXml,
+            ),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn building_and_point_cloud_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let ifc_text: ConvertFn = |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ifc::convert(file, options, sink)
+        };
+        let ifc_xml: ConvertFn = |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ifc::convert_ifcxml(file, options, sink)
+        };
+        let cases: [(&str, SourceFormat, ConvertFn); 8] = [
+            ("sample.ifc", Ifc, ifc_text),
+            ("sample_ifcxml.ifcxml", IfcXml, ifc_xml),
+            ("sample_e57_bunny.e57", E57, crate::cad::e57::convert),
+            ("sample_rgb.las", Las, crate::cad::convert),
+            ("point_cloud_ascii.pcd", Pcd, crate::cad::convert),
+            ("sample.pts", Pts, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::pts::convert(file, options, sink)
+            }),
+            ("sample.ptx", Ptx, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::ptx::convert(file, options, sink)
+            }),
+            ("sample.xyz", Xyz, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::xyz::convert(file, options, sink)
+            }),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // An ifcXML document named `.ifc` is still read as ifcXML, and an
+        // archive of the IFC fixture stands in for an ifcZIP fixture.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let ifcxml = fs::read(fixtures.join("sample_ifcxml.ifcxml")).unwrap();
+        assert_dispatch_matches_converter_for("renamed.ifc", &ifcxml, IfcXml, ifc_xml);
+        let ifc = fs::read(fixtures.join("sample.ifc")).unwrap();
+        let archive = zip_archive_of(&[("model.ifc", &ifc)]);
+        assert_dispatch_matches_converter_for(
+            "model.ifczip",
+            &archive,
+            IfcZip,
+            crate::cad::ifc::convert_ifczip,
+        );
     }
 }
