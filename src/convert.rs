@@ -535,14 +535,8 @@ impl SourceFormat {
         if let Some(format) = format_of_file_name(COMPOUND_ENDING_FORMATS, &filename) {
             return Ok(format);
         }
-        if filename == "dicomdir" || filename.ends_with(".dicomdir") {
-            return Ok(Self::DicomDir);
-        }
-        if filename.ends_with(".dicom-sr")
-            || filename.ends_with(".dicom-sr.dcm")
-            || filename.ends_with(".sr.dcm")
-        {
-            return Ok(Self::DicomSr);
+        if let Some(format) = format_of_file_name(GATED_READER_FORMATS, &filename) {
+            return Ok(format);
         }
 
         let extension = path
@@ -574,7 +568,6 @@ impl SourceFormat {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
                 }
-                "gpkg" => return Ok(Self::Geopackage),
                 "vsd" => {
                     if crate::document::legacy_visio::looks_like_legacy_visio(path) {
                         return Ok(Self::Vsd);
@@ -583,7 +576,6 @@ impl SourceFormat {
                         "VSD input is not a legacy Visio Compound File Binary document".into(),
                     ));
                 }
-                "vss" | "vst" | "vsw" => return Ok(Self::Vsd),
                 "xml" => {
                     let prefix = read_format_prefix(path)?;
                     let filename = path
@@ -651,8 +643,6 @@ impl SourceFormat {
                 "msh" | "vtk" | "vtu" | "vtp" | "vti" | "vtr" | "vts" => {
                     return Ok(Self::Simulation);
                 }
-                "cgns" => return Ok(Self::Cgns),
-                "h5" | "hdf5" | "hdf" | "h5part" => return Ok(Self::Hdf5),
                 "nc" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(if crate::document::netcdf::looks_like_prefix(&prefix) {
@@ -661,15 +651,8 @@ impl SourceFormat {
                         Self::Gcode
                     });
                 }
-                "sqlite" | "sqlite3" | "db" => return Ok(Self::Sqlite),
                 "scad" => return Ok(Self::OpenScad),
                 "amf" => return Ok(Self::Amf),
-                "eml" => return Ok(Self::Eml),
-                "emlx" => return Ok(Self::Emlx),
-                "mbox" => return Ok(Self::Mbox),
-                "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "jp2" | "j2k" | "j2c" | "jpc" | "jpx" => return Ok(Self::Jpeg2000),
-                "dicom-sr" | "sr" => return Ok(Self::DicomSr),
                 "dcm" | "dicom" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(dicom_format_of_prefix(&prefix).unwrap_or(Self::Dicom));
@@ -4212,6 +4195,245 @@ const BUILDING_AND_POINT_CLOUD_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Defines the converter a descriptor in [`GATED_READER_FORMATS`] holds for
+/// a format whose reader only some builds compile.
+///
+/// Where the condition holds, the converter is the reader. Where it does
+/// not, converting reports what the build leaves out, in the words the
+/// converter dispatch used before the format had a descriptor.
+macro_rules! gated_converter {
+    ($name:ident, $format:ident, $reader:path, $missing:literal, $condition:meta) => {
+        #[cfg($condition)]
+        fn $name(
+            input: &Path,
+            options: &ConvertOptions,
+            sink: &mut dyn PageConsumer,
+        ) -> Result<Vec<String>> {
+            $reader(input, options, sink)
+        }
+
+        #[cfg(not($condition))]
+        fn $name(_: &Path, _: &ConvertOptions, _: &mut dyn PageConsumer) -> Result<Vec<String>> {
+            Err(Error::Unsupported(format!(
+                concat!("{} input needs document-svg built ", $missing),
+                SourceFormat::$format
+            )))
+        }
+    };
+}
+
+gated_converter!(
+    convert_eml,
+    Eml,
+    crate::document::eml::convert,
+    "with the `mail` feature",
+    feature = "mail"
+);
+gated_converter!(
+    convert_emlx,
+    Emlx,
+    crate::document::emlx::convert,
+    "with the `mail` feature",
+    feature = "mail"
+);
+gated_converter!(
+    convert_mbox,
+    Mbox,
+    crate::document::mbox::convert,
+    "with the `mail` feature",
+    feature = "mail"
+);
+gated_converter!(
+    convert_mhtml,
+    Mhtml,
+    crate::document::mhtml::convert,
+    "with the `mail` feature",
+    feature = "mail"
+);
+gated_converter!(
+    convert_sqlite,
+    Sqlite,
+    crate::document::sqlite::convert,
+    "with the `sqlite` feature",
+    all(feature = "sqlite", not(target_arch = "wasm32"))
+);
+gated_converter!(
+    convert_geopackage,
+    Geopackage,
+    crate::geospatial::geopackage::convert,
+    "with the `sqlite` feature",
+    all(feature = "sqlite", not(target_arch = "wasm32"))
+);
+gated_converter!(
+    convert_dicom_directory,
+    DicomDir,
+    crate::document::dicom::convert_directory,
+    "with the `dicom` feature",
+    all(feature = "dicom", not(target_arch = "wasm32"))
+);
+gated_converter!(
+    convert_dicom_report,
+    DicomSr,
+    crate::document::dicom::convert,
+    "with the `dicom` feature",
+    all(feature = "dicom", not(target_arch = "wasm32"))
+);
+gated_converter!(
+    convert_dicom,
+    Dicom,
+    crate::document::dicom::convert,
+    "with the `dicom` feature",
+    all(feature = "dicom", not(target_arch = "wasm32"))
+);
+gated_converter!(
+    convert_legacy_visio,
+    Vsd,
+    crate::document::legacy_visio::convert,
+    "for a native target",
+    not(target_arch = "wasm32")
+);
+gated_converter!(
+    convert_hdf5,
+    Hdf5,
+    crate::document::hdf5::convert_hdf5,
+    "for a native target",
+    not(target_arch = "wasm32")
+);
+gated_converter!(
+    convert_cgns,
+    Cgns,
+    crate::document::hdf5::convert_cgns,
+    "for a native target",
+    not(target_arch = "wasm32")
+);
+gated_converter!(
+    convert_jpeg2000,
+    Jpeg2000,
+    crate::document::jpeg2000::convert,
+    "for a native target",
+    not(target_arch = "wasm32")
+);
+
+/// Formats whose reader is compiled only into some builds: mail messages
+/// need the `mail` feature, SQLite and GeoPackage the `sqlite` feature, DICOM
+/// the `dicom` feature, and legacy Visio, HDF5, CGNS and JPEG 2000 a native
+/// target. Each descriptor holds a converter defined by `gated_converter!`,
+/// which is the reader where the build has it and otherwise reports what the
+/// build leaves out, so the table itself is the same in every build.
+///
+/// A DICOMDIR and a DICOM structured report are named by the file name, at
+/// the place their checks had after [`COMPOUND_ENDING_FORMATS`]. The
+/// extensions listed select their format alone, exactly as their arms in the
+/// extension `match` of [`SourceFormat::detect`] did. `.vsd`, `.dcm` and
+/// `.dicom` stay in that `match`, because the content of the file decides
+/// them or rejects the file.
+const GATED_READER_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Eml,
+        name: "EML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["eml"],
+        convert: convert_eml,
+    },
+    FormatSpec {
+        format: SourceFormat::Emlx,
+        name: "EMLX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["emlx"],
+        convert: convert_emlx,
+    },
+    FormatSpec {
+        format: SourceFormat::Mbox,
+        name: "MBOX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mbox"],
+        convert: convert_mbox,
+    },
+    FormatSpec {
+        format: SourceFormat::Mhtml,
+        name: "MHTML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["mht", "mhtml"],
+        convert: convert_mhtml,
+    },
+    FormatSpec {
+        format: SourceFormat::Sqlite,
+        name: "SQLITE",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["sqlite", "sqlite3", "db"],
+        convert: convert_sqlite,
+    },
+    FormatSpec {
+        format: SourceFormat::Geopackage,
+        name: "GEOPACKAGE",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["gpkg"],
+        convert: convert_geopackage,
+    },
+    FormatSpec {
+        format: SourceFormat::DicomDir,
+        name: "DICOMDIR",
+        file_names: &["dicomdir"],
+        suffixes: &[".dicomdir"],
+        extensions: &[],
+        convert: convert_dicom_directory,
+    },
+    FormatSpec {
+        format: SourceFormat::DicomSr,
+        name: "DICOM SR",
+        file_names: &[],
+        suffixes: &[".dicom-sr", ".dicom-sr.dcm", ".sr.dcm"],
+        extensions: &["dicom-sr", "sr"],
+        convert: convert_dicom_report,
+    },
+    FormatSpec {
+        format: SourceFormat::Dicom,
+        name: "DICOM",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: convert_dicom,
+    },
+    FormatSpec {
+        format: SourceFormat::Vsd,
+        name: "VSD",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["vss", "vst", "vsw"],
+        convert: convert_legacy_visio,
+    },
+    FormatSpec {
+        format: SourceFormat::Hdf5,
+        name: "HDF5",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["h5", "hdf5", "hdf", "h5part"],
+        convert: convert_hdf5,
+    },
+    FormatSpec {
+        format: SourceFormat::Cgns,
+        name: "CGNS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["cgns"],
+        convert: convert_cgns,
+    },
+    FormatSpec {
+        format: SourceFormat::Jpeg2000,
+        name: "JPEG2000",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["jp2", "j2k", "j2c", "jpc", "jpx"],
+        convert: convert_jpeg2000,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -4328,6 +4550,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     ELECTRONICS_DESIGN_FORMATS,
     SOLVER_DATA_FORMATS,
     BUILDING_AND_POINT_CLOUD_FORMATS,
+    GATED_READER_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -5620,7 +5843,6 @@ fn looks_like_abaqus_inp(bytes: &[u8]) -> bool {
 impl std::fmt::Display for SourceFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Geopackage => "GEOPACKAGE",
             Self::Dxf => "DXF",
             Self::Gerber => "GERBER",
             Self::Hpgl => "HPGL",
@@ -5639,24 +5861,25 @@ impl std::fmt::Display for SourceFormat {
             Self::Vrml => "VRML",
             Self::Iges => "IGES",
             Self::Simulation => "SIMULATION",
-            Self::Sqlite => "SQLITE",
             Self::OpenScad => "OPENSCAD",
             Self::Amf => "AMF",
-            Self::Hdf5 => "HDF5",
-            Self::Cgns => "CGNS",
-            Self::Eml => "EML",
-            Self::Emlx => "EMLX",
-            Self::Mbox => "MBOX",
-            Self::Mhtml => "MHTML",
-            Self::Vsd => "VSD",
-            Self::Jpeg2000 => "JPEG2000",
-            Self::Dicom => "DICOM",
-            Self::DicomSr => "DICOM SR",
-            Self::DicomDir => "DICOMDIR",
             Self::Off => "OFF",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Eml
+            | Self::Emlx
+            | Self::Mbox
+            | Self::Mhtml
+            | Self::Sqlite
+            | Self::Geopackage
+            | Self::DicomDir
+            | Self::DicomSr
+            | Self::Dicom
+            | Self::Vsd
+            | Self::Hdf5
+            | Self::Cgns
+            | Self::Jpeg2000
             | Self::EsriAsciiGrid
             | Self::Mol
             | Self::Sdf
@@ -6165,9 +6388,6 @@ pub(crate) fn convert_path_with(
     }
     let format = SourceFormat::detect(input)?;
     let warnings = match format {
-        #[cfg(feature = "sqlite")]
-        SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
-        SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, sink)?,
         SourceFormat::Sxf => crate::cad::sxf::convert(input, options, sink)?,
         SourceFormat::Sfc => crate::cad::sxf::sfc::convert(input, options, sink)?,
         SourceFormat::Dxf
@@ -6189,51 +6409,27 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::cad::vrml::convert(file, options, sink)?
         }
-        #[cfg(feature = "sqlite")]
-        SourceFormat::Sqlite => crate::document::sqlite::convert(input, options, sink)?,
-        #[cfg(not(feature = "sqlite"))]
-        SourceFormat::Sqlite | SourceFormat::Geopackage => {
-            return Err(Error::Unsupported(format!(
-                "{format} input needs document-svg built with the `sqlite` feature"
-            )));
-        }
         SourceFormat::OpenScad => crate::document::openscad::convert(input, options, sink)?,
         SourceFormat::Amf => crate::cad::amf::convert(input, options, sink)?,
-        SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
-        SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
-        #[cfg(feature = "mail")]
-        SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
-        #[cfg(feature = "mail")]
-        SourceFormat::Emlx => crate::document::emlx::convert(input, options, sink)?,
-        #[cfg(feature = "mail")]
-        SourceFormat::Mbox => crate::document::mbox::convert(input, options, sink)?,
-        #[cfg(feature = "mail")]
-        SourceFormat::Mhtml => crate::document::mhtml::convert(input, options, sink)?,
-        #[cfg(not(feature = "mail"))]
-        SourceFormat::Eml | SourceFormat::Emlx | SourceFormat::Mbox | SourceFormat::Mhtml => {
-            return Err(Error::Unsupported(format!(
-                "{format} input needs document-svg built with the `mail` feature"
-            )));
-        }
-        SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
-        #[cfg(feature = "dicom")]
-        SourceFormat::Dicom | SourceFormat::DicomSr => {
-            crate::document::dicom::convert(input, options, sink)?
-        }
-        #[cfg(feature = "dicom")]
-        SourceFormat::DicomDir => crate::document::dicom::convert_directory(input, options, sink)?,
-        #[cfg(not(feature = "dicom"))]
-        SourceFormat::Dicom | SourceFormat::DicomSr | SourceFormat::DicomDir => {
-            return Err(Error::Unsupported(format!(
-                "{format} input needs document-svg built with the `dicom` feature"
-            )));
-        }
         SourceFormat::Off => {
             let file = std::fs::File::open(input)?;
             crate::cad::off::convert(file, options, sink)?
         }
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Eml
+        | SourceFormat::Emlx
+        | SourceFormat::Mbox
+        | SourceFormat::Mhtml
+        | SourceFormat::Sqlite
+        | SourceFormat::Geopackage
+        | SourceFormat::DicomDir
+        | SourceFormat::DicomSr
+        | SourceFormat::Dicom
+        | SourceFormat::Vsd
+        | SourceFormat::Hdf5
+        | SourceFormat::Cgns
+        | SourceFormat::Jpeg2000
         | SourceFormat::EsriAsciiGrid
         | SourceFormat::Mol
         | SourceFormat::Sdf
@@ -12064,6 +12260,189 @@ mod tests {
         assert_eq!(cases.len(), ELECTRONICS_DESIGN_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn gated_reader_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = GATED_READER_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 13] = [
+            (Eml, "EML", &[], &[]),
+            (Emlx, "EMLX", &[], &[]),
+            (Mbox, "MBOX", &[], &[]),
+            (Mhtml, "MHTML", &[], &[]),
+            (Sqlite, "SQLITE", &[], &[]),
+            (Geopackage, "GEOPACKAGE", &[], &[]),
+            (DicomDir, "DICOMDIR", &[".dicomdir"], &["dicomdir"]),
+            (
+                DicomSr,
+                "DICOM SR",
+                &[".dicom-sr", ".dicom-sr.dcm", ".sr.dcm"],
+                &[],
+            ),
+            (Dicom, "DICOM", &[], &[]),
+            (Vsd, "VSD", &[], &[]),
+            (Hdf5, "HDF5", &[], &[]),
+            (Cgns, "CGNS", &[], &[]),
+            (Jpeg2000, "JPEG2000", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. Plain DICOM
+        // had none of its own: the content decides `.dcm` and `.dicom`.
+        let arms: [(&[&str], SourceFormat); 11] = [
+            (&["gpkg"], Geopackage),
+            (&["vss", "vst", "vsw"], Vsd),
+            (&["cgns"], Cgns),
+            (&["h5", "hdf5", "hdf", "h5part"], Hdf5),
+            (&["sqlite", "sqlite3", "db"], Sqlite),
+            (&["eml"], Eml),
+            (&["emlx"], Emlx),
+            (&["mbox"], Mbox),
+            (&["mht", "mhtml"], Mhtml),
+            (&["jp2", "j2k", "j2c", "jpc", "jpx"], Jpeg2000),
+            (&["dicom-sr", "sr"], DicomSr),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = GATED_READER_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        for extension in ["vsd", "dcm", "dicom"] {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+
+        // The file names that select a DICOMDIR and a structured report
+        // still do, after the endings of the families tried before them; a
+        // file-name ending still wins over the extensions; and the content
+        // still decides `.dcm` and `.dicom`.
+        let mut dicom = vec![0; 128];
+        dicom.extend_from_slice(b"DICM");
+        dicom.extend_from_slice(&[0; 64]);
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 14] = [
+            ("dicomdir", b"", DicomDir),
+            ("DICOMDIR", b"", DicomDir),
+            ("study.dicomdir", b"", DicomDir),
+            ("sales.chart.json.dicomdir", b"", DicomDir),
+            ("report.dicom-sr", b"", DicomSr),
+            ("report.dicom-sr.dcm", b"", DicomSr),
+            ("REPORT.SR.DCM", b"", DicomSr),
+            ("report.sr", b"", DicomSr),
+            ("scan.dicomdir.proto", b"", Protobuf),
+            ("mail.eml.sbml", b"", Sbml),
+            ("table.db.xsd", b"", Xsd),
+            ("test-scan.jp2.xml", b"", Junit),
+            ("scan.dcm", &dicom, Dicom),
+            ("scan.dicom", b"plain", Dicom),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+        let not_visio = directory.path().join("drawing.vsd");
+        fs::write(&not_visio, b"plain").unwrap();
+        assert!(matches!(
+            SourceFormat::detect(&not_visio),
+            Err(Error::InvalidInput(message))
+                if message == "VSD input is not a legacy Visio Compound File Binary document"
+        ));
+    }
+
+    #[test]
+    fn gated_reader_descriptors_say_what_a_build_without_the_feature_leaves_out() {
+        use SourceFormat::*;
+
+        let features: [(SourceFormat, &str, bool); 9] = [
+            (Eml, "mail", cfg!(feature = "mail")),
+            (Emlx, "mail", cfg!(feature = "mail")),
+            (Mbox, "mail", cfg!(feature = "mail")),
+            (Mhtml, "mail", cfg!(feature = "mail")),
+            (Sqlite, "sqlite", cfg!(feature = "sqlite")),
+            (Geopackage, "sqlite", cfg!(feature = "sqlite")),
+            (DicomDir, "dicom", cfg!(feature = "dicom")),
+            (DicomSr, "dicom", cfg!(feature = "dicom")),
+            (Dicom, "dicom", cfg!(feature = "dicom")),
+        ];
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        fs::write(&input, b"").unwrap();
+        for (format, feature, enabled) in features {
+            let spec = GATED_READER_FORMATS
+                .iter()
+                .find(|spec| spec.format == format)
+                .unwrap();
+            let mut sink = FnPageConsumer(|_: Page| Ok(()));
+            let result = (spec.convert)(&input, &ConvertOptions::default(), &mut sink);
+            // The words the converter dispatch used for a format the build
+            // leaves out.
+            let left_out =
+                format!("{format} input needs document-svg built with the `{feature}` feature");
+            let says_left_out =
+                matches!(&result, Err(Error::Unsupported(message)) if *message == left_out);
+            assert_eq!(says_left_out, !enabled, "{format}: {result:?}");
+        }
+    }
+
+    #[cfg(all(feature = "mail", feature = "sqlite", feature = "dicom"))]
+    #[test]
+    fn gated_reader_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let fixtures: [(&str, SourceFormat, ConvertFn); 10] = [
+            ("flowed_message.eml", Eml, crate::document::eml::convert),
+            ("sample.emlx", Emlx, crate::document::emlx::convert),
+            ("sample.sqlite", Sqlite, crate::document::sqlite::convert),
+            (
+                "sample_features.gpkg",
+                Geopackage,
+                crate::geospatial::geopackage::convert,
+            ),
+            (
+                "dicom_set/DICOMDIR",
+                DicomDir,
+                crate::document::dicom::convert_directory,
+            ),
+            ("sample_sr.dcm", DicomSr, crate::document::dicom::convert),
+            ("sample_rgb.dcm", Dicom, crate::document::dicom::convert),
+            ("sample.vsd", Vsd, crate::document::legacy_visio::convert),
+            ("sample.h5", Hdf5, crate::document::hdf5::convert_hdf5),
+            ("sample.cgns", Cgns, crate::document::hdf5::convert_cgns),
+        ];
+        for (fixture, format, direct) in fixtures {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+        let written: [(&str, &[u8], SourceFormat, ConvertFn); 2] = [
+            (
+                "inbox.mbox",
+                b"From a@example.test Thu Jan  1 00:00:00 2026\nFrom: a@example.test\nSubject: Hi\n\nHello\n",
+                Mbox,
+                crate::document::mbox::convert,
+            ),
+            (
+                "page.mht",
+                b"MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"b\"; type=\"text/html\"\r\n\r\n--b\r\nContent-Type: text/html; charset=utf-8\r\nContent-Location: http://example.test/\r\n\r\n<html><body><p>Hello</p></body></html>\r\n--b--\r\n",
+                Mhtml,
+                crate::document::mhtml::convert,
+            ),
+        ];
+        // JPEG 2000 is the one format left out here: its descriptor holds
+        // `crate::document::jpeg2000::convert`, the converter its arm
+        // called, and the JPEG 2000 tests convert through the dispatch.
+        assert_eq!(
+            fixtures.len() + written.len() + 1,
+            GATED_READER_FORMATS.len()
+        );
+        for (name, body, format, direct) in written {
+            assert_dispatch_matches_converter_for(name, body, format, direct);
         }
     }
 
