@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use super::Unit;
 use super::evaluate::Model;
 use super::geometry::Point;
 use super::triangulate::triangulate;
@@ -127,6 +128,60 @@ impl Mesh {
             let _ = writeln!(out, "f {} {} {}", a + 1, b + 1, c + 1);
         }
         out
+    }
+
+    /// The mesh as a 3MF package: one object, one build item, the unit of
+    /// `fabrication.json` declared on the model so slicers scale it right.
+    pub fn to_3mf(&self, unit: Unit) -> crate::error::Result<Vec<u8>> {
+        let unit_name = match unit {
+            Unit::Mm => "millimeter",
+            Unit::Cm => "centimeter",
+            Unit::M => "meter",
+            Unit::In => "inch",
+        };
+        let mut model = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"{unit_name}\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n  <metadata name=\"Application\">document-svg fabrication</metadata>\n  <resources>\n    <object id=\"1\" type=\"model\" name=\"part\">\n      <mesh>\n        <vertices>\n"
+        );
+        for v in &self.vertices {
+            let _ = writeln!(
+                model,
+                "          <vertex x=\"{}\" y=\"{}\" z=\"{}\"/>",
+                v[0], v[1], v[2]
+            );
+        }
+        model.push_str("        </vertices>\n        <triangles>\n");
+        for [a, b, c] in &self.triangles {
+            let _ = writeln!(
+                model,
+                "          <triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\"/>"
+            );
+        }
+        model.push_str(
+            "        </triangles>\n      </mesh>\n    </object>\n  </resources>\n  <build>\n    <item objectid=\"1\"/>\n  </build>\n</model>\n",
+        );
+
+        let package_error = |error: zip::result::ZipError| {
+            crate::error::Error::InvalidInput(format!("cannot write the 3MF package: {error}"))
+        };
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        let parts: [(&str, &str); 3] = [
+            (
+                "[Content_Types].xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n  <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n  <Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/>\n</Types>\n",
+            ),
+            (
+                "_rels/.rels",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n  <Relationship Target=\"/3D/3dmodel.model\" Id=\"rel0\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/>\n</Relationships>\n",
+            ),
+            ("3D/3dmodel.model", &model),
+        ];
+        for (name, text) in parts {
+            zip.start_file(name, options).map_err(package_error)?;
+            std::io::Write::write_all(&mut zip, text.as_bytes())?;
+        }
+        Ok(zip.finish().map_err(package_error)?.into_inner())
     }
 }
 

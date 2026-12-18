@@ -51,6 +51,14 @@ let options = PlanOptions {
 let document = fabricate(Path::new("plate.svg"), Path::new("out"), &options, None)?;
 ```
 
+## 发送到 3D 打印切片软件 {#3mf}
+
+```bash
+docsvg fabricate plate.svg --thickness 3 --formats 3mf --output print
+```
+
+在切片软件（PrusaSlicer、Bambu Studio、Cura 等支持 3MF 的软件）中打开 `print/part.3mf`。与 STL 不同，3MF 会在模型上写明单位（`fabrication.json` 的 `frame.unit`），切片软件无需猜测是毫米还是英寸。网格与 `part.stl` 是同一个闭合实体，使用零件单位，Z 轴向上，底面位于 z = 0。与其他网格一样，用 `docsvg` 的 3MF 读取器回读检查。
+
 ## 将零件导入 Blender {#glb}
 
 ```bash
@@ -125,6 +133,7 @@ SVG 的 `px`、`pt` 和无单位长度是屏幕或页面单位，不是物理尺
 | `fabrication.json` | `operation-history` | 操作和参数：可编辑并再次运行。模式为 `schemas/fabrication-1.0.schema.json` |
 | `part.stl`、`part.ascii.stl`、`part.obj` | `mesh` | 以零件单位、已放置好的闭合三角网格。可以打印，但不含操作和参数 |
 | `part.glb` | `mesh` | 以米为单位、Y 轴向上的闭合网格。按 glTF 2.0 导入。 |
+| `part.3mf` | `mesh` | 同一闭合网格的 3MF 包，声明了零件单位，供 3D 打印切片软件使用 |
 | `profile.dxf` | `profile2d` | 放置前的 2D 切割轮廓（DXF R12，设置了 `$INSUNITS`，孔在 `CUT_INNER` 图层，圆孔写为圆） |
 | `preview.svg` | `visual-preview` | 用于查看的俯视图，不是制造文件 |
 

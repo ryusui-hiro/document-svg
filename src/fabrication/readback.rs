@@ -260,7 +260,12 @@ pub fn check_mesh_file(path: &Path, expected: &Expected) -> Readback {
     let is_glb = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("glb"));
-    let reader = if is_glb {
+    let is_3mf = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("3mf"));
+    let reader = if is_3mf {
+        "document_svg 3MF reader (build items, unit declared on the model)"
+    } else if is_glb {
         "document_svg glTF reader (single placed mesh, metres)"
     } else if is_obj {
         "OBJ reader of the read-back check"
@@ -276,7 +281,18 @@ pub fn check_mesh_file(path: &Path, expected: &Expected) -> Readback {
             return report.finish(reader, None, None);
         }
     };
-    let triangles = if is_glb {
+    let triangles = if is_3mf {
+        // The reader gives millimetres; the part is in the frame's unit.
+        let per_unit = expected.unit.millimetres();
+        crate::cad::threemf::fabrication_triangles(&bytes)
+            .map(|mut triangles| {
+                for v in triangles.iter_mut().flatten() {
+                    *v = v.map(|value| value / per_unit);
+                }
+                triangles
+            })
+            .map_err(|e| e.to_string())
+    } else if is_glb {
         let frame = super::glb::GltfFrame::new(expected.unit);
         crate::cad::gltf::fabrication_triangles(&bytes)
             .map(|mut triangles| {

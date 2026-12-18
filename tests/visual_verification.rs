@@ -5337,7 +5337,9 @@ fn test_visual_rendering_3mf_build_item_transform() -> Result<(), Box<dyn std::e
 
     let report = convert_path(&input, &output, &ConvertOptions::default())?;
     assert_eq!(report.page_count, 1);
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    // One loose triangle is not a closed solid, so the report says so.
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.warnings[0].contains("not closed"));
     let svg = fs::read(output.join("page-0001.svg"))?;
     let svg_text = std::str::from_utf8(&svg)?;
     assert!(svg_text.contains("id=\"face_0\""));

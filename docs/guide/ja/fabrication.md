@@ -51,6 +51,14 @@ let options = PlanOptions {
 let document = fabricate(Path::new("plate.svg"), Path::new("out"), &options, None)?;
 ```
 
+## 3D プリンターのスライサーに渡す {#3mf}
+
+```bash
+docsvg fabricate plate.svg --thickness 3 --formats 3mf --output print
+```
+
+`print/part.3mf` をスライサー（PrusaSlicer、Bambu Studio、Cura など 3MF を読めるもの）で開きます。STL と違って 3MF はモデルに単位（`fabrication.json` の `frame.unit`）を書くので、スライサーがミリかインチかを推測せずに済みます。メッシュは `part.stl` と同じ閉じたソリッドで、部品の単位、Z が上、底面は z = 0 です。ほかのメッシュと同じく、`docsvg` の 3MF リーダーで読み戻して検査します。
+
 ## Blender に部品を読み込む {#glb}
 
 ```bash
@@ -125,6 +133,7 @@ SVG の `px`、`pt`、単位なしの長さは画面やページの単位で、�
 | `fabrication.json` | `operation-history` | 作成操作とパラメーター。編集してもう一度実行できます。スキーマは `schemas/fabrication-1.0.schema.json` |
 | `part.stl`、`part.ascii.stl`、`part.obj` | `mesh` | 部品の単位で配置済みの閉じた三角形メッシュ。印刷できますが、作成操作やパラメーターは持ちません |
 | `part.glb` | `mesh` | メートル単位、Y 軸が上の閉じたメッシュ。glTF 2.0 として読み込みます。 |
+| `part.3mf` | `mesh` | 同じ閉じたメッシュを、部品の単位を宣言した 3MF パッケージにしたもの。3D プリンターのスライサー向け |
 | `profile.dxf` | `profile2d` | 配置前の 2D 切断輪郭（DXF R12。`$INSUNITS` を設定し、穴はレイヤー `CUT_INNER`、丸穴は円） |
 | `preview.svg` | `visual-preview` | 見るための上面図。製作用のファイルではありません |
 

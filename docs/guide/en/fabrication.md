@@ -51,6 +51,14 @@ let options = PlanOptions {
 let document = fabricate(Path::new("plate.svg"), Path::new("out"), &options, None)?;
 ```
 
+## Send a part to a 3D printer slicer {#3mf}
+
+```bash
+docsvg fabricate plate.svg --thickness 3 --formats 3mf --output print
+```
+
+Open `print/part.3mf` in your slicer (PrusaSlicer, Bambu Studio, Cura and others read 3MF). Unlike STL, the 3MF file states its unit (`frame.unit` of `fabrication.json`) on the model, so the slicer does not have to guess between millimetres and inches. The mesh is the same closed solid as `part.stl`, in the part's unit, with Z up and the bottom at z = 0. It is read back with the 3MF reader of `docsvg` like the other meshes.
+
 ## Import a part into Blender {#glb}
 
 ```bash
@@ -125,6 +133,7 @@ A number may be a value or `{"param": "thickness"}`, the name of an entry in `pa
 | `fabrication.json` | `operation-history` | The operations and parameters: edit and run again. Schema: `schemas/fabrication-1.0.schema.json` |
 | `part.stl`, `part.ascii.stl`, `part.obj` | `mesh` | A closed triangle mesh in the part's unit, placed. Printable, but without operations or parameters |
 | `part.glb` | `mesh` | Closed mesh in metres, Y up. Import it as glTF 2.0. |
+| `part.3mf` | `mesh` | The same closed mesh as a 3MF package that declares the part's unit, for 3D printer slicers |
 | `profile.dxf` | `profile2d` | The 2D cutting outline (DXF R12, `$INSUNITS` set, holes on layer `CUT_INNER`, round holes as circles), before placement |
 | `preview.svg` | `visual-preview` | A top view to look at; not a manufacturing file |
 

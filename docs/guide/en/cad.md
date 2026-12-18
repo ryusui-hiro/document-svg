@@ -72,7 +72,7 @@ IFC materials, object properties, units, georeferencing, and project hierarchy a
 
 ## Meshes {#meshes}
 
-STL, OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part's form is easy to read. Point-only PLY files keep their colours.
+OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part's form is easy to read. Point-only PLY files keep their colours. STL is drawn as a cross-section through the middle of its height: holes stay open, the label gives the part's size, and outlines that do not close (a mesh with a gap at that height) are drawn dashed and reported as a warning.
 
 `reverse` can go the other way: SVG outlines are extruded into a printable mesh, which is handy for turning a logo or a sign into an STL:
 
@@ -84,7 +84,7 @@ The report says `SVG vector contours were extruded into a 3D printable STL trian
 
 ## Circuit boards and machining {#pcb}
 
-Gerber (RS-274X) layers are drawn with their apertures and flashes, Excellon files as drill holes, and KiCad boards as tracks, pads, outlines and filled zones. G-code shows the tool path, and HP-GL the pen moves. This makes a quick visual check of a board or a job before it goes to the fabricator or the machine.
+Gerber (RS-274X) layers are drawn with their apertures and flashes, Excellon files as drill holes, and KiCad boards as tracks, pads, outlines and filled zones. G-code shows the tool path, and HP-GL the pen moves. For a 3D printer's G-code, only the moves that push filament are drawn solid and the travels dashed, and a label gives the number of layers, the filament length, the printed size and the nozzle and bed temperatures. This makes a quick visual check of a board or a job before it goes to the fabricator or the machine.
 
 ## Units and scale {#units}
 

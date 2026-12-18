@@ -72,7 +72,7 @@ IFC materials, object properties, units, georeferencing, and project hierarchy a
 
 ## 网格 {#meshes}
 
-STL、OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。
+OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。STL 绘制为高度中间处的截面：孔保持镂空，标签给出零件尺寸，该高度上不闭合的轮廓（网格在此处有缺口）以虚线绘制并作为警告报告。
 
 `reverse` 可以反向转换：把 SVG 轮廓拉伸成可打印的网格，便于把标志或标牌变成 STL：
 
@@ -84,7 +84,7 @@ docsvg reverse logo.svg --output logo.stl
 
 ## 电路板和加工 {#pcb}
 
-Gerber（RS-274X）图层按其光圈和闪光绘制，Excellon 文件绘制为钻孔，KiCad 电路板绘制为走线、焊盘、外形和填充区域。G-code 显示刀具路径，HP-GL 显示笔的移动。这样就能在电路板或加工任务交给制造商或机床之前快速目视检查。
+Gerber（RS-274X）图层按其光圈和闪光绘制，Excellon 文件绘制为钻孔，KiCad 电路板绘制为走线、焊盘、外形和填充区域。G-code 显示刀具路径，HP-GL 显示笔的移动。对于 3D 打印机的 G-code，只有挤出耗材的移动画为实线，空移画为虚线，并在标签中给出层数、耗材长度、打印尺寸以及喷嘴和热床温度。这样就能在电路板或加工任务交给制造商或机床之前快速目视检查。
 
 ## 单位与比例 {#units}
 
