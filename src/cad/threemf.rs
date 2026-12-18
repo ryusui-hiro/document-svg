@@ -388,6 +388,36 @@ fn signed_volume(vertices: &[Vec3], faces: &[TriangleFace]) -> f64 {
         .sum()
 }
 
+/// The triangles a 3MF package builds, in millimetres, for the fabrication
+/// read-back. Build items, component transforms and the declared unit are
+/// applied as for the preview.
+pub(crate) fn fabrication_triangles(bytes: &[u8]) -> Result<Vec<[[f64; 3]; 3]>> {
+    let options = ConvertOptions::default();
+    let limits = ZipLimits {
+        entry_bytes: options.max_zip_entry_bytes,
+        ..THREEMF_ZIP_LIMITS
+    };
+    let mut archive = ZipPackage::from_reader_with_limits(std::io::Cursor::new(bytes), limits)
+        .map_err(|error| invalid_archive("3MF", error))?;
+    let model_path = locate_model_part(&mut archive, options.max_xml_events)?;
+    let model_bytes = archive
+        .read_optional(&model_path)?
+        .ok_or_else(|| Error::InvalidInput(format!("3MF model part '{model_path}' is missing")))?;
+    let model_xml = String::from_utf8(model_bytes)
+        .map_err(|error| Error::InvalidInput(format!("3MF model XML is not UTF-8: {error}")))?;
+    let (vertices, faces, _) = parse_3mf_model(&model_xml, options.max_xml_events)?;
+    let point = |index: usize| {
+        vertices
+            .get(index)
+            .map(|v| [v.x, v.y, v.z])
+            .ok_or_else(|| Error::InvalidInput("3MF triangle index is out of range".into()))
+    };
+    faces
+        .iter()
+        .map(|face| Ok([point(face.v0)?, point(face.v1)?, point(face.v2)?]))
+        .collect()
+}
+
 fn parse_3mf_model(
     xml: &str,
     max_xml_events: usize,

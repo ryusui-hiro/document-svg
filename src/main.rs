@@ -686,9 +686,11 @@ struct FabricateCli {
     #[arg(long, conflicts_with = "plan")]
     skip_unusable: bool,
 
-    /// Files to write: stl, stl-ascii, obj, dxf, svg, glb. Default stl,dxf,svg.
+    /// Files to write: stl, stl-ascii, obj, dxf, svg, glb, 3mf. Default stl,dxf,svg.
     /// glb (only when listed) is one glTF 2.0 mesh in metres, Y up, with the
     /// part ID and pointers into fabrication.json; it is not parametric CAD.
+    /// 3mf is the mesh as a 3MF package that declares the part's unit, for
+    /// 3D printer slicers.
     #[arg(long, value_delimiter = ',',
           value_parser = clap::builder::PossibleValuesParser::new(document_svg::fabrication::ExportFormat::NAMES))]
     formats: Vec<String>,
