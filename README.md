@@ -1,6 +1,6 @@
 # document-svg
 
-**See every page of a PDF, Word, Excel, PowerPoint, diagram or CAD file as an SVG image — on your own machine, without the app that made it.**
+**Let people and AI agents see every page of a PDF, Word, Excel, PowerPoint, diagram or CAD file — as SVG and as text with exact positions, on your own machine, without the app that made it.**
 
 [日本語](README.ja.md) · [简体中文](README.zh-CN.md) ·
 [Project site](https://ryusui-hiro.github.io/document-svg/) ·
@@ -38,6 +38,72 @@ package, a Python package, a Rust library and a command-line tool (`docsvg`).
 | <img src="https://ryusui-hiro.github.io/document-svg/assets/samples/pptx/page-0001.svg" alt="A PowerPoint slide converted to SVG" width="200"> | <img src="https://ryusui-hiro.github.io/document-svg/assets/samples/xlsx/page-0001.svg" alt="An Excel sheet converted to SVG" width="200"> | <img src="https://ryusui-hiro.github.io/document-svg/assets/samples/drawio/page-0001.svg" alt="A draw.io diagram converted to SVG" width="200"> | <img src="https://ryusui-hiro.github.io/document-svg/assets/samples/dxf/page-0001.svg" alt="A DXF drawing converted to SVG" width="200"> |
 
 Every image above is an unretouched conversion of a sample file in this repository.
+
+## For people building with LLMs and agents
+
+Language models read and write text. A `.pptx` is a ZIP of XML, a screenshot
+turns every number into pixels, and a Markdown export throws away where things
+sit on the page. document-svg gives a model each page the way a person sees it,
+as text with positions and as SVG, and the model can answer in SVG that becomes
+an editable PowerPoint again.
+
+**Before / after, on the sample deck.** Slide 2 has a bar chart of quarterly revenue:
+
+<img src="https://ryusui-hiro.github.io/document-svg/assets/samples/pptx/page-0002.svg" alt="A slide with four figures, a bar chart of quarterly revenue from Q3 FY25 to Q3 FY26, and three takeaways" width="560">
+
+A Markdown export ([MarkItDown](https://github.com/microsoft/markitdown) 0.1.10, `markitdown sample.pptx`) gives the bar values and the quarter labels as two separate lists, in opposite orders:
+
+```text
+48.2
+…
+43.0
+41.8
+
+39.1
+36.4
+
+Q3 FY25
+Q4 FY25
+Q1 FY26
+…
+```
+
+Pair them in order and Q3 FY25 comes out as $48.2M; it was $36.4M. `docsvg prompt` keeps where each piece of text is, so a model can line each value up with the label under it:
+
+```text
+$ docsvg prompt sample.pptx --mode text --pages 2
+(124.6, 250.2) 39.1
+(188.6, 243.7) 41.8
+…
+(117.9, 365) Q4 FY25
+(181.9, 365) Q1 FY26
+```
+
+The whole slide is about 360 tokens this way. The same goes for spreadsheets: a cell shows as `71.4%`, as it is displayed, not as `0.714004`.
+
+| | What it does | Command |
+|---|---|---|
+| **Read** | Every page as text with positions, page by page, within a token budget. Add the page's SVG where the drawing matters. | `docsvg prompt deck.pptx --mode text --max-tokens 20000` |
+| **Check** | Find labels running out of their boxes, text drawn over text and shapes off the page in SVG a model wrote, and draw it as PNG for the model to look at. | `docsvg check answer.svg --png answer.png` |
+| **Verify** | Look up every page and quotation a model cites, without calling another model, and keep only the claims whose evidence is really there. | `docsvg annotate verify-answer answer.json --input report.pdf` |
+| **Write back** | Turn SVG a model wrote into PowerPoint or draw.io with shapes, connectors and text boxes you can still move. | `docsvg reverse answer.svg --output answer.pptx --editable` |
+| **Give it to an agent** | The same tools over MCP for Claude Code, Codex, GitHub Copilot, and apps on the OpenAI Responses API. | `claude mcp add docsvg -- docsvg mcp` |
+
+Everything runs locally: no upload, no account, no API key, and no GPU. The
+model you use sees only what you send it.
+
+**Where it fits.** If you need clean Markdown from long text documents for
+search and retrieval (RAG), converters built for that, such as MarkItDown,
+[Docling](https://github.com/docling-project/docling) or
+[Marker](https://github.com/datalab-to/marker), are the better choice, and
+document-svg does not run OCR on scanned pages. Reach for document-svg when
+the layout carries the meaning (slides, charts, spreadsheets, diagrams,
+drawings), when the model should cite where it found something, or when its
+answer has to come back as a file people can open.
+
+More in the [guide to SVG for AI prompts](https://ryusui-hiro.github.io/document-svg/guide-ai.html),
+[grounded answers](https://ryusui-hiro.github.io/document-svg/guide-grounded-answers.html) and
+[approval decks](https://ryusui-hiro.github.io/document-svg/guide-approval-decks.html), where the model lays out slides and every number comes from your data.
 
 ## PDF to SVG and DXF to SVG, locally
 
@@ -84,7 +150,8 @@ docsvg samples/source/sample.dxf --output out/dxf --json
 - **Checking drawings and 3D models without CAD** — floor plans, circuit
   boards, machining paths and models — from a web page.
 - **Letting an AI assistant read documents** through one dependable step
-  instead of screenshots.
+  instead of screenshots, and turning the slides or diagrams it draws into
+  PowerPoint and draw.io files people can edit.
 
 Each example is explained in more detail on the [project site](https://ryusui-hiro.github.io/document-svg/use-cases.html).
 

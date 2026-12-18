@@ -23,14 +23,10 @@ const MAX_ASYNCAPI_ROWS: usize = 200_000;
 const MAX_ASYNCAPI_STRING_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ASYNCAPI_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
+/// Whether a JSON prefix is an AsyncAPI document: its root object has the
+/// `asyncapi` version field that every such document must carry.
 pub(crate) fn looks_like_json_prefix(prefix: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(prefix);
-    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    trimmed.starts_with('{')
-        && text.lines().take(80).any(|line| {
-            let line = line.trim_start();
-            line.starts_with("\"asyncapi\"")
-        })
+    crate::document::json::has_top_level_key(prefix, "asyncapi")
 }
 
 pub(crate) fn looks_like_yaml_prefix(prefix: &[u8]) -> bool {

@@ -18,7 +18,7 @@ use crate::document::mathml::{
 };
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, parse_xml_tree};
-use crate::ooxml::ZipPackage;
+use crate::ooxml::{ZipLimits, ZipPackage};
 
 const ODF_MIMETYPE_LIMIT: u64 = 256;
 
@@ -38,7 +38,8 @@ const PACKAGE_WARNING: &str = "OpenDocument Formula: only the presentation MathM
 /// Whether `path` is a ZIP package whose `mimetype` entry names an
 /// OpenDocument formula.
 pub(crate) fn looks_like_package(path: &Path) -> bool {
-    let Ok(mut package) = ZipPackage::open(path, ODF_MIMETYPE_LIMIT) else {
+    let Some(mut package) = ZipPackage::sniff(path, ZipLimits::per_entry(ODF_MIMETYPE_LIMIT))
+    else {
         return false;
     };
     package

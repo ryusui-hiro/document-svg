@@ -26,7 +26,7 @@ name = "docsvg"
 path = "src/main.rs"
 
 [features]
-default = ["mail", "dicom", "pointcloud"]
+default = ["mail", "dicom", "pointcloud", "sqlite"]
 # EML, EMLX, MBOX and MHTML conversion. Without it these formats are still
 # detected, and converting one reports that the build leaves them out.
 mail = ["dep:mail-parser"]
@@ -43,6 +43,11 @@ dicom = [
 # E57 and LAS/LAZ point clouds. Without it both are still recognised, and
 # converting one reports that the build leaves it out.
 pointcloud = ["dep:e57", "dep:las"]
+# SQLite and GeoPackage conversion through rusqlite, which compiles the
+# bundled SQLite C sources. Without it both are still recognised by the
+# SQLite header, and converting one reports that the build leaves it out.
+# The browser build never has it.
+sqlite = ["dep:rusqlite"]
 
 [dependencies]
 anyhow = "1.0.104"
@@ -92,7 +97,7 @@ web-time = "1.1.0"
 # Bearer tokens and session ids for `docsvg mcp --transport http`; already
 # in the build through tempfile.
 getrandom = "0.4.3"
-rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"], optional = true }
 rayon = "1.12.0"
 dicom-encoding = { version = "0.10.0", optional = true }
 dicom-object = { version = "0.10.0", optional = true }
@@ -106,6 +111,11 @@ jpeg2k = { version = "0.10.1", default-features = false, features = ["openjp2"] 
 # built without the `pointcloud` feature.
 e57 = { version = "0.11.13", default-features = false }
 las = { version = "0.11.1", features = ["laz"] }
+
+# Integration tests write GeoPackage fixtures, also when the library is built
+# without the `sqlite` feature.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"] }
 
 [profile.release]
 codegen-units = 1

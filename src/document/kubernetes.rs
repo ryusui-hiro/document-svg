@@ -24,13 +24,13 @@ const MAX_K8S_LINES: usize = 500_000;
 const MAX_K8S_LINE_BYTES: usize = 1024 * 1024;
 const MAX_K8S_STRING_BYTES: usize = 2 * 1024 * 1024;
 
+/// Whether a JSON prefix is a Kubernetes object or list: the root object has
+/// `apiVersion` and `kind`, and `metadata` (an object) or `items` (a
+/// `v1.List`, whose `metadata` is optional).
 pub(crate) fn looks_like_json_prefix(prefix: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(prefix);
-    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    trimmed.starts_with('{')
-        && text.contains("\"apiVersion\"")
-        && text.contains("\"kind\"")
-        && text.contains("\"metadata\"")
+    let keys = crate::document::json::top_level_keys(prefix);
+    let has = |name: &str| keys.contains(&name.as_bytes());
+    has("apiVersion") && has("kind") && (has("metadata") || has("items"))
 }
 
 pub(crate) fn looks_like_yaml_prefix(prefix: &[u8]) -> bool {

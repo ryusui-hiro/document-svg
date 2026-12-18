@@ -630,3 +630,423 @@ pub(super) fn action_sketch_tool(read_only: &Value) -> Value {
         "annotations": read_only
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::{Value, json};
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn plans_a_recipe_as_a_dry_run_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe");
+        for (from, to) in [
+            ("documents/report-b.pdf", "report.pdf"),
+            ("documents/spec.xlsx", "spec.xlsx"),
+            ("recipes/pump-inspection.recipe.json", "pump.recipe.json"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let before = std::fs::read_dir(folder.path()).unwrap().count();
+        let broken = json!({"schemaVersion": "1.0", "recipeId": "x", "revision": 1,
+            "confirmation": {"status": "draft"}, "documents": [{"role": "r", "family": "f"}],
+            "steps": [{"id": "s", "type": "script"}]});
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "validate_recipe",
+                    json!({"recipe_path": "pump.recipe.json"}),
+                ),
+                call(2, "validate_recipe", json!({"recipe": broken})),
+                call(
+                    3,
+                    "plan_recipe",
+                    json!({"recipe_path": "pump.recipe.json",
+                           "documents": {"report": "report.pdf", "spec": "spec.xlsx"}}),
+                ),
+                call(
+                    4,
+                    "plan_recipe",
+                    json!({"recipe_path": "pump.recipe.json", "input": "report.pdf"}),
+                ),
+            ],
+        );
+        let text = |reply: &Value| {
+            reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(
+            text(&replies[0]).starts_with("valid"),
+            "{}",
+            text(&replies[0])
+        );
+        assert!(text(&replies[1]).contains("unsupported_step"));
+        let planned = text(&replies[2]);
+        assert!(
+            planned.contains(" planned: 5 of 5 target(s) resolved"),
+            "{planned}"
+        );
+        assert!(planned.contains("\"0.38 MPa\""));
+        assert!(planned.contains("\"wouldAdd\""));
+        // Without the specification sheet the run is invalid, and says so.
+        assert!(
+            text(&replies[3]).contains("invalid"),
+            "{}",
+            text(&replies[3])
+        );
+        let after = std::fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn validates_a_work_card_without_writing_or_running_anything() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workcard");
+        for (from, to) in [
+            ("documents/tray-asbuilt.svg", "tray.svg"),
+            ("documents/tray-asbuilt-rev-c.svg", "tray-rev-c.svg"),
+            ("documents/procedure.pdf", "procedure.pdf"),
+            ("tray-kitting.recipe.json", "tray.recipe.json"),
+            ("fake-adapter.json", "adapter.json"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let read = |name: &str| -> Value {
+            serde_json::from_slice(&std::fs::read(fixtures.join(name)).unwrap()).unwrap()
+        };
+        let index = |name: &str, id: &str| {
+            crate::sdk::index_path(
+                &fixtures.join("documents").join(name),
+                &crate::ConvertOptions::default(),
+                crate::sdk::IndexOptions {
+                    document_id: Some(id.into()),
+                    ..crate::sdk::IndexOptions::default()
+                },
+            )
+            .unwrap()
+        };
+        let drawing = index("tray-asbuilt.svg", "DWG-T1");
+        let procedure = index("procedure.pdf", "WS-12");
+        let (drawing_indexes, procedure_indexes) = (drawing.indexes(), procedure.indexes());
+        let set: crate::sdk::AnnotationSet =
+            serde_json::from_value(read("procedure.annotations.json")).unwrap();
+        let (recipe, _) =
+            crate::sdk::recipe::validate_value(&read("tray-kitting.recipe.json"), None);
+        let spec: crate::workcard::CardSpec =
+            serde_json::from_value(read("tray-kitting.spec.json")).unwrap();
+        let report = crate::workcard::generate(
+            &spec,
+            recipe.as_ref(),
+            &[
+                crate::workcard::SourceDocument {
+                    role: "drawing",
+                    manifest: &drawing.manifest,
+                    indexes: &drawing_indexes,
+                    annotations: None,
+                },
+                crate::workcard::SourceDocument {
+                    role: "procedure",
+                    manifest: &procedure.manifest,
+                    indexes: &procedure_indexes,
+                    annotations: Some(&set),
+                },
+            ],
+        );
+        let card = serde_json::to_value(report.card.unwrap()).unwrap();
+        let before = std::fs::read_dir(folder.path()).unwrap().count();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "validate_work_card", json!({"card": card})),
+                call(
+                    2,
+                    "validate_work_card",
+                    json!({"card": card, "adapter_path": "adapter.json",
+                           "documents": {"drawing": "tray.svg", "procedure": "procedure.pdf"}}),
+                ),
+                call(
+                    3,
+                    "validate_work_card",
+                    json!({"card": card, "recipe_path": "tray.recipe.json",
+                           "documents": {"drawing": "tray-rev-c.svg", "procedure": "procedure.pdf"}}),
+                ),
+                call(
+                    4,
+                    "validate_work_card",
+                    json!({"card": {"kind": "nothing"}}),
+                ),
+            ],
+        );
+        let text = |reply: &Value| {
+            reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(
+            text(&replies[0]).starts_with("unchecked"),
+            "{}",
+            text(&replies[0])
+        );
+        let current = text(&replies[1]);
+        assert!(
+            current.starts_with("current; executable: false"),
+            "{current}"
+        );
+        assert!(current.contains("not approved"), "{current}");
+        let stale = text(&replies[2]);
+        assert!(stale.starts_with("stale; executable: false"), "{stale}");
+        assert!(stale.contains("\"valueChanged\": true"), "{stale}");
+        assert!(
+            text(&replies[3]).starts_with("invalid"),
+            "{}",
+            text(&replies[3])
+        );
+        let after = std::fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn verify_answer_checks_claims_on_the_document_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grounding");
+        std::fs::copy(
+            fixtures.join("documents/estimate-v1.md"),
+            folder.path().join("estimate.md"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixtures.join("answers/estimate-mixed.json"),
+            folder.path().join("answer.json"),
+        )
+        .unwrap();
+        let strict: Value = serde_json::from_slice(
+            &std::fs::read(fixtures.join("answers/estimate-strict.json")).unwrap(),
+        )
+        .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "verify_answer",
+                    json!({"answer_path": "answer.json", "input": "estimate.md"}),
+                ),
+                call(
+                    2,
+                    "verify_answer",
+                    json!({"answer": strict, "input": "estimate.md", "kept": true}),
+                ),
+                call(3, "verify_answer", json!({"input": "estimate.md"})),
+            ],
+        );
+        let body = |index: usize| -> Value {
+            let text = replies[index]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap();
+            serde_json::from_str(&text[text.find('\n').unwrap() + 1..]).unwrap()
+        };
+        let first = body(0);
+        assert_eq!(first["report"]["status"], "unsupported");
+        assert_eq!(first["report"]["summary"]["supported"], 9);
+        let wrong_page = first["report"]["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|claim| claim["id"] == "wrong-page")
+            .unwrap();
+        assert_eq!(wrong_page["status"], "wrong_page");
+        assert_eq!(
+            wrong_page["dropped"][0]["foundOn"][0]["pageId"],
+            "page-0002"
+        );
+        let second = body(1);
+        assert_eq!(second["report"]["status"], "supported");
+        assert_eq!(second["kept"]["claims"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            second["annotations"]["annotations"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        let mut names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "library")
+            .collect();
+        names.sort();
+        assert_eq!(names, ["answer.json", "estimate.md"]);
+    }
+
+    #[test]
+    fn compare_annotations_sorts_findings_queues_disagreements_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixtures = root.join("tests/fixtures/annotation-compare");
+        std::fs::copy(
+            root.join("tests/fixtures/grounding/documents/estimate-v1.md"),
+            folder.path().join("estimate.md"),
+        )
+        .unwrap();
+        for name in ["model-a.json", "model-b.json"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let inline: Value =
+            serde_json::from_slice(&std::fs::read(fixtures.join("model-c.json")).unwrap()).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "compare_annotations",
+                    json!({"sidecar_paths": ["model-a.json", "model-b.json"], "input": "estimate.md", "review": true}),
+                ),
+                call(
+                    2,
+                    "compare_annotations",
+                    json!({"sidecar_paths": ["model-b.json", "model-a.json"], "sidecars": [inline], "input": "estimate.md", "page": "page-0001"}),
+                ),
+                call(
+                    3,
+                    "compare_annotations",
+                    json!({"sidecar_paths": ["model-a.json"], "input": "estimate.md"}),
+                ),
+            ],
+        );
+        let body = |index: usize, part: usize| -> Value {
+            let text = replies[index]["result"]["content"][part]["text"]
+                .as_str()
+                .unwrap();
+            serde_json::from_str(&text[text.find("\n{").unwrap() + 1..]).unwrap()
+        };
+        let first = body(0, 0);
+        assert_eq!(first["report"]["summary"]["disagree"], 1);
+        assert_eq!(first["report"]["summary"]["agree"], 2);
+        assert_eq!(first["review"]["annotations"].as_array().unwrap().len(), 6);
+        assert!(
+            first["review"]["annotations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|annotation| annotation["review"]["status"] == "needs_review")
+        );
+        assert_eq!(replies[1]["result"]["content"][0]["type"], "image");
+        let second = body(1, 1);
+        assert_eq!(second["report"]["summary"]["compared"], 3);
+        assert_eq!(
+            second["report"]["disagree"][0]["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        let mut names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "library")
+            .collect();
+        names.sort();
+        assert_eq!(names, ["estimate.md", "model-a.json", "model-b.json"]);
+    }
+
+    #[test]
+    fn validate_action_sketch_checks_reads_edits_back_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/action-sketch");
+        std::fs::copy(
+            fixtures.join("place-cup.sketch.json"),
+            folder.path().join("sketch.json"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixtures.join("failures/inverted-box.json"),
+            folder.path().join("bad.json"),
+        )
+        .unwrap();
+        let sketch: crate::action_sketch::RobotSketch = serde_json::from_str(
+            &std::fs::read_to_string(fixtures.join("place-cup.sketch.json")).unwrap(),
+        )
+        .unwrap();
+        let overlay = crate::action_sketch::render(&sketch, &Default::default())
+            .unwrap()
+            .svg;
+        let edited = overlay.replace(
+            "data-sketch-id=\"goal-point\" data-sketch-kind=\"point\" cx=\"430\"",
+            "data-sketch-id=\"goal-point\" data-sketch-kind=\"point\" cx=\"450\"",
+        );
+        assert_ne!(edited, overlay);
+        std::fs::write(folder.path().join("edited.svg"), edited).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "validate_action_sketch",
+                    json!({"sketch_path": "sketch.json", "profile": "demo"}),
+                ),
+                call(
+                    2,
+                    "validate_action_sketch",
+                    json!({"sketch_path": "bad.json"}),
+                ),
+                call(
+                    3,
+                    "validate_action_sketch",
+                    json!({"sketch_path": "sketch.json", "svg": "edited.svg"}),
+                ),
+                call(4, "validate_action_sketch", json!({})),
+            ],
+        );
+        let body = |index: usize| -> Value {
+            serde_json::from_str(
+                replies[index]["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let first = body(0);
+        assert_eq!(first["validation"]["status"], "valid");
+        assert_eq!(
+            first["policyInput"]["answer"]["bbox"][0],
+            json!([48.0, 96.0, 88.0, 154.67])
+        );
+        let second = body(1);
+        assert_eq!(second["validation"]["status"], "invalid");
+        assert_eq!(second["validation"]["issues"][0]["code"], "inverted_box");
+        assert_eq!(
+            second["validation"]["issues"][0]["primitiveId"],
+            "cup-region"
+        );
+        let third = body(2);
+        assert_eq!(third["import"]["planRevision"], 5);
+        assert_eq!(third["import"]["patch"]["ops"][0]["op"], "set-geometry");
+        assert_eq!(
+            third["import"]["patch"]["ops"][0]["primitive"]["xy"],
+            json!([450.0, 260.0])
+        );
+        assert_eq!(replies[3]["result"]["isError"], true);
+        let mut names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "library")
+            .collect();
+        names.sort();
+        assert_eq!(names, ["bad.json", "edited.svg", "sketch.json"]);
+    }
+}

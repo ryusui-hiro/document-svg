@@ -522,3 +522,204 @@ pub(super) fn read_motion_video_tool(read_only: &Value) -> Value {
         "annotations": read_only
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::{Value, json};
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn animates_an_svg_without_writing_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = include_str!("../../tests/fixtures/motion/logo.svg");
+        let motion = include_str!("../../tests/fixtures/motion/logo.motion.json");
+        std::fs::write(folder.path().join("logo.svg"), svg).unwrap();
+        std::fs::write(folder.path().join("logo.motion.json"), motion).unwrap();
+        let renamed = svg.replace(r#"id="word""#, r#"id="words""#);
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "animate_svg",
+                    json!({"path": "logo.svg", "motion_path": "logo.motion.json"}),
+                ),
+                call(2, "animate_svg", json!({"svg": renamed, "motion": motion})),
+                call(
+                    3,
+                    "animate_svg",
+                    json!({"action": "frames", "path": "logo.svg", "motion_path": "logo.motion.json", "at": [0, 2], "width": 60}),
+                ),
+                call(
+                    4,
+                    "animate_svg",
+                    json!({"action": "export", "format": "lottie", "path": "logo.svg", "motion": serde_json::from_str::<Value>(motion).unwrap(), "speed": 2}),
+                ),
+                call(
+                    5,
+                    "animate_svg",
+                    json!({"action": "sample", "path": "logo.svg", "motion_path": "logo.motion.json", "at": [1]}),
+                ),
+                call(
+                    6,
+                    "animate_svg",
+                    json!({"path": "logo.svg", "motion_path": "../outside.json"}),
+                ),
+            ],
+        );
+        let text = |i: usize| {
+            replies[i]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert!(
+            text(0).contains("2 of 2 binding(s) resolve; valid"),
+            "{}",
+            text(0)
+        );
+        assert!(
+            text(1).contains("unresolved-id /bindings/word"),
+            "{}",
+            text(1)
+        );
+        let frames = replies[2]["result"]["content"].as_array().unwrap();
+        assert_eq!(frames.iter().filter(|c| c["type"] == "image").count(), 2);
+        let lottie: Value =
+            serde_json::from_str(replies[3]["result"]["content"][1]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(lottie["op"], 10.0);
+        assert!(text(4).contains("\"target\":\"mark\""));
+        assert_eq!(replies[5]["result"]["isError"], true);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn read_motion_video_gives_metadata_frames_sound_and_findings_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (from, to) in [
+            ("motion/logo.svg", "logo.svg"),
+            ("motion/logo.motion.json", "logo.motion.json"),
+            ("code-media-lighthouse.svg", "scene.svg"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let logo = json!({"path": "logo.svg", "motion_path": "logo.motion.json"});
+        let with = |extra: Value| {
+            let mut arguments = logo.clone();
+            for (key, value) in extra.as_object().unwrap() {
+                arguments[key] = value.clone();
+            }
+            arguments
+        };
+        let first = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[call(1, "read_motion_video", logo.clone())],
+        );
+        let text = first[0]["result"]["content"][0]["text"].as_str().unwrap();
+        let metadata: Value = serde_json::from_str(&text[text.find('\n').unwrap() + 1..]).unwrap();
+        assert_eq!(metadata["duration_seconds"], 2.0);
+        assert_eq!(metadata["width"], 240);
+        let id = metadata["video_id"].as_str().unwrap();
+        let revision = metadata["revision"].as_str().unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    2,
+                    "read_motion_video",
+                    with(
+                        json!({"video_id": id, "start_seconds": 0.5, "end_seconds": 1.0,
+                                "frames": {"fps": 4, "crop": [0, 0, 120, 120], "size": "60x60"}}),
+                    ),
+                ),
+                call(
+                    3,
+                    "read_motion_video",
+                    json!({"path": "scene.svg", "start_seconds": 1, "end_seconds": 1.5,
+                           "frames": {"fps": 2}}),
+                ),
+                call(
+                    4,
+                    "read_motion_video",
+                    with(json!({"start_seconds": 0, "end_seconds": 2, "frames": {"fps": 60}})),
+                ),
+                call(
+                    5,
+                    "read_motion_video",
+                    with(json!({"video_id": "docsvg-0", "start_seconds": 0, "end_seconds": 1})),
+                ),
+            ],
+        );
+        let content = replies[0]["result"]["content"].as_array().unwrap();
+        let kinds: Vec<&str> = content
+            .iter()
+            .map(|c| c["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["text", "text", "text", "image", "text", "image"]);
+        let record: Value = serde_json::from_str(content[1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(record["render"]["width"], 60);
+        assert_eq!(record["frames"][1]["timestamp_seconds"], 0.75);
+        let sound = replies[1]["result"]["content"].as_array().unwrap();
+        assert_eq!(sound.last().unwrap()["mimeType"], "audio/wav");
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(
+            replies[2]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("at most 64")
+        );
+        assert_eq!(replies[3]["result"]["isError"], true);
+
+        let findings = json!({
+            "schema": "document-svg/motion-video-findings", "schema_version": "1.0",
+            "video_id": id, "revision": revision,
+            "findings": [{"id": "f", "start_seconds": 0.5, "end_seconds": 0.6, "text": "fades in"}]
+        });
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    6,
+                    "read_motion_video",
+                    with(json!({"action": "findings", "findings": findings, "reads": [record]})),
+                ),
+                call(
+                    7,
+                    "read_motion_video",
+                    with(
+                        json!({"action": "findings", "state": "idle", "findings": findings, "reads": [record]}),
+                    ),
+                ),
+            ],
+        );
+        let body = |index: usize| -> Value {
+            let text = replies[index]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap();
+            serde_json::from_str(&text[text.find('\n').unwrap() + 1..]).unwrap()
+        };
+        let accepted = body(0);
+        assert_eq!(accepted["status"], "accepted");
+        assert_eq!(
+            accepted["annotations"]["annotations"][0]["target"]["selectors"][0]["type"],
+            "TimeRangeSelector"
+        );
+        assert_eq!(body(1)["status"], "stale");
+        let mut names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "library")
+            .collect();
+        names.sort();
+        assert_eq!(names, ["logo.motion.json", "logo.svg", "scene.svg"]);
+    }
+}

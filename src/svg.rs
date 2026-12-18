@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod reader;
 
 pub use color::{ParsedStyle, parse_color, parse_color_hex, parse_style};
+pub(crate) use compact::number;
 
 /// Path data in its shortest equivalent spelling, the way the writer emits
 /// it: absolute or relative per segment, whichever is shorter, `H`/`V` for
@@ -688,15 +689,7 @@ fn write_image_color_effects<W: Write>(
 }
 
 fn svg_hex_rgb(color: &str) -> Option<[f64; 3]> {
-    let color = color.trim_start_matches('#');
-    if color.len() != 6 || !color.is_ascii() {
-        return None;
-    }
-    Some([
-        f64::from(u8::from_str_radix(&color[0..2], 16).ok()?) / 255.0,
-        f64::from(u8::from_str_radix(&color[2..4], 16).ok()?) / 255.0,
-        f64::from(u8::from_str_radix(&color[4..6], 16).ok()?) / 255.0,
-    ])
+    Some(color::parse_rrggbb(color)?.map(|channel| f64::from(channel) / 255.0))
 }
 
 fn drawingml_filter_prefix(meta: &crate::ir::SourceMeta) -> Option<&'static str> {
@@ -1590,12 +1583,6 @@ fn has_drawingml_effects(nodes: &[Node]) -> bool {
             drawingml_filter_prefix(meta).is_some() || has_drawingml_effects(nodes)
         }
     })
-}
-
-fn number(value: f64, precision: usize) -> String {
-    let mut out = String::with_capacity(12);
-    compact::push_number(&mut out, value, precision, false);
-    out
 }
 
 pub(crate) fn convert(

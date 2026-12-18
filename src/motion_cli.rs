@@ -18,7 +18,7 @@ use document_svg::motion::{
 #[command(
     name = "docsvg motion",
     about = "Editable motion for a still SVG: bind element ids to translate, rotate, scale and opacity keyframes, check it against the asset, draw frames and export animated SVG or Lottie",
-    after_help = "Examples:\n  docsvg motion validate logo.svg logo.motion.json\n  docsvg motion frames logo.svg logo.motion.json --output frames --state idle\n  docsvg motion export logo.svg logo.motion.json --output logo-animated.svg\n  docsvg motion export logo.svg logo.motion.json --output logo.json --format lottie\n  docsvg motion export caption.svg caption.motion.json --output out.svg --text name=\"佐藤 太郎\" --recolor \"#14213d=#7b1e3c\"\n  docsvg motion schema > motion-1.0.schema.json\n  docsvg motion read logo.svg logo.motion.json --metadata\n  docsvg motion read logo.svg logo.motion.json --start 0.5 --end 1.5 --fps 4 --size 768x432 --output read-1\n  docsvg motion read scene.svg --start 1 --end 3 --fps 2 --crop 0,0,160,90 --output read-2\n\nThe asset's scripts and event handlers are never run; app states change on\nevents the host passes in. Exports list what they leave out or draw as a still."
+    after_help = "Examples:\n  docsvg motion validate logo.svg logo.motion.json\n  docsvg motion frames logo.svg logo.motion.json --output frames --state idle\n  docsvg motion frames caption.svg caption.motion.json --output review --at 0.4001,0.4002 --index\n  docsvg motion export logo.svg logo.motion.json --output logo-animated.svg\n  docsvg motion export logo.svg logo.motion.json --output logo.json --format lottie\n  docsvg motion export caption.svg caption.motion.json --output out.svg --text name=\"佐藤 太郎\" --recolor \"#14213d=#7b1e3c\"\n  docsvg motion schema > motion-1.0.schema.json\n  docsvg motion schema --frame-index > motion-frame-index-1.0.schema.json\n  docsvg motion read logo.svg logo.motion.json --metadata\n  docsvg motion read logo.svg logo.motion.json --start 0.5 --end 1.5 --fps 4 --size 768x432 --output read-1\n  docsvg motion read scene.svg --start 1 --end 3 --fps 2 --crop 0,0,160,90 --output read-2\n\nThe asset's scripts and event handlers are never run; app states change on\nevents the host passes in. Exports list what they leave out or draw as a still."
 )]
 pub struct MotionCli {
     #[command(subcommand)]
@@ -60,7 +60,9 @@ enum Command {
         /// Sample at this rate instead of the motion's fps. Not video PTS.
         #[arg(long, conflicts_with = "at")]
         fps: Option<f64>,
-        /// Write frames.index.json after all PNGs succeed. Use a fresh folder.
+        /// Also write frames.index.json, with each frame's exact seconds,
+        /// after all PNGs succeed. Use a fresh folder. Schema:
+        /// `docsvg motion schema --frame-index`.
         #[arg(long)]
         index: bool,
         /// Frame width in pixels. Default: the asset's size.
@@ -202,7 +204,11 @@ enum Command {
         output: Option<PathBuf>,
     },
     /// Print the JSON Schema of the motion format.
-    Schema,
+    Schema {
+        /// Print the schema of frames.index.json (`frames --index`) instead.
+        #[arg(long)]
+        frame_index: bool,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -364,8 +370,15 @@ pub fn run(cli: MotionCli) -> anyhow::Result<()> {
             output.as_deref(),
             into.as_deref(),
         ),
-        Command::Schema => {
-            print!("{}", motion::SCHEMA);
+        Command::Schema { frame_index } => {
+            print!(
+                "{}",
+                if frame_index {
+                    motion::FRAME_INDEX_SCHEMA
+                } else {
+                    motion::SCHEMA
+                }
+            );
             Ok(())
         }
         Command::Validate {
@@ -503,8 +516,9 @@ pub fn run(cli: MotionCli) -> anyhow::Result<()> {
                 publish_index(
                     &output,
                     &serde_json::json!({
-                        "schema": "document-svg/motion-frame-index",
-                        "schema_version": "1.0",
+                        "schema": motion::FRAME_INDEX_SCHEMA_NAME,
+                        "schema_version": motion::FRAME_INDEX_VERSION,
+                        "generator": {"name": "docsvg", "version": env!("CARGO_PKG_VERSION")},
                         "source": {"asset_sha256": asset_hash, "motion_sha256": motion_hash},
                         "state": report.state,
                         "state_duration_seconds": clip.duration,
@@ -514,6 +528,7 @@ pub fn run(cli: MotionCli) -> anyhow::Result<()> {
                         "render": {"width": width, "speed": edits.speed, "amplitude": edits.amplitude,
                                    "recolor": edits.recolor, "text": edits.text},
                         "notes": report.notes,
+                        "edit_notes": applied,
                         "frames": entries,
                     }),
                 )?;

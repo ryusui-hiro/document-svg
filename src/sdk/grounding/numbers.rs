@@ -5,6 +5,10 @@
 //! ASCII digits, optionally grouped in threes by commas (`1,200,000`), with
 //! an optional decimal part (`3.5`). A percentage can instead use a single
 //! comma with one or two fractional digits (`0,25 %`).
+//! A PDF can draw one number as several strings of one operator, which
+//! the index keeps as separate elements with a line break between them;
+//! [`super::verify`] leaves out those line breaks, and only those, before
+//! the cited text comes here.
 //! A minus sign (U+002D or U+2212) right
 //! before it, after a space, an opening bracket or the start, makes it
 //! negative. Digits that are part of an identifier are not numbers: right

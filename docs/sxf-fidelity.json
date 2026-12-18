@@ -340,7 +340,7 @@
       "versions": "any; the reference-shape path requires SCADEC level2 AP202_mode with an explicit $$3.0 or $$3.1 exchange version",
       "feature": "Pre-defined terminators (filled, unfilled, blanked and open arrows, dots, slash)",
       "status": "approximate",
-      "reason": "In marked SXF 3.0/3.1 dimensions, target factors scale the reference open arrow (7.5 × 2.5 mm) or filled dot (diameter 2.5 mm). Otherwise the target size approximates arrow length (width a third) or twice the dot diameter. Subfigure scales do not change paper size; tip and direction follow placement. General view scaling is retained.",
+      "reason": "In marked SXF 3.0/3.1 linear, arc length, angular, radius and diameter dimensions, target factors scale the reference open arrow (7.5 × 2.5 mm) or filled dot (diameter 2.5 mm). Otherwise the target size approximates arrow length (width a third) or twice the dot diameter. Subfigure scales do not change paper size; tip and direction follow placement. General view scaling is retained.",
       "fixtures": [
         "tests/fixtures/sxf/dimensions.p21",
         "tests/fixtures/sxf/terminators.p21"
@@ -350,7 +350,8 @@
         "predefined_terminators_keep_their_paper_size_in_scaled_turned_and_mirrored_subfigures",
         "sxf_dimension_factors_scale_the_reference_shapes_not_the_placements",
         "a_small_target_alone_does_not_identify_an_sxf_dimension_factor",
-        "sxf_reference_shape_requires_an_unscaled_paper_frame_and_the_right_end_name"
+        "sxf_reference_shape_requires_an_unscaled_paper_frame_and_the_right_end_name",
+        "sxf_factors_reach_diameter_and_arc_length_dimensions_only_with_the_sxf_end_names"
       ]
     },
     {
@@ -380,6 +381,26 @@
       "tests": [
         "the_text_drawn_in_the_svg_is_the_text_the_report_says_was_drawn",
         "sxf_callout_links_share_an_occurrence_but_not_a_literal_or_placement"
+      ]
+    },
+    {
+      "id": "p21-dimension-structured-pair",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "A dimension written as a graphical dimension and a structured dimension value that share one text",
+      "status": "exact",
+      "reason": "Drawn once per placement when one DIMENSION_CALLOUT_RELATIONSHIP('primary') joins a linear, arc length, angular, radius or diameter dimension to a STRUCTURED_DIMENSION_CALLOUT listing only that 'dimension value' text, with one positioned dimension curve and both halves in the same placement and layer. A shared text id alone, a broken, reversed, duplicated or secondary relationship, or another kind stays undrawn with a reason. Paired angles and radii keep the label without a value or length check.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "primary_pairs_draw_the_same_lines_labels_and_terminators_once_per_placement",
+        "angular_primary_keeps_the_arc_and_displayed_angle_without_a_length_check",
+        "radius_primary_inside_styled_wrappers_is_not_a_line_length",
+        "diameter_and_arc_length_primaries_are_drawn_once_like_their_unpaired_controls",
+        "every_paired_dimension_kind_follows_the_scale_and_turn_of_each_subfigure_placement",
+        "broken_ambiguous_or_separated_primary_links_cannot_authorize_a_label_or_line",
+        "a_shared_text_without_a_provable_pair_stays_undrawn_for_diameter_and_other_kinds"
       ]
     },
     {

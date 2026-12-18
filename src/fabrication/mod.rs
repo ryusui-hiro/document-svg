@@ -1347,7 +1347,7 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
         ],
     };
     if document.exports.contains(&ExportFormat::Glb) {
-        capabilities.notes.push("GLB is a non-parametric mesh in metres, Y up: placed (x, y, z) maps to (x, z, -y) before unit conversion.".into());
+        capabilities.notes.push(glb::GltfFrame::NOTE.into());
     }
     document.result = Some(FabricationResult {
         status,

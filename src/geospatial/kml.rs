@@ -1,15 +1,15 @@
 //! Bounded KML and KMZ map previews. External resources are never fetched.
 
 use std::collections::HashSet;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
 
 use serde_json::{Value, json};
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 
 const MAX_KML_INPUT_BYTES: u64 = 32 * 1024 * 1024;
 const KML_NAMESPACE: &str = "http://www.opengis.net/kml/2.2";
@@ -18,6 +18,13 @@ const MAX_KMZ_INPUT_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_KMZ_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_KMZ_TOTAL_UNCOMPRESSED_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_KMZ_ENTRIES: usize = 10_000;
+/// KMZ checks the sizes its central directory declares for every entry, read
+/// or not, against these limits before it reads the KML document.
+const KMZ_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_KMZ_ENTRIES,
+    entry_bytes: MAX_KMZ_ENTRY_BYTES,
+    total_bytes: MAX_KMZ_TOTAL_UNCOMPRESSED_BYTES,
+};
 const MAX_KML_XML_NODES: usize = 200_000;
 const MAX_KML_XML_EVENTS: usize = 1_000_000;
 const MAX_KML_XML_DEPTH: usize = 64;
@@ -68,21 +75,15 @@ pub(crate) fn convert_kmz(
         options.max_input_bytes.min(MAX_KMZ_INPUT_BYTES),
         "KMZ input",
     )?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice()))
-        .map_err(|error| Error::InvalidInput(format!("invalid KMZ archive: {error}")))?;
-    if archive.len() > MAX_KMZ_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "KMZ archive contains {} entries; maximum is {MAX_KMZ_ENTRIES}",
-            archive.len()
-        )));
-    }
-    let mut names = HashSet::with_capacity(archive.len());
-    let mut total_bytes = 0u64;
+    let mut package =
+        ZipPackage::from_reader_with_limits(Cursor::new(bytes.as_slice()), KMZ_ZIP_LIMITS)
+            .map_err(|error| invalid_archive("KMZ", error))?;
+    let entries = package.entries()?;
+    let mut names = HashSet::with_capacity(entries.len());
     let mut first_kml = None;
     let mut doc_kml = None;
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index)?;
-        let name = entry.name()?.into_owned();
+    for entry in &entries {
+        let name = entry.name.as_str();
         if name.len() > 4096
             || name.starts_with('/')
             || name.contains('\\')
@@ -92,46 +93,26 @@ pub(crate) fn convert_kmz(
                 "KMZ archive contains an unsafe part name".into(),
             ));
         }
-        if !names.insert(name.to_owned()) {
+        if !names.insert(name) {
             return Err(Error::InvalidInput(format!(
                 "KMZ archive repeats entry '{name}'"
             )));
         }
-        if entry.size() > MAX_KMZ_ENTRY_BYTES {
-            return Err(Error::LimitExceeded(format!(
-                "KMZ entry '{name}' is {} bytes; maximum is {MAX_KMZ_ENTRY_BYTES}",
-                entry.size()
-            )));
+        if !entry.is_dir && name.eq_ignore_ascii_case("doc.kml") {
+            doc_kml = Some(entry);
         }
-        total_bytes = total_bytes.saturating_add(entry.size());
-        if total_bytes > MAX_KMZ_TOTAL_UNCOMPRESSED_BYTES {
-            return Err(Error::LimitExceeded(format!(
-                "KMZ expands beyond {MAX_KMZ_TOTAL_UNCOMPRESSED_BYTES} bytes"
-            )));
-        }
-        if !entry.is_dir() && name.eq_ignore_ascii_case("doc.kml") {
-            doc_kml = Some(name.to_owned());
-        }
-        if !entry.is_dir() && first_kml.is_none() && name.to_ascii_lowercase().ends_with(".kml") {
-            first_kml = Some(name.to_owned());
+        if !entry.is_dir && first_kml.is_none() && name.to_ascii_lowercase().ends_with(".kml") {
+            first_kml = Some(entry);
         }
     }
+    // KMZ bounds every entry it lists, not only the KML document it reads.
+    package.check_declared_sizes()?;
     let selected_doc_kml = doc_kml.is_some();
-    let kml_name = doc_kml
+    let kml_entry = doc_kml
         .or(first_kml)
         .ok_or_else(|| Error::InvalidInput("KMZ archive contains no KML document".into()))?;
-    let kml_entry = archive.by_name(&kml_name)?;
-    let expected = kml_entry.size();
-    if expected > MAX_KML_INPUT_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "KMZ KML document exceeds {MAX_KML_INPUT_BYTES} bytes"
-        )));
-    }
-    let mut xml = Vec::with_capacity(usize::try_from(expected).unwrap_or(0).min(8 * 1024 * 1024));
-    kml_entry
-        .take(MAX_KML_INPUT_BYTES.saturating_add(1))
-        .read_to_end(&mut xml)?;
-    if xml.len() as u64 != expected {
+    let xml = package.read_limited(&kml_entry.name, MAX_KML_INPUT_BYTES)?;
+    if xml.len() as u64 != kml_entry.size {
         return Err(Error::InvalidInput(
             "KMZ KML entry has an invalid expanded size".into(),
         ));

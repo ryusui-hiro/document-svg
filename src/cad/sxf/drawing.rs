@@ -1473,6 +1473,14 @@ impl<'a> Walk<'a> {
                 0.0
             }
         };
+        if rise != 0.0 {
+            // The baseline belongs to the font, which is not read: half or
+            // all of the box height stands in for it.
+            push_unique(
+                &mut self.notes,
+                "text aligned on its centre or top line is moved to the baseline by half or all of its height, an approximation that does not use font metrics".into(),
+            );
+        }
         // Move from the alignment point to the baseline along the text's up
         // direction, in model units.
         let anchor_model = g::apply(frame, (0.0, rise * model_height));
