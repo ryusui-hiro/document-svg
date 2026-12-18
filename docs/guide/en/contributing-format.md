@@ -46,29 +46,31 @@ Read it top to bottom; most readers have the same four steps:
 3. **Check the page budget** before drawing anything.
 4. **Hand pages to the sink.** This reader reuses the shared table renderer, `render_blocks_to_pages`. A drawing format builds `Page` values itself and calls `sink.consume(page)` for each.
 
-## Six places to touch {#checklist}
+## Five places to touch {#checklist}
 
 1. **The reader**, `src/<family>/<name>.rs`, with the `convert` function above. Declare it in the family's `mod.rs`, as `src/document/mod.rs` does with `pub mod properties;`.
-2. **Detection.** Add a `SourceFormat` variant and the extension in `SourceFormat::detect`:
+2. **Detection and dispatch.** Add a `SourceFormat` variant, then a `FormatSpec` entry in the family's table in `src/convert.rs`. The entry names the format, the extensions that select it and the converter to call, so `SourceFormat::detect` and the dispatch both find it there:
 
    ```rust src/convert.rs
-   "properties" => return Ok(Self::Properties),
+   const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
+   // …
+   FormatSpec {
+       format: SourceFormat::Properties,
+       name: "JAVA PROPERTIES",
+   // …
+       extensions: &["properties"],
+       convert: crate::document::properties::convert,
+   },
    ```
 
-3. **Dispatch.** Add the arm that calls the reader:
-
-   ```rust src/convert.rs
-   SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
-   ```
-
-4. **The format list.** An entry in `site/assets/data/formats.json` with the extension, the tier (`A`, `B` or `C`), `reverse` and a note in English, Japanese and Chinese that states the limits. `docsvg formats` and [the formats page](https://ryusui-hiro.github.io/document-svg/formats.html) are built from it.
-5. **A sample.** A `build_<name>` function in `scripts/make_samples.py` that writes a small synthetic file, registered in its table:
+3. **The format list.** An entry in `site/assets/data/formats.json` with the extension, the tier (`A`, `B` or `C`), `reverse` and a note in English, Japanese and Chinese that states the limits. `docsvg formats` and [the formats page](https://ryusui-hiro.github.io/document-svg/formats.html) are built from it.
+4. **A sample.** A `build_<name>` function in `scripts/make_samples.py` that writes a small synthetic file, registered in its table:
 
    ```python scripts/make_samples.py
    "sample.properties": build_properties,
    ```
 
-6. **Tests** in `tests/`, described in [Test it](#test).
+5. **Tests** in `tests/`, described in [Test it](#test).
 
 ## Limits every reader enforces {#limits}
 
