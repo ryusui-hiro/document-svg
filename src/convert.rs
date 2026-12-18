@@ -761,6 +761,7 @@ impl SourceFormat {
                 "properties" => return Ok(Self::Properties),
                 "opml" => return Ok(Self::Opml),
                 "plist" => return Ok(Self::Plist),
+                "gpkg" => return Ok(Self::Geopackage),
                 "rss" | "atom" | "georss" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(
@@ -2582,15 +2583,16 @@ const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
     },
 ];
 
-/// Geospatial vector data: TopoJSON topologies, GeoPackage databases, GPX
-/// tracks, WKT geometries, KML documents and KMZ archives, shapefiles and
-/// dBASE attribute tables.
+/// Geospatial vector data: TopoJSON topologies, GPX tracks, WKT geometries,
+/// KML documents and KMZ archives, shapefiles and dBASE attribute tables.
 ///
 /// None of them is named by a file-name ending: each is selected by its
 /// extension alone, once no file-name check has matched, exactly as its
 /// arm in the extension `match` of [`SourceFormat::detect`] selected it.
-/// GeoJSON, GML and the feeds keep their arms there, because their files
-/// are read before a format is chosen.
+/// GeoPackage keeps its arms there and in the converter dispatch, because
+/// its converter exists only with the `sqlite` feature and a build without
+/// it has to say so. GeoJSON, GML and the feeds keep their arms too,
+/// because their files are read before a format is chosen.
 const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::TopoJson,
@@ -2598,13 +2600,6 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
         suffixes: &[],
         extensions: &["topojson"],
         convert: crate::geospatial::topojson::convert,
-    },
-    FormatSpec {
-        format: SourceFormat::Geopackage,
-        name: "GEOPACKAGE",
-        suffixes: &[],
-        extensions: &["gpkg"],
-        convert: crate::geospatial::geopackage::convert,
     },
     FormatSpec {
         format: SourceFormat::Gpx,
@@ -3825,6 +3820,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Doc => "DOC",
             Self::GeoJson => "GEOJSON",
             Self::GeoJsonSeq => "GEOJSONSEQ",
+            Self::Geopackage => "GEOPACKAGE",
             Self::GeoRss => "GEORSS",
             Self::Feed => "FEED",
             Self::Gml => "GML",
@@ -4081,7 +4077,6 @@ impl std::fmt::Display for SourceFormat {
             | Self::Ical
             | Self::Vcalendar
             | Self::TopoJson
-            | Self::Geopackage
             | Self::Gpx
             | Self::Wkt
             | Self::Kml
@@ -4370,6 +4365,7 @@ pub(crate) fn convert_path_with(
         SourceFormat::GeoJson => crate::geospatial::geojson::convert(input, options, sink)?,
         SourceFormat::GeoJsonSeq => crate::geospatial::geojson_seq::convert(input, options, sink)?,
         #[cfg(feature = "sqlite")]
+        SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
         SourceFormat::Gml => crate::geospatial::gml::convert(input, options, sink)?,
         SourceFormat::CityGml => crate::document::citygml::convert(input, options, sink)?,
         SourceFormat::CityJson => crate::document::cityjson::convert(input, options, sink)?,
@@ -4763,7 +4759,6 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Ical
         | SourceFormat::Vcalendar
         | SourceFormat::TopoJson
-        | SourceFormat::Geopackage
         | SourceFormat::Gpx
         | SourceFormat::Wkt
         | SourceFormat::Kml
@@ -6934,9 +6929,8 @@ mod tests {
             .iter()
             .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
             .collect();
-        let expected: [(SourceFormat, &str, &[&str], &[&str]); 8] = [
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
             (TopoJson, "TOPOJSON", &[], &["topojson"]),
-            (Geopackage, "GEOPACKAGE", &[], &["gpkg"]),
             (Gpx, "GPX", &[], &["gpx"]),
             (Wkt, "WKT", &[], &["wkt", "ewkt"]),
             (Kml, "KML", &[], &["kml"]),
@@ -6978,16 +6972,11 @@ mod tests {
     fn geospatial_vector_descriptors_convert_like_their_converters() {
         use SourceFormat::*;
 
-        let cases: [(&str, SourceFormat, ConvertFn); 8] = [
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
             (
                 "sample.topojson",
                 TopoJson,
                 crate::geospatial::topojson::convert,
-            ),
-            (
-                "sample_features.gpkg",
-                Geopackage,
-                crate::geospatial::geopackage::convert,
             ),
             ("sample.gpx", Gpx, crate::geospatial::gpx::convert),
             ("sample.wkt", Wkt, crate::geospatial::wkt::convert),
