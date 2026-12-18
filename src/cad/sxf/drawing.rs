@@ -1404,30 +1404,31 @@ impl<'a> Walk<'a> {
                 format!("text font {font:?} is drawn with a substitute font"),
             );
         }
-        let mut height = style.height;
-        if height.is_none() {
-            // TEXT_LITERAL_WITH_EXTENT: the extent's height.
-            let extent = if instance.complex {
-                instance
-                    .record("TEXT_LITERAL_WITH_EXTENT")
-                    .and_then(|r| r.params.first())
-                    .and_then(Param::reference)
-            } else if entity == "TEXT_LITERAL_WITH_EXTENT" {
-                params.get(6).and_then(Param::reference)
-            } else {
-                None
-            };
-            if let Some(extent) = extent
-                && let Some(record) = self.r.ex.instances.get(&extent).and_then(Instance::simple)
-                && record.name == "PLANAR_EXTENT"
-            {
-                height = record
-                    .params
-                    .get(2)
-                    .and_then(Param::number)
-                    .filter(|h| *h > 0.0);
-            }
-        }
+        // TEXT_LITERAL_WITH_EXTENT: the width and height of the string's
+        // range. The height stands in for a missing box height; the width
+        // is reported but cannot be applied without the source font.
+        let extent = if instance.complex {
+            instance
+                .record("TEXT_LITERAL_WITH_EXTENT")
+                .and_then(|r| r.params.first())
+                .and_then(Param::reference)
+        } else if entity == "TEXT_LITERAL_WITH_EXTENT" {
+            params.get(6).and_then(Param::reference)
+        } else {
+            None
+        };
+        let extent = extent
+            .and_then(|extent| self.r.ex.instances.get(&extent))
+            .and_then(Instance::simple)
+            .filter(|record| record.name == "PLANAR_EXTENT");
+        let extent_size = |index: usize| {
+            extent
+                .and_then(|record| record.params.get(index))
+                .and_then(Param::number)
+                .filter(|size| size.is_finite() && *size > 0.0)
+        };
+        let extent_width = extent_size(1);
+        let height = style.height.or_else(|| extent_size(2));
         let paper_per_unit = g::similarity_scale(to_mm)
             .ok_or_else(|| Issue::Unsupported("non-uniform mapping".into()))?;
         let height_mm = match height {
@@ -1443,6 +1444,12 @@ impl<'a> Walk<'a> {
             }
         };
         let model_height = height_mm / paper_per_unit;
+        if extent_width.is_some() {
+            push_unique(
+                &mut self.notes,
+                "the width of a text's range is reported but not applied: the string is drawn at the substitute font's own width, so where it ends (and, for centred and right-aligned text, where it starts) is approximate".into(),
+            );
+        }
         let words: Vec<&str> = alignment.split_whitespace().collect();
         let (horizontal, vertical) = match words.as_slice() {
             [vertical, horizontal] => (*horizontal, *vertical),
@@ -1462,7 +1469,17 @@ impl<'a> Walk<'a> {
             }
         };
         let rise = match vertical {
-            "baseline" | "bottom" => 0.0,
+            "baseline" => 0.0,
+            "bottom" => {
+                // The bottom of the text's range need not be its baseline:
+                // how far apart they are belongs to the font, which is not
+                // read.
+                push_unique(
+                    &mut self.notes,
+                    "text aligned on its bottom line is drawn with that line as its baseline, an approximation that does not use font metrics".into(),
+                );
+                0.0
+            }
             "centre" | "center" | "middle" => -0.5,
             "top" => -1.0,
             other => {
@@ -1509,6 +1526,7 @@ impl<'a> Walk<'a> {
                 y_mm: round(paper.1, 4),
                 rotation_degrees: round(angle.to_degrees(), 6),
                 height_mm: round(height_mm, 6),
+                width_mm: extent_width.map(|width| round(width * paper_per_unit, 6)),
                 alignment: if alignment.is_empty() {
                     "baseline left".into()
                 } else {
