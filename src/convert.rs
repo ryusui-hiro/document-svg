@@ -586,45 +586,12 @@ impl SourceFormat {
                         },
                     );
                 }
-                "geojson" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(
-                        if crate::geospatial::geojson_seq::looks_like_rfc8142_prefix(&prefix) {
-                            Self::GeoJsonSeq
-                        } else {
-                            Self::GeoJson
-                        },
-                    );
-                }
-                "geojsons" | "geojsonseq" | "geojson-seq" | "geojsonl" => {
-                    return Ok(Self::GeoJsonSeq);
-                }
                 "jsons" | "jsonseq" | "jsonl" => return Ok(Self::JsonSeq),
                 "yaml" | "yml" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
                 }
                 "gpkg" => return Ok(Self::Geopackage),
-                "rss" | "atom" | "georss" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(
-                        if crate::geospatial::georss::looks_like_georss_prefix(&prefix) {
-                            Self::GeoRss
-                        } else {
-                            Self::Feed
-                        },
-                    );
-                }
-                "gml" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(if crate::document::citygml::looks_like_prefix(&prefix) {
-                        Self::CityGml
-                    } else if crate::document::gml_graph::looks_like_prefix(&prefix) {
-                        Self::GraphGml
-                    } else {
-                        Self::Gml
-                    });
-                }
                 "asc" => {
                     let prefix = read_format_prefix(path)?;
                     if crate::geospatial::ascii_grid::looks_like_prefix(&prefix) {
@@ -660,12 +627,6 @@ impl SourceFormat {
                         return Ok(format);
                     }
                     return Self::detect_from_content(path);
-                }
-                "info" | "lcov" => {
-                    let prefix = read_format_prefix(path)?;
-                    if crate::document::lcov::looks_like_prefix(&prefix) {
-                        return Ok(Self::Lcov);
-                    }
                 }
                 "reqif" => return Ok(Self::Reqif),
                 "vdx" => return Ok(Self::Visio),
@@ -819,15 +780,6 @@ impl SourceFormat {
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
                 "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "vcf" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(if crate::document::vcf::looks_like_prefix(&prefix) {
-                        Self::Vcf
-                    } else {
-                        Self::Vcard
-                    });
-                }
-                "vcard" => return Ok(Self::Vcard),
                 "rtf" => return Ok(Self::Rtf),
                 "xps" | "oxps" | "dwfx" => return Ok(Self::Xps),
                 "tif" | "tiff" => return Ok(Self::Tiff),
@@ -905,6 +857,9 @@ impl SourceFormat {
                 }
                 _ => {
                     if let Some(format) = format_of_extension(ext) {
+                        return Ok(format);
+                    }
+                    if let Some(format) = format_of_extension_and_content(ext, path)? {
                         return Ok(format);
                     }
                 }
@@ -3346,6 +3301,82 @@ const SUBTITLE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Formats that share an extension with another format, so the content of
+/// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
+/// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
+/// GML, and vCard and VCF variant calls.
+///
+/// They have no file-name endings. The extensions listed here belong to one
+/// format alone (`.geojsons` and its spellings, `.vcard`) and are looked up
+/// once no file-name check and no other extension arm of
+/// [`SourceFormat::detect`] has decided.
+const SHARED_EXTENSION_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::GeoJson,
+        name: "GEOJSON",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::geospatial::geojson::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::GeoJsonSeq,
+        name: "GEOJSONSEQ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["geojsons", "geojsonseq", "geojson-seq", "geojsonl"],
+        convert: crate::geospatial::geojson_seq::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::GeoRss,
+        name: "GEORSS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::geospatial::georss::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Feed,
+        name: "FEED",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::feed::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Gml,
+        name: "GML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::geospatial::gml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::GraphGml,
+        name: "GRAPH GML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::gml_graph::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Vcard,
+        name: "VCARD",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["vcard"],
+        convert: crate::document::vcard::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Vcf,
+        name: "VCF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::document::vcf::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -3375,6 +3406,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     BUILD_REPORT_FORMATS,
     GENOME_ANNOTATION_FORMATS,
     SUBTITLE_FORMATS,
+    SHARED_EXTENSION_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3437,6 +3469,83 @@ fn sniff_prefix(sniffers: &[PrefixSniffer], prefix: &[u8]) -> Option<SourceForma
         .iter()
         .find(|(matches, _)| matches(prefix))
         .map(|&(_, format)| format)
+}
+
+/// An extension that more than one format uses: the content of the file
+/// chooses the format.
+#[cfg(not(target_arch = "wasm32"))]
+struct ExtensionContentRule {
+    /// Lower-case extensions, without the dot, that the rule decides.
+    extensions: &'static [&'static str],
+    /// Checks on the bounded prefix that [`read_format_prefix`] returns,
+    /// tried in this order: the first one that passes gives the format.
+    checks: &'static [PrefixSniffer],
+    /// The format when no check passes. `None` leaves the file to the
+    /// content sniffing that a file without an extension gets.
+    otherwise: Option<SourceFormat>,
+}
+
+/// The extensions whose format the content chooses, for the formats that
+/// have descriptors. They are looked up once no file-name check and no
+/// extension arm of [`SourceFormat::detect`] has decided; no extension is in
+/// two rules or in a descriptor.
+#[cfg(not(target_arch = "wasm32"))]
+const EXTENSION_CONTENT_RULES: &[ExtensionContentRule] = &[
+    ExtensionContentRule {
+        extensions: &["geojson"],
+        checks: &[(
+            crate::geospatial::geojson_seq::looks_like_rfc8142_prefix,
+            SourceFormat::GeoJsonSeq,
+        )],
+        otherwise: Some(SourceFormat::GeoJson),
+    },
+    ExtensionContentRule {
+        extensions: &["rss", "atom", "georss"],
+        checks: &[(
+            crate::geospatial::georss::looks_like_georss_prefix,
+            SourceFormat::GeoRss,
+        )],
+        otherwise: Some(SourceFormat::Feed),
+    },
+    ExtensionContentRule {
+        extensions: &["gml"],
+        checks: &[
+            (
+                crate::document::citygml::looks_like_prefix,
+                SourceFormat::CityGml,
+            ),
+            (
+                crate::document::gml_graph::looks_like_prefix,
+                SourceFormat::GraphGml,
+            ),
+        ],
+        otherwise: Some(SourceFormat::Gml),
+    },
+    ExtensionContentRule {
+        extensions: &["info", "lcov"],
+        checks: &[(crate::document::lcov::looks_like_prefix, SourceFormat::Lcov)],
+        otherwise: None,
+    },
+    ExtensionContentRule {
+        extensions: &["vcf"],
+        checks: &[(crate::document::vcf::looks_like_prefix, SourceFormat::Vcf)],
+        otherwise: Some(SourceFormat::Vcard),
+    },
+];
+
+/// The format that the content of `path` chooses for the lower-case
+/// `extension`, when a rule in [`EXTENSION_CONTENT_RULES`] decides that
+/// extension. The file is read only then.
+#[cfg(not(target_arch = "wasm32"))]
+fn format_of_extension_and_content(extension: &str, path: &Path) -> Result<Option<SourceFormat>> {
+    let Some(rule) = EXTENSION_CONTENT_RULES
+        .iter()
+        .find(|rule| rule.extensions.contains(&extension))
+    else {
+        return Ok(None);
+    };
+    let prefix = read_format_prefix(path)?;
+    Ok(sniff_prefix(rule.checks, &prefix).or(rule.otherwise))
 }
 
 /// A check on the bounded prefix of an XML file and the format it picks.
@@ -4530,13 +4639,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Xlsb => "XLSB",
             Self::Xlsx => "XLSX",
             Self::Doc => "DOC",
-            Self::GeoJson => "GEOJSON",
-            Self::GeoJsonSeq => "GEOJSONSEQ",
             Self::Geopackage => "GEOPACKAGE",
-            Self::GeoRss => "GEORSS",
-            Self::Feed => "FEED",
-            Self::Gml => "GML",
-            Self::GraphGml => "GRAPH GML",
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
             Self::Docx => "DOCX",
             Self::Dxf => "DXF",
@@ -4618,8 +4721,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
-            Self::Vcard => "VCARD",
-            Self::Vcf => "VCF",
             Self::Odt => "ODT",
             Self::Ods => "ODS",
             Self::Odp => "ODP",
@@ -4655,6 +4756,14 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::GeoJson
+            | Self::GeoJsonSeq
+            | Self::GeoRss
+            | Self::Feed
+            | Self::Gml
+            | Self::GraphGml
+            | Self::Vcard
+            | Self::Vcf
             | Self::Gff3
             | Self::Gtf
             | Self::Bed
@@ -5074,14 +5183,8 @@ pub(crate) fn convert_path_with(
         SourceFormat::Pptx => crate::ooxml::pptx::convert(input, options, sink)?,
         SourceFormat::Xls => crate::ooxml::xls::convert(input, options, sink)?,
         SourceFormat::Xlsb => crate::ooxml::xlsb::convert(input, options, sink)?,
-        SourceFormat::GeoJson => crate::geospatial::geojson::convert(input, options, sink)?,
-        SourceFormat::GeoJsonSeq => crate::geospatial::geojson_seq::convert(input, options, sink)?,
         #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
-        SourceFormat::Gml => crate::geospatial::gml::convert(input, options, sink)?,
-        SourceFormat::GraphGml => crate::document::gml_graph::convert(input, options, sink)?,
-        SourceFormat::GeoRss => crate::geospatial::georss::convert(input, options, sink)?,
-        SourceFormat::Feed => crate::document::feed::convert(input, options, sink)?,
         SourceFormat::EsriAsciiGrid => {
             crate::geospatial::ascii_grid::convert(input, options, sink)?
         }
@@ -5217,8 +5320,6 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `mail` feature"
             )));
         }
-        SourceFormat::Vcard => crate::document::vcard::convert(input, options, sink)?,
-        SourceFormat::Vcf => crate::document::vcf::convert(input, options, sink)?,
         SourceFormat::Odt => crate::document::odt::convert(input, options, sink)?,
         SourceFormat::Ods => crate::document::ods::convert(input, options, sink)?,
         SourceFormat::Odp => crate::document::odp::convert(input, options, sink)?,
@@ -5303,6 +5404,14 @@ pub(crate) fn convert_path_with(
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::GeoJson
+        | SourceFormat::GeoJsonSeq
+        | SourceFormat::GeoRss
+        | SourceFormat::Feed
+        | SourceFormat::Gml
+        | SourceFormat::GraphGml
+        | SourceFormat::Vcard
+        | SourceFormat::Vcf
         | SourceFormat::Gff3
         | SourceFormat::Gtf
         | SourceFormat::Bed
@@ -9365,6 +9474,264 @@ mod tests {
                 crate::document::subtitle::convert(input, options, sink, SubtitleKind::Srt)
             })
         );
+    }
+
+    /// What the hand-written extension arms of [`SourceFormat::detect`] gave
+    /// a file with the lower-case `extension` and this `prefix` before the
+    /// arms became [`EXTENSION_CONTENT_RULES`], copied from them: `None`
+    /// for an extension they did not decide, `Some(None)` where they left
+    /// the file to content sniffing.
+    fn hand_written_content_choice(extension: &str, prefix: &[u8]) -> Option<Option<SourceFormat>> {
+        use SourceFormat::*;
+
+        Some(match extension {
+            "geojson" => Some(
+                if crate::geospatial::geojson_seq::looks_like_rfc8142_prefix(prefix) {
+                    GeoJsonSeq
+                } else {
+                    GeoJson
+                },
+            ),
+            "rss" | "atom" | "georss" => Some(
+                if crate::geospatial::georss::looks_like_georss_prefix(prefix) {
+                    GeoRss
+                } else {
+                    Feed
+                },
+            ),
+            "gml" => Some(if crate::document::citygml::looks_like_prefix(prefix) {
+                CityGml
+            } else if crate::document::gml_graph::looks_like_prefix(prefix) {
+                GraphGml
+            } else {
+                Gml
+            }),
+            "info" | "lcov" => crate::document::lcov::looks_like_prefix(prefix).then_some(Lcov),
+            "vcf" => Some(if crate::document::vcf::looks_like_prefix(prefix) {
+                Vcf
+            } else {
+                Vcard
+            }),
+            _ => return None,
+        })
+    }
+
+    #[test]
+    fn extension_content_rules_keep_their_order_and_pick_what_the_arms_picked() {
+        use SourceFormat::*;
+
+        type Row = (
+            &'static [&'static str],
+            Vec<SourceFormat>,
+            Option<SourceFormat>,
+        );
+        let table: Vec<Row> = EXTENSION_CONTENT_RULES
+            .iter()
+            .map(|rule| {
+                (
+                    rule.extensions,
+                    rule.checks.iter().map(|&(_, format)| format).collect(),
+                    rule.otherwise,
+                )
+            })
+            .collect();
+        let expected: [Row; 5] = [
+            (&["geojson"], vec![GeoJsonSeq], Some(GeoJson)),
+            (&["rss", "atom", "georss"], vec![GeoRss], Some(Feed)),
+            (&["gml"], vec![CityGml, GraphGml], Some(Gml)),
+            (&["info", "lcov"], vec![Lcov], None),
+            (&["vcf"], vec![Vcf], Some(Vcard)),
+        ];
+        assert_eq!(table, expected);
+
+        // No extension is decided twice: not by two rules, and not by a
+        // rule and a descriptor.
+        let mut extensions = Vec::new();
+        for rule in EXTENSION_CONTENT_RULES {
+            for extension in rule.extensions {
+                assert_eq!(extension.to_ascii_lowercase(), *extension);
+                assert!(!extensions.contains(extension), "{extension}");
+                assert_eq!(format_of_extension(extension), None, "{extension}");
+                extensions.push(*extension);
+            }
+        }
+
+        // Every rule gives every one of these files the format its
+        // hand-written arm gave it: the repository's fixtures for the
+        // formats involved, and files that pass no check.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut bodies: Vec<(String, Vec<u8>)> = [
+            "sample.geojson",
+            "sample.geojsons",
+            "sample.rss",
+            "sample.atom",
+            "sample.georss",
+            "sample.gml",
+            "sample_graph.gml",
+            "sample.citygml",
+            "sample.lcov.info",
+            "contact.vcf",
+            "legacy_contact_21.vcf",
+            "sample_variants.vcf",
+        ]
+        .iter()
+        .map(|name| (name.to_string(), fs::read(fixtures.join(name)).unwrap()))
+        .collect();
+        bodies.push(("empty".into(), Vec::new()));
+        bodies.push(("json".into(), b"{}".to_vec()));
+        bodies.push(("text".into(), b"plain words\n".to_vec()));
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut picked = Vec::new();
+        for extension in &extensions {
+            for (label, body) in &bodies {
+                for name in [
+                    format!("input.{extension}"),
+                    format!("INPUT.{}", extension.to_ascii_uppercase()),
+                ] {
+                    let path = directory.path().join(&name);
+                    fs::write(&path, body).unwrap();
+                    let prefix = read_format_prefix(&path).unwrap();
+                    // Where the arm fell through, content sniffing decides
+                    // or reports that it cannot.
+                    let expected = match hand_written_content_choice(extension, &prefix).unwrap() {
+                        Some(format) => Ok(format),
+                        None => SourceFormat::detect_from_content(&path)
+                            .map_err(|error| error.to_string()),
+                    };
+                    assert_eq!(
+                        SourceFormat::detect(&path).map_err(|error| error.to_string()),
+                        expected,
+                        "{name} holding {label}"
+                    );
+                    let Ok(expected) = expected else {
+                        continue;
+                    };
+                    if !picked.contains(&expected) {
+                        picked.push(expected);
+                    }
+                }
+            }
+        }
+        // The files reach every outcome of every rule.
+        for format in [
+            GeoJsonSeq, GeoJson, GeoRss, Feed, CityGml, GraphGml, Gml, Lcov, Vcf, Vcard,
+        ] {
+            assert!(picked.contains(&format), "{format}");
+        }
+
+        // The file is read only for an extension that a rule decides, and a
+        // file that cannot be read is an error there, as it was.
+        let missing = Path::new("no-such-directory");
+        for extension in &extensions {
+            assert!(SourceFormat::detect(&missing.join(format!("input.{extension}"))).is_err());
+        }
+        assert_eq!(
+            format_of_extension_and_content("vcard", &missing.join("input.vcard")).unwrap(),
+            None
+        );
+        assert_eq!(
+            SourceFormat::detect(&missing.join("input.vcard")).unwrap(),
+            Vcard
+        );
+
+        // File-name endings and plain-text names still decide before the
+        // content is looked at.
+        let cases: [(&str, &[u8], SourceFormat); 6] = [
+            ("town.citygml.gml", b"", CityGml),
+            ("unit.lcov.info", b"", Lcov),
+            ("lcov.info", b"", Lcov),
+            ("places.geojson.txt", b"{}", Text),
+            ("places.geojsonl", b"{}", GeoJsonSeq),
+            ("places.GeoJSON-Seq", b"", GeoJsonSeq),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn shared_extension_descriptors_keep_their_names_and_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        type Row = (
+            SourceFormat,
+            &'static str,
+            &'static [&'static str],
+            &'static [&'static str],
+            &'static [&'static str],
+        );
+
+        let table: Vec<Row> = SHARED_EXTENSION_FORMATS
+            .iter()
+            .map(|spec| {
+                (
+                    spec.format,
+                    spec.name,
+                    spec.file_names,
+                    spec.suffixes,
+                    spec.extensions,
+                )
+            })
+            .collect();
+        let expected: [Row; 8] = [
+            (GeoJson, "GEOJSON", &[], &[], &[]),
+            (
+                GeoJsonSeq,
+                "GEOJSONSEQ",
+                &[],
+                &[],
+                &["geojsons", "geojsonseq", "geojson-seq", "geojsonl"],
+            ),
+            (GeoRss, "GEORSS", &[], &[], &[]),
+            (Feed, "FEED", &[], &[], &[]),
+            (Gml, "GML", &[], &[], &[]),
+            (GraphGml, "GRAPH GML", &[], &[], &[]),
+            (Vcard, "VCARD", &[], &[], &["vcard"]),
+            (Vcf, "VCF", &[], &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        let cases: [(&str, SourceFormat, ConvertFn); 10] = [
+            (
+                "sample.geojson",
+                GeoJson,
+                crate::geospatial::geojson::convert,
+            ),
+            (
+                "sample.geojsons",
+                GeoJsonSeq,
+                crate::geospatial::geojson_seq::convert,
+            ),
+            ("sample.georss", GeoRss, crate::geospatial::georss::convert),
+            ("sample.rss", Feed, crate::document::feed::convert),
+            ("sample.atom", Feed, crate::document::feed::convert),
+            ("sample.gml", Gml, crate::geospatial::gml::convert),
+            (
+                "sample_graph.gml",
+                GraphGml,
+                crate::document::gml_graph::convert,
+            ),
+            ("contact.vcf", Vcard, crate::document::vcard::convert),
+            (
+                "legacy_contact_21.vcf",
+                Vcard,
+                crate::document::vcard::convert,
+            ),
+            ("sample_variants.vcf", Vcf, crate::document::vcf::convert),
+        ];
+        for spec in SHARED_EXTENSION_FORMATS {
+            assert!(
+                cases.iter().any(|(_, format, _)| *format == spec.format),
+                "{}",
+                spec.format
+            );
+        }
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
     }
 
     #[test]
