@@ -466,10 +466,13 @@ pub enum ExportFormat {
     Svg,
     /// Binary glTF in metres, Y up.
     Glb,
+    /// 3MF package in the frame's unit, as slicers for 3D printers read it.
+    #[serde(rename = "3mf")]
+    ThreeMf,
 }
 
 impl ExportFormat {
-    pub const NAMES: [&'static str; 6] = ["stl", "stl-ascii", "obj", "dxf", "svg", "glb"];
+    pub const NAMES: [&'static str; 7] = ["stl", "stl-ascii", "obj", "dxf", "svg", "glb", "3mf"];
 
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
@@ -480,6 +483,7 @@ impl ExportFormat {
             "dxf" => Some(Self::Dxf),
             "svg" => Some(Self::Svg),
             "glb" => Some(Self::Glb),
+            "3mf" => Some(Self::ThreeMf),
             _ => None,
         }
     }
@@ -492,12 +496,13 @@ impl ExportFormat {
             Self::Dxf => "profile.dxf",
             Self::Svg => "preview.svg",
             Self::Glb => "part.glb",
+            Self::ThreeMf => "part.3mf",
         }
     }
 
     fn capability(self) -> Capability {
         match self {
-            Self::Stl | Self::StlAscii | Self::Obj | Self::Glb => Capability::Mesh,
+            Self::Stl | Self::StlAscii | Self::Obj | Self::Glb | Self::ThreeMf => Capability::Mesh,
             Self::Dxf => Capability::Profile2d,
             Self::Svg => Capability::VisualPreview,
         }
@@ -1282,6 +1287,9 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
                 ExportFormat::StlAscii => std::fs::write(&path, mesh.to_ascii_stl())?,
                 ExportFormat::Glb => std::fs::write(&path, glb::encode(&mesh, &document)?)?,
                 ExportFormat::Obj => std::fs::write(&path, mesh.to_obj())?,
+                ExportFormat::ThreeMf => {
+                    std::fs::write(&path, mesh.to_3mf(document.frame.unit)?)?;
+                }
                 ExportFormat::Dxf => {
                     std::fs::write(&path, export::profile_dxf(model))?;
                     checks.push(
@@ -1302,7 +1310,8 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
                 ExportFormat::Stl
                 | ExportFormat::StlAscii
                 | ExportFormat::Obj
-                | ExportFormat::Glb => Some(readback::check_mesh_file(&path, &expected)),
+                | ExportFormat::Glb
+                | ExportFormat::ThreeMf => Some(readback::check_mesh_file(&path, &expected)),
                 ExportFormat::Dxf => Some(readback::check_dxf_file(&path, &expected)),
                 ExportFormat::Svg => None,
             };
@@ -1348,6 +1357,11 @@ pub fn execute(document: &FabricationDocument, output: &Path) -> Result<Fabricat
     };
     if document.exports.contains(&ExportFormat::Glb) {
         capabilities.notes.push(glb::GltfFrame::NOTE.into());
+    }
+    if document.exports.contains(&ExportFormat::ThreeMf) {
+        capabilities.notes.push(
+            "part.3mf is the same mesh as a 3MF package that declares frame.unit on its model, so 3D printer slicers scale it without guessing.".into(),
+        );
     }
     document.result = Some(FabricationResult {
         status,

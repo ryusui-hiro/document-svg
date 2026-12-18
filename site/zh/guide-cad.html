@@ -70,7 +70,7 @@
 <p>IFC 建筑模型绘制为其构件的着色等轴测视图：带有三角化或拉伸几何的墙、楼板和其他构件，放在模型指定的位置。报告会说明哪些内容没有显示：</p>
 <div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">IFC materials, object properties, units, georeferencing, and project hierarchy are not displayed; mesh geometry is shaded with a neutral preview style</code></pre></div>
 <h2 id="meshes">网格</h2>
-<p>STL、OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。</p>
+<p>OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。STL 绘制为高度中间处的截面：孔保持镂空，标签给出零件尺寸，该高度上不闭合的轮廓（网格在此处有缺口）以虚线绘制并作为警告报告。</p>
 <p><code>reverse</code> 可以反向转换：把 SVG 轮廓拉伸成可打印的网格，便于把标志或标牌变成 STL：</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse logo.svg <span class="hl-o">--output</span> logo.stl</code></pre></div>
 <p>报告会显示 <code>SVG vector contours were extruded into a 3D printable STL triangle mesh</code>。</p>

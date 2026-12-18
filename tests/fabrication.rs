@@ -1267,3 +1267,101 @@ fn glb_readback_detects_a_shift_even_when_every_dimension_is_preserved() {
         );
     }
 }
+
+/// The `unit` attribute of a written 3MF model, read here without the crate.
+fn threemf_unit(path: &Path) -> String {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut model = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("3D/3dmodel.model").unwrap(),
+        &mut model,
+    )
+    .unwrap();
+    let rest = model.split("<model unit=\"").nth(1).unwrap();
+    rest.split('"').next().unwrap().to_string()
+}
+
+#[test]
+fn threemf_declares_the_frame_unit_and_reads_back() {
+    for (unit, thickness, declared) in [
+        (Unit::Mm, 3.0, "millimeter"),
+        (Unit::Cm, 0.3, "centimeter"),
+        (Unit::In, 0.125, "inch"),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let document = run(
+            "plate-mm.svg",
+            &PlanOptions {
+                unit,
+                thickness,
+                exports: vec![ExportFormat::ThreeMf],
+                ..PlanOptions::default()
+            },
+            folder.path(),
+        );
+        assert_eq!(
+            result(&document).status,
+            Status::Ok,
+            "{:?}",
+            result(&document).reasons
+        );
+        let path = folder.path().join("part.3mf");
+        assert_eq!(threemf_unit(&path), declared);
+        let output = result(&document)
+            .outputs
+            .iter()
+            .find(|output| output.format == "3mf")
+            .unwrap();
+        assert_eq!(output.capability, Capability::Mesh);
+        assert!(output.readback.as_ref().unwrap().passed);
+    }
+}
+
+#[test]
+fn threemf_readback_catches_a_mesh_that_is_not_closed() {
+    let folder = tempfile::tempdir().unwrap();
+    let document = run(
+        "plate-mm.svg",
+        &PlanOptions {
+            exports: vec![ExportFormat::ThreeMf],
+            ..PlanOptions::default()
+        },
+        folder.path(),
+    );
+    assert_eq!(result(&document).status, Status::Ok);
+    let path = folder.path().join("part.3mf");
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut model = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("3D/3dmodel.model").unwrap(),
+        &mut model,
+    )
+    .unwrap();
+    // Drop the first triangle: the part now has a hole in its skin.
+    let start = model.find("<triangle ").unwrap();
+    let end = start + model[start..].find("/>").unwrap() + 2;
+    model.replace_range(start..end, "");
+    let damaged = folder.path().join("damaged.3mf");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&damaged).unwrap());
+    for name in ["[Content_Types].xml", "_rels/.rels"] {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut text).unwrap();
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+    }
+    zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    std::io::Write::write_all(&mut zip, model.as_bytes()).unwrap();
+    zip.finish().unwrap();
+
+    let model = fabrication::evaluate(&document).model.unwrap();
+    let expected = readback::Expected::from_document(&document, &model);
+    let readback = readback::check_mesh_file(&damaged, &expected);
+    assert!(!readback.passed);
+    assert!(
+        readback.problems.iter().any(|p| p.contains("not closed")),
+        "{:?}",
+        readback.problems
+    );
+}
