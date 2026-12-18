@@ -2,6 +2,12 @@
 //!
 //! Visualizes CNC milling, laser cutting, and 3D printing G-code programs
 //! with distinguished rapid motions (dashed blue) and cutting feeds (solid orange).
+//!
+//! A program that extrudes filament (moves with a growing `E` word) is read
+//! as a 3D printer program: only moves that push filament are drawn solid,
+//! every other move (travel, retraction) dashed, and a label gives the
+//! number of layers, the filament length, the printed size and the
+//! temperatures set.
 
 pub mod writer;
 
@@ -9,7 +15,9 @@ use std::io::{BufRead, BufReader, Read};
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
-use crate::ir::{IDENTITY, LineCap, LineJoin, Node, Page, Paint, SourceMeta, Stroke};
+use crate::ir::{
+    IDENTITY, LineCap, LineJoin, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
+};
 
 const TARGET_PAGE_LONG_EDGE: f64 = 1200.0;
 const MIN_PAGE_DIMENSION: f64 = 400.0;
@@ -27,6 +35,8 @@ enum ToolpathMove {
         to: (f64, f64),
         z: f64,
         feed: f64,
+        /// Whether the move pushes filament: `None` when it has no `E` word.
+        extrudes: Option<bool>,
     },
     CutArc {
         from: (f64, f64),
@@ -35,7 +45,64 @@ enum ToolpathMove {
         cy: f64,
         clockwise: bool,
         z: f64,
+        extrudes: Option<bool>,
     },
+}
+
+/// What a 3D printer program does, gathered while reading it.
+#[derive(Debug, Default)]
+struct PrintSummary {
+    /// Filament pushed, in millimetres of filament.
+    filament: f64,
+    /// Heights at which filament was laid, in micrometres.
+    layers: std::collections::BTreeSet<i64>,
+    min: [f64; 3],
+    max: [f64; 3],
+    nozzle_celsius: Option<f64>,
+    bed_celsius: Option<f64>,
+}
+
+impl PrintSummary {
+    fn extruded(&self) -> bool {
+        self.filament > 0.0
+    }
+
+    fn lay(&mut self, from: (f64, f64), to: (f64, f64), z: f64, length: f64) {
+        if !self.extruded() {
+            self.min = [f64::INFINITY; 3];
+            self.max = [f64::NEG_INFINITY; 3];
+        }
+        self.filament += length;
+        self.layers.insert((z * 1000.0).round() as i64);
+        for (x, y) in [from, to] {
+            for (k, v) in [x, y, z].into_iter().enumerate() {
+                self.min[k] = self.min[k].min(v);
+                self.max[k] = self.max[k].max(v);
+            }
+        }
+    }
+
+    fn label(&self) -> String {
+        let filament = if self.filament >= 1000.0 {
+            format!("{:.2} m", self.filament / 1000.0)
+        } else {
+            format!("{:.1} mm", self.filament)
+        };
+        let mut text = format!(
+            "3D printer G-code | Layers: {} | Filament: {filament} | Size: {:.2} x {:.2} x {:.2} mm",
+            self.layers.len(),
+            self.max[0] - self.min[0],
+            self.max[1] - self.min[1],
+            self.max[2],
+        );
+        if let Some(t) = self.nozzle_celsius {
+            text.push_str(&format!(" | Nozzle: {t:.0} °C"));
+        }
+        if let Some(t) = self.bed_celsius {
+            text.push_str(&format!(" | Bed: {t:.0} °C"));
+        }
+        text
+    }
 }
 
 pub(crate) fn convert<R: Read>(
@@ -53,6 +120,11 @@ pub(crate) fn convert<R: Read>(
     let mut cur_y = 0.0;
     let mut cur_z = 0.0;
     let mut cur_feed = 1000.0;
+    // Extruder position and whether `E` words are relative (M83) or
+    // absolute (M82). G90/G91 set it too, as printer firmware does.
+    let mut cur_e = 0.0;
+    let mut e_relative = false;
+    let mut print = PrintSummary::default();
 
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
@@ -115,6 +187,9 @@ pub(crate) fn convert<R: Read>(
         let mut arc_j = None;
         let mut arc_r = None;
         let mut is_g92 = false;
+        let mut target_e = None;
+        let mut m_code = None;
+        let mut s_word = None;
 
         for (letter, val) in tokens {
             match letter {
@@ -127,8 +202,14 @@ pub(crate) fn convert<R: Read>(
                         3 => active_mode = 3,
                         20 => unit_scale = 25.4,
                         21 => unit_scale = 1.0,
-                        90 => is_relative = false,
-                        91 => is_relative = true,
+                        90 => {
+                            is_relative = false;
+                            e_relative = false;
+                        }
+                        91 => {
+                            is_relative = true;
+                            e_relative = true;
+                        }
                         92 => is_g92 = true,
                         _ => {}
                     }
@@ -140,11 +221,32 @@ pub(crate) fn convert<R: Read>(
                 'J' => arc_j = Some(val * unit_scale),
                 'R' => arc_r = Some(val * unit_scale),
                 'F' => cur_feed = val * unit_scale,
+                'E' => target_e = Some(val * unit_scale),
+                'M' => m_code = Some(val.round() as i32),
+                'S' => s_word = Some(val),
                 _ => {}
             }
         }
 
+        match (m_code, s_word) {
+            (Some(82), _) => e_relative = false,
+            (Some(83), _) => e_relative = true,
+            (Some(104 | 109), Some(t)) if t > 0.0 && print.nozzle_celsius.is_none() => {
+                print.nozzle_celsius = Some(t);
+            }
+            (Some(140 | 190), Some(t)) if t > 0.0 && print.bed_celsius.is_none() => {
+                print.bed_celsius = Some(t);
+            }
+            _ => {}
+        }
+        if m_code.is_some() {
+            continue;
+        }
+
         if is_g92 {
+            if let Some(e) = target_e {
+                cur_e = e;
+            }
             if let Some(x) = target_x {
                 cur_x = x;
             }
@@ -174,6 +276,13 @@ pub(crate) fn convert<R: Read>(
         } else {
             cur_z
         };
+
+        let mut pushed = 0.0;
+        let extrudes = target_e.map(|e| {
+            pushed = if e_relative { e } else { e - cur_e };
+            cur_e = if e_relative { cur_e + e } else { e };
+            pushed > 1e-9
+        });
 
         let is_arc = (active_mode == 2 || active_mode == 3)
             && (arc_i.is_some() || arc_j.is_some() || arc_r.is_some());
@@ -221,6 +330,9 @@ pub(crate) fn convert<R: Read>(
                 &mut max_y,
             );
 
+            if extrudes == Some(true) {
+                print.lay((cx - r, cy - r), (cx + r, cy + r), next_z, pushed);
+            }
             moves.push(ToolpathMove::CutArc {
                 from: (cur_x, cur_y),
                 to: (next_x, next_y),
@@ -228,6 +340,7 @@ pub(crate) fn convert<R: Read>(
                 cy,
                 clockwise,
                 z: next_z,
+                extrudes,
             });
         } else if xy_moved {
             update_bbox(
@@ -241,11 +354,15 @@ pub(crate) fn convert<R: Read>(
                     });
                 }
                 1 => {
+                    if extrudes == Some(true) {
+                        print.lay((cur_x, cur_y), (next_x, next_y), next_z, pushed);
+                    }
                     moves.push(ToolpathMove::CutLine {
                         from: (cur_x, cur_y),
                         to: (next_x, next_y),
                         z: next_z,
                         feed: cur_feed,
+                        extrudes,
                     });
                 }
                 _ => {}
@@ -282,8 +399,13 @@ pub(crate) fn convert<R: Read>(
     let page_w = (content_w * scale).max(MIN_PAGE_DIMENSION);
     let page_h = (content_h * scale).max(MIN_PAGE_DIMENSION);
 
+    let printing = print.extruded();
     let mut page = Page::new(1, page_w, page_h, "gcode");
-    page.title = "CNC Toolpath".into();
+    page.title = if printing {
+        "3D Print Toolpath".into()
+    } else {
+        "CNC Toolpath".into()
+    };
 
     let map_pt = |x: f64, y: f64| -> (f64, f64) {
         let sx = (x - min_x + margin) * scale;
@@ -358,7 +480,9 @@ pub(crate) fn convert<R: Read>(
                     meta: SourceMeta::default(),
                 });
             }
-            ToolpathMove::CutLine { from, to, .. } => {
+            ToolpathMove::CutLine {
+                from, to, extrudes, ..
+            } => {
                 let p1 = map_pt(from.0, from.1);
                 let p2 = map_pt(to.0, to.1);
                 let d = format!(
@@ -368,12 +492,19 @@ pub(crate) fn convert<R: Read>(
                     fmt_coord(p2.0),
                     fmt_coord(p2.1)
                 );
-                cut_nodes.push(Node::Path {
+                // In a print, a G1 that pushes no filament is a travel.
+                let travel = printing && extrudes != Some(true);
+                let (nodes, stroke) = if travel {
+                    (&mut rapid_nodes, &rapid_stroke)
+                } else {
+                    (&mut cut_nodes, &cut_stroke)
+                };
+                nodes.push(Node::Path {
                     id: String::new(),
                     d,
                     fill_rule: "nonzero".into(),
                     fill: Paint::None,
-                    stroke: cut_stroke.clone(),
+                    stroke: stroke.clone(),
                     transform: IDENTITY,
                     clip_id: None,
                     meta: SourceMeta::default(),
@@ -385,6 +516,7 @@ pub(crate) fn convert<R: Read>(
                 cx,
                 cy,
                 clockwise,
+                extrudes,
                 ..
             } => {
                 let p1 = map_pt(from.0, from.1);
@@ -441,12 +573,18 @@ pub(crate) fn convert<R: Read>(
                         fmt_coord(p2.1)
                     )
                 };
-                cut_nodes.push(Node::Path {
+                let travel = printing && extrudes != Some(true);
+                let (nodes, stroke) = if travel {
+                    (&mut rapid_nodes, &rapid_stroke)
+                } else {
+                    (&mut cut_nodes, &cut_stroke)
+                };
+                nodes.push(Node::Path {
                     id: String::new(),
                     d,
                     fill_rule: "nonzero".into(),
                     fill: Paint::None,
-                    stroke: cut_stroke.clone(),
+                    stroke: stroke.clone(),
                     transform: IDENTITY,
                     clip_id: None,
                     meta: SourceMeta::default(),
@@ -455,15 +593,30 @@ pub(crate) fn convert<R: Read>(
         }
     }
 
+    let (travel_id, travel_role, work_id, work_role) = if printing {
+        (
+            "travel-moves",
+            "gcode:travel",
+            "extrusion-toolpath",
+            "gcode:extrude",
+        )
+    } else {
+        (
+            "rapid-traverse",
+            "gcode:rapid",
+            "cutting-toolpath",
+            "gcode:cut",
+        )
+    };
     if !rapid_nodes.is_empty() {
         page.nodes.push(Node::Group {
-            id: "rapid-traverse".into(),
+            id: travel_id.into(),
             nodes: rapid_nodes,
             transform: IDENTITY,
             opacity: 0.75,
             clip_id: None,
             meta: SourceMeta {
-                semantic_role: "gcode:rapid".into(),
+                semantic_role: travel_role.into(),
                 ..Default::default()
             },
         });
@@ -471,13 +624,43 @@ pub(crate) fn convert<R: Read>(
 
     if !cut_nodes.is_empty() {
         page.nodes.push(Node::Group {
-            id: "cutting-toolpath".into(),
+            id: work_id.into(),
             nodes: cut_nodes,
             transform: IDENTITY,
             opacity: 1.0,
             clip_id: None,
             meta: SourceMeta {
-                semantic_role: "gcode:cut".into(),
+                semantic_role: work_role.into(),
+                ..Default::default()
+            },
+        });
+    }
+
+    if printing {
+        page.nodes.push(Node::Text {
+            id: "print-summary".into(),
+            x: 20.0,
+            y: page_h - 20.0,
+            runs: vec![TextRun {
+                text: print.label(),
+                font_family: "monospace, monospace".into(),
+                font_size: 14.0,
+                bold: true,
+                italic: false,
+                fill: Paint::solid("#94a3b8"),
+                baseline_shift: 0.0,
+                glyph_x_offsets: Vec::new(),
+                target_advance: None,
+                underline: false,
+                line_through: false,
+            }],
+            anchor: TextAnchor::Start,
+            transform: IDENTITY,
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: SourceMeta {
+                semantic_role: "gcode:print-summary".into(),
                 ..Default::default()
             },
         });
@@ -582,6 +765,77 @@ M02
         let page = &sink.0[0];
         assert_eq!(page.source_format, "gcode");
         assert!(page.nodes.len() >= 2); // workspace substrate + cutting group
+    }
+
+    fn group<'a>(page: &'a Page, id: &str) -> Option<&'a [Node]> {
+        page.nodes.iter().find_map(|node| match node {
+            Node::Group {
+                id: group_id,
+                nodes,
+                ..
+            } if group_id == id => Some(nodes.as_slice()),
+            _ => None,
+        })
+    }
+
+    fn label(page: &Page) -> Option<String> {
+        page.nodes.iter().find_map(|node| match node {
+            Node::Text { id, runs, .. } if id == "print-summary" => {
+                Some(runs.iter().map(|run| run.text.as_str()).collect())
+            }
+            _ => None,
+        })
+    }
+
+    fn convert_text(gcode: &str) -> Page {
+        let mut sink = DummySink(Vec::new());
+        let warnings =
+            convert(Cursor::new(gcode), &ConvertOptions::default(), &mut sink).expect("convert");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        sink.0.pop().unwrap()
+    }
+
+    #[test]
+    fn a_cnc_program_keeps_its_rapid_and_cutting_groups() {
+        let page = convert_text("G21 G90\nG0 X10 Y10\nG1 X20 Y10 F300\n");
+        assert_eq!(page.title, "CNC Toolpath");
+        assert_eq!(group(&page, "rapid-traverse").unwrap().len(), 1);
+        assert_eq!(group(&page, "cutting-toolpath").unwrap().len(), 1);
+        assert!(label(&page).is_none());
+    }
+
+    #[test]
+    fn a_print_draws_only_extruding_moves_solid_and_sums_them_up() {
+        let page = convert_text(
+            "M140 S60\nM104 S210\nG21\nG90\nM82\nG92 E0\nG1 Z0.2 F3000\n\
+             G1 X10 Y10 F6000\nG1 X30 Y10 E1.0\nG1 X30 Y30 E2.0\n\
+             G1 E1.2 ; retract\nG1 X50 Y50 ; travel\nG1 E2.0 ; prime\nG1 X60 Y50 E2.5\n\
+             G1 Z0.4\nG92 E0\nG1 X10 Y10\nG1 X30 Y10 E1.0\nM104 S0\n",
+        );
+        assert_eq!(page.title, "3D Print Toolpath");
+        // Three filament moves on the first layer and one on the second.
+        assert_eq!(group(&page, "extrusion-toolpath").unwrap().len(), 4);
+        // The G1 moves without filament are travels, not cuts.
+        assert_eq!(group(&page, "travel-moves").unwrap().len(), 3);
+        assert!(group(&page, "cutting-toolpath").is_none());
+        let label = label(&page).unwrap();
+        assert!(label.contains("Layers: 2"), "{label}");
+        assert!(label.contains("Filament: 3.5 mm"), "{label}");
+        assert!(label.contains("Size: 50.00 x 40.00 x 0.40 mm"), "{label}");
+        assert!(label.contains("Nozzle: 210 °C"), "{label}");
+        assert!(label.contains("Bed: 60 °C"), "{label}");
+    }
+
+    #[test]
+    fn relative_extrusion_counts_each_e_word_as_pushed_filament() {
+        let page = convert_text(
+            "G21\nG90\nM83\nG1 Z0.3\nG1 X10 Y0 E0.5\nG1 X10 Y10 E0.5\nG1 E-0.8\nG1 X0 Y0\n",
+        );
+        assert_eq!(group(&page, "extrusion-toolpath").unwrap().len(), 2);
+        assert_eq!(group(&page, "travel-moves").unwrap().len(), 1);
+        let label = label(&page).unwrap();
+        assert!(label.contains("Layers: 1"), "{label}");
+        assert!(label.contains("Filament: 1.0 mm"), "{label}");
     }
 
     #[test]

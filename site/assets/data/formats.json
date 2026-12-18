@@ -993,9 +993,9 @@
           "reverse": "A",
           "sample": "gcode",
           "note": {
-            "en": "CNC toolpaths. Reverse: G0/G1/G2 toolpath generation.",
-            "ja": "CNC 加工パスに対応。逆変換: G0/G1/G2 加工パス生成。",
-            "zh": "数控刀具路径。反向：生成 G0/G1/G2 刀具路径。"
+            "en": "CNC toolpaths. A 3D printer program (moves that push filament with E) draws only filament moves solid and travels dashed, with layers, filament length, printed size and temperatures in a label. Reverse: G0/G1/G2 toolpath generation.",
+            "ja": "CNC 加工パスに対応。3Dプリンター用（Eでフィラメントを押し出す）プログラムは押し出す移動だけを実線、移動を破線で描き、層数・フィラメント長・造形サイズ・温度をラベルに出します。逆変換: G0/G1/G2 加工パス生成。",
+            "zh": "数控刀具路径。3D 打印程序（用 E 挤出耗材的移动）只将挤出移动画为实线、空移画为虚线，并在标签中给出层数、耗材长度、打印尺寸和温度。反向：生成 G0/G1/G2 刀具路径。"
           }
         },
         {
