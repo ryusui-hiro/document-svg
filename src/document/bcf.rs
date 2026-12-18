@@ -4,23 +4,25 @@
 //! IFC models. This adapter reads only small XML metadata entries; snapshots,
 //! referenced models, document URLs and collaboration actions remain inert.
 
-use std::fs::File;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
-
-use zip::ZipArchive;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
-use crate::ooxml::zip_budget::ZipBudget;
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive};
 use crate::table::{TableAlign, TableData};
 
 const MAX_BCF_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_BCF_EXPANDED_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_BCF_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_BCF_ENTRIES: usize = 100_000;
+const BCF_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: MAX_BCF_ENTRIES,
+    entry_bytes: MAX_BCF_ENTRY_BYTES,
+    total_bytes: MAX_BCF_EXPANDED_BYTES,
+};
 const MAX_BCF_XML_EVENTS: usize = 500_000;
 const MAX_BCF_XML_NODES: usize = 300_000;
 const MAX_BCF_XML_DEPTH: usize = 96;
@@ -29,45 +31,23 @@ const MAX_BCF_ROWS: usize = 100_000;
 const MAX_BCF_DISPLAY_BYTES: usize = 512;
 
 pub(crate) fn looks_like_archive(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if metadata.len() > MAX_BCF_BYTES {
+    if std::fs::metadata(path).map_or(true, |metadata| metadata.len() > MAX_BCF_BYTES) {
         return false;
     }
-    let Ok(mut file) = File::open(path) else {
+    // Only the signature and the central directory are read.
+    let Some(package) = ZipPackage::sniff(path, BCF_ZIP_LIMITS) else {
         return false;
     };
-    let mut signature = [0_u8; 4];
-    if file.read_exact(&mut signature).is_err() || signature != [0x50, 0x4b, 0x03, 0x04] {
-        return false;
-    }
-    let Ok(bytes) = read_limited_file(path, MAX_BCF_BYTES, "BCFZIP sniff") else {
+    let Ok(entries) = package.entries() else {
         return false;
     };
-    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
-        return false;
-    };
-    if archive.len() > MAX_BCF_ENTRIES {
-        return false;
-    }
-    let mut has_version = false;
-    let mut has_markup = false;
-    for index in 0..archive.len() {
-        let Ok(entry) = archive.by_index(index) else {
-            return false;
-        };
-        let Ok(name) = entry.name() else {
-            return false;
-        };
-        let name = name.to_ascii_lowercase();
+    let names = entries.iter().map(|entry| entry.name.to_ascii_lowercase());
+    let (mut has_version, mut has_markup) = (false, false);
+    for name in names {
         has_version |= name == "bcf.version";
         has_markup |= name.ends_with("markup.bcf");
-        if has_version && has_markup {
-            return true;
-        }
     }
-    false
+    has_version && has_markup
 }
 
 struct BcfPageSink<'a> {
@@ -111,56 +91,28 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_BCF_BYTES),
         "BCFZIP input",
     )?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| Error::InvalidInput(format!("invalid BCFZIP archive: {error}")))?;
-    if archive.len() > MAX_BCF_ENTRIES {
-        return Err(Error::LimitExceeded(format!(
-            "BCFZIP entries exceed {MAX_BCF_ENTRIES}"
-        )));
-    }
+    let mut package = ZipPackage::from_reader_with_limits(Cursor::new(bytes), BCF_ZIP_LIMITS)
+        .map_err(|error| invalid_archive("BCFZIP", error))?;
     let mut summary = Summary::default();
     let mut markups = Vec::new();
     let mut has_version = false;
-    let mut expanded_bytes = 0_u64;
-    let mut budget = ZipBudget::new("BCF", MAX_BCF_ENTRY_BYTES, u64::MAX);
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|error| {
-            Error::InvalidInput(format!("invalid BCFZIP entry {index}: {error}"))
-        })?;
-        let name = entry
-            .name()
-            .map_err(|error| {
-                Error::InvalidInput(format!("invalid BCFZIP entry {index} name: {error}"))
-            })?
-            .into_owned();
+    let entries = package
+        .entries()
+        .map_err(|error| Error::InvalidInput(format!("invalid BCFZIP entry name: {error}")))?;
+    for entry in entries {
+        let name = entry.name;
         let lower = name.to_ascii_lowercase();
         if lower == "bcf.version" {
             has_version = true;
-            if entry.size() > MAX_BCF_ENTRY_BYTES {
-                return Err(Error::LimitExceeded(
-                    "BCF.version exceeds entry limit".into(),
-                ));
-            }
-            reserve_expanded(&mut expanded_bytes, entry.size())?;
-            let mut data = Vec::new();
-            entry
-                .take(MAX_BCF_ENTRY_BYTES.saturating_add(1))
-                .read_to_end(&mut data)?;
-            if data.len() as u64 > MAX_BCF_ENTRY_BYTES {
-                return Err(Error::LimitExceeded(
-                    "BCF.version exceeds entry limit".into(),
-                ));
-            }
+            let data = package.read(&name)?;
             summary.version = truncate(&String::from_utf8_lossy(&data));
         } else if lower.ends_with("project.bcfp") {
-            reserve_expanded(&mut expanded_bytes, entry.size())?;
-            let data = budget.read_entry(&mut entry, &name)?;
+            let data = package.read(&name)?;
             if let Ok(root) = parse_bcf_xml(&data, options) {
                 summary.project = first_text(&root, "Name");
             }
         } else if lower.ends_with("markup.bcf") {
-            reserve_expanded(&mut expanded_bytes, entry.size())?;
-            let data = budget.read_entry(&mut entry, &name)?;
+            let data = package.read(&name)?;
             markups.push((name, data));
         } else if lower.ends_with("snapshot.png")
             || lower.ends_with("snapshot.jpg")
@@ -293,18 +245,6 @@ pub(crate) fn convert(
     Ok(warnings)
 }
 
-fn reserve_expanded(total: &mut u64, entry_size: u64) -> Result<()> {
-    let next = total
-        .checked_add(entry_size)
-        .ok_or_else(|| Error::LimitExceeded("BCFZIP expanded entry size overflow".into()))?;
-    if next > MAX_BCF_EXPANDED_BYTES {
-        return Err(Error::LimitExceeded(format!(
-            "BCFZIP expanded entries exceed {MAX_BCF_EXPANDED_BYTES} bytes"
-        )));
-    }
-    *total = next;
-    Ok(())
-}
 fn parse_bcf_xml(bytes: &[u8], options: &ConvertOptions) -> Result<XmlElement> {
     parse_xml_tree(
         bytes,

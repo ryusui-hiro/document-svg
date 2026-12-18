@@ -783,3 +783,244 @@ fn the_command_line_indexes_checks_and_carries_annotations() {
     assert_eq!(code, 0);
     assert!(stdout.contains("\"experimental\": true"));
 }
+
+/// A one-page PDF drawing one filled rectangle, written here byte by byte:
+/// the page boxes, `/Rotate` and `/UserUnit` are the test's own.
+fn user_unit_pdf(page_entries: &str, content: &str) -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R {page_entries} >>"),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len() + 1
+        ),
+    ];
+    let mut out = b"%PDF-1.6\n".to_vec();
+    let mut offsets = Vec::new();
+    for (number, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", number + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn pdf_user_unit_keeps_the_visible_box_raw_and_the_scale_in_to_page() {
+    // #548: with /UserUnit, one PDF user space unit is not one point. The
+    // manifest keeps `visibleBox` in the page's raw user space coordinates
+    // and `unit` as "pt" (the size of the unit before /UserUnit), exactly as
+    // manifests have always been written; `toPage` carries the scale, the
+    // rotation and the box origin, and is what turns a raw length into
+    // points.
+    struct Case {
+        name: &'static str,
+        page_entries: &'static str,
+        /// The filled rectangle, x y width height in raw user space.
+        rect: [f64; 4],
+        user_unit: f64,
+        rotation: i32,
+        visible_box: [f64; 4],
+        size: [f64; 2],
+        to_page: [f64; 6],
+    }
+    let cases = [
+        // The shape of the file in the issue: 8.5 x 11 units of 72 pt.
+        Case {
+            name: "original",
+            page_entries: "/MediaBox [0 0 8.5 11] /UserUnit 72",
+            rect: [1.0, 2.0, 3.0, 4.0],
+            user_unit: 72.0,
+            rotation: 0,
+            visible_box: [0.0, 0.0, 8.5, 11.0],
+            size: [612.0, 792.0],
+            to_page: [72.0, 0.0, 0.0, -72.0, 0.0, 792.0],
+        },
+        // The same page in the default unit: the box is already in points.
+        Case {
+            name: "default-unit",
+            page_entries: "/MediaBox [0 0 612 792]",
+            rect: [72.0, 144.0, 216.0, 288.0],
+            user_unit: 1.0,
+            rotation: 0,
+            visible_box: [0.0, 0.0, 612.0, 792.0],
+            size: [612.0, 792.0],
+            to_page: [1.0, 0.0, 0.0, -1.0, 0.0, 792.0],
+        },
+        // Turned, cropped away from the origin, and scaled.
+        Case {
+            name: "rotated-nonzero-origin",
+            page_entries: "/MediaBox [0 0 10 12] /CropBox [1 2 7.5 10] /Rotate 90 /UserUnit 72",
+            rect: [2.0, 3.0, 3.0, 4.0],
+            user_unit: 72.0,
+            rotation: 90,
+            visible_box: [1.0, 2.0, 7.5, 10.0],
+            size: [576.0, 468.0],
+            to_page: [0.0, 72.0, 72.0, 0.0, -144.0, -72.0],
+        },
+        Case {
+            name: "rotated-270-fractional-unit",
+            page_entries: "/MediaBox [-20 -30 180 270] /CropBox [-10 -20 150 220] /Rotate 270 /UserUnit 2.5",
+            rect: [20.0, 40.0, 60.0, 80.0],
+            user_unit: 2.5,
+            rotation: 270,
+            visible_box: [-10.0, -20.0, 150.0, 220.0],
+            size: [600.0, 400.0],
+            to_page: [0.0, -2.5, -2.5, 0.0, 550.0, 375.0],
+        },
+    ];
+    for case in cases {
+        let name = case.name;
+        let [rx, ry, rw, rh] = case.rect;
+        let bytes = user_unit_pdf(
+            case.page_entries,
+            &format!("0 0 1 rg {rx} {ry} {rw} {rh} re f"),
+        );
+        let document = sdk::index_bytes(
+            &format!("{name}.pdf"),
+            &bytes,
+            &ConvertOptions::default(),
+            IndexOptions::default(),
+        )
+        .unwrap();
+        let page = &document.manifest.pages[0];
+        assert_eq!([page.width, page.height], case.size, "{name}");
+
+        // The serialized source space: the fields and labels manifests have
+        // always had, nothing renamed, relabelled or added.
+        let value = serde_json::to_value(&document.manifest).unwrap();
+        let space = &value["pages"][0]["sourceSpace"];
+        let mut keys: Vec<&str> = space
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["name", "rotation", "toPage", "unit", "visibleBox"],
+            "{name}"
+        );
+        assert_eq!(space["name"], "pdf-user-space", "{name}");
+        assert_eq!(space["unit"], "pt", "{name}");
+        assert_eq!(space["rotation"], case.rotation, "{name}");
+        assert_eq!(space["visibleBox"], json!(case.visible_box), "{name}");
+        let to_page = page.source_space.as_ref().unwrap().to_page;
+        for (got, want) in to_page.iter().zip(case.to_page) {
+            assert!((got - want).abs() < 1e-9, "{name}: toPage {to_page:?}");
+        }
+        // A reader of the manifest alone (an older binding, another
+        // language) gets the same page back.
+        let reread: sdk::DocumentManifest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(reread.pages[0].source_space, page.source_space, "{name}");
+
+        // The scale of `toPage` is the page's /UserUnit: points per raw
+        // unit. It is 1 only when the label "pt" is also the size of one
+        // raw coordinate.
+        let [a, b, c, d, ..] = to_page;
+        let scale = (a * d - b * c).abs().sqrt();
+        assert!((scale - case.user_unit).abs() < 1e-9, "{name}: {scale}");
+
+        // The raw box, taken through the full matrix, is the page: its
+        // corners land on the corners of 0,0..width,height in points. The
+        // raw spans alone are not the page size unless the scale is 1.
+        let [x0, y0, x1, y1] = case.visible_box;
+        let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            .map(|corner| sdk::geometry::apply(to_page, corner));
+        let low = |axis: usize| corners.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);
+        let high = |axis: usize| corners.iter().map(|p| p[axis]).fold(f64::MIN, f64::max);
+        for (got, want) in [
+            (low(0), 0.0),
+            (low(1), 0.0),
+            (high(0), page.width),
+            (high(1), page.height),
+        ] {
+            assert!((got - want).abs() < 1e-9, "{name}: corners {corners:?}");
+        }
+        let raw_spans = [x1 - x0, y1 - y0];
+        let page_spans = if case.rotation % 180 == 0 {
+            [page.width, page.height]
+        } else {
+            [page.height, page.width]
+        };
+        for (raw, points) in raw_spans.iter().zip(page_spans) {
+            assert!((raw * scale - points).abs() < 1e-9, "{name}");
+        }
+
+        // The rectangle the content stream filled, given in raw source
+        // coordinates, is where the converter drew it.
+        let elements = &document.pages[0].elements;
+        let selector: Selector = serde_json::from_value(json!({
+            "type": "RectSelector", "space": "source",
+            "x": rx, "y": ry, "width": rw, "height": rh
+        }))
+        .unwrap();
+        let resolved = sdk::resolve::resolve_selector(&selector, page, elements);
+        assert_eq!(resolved.status, ResolutionStatus::Resolved, "{name}");
+        let drawn = elements.element("pdf-path-1-1").unwrap().bbox.unwrap();
+        let error = resolved.bbox.unwrap().max_edge_distance(&drawn);
+        assert!(error <= 0.5, "{name}: {error} pt off");
+        assert!(
+            (drawn.width * drawn.height - rw * rh * scale * scale).abs() < 0.5,
+            "{name}: {drawn:?}"
+        );
+
+        // source -> normalized -> source, through the JSON functions the
+        // Node.js, Python and WebAssembly bindings call: the box corners
+        // are the corners of 0..1, and every point comes back.
+        let as_json = sdk::json::document_value(&document);
+        let page_id = page.page_id.as_str();
+        let points = [
+            [x0, y0],
+            [x1, y1],
+            [rx, ry],
+            [rx + rw, ry + rh],
+            [(x0 + x1) / 2.0, (y0 * 3.0 + y1) / 4.0],
+        ];
+        for point in points {
+            let normalized =
+                sdk::json::map_point(&as_json, page_id, point, "source", "normalized", None)
+                    .unwrap();
+            for value in normalized {
+                assert!((-1e-9..=1.0 + 1e-9).contains(&value), "{name}: {value}");
+            }
+            let again =
+                sdk::json::map_point(&as_json, page_id, normalized, "normalized", "source", None)
+                    .unwrap();
+            assert!(
+                sdk::geometry::distance(point, again) < 1e-9,
+                "{name}: {point:?} came back as {again:?}"
+            );
+            // The same through page points.
+            let in_points =
+                sdk::json::map_point(&as_json, page_id, point, "source", "page-pt", None).unwrap();
+            assert!(
+                sdk::geometry::distance(in_points, sdk::geometry::apply(to_page, point)) < 1e-9,
+                "{name}"
+            );
+        }
+        let corner =
+            sdk::json::map_point(&as_json, page_id, [x0, y0], "source", "normalized", None)
+                .unwrap();
+        assert!(
+            corner
+                .iter()
+                .all(|v| v.abs() < 1e-9 || (v - 1.0).abs() < 1e-9),
+            "{name}: {corner:?}"
+        );
+    }
+}

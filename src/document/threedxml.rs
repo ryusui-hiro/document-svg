@@ -13,7 +13,7 @@ use crate::convert::{ConvertOptions, PageConsumer};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
-use crate::ooxml::ZipPackage;
+use crate::ooxml::{ZipLimits, ZipPackage};
 use crate::table::{TableAlign, TableData};
 
 const MAX_3DXML_BYTES: u64 = 512 * 1024 * 1024;
@@ -64,7 +64,8 @@ pub(crate) fn looks_like_archive(path: &Path) -> bool {
     {
         return false;
     }
-    let Ok(mut package) = ZipPackage::open(path, MAX_3DXML_XML_BYTES) else {
+    let Some(mut package) = ZipPackage::sniff(path, ZipLimits::per_entry(MAX_3DXML_XML_BYTES))
+    else {
         return false;
     };
     ["Manifest.xml", "_3DXML/Manifest.xml", "manifest.xml"]

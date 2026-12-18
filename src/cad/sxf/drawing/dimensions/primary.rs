@@ -7,6 +7,20 @@ use super::{
     CALLOUTS, Exchange, HashMap, Instance, Member, Param, Walk, annotated_curve, styled_parts,
 };
 
+/// The graphical dimensions AP202 lets a `dimension_callout_relationship`
+/// relate to a structured value, limited to the five SXF dimension
+/// features (linear, arc length, angle, radius, diameter). Ordinate and
+/// leader-directed dimensions are not SXF features and stay unpaired.
+const PAIRED_DIMENSIONS: &[&str] = &[
+    "LINEAR_DIMENSION",
+    "ANGULAR_DIMENSION",
+    "RADIUS_DIMENSION",
+    "DIAMETER_DIMENSION",
+    "CURVE_DIMENSION",
+];
+/// Radius and diameter dimensions have a dimension line and arrows only.
+const WITHOUT_PROJECTIONS: &[&str] = &["RADIUS_DIMENSION", "DIAMETER_DIMENSION"];
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Pair {
     pub relationship: u64,
@@ -109,10 +123,7 @@ impl Walk<'_> {
             return None;
         };
         let actual = self.r.get(pair.dimension).ok()?;
-        let kind = super::name_in(
-            actual,
-            &["LINEAR_DIMENSION", "ANGULAR_DIMENSION", "RADIUS_DIMENSION"],
-        )?;
+        let kind = super::name_in(actual, PAIRED_DIMENSIONS)?;
         let members = contents(
             actual,
             &[
@@ -175,7 +186,7 @@ impl Walk<'_> {
                     self.placed_curve(source, units)?;
                     curve = Some(id);
                 }
-                Member::Curve(_, "PROJECTION_CURVE") if kind != "RADIUS_DIMENSION" => {
+                Member::Curve(_, "PROJECTION_CURVE") if !WITHOUT_PROJECTIONS.contains(&kind) => {
                     self.placed_curve(source, units)?;
                     projections += 1
                 }

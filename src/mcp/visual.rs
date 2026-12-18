@@ -376,3 +376,131 @@ pub(super) fn tools() -> Vec<Value> {
         _ => unreachable!("the drawing tools are a list"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn composes_a_visual_spec_and_explains_a_bad_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let spec = json!({
+            "version": "1.0",
+            "canvas": {"width": 300, "height": 120},
+            "elements": [
+                {"id": "a", "type": "shape", "text": "入力 Input"},
+                {"id": "b", "type": "shape", "text": "Output"},
+                {"id": "ab", "type": "connector", "from": "a", "to": "b"}
+            ],
+            "placement": {"a": {"x": 10, "y": 30}, "b": {"x": 190, "y": 30}}
+        });
+        let mut broken = spec.clone();
+        broken["elements"][2]["to"] = json!("nowhere");
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "compose_visual",
+                    json!({"spec": spec, "output": "out", "formats": ["svg", "pptx"],
+                    "changes": [{"op": "set_text", "id": "b", "text": "出力"}]}),
+                ),
+                call(
+                    2,
+                    "compose_visual",
+                    json!({"spec": broken, "output": "out"}),
+                ),
+                call(
+                    3,
+                    "compose_visual",
+                    json!({"spec": spec, "output": "../elsewhere"}),
+                ),
+                call(
+                    4,
+                    "compose_visual",
+                    json!({"spec": spec, "check_only": true}),
+                ),
+            ],
+        );
+        let drawn = &replies[0]["result"];
+        assert_eq!(drawn["isError"], false, "{drawn}");
+        let svg = std::fs::read_to_string(folder.path().join("out/diagram.svg")).unwrap();
+        assert!(svg.contains("出力") && svg.contains("id=\"ab\""));
+        assert!(folder.path().join("out/diagram.pptx").is_file());
+        assert!(folder.path().join("out/diagram.sidecar.json").is_file());
+        let report: Value =
+            serde_json::from_str(drawn["content"][1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(report["outputs"][1]["format"], "pptx");
+        let refused = &replies[1]["result"];
+        assert_eq!(refused["isError"], true);
+        let text = refused["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("undefined-id") && text.contains("nowhere"),
+            "{text}"
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(
+            replies[3]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("valid")
+        );
+    }
+
+    #[test]
+    fn renders_a_production_template_from_records() {
+        let folder = tempfile::tempdir().unwrap();
+        let template = json!({
+            "template_version": "1.0", "id": "card", "record_id": "sku", "locale": "en-US",
+            "fields": {"sku": {"required": true}, "name": {}, "price": {"type": "money", "currency": "USD", "required": true}},
+            "spec": {"version": "1.0", "elements": [
+                {"id": "name", "type": "text", "text": "{{name}}"},
+                {"id": "price", "type": "text", "text": "{{price}}"}
+            ], "placement": {"name": {"x": 10, "y": 10, "width": 200, "height": 30}, "price": {"x": 10, "y": 50, "width": 200, "height": 30}}},
+            "channels": {"square": {"canvas": {"width": 300, "height": 300}, "formats": ["svg"]}}
+        });
+        let records = json!([{"sku": "A-1", "name": "Tea", "price": 3.5}, {"sku": "A-2", "name": "No price"}]);
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "render_template",
+                    json!({"template": template, "data": records, "output": "out"}),
+                ),
+                call(
+                    2,
+                    "render_template",
+                    json!({"template": template, "data": records, "check_only": true}),
+                ),
+                call(
+                    3,
+                    "render_template",
+                    json!({"template": template, "data": records, "output": "../elsewhere"}),
+                ),
+            ],
+        );
+        let drawn = &replies[0]["result"];
+        assert_eq!(drawn["isError"], false, "{drawn}");
+        let svg = std::fs::read_to_string(folder.path().join("out/A-1/square.svg")).unwrap();
+        assert!(svg.contains("$3.50"));
+        assert!(!folder.path().join("out/A-2").exists());
+        let manifest: Value =
+            serde_json::from_str(drawn["content"][1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(manifest["summary"]["written"], 1);
+        assert_eq!(manifest["summary"]["failed"], 1);
+        let checked = &replies[1]["result"];
+        assert_eq!(checked["isError"], true);
+        assert!(
+            checked["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("missing-field")
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+}

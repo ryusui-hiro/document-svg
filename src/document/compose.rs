@@ -78,12 +78,13 @@ pub(crate) fn looks_like_yaml_prefix(prefix: &[u8]) -> bool {
 }
 
 /// Detect a Compose JSON document conservatively to avoid claiming generic
-/// configuration objects which merely happen to have a `services` key.
+/// configuration objects which merely happen to have a `services` key:
+/// `services` must be a key of the root object, where the Compose
+/// specification puts it, and some service attribute must appear. A
+/// `services` key inside another object is ordinary data.
 pub(crate) fn looks_like_json_prefix(prefix: &[u8]) -> bool {
     let text = String::from_utf8_lossy(prefix);
-    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    trimmed.starts_with('{')
-        && text.contains("\"services\"")
+    crate::document::json::has_top_level_key(prefix, "services")
         && [
             "\"image\"",
             "\"build\"",

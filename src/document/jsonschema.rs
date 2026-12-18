@@ -22,10 +22,21 @@ const MAX_SCHEMA_ROWS: usize = 200_000;
 const MAX_SCHEMA_STRING_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SCHEMA_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
+/// Whether a JSON prefix looks like a JSON Schema: a `$schema` dialect, or a
+/// `title` beside `properties`, `$defs` or `definitions`.
+///
+/// Those keys are only hints, and OpenAPI and AsyncAPI documents carry them
+/// too (`info.title`, component schemas with `properties` or `$schema`).
+/// Such a document says what it is with a root `openapi`, `swagger` or
+/// `asyncapi` field, so a prefix that has one is never a JSON Schema,
+/// whichever order the checks are tried in.
 pub(crate) fn looks_like_json_prefix(prefix: &[u8]) -> bool {
     let text = String::from_utf8_lossy(prefix);
     let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    if !trimmed.starts_with('{') {
+    if !trimmed.starts_with('{')
+        || crate::document::openapi::looks_like_json_prefix(prefix)
+        || crate::document::asyncapi::looks_like_json_prefix(prefix)
+    {
         return false;
     }
     let has_schema = text.contains("\"$schema\"")
@@ -36,10 +47,20 @@ pub(crate) fn looks_like_json_prefix(prefix: &[u8]) -> bool {
     has_schema || (text.contains("\"title\"") && has_schema_shape)
 }
 
+/// Whether a YAML prefix looks like a JSON Schema: a root `$schema` naming
+/// json-schema.org, or root `properties` or `$defs` beside a `type`.
+///
+/// As with [`looks_like_json_prefix`], an OpenAPI or AsyncAPI document
+/// (a root `openapi`, `swagger` or `asyncapi` key) is never a JSON Schema.
 pub(crate) fn looks_like_yaml_prefix(prefix: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(prefix) else {
         return false;
     };
+    if crate::document::openapi::looks_like_yaml_prefix(prefix)
+        || crate::document::asyncapi::looks_like_yaml_prefix(prefix)
+    {
+        return false;
+    }
     let schema = text.lines().any(|line| {
         let trimmed = line.trim();
         let indent = line.len() - line.trim_start().len();

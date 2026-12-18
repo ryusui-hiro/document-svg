@@ -27,13 +27,13 @@ const HTTP_METHODS: &[&str] = &[
     "get", "put", "post", "delete", "options", "head", "patch", "trace", "connect",
 ];
 
+/// Whether a JSON prefix is an OpenAPI or Swagger description: its root
+/// object has the `openapi` (3.x) or `swagger` (2.0) version field that
+/// every such document must carry.
 pub(crate) fn looks_like_json_prefix(prefix: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(prefix);
-    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    if !trimmed.starts_with('{') {
-        return false;
-    }
-    has_version_key(trimmed)
+    crate::document::json::top_level_keys(prefix)
+        .iter()
+        .any(|key| *key == b"openapi" || *key == b"swagger")
 }
 
 pub(crate) fn looks_like_yaml_prefix(prefix: &[u8]) -> bool {
@@ -47,13 +47,6 @@ pub(crate) fn looks_like_yaml_prefix(prefix: &[u8]) -> bool {
         }
         let indent = line.len() - line.trim_start().len();
         indent == 0 && (trimmed.starts_with("openapi:") || trimmed.starts_with("swagger:"))
-    })
-}
-
-fn has_version_key(text: &str) -> bool {
-    text.lines().take(80).any(|line| {
-        let line = line.trim_start();
-        line.starts_with("\"openapi\"") || line.starts_with("\"swagger\"")
     })
 }
 

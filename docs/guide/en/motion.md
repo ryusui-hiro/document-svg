@@ -122,6 +122,8 @@ Use a new or empty directory. Only after every PNG succeeds does `--index` publi
 
 Use each entry's one-based `sequence`, numeric `seconds`, relative `png` and byte `sha256`, not the rounded filename. Explicit `--at` keeps order and repeats. Otherwise the rate comes from the motion or an override such as `--fps 24` (not with `--at`). These are sample times in the edited state, not video timestamps or display intervals. The index records both input-file hashes, the state and loop, canvas, render options (including replacement text) and notes. Review before sharing. No video is encoded or uploaded.
 
+The index follows `schemas/motion-frame-index-1.0.schema.json` (`docsvg motion schema --frame-index`). `seconds` is written as the shortest decimal that reads back to the exact time drawn, so `--at` with that value draws the same PNG; at `--fps 3` the second frame is `0.3333333333333333` while its name shows `0.333s`. `sampling` is `{"mode":"fps","fps":…,"source":"motion"|"override"}` for evenly spaced samples or `{"mode":"explicit"}` for `--at`, which records no rate: a video length or frame rate is never derived from explicit seconds. `generator` names the docsvg version (pixels can also change with the installed fonts), and `edit_notes` says what each edit changed, such as how many uses of a colour were recoloured. Without `--index`, the PNG names, pixels and output are unchanged.
+
 ### Check feedback against a frame index {#review}
 
 Use the index above to make a template. Put this object in its empty `observations` array, then run the second command.

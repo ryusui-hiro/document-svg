@@ -33,7 +33,7 @@ anchors/drawing/
 - For each page: `width`, `height`, `viewBox` and the matrices between [coordinate spaces](#spaces).
 - `sourceLocators`: which source references the format's reader recorded, and how many elements carry one.
 
-Each element in `page-NNNN.elements.json` has an `elementId` (the SVG `id`), its `parentId`, `paintOrder`, `role`, `sourceId`, a `bbox` in page points (and a `quad` for turned text and pictures), its page `transform`, whether it is `visible`, its clip, and for text the `text` and its `textRange` in the page text. Text boxes are estimated and marked `approximate`.
+Each element in `page-NNNN.elements.json` has an `elementId` (the SVG `id`), its `parentId`, `paintOrder`, `role`, `sourceId`, a `bbox` in page points (and a `quad` for turned text and pictures), its page `transform`, whether it is `visible`, its clip, and for text the `text` and its `textRange` in the page text. Text boxes are estimated and marked `approximate`. A text element has `continuesPreviousText: true` when the source drew it as the continuation of the text element before it: the next string of the same PDF `TJ` operator, in the same size and direction, on the same baseline, starting where the previous string ended (between 0.15 of the font size before and 0.05 after). Elements that are merely close or on one line are not marked.
 
 ## Write annotations {#write}
 
@@ -127,6 +127,8 @@ valve-note Resolved on page-0001 at 158.0,284.0 16.2x65.4 pt [pdf-text-1-6]
 | `svg-user` | The page SVG's user units. |
 | `pixel` | Pixels of a drawn page; give `viewport` with the CSS `width`, `height` and `devicePixelRatio` it was taken in, so zoom and HiDPI screens do not move it. |
 | `source` | The source's own space: PDF user space (before `/Rotate` and the CropBox), the input SVG's `viewBox` units, DXF drawing units. |
+
+The manifest's `sourceSpace` describes that space for a page. Its `toPage` matrix is the whole conversion to page points. On a PDF page with `/UserUnit` (one user space unit is not 1 pt), `visibleBox` stays in the file's raw coordinates and `unit` stays `"pt"`, a label rather than a conversion factor: an 8.5 × 11 unit page with `/UserUnit 72` has `visibleBox: [0, 0, 8.5, 11]`, `toPage: [72, 0, 0, -72, 0, 792]` and is 612 × 792 pt. Take lengths in points from `toPage` (or from the page's `width` and `height`), not from `visibleBox` and `unit` alone.
 
 ```json
 { "type": "PointSelector", "space": "pixel",

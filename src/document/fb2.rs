@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::BufReader;
 use std::path::Path;
 
 use base64::Engine;
@@ -19,10 +19,18 @@ use quick_xml::events::Event;
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{HtmlBlock, InlineHtmlImage, render_blocks_to_pages_with_warnings};
 use crate::error::{Error, Result};
-use crate::ooxml::{local_name, sniff_image_mime};
+use crate::ooxml::{ZipLimits, ZipPackage, invalid_archive, local_name, sniff_image_mime};
 use crate::table::{TableAlign, TableData};
 
 const MAX_FB2_INPUT_BYTES: u64 = 128 * 1024 * 1024;
+/// A `.fb2.zip` holds one FB2 document, read whole; the document and the
+/// total are both bounded by the input limit (`MAX_FB2_INPUT_BYTES`, or less
+/// when the options say so).
+const FB2_ZIP_LIMITS: ZipLimits = ZipLimits {
+    entries: 10_000,
+    entry_bytes: MAX_FB2_INPUT_BYTES,
+    total_bytes: MAX_FB2_INPUT_BYTES,
+};
 const MAX_FB2_XML_DEPTH: usize = 256;
 const MAX_FB2_BINARY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_FB2_TOTAL_BINARY_BYTES: usize = 32 * 1024 * 1024;
@@ -86,19 +94,17 @@ pub(crate) fn convert(
                 "FictionBook ZIP input exceeds maximum bytes ({input_limit})"
             )));
         }
-        let mut archive =
-            zip::ZipArchive::new(BufReader::new(File::open(path)?)).map_err(|error| {
-                Error::InvalidInput(format!("invalid FictionBook ZIP archive: {error}"))
-            })?;
-        if archive.len() > 10_000 {
-            return Err(Error::LimitExceeded(
-                "FictionBook ZIP archive contains more than 10,000 entries".into(),
-            ));
-        }
+        let limits = ZipLimits {
+            entry_bytes: input_limit,
+            total_bytes: input_limit,
+            ..FB2_ZIP_LIMITS
+        };
+        let mut package =
+            ZipPackage::from_reader_with_limits(BufReader::new(File::open(path)?), limits)
+                .map_err(|error| invalid_archive("FictionBook", error))?;
         let mut selected = None;
-        for index in 0..archive.len() {
-            let entry = archive.by_index(index)?;
-            let name = entry.name()?;
+        for entry in package.entries()? {
+            let name = entry.name;
             if name.len() > 4096
                 || name.starts_with('/')
                 || name.contains('\\')
@@ -108,31 +114,19 @@ pub(crate) fn convert(
                     "FictionBook ZIP contains an unsafe entry name".into(),
                 ));
             }
-            if !entry.is_dir() && name.to_ascii_lowercase().ends_with(".fb2") {
+            if !entry.is_dir && name.to_ascii_lowercase().ends_with(".fb2") {
                 if selected.is_some() {
                     return Err(Error::InvalidInput(
                         "FictionBook ZIP must contain exactly one FB2 document".into(),
                     ));
                 }
-                selected = Some(index);
+                selected = Some(name);
             }
         }
-        let index = selected.ok_or_else(|| {
+        let name = selected.ok_or_else(|| {
             Error::InvalidInput("FictionBook ZIP contains no .fb2 document".into())
         })?;
-        let mut entry = archive.by_index(index)?;
-        if entry.size() > input_limit {
-            return Err(Error::LimitExceeded(format!(
-                "FictionBook ZIP document exceeds maximum bytes ({input_limit})"
-            )));
-        }
-        let mut bytes = Vec::new();
-        Read::take(&mut entry, input_limit.saturating_add(1)).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > input_limit {
-            return Err(Error::LimitExceeded(format!(
-                "FictionBook ZIP document exceeds maximum bytes ({input_limit})"
-            )));
-        }
+        let bytes = package.read(&name)?;
         let xml = String::from_utf8(bytes).map_err(|error| {
             Error::InvalidInput(format!("FictionBook ZIP document is not UTF-8: {error}"))
         })?;

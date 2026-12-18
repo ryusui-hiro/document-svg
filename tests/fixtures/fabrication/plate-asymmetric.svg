@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="60mm" viewBox="0 0 120 60">
+  <title>Asymmetric 120 x 60 mm plate: the top right corner cut 20 x 15 mm, one round hole of 10 mm at (30, 38) from the top left</title>
+  <path id="plate" d="M0 0 H100 L120 15 V60 H0 Z" fill="#ccc" stroke="#000" stroke-width="0.2"/>
+  <circle id="hole" cx="30" cy="38" r="5" fill="#fff" stroke="#000" stroke-width="0.2"/>
+</svg>

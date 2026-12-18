@@ -206,15 +206,7 @@ pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_valu
 }
 
 fn parse_hex_rgb(color: &str) -> Option<[f64; 3]> {
-    let color = color.trim_start_matches('#');
-    if color.len() != 6 {
-        return None;
-    }
-    Some([
-        f64::from(u8::from_str_radix(&color[0..2], 16).ok()?) / 255.0,
-        f64::from(u8::from_str_radix(&color[2..4], 16).ok()?) / 255.0,
-        f64::from(u8::from_str_radix(&color[4..6], 16).ok()?) / 255.0,
-    ])
+    Some(crate::svg::color::parse_rrggbb(color)?.map(|channel| f64::from(channel) / 255.0))
 }
 
 fn rgb_to_hsl(rgb: [f64; 3]) -> (f64, f64, f64) {

@@ -17,14 +17,16 @@ use crate::convert::{ConvertOptions, PageConsumer};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
 use crate::ooxml::{
-    ZipPackage, attribute, decode_xml_reference, local_name, resolve_part_target, sniff_image_mime,
+    ZipLimits, ZipPackage, attribute, decode_xml_reference, local_name, resolve_part_target,
+    sniff_image_mime,
 };
 use crate::table::{TableAlign, TableData};
 
 const ODS_MIMETYPE_LIMIT: u64 = 256;
 
 pub(crate) fn looks_like_legacy_calc_archive(path: &Path) -> bool {
-    let Ok(mut package) = ZipPackage::open(path, ODS_MIMETYPE_LIMIT) else {
+    let Some(mut package) = ZipPackage::sniff(path, ZipLimits::per_entry(ODS_MIMETYPE_LIMIT))
+    else {
         return false;
     };
     let Ok(mimetype) = package.read_limited("mimetype", ODS_MIMETYPE_LIMIT) else {

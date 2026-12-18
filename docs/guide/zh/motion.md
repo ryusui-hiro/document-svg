@@ -122,6 +122,8 @@ Rust 中对应 `Motion::set_speed`、`Motion::set_amplitude`、`recolor` 和 `re
 
 文件名中的秒数已舍入。请使用每帧的 `sequence`（从 1 开始）、`seconds`（秒数）、`png`（相对路径）和 `sha256`（文件哈希）。`--at` 保留指定顺序和重复时刻。否则使用动作文件的帧率，或通过 `--fps 24` 覆盖（与 `--at` 互斥）。这些是编辑后状态的采样时刻，不是视频的 PTS 或显示区间。索引还包括两个输入文件的哈希、状态、循环、画布、包含替换文本的渲染设置和说明。共享前请检查内容。不会编码视频或上传文件。
 
+索引格式见 `schemas/motion-frame-index-1.0.schema.json`（`docsvg motion schema --frame-index`）。`seconds` 以能精确读回绘制时刻的最短十进制写出，把该值传给 `--at` 会得到相同的 PNG；`--fps 3` 的第 2 帧文件名显示 `0.333s`，索引中为 `0.3333333333333333`。`sampling` 在等间隔时为 `{"mode":"fps","fps":…,"source":"motion"|"override"}`，使用 `--at` 时为 `{"mode":"explicit"}`，不会从显式时刻推断帧率或视频长度。`generator` 记录绘制所用的 docsvg 版本（像素也会因已安装的字体而变化），`edit_notes` 记录每项编辑的结果，例如替换了多少处颜色。不加 `--index` 时，PNG 文件名、像素和输出均不变。
+
 ### 对照帧索引检查意见 {#review}
 
 用上面的索引生成模板。将以下对象放进空的 `observations` 数组，再运行第二条命令。

@@ -466,3 +466,135 @@ pub(super) fn layered_asset_tool() -> Value {
         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::json;
+
+    use super::super::tests::{call, session};
+
+    #[test]
+    fn works_with_a_layered_asset_inside_its_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered/icon");
+        for name in ["icon.layers.json", "icon.png", "ring.svg", "spark.png"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "layered_asset", json!({"path": "icon.layers.json"})),
+                call(
+                    2,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "preview"}),
+                ),
+                call(
+                    3,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "extract", "id": "ring", "fit": true}),
+                ),
+                call(
+                    4,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "export", "output": "icon.pptx",
+                    "edits": [{"op": "recolor", "id": "plate", "to": "#073b4c"}]}),
+                ),
+                call(
+                    5,
+                    "layered_asset",
+                    json!({"path": "../outside.layers.json"}),
+                ),
+                call(
+                    6,
+                    "layered_asset",
+                    json!({"document": {"layerAsset": "1.0", "canvas": {"width": 4, "height": 4},
+                    "structure": "authored", "assets": {"far": {"kind": "raster", "href": "https://example.com/a.png", "role": "authored"}},
+                    "layers": [{"id": "a", "kind": "image", "asset": "far"}]}}),
+                ),
+            ],
+        );
+        let text = |i: usize| {
+            replies[i]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(
+            text(0).contains("5 layer(s), inferred structure; valid"),
+            "{}",
+            text(0)
+        );
+        assert_eq!(replies[1]["result"]["content"][1]["type"], "image");
+        assert!(
+            text(1).contains("Stays a picture (not vectorized): spark"),
+            "{}",
+            text(1)
+        );
+        assert!(
+            replies[2]["result"]["content"][1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("ring--fill")
+        );
+        assert!(text(3).contains("Wrote"), "{}", text(3));
+        assert!(folder.path().join("icon.pptx").exists());
+        assert_eq!(replies[4]["result"]["isError"], true);
+        assert!(text(5).contains("external-reference"), "{}", text(5));
+        // The source picture is untouched.
+        assert_eq!(
+            std::fs::read(folder.path().join("icon.png")).unwrap(),
+            std::fs::read(fixtures.join("icon.png")).unwrap()
+        );
+    }
+
+    #[test]
+    fn exports_conditions_and_composites_inside_the_roots() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="product" x="40" y="10" width="20" height="30" fill="#963"/><rect id="logo" x="2" y="2" width="10" height="6" fill="#0a5"/></svg>"##;
+        std::fs::write(folder.path().join("layout.svg"), svg).unwrap();
+        image::RgbaImage::from_pixel(200, 100, image::Rgba([9, 9, 9, 255]))
+            .save(folder.path().join("generated.png"))
+            .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "condition_export",
+                    json!({"path": "layout.svg", "output": "cond", "select": ["product"],
+                     "regions": [{"name": "margin", "x": 70, "y": 30, "width": 25, "height": 15}],
+                     "protect": ["logo"], "width": 100, "height": 50}),
+                ),
+                call(
+                    2,
+                    "condition_composite",
+                    json!({"generated": "generated.png", "conditions": "cond", "output": "final.png"}),
+                ),
+                call(
+                    3,
+                    "condition_export",
+                    json!({"path": "layout.svg", "output": "/elsewhere/cond"}),
+                ),
+            ],
+        );
+        let export = &replies[0]["result"];
+        assert_eq!(export["isError"], false, "{export}");
+        let text = export["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("1 = product, 2 = margin"), "{text}");
+        assert_eq!(export["content"][1]["type"], "image");
+        assert!(folder.path().join("cond/id-mask.png").is_file());
+        let composite = &replies[1]["result"];
+        assert_eq!(composite["isError"], false, "{composite}");
+        let picture = image::open(folder.path().join("final.png"))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(*picture.get_pixel(10, 8), image::Rgba([0, 170, 85, 255]));
+        assert_eq!(*picture.get_pixel(100, 50), image::Rgba([9, 9, 9, 255]));
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+}

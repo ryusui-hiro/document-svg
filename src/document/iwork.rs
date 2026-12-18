@@ -13,7 +13,7 @@ use std::path::Path;
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::document::html::{HtmlBlock, render_blocks_to_pages};
 use crate::error::{Error, Result};
-use crate::ooxml::ZipPackage;
+use crate::ooxml::{ZipLimits, ZipPackage};
 use crate::table::{TableAlign, TableData};
 
 const MAX_IWORK_BYTES: u64 = 512 * 1024 * 1024;
@@ -76,7 +76,7 @@ pub(crate) fn looks_like_archive(path: &Path) -> bool {
     {
         return false;
     }
-    let Ok(mut package) = ZipPackage::open(path, 32 * 1024 * 1024) else {
+    let Some(mut package) = ZipPackage::sniff(path, ZipLimits::per_entry(32 * 1024 * 1024)) else {
         return false;
     };
     package.entry_count() <= MAX_IWORK_ENTRIES

@@ -1086,3 +1086,270 @@ fn decimal_percentages_support_the_rate_not_the_pieces() {
         ["rate0", "rate3", "rate5", "rate7"]
     );
 }
+
+/// A one-page PDF in Helvetica 10 pt with this content stream.
+fn pdf_with_content(content: &str) -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 220] /Contents 4 0 R \
+         /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_string(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_string(),
+    ];
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (number, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend(format!("{} 0 obj\n{object}\nendobj\n", number + 1).bytes());
+    }
+    let xref = pdf.len();
+    pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+    for offset in offsets {
+        pdf.extend(format!("{offset:010} 00000 n \n").bytes());
+    }
+    pdf.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .bytes(),
+    );
+    pdf
+}
+
+#[test]
+fn a_number_one_pdf_operator_draws_in_pieces_is_read_whole() {
+    // The first line is how a kerned "(2,05 %)" is written: the digits are
+    // strings of one TJ array, a hundredth of the font size apart, and the
+    // unit comes from other operators. The lines under it look alike in
+    // the index but are not one number: a column gap and a word space in
+    // one array, pieces from separate operators, and a rate of its own.
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("rates.pdf");
+    std::fs::write(
+        &input,
+        pdf_with_content(
+            "BT /F1 10 Tf 40 190 Td (taux \\() Tj [(2,) -1.1 (0) -12.3 (5)] TJ ( ) Tj (%\\)) Tj ET\n\
+             BT /F1 10 Tf 40 160 Td [(7) -3000 (4)] TJ ( %) Tj ET\n\
+             BT /F1 10 Tf 40 130 Td [(6) -280 (8)] TJ ( %) Tj ET\n\
+             BT /F1 10 Tf 40 100 Td (3,) Tj (0) Tj (9) Tj ( %) Tj ET\n\
+             BT /F1 10 Tf 40 70 Td [(1,) -5 (2) -5 (50)] TJ ( kg) Tj ET\n\
+             BT /F1 10 Tf 200 40 Td (5 %) Tj ET",
+        ),
+    )
+    .unwrap();
+    let doc = index(&input, "rates");
+    let indexes = doc.indexes();
+    let page = &indexes[0];
+    assert_eq!(
+        page.text,
+        "taux (\n2,\n0\n5\n \n%)\n7\n4\n %\n6\n8\n %\n3,\n0\n9\n %\n1,\n2\n50\n kg\n5 %"
+    );
+    let texts: Vec<(&str, &str, bool)> = page
+        .elements
+        .iter()
+        .filter(|element| element.text_range.is_some())
+        .map(|element| {
+            (
+                element.element_id.as_str(),
+                element.text.as_deref().unwrap(),
+                element.continues_previous_text,
+            )
+        })
+        .collect();
+    let continuing: Vec<&str> = texts
+        .iter()
+        .filter(|(_, _, continues)| *continues)
+        .map(|(_, text, _)| *text)
+        .collect();
+    assert_eq!(continuing, ["0", "5", "2", "50"]);
+    // The pieces stay separate elements with their own ranges.
+    let id = |position: usize| texts[position].0;
+    assert_eq!(page.element(id(1)).unwrap().text_range, Some([7, 9]));
+    assert_eq!(page.element(id(3)).unwrap().text_range, Some([12, 13]));
+
+    let rate = "2,\n0\n5\n \n%";
+    let none: &[&str] = &[];
+    let pieces = [id(1), id(2), id(3), id(4), id(5)];
+    let tail = [id(3), id(4), id(5)];
+    // The quote, the cited elements, the stated value and unit, the verdict.
+    type Case<'a> = (Option<&'a str>, &'a [&'a str], f64, &'a str, ClaimStatus);
+    let cases: Vec<Case> = vec![
+        // The rate is 2,05 %, with the quote and with the elements.
+        (Some(rate), none, 2.05, "%", ClaimStatus::Supported),
+        (Some(rate), &pieces, 2.05, "%", ClaimStatus::Supported),
+        (None, &pieces, 2.05, "%", ClaimStatus::Supported),
+        // Its last piece is not 5 %, however it is cited.
+        (Some(rate), none, 5.0, "%", ClaimStatus::NumberMismatch),
+        (Some(rate), &pieces, 5.0, "%", ClaimStatus::NumberMismatch),
+        (None, &pieces, 5.0, "%", ClaimStatus::NumberMismatch),
+        (Some("5\n \n%"), none, 5.0, "%", ClaimStatus::NumberMismatch),
+        (None, &tail, 5.0, "%", ClaimStatus::NumberMismatch),
+        (
+            Some("0\n5\n \n%"),
+            none,
+            5.0,
+            "%",
+            ClaimStatus::NumberMismatch,
+        ),
+        (Some("2,\n0"), none, 2.0, "", ClaimStatus::NumberMismatch),
+        // Nor are its pieces other numbers.
+        (Some(rate), none, 2.0, "", ClaimStatus::NumberMismatch),
+        (Some(rate), none, 0.0, "", ClaimStatus::NumberMismatch),
+        (Some(rate), none, 205.0, "", ClaimStatus::NumberMismatch),
+        // Columns and words of one array are separate readings.
+        (Some("7\n4\n %"), none, 4.0, "%", ClaimStatus::Supported),
+        (Some("7\n4\n %"), none, 7.0, "", ClaimStatus::Supported),
+        (
+            Some("7\n4\n %"),
+            none,
+            74.0,
+            "%",
+            ClaimStatus::NumberMismatch,
+        ),
+        (Some("6\n8\n %"), none, 8.0, "%", ClaimStatus::Supported),
+        (
+            Some("6\n8\n %"),
+            none,
+            68.0,
+            "%",
+            ClaimStatus::NumberMismatch,
+        ),
+        // Pieces of separate operators are not joined on being close.
+        (Some("3,\n0\n9\n %"), none, 9.0, "%", ClaimStatus::Supported),
+        (
+            Some("3,\n0\n9\n %"),
+            none,
+            3.09,
+            "%",
+            ClaimStatus::NumberMismatch,
+        ),
+        // A grouped number in pieces, and a unit after it.
+        (
+            Some("1,\n2\n50\n kg"),
+            none,
+            1250.0,
+            "kg",
+            ClaimStatus::Supported,
+        ),
+        (
+            Some("1,\n2\n50\n kg"),
+            none,
+            50.0,
+            "kg",
+            ClaimStatus::NumberMismatch,
+        ),
+        (
+            Some("2\n50\n kg"),
+            none,
+            250.0,
+            "kg",
+            ClaimStatus::NumberMismatch,
+        ),
+        // A rate written on its own elsewhere is still that rate.
+        (Some("5 %"), none, 5.0, "%", ClaimStatus::Supported),
+    ];
+    let claims: Vec<Value> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (quote, elements, value, unit, _))| {
+            let mut citation = json!({"page":1, "elementIds":elements});
+            if let Some(quote) = quote {
+                citation["quote"] = json!({"exact":quote});
+            }
+            let mut stated = json!({"value":value});
+            if !unit.is_empty() {
+                stated["unit"] = json!(unit);
+            }
+            json!({
+                "id":format!("case{i}"), "kind":"quoted", "text":format!("{value} {unit}"),
+                "values":[stated], "citations":[citation]
+            })
+        })
+        .collect();
+    let answer: GroundedAnswer = serde_json::from_value(json!({
+        "schemaVersion":"1.0",
+        "document":{"documentId":"rates","revision":doc.manifest.source_sha256},
+        "claims":claims
+    }))
+    .unwrap();
+    let report = grounding::verify(&answer, &doc.manifest, &indexes);
+    for (i, (quote, _, value, unit, status)) in cases.iter().enumerate() {
+        let claim = &report.claims[i];
+        assert_eq!(
+            &claim.status, status,
+            "case{i}: {quote:?} {value} {unit}: {:?}",
+            claim.reasons
+        );
+        // The citation itself is found either way, as the document's own
+        // words at the range they have in the index.
+        let evidence = &claim.evidence[0];
+        assert_eq!(evidence.status, CitationStatus::Found, "case{i}");
+        if let Some(quote) = quote {
+            assert_eq!(evidence.document_text.as_deref(), Some(*quote), "case{i}");
+            assert_eq!(evidence.match_level, Some(MatchLevel::Exact), "case{i}");
+        }
+    }
+    let whole = &report.claims[0].evidence[0];
+    assert_eq!(whole.text_range, Some([7, 17]));
+    assert_eq!(whole.element_ids, pieces);
+
+    // The same verdicts from the command line, from the PDF and from a
+    // written manifest.
+    let docsvg = env!("CARGO_BIN_EXE_docsvg");
+    let anchors = dir.path().join("anchors");
+    let output = Command::new(docsvg)
+        .arg("manifest")
+        .arg(&input)
+        .args(["--document-id", "rates", "--output"])
+        .arg(&anchors)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    for (value, code, status, kept) in [(5.0, 1, "number_mismatch", 0), (2.05, 0, "supported", 1)] {
+        let answer = dir.path().join(format!("answer-{value}.json"));
+        std::fs::write(
+            &answer,
+            json!({
+                "schemaVersion":"1.0",
+                "document":{"documentId":"rates","revision":doc.manifest.source_sha256},
+                "claims":[{
+                    "id":"rate", "kind":"quoted", "text":format!("{value} %"),
+                    "citations":[{"page":1, "quote":{"exact":rate}}],
+                    "values":[{"value":value, "unit":"%"}]
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let from_pdf = ["--input".as_ref(), input.as_os_str()];
+        let manifest = anchors.join("manifest.json");
+        let from_manifest = ["--manifest".as_ref(), manifest.as_os_str()];
+        for source in [from_pdf, from_manifest] {
+            let kept_path = dir.path().join("kept.json");
+            let output = Command::new(docsvg)
+                .args(["annotate", "verify-answer"])
+                .arg(&answer)
+                .args(source)
+                .arg("--json")
+                .arg("--kept")
+                .arg(&kept_path)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(code), "{value} {source:?}");
+            let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report["claims"][0]["status"], status, "{value} {source:?}");
+            assert_eq!(
+                read(&kept_path)["claims"].as_array().unwrap().len(),
+                kept,
+                "{value} {source:?}"
+            );
+        }
+    }
+}

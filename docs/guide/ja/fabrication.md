@@ -62,6 +62,17 @@ Blender の「ファイル → インポート → glTF 2.0」で `prop/part.glb
 
 ノードの `extras` には元図面の SHA-256 と `fabrication.json` 内の輪郭・作成操作への参照を記録し、ローカルパスや図面本体は含めません。単一部品の `partId` はパラメーターを変えても同じですが、図面のバイト列が変わると変わります。GLB 自体はパラメトリック CAD ではないので、再生成用に作成履歴を残してください。
 
+| `extras` のキー | 値 |
+|---|---|
+| `partId` | `sha256:<元図面の SHA-256>#part` |
+| `sourceSha256` | 作成履歴の元になった図面の SHA-256 |
+| `recipe` | `fabrication.json` |
+| `contours`、`operations`、`creationOperation` | 作成履歴内を指す JSON Pointer：輪郭、すべての操作、立体を作った押し出し |
+| `frameUnit`、`origin` | 作成履歴の単位と原点 |
+| `placedAxes`、`metresPerUnit` | glTF の各軸の由来（`["x", "z", "-y"]`）と倍率：glTF = (x, z, −y) × `metresPerUnit` |
+
+作成履歴の座標系に戻すには (x, −z, y) をとって `metresPerUnit` で割ります。鏡像ではなく回転なので、面の向き（頂点の巡回順）は保たれ、外向きのままです。ファイルには位置と頂点番号だけのメッシュが 1 つ入り、外部 URI、拡張、マテリアル、テクスチャ、法線、アニメーションは含みません。docsvg のテストは、テストで確かめられる glTF 2.0 の規則（ヘッダー、チャンク長とパディング、バッファーとビューの長さ、アクセサーの min/max、頂点番号の範囲）に照らし、独自に読み戻して検査します。CI では Khronos glTF Validator も Blender も実行しません。
+
 ## 寸法、単位、軸 {#units}
 
 SVG の `px`、`pt`、単位なしの長さは画面やページの単位で、物理的な寸法ではありません。docsvg はこれを寸法として扱いません。寸法の出どころは `frame.scale_status` に記録します。

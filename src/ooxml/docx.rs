@@ -2581,10 +2581,7 @@ fn mime_type(path: &str) -> &'static str {
 }
 
 fn fmt(value: f64) -> String {
-    format!("{value:.4}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
+    crate::svg::number(value, 4)
 }
 
 fn deduplicate(values: Vec<String>) -> Vec<String> {
