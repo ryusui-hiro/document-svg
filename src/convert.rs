@@ -753,12 +753,10 @@ impl SourceFormat {
                     return Ok(Self::GeoJsonSeq);
                 }
                 "jsons" | "jsonseq" | "jsonl" => return Ok(Self::JsonSeq),
-                "toml" => return Ok(Self::Toml),
                 "yaml" | "yml" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
                 }
-                "properties" => return Ok(Self::Properties),
                 "opml" => return Ok(Self::Opml),
                 "plist" => return Ok(Self::Plist),
                 "gpkg" => return Ok(Self::Geopackage),
@@ -951,7 +949,6 @@ impl SourceFormat {
                 "excalidraw" => return Ok(Self::Excalidraw),
                 "html" | "htm" | "xhtml" => return Ok(Self::Html),
                 "dbk" | "docbook" => return Ok(Self::Docbook),
-                "dif" => return Ok(Self::Dif),
                 "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
                 "nii" => return Ok(Self::Nifti),
@@ -969,7 +966,6 @@ impl SourceFormat {
                     });
                 }
                 "sqlite" | "sqlite3" | "db" => return Ok(Self::Sqlite),
-                "slk" => return Ok(Self::Sylk),
                 "bcfzip" => return Ok(Self::Bcfzip),
                 "flatopc" | "fopc" => return Ok(Self::FlatOpc),
                 "aasx" => return Ok(Self::Aasx),
@@ -1052,7 +1048,6 @@ impl SourceFormat {
                     return Ok(Self::Markdown);
                 }
                 "adoc" | "asciidoc" => return Ok(Self::Asciidoc),
-                "arff" => return Ok(Self::Arff),
                 "bed" | "bed3" | "bed4" | "bed5" | "bed6" | "bed9" | "bed12" => {
                     return Ok(Self::Bed);
                 }
@@ -2846,6 +2841,50 @@ const REFERENCE_AND_TRANSLATION_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Settings files and plain data tables: TOML documents, Java properties
+/// files, DIF and SYLK spreadsheet interchange files and ARFF data sets.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Toml,
+        name: "TOML",
+        suffixes: &[],
+        extensions: &["toml"],
+        convert: crate::document::toml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Properties,
+        name: "JAVA PROPERTIES",
+        suffixes: &[],
+        extensions: &["properties"],
+        convert: crate::document::properties::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Dif,
+        name: "DIF",
+        suffixes: &[],
+        extensions: &["dif"],
+        convert: crate::document::dif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sylk,
+        name: "SYLK",
+        suffixes: &[],
+        extensions: &["slk"],
+        convert: crate::document::sylk::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Arff,
+        name: "ARFF",
+        suffixes: &[],
+        extensions: &["arff"],
+        convert: crate::document::arff::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2866,6 +2905,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     CHEMICAL_STRUCTURE_FORMATS,
     AUTHORING_MARKUP_FORMATS,
     REFERENCE_AND_TRANSLATION_FORMATS,
+    SETTINGS_AND_TABLE_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -4030,7 +4070,6 @@ impl std::fmt::Display for SourceFormat {
             Self::CityJson => "CITYJSON",
             Self::GraphGml => "GRAPH GML",
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
-            Self::Properties => "JAVA PROPERTIES",
             Self::Plist => "PLIST",
             Self::Docx => "DOCX",
             Self::Drawio => "DRAWIO",
@@ -4090,7 +4129,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Iso19115 => "ISO 19115",
             Self::Ubl => "UBL",
             Self::Xbrl => "XBRL",
-            Self::Dif => "DIF",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
             Self::Nifti => "NIFTI",
@@ -4100,7 +4138,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Mrc => "MRC",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
-            Self::Sylk => "SYLK",
             Self::Bcfzip => "BCFZIP",
             Self::FlatOpc => "FLAT-OPC",
             Self::Aasx => "AASX",
@@ -4177,7 +4214,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Markdown => "MARKDOWN",
             Self::Text => "TEXT",
             Self::Asciidoc => "ASCIIDOC",
-            Self::Arff => "ARFF",
             Self::Bed => "BED",
             Self::BedGraph => "BEDGRAPH",
             Self::S1000d => "S1000D",
@@ -4293,10 +4329,14 @@ impl std::fmt::Display for SourceFormat {
             | Self::Po
             | Self::Bib
             | Self::Ttml
-            | Self::Xliff => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Xliff
+            | Self::Toml
+            | Self::Properties
+            | Self::Dif
+            | Self::Sylk
+            | Self::Arff => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonSeq => "JSONSEQ",
-            Self::Toml => "TOML",
             Self::Yaml => "YAML",
             Self::Tex => "TEX",
             Self::Qr => "QR",
@@ -4672,7 +4712,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Iso19115 => crate::document::iso19115::convert(input, options, sink)?,
         SourceFormat::Ubl => crate::document::ubl::convert(input, options, sink)?,
         SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
-        SourceFormat::Dif => crate::document::dif::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
         SourceFormat::Nifti => crate::document::nifti::convert(input, options, sink)?,
@@ -4700,7 +4739,6 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `sqlite` feature"
             )));
         }
-        SourceFormat::Sylk => crate::document::sylk::convert(input, options, sink)?,
         SourceFormat::Bcfzip => crate::document::bcf::convert(input, options, sink)?,
         SourceFormat::FlatOpc => crate::document::flatopc::convert(input, options, sink)?,
         SourceFormat::Aasx => crate::document::aasx::convert(input, options, sink)?,
@@ -4814,7 +4852,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Markdown => crate::document::markdown::convert(input, options, sink)?,
         SourceFormat::Text => crate::document::plaintext::convert(input, options, sink)?,
         SourceFormat::Asciidoc => crate::document::asciidoc::convert(input, options, sink)?,
-        SourceFormat::Arff => crate::document::arff::convert(input, options, sink)?,
         SourceFormat::Bed => crate::document::bed::convert(
             input,
             options,
@@ -4974,12 +5011,15 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Po
         | SourceFormat::Bib
         | SourceFormat::Ttml
-        | SourceFormat::Xliff => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Xliff
+        | SourceFormat::Toml
+        | SourceFormat::Properties
+        | SourceFormat::Dif
+        | SourceFormat::Sylk
+        | SourceFormat::Arff => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
-        SourceFormat::Toml => crate::document::toml::convert(input, options, sink)?,
         SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
-        SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
         SourceFormat::Plist => crate::document::plist::convert(input, options, sink)?,
         SourceFormat::Tex => crate::math::convert(input, options, sink)?,
         SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
@@ -7515,6 +7555,69 @@ mod tests {
             ("sample.xliff", Xliff, crate::document::xliff::convert),
         ];
         assert_eq!(cases.len(), REFERENCE_AND_TRANSLATION_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn settings_and_table_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = SETTINGS_AND_TABLE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Toml, "TOML", &[], &["toml"]),
+            (Properties, "JAVA PROPERTIES", &[], &["properties"]),
+            (Dif, "DIF", &[], &["dif"]),
+            (Sylk, "SYLK", &[], &["slk"]),
+            (Arff, "ARFF", &[], &["arff"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let toml = b"[package]\nname = \"sample\"\n";
+        let cases: [(&str, &[u8], SourceFormat); 10] = [
+            ("CARGO.TOML", b"{}", Toml),
+            ("app.properties", toml, Properties),
+            ("sheet.dif", toml, Dif),
+            ("sheet.slk", toml, Sylk),
+            ("data.arff", b"", Arff),
+            ("model.sbml.toml", b"", Toml),
+            ("settings.toml.sbml", toml, Sbml),
+            ("settings.toml.xsd", toml, Xsd),
+            ("settings.toml.yaml", toml, Yaml),
+            ("settings.toml.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn settings_and_table_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+            ("sample_config.toml", Toml, crate::document::toml::convert),
+            (
+                "sample_properties.properties",
+                Properties,
+                crate::document::properties::convert,
+            ),
+            ("sample.dif", Dif, crate::document::dif::convert),
+            ("sample.slk", Sylk, crate::document::sylk::convert),
+            ("sample.arff", Arff, crate::document::arff::convert),
+        ];
+        assert_eq!(cases.len(), SETTINGS_AND_TABLE_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
