@@ -952,7 +952,6 @@ impl SourceFormat {
                 "html" | "htm" | "xhtml" => return Ok(Self::Html),
                 "dbk" | "docbook" => return Ok(Self::Docbook),
                 "dif" => return Ok(Self::Dif),
-                "dita" | "ditamap" => return Ok(Self::Dita),
                 "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
                 "nii" => return Ok(Self::Nifti),
@@ -1028,8 +1027,6 @@ impl SourceFormat {
                 }
                 "pages" | "numbers" => return Ok(Self::Iwork),
                 "ipynb" => return Ok(Self::Jupyter),
-                "jats" | "nxml" => return Ok(Self::Jats),
-                "qmd" | "rmd" | "rmarkdown" => return Ok(Self::Quarto),
                 "meshb" => return Ok(Self::Medit),
                 "medit" => return Ok(Self::Medit),
                 "off" => return Ok(Self::Off),
@@ -1060,7 +1057,6 @@ impl SourceFormat {
                     return Ok(Self::Bed);
                 }
                 "bedgraph" | "bg" => return Ok(Self::BedGraph),
-                "rst" | "rest" => return Ok(Self::Rst),
                 "iso19115" | "iso19139" | "gmd" => return Ok(Self::Iso19115),
                 "ubl" => return Ok(Self::Ubl),
                 "xbrl" | "xbrli" => return Ok(Self::Xbrl),
@@ -1074,7 +1070,6 @@ impl SourceFormat {
                 "s1000d" | "dmodule" => return Ok(Self::S1000d),
                 "uniprot" | "swissprot" => return Ok(Self::Uniprot),
                 "ris" => return Ok(Self::Ris),
-                "org" => return Ok(Self::Org),
                 "po" | "pot" => return Ok(Self::Po),
                 "bib" | "bibtex" => return Ok(Self::Bib),
                 "srt" => return Ok(Self::Srt),
@@ -2764,6 +2759,51 @@ const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Authoring markup for articles and manuals: reStructuredText, Org mode,
+/// Quarto and R Markdown, DITA topics and maps, and JATS articles.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// Markdown, AsciiDoc, HTML and DocBook keep their arms there.
+const AUTHORING_MARKUP_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Dita,
+        name: "DITA",
+        suffixes: &[],
+        extensions: &["dita", "ditamap"],
+        convert: crate::document::dita::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Jats,
+        name: "JATS",
+        suffixes: &[],
+        extensions: &["jats", "nxml"],
+        convert: crate::document::jats::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Quarto,
+        name: "QUARTO",
+        suffixes: &[],
+        extensions: &["qmd", "rmd", "rmarkdown"],
+        convert: crate::document::quarto::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Rst,
+        name: "RST",
+        suffixes: &[],
+        extensions: &["rst", "rest"],
+        convert: crate::document::rst::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Org,
+        name: "ORG",
+        suffixes: &[],
+        extensions: &["org"],
+        convert: crate::document::orgmode::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2782,6 +2822,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     LINKED_DATA_FORMATS,
     PROCESS_MODEL_FORMATS,
     CHEMICAL_STRUCTURE_FORMATS,
+    AUTHORING_MARKUP_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -4008,7 +4049,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Ubl => "UBL",
             Self::Xbrl => "XBRL",
             Self::Dif => "DIF",
-            Self::Dita => "DITA",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
             Self::Nifti => "NIFTI",
@@ -4090,8 +4130,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Op2 => "OP2",
             Self::LsDyna => "LSDYNA",
             Self::Jupyter => "JUPYTER",
-            Self::Jats => "JATS",
-            Self::Quarto => "QUARTO",
             Self::Medit => "MEDIT",
             Self::Off => "OFF",
             Self::Markdown => "MARKDOWN",
@@ -4100,9 +4138,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Arff => "ARFF",
             Self::Bed => "BED",
             Self::BedGraph => "BEDGRAPH",
-            Self::Rst => "RST",
             Self::S1000d => "S1000D",
-            Self::Org => "ORG",
             Self::Po => "PO",
             Self::Srt => "SRT",
             Self::Ttml => "TTML",
@@ -4208,7 +4244,12 @@ impl std::fmt::Display for SourceFormat {
             | Self::Cif
             | Self::Cml
             | Self::Mol2
-            | Self::Rxn => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Rxn
+            | Self::Dita
+            | Self::Jats
+            | Self::Quarto
+            | Self::Rst
+            | Self::Org => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonSeq => "JSONSEQ",
             Self::Toml => "TOML",
@@ -4589,7 +4630,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Ubl => crate::document::ubl::convert(input, options, sink)?,
         SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
         SourceFormat::Dif => crate::document::dif::convert(input, options, sink)?,
-        SourceFormat::Dita => crate::document::dita::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
         SourceFormat::Nifti => crate::document::nifti::convert(input, options, sink)?,
@@ -4720,8 +4760,6 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::document::jupyter::convert(file, options, sink)?
         }
-        SourceFormat::Jats => crate::document::jats::convert(input, options, sink)?,
-        SourceFormat::Quarto => crate::document::quarto::convert(input, options, sink)?,
         SourceFormat::Medit => {
             let file = std::fs::File::open(input)?;
             crate::cad::simulation::convert_medit(file, options, sink)?
@@ -4746,7 +4784,6 @@ pub(crate) fn convert_path_with(
             sink,
             crate::document::bed::BedFormat::BedGraph,
         )?,
-        SourceFormat::Rst => crate::document::rst::convert(input, options, sink)?,
         SourceFormat::S1000d => crate::document::s1000d::convert(input, options, sink)?,
         SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
         SourceFormat::Ris => crate::document::ris::convert(input, options, sink)?,
@@ -4770,7 +4807,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, sink)?,
         SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
         SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
-        SourceFormat::Org => crate::document::orgmode::convert(input, options, sink)?,
         SourceFormat::Po => crate::document::po::convert(input, options, sink)?,
         SourceFormat::Bib => crate::document::bib::convert(input, options, sink)?,
         SourceFormat::Srt => crate::document::subtitle::convert(
@@ -4890,7 +4926,12 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Cif
         | SourceFormat::Cml
         | SourceFormat::Mol2
-        | SourceFormat::Rxn => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Rxn
+        | SourceFormat::Dita
+        | SourceFormat::Jats
+        | SourceFormat::Quarto
+        | SourceFormat::Rst
+        | SourceFormat::Org => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
         SourceFormat::Toml => crate::document::toml::convert(input, options, sink)?,
@@ -7303,6 +7344,70 @@ mod tests {
             ),
         ];
         assert_eq!(cases.len(), CHEMICAL_STRUCTURE_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn authoring_markup_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = AUTHORING_MARKUP_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Dita, "DITA", &[], &["dita", "ditamap"]),
+            (Jats, "JATS", &[], &["jats", "nxml"]),
+            (Quarto, "QUARTO", &[], &["qmd", "rmd", "rmarkdown"]),
+            (Rst, "RST", &[], &["rst", "rest"]),
+            (Org, "ORG", &[], &["org"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let rst = b"Title\n=====\n\nBody text.\n";
+        let cases: [(&str, &[u8], SourceFormat); 15] = [
+            ("TOPIC.DITA", b"{}", Dita),
+            ("manual.ditamap", b"", Dita),
+            ("article.jats", rst, Jats),
+            ("article.nxml", rst, Jats),
+            ("report.qmd", rst, Quarto),
+            ("report.rmd", rst, Quarto),
+            ("report.rmarkdown", b"", Quarto),
+            ("guide.rst", b"{}", Rst),
+            ("guide.rest", rst, Rst),
+            ("notes.org", rst, Org),
+            ("model.sbml.rst", b"", Rst),
+            ("guide.rst.sbml", rst, Sbml),
+            ("guide.rst.xsd", rst, Xsd),
+            ("guide.rst.md", rst, Markdown),
+            ("guide.rst.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn authoring_markup_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+            ("sample.dita", Dita, crate::document::dita::convert),
+            ("sample.jats", Jats, crate::document::jats::convert),
+            ("quarto_image.qmd", Quarto, crate::document::quarto::convert),
+            ("sample.rst", Rst, crate::document::rst::convert),
+            ("sample.org", Org, crate::document::orgmode::convert),
+        ];
+        assert_eq!(cases.len(), AUTHORING_MARKUP_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
