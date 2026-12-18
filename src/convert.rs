@@ -799,11 +799,6 @@ impl SourceFormat {
                 "off" => return Ok(Self::Off),
                 "epub" => return Ok(Self::Epub),
                 "mobi" | "prc" | "azw" => return Ok(Self::Mobi),
-                "odt" | "ott" | "fodt" | "sxw" | "stw" | "sxg" => return Ok(Self::Odt),
-                "ods" | "ots" | "fods" | "sxc" => return Ok(Self::Ods),
-                "odp" | "otp" | "fodp" | "sxi" | "sti" => return Ok(Self::Odp),
-                "odg" | "otg" | "fodg" | "sxd" | "std" => return Ok(Self::Odg),
-                "fodf" => return Ok(Self::OdfFormula),
                 // `.odf` is LibreOffice Math's own extension, but its package
                 // carries META-INF/manifest.xml like an OMEX archive does.
                 // Only the formula mimetype makes it a formula; anything else
@@ -3393,6 +3388,59 @@ const OFFICE_DOCUMENT_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// OpenDocument files: text, spreadsheet, presentation, drawing and formula
+/// documents, as packages, as flat XML and as the StarOffice files that
+/// came before them.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// Two extensions stay in that `match` because the content of the file
+/// decides them: `.stc` is a StarOffice Calc template or a Gerber layer, and
+/// `.odf` is a formula only when its package says so.
+const OPEN_DOCUMENT_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Odt,
+        name: "ODT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["odt", "ott", "fodt", "sxw", "stw", "sxg"],
+        convert: crate::document::odt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ods,
+        name: "ODS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ods", "ots", "fods", "sxc"],
+        convert: crate::document::ods::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Odp,
+        name: "ODP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["odp", "otp", "fodp", "sxi", "sti"],
+        convert: crate::document::odp::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Odg,
+        name: "ODG",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["odg", "otg", "fodg", "sxd", "std"],
+        convert: crate::document::odg::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OdfFormula,
+        name: "ODF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["fodf"],
+        convert: crate::document::odf_formula::convert,
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -3499,6 +3547,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     GENOME_ANNOTATION_FORMATS,
     SUBTITLE_FORMATS,
     OFFICE_DOCUMENT_FORMATS,
+    OPEN_DOCUMENT_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4719,7 +4768,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Pdf => "PDF",
             Self::Fdf => "FDF",
             Self::Xfdf => "XFDF",
-            Self::OdfFormula => "ODF",
             Self::Xmp => "XMP",
             Self::Xdp => "XDP",
             Self::Spreadsheetml => "SPREADSHEETML",
@@ -4804,10 +4852,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
-            Self::Odt => "ODT",
-            Self::Ods => "ODS",
-            Self::Odp => "ODP",
-            Self::Odg => "ODG",
             Self::Vsd => "VSD",
             Self::Visio => "VISIO",
             Self::Xps => "XPS",
@@ -4838,6 +4882,11 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Odt
+            | Self::Ods
+            | Self::Odp
+            | Self::Odg
+            | Self::OdfFormula
             | Self::Pptx
             | Self::Ppt
             | Self::Xlsx
@@ -5264,7 +5313,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Pdf => crate::pdf::convert(input, options, sink)?,
         SourceFormat::Fdf => crate::document::fdf::convert(input, options, sink)?,
         SourceFormat::Xfdf => crate::document::xfdf::convert(input, options, sink)?,
-        SourceFormat::OdfFormula => crate::document::odf_formula::convert(input, options, sink)?,
         SourceFormat::Xmp => crate::document::xmp::convert(input, options, sink)?,
         SourceFormat::Xdp => crate::document::xdp::convert(input, options, sink)?,
         SourceFormat::Spreadsheetml => {
@@ -5405,10 +5453,6 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `mail` feature"
             )));
         }
-        SourceFormat::Odt => crate::document::odt::convert(input, options, sink)?,
-        SourceFormat::Ods => crate::document::ods::convert(input, options, sink)?,
-        SourceFormat::Odp => crate::document::odp::convert(input, options, sink)?,
-        SourceFormat::Odg => crate::document::odg::convert(input, options, sink)?,
         SourceFormat::Dwg => crate::document::dwg::convert(input, options, sink)?,
         SourceFormat::Rhino3dm => crate::document::rhino3dm::convert(input, options, sink)?,
         SourceFormat::ThreeDXml => crate::document::threedxml::convert(input, options, sink)?,
@@ -5486,6 +5530,11 @@ pub(crate) fn convert_path_with(
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Odt
+        | SourceFormat::Ods
+        | SourceFormat::Odp
+        | SourceFormat::Odg
+        | SourceFormat::OdfFormula
         | SourceFormat::Pptx
         | SourceFormat::Ppt
         | SourceFormat::Xlsx
@@ -10148,5 +10197,114 @@ mod tests {
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
         }
+    }
+
+    /// Checks that the converter dispatch gives a file named `name` that
+    /// holds `body` the pages and warnings that `direct` gives it.
+    fn assert_dispatch_matches_converter_for(
+        name: &str,
+        body: &[u8],
+        format: SourceFormat,
+        direct: ConvertFn,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join(name);
+        fs::write(&input, body).unwrap();
+        assert_dispatch_matches_converter_at(&input, format, direct);
+    }
+
+    #[test]
+    fn open_document_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = OPEN_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Odt, "ODT", &[], &[]),
+            (Ods, "ODS", &[], &[]),
+            (Odp, "ODP", &[], &[]),
+            (Odg, "ODG", &[], &[]),
+            (OdfFormula, "ODF", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`.
+        let arms: [(&[&str], SourceFormat); 5] = [
+            (&["odt", "ott", "fodt", "sxw", "stw", "sxg"], Odt),
+            (&["ods", "ots", "fods", "sxc"], Ods),
+            (&["odp", "otp", "fodp", "sxi", "sti"], Odp),
+            (&["odg", "otg", "fodg", "sxd", "std"], Odg),
+            (&["fodf"], OdfFormula),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = OPEN_DOCUMENT_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+
+        // A file-name ending still wins over these extensions, and the
+        // extensions whose format the content decides are still decided by
+        // the content: `.stc` without a StarOffice package is a Gerber
+        // layer, and `.odf` without the formula package is sniffed by its content.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 5] = [
+            ("letter.odt.sbml", b"", Sbml),
+            ("sheet.ods.xsd", b"", Xsd),
+            ("test-slides.odp.xml", b"", Junit),
+            ("layer.stc", b"G04 layer*\n", Gerber),
+            ("notes.odf", b"%PDF-1.7\n", Pdf),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn open_document_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 3] = [
+            ("odt_image.odt", Odt, crate::document::odt::convert),
+            ("ods_image.ods", Ods, crate::document::ods::convert),
+            ("odp_image.odp", Odp, crate::document::odp::convert),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // No fixture holds a drawing or a formula, so small flat documents
+        // stand in for them.
+        let drawing = br#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+ xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+ office:mimetype="application/vnd.oasis.opendocument.graphics">
+ <office:body><office:drawing><draw:page draw:name="page1">
+  <draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Box</text:p></draw:rect>
+ </draw:page></office:drawing></office:body>
+</office:document>"#;
+        assert_dispatch_matches_converter_for(
+            "drawing.fodg",
+            drawing,
+            Odg,
+            crate::document::odg::convert,
+        );
+        let formula = br#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:math="http://www.w3.org/1998/Math/MathML" office:mimetype="application/vnd.oasis.opendocument.formula">
+ <office:body><office:formula><math:math><math:mfrac><math:mi>a</math:mi><math:mi>b</math:mi></math:mfrac></math:math></office:formula></office:body>
+</office:document>"#;
+        assert_dispatch_matches_converter_for(
+            "fraction.fodf",
+            formula,
+            OdfFormula,
+            crate::document::odf_formula::convert,
+        );
     }
 }
