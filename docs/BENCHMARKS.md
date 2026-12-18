@@ -2,6 +2,43 @@
 
 2026-08-22、Apple M5（arm64）、macOS 26.5.1、Rust 1.93.0、`cargo build --release`で測定しました。時間は`conversion.json`の変換処理時間、RSSはmacOS `/usr/bin/time -l`のmaximum resident set sizeです。
 
+## AIに渡すテキストの精度
+
+`scripts/benchmark-accuracy.py`は、正解つきの入力（PDF・DOCX・PPTX・XLSX・HTML・Markdown）をその場で生成し、`docsvg prompt --mode text`が返す行を採点します。外部ファイルやネットワークは使いません。採点するのは、モデルが答えを間違えないために必要な次の6点です。
+
+| 指標 | 見ること |
+|---|---|
+| text | 文書の語が出力に届いた割合 |
+| words | 語が途中で切れず1行に入っている割合 |
+| numbers | `1,204`や`(1,500)`のような数値が、表示どおり1行に入っている割合 |
+| order | ひとまとまりの文が、直前の文のすぐ後に読まれる割合（段組みが混ざると下がる） |
+| rows | 表の1行のセルが、左から右へ同じ行に並ぶ割合 |
+| struck | 取り消し線の付いた文字が、取り消し線付きと分かる形で渡る割合（線のない文字に印が付くと減点） |
+
+```sh
+python3 scripts/benchmark-accuracy.py --docsvg target/release/docsvg
+python3 scripts/benchmark-accuracy.py --before OLD --after NEW --json scores.json
+```
+
+2026-12-18、Linux x86_64、`main`（75abfa6）で測った結果です。
+
+| ケース | 用途 | text | words | numbers | order | rows | struck |
+|---|---|---:|---:|---:|---:|---:|---:|
+| pdf-two-column | LLM入力、RAG | 100% | 100% | — | 10% | — | — |
+| pdf-table | 表・図 | 100% | 100% | 100% | — | 100% | — |
+| pdf-kerned | LLM入力、根拠確認 | 62% | 62% | 67% | 0% | — | — |
+| pdf-paragraph | LLM入力、RAG、根拠確認 | 48% | 48% | 60% | 0% | — | — |
+| pdf-struck | 根拠確認 | 100% | 100% | 100% | 100% | — | 0% |
+| docx-report | LLM入力、根拠確認 | 100% | 100% | 100% | 100% | 100% | 0% |
+| docx-japanese | LLM入力、根拠確認 | 100% | 100% | 100% | 100% | — | 0% |
+| pptx-slide | LLM入力、表 | 100% | 100% | 100% | 29% | 100% | 0% |
+| xlsx-sheet | 表・図、根拠確認 | 100% | 100% | 100% | — | 100% | 0% |
+| html-page | RAG、根拠確認 | 100% | 100% | 100% | 100% | 100% | 0% |
+| markdown | RAG、LLM入力 | 100% | 100% | 100% | 100% | 100% | 0% |
+| **平均** | | 92% | 92% | 93% | 60% | 100% | 0% |
+
+弱いのは3点です。PDFが1行を字詰めや1文字ごとの位置指定で分けて書くと、語と数値が行をまたいで切れます（pdf-kerned、pdf-paragraph）。2段組みやスライドの横並びの枠は、行の高さ順に読まれて左右が混ざります（pdf-two-column、pptx-slide）。取り消し線は、どの形式でもテキストに印が残りません（struck）。
+
 ## 複数ページSVG → HTMLギャラリーのメモリ
 
 2026-09-30、macOS arm64のdebug CLIで、80ページ・合計41,955,280 bytesの合成SVGフォルダを1つのHTMLへ書き戻しました。各SVGは400×200の矩形と512 KiBの`<desc>`を持ちます。3回ずつ実行した中央値で、RSSは`/usr/bin/time -l`のmaximum resident set sizeです。
