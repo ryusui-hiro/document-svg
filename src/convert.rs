@@ -450,116 +450,20 @@ impl SourceFormat {
             .unwrap_or("")
             .to_ascii_lowercase();
 
-        if filename.ends_with(".xjdf") {
-            return Ok(Self::Xjdf);
+        if let Some(format) = format_of_file_name(PUBLISHING_EXCHANGE_FORMATS, &filename) {
+            return Ok(format);
         }
-        if filename.ends_with(".idml") {
-            return Ok(Self::Idml);
+        if let Some(format) = format_of_file_name(ENGINEERING_DATA_FORMATS, &filename) {
+            return Ok(format);
         }
-        if filename.ends_with(".tmx") || filename.ends_with(".tmx.xml") {
-            return Ok(Self::Tmx);
+        if let Some(format) = format_of_file_name(EXCHANGE_RECORD_FORMATS, &filename) {
+            return Ok(format);
         }
-        if filename.ends_with(".tbx") || filename.ends_with(".tbx.xml") {
-            return Ok(Self::Tbx);
-        }
-        if filename.ends_with(".gbxml") || filename.ends_with(".gbxml.xml") {
-            return Ok(Self::GbXml);
-        }
-        if filename.ends_with(".fhir.xml") || filename.ends_with(".fhirxml") {
-            return Ok(Self::FhirXml);
-        }
-        if filename.ends_with(".oaipmh")
-            || filename.ends_with(".oai-pmh")
-            || filename.ends_with(".oai.xml")
-        {
-            return Ok(Self::OaiPmh);
-        }
-        if filename.ends_with(".onix")
-            || filename.ends_with(".onix.xml")
-            || filename.ends_with(".onix3")
-        {
-            return Ok(Self::Onix);
-        }
-        if filename.ends_with(".xpdl") || filename.ends_with(".xpdl.xml") {
-            return Ok(Self::Xpdl);
-        }
-        if filename.ends_with(".cda")
-            || filename.ends_with(".cda.xml")
-            || filename.ends_with(".ccd.xml")
-        {
-            return Ok(Self::Cda);
-        }
-        if filename.ends_with(".iso20022.xml")
-            || filename.ends_with(".pain.xml")
-            || filename.ends_with(".pacs.xml")
-            || filename.ends_with(".camt.xml")
-        {
-            return Ok(Self::Iso20022);
-        }
-        if filename.ends_with(".sbml") || filename.ends_with(".sbml.xml") {
-            return Ok(Self::Sbml);
-        }
-        if filename.ends_with(".cellml") || filename.ends_with(".cellml.xml") {
-            return Ok(Self::Cellml);
-        }
-        if filename.ends_with(".xmlocel") || filename.ends_with(".ocel.xml") {
-            return Ok(Self::OcelXml);
-        }
-        if filename.ends_with(".idf") || filename.ends_with(".energyplus.idf") {
-            return Ok(Self::EnergyPlusIdf);
-        }
-        if filename.ends_with(".epw") || filename.ends_with(".energyplus.epw") {
-            return Ok(Self::EnergyPlusEpw);
-        }
-        if filename.ends_with(".rnx")
-            || filename.ends_with(".rinex")
-            || filename.ends_with(".obs")
-            || filename.ends_with(".nav")
-            || filename.ends_with(".gnav")
-        {
-            return Ok(Self::Rinex);
+        if let Some(format) = format_of_file_name(SYSTEMS_BIOLOGY_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".sat") {
             return Ok(Self::Sat);
-        }
-        if filename.ends_with(".sedml")
-            || filename.ends_with(".sedml.xml")
-            || filename.ends_with(".sed-ml.xml")
-        {
-            return Ok(Self::Sedml);
-        }
-        if filename.ends_with(".sbgn")
-            || filename.ends_with(".sbgnml")
-            || filename.ends_with(".sbgn.xml")
-        {
-            return Ok(Self::Sbgnml);
-        }
-        if filename.ends_with(".omex")
-            || filename.ends_with(".omex.zip")
-            || filename.ends_with(".combine")
-        {
-            return Ok(Self::Omex);
-        }
-        if filename.ends_with(".xdmf") || filename.ends_with(".xmf") {
-            return Ok(Self::Xdmf);
-        }
-        if filename.ends_with(".pvd") {
-            return Ok(Self::Pvd);
-        }
-        if filename.ends_with(".fds") {
-            return Ok(Self::Fds);
-        }
-        if filename.ends_with(".abw") {
-            return Ok(Self::Abiword);
-        }
-        if filename.ends_with(".nml")
-            || filename.ends_with(".neuroml")
-            || filename.ends_with(".neuroml.xml")
-        {
-            return Ok(Self::Neuroml);
-        }
-        if filename.ends_with(".biopax") || filename.ends_with(".biopax.xml") {
-            return Ok(Self::Biopax);
         }
         if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
             return Ok(format);
@@ -849,15 +753,12 @@ impl SourceFormat {
                     return Ok(Self::GeoJsonSeq);
                 }
                 "jsons" | "jsonseq" | "jsonl" => return Ok(Self::JsonSeq),
-                "toml" => return Ok(Self::Toml),
                 "yaml" | "yml" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(sniff_prefix(YAML_FILE_SNIFFERS, &prefix).unwrap_or(Self::Yaml));
                 }
-                "properties" => return Ok(Self::Properties),
                 "opml" => return Ok(Self::Opml),
                 "plist" => return Ok(Self::Plist),
-                "topojson" => return Ok(Self::TopoJson),
                 "gpkg" => return Ok(Self::Geopackage),
                 "rss" | "atom" | "georss" => {
                     let prefix = read_format_prefix(path)?;
@@ -879,12 +780,6 @@ impl SourceFormat {
                         Self::Gml
                     });
                 }
-                "gpx" => return Ok(Self::Gpx),
-                "wkt" | "ewkt" => return Ok(Self::Wkt),
-                "kml" => return Ok(Self::Kml),
-                "kmz" => return Ok(Self::Kmz),
-                "shp" => return Ok(Self::Shapefile),
-                "dbf" => return Ok(Self::Dbf),
                 "asc" => {
                     let prefix = read_format_prefix(path)?;
                     if crate::geospatial::ascii_grid::looks_like_prefix(&prefix) {
@@ -928,11 +823,7 @@ impl SourceFormat {
                         return Ok(Self::Lcov);
                     }
                 }
-                "bpmn" | "bpmn2" => return Ok(Self::Bpmn),
-                "dmn" => return Ok(Self::Dmn),
-                "cmmn" => return Ok(Self::Cmmn),
                 "reqif" => return Ok(Self::Reqif),
-                "xmi" => return Ok(Self::Xmi),
                 "vdx" => return Ok(Self::Visio),
                 "dxf" => return Ok(Self::Dxf),
                 "cir" | "sp" | "spice" | "ckt" | "net" => return Ok(Self::Spice),
@@ -1058,11 +949,6 @@ impl SourceFormat {
                 "excalidraw" => return Ok(Self::Excalidraw),
                 "html" | "htm" | "xhtml" => return Ok(Self::Html),
                 "dbk" | "docbook" => return Ok(Self::Docbook),
-                "dif" => return Ok(Self::Dif),
-                "fa" | "fasta" | "fna" | "faa" => return Ok(Self::Fasta),
-                "fq" | "fastq" => return Ok(Self::Fastq),
-                "dita" | "ditamap" => return Ok(Self::Dita),
-                "pdb" | "ent" => return Ok(Self::Pdb),
                 "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
                 "nii" => return Ok(Self::Nifti),
@@ -1080,10 +966,6 @@ impl SourceFormat {
                     });
                 }
                 "sqlite" | "sqlite3" | "db" => return Ok(Self::Sqlite),
-                "slk" => return Ok(Self::Sylk),
-                "cif" | "mmcif" => return Ok(Self::Cif),
-                "cml" => return Ok(Self::Cml),
-                "rdf" => return Ok(Self::RdfXml),
                 "bcfzip" => return Ok(Self::Bcfzip),
                 "flatopc" | "fopc" => return Ok(Self::FlatOpc),
                 "aasx" => return Ok(Self::Aasx),
@@ -1094,17 +976,11 @@ impl SourceFormat {
                 "qif" => return Ok(Self::Qif),
                 "b2mml" => return Ok(Self::B2mml),
                 "jdf" | "jmf" => return Ok(Self::Jdf),
-                "xjdf" => return Ok(Self::Xjdf),
-                "mol2" => return Ok(Self::Mol2),
-                "ttl" | "nt" | "nq" => return Ok(Self::Turtle),
                 "eps" | "ps" => return Ok(Self::Eps),
                 "eml" => return Ok(Self::Eml),
                 "emlx" => return Ok(Self::Emlx),
                 "mbox" => return Ok(Self::Mbox),
                 "mht" | "mhtml" => return Ok(Self::Mhtml),
-                "msg" => return Ok(Self::Msg),
-                "ics" => return Ok(Self::Ical),
-                "vcs" => return Ok(Self::Vcalendar),
                 "vcf" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(if crate::document::vcf::looks_like_prefix(&prefix) {
@@ -1113,7 +989,6 @@ impl SourceFormat {
                         Self::Vcard
                     });
                 }
-                "wig" | "wiggle" => return Ok(Self::Wig),
                 "vcard" => return Ok(Self::Vcard),
                 "rtf" => return Ok(Self::Rtf),
                 "xps" | "oxps" | "dwfx" => return Ok(Self::Xps),
@@ -1126,7 +1001,6 @@ impl SourceFormat {
                 }
                 "mol" => return Ok(Self::Mol),
                 "sdf" | "sd" => return Ok(Self::Sdf),
-                "rxn" => return Ok(Self::Rxn),
                 "cbz" => return Ok(Self::Cbz),
                 "cdb" => return Ok(Self::Cdb),
                 "har" => return Ok(Self::Har),
@@ -1149,8 +1023,6 @@ impl SourceFormat {
                 }
                 "pages" | "numbers" => return Ok(Self::Iwork),
                 "ipynb" => return Ok(Self::Jupyter),
-                "jats" | "nxml" => return Ok(Self::Jats),
-                "qmd" | "rmd" | "rmarkdown" => return Ok(Self::Quarto),
                 "meshb" => return Ok(Self::Medit),
                 "medit" => return Ok(Self::Medit),
                 "off" => return Ok(Self::Off),
@@ -1176,13 +1048,10 @@ impl SourceFormat {
                     return Ok(Self::Markdown);
                 }
                 "adoc" | "asciidoc" => return Ok(Self::Asciidoc),
-                "arff" => return Ok(Self::Arff),
                 "bed" | "bed3" | "bed4" | "bed5" | "bed6" | "bed9" | "bed12" => {
                     return Ok(Self::Bed);
                 }
                 "bedgraph" | "bg" => return Ok(Self::BedGraph),
-                "rst" | "rest" => return Ok(Self::Rst),
-                "sam" => return Ok(Self::Sam),
                 "iso19115" | "iso19139" | "gmd" => return Ok(Self::Iso19115),
                 "ubl" => return Ok(Self::Ubl),
                 "xbrl" | "xbrli" => return Ok(Self::Xbrl),
@@ -1194,23 +1063,10 @@ impl SourceFormat {
                 "xdp" => return Ok(Self::Xdp),
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
                 "s1000d" | "dmodule" => return Ok(Self::S1000d),
-                "maf" => return Ok(Self::Maf),
-                "nwk" | "newick" | "tree" => return Ok(Self::Newick),
-                "sto" | "stockholm" => return Ok(Self::Stockholm),
-                "aln" | "clustal" | "clustalw" => return Ok(Self::Clustal),
-                "nex" | "nexus" => return Ok(Self::Nexus),
-                "gb" | "gbk" | "genbank" => return Ok(Self::Genbank),
-                "embl" | "emb" => return Ok(Self::Embl),
                 "uniprot" | "swissprot" => return Ok(Self::Uniprot),
-                "ris" => return Ok(Self::Ris),
-                "org" => return Ok(Self::Org),
-                "po" | "pot" => return Ok(Self::Po),
-                "bib" | "bibtex" => return Ok(Self::Bib),
                 "srt" => return Ok(Self::Srt),
                 "vtt" => return Ok(Self::Vtt),
                 "ass" | "ssa" => return Ok(Self::Ass),
-                "ttml" | "dfxp" => return Ok(Self::Ttml),
-                "xlf" | "xliff" => return Ok(Self::Xliff),
                 "csv" | "tsv" | "tab" => return Ok(Self::Csv),
                 "emf" | "wmf" => return Ok(Self::Emf),
                 "svgz" => return Ok(Self::Svg),
@@ -1229,10 +1085,6 @@ impl SourceFormat {
                         .or_else(|| sniff_prefix(JSON_DIAGRAM_SNIFFERS, &prefix))
                         .unwrap_or(Self::Json));
                 }
-                "jsonld" | "json-ld" => return Ok(Self::JsonLd),
-                "graphml" => return Ok(Self::Graphml),
-                "gexf" => return Ok(Self::Gexf),
-                "xgmml" => return Ok(Self::Xgmml),
                 _ => {
                     if let Some(format) = format_of_extension(ext) {
                         return Ok(format);
@@ -2334,6 +2186,705 @@ const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Systems-biology models and their companions: SBML and CellML models,
+/// SED-ML simulation descriptions, SBGN-ML maps, COMBINE (OMEX) archives,
+/// NeuroML models and BioPAX pathways.
+///
+/// Their endings are tried in this order, after the exchange-record names
+/// ([`EXCHANGE_RECORD_FORMATS`]) and before the SAT name. Before
+/// they moved here, other checks stood between some of them (OCEL XML,
+/// EnergyPlus, RINEX, SAT, XDMF, PVD, FDS and AbiWord); trying those after
+/// the whole family picks the same format for every file name, because a
+/// name can only end with two endings when one of the endings ends with
+/// the other, and no ending here does that with an ending of those
+/// formats. None of the family has an extension of its own: the extension
+/// arms of [`SourceFormat::detect`] never named them.
+const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Sbml,
+        name: "SBML",
+        suffixes: &[".sbml", ".sbml.xml"],
+        extensions: &[],
+        convert: crate::document::sbml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cellml,
+        name: "CELLML",
+        suffixes: &[".cellml", ".cellml.xml"],
+        extensions: &[],
+        convert: crate::document::cellml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sedml,
+        name: "SEDML",
+        suffixes: &[".sedml", ".sedml.xml", ".sed-ml.xml"],
+        extensions: &[],
+        convert: crate::document::sedml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sbgnml,
+        name: "SBGNML",
+        suffixes: &[".sbgn", ".sbgnml", ".sbgn.xml"],
+        extensions: &[],
+        convert: crate::document::sbgnml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Omex,
+        name: "OMEX",
+        suffixes: &[".omex", ".omex.zip", ".combine"],
+        extensions: &[],
+        convert: crate::document::omex::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Neuroml,
+        name: "NEUROML",
+        suffixes: &[".nml", ".neuroml", ".neuroml.xml"],
+        extensions: &[],
+        convert: crate::document::neuroml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Biopax,
+        name: "BIOPAX",
+        suffixes: &[".biopax", ".biopax.xml"],
+        extensions: &[],
+        convert: crate::document::biopax::convert,
+    },
+];
+
+/// Print production, publishing and translation exchange files: XJDF job
+/// tickets, IDML layouts, TMX translation memories, TBX termbases, ONIX
+/// book metadata and AbiWord documents.
+///
+/// Their endings are tried in this order, first of all the file-name
+/// checks. Before they moved here, other checks stood between some of them
+/// (gbXML, FHIR XML, OAI-PMH, the checks from XPDL to FDS); trying those
+/// after the whole family picks the same format for every file name,
+/// because a name can only end with two endings when one of the endings
+/// ends with the other, and no ending here does that with an ending of
+/// those formats. `xjdf` was the only one with an extension arm in
+/// [`SourceFormat::detect`].
+const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Xjdf,
+        name: "XJDF",
+        suffixes: &[".xjdf"],
+        extensions: &["xjdf"],
+        convert: crate::document::jdf::convert_xjdf,
+    },
+    FormatSpec {
+        format: SourceFormat::Idml,
+        name: "IDML",
+        suffixes: &[".idml"],
+        extensions: &[],
+        convert: crate::document::idml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tmx,
+        name: "TMX",
+        suffixes: &[".tmx", ".tmx.xml"],
+        extensions: &[],
+        convert: crate::document::tmx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Tbx,
+        name: "TBX",
+        suffixes: &[".tbx", ".tbx.xml"],
+        extensions: &[],
+        convert: crate::document::tbx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Onix,
+        name: "ONIX",
+        suffixes: &[".onix", ".onix.xml", ".onix3"],
+        extensions: &[],
+        convert: crate::document::onix::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Abiword,
+        name: "ABIWORD",
+        suffixes: &[".abw"],
+        extensions: &[],
+        convert: crate::document::abiword::convert,
+    },
+];
+
+/// Records exchanged between organisations in XML: FHIR resources, OAI-PMH
+/// harvest responses, XPDL process definitions, CDA clinical documents,
+/// ISO 20022 financial messages and OCEL event logs.
+///
+/// Their endings are tried in this order, after the building, survey and
+/// simulation names ([`ENGINEERING_DATA_FORMATS`]) and before the
+/// systems-biology names ([`SYSTEMS_BIOLOGY_FORMATS`]). Before they moved
+/// here, the systems-biology names stood between ISO 20022 and OCEL
+/// XML; trying them after the whole family picks the same format for every
+/// file name, because a name can only end with two endings when one of the
+/// endings ends with the other, and no ending here does that with an
+/// ending of those formats. None of the family has an extension of its
+/// own: the extension arms of [`SourceFormat::detect`] never named them.
+const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::FhirXml,
+        name: "FHIR-XML",
+        suffixes: &[".fhir.xml", ".fhirxml"],
+        extensions: &[],
+        convert: crate::document::fhir_xml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OaiPmh,
+        name: "OAIPMH",
+        suffixes: &[".oaipmh", ".oai-pmh", ".oai.xml"],
+        extensions: &[],
+        convert: crate::document::oaipmh::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xpdl,
+        name: "XPDL",
+        suffixes: &[".xpdl", ".xpdl.xml"],
+        extensions: &[],
+        convert: crate::document::xpdl::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cda,
+        name: "CDA",
+        suffixes: &[".cda", ".cda.xml", ".ccd.xml"],
+        extensions: &[],
+        convert: crate::document::cda::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Iso20022,
+        name: "ISO20022",
+        suffixes: &[".iso20022.xml", ".pain.xml", ".pacs.xml", ".camt.xml"],
+        extensions: &[],
+        convert: crate::document::iso20022::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OcelXml,
+        name: "OCEL-XML",
+        suffixes: &[".xmlocel", ".ocel.xml"],
+        extensions: &[],
+        convert: crate::document::ocel_xml::convert,
+    },
+];
+
+/// Building, survey and simulation data: gbXML building models, EnergyPlus
+/// input files and weather files, RINEX satellite observations, XDMF and
+/// PVD indexes of simulation results, and FDS fire-simulation inputs.
+///
+/// Their endings are tried in this order, after the publishing names
+/// ([`PUBLISHING_EXCHANGE_FORMATS`]) and before the exchange-record names
+/// ([`EXCHANGE_RECORD_FORMATS`]). Before they moved here, the
+/// exchange-record, systems-biology and SAT names stood between some of
+/// them; trying those after the whole family picks the same format for
+/// every file name, because a name can only end with two endings when one
+/// of the endings ends with the other, and no ending here does that with
+/// an ending of those formats. None of the family has an extension of its
+/// own: the extension arms of [`SourceFormat::detect`] never named them.
+const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::GbXml,
+        name: "GBXML",
+        suffixes: &[".gbxml", ".gbxml.xml"],
+        extensions: &[],
+        convert: crate::document::gbxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::EnergyPlusIdf,
+        name: "ENERGYPLUS-IDF",
+        suffixes: &[".idf", ".energyplus.idf"],
+        extensions: &[],
+        convert: crate::document::energyplus::convert_idf,
+    },
+    FormatSpec {
+        format: SourceFormat::EnergyPlusEpw,
+        name: "ENERGYPLUS-EPW",
+        suffixes: &[".epw", ".energyplus.epw"],
+        extensions: &[],
+        convert: crate::document::energyplus::convert_epw,
+    },
+    FormatSpec {
+        format: SourceFormat::Rinex,
+        name: "RINEX",
+        suffixes: &[".rnx", ".rinex", ".obs", ".nav", ".gnav"],
+        extensions: &[],
+        convert: crate::document::rinex::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xdmf,
+        name: "XDMF",
+        suffixes: &[".xdmf", ".xmf"],
+        extensions: &[],
+        convert: crate::document::xdmf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Pvd,
+        name: "PVD",
+        suffixes: &[".pvd"],
+        extensions: &[],
+        convert: crate::document::pvd::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Fds,
+        name: "FDS",
+        suffixes: &[".fds"],
+        extensions: &[],
+        convert: crate::document::fds::convert,
+    },
+];
+
+/// Sequence, alignment and phylogeny files from bioinformatics: FASTA and
+/// FASTQ sequences, WIG tracks, SAM alignments, MAF, Stockholm and Clustal
+/// multiple alignments, Newick and NEXUS trees, and GenBank and EMBL
+/// records.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Fasta,
+        name: "FASTA",
+        suffixes: &[],
+        extensions: &["fa", "fasta", "fna", "faa"],
+        convert: crate::document::fastx::convert_fasta,
+    },
+    FormatSpec {
+        format: SourceFormat::Fastq,
+        name: "FASTQ",
+        suffixes: &[],
+        extensions: &["fq", "fastq"],
+        convert: crate::document::fastx::convert_fastq,
+    },
+    FormatSpec {
+        format: SourceFormat::Wig,
+        name: "WIG",
+        suffixes: &[],
+        extensions: &["wig", "wiggle"],
+        convert: crate::document::wig::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sam,
+        name: "SAM",
+        suffixes: &[],
+        extensions: &["sam"],
+        convert: crate::document::sam::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Maf,
+        name: "MAF",
+        suffixes: &[],
+        extensions: &["maf"],
+        convert: crate::document::maf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Newick,
+        name: "NEWICK",
+        suffixes: &[],
+        extensions: &["nwk", "newick", "tree"],
+        convert: crate::document::newick::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Stockholm,
+        name: "STOCKHOLM",
+        suffixes: &[],
+        extensions: &["sto", "stockholm"],
+        convert: crate::document::stockholm::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Clustal,
+        name: "CLUSTAL",
+        suffixes: &[],
+        extensions: &["aln", "clustal", "clustalw"],
+        convert: crate::document::clustal::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Nexus,
+        name: "NEXUS",
+        suffixes: &[],
+        extensions: &["nex", "nexus"],
+        convert: crate::document::nexus::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Genbank,
+        name: "GENBANK",
+        suffixes: &[],
+        extensions: &["gb", "gbk", "genbank"],
+        convert: crate::document::genbank::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Embl,
+        name: "EMBL",
+        suffixes: &[],
+        extensions: &["embl", "emb"],
+        convert: crate::document::embl::convert,
+    },
+];
+
+/// Outlook messages and calendar files: MSG messages, iCalendar files and
+/// vCalendar 1.0 files.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// EML, EMLX, mbox and MHTML keep their arms there and in the converter
+/// dispatch, because their converters exist only with the `mail` feature
+/// and a build without it has to say so. vCard keeps its arms too, because
+/// `.vcf` is read before it is chosen.
+const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Msg,
+        name: "MSG",
+        suffixes: &[],
+        extensions: &["msg"],
+        convert: crate::document::msg::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ical,
+        name: "ICAL",
+        suffixes: &[],
+        extensions: &["ics"],
+        convert: crate::document::ical::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Vcalendar,
+        name: "VCALENDAR",
+        suffixes: &[],
+        extensions: &["vcs"],
+        convert: crate::document::ical::convert_vcalendar,
+    },
+];
+
+/// Geospatial vector data: TopoJSON topologies, GPX tracks, WKT geometries,
+/// KML documents and KMZ archives, shapefiles and dBASE attribute tables.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// GeoPackage keeps its arms there and in the converter dispatch, because
+/// its converter exists only with the `sqlite` feature and a build without
+/// it has to say so. GeoJSON, GML and the feeds keep their arms too,
+/// because their files are read before a format is chosen.
+const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::TopoJson,
+        name: "TOPOJSON",
+        suffixes: &[],
+        extensions: &["topojson"],
+        convert: crate::geospatial::topojson::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Gpx,
+        name: "GPX",
+        suffixes: &[],
+        extensions: &["gpx"],
+        convert: crate::geospatial::gpx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Wkt,
+        name: "WKT",
+        suffixes: &[],
+        extensions: &["wkt", "ewkt"],
+        convert: crate::geospatial::wkt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Kml,
+        name: "KML",
+        suffixes: &[],
+        extensions: &["kml"],
+        convert: crate::geospatial::kml::convert_kml,
+    },
+    FormatSpec {
+        format: SourceFormat::Kmz,
+        name: "KMZ",
+        suffixes: &[],
+        extensions: &["kmz"],
+        convert: crate::geospatial::kml::convert_kmz,
+    },
+    FormatSpec {
+        format: SourceFormat::Shapefile,
+        name: "SHAPEFILE",
+        suffixes: &[],
+        extensions: &["shp"],
+        convert: crate::geospatial::shapefile::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Dbf,
+        name: "DBF",
+        suffixes: &[],
+        extensions: &["dbf"],
+        convert: crate::geospatial::dbase::convert,
+    },
+];
+
+/// Graphs and linked data: Turtle, N-Triples and N-Quads, RDF/XML, JSON-LD,
+/// and the GraphML, GEXF and XGMML network files.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+const LINKED_DATA_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::RdfXml,
+        name: "RDF-XML",
+        suffixes: &[],
+        extensions: &["rdf"],
+        convert: crate::document::rdfxml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Turtle,
+        name: "TURTLE",
+        suffixes: &[],
+        extensions: &["ttl", "nt", "nq"],
+        convert: crate::document::turtle::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonLd,
+        name: "JSON-LD",
+        suffixes: &[],
+        extensions: &["jsonld", "json-ld"],
+        convert: crate::document::jsonld::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Graphml,
+        name: "GRAPHML",
+        suffixes: &[],
+        extensions: &["graphml"],
+        convert: crate::document::graphml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Gexf,
+        name: "GEXF",
+        suffixes: &[],
+        extensions: &["gexf"],
+        convert: crate::document::gexf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xgmml,
+        name: "XGMML",
+        suffixes: &[],
+        extensions: &["xgmml"],
+        convert: crate::document::xgmml::convert,
+    },
+];
+
+/// Process and model notations from the OMG: BPMN process diagrams, DMN
+/// decision models, CMMN case models and XMI model interchange files.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Bpmn,
+        name: "BPMN",
+        suffixes: &[],
+        extensions: &["bpmn", "bpmn2"],
+        convert: crate::document::bpmn::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Dmn,
+        name: "DMN",
+        suffixes: &[],
+        extensions: &["dmn"],
+        convert: crate::document::dmn::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cmmn,
+        name: "CMMN",
+        suffixes: &[],
+        extensions: &["cmmn"],
+        convert: crate::document::cmmn::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xmi,
+        name: "XMI",
+        suffixes: &[],
+        extensions: &["xmi"],
+        convert: crate::document::xmi::convert,
+    },
+];
+
+/// Chemical and crystal structure files: PDB entries, CIF and mmCIF data
+/// blocks, CML documents, Tripos MOL2 molecules and MDL reaction files.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// MOL and SDF keep their arms there and in the converter dispatch, which
+/// reads both through one arm.
+const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Pdb,
+        name: "PDB",
+        suffixes: &[],
+        extensions: &["pdb", "ent"],
+        convert: crate::document::pdb::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cif,
+        name: "CIF",
+        suffixes: &[],
+        extensions: &["cif", "mmcif"],
+        convert: crate::document::cif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cml,
+        name: "CML",
+        suffixes: &[],
+        extensions: &["cml"],
+        convert: crate::document::cml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mol2,
+        name: "MOL2",
+        suffixes: &[],
+        extensions: &["mol2"],
+        convert: crate::document::mol2::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Rxn,
+        name: "RXN",
+        suffixes: &[],
+        extensions: &["rxn"],
+        convert: crate::document::molfile::convert_rxn,
+    },
+];
+
+/// Authoring markup for articles and manuals: reStructuredText, Org mode,
+/// Quarto and R Markdown, DITA topics and maps, and JATS articles.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// Markdown, AsciiDoc, HTML and DocBook keep their arms there.
+const AUTHORING_MARKUP_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Dita,
+        name: "DITA",
+        suffixes: &[],
+        extensions: &["dita", "ditamap"],
+        convert: crate::document::dita::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Jats,
+        name: "JATS",
+        suffixes: &[],
+        extensions: &["jats", "nxml"],
+        convert: crate::document::jats::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Quarto,
+        name: "QUARTO",
+        suffixes: &[],
+        extensions: &["qmd", "rmd", "rmarkdown"],
+        convert: crate::document::quarto::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Rst,
+        name: "RST",
+        suffixes: &[],
+        extensions: &["rst", "rest"],
+        convert: crate::document::rst::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Org,
+        name: "ORG",
+        suffixes: &[],
+        extensions: &["org"],
+        convert: crate::document::orgmode::convert,
+    },
+];
+
+/// Reference lists, translation catalogues and timed text: RIS and BibTeX
+/// bibliographies, gettext PO catalogues, XLIFF translation files and TTML
+/// captions.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// SRT, WebVTT and ASS subtitles keep their arms there and in the
+/// converter dispatch, which passes their converter the subtitle kind.
+const REFERENCE_AND_TRANSLATION_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Ris,
+        name: "RIS",
+        suffixes: &[],
+        extensions: &["ris"],
+        convert: crate::document::ris::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Po,
+        name: "PO",
+        suffixes: &[],
+        extensions: &["po", "pot"],
+        convert: crate::document::po::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Bib,
+        name: "BIB",
+        suffixes: &[],
+        extensions: &["bib", "bibtex"],
+        convert: crate::document::bib::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ttml,
+        name: "TTML",
+        suffixes: &[],
+        extensions: &["ttml", "dfxp"],
+        convert: crate::document::ttml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Xliff,
+        name: "XLIFF",
+        suffixes: &[],
+        extensions: &["xlf", "xliff"],
+        convert: crate::document::xliff::convert,
+    },
+];
+
+/// Settings files and plain data tables: TOML documents, Java properties
+/// files, DIF and SYLK spreadsheet interchange files and ARFF data sets.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Toml,
+        name: "TOML",
+        suffixes: &[],
+        extensions: &["toml"],
+        convert: crate::document::toml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Properties,
+        name: "JAVA PROPERTIES",
+        suffixes: &[],
+        extensions: &["properties"],
+        convert: crate::document::properties::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Dif,
+        name: "DIF",
+        suffixes: &[],
+        extensions: &["dif"],
+        convert: crate::document::dif::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sylk,
+        name: "SYLK",
+        suffixes: &[],
+        extensions: &["slk"],
+        convert: crate::document::sylk::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Arff,
+        name: "ARFF",
+        suffixes: &[],
+        extensions: &["arff"],
+        convert: crate::document::arff::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2342,6 +2893,19 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     ARCHIVAL_DESCRIPTION_FORMATS,
     XML_TOOLING_FORMATS,
     WEB_SERVICE_FORMATS,
+    SYSTEMS_BIOLOGY_FORMATS,
+    PUBLISHING_EXCHANGE_FORMATS,
+    EXCHANGE_RECORD_FORMATS,
+    ENGINEERING_DATA_FORMATS,
+    BIOINFORMATICS_FORMATS,
+    MAIL_AND_CALENDAR_FORMATS,
+    GEOSPATIAL_VECTOR_FORMATS,
+    LINKED_DATA_FORMATS,
+    PROCESS_MODEL_FORMATS,
+    CHEMICAL_STRUCTURE_FORMATS,
+    AUTHORING_MARKUP_FORMATS,
+    REFERENCE_AND_TRANSLATION_FORMATS,
+    SETTINGS_AND_TABLE_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3489,11 +4053,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Spreadsheetml => "SPREADSHEETML",
             Self::ProjectXml => "MS PROJECT XML",
             Self::Xml => "XML",
-            Self::Bpmn => "BPMN",
-            Self::Dmn => "DMN",
-            Self::Cmmn => "CMMN",
             Self::Reqif => "REQIF",
-            Self::Xmi => "XMI",
             Self::Ppt => "PPT",
             Self::Pptx => "PPTX",
             Self::Xls => "XLS",
@@ -3502,7 +4062,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Doc => "DOC",
             Self::GeoJson => "GEOJSON",
             Self::GeoJsonSeq => "GEOJSONSEQ",
-            Self::TopoJson => "TOPOJSON",
             Self::Geopackage => "GEOPACKAGE",
             Self::GeoRss => "GEORSS",
             Self::Feed => "FEED",
@@ -3510,14 +4069,7 @@ impl std::fmt::Display for SourceFormat {
             Self::CityGml => "CITYGML",
             Self::CityJson => "CITYJSON",
             Self::GraphGml => "GRAPH GML",
-            Self::Gpx => "GPX",
-            Self::Wkt => "WKT",
-            Self::Kml => "KML",
-            Self::Kmz => "KMZ",
-            Self::Shapefile => "SHAPEFILE",
-            Self::Dbf => "DBF",
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
-            Self::Properties => "JAVA PROPERTIES",
             Self::Plist => "PLIST",
             Self::Docx => "DOCX",
             Self::Drawio => "DRAWIO",
@@ -3559,14 +4111,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Tecplot => "TECPLOT",
             Self::Ensight => "ENSIGHT",
             Self::Plot3d => "PLOT3D",
-            Self::Newick => "NEWICK",
-            Self::Stockholm => "STOCKHOLM",
-            Self::Clustal => "CLUSTAL",
-            Self::Nexus => "NEXUS",
-            Self::Genbank => "GENBANK",
-            Self::Embl => "EMBL",
             Self::Uniprot => "UNIPROT",
-            Self::Ris => "RIS",
             Self::Spice => "SPICE",
             Self::Openapi => "OPENAPI",
             Self::Asyncapi => "ASYNCAPI",
@@ -3584,11 +4129,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Iso19115 => "ISO 19115",
             Self::Ubl => "UBL",
             Self::Xbrl => "XBRL",
-            Self::Dif => "DIF",
-            Self::Fasta => "FASTA",
-            Self::Fastq => "FASTQ",
-            Self::Dita => "DITA",
-            Self::Pdb => "PDB",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
             Self::Nifti => "NIFTI",
@@ -3598,10 +4138,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Mrc => "MRC",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
-            Self::Sylk => "SYLK",
-            Self::Cif => "CIF",
-            Self::Cml => "CML",
-            Self::RdfXml => "RDF-XML",
             Self::Bcfzip => "BCFZIP",
             Self::FlatOpc => "FLAT-OPC",
             Self::Aasx => "AASX",
@@ -3612,32 +4148,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Qif => "QIF",
             Self::B2mml => "B2MML",
             Self::Jdf => "JDF",
-            Self::Xjdf => "XJDF",
-            Self::Tmx => "TMX",
-            Self::Tbx => "TBX",
-            Self::GbXml => "GBXML",
-            Self::Idml => "IDML",
-            Self::OaiPmh => "OAIPMH",
-            Self::Onix => "ONIX",
-            Self::Xpdl => "XPDL",
-            Self::Cda => "CDA",
-            Self::Iso20022 => "ISO20022",
-            Self::Sbml => "SBML",
-            Self::Cellml => "CELLML",
-            Self::OcelXml => "OCEL-XML",
-            Self::EnergyPlusIdf => "ENERGYPLUS-IDF",
-            Self::EnergyPlusEpw => "ENERGYPLUS-EPW",
-            Self::Rinex => "RINEX",
             Self::Sat => "SAT",
-            Self::Sedml => "SEDML",
-            Self::Sbgnml => "SBGNML",
-            Self::Omex => "OMEX",
-            Self::Xdmf => "XDMF",
-            Self::Pvd => "PVD",
-            Self::Fds => "FDS",
-            Self::Abiword => "ABIWORD",
-            Self::Neuroml => "NEUROML",
-            Self::Biopax => "BIOPAX",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
@@ -3648,8 +4159,6 @@ impl std::fmt::Display for SourceFormat {
             Self::ThreeDXml => "3DXML",
             Self::Ipc2581 => "IPC2581",
             Self::Jt => "JT",
-            Self::Mol2 => "MOL2",
-            Self::Turtle => "TURTLE",
             Self::Eps => "EPS",
             Self::Epub => "EPUB",
             Self::Fb2 => "FB2",
@@ -3658,12 +4167,8 @@ impl std::fmt::Display for SourceFormat {
             Self::Emlx => "EMLX",
             Self::Mbox => "MBOX",
             Self::Mhtml => "MHTML",
-            Self::Msg => "MSG",
-            Self::Ical => "ICAL",
-            Self::Vcalendar => "VCALENDAR",
             Self::Vcard => "VCARD",
             Self::Vcf => "VCF",
-            Self::Wig => "WIG",
             Self::Odt => "ODT",
             Self::Ods => "ODS",
             Self::Odp => "ODP",
@@ -3677,7 +4182,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Dicom => "DICOM",
             Self::DicomSr => "DICOM SR",
             Self::DicomDir => "DICOMDIR",
-            Self::Rxn => "RXN",
             Self::Mol => "MOL",
             Self::Sdf => "SDF",
             Self::Cbz => "CBZ",
@@ -3700,33 +4204,22 @@ impl std::fmt::Display for SourceFormat {
             Self::TaxiiJson => "TAXII-JSON",
             Self::Coverage => "COVERAGE",
             Self::Lcov => "LCOV",
-            Self::FhirXml => "FHIR-XML",
             Self::Abaqus => "ABAQUS",
             Self::Nastran => "NASTRAN",
             Self::Op2 => "OP2",
             Self::LsDyna => "LSDYNA",
             Self::Jupyter => "JUPYTER",
-            Self::Jats => "JATS",
-            Self::Quarto => "QUARTO",
             Self::Medit => "MEDIT",
             Self::Off => "OFF",
             Self::Markdown => "MARKDOWN",
             Self::Text => "TEXT",
             Self::Asciidoc => "ASCIIDOC",
-            Self::Arff => "ARFF",
             Self::Bed => "BED",
             Self::BedGraph => "BEDGRAPH",
-            Self::Rst => "RST",
-            Self::Sam => "SAM",
             Self::S1000d => "S1000D",
-            Self::Maf => "MAF",
-            Self::Org => "ORG",
-            Self::Po => "PO",
             Self::Srt => "SRT",
-            Self::Ttml => "TTML",
             Self::Vtt => "VTT",
             Self::Ass => "ASS",
-            Self::Xliff => "XLIFF",
             Self::Csv => "CSV",
             Self::Emf => "EMF",
             Self::Chart => "CHART",
@@ -3764,16 +4257,87 @@ impl std::fmt::Display for SourceFormat {
             | Self::Wadl
             | Self::OpenSearch
             | Self::Saml
-            | Self::Xacml => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Xacml
+            | Self::Sbml
+            | Self::Cellml
+            | Self::Sedml
+            | Self::Sbgnml
+            | Self::Omex
+            | Self::Neuroml
+            | Self::Biopax
+            | Self::Xjdf
+            | Self::Idml
+            | Self::Tmx
+            | Self::Tbx
+            | Self::Onix
+            | Self::Abiword
+            | Self::FhirXml
+            | Self::OaiPmh
+            | Self::Xpdl
+            | Self::Cda
+            | Self::Iso20022
+            | Self::OcelXml
+            | Self::GbXml
+            | Self::EnergyPlusIdf
+            | Self::EnergyPlusEpw
+            | Self::Rinex
+            | Self::Xdmf
+            | Self::Pvd
+            | Self::Fds
+            | Self::Fasta
+            | Self::Fastq
+            | Self::Wig
+            | Self::Sam
+            | Self::Maf
+            | Self::Newick
+            | Self::Stockholm
+            | Self::Clustal
+            | Self::Nexus
+            | Self::Genbank
+            | Self::Embl
+            | Self::Msg
+            | Self::Ical
+            | Self::Vcalendar
+            | Self::TopoJson
+            | Self::Gpx
+            | Self::Wkt
+            | Self::Kml
+            | Self::Kmz
+            | Self::Shapefile
+            | Self::Dbf
+            | Self::RdfXml
+            | Self::Turtle
+            | Self::JsonLd
+            | Self::Graphml
+            | Self::Gexf
+            | Self::Xgmml
+            | Self::Bpmn
+            | Self::Dmn
+            | Self::Cmmn
+            | Self::Xmi
+            | Self::Pdb
+            | Self::Cif
+            | Self::Cml
+            | Self::Mol2
+            | Self::Rxn
+            | Self::Dita
+            | Self::Jats
+            | Self::Quarto
+            | Self::Rst
+            | Self::Org
+            | Self::Ris
+            | Self::Po
+            | Self::Bib
+            | Self::Ttml
+            | Self::Xliff
+            | Self::Toml
+            | Self::Properties
+            | Self::Dif
+            | Self::Sylk
+            | Self::Arff => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
-            Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
-            Self::Graphml => "GRAPHML",
-            Self::Gexf => "GEXF",
-            Self::Xgmml => "XGMML",
-            Self::Toml => "TOML",
             Self::Yaml => "YAML",
-            Self::Bib => "BIB",
             Self::Tex => "TEX",
             Self::Qr => "QR",
             Self::Raster => "RASTER",
@@ -4036,17 +4600,12 @@ pub(crate) fn convert_path_with(
         }
         SourceFormat::ProjectXml => crate::document::msproject::convert(input, options, sink)?,
         SourceFormat::Xml => crate::document::xml::convert(input, options, sink)?,
-        SourceFormat::Bpmn => crate::document::bpmn::convert(input, options, sink)?,
-        SourceFormat::Dmn => crate::document::dmn::convert(input, options, sink)?,
-        SourceFormat::Cmmn => crate::document::cmmn::convert(input, options, sink)?,
         SourceFormat::Reqif => crate::document::reqif::convert(input, options, sink)?,
-        SourceFormat::Xmi => crate::document::xmi::convert(input, options, sink)?,
         SourceFormat::Pptx => crate::ooxml::pptx::convert(input, options, sink)?,
         SourceFormat::Xls => crate::ooxml::xls::convert(input, options, sink)?,
         SourceFormat::Xlsb => crate::ooxml::xlsb::convert(input, options, sink)?,
         SourceFormat::GeoJson => crate::geospatial::geojson::convert(input, options, sink)?,
         SourceFormat::GeoJsonSeq => crate::geospatial::geojson_seq::convert(input, options, sink)?,
-        SourceFormat::TopoJson => crate::geospatial::topojson::convert(input, options, sink)?,
         #[cfg(feature = "sqlite")]
         SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
         SourceFormat::Gml => crate::geospatial::gml::convert(input, options, sink)?,
@@ -4055,12 +4614,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::GraphGml => crate::document::gml_graph::convert(input, options, sink)?,
         SourceFormat::GeoRss => crate::geospatial::georss::convert(input, options, sink)?,
         SourceFormat::Feed => crate::document::feed::convert(input, options, sink)?,
-        SourceFormat::Gpx => crate::geospatial::gpx::convert(input, options, sink)?,
-        SourceFormat::Wkt => crate::geospatial::wkt::convert(input, options, sink)?,
-        SourceFormat::Kml => crate::geospatial::kml::convert_kml(input, options, sink)?,
-        SourceFormat::Kmz => crate::geospatial::kml::convert_kmz(input, options, sink)?,
-        SourceFormat::Shapefile => crate::geospatial::shapefile::convert(input, options, sink)?,
-        SourceFormat::Dbf => crate::geospatial::dbase::convert(input, options, sink)?,
         SourceFormat::EsriAsciiGrid => {
             crate::geospatial::ascii_grid::convert(input, options, sink)?
         }
@@ -4159,11 +4712,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Iso19115 => crate::document::iso19115::convert(input, options, sink)?,
         SourceFormat::Ubl => crate::document::ubl::convert(input, options, sink)?,
         SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
-        SourceFormat::Dif => crate::document::dif::convert(input, options, sink)?,
-        SourceFormat::Fasta => crate::document::fastx::convert_fasta(input, options, sink)?,
-        SourceFormat::Fastq => crate::document::fastx::convert_fastq(input, options, sink)?,
-        SourceFormat::Dita => crate::document::dita::convert(input, options, sink)?,
-        SourceFormat::Pdb => crate::document::pdb::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
         SourceFormat::Nifti => crate::document::nifti::convert(input, options, sink)?,
@@ -4191,10 +4739,6 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `sqlite` feature"
             )));
         }
-        SourceFormat::Sylk => crate::document::sylk::convert(input, options, sink)?,
-        SourceFormat::Cif => crate::document::cif::convert(input, options, sink)?,
-        SourceFormat::Cml => crate::document::cml::convert(input, options, sink)?,
-        SourceFormat::RdfXml => crate::document::rdfxml::convert(input, options, sink)?,
         SourceFormat::Bcfzip => crate::document::bcf::convert(input, options, sink)?,
         SourceFormat::FlatOpc => crate::document::flatopc::convert(input, options, sink)?,
         SourceFormat::Aasx => crate::document::aasx::convert(input, options, sink)?,
@@ -4205,40 +4749,9 @@ pub(crate) fn convert_path_with(
         SourceFormat::Qif => crate::document::qif::convert(input, options, sink)?,
         SourceFormat::B2mml => crate::document::b2mml::convert(input, options, sink)?,
         SourceFormat::Jdf => crate::document::jdf::convert(input, options, sink)?,
-        SourceFormat::Xjdf => crate::document::jdf::convert_xjdf(input, options, sink)?,
-        SourceFormat::Tmx => crate::document::tmx::convert(input, options, sink)?,
-        SourceFormat::Tbx => crate::document::tbx::convert(input, options, sink)?,
-        SourceFormat::GbXml => crate::document::gbxml::convert(input, options, sink)?,
-        SourceFormat::Idml => crate::document::idml::convert(input, options, sink)?,
-        SourceFormat::OaiPmh => crate::document::oaipmh::convert(input, options, sink)?,
-        SourceFormat::Onix => crate::document::onix::convert(input, options, sink)?,
-        SourceFormat::Xpdl => crate::document::xpdl::convert(input, options, sink)?,
-        SourceFormat::Cda => crate::document::cda::convert(input, options, sink)?,
-        SourceFormat::Iso20022 => crate::document::iso20022::convert(input, options, sink)?,
-        SourceFormat::Sbml => crate::document::sbml::convert(input, options, sink)?,
-        SourceFormat::Cellml => crate::document::cellml::convert(input, options, sink)?,
-        SourceFormat::OcelXml => crate::document::ocel_xml::convert(input, options, sink)?,
-        SourceFormat::EnergyPlusIdf => {
-            crate::document::energyplus::convert_idf(input, options, sink)?
-        }
-        SourceFormat::EnergyPlusEpw => {
-            crate::document::energyplus::convert_epw(input, options, sink)?
-        }
-        SourceFormat::Rinex => crate::document::rinex::convert(input, options, sink)?,
         SourceFormat::Sat => crate::cad::sat::convert(input, options, sink)?,
-        SourceFormat::Sedml => crate::document::sedml::convert(input, options, sink)?,
-        SourceFormat::Sbgnml => crate::document::sbgnml::convert(input, options, sink)?,
-        SourceFormat::Omex => crate::document::omex::convert(input, options, sink)?,
-        SourceFormat::Xdmf => crate::document::xdmf::convert(input, options, sink)?,
-        SourceFormat::Pvd => crate::document::pvd::convert(input, options, sink)?,
-        SourceFormat::Fds => crate::document::fds::convert(input, options, sink)?,
-        SourceFormat::Abiword => crate::document::abiword::convert(input, options, sink)?,
-        SourceFormat::Neuroml => crate::document::neuroml::convert(input, options, sink)?,
-        SourceFormat::Biopax => crate::document::biopax::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
-        SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
-        SourceFormat::Turtle => crate::document::turtle::convert(input, options, sink)?,
         SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
         SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
         SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
@@ -4257,12 +4770,8 @@ pub(crate) fn convert_path_with(
                 "{format} input needs document-svg built with the `mail` feature"
             )));
         }
-        SourceFormat::Msg => crate::document::msg::convert(input, options, sink)?,
-        SourceFormat::Ical => crate::document::ical::convert(input, options, sink)?,
-        SourceFormat::Vcalendar => crate::document::ical::convert_vcalendar(input, options, sink)?,
         SourceFormat::Vcard => crate::document::vcard::convert(input, options, sink)?,
         SourceFormat::Vcf => crate::document::vcf::convert(input, options, sink)?,
-        SourceFormat::Wig => crate::document::wig::convert(input, options, sink)?,
         SourceFormat::Odt => crate::document::odt::convert(input, options, sink)?,
         SourceFormat::Ods => crate::document::ods::convert(input, options, sink)?,
         SourceFormat::Odp => crate::document::odp::convert(input, options, sink)?,
@@ -4304,7 +4813,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Mol | SourceFormat::Sdf => {
             crate::document::molfile::convert(input, options, format, sink)?
         }
-        SourceFormat::Rxn => crate::document::molfile::convert_rxn(input, options, sink)?,
         SourceFormat::Cbz => crate::document::cbz::convert(input, options, sink)?,
         SourceFormat::Cdb => {
             let file = std::fs::File::open(input)?;
@@ -4333,8 +4841,6 @@ pub(crate) fn convert_path_with(
             let file = std::fs::File::open(input)?;
             crate::document::jupyter::convert(file, options, sink)?
         }
-        SourceFormat::Jats => crate::document::jats::convert(input, options, sink)?,
-        SourceFormat::Quarto => crate::document::quarto::convert(input, options, sink)?,
         SourceFormat::Medit => {
             let file = std::fs::File::open(input)?;
             crate::cad::simulation::convert_medit(file, options, sink)?
@@ -4346,7 +4852,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Markdown => crate::document::markdown::convert(input, options, sink)?,
         SourceFormat::Text => crate::document::plaintext::convert(input, options, sink)?,
         SourceFormat::Asciidoc => crate::document::asciidoc::convert(input, options, sink)?,
-        SourceFormat::Arff => crate::document::arff::convert(input, options, sink)?,
         SourceFormat::Bed => crate::document::bed::convert(
             input,
             options,
@@ -4359,18 +4864,8 @@ pub(crate) fn convert_path_with(
             sink,
             crate::document::bed::BedFormat::BedGraph,
         )?,
-        SourceFormat::Rst => crate::document::rst::convert(input, options, sink)?,
-        SourceFormat::Sam => crate::document::sam::convert(input, options, sink)?,
         SourceFormat::S1000d => crate::document::s1000d::convert(input, options, sink)?,
-        SourceFormat::Maf => crate::document::maf::convert(input, options, sink)?,
-        SourceFormat::Newick => crate::document::newick::convert(input, options, sink)?,
-        SourceFormat::Stockholm => crate::document::stockholm::convert(input, options, sink)?,
-        SourceFormat::Clustal => crate::document::clustal::convert(input, options, sink)?,
-        SourceFormat::Nexus => crate::document::nexus::convert(input, options, sink)?,
-        SourceFormat::Genbank => crate::document::genbank::convert(input, options, sink)?,
-        SourceFormat::Embl => crate::document::embl::convert(input, options, sink)?,
         SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
-        SourceFormat::Ris => crate::document::ris::convert(input, options, sink)?,
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         SourceFormat::Openapi => crate::document::openapi::convert(input, options, sink)?,
         SourceFormat::Asyncapi => crate::document::asyncapi::convert(input, options, sink)?,
@@ -4391,18 +4886,12 @@ pub(crate) fn convert_path_with(
         SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, sink)?,
         SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
         SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
-        SourceFormat::FhirXml => crate::document::fhir_xml::convert(input, options, sink)?,
-        SourceFormat::Org => crate::document::orgmode::convert(input, options, sink)?,
-        SourceFormat::Po => crate::document::po::convert(input, options, sink)?,
-        SourceFormat::Bib => crate::document::bib::convert(input, options, sink)?,
         SourceFormat::Srt => crate::document::subtitle::convert(
             input,
             options,
             sink,
             crate::document::subtitle::SubtitleKind::Srt,
         )?,
-        SourceFormat::Ttml => crate::document::ttml::convert(input, options, sink)?,
-        SourceFormat::Xliff => crate::document::xliff::convert(input, options, sink)?,
         SourceFormat::Vtt => crate::document::subtitle::convert(
             input,
             options,
@@ -4450,16 +4939,87 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Wadl
         | SourceFormat::OpenSearch
         | SourceFormat::Saml
-        | SourceFormat::Xacml => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Xacml
+        | SourceFormat::Sbml
+        | SourceFormat::Cellml
+        | SourceFormat::Sedml
+        | SourceFormat::Sbgnml
+        | SourceFormat::Omex
+        | SourceFormat::Neuroml
+        | SourceFormat::Biopax
+        | SourceFormat::Xjdf
+        | SourceFormat::Idml
+        | SourceFormat::Tmx
+        | SourceFormat::Tbx
+        | SourceFormat::Onix
+        | SourceFormat::Abiword
+        | SourceFormat::FhirXml
+        | SourceFormat::OaiPmh
+        | SourceFormat::Xpdl
+        | SourceFormat::Cda
+        | SourceFormat::Iso20022
+        | SourceFormat::OcelXml
+        | SourceFormat::GbXml
+        | SourceFormat::EnergyPlusIdf
+        | SourceFormat::EnergyPlusEpw
+        | SourceFormat::Rinex
+        | SourceFormat::Xdmf
+        | SourceFormat::Pvd
+        | SourceFormat::Fds
+        | SourceFormat::Fasta
+        | SourceFormat::Fastq
+        | SourceFormat::Wig
+        | SourceFormat::Sam
+        | SourceFormat::Maf
+        | SourceFormat::Newick
+        | SourceFormat::Stockholm
+        | SourceFormat::Clustal
+        | SourceFormat::Nexus
+        | SourceFormat::Genbank
+        | SourceFormat::Embl
+        | SourceFormat::Msg
+        | SourceFormat::Ical
+        | SourceFormat::Vcalendar
+        | SourceFormat::TopoJson
+        | SourceFormat::Gpx
+        | SourceFormat::Wkt
+        | SourceFormat::Kml
+        | SourceFormat::Kmz
+        | SourceFormat::Shapefile
+        | SourceFormat::Dbf
+        | SourceFormat::RdfXml
+        | SourceFormat::Turtle
+        | SourceFormat::JsonLd
+        | SourceFormat::Graphml
+        | SourceFormat::Gexf
+        | SourceFormat::Xgmml
+        | SourceFormat::Bpmn
+        | SourceFormat::Dmn
+        | SourceFormat::Cmmn
+        | SourceFormat::Xmi
+        | SourceFormat::Pdb
+        | SourceFormat::Cif
+        | SourceFormat::Cml
+        | SourceFormat::Mol2
+        | SourceFormat::Rxn
+        | SourceFormat::Dita
+        | SourceFormat::Jats
+        | SourceFormat::Quarto
+        | SourceFormat::Rst
+        | SourceFormat::Org
+        | SourceFormat::Ris
+        | SourceFormat::Po
+        | SourceFormat::Bib
+        | SourceFormat::Ttml
+        | SourceFormat::Xliff
+        | SourceFormat::Toml
+        | SourceFormat::Properties
+        | SourceFormat::Dif
+        | SourceFormat::Sylk
+        | SourceFormat::Arff => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
-        SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
-        SourceFormat::Graphml => crate::document::graphml::convert(input, options, sink)?,
-        SourceFormat::Gexf => crate::document::gexf::convert(input, options, sink)?,
-        SourceFormat::Xgmml => crate::document::xgmml::convert(input, options, sink)?,
-        SourceFormat::Toml => crate::document::toml::convert(input, options, sink)?,
         SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
-        SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
         SourceFormat::Plist => crate::document::plist::convert(input, options, sink)?,
         SourceFormat::Tex => crate::math::convert(input, options, sink)?,
         SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
@@ -6055,6 +6615,1070 @@ mod tests {
             let path = directory.path().join(name);
             fs::write(&path, body).unwrap();
             assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    /// The file-name checks that opened [`SourceFormat::detect`] before any
+    /// of them moved into a descriptor, in the order they were written: the
+    /// first entry with an ending the name ends with was the format.
+    const LEADING_FILE_NAME_CHECKS: &[(SourceFormat, &[&str])] = &[
+        (SourceFormat::Xjdf, &[".xjdf"]),
+        (SourceFormat::Idml, &[".idml"]),
+        (SourceFormat::Tmx, &[".tmx", ".tmx.xml"]),
+        (SourceFormat::Tbx, &[".tbx", ".tbx.xml"]),
+        (SourceFormat::GbXml, &[".gbxml", ".gbxml.xml"]),
+        (SourceFormat::FhirXml, &[".fhir.xml", ".fhirxml"]),
+        (SourceFormat::OaiPmh, &[".oaipmh", ".oai-pmh", ".oai.xml"]),
+        (SourceFormat::Onix, &[".onix", ".onix.xml", ".onix3"]),
+        (SourceFormat::Xpdl, &[".xpdl", ".xpdl.xml"]),
+        (SourceFormat::Cda, &[".cda", ".cda.xml", ".ccd.xml"]),
+        (
+            SourceFormat::Iso20022,
+            &[".iso20022.xml", ".pain.xml", ".pacs.xml", ".camt.xml"],
+        ),
+        (SourceFormat::Sbml, &[".sbml", ".sbml.xml"]),
+        (SourceFormat::Cellml, &[".cellml", ".cellml.xml"]),
+        (SourceFormat::OcelXml, &[".xmlocel", ".ocel.xml"]),
+        (SourceFormat::EnergyPlusIdf, &[".idf", ".energyplus.idf"]),
+        (SourceFormat::EnergyPlusEpw, &[".epw", ".energyplus.epw"]),
+        (
+            SourceFormat::Rinex,
+            &[".rnx", ".rinex", ".obs", ".nav", ".gnav"],
+        ),
+        (SourceFormat::Sat, &[".sat"]),
+        (
+            SourceFormat::Sedml,
+            &[".sedml", ".sedml.xml", ".sed-ml.xml"],
+        ),
+        (SourceFormat::Sbgnml, &[".sbgn", ".sbgnml", ".sbgn.xml"]),
+        (SourceFormat::Omex, &[".omex", ".omex.zip", ".combine"]),
+        (SourceFormat::Xdmf, &[".xdmf", ".xmf"]),
+        (SourceFormat::Pvd, &[".pvd"]),
+        (SourceFormat::Fds, &[".fds"]),
+        (SourceFormat::Abiword, &[".abw"]),
+        (SourceFormat::Neuroml, &[".nml", ".neuroml", ".neuroml.xml"]),
+        (SourceFormat::Biopax, &[".biopax", ".biopax.xml"]),
+    ];
+
+    /// The format the checks in [`LEADING_FILE_NAME_CHECKS`] gave `name`.
+    fn leading_file_name_format(name: &str) -> Option<SourceFormat> {
+        let name = name.to_ascii_lowercase();
+        LEADING_FILE_NAME_CHECKS
+            .iter()
+            .find(|(_, endings)| endings.iter().any(|ending| name.ends_with(ending)))
+            .map(|(format, _)| *format)
+    }
+
+    /// Checks that the converter dispatch gives `fixture`, a file in
+    /// `tests/fixtures`, the pages and warnings that `direct`, the converter
+    /// its arm used to call, gives it.
+    fn assert_dispatch_matches_converter(fixture: &str, format: SourceFormat, direct: ConvertFn) {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
+        assert_dispatch_matches_converter_at(&input, format, direct);
+    }
+
+    /// Checks that the converter dispatch gives the file at `input` the
+    /// pages and warnings that `direct` gives it.
+    fn assert_dispatch_matches_converter_at(input: &Path, format: SourceFormat, direct: ConvertFn) {
+        let fixture = input.display();
+        let options = ConvertOptions::default();
+
+        let mut expected_pages = Vec::new();
+        let mut expected_sink = FnPageConsumer(|page: Page| {
+            expected_pages.push(page);
+            Ok(())
+        });
+        let expected_warnings = direct(input, &options, &mut expected_sink).unwrap();
+
+        let mut pages = Vec::new();
+        let mut sink = FnPageConsumer(|page: Page| {
+            pages.push(page);
+            Ok(())
+        });
+        let (detected, _, warnings) = convert_path_with(input, &options, &mut sink).unwrap();
+
+        assert_eq!(detected, format, "{fixture}");
+        assert!(!pages.is_empty(), "{fixture}");
+        assert_eq!(pages, expected_pages, "{fixture}");
+        assert_eq!(warnings, expected_warnings, "{fixture}");
+    }
+
+    #[test]
+    fn systems_biology_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = SYSTEMS_BIOLOGY_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (Sbml, "SBML", &[".sbml", ".sbml.xml"], &[]),
+            (Cellml, "CELLML", &[".cellml", ".cellml.xml"], &[]),
+            (
+                Sedml,
+                "SEDML",
+                &[".sedml", ".sedml.xml", ".sed-ml.xml"],
+                &[],
+            ),
+            (Sbgnml, "SBGNML", &[".sbgn", ".sbgnml", ".sbgn.xml"], &[]),
+            (Omex, "OMEX", &[".omex", ".omex.zip", ".combine"], &[]),
+            (
+                Neuroml,
+                "NEUROML",
+                &[".nml", ".neuroml", ".neuroml.xml"],
+                &[],
+            ),
+            (Biopax, "BIOPAX", &[".biopax", ".biopax.xml"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: its endings
+        // still win over later checks (the XML tooling, JUnit and coverage
+        // names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let sbml = b"<?xml version=\"1.0\"?>\
+            <sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 16] = [
+            ("MODEL.SBML", b"{}", Sbml),
+            ("model.sbml.xml", b"", Sbml),
+            ("model.cellml.xml", sbml, Cellml),
+            ("run.sed-ml.xml", sbml, Sedml),
+            ("map.sbgn", sbml, Sbgnml),
+            ("map.sbgn.xml", b"", Sbgnml),
+            ("archive.omex.zip", b"", Omex),
+            ("archive.combine", sbml, Omex),
+            ("cell.nml", sbml, Neuroml),
+            ("pathway.biopax.xml", sbml, Biopax),
+            ("test-model.sbml.xml", sbml, Sbml),
+            ("test-model.xml", sbml, Junit),
+            ("model.sbml.xsd", sbml, Xsd),
+            ("model.xsd.sbml", b"", Sbml),
+            ("model.sbml.jacoco.xml", b"", Coverage),
+            ("model.biopax.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn publishing_exchange_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = PUBLISHING_EXCHANGE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 6] = [
+            (Xjdf, "XJDF", &[".xjdf"], &["xjdf"]),
+            (Idml, "IDML", &[".idml"], &[]),
+            (Tmx, "TMX", &[".tmx", ".tmx.xml"], &[]),
+            (Tbx, "TBX", &[".tbx", ".tbx.xml"], &[]),
+            (Onix, "ONIX", &[".onix", ".onix.xml", ".onix3"], &[]),
+            (Abiword, "ABIWORD", &[".abw"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: its endings
+        // still win over later checks (the XML tooling, JUnit and coverage
+        // names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let tmx = b"<?xml version=\"1.0\"?><tmx version=\"1.4\"><body/></tmx>";
+        let cases: [(&str, &[u8], SourceFormat); 15] = [
+            ("JOB.XJDF", b"{}", Xjdf),
+            ("layout.idml", b"", Idml),
+            ("memory.tmx", b"", Tmx),
+            ("memory.tmx.xml", b"{}", Tmx),
+            ("terms.tbx.xml", tmx, Tbx),
+            ("books.onix", tmx, Onix),
+            ("books.onix.xml", tmx, Onix),
+            ("books.onix3", b"", Onix),
+            ("letter.abw", tmx, Abiword),
+            ("test-memory.tmx.xml", tmx, Tmx),
+            ("test-memory.xml", tmx, Junit),
+            ("memory.tmx.xsd", tmx, Xsd),
+            ("memory.xsd.tmx", b"", Tmx),
+            ("memory.tmx.jacoco.xml", b"", Coverage),
+            ("memory.tbx.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn publishing_exchange_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            ("sample.xjdf", Xjdf, crate::document::jdf::convert_xjdf),
+            ("sample.idml", Idml, crate::document::idml::convert),
+            ("sample.tmx", Tmx, crate::document::tmx::convert),
+            ("sample.tbx", Tbx, crate::document::tbx::convert),
+            ("sample.onix", Onix, crate::document::onix::convert),
+            ("sample.abw", Abiword, crate::document::abiword::convert),
+        ];
+        assert_eq!(cases.len(), PUBLISHING_EXCHANGE_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn exchange_record_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = EXCHANGE_RECORD_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 6] = [
+            (FhirXml, "FHIR-XML", &[".fhir.xml", ".fhirxml"], &[]),
+            (OaiPmh, "OAIPMH", &[".oaipmh", ".oai-pmh", ".oai.xml"], &[]),
+            (Xpdl, "XPDL", &[".xpdl", ".xpdl.xml"], &[]),
+            (Cda, "CDA", &[".cda", ".cda.xml", ".ccd.xml"], &[]),
+            (
+                Iso20022,
+                "ISO20022",
+                &[".iso20022.xml", ".pain.xml", ".pacs.xml", ".camt.xml"],
+                &[],
+            ),
+            (OcelXml, "OCEL-XML", &[".xmlocel", ".ocel.xml"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: its endings
+        // still win over later checks (the XML tooling, JUnit and coverage
+        // names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let cda = b"<?xml version=\"1.0\"?><ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 18] = [
+            ("PATIENT.FHIR.XML", b"{}", FhirXml),
+            ("patient.fhirxml", cda, FhirXml),
+            ("harvest.oaipmh", cda, OaiPmh),
+            ("harvest.oai.xml", cda, OaiPmh),
+            ("process.xpdl.xml", cda, Xpdl),
+            ("summary.cda", b"", Cda),
+            ("summary.ccd.xml", b"", Cda),
+            ("payment.pain.xml", cda, Iso20022),
+            ("statement.camt.xml", cda, Iso20022),
+            ("log.xmlocel", cda, OcelXml),
+            ("log.ocel.xml", cda, OcelXml),
+            ("test-summary.cda.xml", cda, Cda),
+            ("test-summary.xml", cda, Junit),
+            ("summary.cda.xsd", cda, Xsd),
+            ("summary.xsd.cda", b"", Cda),
+            ("summary.cda.sbml", cda, Sbml),
+            ("summary.cda.jacoco.xml", b"", Coverage),
+            ("summary.cda.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn exchange_record_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            (
+                "sample.fhir.xml",
+                FhirXml,
+                crate::document::fhir_xml::convert,
+            ),
+            ("sample.oaipmh", OaiPmh, crate::document::oaipmh::convert),
+            ("sample.xpdl", Xpdl, crate::document::xpdl::convert),
+            ("sample.cda", Cda, crate::document::cda::convert),
+            (
+                "sample.iso20022.xml",
+                Iso20022,
+                crate::document::iso20022::convert,
+            ),
+            (
+                "sample.xmlocel",
+                OcelXml,
+                crate::document::ocel_xml::convert,
+            ),
+        ];
+        assert_eq!(cases.len(), EXCHANGE_RECORD_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn engineering_data_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = ENGINEERING_DATA_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (GbXml, "GBXML", &[".gbxml", ".gbxml.xml"], &[]),
+            (
+                EnergyPlusIdf,
+                "ENERGYPLUS-IDF",
+                &[".idf", ".energyplus.idf"],
+                &[],
+            ),
+            (
+                EnergyPlusEpw,
+                "ENERGYPLUS-EPW",
+                &[".epw", ".energyplus.epw"],
+                &[],
+            ),
+            (
+                Rinex,
+                "RINEX",
+                &[".rnx", ".rinex", ".obs", ".nav", ".gnav"],
+                &[],
+            ),
+            (Xdmf, "XDMF", &[".xdmf", ".xmf"], &[]),
+            (Pvd, "PVD", &[".pvd"], &[]),
+            (Fds, "FDS", &[".fds"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: its endings
+        // still win over later checks (the XML tooling, JUnit and coverage
+        // names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let gbxml = b"<?xml version=\"1.0\"?><gbXML xmlns=\"http://www.gbxml.org/schema\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 20] = [
+            ("BUILDING.GBXML", b"{}", GbXml),
+            ("building.gbxml.xml", b"", GbXml),
+            ("building.idf", gbxml, EnergyPlusIdf),
+            ("building.energyplus.idf", b"", EnergyPlusIdf),
+            ("weather.epw", gbxml, EnergyPlusEpw),
+            ("station.rnx", gbxml, Rinex),
+            ("station.obs", b"", Rinex),
+            ("station.gnav", b"", Rinex),
+            ("mesh.xdmf", gbxml, Xdmf),
+            ("mesh.xmf", b"", Xdmf),
+            ("series.pvd", gbxml, Pvd),
+            ("room.fds", gbxml, Fds),
+            ("test-building.gbxml.xml", gbxml, GbXml),
+            ("test-building.xml", gbxml, Junit),
+            ("building.gbxml.xsd", gbxml, Xsd),
+            ("building.xsd.gbxml", b"", GbXml),
+            ("building.gbxml.cda", gbxml, Cda),
+            ("building.idf.sat", b"", Sat),
+            ("building.gbxml.jacoco.xml", b"", Coverage),
+            ("building.gbxml.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn engineering_data_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("sample.gbxml", GbXml, crate::document::gbxml::convert),
+            (
+                "sample.idf",
+                EnergyPlusIdf,
+                crate::document::energyplus::convert_idf,
+            ),
+            (
+                "sample.epw",
+                EnergyPlusEpw,
+                crate::document::energyplus::convert_epw,
+            ),
+            ("sample.rnx", Rinex, crate::document::rinex::convert),
+            ("sample.xdmf", Xdmf, crate::document::xdmf::convert),
+            ("sample.pvd", Pvd, crate::document::pvd::convert),
+            ("sample.fds", Fds, crate::document::fds::convert),
+        ];
+        assert_eq!(cases.len(), ENGINEERING_DATA_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn bioinformatics_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = BIOINFORMATICS_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 11] = [
+            (Fasta, "FASTA", &[], &["fa", "fasta", "fna", "faa"]),
+            (Fastq, "FASTQ", &[], &["fq", "fastq"]),
+            (Wig, "WIG", &[], &["wig", "wiggle"]),
+            (Sam, "SAM", &[], &["sam"]),
+            (Maf, "MAF", &[], &["maf"]),
+            (Newick, "NEWICK", &[], &["nwk", "newick", "tree"]),
+            (Stockholm, "STOCKHOLM", &[], &["sto", "stockholm"]),
+            (Clustal, "CLUSTAL", &[], &["aln", "clustal", "clustalw"]),
+            (Nexus, "NEXUS", &[], &["nex", "nexus"]),
+            (Genbank, "GENBANK", &[], &["gb", "gbk", "genbank"]),
+            (Embl, "EMBL", &[], &["embl", "emb"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let fasta = b">seq1\nACGT\n";
+        let cases: [(&str, &[u8], SourceFormat); 16] = [
+            ("READS.FASTA", b"{}", Fasta),
+            ("reads.fna", b"", Fasta),
+            ("reads.fq", fasta, Fastq),
+            ("signal.wiggle", fasta, Wig),
+            ("reads.sam", fasta, Sam),
+            ("blocks.maf", fasta, Maf),
+            ("species.tree", fasta, Newick),
+            ("family.sto", fasta, Stockholm),
+            ("family.clustalw", fasta, Clustal),
+            ("trees.nex", fasta, Nexus),
+            ("record.gbk", fasta, Genbank),
+            ("record.emb", fasta, Embl),
+            ("model.sbml.fasta", b"", Fasta),
+            ("reads.fasta.sbml", fasta, Sbml),
+            ("reads.fasta.xsd", fasta, Xsd),
+            ("reads.fasta.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn bioinformatics_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 11] = [
+            ("sample.fasta", Fasta, crate::document::fastx::convert_fasta),
+            ("sample.fastq", Fastq, crate::document::fastx::convert_fastq),
+            ("sample.wig", Wig, crate::document::wig::convert),
+            ("sample.sam", Sam, crate::document::sam::convert),
+            ("sample.maf", Maf, crate::document::maf::convert),
+            ("sample.nwk", Newick, crate::document::newick::convert),
+            ("sample.sto", Stockholm, crate::document::stockholm::convert),
+            ("sample.aln", Clustal, crate::document::clustal::convert),
+            ("sample.nex", Nexus, crate::document::nexus::convert),
+            ("sample.gb", Genbank, crate::document::genbank::convert),
+            ("sample.embl", Embl, crate::document::embl::convert),
+        ];
+        assert_eq!(cases.len(), BIOINFORMATICS_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn mail_and_calendar_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = MAIL_AND_CALENDAR_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 3] = [
+            (Msg, "MSG", &[], &["msg"]),
+            (Ical, "ICAL", &[], &["ics"]),
+            (Vcalendar, "VCALENDAR", &[], &["vcs"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let mail = b"From: a@example.test\r\nSubject: Hello\r\n\r\nBody\r\n";
+        let cases: [(&str, &[u8], SourceFormat); 12] = [
+            ("LETTER.EML", b"{}", Eml),
+            ("letter.emlx", b"", Emlx),
+            ("archive.mbox", mail, Mbox),
+            ("page.mht", mail, Mhtml),
+            ("page.mhtml", b"", Mhtml),
+            ("letter.msg", mail, Msg),
+            ("schedule.ics", mail, Ical),
+            ("schedule.vcs", mail, Vcalendar),
+            ("model.sbml.eml", b"", Eml),
+            ("letter.eml.sbml", mail, Sbml),
+            ("letter.eml.xsd", mail, Xsd),
+            ("letter.eml.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn mail_and_calendar_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let fixtures: [(&str, SourceFormat, ConvertFn); 2] = [
+            ("outlook_message.msg", Msg, crate::document::msg::convert),
+            (
+                "meeting.vcs",
+                Vcalendar,
+                crate::document::ical::convert_vcalendar,
+            ),
+        ];
+        for (fixture, format, direct) in fixtures {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // The repository has no iCalendar fixture: write one.
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("schedule.ics");
+        fs::write(
+            &input,
+            concat!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n",
+                "BEGIN:VEVENT\r\nUID:event-1\r\nDTSTAMP:20240912T120000Z\r\n",
+                "DTSTART:20240913T100000Z\r\nDTEND:20240913T110000Z\r\n",
+                "SUMMARY:Quarterly planning\r\nEND:VEVENT\r\n",
+                "END:VCALENDAR\r\n",
+            ),
+        )
+        .unwrap();
+        assert_dispatch_matches_converter_at(&input, Ical, crate::document::ical::convert);
+        assert_eq!(fixtures.len() + 1, MAIL_AND_CALENDAR_FORMATS.len());
+    }
+
+    #[test]
+    fn geospatial_vector_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = GEOSPATIAL_VECTOR_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (TopoJson, "TOPOJSON", &[], &["topojson"]),
+            (Gpx, "GPX", &[], &["gpx"]),
+            (Wkt, "WKT", &[], &["wkt", "ewkt"]),
+            (Kml, "KML", &[], &["kml"]),
+            (Kmz, "KMZ", &[], &["kmz"]),
+            (Shapefile, "SHAPEFILE", &[], &["shp"]),
+            (Dbf, "DBF", &[], &["dbf"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let wkt = b"POINT (1 2)\n";
+        let cases: [(&str, &[u8], SourceFormat); 13] = [
+            ("REGIONS.TOPOJSON", b"{}", TopoJson),
+            ("features.gpkg", b"", Geopackage),
+            ("track.gpx", wkt, Gpx),
+            ("shape.wkt", b"{}", Wkt),
+            ("shape.ewkt", wkt, Wkt),
+            ("places.kml", wkt, Kml),
+            ("places.kmz", wkt, Kmz),
+            ("parcels.shp", wkt, Shapefile),
+            ("parcels.dbf", wkt, Dbf),
+            ("model.sbml.gpx", b"", Gpx),
+            ("track.gpx.sbml", wkt, Sbml),
+            ("track.gpx.xsd", wkt, Xsd),
+            ("track.gpx.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn geospatial_vector_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            (
+                "sample.topojson",
+                TopoJson,
+                crate::geospatial::topojson::convert,
+            ),
+            ("sample.gpx", Gpx, crate::geospatial::gpx::convert),
+            ("sample.wkt", Wkt, crate::geospatial::wkt::convert),
+            ("sample.kml", Kml, crate::geospatial::kml::convert_kml),
+            ("sample.kmz", Kmz, crate::geospatial::kml::convert_kmz),
+            (
+                "sample_polygon.shp",
+                Shapefile,
+                crate::geospatial::shapefile::convert,
+            ),
+            (
+                "sample_attributes.dbf",
+                Dbf,
+                crate::geospatial::dbase::convert,
+            ),
+        ];
+        assert_eq!(cases.len(), GEOSPATIAL_VECTOR_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn linked_data_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = LINKED_DATA_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 6] = [
+            (RdfXml, "RDF-XML", &[], &["rdf"]),
+            (Turtle, "TURTLE", &[], &["ttl", "nt", "nq"]),
+            (JsonLd, "JSON-LD", &[], &["jsonld", "json-ld"]),
+            (Graphml, "GRAPHML", &[], &["graphml"]),
+            (Gexf, "GEXF", &[], &["gexf"]),
+            (Xgmml, "XGMML", &[], &["xgmml"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let turtle = b"@prefix ex: <http://example.test/> .\nex:a ex:b ex:c .\n";
+        let cases: [(&str, &[u8], SourceFormat); 14] = [
+            ("GRAPH.RDF", b"{}", RdfXml),
+            ("graph.ttl", b"", Turtle),
+            ("graph.nt", turtle, Turtle),
+            ("graph.nq", b"{}", Turtle),
+            ("graph.jsonld", turtle, JsonLd),
+            ("graph.json-ld", b"", JsonLd),
+            ("network.graphml", turtle, Graphml),
+            ("network.gexf", turtle, Gexf),
+            ("network.xgmml", turtle, Xgmml),
+            ("model.sbml.ttl", b"", Turtle),
+            ("graph.ttl.sbml", turtle, Sbml),
+            ("graph.ttl.xsd", turtle, Xsd),
+            ("graph.csl.jsonld", b"{}", JsonLd),
+            ("graph.ttl.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn linked_data_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            ("sample.rdf", RdfXml, crate::document::rdfxml::convert),
+            ("sample.ttl", Turtle, crate::document::turtle::convert),
+            ("sample.jsonld", JsonLd, crate::document::jsonld::convert),
+            ("sample.graphml", Graphml, crate::document::graphml::convert),
+            ("sample.gexf", Gexf, crate::document::gexf::convert),
+            ("sample.xgmml", Xgmml, crate::document::xgmml::convert),
+        ];
+        assert_eq!(cases.len(), LINKED_DATA_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn process_model_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = PROCESS_MODEL_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (Bpmn, "BPMN", &[], &["bpmn", "bpmn2"]),
+            (Dmn, "DMN", &[], &["dmn"]),
+            (Cmmn, "CMMN", &[], &["cmmn"]),
+            (Xmi, "XMI", &[], &["xmi"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let bpmn = b"<?xml version=\"1.0\"?>\
+            <definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 10] = [
+            ("ORDER.BPMN", b"{}", Bpmn),
+            ("order.bpmn2", b"", Bpmn),
+            ("rules.dmn", bpmn, Dmn),
+            ("case.cmmn", bpmn, Cmmn),
+            ("model.xmi", bpmn, Xmi),
+            ("model.sbml.bpmn", b"", Bpmn),
+            ("order.bpmn.sbml", bpmn, Sbml),
+            ("order.bpmn.xsd", bpmn, Xsd),
+            ("order.bpmn.xml", bpmn, Bpmn),
+            ("order.bpmn.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn process_model_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 4] = [
+            ("sample_bpmn.bpmn", Bpmn, crate::document::bpmn::convert),
+            ("sample_dmn.dmn", Dmn, crate::document::dmn::convert),
+            ("sample_cmmn.cmmn", Cmmn, crate::document::cmmn::convert),
+            ("sample_model.xmi", Xmi, crate::document::xmi::convert),
+        ];
+        assert_eq!(cases.len(), PROCESS_MODEL_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn chemical_structure_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = CHEMICAL_STRUCTURE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Pdb, "PDB", &[], &["pdb", "ent"]),
+            (Cif, "CIF", &[], &["cif", "mmcif"]),
+            (Cml, "CML", &[], &["cml"]),
+            (Mol2, "MOL2", &[], &["mol2"]),
+            (Rxn, "RXN", &[], &["rxn"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let pdb = b"HEADER    TEST\nEND\n";
+        let cases: [(&str, &[u8], SourceFormat); 11] = [
+            ("PROTEIN.PDB", b"{}", Pdb),
+            ("protein.ent", b"", Pdb),
+            ("crystal.cif", pdb, Cif),
+            ("crystal.mmcif", pdb, Cif),
+            ("molecule.cml", pdb, Cml),
+            ("molecule.mol2", pdb, Mol2),
+            ("reaction.rxn", pdb, Rxn),
+            ("model.sbml.pdb", b"", Pdb),
+            ("protein.pdb.sbml", pdb, Sbml),
+            ("protein.pdb.xsd", pdb, Xsd),
+            ("protein.pdb.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn chemical_structure_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+            ("sample.pdb", Pdb, crate::document::pdb::convert),
+            ("sample.cif", Cif, crate::document::cif::convert),
+            ("sample.cml", Cml, crate::document::cml::convert),
+            ("sample.mol2", Mol2, crate::document::mol2::convert),
+            (
+                "sample_reaction.rxn",
+                Rxn,
+                crate::document::molfile::convert_rxn,
+            ),
+        ];
+        assert_eq!(cases.len(), CHEMICAL_STRUCTURE_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn authoring_markup_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = AUTHORING_MARKUP_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Dita, "DITA", &[], &["dita", "ditamap"]),
+            (Jats, "JATS", &[], &["jats", "nxml"]),
+            (Quarto, "QUARTO", &[], &["qmd", "rmd", "rmarkdown"]),
+            (Rst, "RST", &[], &["rst", "rest"]),
+            (Org, "ORG", &[], &["org"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let rst = b"Title\n=====\n\nBody text.\n";
+        let cases: [(&str, &[u8], SourceFormat); 15] = [
+            ("TOPIC.DITA", b"{}", Dita),
+            ("manual.ditamap", b"", Dita),
+            ("article.jats", rst, Jats),
+            ("article.nxml", rst, Jats),
+            ("report.qmd", rst, Quarto),
+            ("report.rmd", rst, Quarto),
+            ("report.rmarkdown", b"", Quarto),
+            ("guide.rst", b"{}", Rst),
+            ("guide.rest", rst, Rst),
+            ("notes.org", rst, Org),
+            ("model.sbml.rst", b"", Rst),
+            ("guide.rst.sbml", rst, Sbml),
+            ("guide.rst.xsd", rst, Xsd),
+            ("guide.rst.md", rst, Markdown),
+            ("guide.rst.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn authoring_markup_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+            ("sample.dita", Dita, crate::document::dita::convert),
+            ("sample.jats", Jats, crate::document::jats::convert),
+            ("quarto_image.qmd", Quarto, crate::document::quarto::convert),
+            ("sample.rst", Rst, crate::document::rst::convert),
+            ("sample.org", Org, crate::document::orgmode::convert),
+        ];
+        assert_eq!(cases.len(), AUTHORING_MARKUP_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn reference_and_translation_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = REFERENCE_AND_TRANSLATION_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Ris, "RIS", &[], &["ris"]),
+            (Po, "PO", &[], &["po", "pot"]),
+            (Bib, "BIB", &[], &["bib", "bibtex"]),
+            (Ttml, "TTML", &[], &["ttml", "dfxp"]),
+            (Xliff, "XLIFF", &[], &["xlf", "xliff"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let ris = b"TY  - JOUR\nTI  - Title\nER  - \n";
+        let cases: [(&str, &[u8], SourceFormat); 15] = [
+            ("REFERENCES.RIS", b"{}", Ris),
+            ("messages.po", b"", Po),
+            ("messages.pot", ris, Po),
+            ("references.bib", ris, Bib),
+            ("references.bibtex", ris, Bib),
+            ("captions.ttml", ris, Ttml),
+            ("captions.dfxp", ris, Ttml),
+            ("strings.xlf", ris, Xliff),
+            ("strings.xliff", b"", Xliff),
+            ("model.sbml.ris", b"", Ris),
+            ("references.ris.sbml", ris, Sbml),
+            ("references.ris.xsd", ris, Xsd),
+            ("strings.xliff.tmx", ris, Tmx),
+            ("memory.tmx.xliff", b"", Xliff),
+            ("references.ris.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn reference_and_translation_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+            ("sample.ris", Ris, crate::document::ris::convert),
+            ("sample.po", Po, crate::document::po::convert),
+            ("sample.bib", Bib, crate::document::bib::convert),
+            ("sample.ttml", Ttml, crate::document::ttml::convert),
+            ("sample.xliff", Xliff, crate::document::xliff::convert),
+        ];
+        assert_eq!(cases.len(), REFERENCE_AND_TRANSLATION_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn settings_and_table_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = SETTINGS_AND_TABLE_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 5] = [
+            (Toml, "TOML", &[], &["toml"]),
+            (Properties, "JAVA PROPERTIES", &[], &["properties"]),
+            (Dif, "DIF", &[], &["dif"]),
+            (Sylk, "SYLK", &[], &["slk"]),
+            (Arff, "ARFF", &[], &["arff"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let toml = b"[package]\nname = \"sample\"\n";
+        let cases: [(&str, &[u8], SourceFormat); 10] = [
+            ("CARGO.TOML", b"{}", Toml),
+            ("app.properties", toml, Properties),
+            ("sheet.dif", toml, Dif),
+            ("sheet.slk", toml, Sylk),
+            ("data.arff", b"", Arff),
+            ("model.sbml.toml", b"", Toml),
+            ("settings.toml.sbml", toml, Sbml),
+            ("settings.toml.xsd", toml, Xsd),
+            ("settings.toml.yaml", toml, Yaml),
+            ("settings.toml.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn settings_and_table_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 5] = [
+            ("sample_config.toml", Toml, crate::document::toml::convert),
+            (
+                "sample_properties.properties",
+                Properties,
+                crate::document::properties::convert,
+            ),
+            ("sample.dif", Dif, crate::document::dif::convert),
+            ("sample.slk", Sylk, crate::document::sylk::convert),
+            ("sample.arff", Arff, crate::document::arff::convert),
+        ];
+        assert_eq!(cases.len(), SETTINGS_AND_TABLE_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn leading_file_name_checks_pick_the_format_they_picked_before_the_registry() {
+        // Some of the leading checks are tried in a different order now that
+        // their formats are grouped into families. Every name that ends with
+        // one of their endings, alone or after another of their endings,
+        // still gets the format the checks gave it in their written order.
+        // None of these names needs the file: the name alone decides.
+        let endings: Vec<&str> = LEADING_FILE_NAME_CHECKS
+            .iter()
+            .flat_map(|(_, endings)| endings.iter().copied())
+            .collect();
+        let directory = Path::new("no-such-directory");
+        for last in &endings {
+            let name = format!("input{last}");
+            assert_eq!(
+                SourceFormat::detect(&directory.join(&name)).ok(),
+                leading_file_name_format(&name),
+                "{name}"
+            );
+            let upper = name.to_ascii_uppercase();
+            assert_eq!(
+                SourceFormat::detect(&directory.join(&upper)).ok(),
+                leading_file_name_format(&upper),
+                "{upper}"
+            );
+            for first in &endings {
+                let name = format!("input{first}{last}");
+                assert_eq!(
+                    SourceFormat::detect(&directory.join(&name)).ok(),
+                    leading_file_name_format(&name),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn systems_biology_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("sample.sbml", Sbml, crate::document::sbml::convert),
+            ("sample.cellml", Cellml, crate::document::cellml::convert),
+            ("sample.sedml", Sedml, crate::document::sedml::convert),
+            ("sample.sbgnml", Sbgnml, crate::document::sbgnml::convert),
+            ("sample.omex", Omex, crate::document::omex::convert),
+            ("sample.nml", Neuroml, crate::document::neuroml::convert),
+            (
+                "sample.biopax.xml",
+                Biopax,
+                crate::document::biopax::convert,
+            ),
+        ];
+        assert_eq!(cases.len(), SYSTEMS_BIOLOGY_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
         }
     }
 
