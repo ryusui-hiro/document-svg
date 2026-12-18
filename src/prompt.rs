@@ -1028,10 +1028,15 @@ fn page_size(svg: &str) -> (f64, f64) {
 /// `<tspan>` with its own position starts a new line.
 /// Converter-labeled glyph paths contribute their original text when present.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
-    let lines = join_fragments(extract_positioned_text(svg, precision, true)?);
+    let mut lines = join_fragments(extract_positioned_text(svg, precision, true)?);
+    strike_through(&mut lines, &horizontal_strokes(svg)?);
     Ok(order_columns(lines)
         .into_iter()
-        .map(|positioned| positioned.line)
+        .map(|positioned| {
+            let mut line = positioned.line;
+            line.text = mark_struck(&line.text, &positioned.struck);
+            line
+        })
         .collect())
 }
 
@@ -1055,6 +1060,11 @@ pub(crate) struct PositionedTextLine {
     /// The text began or ended with white space before it was trimmed.
     pub(crate) leading_space: bool,
     pub(crate) trailing_space: bool,
+    /// For each character of the line's text, whether it is drawn struck
+    /// through (`text-decoration: line-through` on it or an ancestor).
+    pub(crate) struck: Vec<bool>,
+    /// Where each character of the line's text starts, in page units.
+    pub(crate) char_x: Vec<f64>,
 }
 
 struct PendingTextLine {
@@ -1072,6 +1082,8 @@ struct PendingTextLine {
     /// Part of a `<text>` the PDF reader wrote, whose lines may arrive in
     /// pieces. Other formats write whole lines and cells, which stay apart.
     pdf: bool,
+    /// Whether each character of `text` is struck through.
+    struck: Vec<bool>,
 }
 
 pub(crate) fn positioned_text_lines(
@@ -1112,6 +1124,7 @@ fn outlined_text(
         local: Point2D::new(0.0, 0.0),
         x_list: Vec::new(),
         pdf: false,
+        struck: Vec::new(),
     })
 }
 
@@ -1130,6 +1143,8 @@ fn extract_positioned_text(
     let mut skip = 0usize;
     let mut font_sizes: Vec<f64> = Vec::new();
     let mut anchors: Vec<u8> = Vec::new();
+    // Whether each open element is struck through, itself or by an ancestor.
+    let mut strikes: Vec<bool> = Vec::new();
     // Elements read so far, empty ones included.
     let mut count = 0usize;
     // The number of the <text> being read.
@@ -1149,6 +1164,7 @@ fn extract_positioned_text(
             local,
             x_list,
             pdf,
+            struck,
         }) = current.take()
         else {
             return;
@@ -1165,7 +1181,18 @@ fn extract_positioned_text(
                 x_list[last] + text_advance(raw[last..].iter().copied(), size)
             }
         };
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Where each character starts in the element's space: at the
+        // position written for it, or one advance after the one before.
+        let mut starts = Vec::with_capacity(raw.len());
+        let mut cursor = local.x;
+        for (index, &character) in raw.iter().enumerate() {
+            if let Some(&x) = x_list.get(index) {
+                cursor = x;
+            }
+            starts.push(transform.apply(Point2D::new(cursor, local.y)).x);
+            cursor += text_advance(std::iter::once(character), size);
+        }
+        let (text, struck, char_x) = collapse_whitespace(&text, &struck, &starts);
         if text.is_empty() {
             return;
         }
@@ -1218,6 +1245,8 @@ fn extract_positioned_text(
             joinable,
             leading_space,
             trailing_space,
+            struck,
+            char_x,
         });
     };
 
@@ -1258,6 +1287,18 @@ fn extract_positioned_text(
                     })
                     .unwrap_or(inherited);
                 font_sizes.push(size);
+                let struck = strikes.last().copied().unwrap_or(false)
+                    || [
+                        b"text-decoration".as_slice(),
+                        b"text-decoration-line",
+                        b"style",
+                    ]
+                    .iter()
+                    .any(|name| {
+                        attribute(&element, name)
+                            .is_some_and(|value| value.contains("line-through"))
+                    });
+                strikes.push(struck);
                 let anchor = match attribute(&element, b"text-anchor").as_deref() {
                     Some("middle") => 1,
                     Some("end") => 2,
@@ -1304,6 +1345,7 @@ fn extract_positioned_text(
                             local,
                             x_list,
                             pdf: pdf_text,
+                            struck: Vec::new(),
                         });
                     }
                 }
@@ -1339,12 +1381,19 @@ fn extract_positioned_text(
                     let decoded = quick_xml::escape::unescape(&raw)
                         .map(|value| value.into_owned())
                         .unwrap_or(raw);
+                    let struck = strikes.last().copied().unwrap_or(false);
+                    line.struck
+                        .extend(std::iter::repeat_n(struck, decoded.chars().count()));
                     line.text.push_str(&decoded);
                 }
             }
             Event::CData(text) if skip == 0 && in_text > 0 => {
                 if let Some(line) = current.as_mut() {
-                    line.text.push_str(&String::from_utf8_lossy(&text));
+                    let text = String::from_utf8_lossy(&text);
+                    let struck = strikes.last().copied().unwrap_or(false);
+                    line.struck
+                        .extend(std::iter::repeat_n(struck, text.chars().count()));
+                    line.text.push_str(&text);
                 }
             }
             Event::GeneralRef(reference) if skip == 0 && in_text > 0 => {
@@ -1353,6 +1402,9 @@ fn extract_positioned_text(
                     let resolved = quick_xml::escape::unescape(&format!("&{name};"))
                         .map(|value| value.into_owned())
                         .unwrap_or_default();
+                    let struck = strikes.last().copied().unwrap_or(false);
+                    line.struck
+                        .extend(std::iter::repeat_n(struck, resolved.chars().count()));
                     line.text.push_str(&resolved);
                 }
             }
@@ -1364,6 +1416,7 @@ fn extract_positioned_text(
                     continue;
                 }
                 font_sizes.pop();
+                strikes.pop();
                 anchors.pop();
                 if name == b"text" && in_text > 0 {
                     in_text -= 1;
@@ -1508,8 +1561,14 @@ fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
                     || (!cjk && gap > size * SPACE_GAP);
                 if space {
                     previous.line.text.push(' ');
+                    let joined = previous.struck.last().copied().unwrap_or(false)
+                        && line.struck.first().copied().unwrap_or(false);
+                    previous.struck.push(joined);
+                    previous.char_x.push(previous.end_x);
                 }
                 previous.line.text.push_str(&line.line.text);
+                previous.struck.extend(&line.struck);
+                previous.char_x.extend(&line.char_x);
                 previous.line.size = size;
                 previous.end_x = line.end_x;
                 previous.trailing_space = line.trailing_space;
@@ -1519,6 +1578,353 @@ fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
         joined.push(line);
     }
     joined
+}
+
+/// Text with runs of white space made one space and the ends trimmed, with
+/// the struck-through flag of each character that is kept. A space between
+/// two struck characters is struck too, so a struck phrase stays one run.
+fn collapse_whitespace(
+    text: &str,
+    struck: &[bool],
+    starts: &[f64],
+) -> (String, Vec<bool>, Vec<f64>) {
+    let mut collapsed = String::with_capacity(text.len());
+    let mut flags = Vec::with_capacity(struck.len());
+    let mut positions = Vec::with_capacity(starts.len());
+    let mut space: Option<f64> = None;
+    for (index, character) in text.chars().enumerate() {
+        let flag = struck.get(index).copied().unwrap_or(false);
+        let x = starts.get(index).copied().unwrap_or(0.0);
+        if character.is_whitespace() {
+            if !collapsed.is_empty() && space.is_none() {
+                space = Some(x);
+            }
+            continue;
+        }
+        if let Some(space_x) = space.take() {
+            collapsed.push(' ');
+            flags.push(flags.last().copied().unwrap_or(false) && flag);
+            positions.push(space_x);
+        }
+        collapsed.push(character);
+        flags.push(flag);
+        positions.push(x);
+    }
+    (collapsed, flags, positions)
+}
+
+/// A thin horizontal stroke on the page: its baseline `y`, its ends and how
+/// thick it is, in page units.
+struct Stroke {
+    y: f64,
+    start: f64,
+    end: f64,
+    thickness: f64,
+}
+
+/// The horizontal lines drawn on the page: stroked straight path segments,
+/// `<line>`s and filled `<rect>`s, outside definitions, clips and masks.
+/// Only these can strike through PDF text, which draws its strikes apart
+/// from the glyphs.
+fn horizontal_strokes(svg: &str) -> Result<Vec<Stroke>> {
+    let mut reader = Reader::from_str(svg);
+    // The transform, stroke width and whether a stroke is painted, for each
+    // open element, and whether the element's contents are not drawn.
+    let mut stack: Vec<(Transform2D, f64, bool, bool)> = Vec::new();
+    let mut hidden = 0usize;
+    let mut strokes = Vec::new();
+    loop {
+        let event = reader
+            .read_event()
+            .map_err(|error| Error::InvalidInput(format!("SVG is not well-formed: {error}")))?;
+        let (element, empty) = match event {
+            Event::Start(element) => (element, false),
+            Event::Empty(element) => (element, true),
+            Event::End(_) => {
+                if stack.pop().is_some_and(|entry| entry.3) {
+                    hidden -= 1;
+                }
+                continue;
+            }
+            Event::Eof => break,
+            _ => continue,
+        };
+        let name = element.local_name().as_ref().to_vec();
+        let (parent, parent_width, parent_painted, _) =
+            stack
+                .last()
+                .copied()
+                .unwrap_or((Transform2D::identity(), 1.0, false, false));
+        let transform = attribute(&element, b"transform")
+            .map_or(parent, |value| parent.multiply(&parse_transform(&value)));
+        let width = attribute(&element, b"stroke-width")
+            .and_then(|value| first_number(&value))
+            .unwrap_or(parent_width);
+        let painted =
+            attribute(&element, b"stroke").map_or(parent_painted, |value| value != "none");
+        let skip = matches!(
+            name.as_slice(),
+            b"defs" | b"clipPath" | b"mask" | b"pattern" | b"symbol" | b"marker"
+        );
+        if !empty {
+            stack.push((transform, width, painted, skip));
+            if skip {
+                hidden += 1;
+            }
+        }
+        if hidden > 0 || skip {
+            continue;
+        }
+        let scale = transform.d.abs();
+        let level = transform.b.abs() <= transform.a.abs() * 1e-3
+            && transform.c.abs() <= transform.d.abs() * 1e-3;
+        if !level {
+            continue;
+        }
+        let mut add = |from: Point2D, to: Point2D, thickness: f64| {
+            let (from, to) = (transform.apply(from), transform.apply(to));
+            if (from.y - to.y).abs() <= 0.01 && (from.x - to.x).abs() > 0.0 {
+                strokes.push(Stroke {
+                    y: from.y,
+                    start: from.x.min(to.x),
+                    end: from.x.max(to.x),
+                    thickness: thickness * scale,
+                });
+            }
+        };
+        match name.as_slice() {
+            b"path" if painted => {
+                if let Some(d) = attribute(&element, b"d") {
+                    for (from, to) in straight_segments(&d) {
+                        add(from, to, width);
+                    }
+                }
+            }
+            b"line" if painted => {
+                let number = |name: &[u8]| {
+                    attribute(&element, name)
+                        .and_then(|value| first_number(&value))
+                        .unwrap_or(0.0)
+                };
+                add(
+                    Point2D::new(number(b"x1"), number(b"y1")),
+                    Point2D::new(number(b"x2"), number(b"y2")),
+                    width,
+                );
+            }
+            b"rect" if attribute(&element, b"fill").is_none_or(|fill| fill != "none") => {
+                let number = |name: &[u8]| {
+                    attribute(&element, name)
+                        .and_then(|value| first_number(&value))
+                        .unwrap_or(0.0)
+                };
+                let (x, y, w, h) = (
+                    number(b"x"),
+                    number(b"y"),
+                    number(b"width"),
+                    number(b"height"),
+                );
+                if w > 0.0 && h > 0.0 {
+                    add(
+                        Point2D::new(x, y + h / 2.0),
+                        Point2D::new(x + w, y + h / 2.0),
+                        h,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(strokes)
+}
+
+/// The straight segments of a path made only of moves and lines; a path
+/// with a curve or an arc gives none, as it is not a strike.
+fn straight_segments(d: &str) -> Vec<(Point2D, Point2D)> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut number = String::new();
+    for character in d.chars() {
+        let starts_number = character == '-' && !number.is_empty() && !number.ends_with(['e', 'E']);
+        if character.is_ascii_alphabetic() && character != 'e' && character != 'E' {
+            if !number.is_empty() {
+                tokens.push(std::mem::take(&mut number));
+            }
+            tokens.push(character.to_string());
+        } else if character.is_ascii_digit() || matches!(character, '.' | '-' | 'e' | 'E' | '+') {
+            if starts_number || (character == '.' && number.contains('.')) {
+                tokens.push(std::mem::take(&mut number));
+            }
+            number.push(character);
+        } else if !number.is_empty() {
+            tokens.push(std::mem::take(&mut number));
+        }
+    }
+    if !number.is_empty() {
+        tokens.push(number);
+    }
+    let mut segments = Vec::new();
+    let mut current = Point2D::new(0.0, 0.0);
+    let mut start = current;
+    let mut command = 'M';
+    let mut index = 0;
+    let next = |index: &mut usize| -> Option<f64> {
+        let value = tokens.get(*index)?.parse().ok()?;
+        *index += 1;
+        Some(value)
+    };
+    while index < tokens.len() {
+        if let Some(letter) = tokens[index]
+            .chars()
+            .next()
+            .filter(char::is_ascii_alphabetic)
+        {
+            command = letter;
+            index += 1;
+            if matches!(command, 'Z' | 'z') {
+                if current.x != start.x || current.y != start.y {
+                    segments.push((current, start));
+                }
+                current = start;
+                continue;
+            }
+        }
+        let point = match command {
+            'M' | 'L' => Point2D::new(
+                next(&mut index).unwrap_or(f64::NAN),
+                next(&mut index).unwrap_or(f64::NAN),
+            ),
+            'm' | 'l' => Point2D::new(
+                current.x + next(&mut index).unwrap_or(f64::NAN),
+                current.y + next(&mut index).unwrap_or(f64::NAN),
+            ),
+            'H' => Point2D::new(next(&mut index).unwrap_or(f64::NAN), current.y),
+            'h' => Point2D::new(current.x + next(&mut index).unwrap_or(f64::NAN), current.y),
+            'V' => Point2D::new(current.x, next(&mut index).unwrap_or(f64::NAN)),
+            'v' => Point2D::new(current.x, current.y + next(&mut index).unwrap_or(f64::NAN)),
+            _ => return Vec::new(),
+        };
+        if point.x.is_nan() || point.y.is_nan() {
+            return Vec::new();
+        }
+        if matches!(command, 'M' | 'm') {
+            start = point;
+            // Coordinates after a move are lines.
+            command = if command == 'M' { 'L' } else { 'l' };
+        } else {
+            segments.push((current, point));
+        }
+        current = point;
+    }
+    segments
+}
+
+/// Marks the characters of PDF text that a thin horizontal stroke crosses
+/// at mid height: between 0.1 and 0.5 em above the baseline, as strikes
+/// are drawn, and so not an underline or the rule between two rows. The
+/// stroke may run through several pieces on the baseline, such as the cells
+/// of a struck row, but neither end may reach more than one em past the
+/// text it crosses, so a rule across the page is not a strike.
+fn strike_through(lines: &mut [PositionedTextLine], strokes: &[Stroke]) {
+    for stroke in strokes {
+        let crossed: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                let size = line.line.size;
+                line.joinable
+                    && size > 0.0
+                    && stroke.thickness <= size * 0.25
+                    && stroke.y >= line.line.y - size * 0.5
+                    && stroke.y <= line.line.y - size * 0.1
+                    && stroke.start < line.end_x
+                    && stroke.end > line.line.x
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let Some(size) = crossed
+            .iter()
+            .map(|&index| lines[index].line.size)
+            .reduce(f64::max)
+        else {
+            continue;
+        };
+        let left = crossed
+            .iter()
+            .map(|&index| lines[index].line.x)
+            .fold(f64::INFINITY, f64::min);
+        let right = crossed
+            .iter()
+            .map(|&index| lines[index].end_x)
+            .fold(f64::NEG_INFINITY, f64::max);
+        if stroke.start < left - size || stroke.end > right + size {
+            continue;
+        }
+        for index in crossed {
+            let line = &mut lines[index];
+            let characters: Vec<char> = line.line.text.chars().collect();
+            for position in 0..characters.len() {
+                let start = line.char_x.get(position).copied().unwrap_or(f64::NAN);
+                let end = line.char_x.get(position + 1).copied().unwrap_or(line.end_x);
+                let middle = (start + end) / 2.0;
+                if !characters[position].is_whitespace()
+                    && middle >= stroke.start
+                    && middle <= stroke.end
+                    && let Some(flag) = line.struck.get_mut(position)
+                {
+                    *flag = true;
+                }
+            }
+            // A space between two struck characters is struck too.
+            for position in 1..characters.len().saturating_sub(1) {
+                if characters[position].is_whitespace()
+                    && line.struck.get(position - 1) == Some(&true)
+                    && line.struck.get(position + 1) == Some(&true)
+                {
+                    line.struck[position] = true;
+                }
+            }
+        }
+    }
+}
+
+/// The line as a model reads it, with each struck-through run between `~~`
+/// as Markdown writes it, so a crossed-out figure is not taken as current.
+/// White space at the ends of a run stays outside the marks.
+fn mark_struck(text: &str, struck: &[bool]) -> String {
+    if !struck.contains(&true) {
+        return text.to_string();
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let mut marked = String::with_capacity(text.len() + 8);
+    let mut index = 0;
+    while index < characters.len() {
+        let flag = struck.get(index).copied().unwrap_or(false);
+        let mut end = index;
+        while end < characters.len() && struck.get(end).copied().unwrap_or(false) == flag {
+            end += 1;
+        }
+        let run = &characters[index..end];
+        if flag {
+            let leading = run.iter().take_while(|c| c.is_whitespace()).count();
+            let trailing = run[leading..]
+                .iter()
+                .rev()
+                .take_while(|c| c.is_whitespace())
+                .count();
+            let inner = &run[leading..run.len() - trailing];
+            marked.extend(&run[..leading]);
+            if !inner.is_empty() {
+                marked.push_str("~~");
+                marked.extend(inner);
+                marked.push_str("~~");
+            }
+            marked.extend(&run[run.len() - trailing..]);
+        } else {
+            marked.extend(run);
+        }
+        index = end;
+    }
+    marked
 }
 
 /// Columns of running text read one column at a time.
@@ -1752,6 +2158,70 @@ mod tests {
         let lines = text_lines(svg, 1).unwrap();
         let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
         assert_eq!(texts, ["610", "$1,840.00"]);
+    }
+
+    #[test]
+    fn struck_text_is_marked() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="10">
+<text x="10" y="20">Total <tspan text-decoration="line-through">1,200</tspan> 1,350</text>
+<text x="10" y="40" style="text-decoration: line-through">Old  terms <tspan>apply</tspan></text>
+<text x="10" y="60" text-decoration="underline">Underlined only</text>
+</svg>"#;
+        let lines = text_lines(svg, 1).unwrap();
+        let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Total ~~1,200~~ 1,350",
+                "~~Old terms apply~~",
+                "Underlined only"
+            ]
+        );
+        // Page checks match the text as drawn, without the marks.
+        let positioned = positioned_text_lines(svg, 1).unwrap();
+        assert_eq!(positioned[0].line.text, "Total 1,200 1,350");
+    }
+
+    #[test]
+    fn strokes_through_pdf_text_strike_it() {
+        // A red stroke through the old figure, an underline, a rule between
+        // rows and a strike drawn inside definitions.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" font-size="10">
+<text transform="translate(72 92)"><tspan x="0">Contract amount:</tspan></text>
+<text transform="translate(160 92)"><tspan x="0 5.6 8.3 13.9 19.5 25 27.8 33.4 38.9">1,200,000</tspan></text>
+<text transform="translate(220 92)"><tspan x="0 5.6 8.3 13.9 19.5 25 27.8 33.4 38.9">1,350,000</tspan></text>
+<path d="M159 88.6h46.5" fill="none" stroke="#FF0000" stroke-width="0.8"/>
+<text transform="translate(160 122)"><tspan x="0">2026-04-01</tspan></text>
+<path d="M160 124h51.1" fill="none" stroke="#000" stroke-width="0.6"/>
+<text transform="translate(72 152)"><tspan x="0">Paid to date: 600,000</tspan></text>
+<path d="M72 140h228" fill="none" stroke="#000" stroke-width="0.5"/>
+<path d="M20 160H380" fill="none" stroke="#000"/>
+<text transform="translate(72 163)"><tspan x="0">Across the page</tspan></text>
+<defs><path d="M72 179h40" stroke="#000"/></defs>
+<text transform="translate(72 182)"><tspan x="0">Only defined</tspan></text>
+</svg>"##;
+        assert_eq!(
+            texts(svg),
+            [
+                "Contract amount:",
+                "~~1,200,000~~",
+                "1,350,000",
+                "2026-04-01",
+                "Paid to date: 600,000",
+                "Across the page",
+                "Only defined"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_strike_across_a_row_strikes_each_cell() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" font-size="10">
+<text transform="translate(72 40)"><tspan x="0">Item A</tspan></text>
+<text transform="translate(200 40)"><tspan x="0">120</tspan></text>
+<path d="M70 36.5L218 36.5" stroke="#000" stroke-width="0.5"/>
+</svg>"##;
+        assert_eq!(texts(svg), ["~~Item A~~", "~~120~~"]);
     }
 
     #[test]
