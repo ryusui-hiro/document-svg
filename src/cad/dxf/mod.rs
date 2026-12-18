@@ -266,9 +266,35 @@ fn accumulate_entity_bbox(
             bbox.update(center.0 - r, center.1 - r);
             bbox.update(center.0 + r, center.1 + r);
         }
-        Entity::LwPolyline { vertices, .. } => {
+        Entity::LwPolyline {
+            vertices,
+            is_closed,
+            ..
+        } => {
             for v in vertices {
                 bbox.update(v.x, v.y);
+            }
+            // A bulged segment reaches beyond its two vertices. Measure the
+            // same segments `render_entity` draws: each consecutive pair,
+            // plus last-to-first only when the polyline is closed.
+            if vertices.len() >= 2 {
+                for pair in vertices.windows(2) {
+                    geometry::update_bbox_with_bulge_segment(
+                        bbox,
+                        pair[0].x,
+                        pair[0].y,
+                        pair[1].x,
+                        pair[1].y,
+                        pair[0].bulge,
+                    );
+                }
+                if *is_closed {
+                    let last = &vertices[vertices.len() - 1];
+                    let first = &vertices[0];
+                    geometry::update_bbox_with_bulge_segment(
+                        bbox, last.x, last.y, first.x, first.y, last.bulge,
+                    );
+                }
             }
         }
         Entity::Spline { control_points, .. } => {
@@ -1415,5 +1441,212 @@ EOF
             "Underline and Normal"
         );
         assert_eq!(clean_dxf_text(r"Item\~1"), "Item 1");
+    }
+
+    /// Converts an unframed drawing holding only `entities` and returns the
+    /// page with the extent, in page points, of everything its paths draw.
+    /// The extent is worked out from the SVG path data alone (arc radii and
+    /// flags), not from the DXF bulges, so it checks what a viewer shows.
+    fn drawn_extent(entities: &str) -> (Page, [f64; 4]) {
+        let source = format!("0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n");
+        let mut sink = DummySink(Vec::new());
+        let warnings = convert(Cursor::new(source), &ConvertOptions::default(), &mut sink).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let page = sink.0.pop().unwrap();
+        let mut extent = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        let mut grow = |x: f64, y: f64| {
+            extent = [
+                extent[0].min(x),
+                extent[1].min(y),
+                extent[2].max(x),
+                extent[3].max(y),
+            ];
+        };
+        let mut paths = 0;
+        for group in &page.nodes {
+            let Node::Group { nodes, .. } = group else {
+                panic!("expected one group per layer")
+            };
+            for node in nodes {
+                let Node::Path { d, .. } = node else {
+                    panic!("expected a path")
+                };
+                paths += 1;
+                let tokens: Vec<&str> = d.split_whitespace().collect();
+                let number = |i: usize| tokens[i].parse::<f64>().unwrap();
+                let (mut i, mut current, mut first) = (0, (0.0, 0.0), (0.0, 0.0));
+                while i < tokens.len() {
+                    match tokens[i] {
+                        "M" | "L" => {
+                            current = (number(i + 1), number(i + 2));
+                            if tokens[i] == "M" {
+                                first = current;
+                            }
+                            grow(current.0, current.1);
+                            i += 3;
+                        }
+                        "A" => {
+                            let r = number(i + 1);
+                            assert_eq!(number(i + 2), r);
+                            let (large, sweep) = (tokens[i + 4] == "1", tokens[i + 5] == "1");
+                            let end = (number(i + 6), number(i + 7));
+                            // SVG arc centre (implementation notes F.6.5)
+                            // for a circle: on the left of the chord when
+                            // exactly one of the two flags is set.
+                            let (dx, dy) = (end.0 - current.0, end.1 - current.1);
+                            let half = dx.hypot(dy) / 2.0;
+                            let h = (r * r - half * half).max(0.0).sqrt();
+                            let side = if large == sweep { 1.0 } else { -1.0 };
+                            let cx = (current.0 + end.0) / 2.0 + side * h * dy / (2.0 * half);
+                            let cy = (current.1 + end.1) / 2.0 - side * h * dx / (2.0 * half);
+                            let a0 = (current.1 - cy).atan2(current.0 - cx);
+                            let a1 = (end.1 - cy).atan2(end.0 - cx);
+                            // Sweep 1 turns towards growing angles.
+                            let turn = if sweep {
+                                (a1 - a0).rem_euclid(2.0 * PI)
+                            } else {
+                                -(a0 - a1).rem_euclid(2.0 * PI)
+                            };
+                            for step in 0..=3600 {
+                                let a = a0 + turn * f64::from(step) / 3600.0;
+                                grow(cx + r * a.cos(), cy + r * a.sin());
+                            }
+                            current = end;
+                            i += 8;
+                        }
+                        "Z" => {
+                            current = first;
+                            i += 1;
+                        }
+                        other => panic!("unexpected path token {other} in {d}"),
+                    }
+                }
+            }
+        }
+        assert!(paths > 0);
+        (page, extent)
+    }
+
+    fn lwpolyline(flags: u8, vertices: &[(f64, f64, f64)]) -> String {
+        let mut entity = format!("0\nLWPOLYLINE\n90\n{}\n70\n{flags}\n", vertices.len());
+        for (x, y, bulge) in vertices {
+            entity.push_str(&format!("10\n{x}\n20\n{y}\n42\n{bulge}\n"));
+        }
+        entity
+    }
+
+    /// The drawn extent must lie inside the page, and inside the visible box
+    /// the manifest reports, with the usual margin left on every side.
+    fn assert_drawing_fits(entities: &str) -> (Page, [f64; 4]) {
+        let (page, extent) = drawn_extent(entities);
+        let space = page.source_space.as_ref().unwrap();
+        let scale = space.to_page[0];
+        let margin = 10.0 * scale - 1e-3;
+        assert!(
+            extent[0] >= margin
+                && extent[1] >= margin
+                && extent[2] <= page.width - margin
+                && extent[3] <= page.height - margin,
+            "drawn extent {extent:?} leaves the {}x{} page for {entities:?}",
+            page.width,
+            page.height
+        );
+        (page, extent)
+    }
+
+    #[test]
+    fn unframed_bulge_arcs_stay_inside_the_page() {
+        for bulge in [1.0, -1.0, 0.5, -0.5, 2.0, -2.0, 5.0, -5.0] {
+            for (start, end) in [
+                ((0.0, 0.0), (100.0, 0.0)),
+                // Reversed and mirrored chords.
+                ((100.0, 0.0), (0.0, 0.0)),
+                ((0.0, 0.0), (-100.0, 0.0)),
+                ((20.0, -30.0), (20.0, 70.0)),
+                ((-3.0, 4.0), (57.0, 84.0)),
+            ] {
+                let open = lwpolyline(0, &[(start.0, start.1, bulge), (end.0, end.1, 0.0)]);
+                let (page, extent) = assert_drawing_fits(&open);
+                // The box is tight, not merely large: the same margin is
+                // left on every side (a side padded up to the minimum page
+                // size may have more).
+                let gap = extent[0];
+                assert!(gap > 0.0 && (extent[1] - gap).abs() < 0.05, "{extent:?}");
+                for (size, far) in [(page.width, extent[2]), (page.height, extent[3])] {
+                    assert!(
+                        size == MIN_PAGE_DIMENSION || (size - far - gap).abs() < 0.05,
+                        "bounds are not tight around {extent:?} on {size}"
+                    );
+                }
+                // The same arc as the closing edge of a closed polyline.
+                let closed = lwpolyline(1, &[(end.0, end.1, 0.0), (start.0, start.1, bulge)]);
+                assert_drawing_fits(&closed);
+            }
+        }
+    }
+
+    #[test]
+    fn isolated_semicircle_page_covers_the_side_it_bends_to() {
+        // The case from the report: one open LWPOLYLINE, (0,0) to (100,0).
+        // A positive bulge reaches y = -50 in the drawing, a negative one
+        // y = +50; the chord itself has no height at all.
+        for (bulge, low, high) in [(1.0, -50.0, 0.0), (-1.0, 0.0, 50.0)] {
+            let (page, _) =
+                assert_drawing_fits(&lwpolyline(0, &[(0.0, 0.0, bulge), (100.0, 0.0, 0.0)]));
+            let visible = page.source_space.as_ref().unwrap().visible_box.unwrap();
+            assert!(visible[0] <= 0.0 && visible[2] >= 100.0);
+            assert!(visible[1] <= low && visible[3] >= high, "{visible:?}");
+        }
+    }
+
+    #[test]
+    fn open_polyline_does_not_measure_a_closing_arc() {
+        // The last vertex of an open polyline may carry a bulge; no segment
+        // leaves it, so it must not enlarge the page.
+        let plain = lwpolyline(0, &[(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (100.0, 40.0, 0.0)]);
+        let dangling = lwpolyline(0, &[(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (100.0, 40.0, 1.0)]);
+        let (a, a_extent) = drawn_extent(&plain);
+        let (b, b_extent) = drawn_extent(&dangling);
+        assert_eq!((a.width, a.height), (b.width, b.height));
+        assert_eq!(a.source_space, b.source_space);
+        assert_eq!(a_extent, b_extent);
+        // Closing it does draw, and measure, that arc.
+        let closed = lwpolyline(1, &[(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (100.0, 40.0, 1.0)]);
+        let (c, _) = assert_drawing_fits(&closed);
+        assert_ne!(c.source_space, a.source_space);
+    }
+
+    #[test]
+    fn straight_and_degenerate_polylines_keep_their_frame() {
+        let straight = lwpolyline(
+            1,
+            &[(0.0, 0.0, 0.0), (500.0, 0.0, 0.0), (500.0, 300.0, 0.0)],
+        );
+        let (page, _) = assert_drawing_fits(&straight);
+        let space = page.source_space.as_ref().unwrap();
+        // 500 x 300 plus the 5 % margin (25) on each side.
+        let visible = space.visible_box.unwrap();
+        assert!((visible[0] + 25.0).abs() < 1e-9 && (visible[3] - 325.0).abs() < 1e-9);
+        assert!((space.to_page[0] - TARGET_PAGE_LONG_EDGE / 550.0).abs() < 1e-9);
+        // Bulges too small to draw, and one on a zero-length segment, leave
+        // the frame exactly as it was.
+        let tiny = lwpolyline(
+            1,
+            &[
+                (0.0, 0.0, 1e-12),
+                (500.0, 0.0, 3.0),
+                (500.0, 0.0, 0.0),
+                (500.0, 300.0, 0.0),
+            ],
+        );
+        let mut sink = DummySink(Vec::new());
+        let source = format!("0\nSECTION\n2\nENTITIES\n{tiny}0\nENDSEC\n0\nEOF\n");
+        convert(Cursor::new(source), &ConvertOptions::default(), &mut sink).unwrap();
+        assert_eq!(sink.0[0].source_space, page.source_space);
     }
 }
