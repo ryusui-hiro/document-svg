@@ -176,14 +176,18 @@ pub(crate) fn convert(
     let model_xml = String::from_utf8(model_bytes)
         .map_err(|error| Error::InvalidInput(format!("3MF model XML is not UTF-8: {error}")))?;
 
-    let (vertices, mut faces, warnings) = parse_3mf_model(&model_xml, options.max_xml_events)?;
+    let (vertices, mut faces, mut warnings) = parse_3mf_model(&model_xml, options.max_xml_events)?;
     if vertices.is_empty() || faces.is_empty() {
         return Err(Error::InvalidInput(
             "3MF model contains no vertices or faces".into(),
         ));
     }
 
-    // Camera transform: isometric projection (X=35.264°, Y=45°)
+    // Camera transform: isometric projection (X=35.264°, Y=45°).
+    //
+    // 3MF is Z-up (the build plate is the XY plane), while the projection
+    // below treats Y as up. Turn the model so its Z axis points up on the
+    // page and the part stands on the plate as it would be printed.
     let cos_y = (std::f64::consts::PI / 4.0).cos();
     let sin_y = (std::f64::consts::PI / 4.0).sin();
     let angle_x = (35.264f64).to_radians();
@@ -191,6 +195,11 @@ pub(crate) fn convert(
     let sin_x = angle_x.sin();
 
     let project_point = |p: Vec3| -> Vec3 {
+        let p = Vec3 {
+            x: p.x,
+            y: p.z,
+            z: -p.y,
+        };
         let x1 = p.x * cos_y + p.z * sin_y;
         let y1 = p.y;
         let z1 = -p.x * sin_y + p.z * cos_y;
@@ -251,6 +260,26 @@ pub(crate) fn convert(
         }
     }
 
+    // A closed mesh with consistently wound triangles hides its back faces,
+    // and sorting by depth alone draws some of them over the front (a tall
+    // box shows its far walls through the near ones). Skip the faces that
+    // point away from the viewer when the mesh allows it; otherwise draw
+    // everything as before and say why the part may not print as a solid.
+    let open_edges = unpaired_edge_count(&faces);
+    let facing = if open_edges == 0 {
+        let volume = signed_volume(&vertices, &faces);
+        if volume.abs() > f64::EPSILON {
+            volume.signum()
+        } else {
+            0.0
+        }
+    } else {
+        warnings.push(format!(
+            "3MF model has {open_edges} triangle edge(s) without a matching opposite edge: the mesh is not closed or its triangles are not wound the same way, so it may not print as a solid"
+        ));
+        0.0
+    };
+
     // Sort faces by depth
     faces.sort_by(|a, b| {
         a.center_depth
@@ -270,6 +299,14 @@ pub(crate) fn convert(
         let p0 = projected_vertices[face.v0];
         let p1 = projected_vertices[face.v1];
         let p2 = projected_vertices[face.v2];
+        if facing != 0.0 {
+            // The page flips Y, so an outward triangle facing the viewer
+            // turns clockwise on the page: its screen cross product is negative.
+            let screen_cross = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
+            if screen_cross * facing >= 0.0 {
+                continue;
+            }
+        }
 
         let s0 = (
             (p0.x - min_x) * scale + margin,
@@ -319,6 +356,36 @@ pub(crate) fn convert(
 
     sink.consume(page)?;
     Ok(warnings)
+}
+
+/// Directed triangle edges with no single matching edge running the other
+/// way. Zero means every edge joins exactly two triangles wound the same way.
+fn unpaired_edge_count(faces: &[TriangleFace]) -> usize {
+    let mut edges: HashMap<(usize, usize), u32> = HashMap::with_capacity(faces.len() * 3);
+    for face in faces {
+        for edge in [(face.v0, face.v1), (face.v1, face.v2), (face.v2, face.v0)] {
+            *edges.entry(edge).or_insert(0) += 1;
+        }
+    }
+    edges
+        .iter()
+        .filter(|&(&(a, b), &count)| count != 1 || edges.get(&(b, a)) != Some(&1))
+        .count()
+}
+
+/// Six times the signed volume enclosed by the triangles; positive when they
+/// are wound counter-clockwise seen from outside, as 3MF requires.
+fn signed_volume(vertices: &[Vec3], faces: &[TriangleFace]) -> f64 {
+    faces
+        .iter()
+        .filter(|face| {
+            face.v0 < vertices.len() && face.v1 < vertices.len() && face.v2 < vertices.len()
+        })
+        .map(|face| {
+            let (a, b, c) = (vertices[face.v0], vertices[face.v1], vertices[face.v2]);
+            a.dot(&b.cross(&c))
+        })
+        .sum()
 }
 
 /// The triangles a 3MF package builds, in millimetres, for the fabrication
@@ -1208,6 +1275,55 @@ mod tests {
             parse_3mf_model(other_object, 10_000),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    fn face(v0: usize, v1: usize, v2: usize) -> TriangleFace {
+        TriangleFace {
+            v0,
+            v1,
+            v2,
+            normal: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 1.0,
+            },
+            center_depth: 0.0,
+        }
+    }
+
+    #[test]
+    fn counts_edges_that_leave_a_mesh_open_or_inconsistently_wound() {
+        // A tetrahedron wound outward is closed.
+        let closed = [face(0, 2, 1), face(0, 1, 3), face(1, 2, 3), face(0, 3, 2)];
+        assert_eq!(unpaired_edge_count(&closed), 0);
+        let vertices = [
+            Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 1.0,
+            },
+        ];
+        assert!(signed_volume(&vertices, &closed) > 0.0);
+        // Dropping a face leaves its three edges unmatched.
+        assert_eq!(unpaired_edge_count(&closed[..3]), 3);
+        // Flipping one face makes its edges run the same way as their neighbours'.
+        let flipped = [face(0, 1, 2), face(0, 1, 3), face(1, 2, 3), face(0, 3, 2)];
+        assert!(unpaired_edge_count(&flipped) > 0);
     }
 
     #[test]

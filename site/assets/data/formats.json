@@ -1019,9 +1019,9 @@
             "ply"
           ],
           "note": {
-            "en": "3D mesh isometric projection with diffuse shading; vertex-only PLY point clouds preserve separate RGB properties in bounded point marks, quantizing only above 512 color groups. Reverse: 2.5D extruded 3D geometry.",
-            "ja": "3Dメッシュの等角投影・陰影シェーディング。PLY vertex-only point cloudは上限付き点markで描画し、separate RGB propertyを保持（512色を超える場合のみquantize）。逆変換: 2.5D押し出し3D形状。",
-            "zh": "带漫反射着色的 3D 网格等距投影；仅含顶点的 PLY 点云在有界点标记中保留分离 RGB 属性，仅在超过 512 个颜色组时量化。反向：2.5D 挤出三维几何体。"
+            "en": "OBJ and PLY: 3D mesh isometric projection with diffuse shading. STL: the cross-section at mid-height, with holes kept open, the part's size in the label, and outlines that do not close drawn dashed with a warning. Vertex-only PLY point clouds preserve separate RGB properties in bounded point marks, quantizing only above 512 color groups. Reverse: 2.5D extruded 3D geometry.",
+            "ja": "OBJ・PLY：3Dメッシュの等角投影・陰影シェーディング。STL：高さ中央の断面（穴は抜き、ラベルに寸法、閉じない輪郭は破線＋警告）。PLY vertex-only point cloudは上限付き点markで描画し、separate RGB propertyを保持（512色を超える場合のみquantize）。逆変換: 2.5D押し出し3D形状。",
+            "zh": "OBJ 与 PLY：带漫反射着色的 3D 网格等距投影。STL：高度中间的截面（孔保持镂空，标签给出尺寸，不闭合的轮廓以虚线绘制并给出警告）。仅含顶点的 PLY 点云在有界点标记中保留分离 RGB 属性，仅在超过 512 个颜色组时量化。反向：2.5D 挤出三维几何体。"
           }
         },
         {
@@ -1107,9 +1107,9 @@
           "reverse": "A (2.5D)",
           "sample": null,
           "note": {
-            "en": "3D Manufacturing Format — follows build-item selection and component/build transforms, and converts declared units to millimeters for the isometric preview. Required extensions are rejected; materials and overlapping-solid unions are not evaluated. Reverse: one SVG page becomes 2.5D extruded 3D mesh geometry in a 3MF XML archive.",
-            "ja": "3D Manufacturing Format — build itemとcomponent/build transformを反映し、宣言unitをmmへ換算して等角投影。未対応required extensionは拒否し、materialと重なったsolidのunionは評価しません。逆変換: 1ページのSVGから3MF XMLアーカイブ内の2.5D押し出し3Dメッシュを生成。",
-            "zh": "3D Manufacturing Format — 按 build item 选择对象并应用组件/构建变换，将声明单位换算为毫米后进行等距预览。遇到不支持的必需扩展会拒绝；不处理材质和重叠实体的并集。反向：从单页 SVG 在 3MF XML 归档中生成 2.5D 挤出三维网格几何。"
+            "en": "3D Manufacturing Format — follows build-item selection and component/build transforms, and converts declared units to millimeters for the isometric preview, with Z up so the part stands on the build plate. A closed mesh hides its back faces; a mesh that is not closed is reported, since it may not print as a solid. Required extensions are rejected; materials and overlapping-solid unions are not evaluated. Reverse: one SVG page becomes 2.5D extruded 3D mesh geometry in a 3MF XML archive.",
+            "ja": "3D Manufacturing Format — build itemとcomponent/build transformを反映し、宣言unitをmmへ換算して等角投影（Zを上にして、造形プレートに置いた向きで表示）。閉じたメッシュは裏側の面を描かず、閉じていないメッシュはソリッドとして印刷できない恐れがあるとwarningを出します。未対応required extensionは拒否し、materialと重なったsolidのunionは評価しません。逆変換: 1ページのSVGから3MF XMLアーカイブ内の2.5D押し出し3Dメッシュを生成。",
+            "zh": "3D Manufacturing Format — 按 build item 选择对象并应用组件/构建变换，将声明单位换算为毫米后进行等距预览（以 Z 轴朝上，按放在打印平台上的方向显示）。封闭网格不绘制背面；未封闭的网格会给出警告，因为它可能无法作为实体打印。遇到不支持的必需扩展会拒绝；不处理材质和重叠实体的并集。反向：从单页 SVG 在 3MF XML 归档中生成 2.5D 挤出三维网格几何。"
           }
         },
         {
