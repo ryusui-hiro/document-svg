@@ -761,8 +761,6 @@ impl SourceFormat {
                 "properties" => return Ok(Self::Properties),
                 "opml" => return Ok(Self::Opml),
                 "plist" => return Ok(Self::Plist),
-                "topojson" => return Ok(Self::TopoJson),
-                "gpkg" => return Ok(Self::Geopackage),
                 "rss" | "atom" | "georss" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(
@@ -783,12 +781,6 @@ impl SourceFormat {
                         Self::Gml
                     });
                 }
-                "gpx" => return Ok(Self::Gpx),
-                "wkt" | "ewkt" => return Ok(Self::Wkt),
-                "kml" => return Ok(Self::Kml),
-                "kmz" => return Ok(Self::Kmz),
-                "shp" => return Ok(Self::Shapefile),
-                "dbf" => return Ok(Self::Dbf),
                 "asc" => {
                     let prefix = read_format_prefix(path)?;
                     if crate::geospatial::ascii_grid::looks_like_prefix(&prefix) {
@@ -2612,6 +2604,74 @@ const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Geospatial vector data: TopoJSON topologies, GeoPackage databases, GPX
+/// tracks, WKT geometries, KML documents and KMZ archives, shapefiles and
+/// dBASE attribute tables.
+///
+/// None of them is named by a file-name ending: each is selected by its
+/// extension alone, once no file-name check has matched, exactly as its
+/// arm in the extension `match` of [`SourceFormat::detect`] selected it.
+/// GeoJSON, GML and the feeds keep their arms there, because their files
+/// are read before a format is chosen.
+const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::TopoJson,
+        name: "TOPOJSON",
+        suffixes: &[],
+        extensions: &["topojson"],
+        convert: crate::geospatial::topojson::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Geopackage,
+        name: "GEOPACKAGE",
+        suffixes: &[],
+        extensions: &["gpkg"],
+        convert: crate::geospatial::geopackage::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Gpx,
+        name: "GPX",
+        suffixes: &[],
+        extensions: &["gpx"],
+        convert: crate::geospatial::gpx::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Wkt,
+        name: "WKT",
+        suffixes: &[],
+        extensions: &["wkt", "ewkt"],
+        convert: crate::geospatial::wkt::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Kml,
+        name: "KML",
+        suffixes: &[],
+        extensions: &["kml"],
+        convert: crate::geospatial::kml::convert_kml,
+    },
+    FormatSpec {
+        format: SourceFormat::Kmz,
+        name: "KMZ",
+        suffixes: &[],
+        extensions: &["kmz"],
+        convert: crate::geospatial::kml::convert_kmz,
+    },
+    FormatSpec {
+        format: SourceFormat::Shapefile,
+        name: "SHAPEFILE",
+        suffixes: &[],
+        extensions: &["shp"],
+        convert: crate::geospatial::shapefile::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Dbf,
+        name: "DBF",
+        suffixes: &[],
+        extensions: &["dbf"],
+        convert: crate::geospatial::dbase::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2626,6 +2686,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     ENGINEERING_DATA_FORMATS,
     BIOINFORMATICS_FORMATS,
     MAIL_AND_CALENDAR_FORMATS,
+    GEOSPATIAL_VECTOR_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3786,20 +3847,12 @@ impl std::fmt::Display for SourceFormat {
             Self::Doc => "DOC",
             Self::GeoJson => "GEOJSON",
             Self::GeoJsonSeq => "GEOJSONSEQ",
-            Self::TopoJson => "TOPOJSON",
-            Self::Geopackage => "GEOPACKAGE",
             Self::GeoRss => "GEORSS",
             Self::Feed => "FEED",
             Self::Gml => "GML",
             Self::CityGml => "CITYGML",
             Self::CityJson => "CITYJSON",
             Self::GraphGml => "GRAPH GML",
-            Self::Gpx => "GPX",
-            Self::Wkt => "WKT",
-            Self::Kml => "KML",
-            Self::Kmz => "KMZ",
-            Self::Shapefile => "SHAPEFILE",
-            Self::Dbf => "DBF",
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
             Self::Properties => "JAVA PROPERTIES",
             Self::Plist => "PLIST",
@@ -4048,7 +4101,15 @@ impl std::fmt::Display for SourceFormat {
             | Self::Mhtml
             | Self::Msg
             | Self::Ical
-            | Self::Vcalendar => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Vcalendar
+            | Self::TopoJson
+            | Self::Geopackage
+            | Self::Gpx
+            | Self::Wkt
+            | Self::Kml
+            | Self::Kmz
+            | Self::Shapefile
+            | Self::Dbf => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4330,21 +4391,13 @@ pub(crate) fn convert_path_with(
         SourceFormat::Xlsb => crate::ooxml::xlsb::convert(input, options, sink)?,
         SourceFormat::GeoJson => crate::geospatial::geojson::convert(input, options, sink)?,
         SourceFormat::GeoJsonSeq => crate::geospatial::geojson_seq::convert(input, options, sink)?,
-        SourceFormat::TopoJson => crate::geospatial::topojson::convert(input, options, sink)?,
         #[cfg(feature = "sqlite")]
-        SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
         SourceFormat::Gml => crate::geospatial::gml::convert(input, options, sink)?,
         SourceFormat::CityGml => crate::document::citygml::convert(input, options, sink)?,
         SourceFormat::CityJson => crate::document::cityjson::convert(input, options, sink)?,
         SourceFormat::GraphGml => crate::document::gml_graph::convert(input, options, sink)?,
         SourceFormat::GeoRss => crate::geospatial::georss::convert(input, options, sink)?,
         SourceFormat::Feed => crate::document::feed::convert(input, options, sink)?,
-        SourceFormat::Gpx => crate::geospatial::gpx::convert(input, options, sink)?,
-        SourceFormat::Wkt => crate::geospatial::wkt::convert(input, options, sink)?,
-        SourceFormat::Kml => crate::geospatial::kml::convert_kml(input, options, sink)?,
-        SourceFormat::Kmz => crate::geospatial::kml::convert_kmz(input, options, sink)?,
-        SourceFormat::Shapefile => crate::geospatial::shapefile::convert(input, options, sink)?,
-        SourceFormat::Dbf => crate::geospatial::dbase::convert(input, options, sink)?,
         SourceFormat::EsriAsciiGrid => {
             crate::geospatial::ascii_grid::convert(input, options, sink)?
         }
@@ -4730,7 +4783,15 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Mhtml
         | SourceFormat::Msg
         | SourceFormat::Ical
-        | SourceFormat::Vcalendar => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Vcalendar
+        | SourceFormat::TopoJson
+        | SourceFormat::Geopackage
+        | SourceFormat::Gpx
+        | SourceFormat::Wkt
+        | SourceFormat::Kml
+        | SourceFormat::Kmz
+        | SourceFormat::Shapefile
+        | SourceFormat::Dbf => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -6927,6 +6988,90 @@ mod tests {
             let input = directory.path().join(name);
             fs::write(&input, body).unwrap();
             assert_dispatch_matches_converter_at(&input, format, direct);
+        }
+    }
+
+    #[test]
+    fn geospatial_vector_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = GEOSPATIAL_VECTOR_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 8] = [
+            (TopoJson, "TOPOJSON", &[], &["topojson"]),
+            (Geopackage, "GEOPACKAGE", &[], &["gpkg"]),
+            (Gpx, "GPX", &[], &["gpx"]),
+            (Wkt, "WKT", &[], &["wkt", "ewkt"]),
+            (Kml, "KML", &[], &["kml"]),
+            (Kmz, "KMZ", &[], &["kmz"]),
+            (Shapefile, "SHAPEFILE", &[], &["shp"]),
+            (Dbf, "DBF", &[], &["dbf"]),
+        ];
+        assert_eq!(table, expected);
+
+        // An extension selects its format whatever the file holds, in any
+        // letter case, and only once no file-name check has matched: a
+        // later ending still wins, and an ending before the extension does
+        // not.
+        let directory = tempfile::tempdir().unwrap();
+        let wkt = b"POINT (1 2)\n";
+        let cases: [(&str, &[u8], SourceFormat); 13] = [
+            ("REGIONS.TOPOJSON", b"{}", TopoJson),
+            ("features.gpkg", b"", Geopackage),
+            ("track.gpx", wkt, Gpx),
+            ("shape.wkt", b"{}", Wkt),
+            ("shape.ewkt", wkt, Wkt),
+            ("places.kml", wkt, Kml),
+            ("places.kmz", wkt, Kmz),
+            ("parcels.shp", wkt, Shapefile),
+            ("parcels.dbf", wkt, Dbf),
+            ("model.sbml.gpx", b"", Gpx),
+            ("track.gpx.sbml", wkt, Sbml),
+            ("track.gpx.xsd", wkt, Xsd),
+            ("track.gpx.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn geospatial_vector_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 8] = [
+            (
+                "sample.topojson",
+                TopoJson,
+                crate::geospatial::topojson::convert,
+            ),
+            (
+                "sample_features.gpkg",
+                Geopackage,
+                crate::geospatial::geopackage::convert,
+            ),
+            ("sample.gpx", Gpx, crate::geospatial::gpx::convert),
+            ("sample.wkt", Wkt, crate::geospatial::wkt::convert),
+            ("sample.kml", Kml, crate::geospatial::kml::convert_kml),
+            ("sample.kmz", Kmz, crate::geospatial::kml::convert_kmz),
+            (
+                "sample_polygon.shp",
+                Shapefile,
+                crate::geospatial::shapefile::convert,
+            ),
+            (
+                "sample_attributes.dbf",
+                Dbf,
+                crate::geospatial::dbase::convert,
+            ),
+        ];
+        assert_eq!(cases.len(), GEOSPATIAL_VECTOR_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
         }
     }
 
