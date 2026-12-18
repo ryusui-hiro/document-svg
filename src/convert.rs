@@ -496,11 +496,8 @@ impl SourceFormat {
         {
             return Ok(Self::Iso20022);
         }
-        if filename.ends_with(".sbml") || filename.ends_with(".sbml.xml") {
-            return Ok(Self::Sbml);
-        }
-        if filename.ends_with(".cellml") || filename.ends_with(".cellml.xml") {
-            return Ok(Self::Cellml);
+        if let Some(format) = format_of_file_name(SYSTEMS_BIOLOGY_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename.ends_with(".xmlocel") || filename.ends_with(".ocel.xml") {
             return Ok(Self::OcelXml);
@@ -522,24 +519,6 @@ impl SourceFormat {
         if filename.ends_with(".sat") {
             return Ok(Self::Sat);
         }
-        if filename.ends_with(".sedml")
-            || filename.ends_with(".sedml.xml")
-            || filename.ends_with(".sed-ml.xml")
-        {
-            return Ok(Self::Sedml);
-        }
-        if filename.ends_with(".sbgn")
-            || filename.ends_with(".sbgnml")
-            || filename.ends_with(".sbgn.xml")
-        {
-            return Ok(Self::Sbgnml);
-        }
-        if filename.ends_with(".omex")
-            || filename.ends_with(".omex.zip")
-            || filename.ends_with(".combine")
-        {
-            return Ok(Self::Omex);
-        }
         if filename.ends_with(".xdmf") || filename.ends_with(".xmf") {
             return Ok(Self::Xdmf);
         }
@@ -551,15 +530,6 @@ impl SourceFormat {
         }
         if filename.ends_with(".abw") {
             return Ok(Self::Abiword);
-        }
-        if filename.ends_with(".nml")
-            || filename.ends_with(".neuroml")
-            || filename.ends_with(".neuroml.xml")
-        {
-            return Ok(Self::Neuroml);
-        }
-        if filename.ends_with(".biopax") || filename.ends_with(".biopax.xml") {
-            return Ok(Self::Biopax);
         }
         if let Some(format) = format_of_file_name(XML_TOOLING_FORMATS, &filename) {
             return Ok(format);
@@ -2334,6 +2304,71 @@ const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Systems-biology models and their companions: SBML and CellML models,
+/// SED-ML simulation descriptions, SBGN-ML maps, COMBINE (OMEX) archives,
+/// NeuroML models and BioPAX pathways.
+///
+/// Their endings are tried in this order, after the CDA and ISO 20022
+/// names and before the OCEL XML names. Before they moved here, other
+/// checks stood between some of them (OCEL XML, EnergyPlus, RINEX, SAT,
+/// XDMF, PVD, FDS and AbiWord); trying those after the whole family picks
+/// the same format for every file name, because a name can only end with
+/// two endings when one of the endings ends with the other, and no ending
+/// here does that with an ending of those formats. None of the family has
+/// an extension of its own: the extension arms of [`SourceFormat::detect`]
+/// never named them.
+const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Sbml,
+        name: "SBML",
+        suffixes: &[".sbml", ".sbml.xml"],
+        extensions: &[],
+        convert: crate::document::sbml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Cellml,
+        name: "CELLML",
+        suffixes: &[".cellml", ".cellml.xml"],
+        extensions: &[],
+        convert: crate::document::cellml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sedml,
+        name: "SEDML",
+        suffixes: &[".sedml", ".sedml.xml", ".sed-ml.xml"],
+        extensions: &[],
+        convert: crate::document::sedml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sbgnml,
+        name: "SBGNML",
+        suffixes: &[".sbgn", ".sbgnml", ".sbgn.xml"],
+        extensions: &[],
+        convert: crate::document::sbgnml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Omex,
+        name: "OMEX",
+        suffixes: &[".omex", ".omex.zip", ".combine"],
+        extensions: &[],
+        convert: crate::document::omex::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Neuroml,
+        name: "NEUROML",
+        suffixes: &[".nml", ".neuroml", ".neuroml.xml"],
+        extensions: &[],
+        convert: crate::document::neuroml::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Biopax,
+        name: "BIOPAX",
+        suffixes: &[".biopax", ".biopax.xml"],
+        extensions: &[],
+        convert: crate::document::biopax::convert,
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -2342,6 +2377,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     ARCHIVAL_DESCRIPTION_FORMATS,
     XML_TOOLING_FORMATS,
     WEB_SERVICE_FORMATS,
+    SYSTEMS_BIOLOGY_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -3622,22 +3658,15 @@ impl std::fmt::Display for SourceFormat {
             Self::Xpdl => "XPDL",
             Self::Cda => "CDA",
             Self::Iso20022 => "ISO20022",
-            Self::Sbml => "SBML",
-            Self::Cellml => "CELLML",
             Self::OcelXml => "OCEL-XML",
             Self::EnergyPlusIdf => "ENERGYPLUS-IDF",
             Self::EnergyPlusEpw => "ENERGYPLUS-EPW",
             Self::Rinex => "RINEX",
             Self::Sat => "SAT",
-            Self::Sedml => "SEDML",
-            Self::Sbgnml => "SBGNML",
-            Self::Omex => "OMEX",
             Self::Xdmf => "XDMF",
             Self::Pvd => "PVD",
             Self::Fds => "FDS",
             Self::Abiword => "ABIWORD",
-            Self::Neuroml => "NEUROML",
-            Self::Biopax => "BIOPAX",
             Self::Hdf5 => "HDF5",
             Self::Cgns => "CGNS",
             Self::Exodus => "EXODUS",
@@ -3764,7 +3793,14 @@ impl std::fmt::Display for SourceFormat {
             | Self::Wadl
             | Self::OpenSearch
             | Self::Saml
-            | Self::Xacml => format_spec(*self).map_or("", |spec| spec.name),
+            | Self::Xacml
+            | Self::Sbml
+            | Self::Cellml
+            | Self::Sedml
+            | Self::Sbgnml
+            | Self::Omex
+            | Self::Neuroml
+            | Self::Biopax => format_spec(*self).map_or("", |spec| spec.name),
             Self::Json => "JSON",
             Self::JsonLd => "JSON-LD",
             Self::JsonSeq => "JSONSEQ",
@@ -4215,8 +4251,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Xpdl => crate::document::xpdl::convert(input, options, sink)?,
         SourceFormat::Cda => crate::document::cda::convert(input, options, sink)?,
         SourceFormat::Iso20022 => crate::document::iso20022::convert(input, options, sink)?,
-        SourceFormat::Sbml => crate::document::sbml::convert(input, options, sink)?,
-        SourceFormat::Cellml => crate::document::cellml::convert(input, options, sink)?,
         SourceFormat::OcelXml => crate::document::ocel_xml::convert(input, options, sink)?,
         SourceFormat::EnergyPlusIdf => {
             crate::document::energyplus::convert_idf(input, options, sink)?
@@ -4226,15 +4260,10 @@ pub(crate) fn convert_path_with(
         }
         SourceFormat::Rinex => crate::document::rinex::convert(input, options, sink)?,
         SourceFormat::Sat => crate::cad::sat::convert(input, options, sink)?,
-        SourceFormat::Sedml => crate::document::sedml::convert(input, options, sink)?,
-        SourceFormat::Sbgnml => crate::document::sbgnml::convert(input, options, sink)?,
-        SourceFormat::Omex => crate::document::omex::convert(input, options, sink)?,
         SourceFormat::Xdmf => crate::document::xdmf::convert(input, options, sink)?,
         SourceFormat::Pvd => crate::document::pvd::convert(input, options, sink)?,
         SourceFormat::Fds => crate::document::fds::convert(input, options, sink)?,
         SourceFormat::Abiword => crate::document::abiword::convert(input, options, sink)?,
-        SourceFormat::Neuroml => crate::document::neuroml::convert(input, options, sink)?,
-        SourceFormat::Biopax => crate::document::biopax::convert(input, options, sink)?,
         SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
         SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
@@ -4450,7 +4479,14 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Wadl
         | SourceFormat::OpenSearch
         | SourceFormat::Saml
-        | SourceFormat::Xacml => convert_with_spec(format, input, options, sink)?,
+        | SourceFormat::Xacml
+        | SourceFormat::Sbml
+        | SourceFormat::Cellml
+        | SourceFormat::Sedml
+        | SourceFormat::Sbgnml
+        | SourceFormat::Omex
+        | SourceFormat::Neuroml
+        | SourceFormat::Biopax => convert_with_spec(format, input, options, sink)?,
         SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
         SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
         SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
@@ -6055,6 +6091,205 @@ mod tests {
             let path = directory.path().join(name);
             fs::write(&path, body).unwrap();
             assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    /// The file-name checks that opened [`SourceFormat::detect`] before any
+    /// of them moved into a descriptor, in the order they were written: the
+    /// first entry with an ending the name ends with was the format.
+    const LEADING_FILE_NAME_CHECKS: &[(SourceFormat, &[&str])] = &[
+        (SourceFormat::Xjdf, &[".xjdf"]),
+        (SourceFormat::Idml, &[".idml"]),
+        (SourceFormat::Tmx, &[".tmx", ".tmx.xml"]),
+        (SourceFormat::Tbx, &[".tbx", ".tbx.xml"]),
+        (SourceFormat::GbXml, &[".gbxml", ".gbxml.xml"]),
+        (SourceFormat::FhirXml, &[".fhir.xml", ".fhirxml"]),
+        (SourceFormat::OaiPmh, &[".oaipmh", ".oai-pmh", ".oai.xml"]),
+        (SourceFormat::Onix, &[".onix", ".onix.xml", ".onix3"]),
+        (SourceFormat::Xpdl, &[".xpdl", ".xpdl.xml"]),
+        (SourceFormat::Cda, &[".cda", ".cda.xml", ".ccd.xml"]),
+        (
+            SourceFormat::Iso20022,
+            &[".iso20022.xml", ".pain.xml", ".pacs.xml", ".camt.xml"],
+        ),
+        (SourceFormat::Sbml, &[".sbml", ".sbml.xml"]),
+        (SourceFormat::Cellml, &[".cellml", ".cellml.xml"]),
+        (SourceFormat::OcelXml, &[".xmlocel", ".ocel.xml"]),
+        (SourceFormat::EnergyPlusIdf, &[".idf", ".energyplus.idf"]),
+        (SourceFormat::EnergyPlusEpw, &[".epw", ".energyplus.epw"]),
+        (
+            SourceFormat::Rinex,
+            &[".rnx", ".rinex", ".obs", ".nav", ".gnav"],
+        ),
+        (SourceFormat::Sat, &[".sat"]),
+        (
+            SourceFormat::Sedml,
+            &[".sedml", ".sedml.xml", ".sed-ml.xml"],
+        ),
+        (SourceFormat::Sbgnml, &[".sbgn", ".sbgnml", ".sbgn.xml"]),
+        (SourceFormat::Omex, &[".omex", ".omex.zip", ".combine"]),
+        (SourceFormat::Xdmf, &[".xdmf", ".xmf"]),
+        (SourceFormat::Pvd, &[".pvd"]),
+        (SourceFormat::Fds, &[".fds"]),
+        (SourceFormat::Abiword, &[".abw"]),
+        (SourceFormat::Neuroml, &[".nml", ".neuroml", ".neuroml.xml"]),
+        (SourceFormat::Biopax, &[".biopax", ".biopax.xml"]),
+    ];
+
+    /// The format the checks in [`LEADING_FILE_NAME_CHECKS`] gave `name`.
+    fn leading_file_name_format(name: &str) -> Option<SourceFormat> {
+        let name = name.to_ascii_lowercase();
+        LEADING_FILE_NAME_CHECKS
+            .iter()
+            .find(|(_, endings)| endings.iter().any(|ending| name.ends_with(ending)))
+            .map(|(format, _)| *format)
+    }
+
+    /// Checks that the converter dispatch gives `fixture` the pages and
+    /// warnings that `direct`, the converter its arm used to call, gives it.
+    fn assert_dispatch_matches_converter(fixture: &str, format: SourceFormat, direct: ConvertFn) {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
+        let options = ConvertOptions::default();
+
+        let mut expected_pages = Vec::new();
+        let mut expected_sink = FnPageConsumer(|page: Page| {
+            expected_pages.push(page);
+            Ok(())
+        });
+        let expected_warnings = direct(&input, &options, &mut expected_sink).unwrap();
+
+        let mut pages = Vec::new();
+        let mut sink = FnPageConsumer(|page: Page| {
+            pages.push(page);
+            Ok(())
+        });
+        let (detected, _, warnings) = convert_path_with(&input, &options, &mut sink).unwrap();
+
+        assert_eq!(detected, format, "{fixture}");
+        assert!(!pages.is_empty(), "{fixture}");
+        assert_eq!(pages, expected_pages, "{fixture}");
+        assert_eq!(warnings, expected_warnings, "{fixture}");
+    }
+
+    #[test]
+    fn systems_biology_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = SYSTEMS_BIOLOGY_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.extensions))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 7] = [
+            (Sbml, "SBML", &[".sbml", ".sbml.xml"], &[]),
+            (Cellml, "CELLML", &[".cellml", ".cellml.xml"], &[]),
+            (
+                Sedml,
+                "SEDML",
+                &[".sedml", ".sedml.xml", ".sed-ml.xml"],
+                &[],
+            ),
+            (Sbgnml, "SBGNML", &[".sbgn", ".sbgnml", ".sbgn.xml"], &[]),
+            (Omex, "OMEX", &[".omex", ".omex.zip", ".combine"], &[]),
+            (
+                Neuroml,
+                "NEUROML",
+                &[".nml", ".neuroml", ".neuroml.xml"],
+                &[],
+            ),
+            (Biopax, "BIOPAX", &[".biopax", ".biopax.xml"], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The family keeps its place among the file-name checks: its endings
+        // still win over later checks (the XML tooling, JUnit and coverage
+        // names among them) and over the content, and names that only
+        // contain one of its endings go on to the later checks.
+        let directory = tempfile::tempdir().unwrap();
+        let sbml = b"<?xml version=\"1.0\"?>\
+            <sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\"/>";
+        let cases: [(&str, &[u8], SourceFormat); 16] = [
+            ("MODEL.SBML", b"{}", Sbml),
+            ("model.sbml.xml", b"", Sbml),
+            ("model.cellml.xml", sbml, Cellml),
+            ("run.sed-ml.xml", sbml, Sedml),
+            ("map.sbgn", sbml, Sbgnml),
+            ("map.sbgn.xml", b"", Sbgnml),
+            ("archive.omex.zip", b"", Omex),
+            ("archive.combine", sbml, Omex),
+            ("cell.nml", sbml, Neuroml),
+            ("pathway.biopax.xml", sbml, Biopax),
+            ("test-model.sbml.xml", sbml, Sbml),
+            ("test-model.xml", sbml, Junit),
+            ("model.sbml.xsd", sbml, Xsd),
+            ("model.xsd.sbml", b"", Sbml),
+            ("model.sbml.jacoco.xml", b"", Coverage),
+            ("model.biopax.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn leading_file_name_checks_pick_the_format_they_picked_before_the_registry() {
+        // Some of the leading checks are tried in a different order now that
+        // their formats are grouped into families. Every name that ends with
+        // one of their endings, alone or after another of their endings,
+        // still gets the format the checks gave it in their written order.
+        // None of these names needs the file: the name alone decides.
+        let endings: Vec<&str> = LEADING_FILE_NAME_CHECKS
+            .iter()
+            .flat_map(|(_, endings)| endings.iter().copied())
+            .collect();
+        let directory = Path::new("no-such-directory");
+        for last in &endings {
+            let name = format!("input{last}");
+            assert_eq!(
+                SourceFormat::detect(&directory.join(&name)).ok(),
+                leading_file_name_format(&name),
+                "{name}"
+            );
+            let upper = name.to_ascii_uppercase();
+            assert_eq!(
+                SourceFormat::detect(&directory.join(&upper)).ok(),
+                leading_file_name_format(&upper),
+                "{upper}"
+            );
+            for first in &endings {
+                let name = format!("input{first}{last}");
+                assert_eq!(
+                    SourceFormat::detect(&directory.join(&name)).ok(),
+                    leading_file_name_format(&name),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn systems_biology_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 7] = [
+            ("sample.sbml", Sbml, crate::document::sbml::convert),
+            ("sample.cellml", Cellml, crate::document::cellml::convert),
+            ("sample.sedml", Sedml, crate::document::sedml::convert),
+            ("sample.sbgnml", Sbgnml, crate::document::sbgnml::convert),
+            ("sample.omex", Omex, crate::document::omex::convert),
+            ("sample.nml", Neuroml, crate::document::neuroml::convert),
+            (
+                "sample.biopax.xml",
+                Biopax,
+                crate::document::biopax::convert,
+            ),
+        ];
+        assert_eq!(cases.len(), SYSTEMS_BIOLOGY_FORMATS.len());
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
         }
     }
 
