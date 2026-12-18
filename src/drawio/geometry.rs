@@ -54,30 +54,9 @@ pub(super) fn bounded(value: f64) -> f64 {
     }
 }
 
+/// Three decimals, written the way every SVG writer here does (`crate::svg::number`).
 pub(super) fn n(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".into();
-    }
-    let rounded = (value * 1000.0).round() / 1000.0;
-    // Use stack buffer instead of format!
-    // A value past 1e31 prints more digits than the buffer holds.
-    let mut buf = [0u8; 32];
-    let written = {
-        use std::io::Write as _;
-        let mut cursor = std::io::Cursor::new(&mut buf[..]);
-        write!(cursor, "{rounded}")
-            .ok()
-            .map(|()| cursor.position() as usize)
-    };
-    let Some(len) = written else {
-        return format!("{rounded}");
-    };
-    let text = std::str::from_utf8(&buf[..len]).unwrap_or("0");
-    if text == "-0" {
-        "0".into()
-    } else {
-        text.to_owned()
-    }
+    crate::svg::number(value, 3)
 }
 
 pub(super) fn rectangle_path(rect: Rect) -> String {
@@ -396,4 +375,22 @@ pub(super) fn path_of(steps: &[Step]) -> String {
         }
     }
     path
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::n;
+
+    #[test]
+    fn diagram_numbers_keep_three_decimals_and_stay_readable_svg() {
+        assert_eq!(n(12.3456), "12.346");
+        assert_eq!(n(0.0625), "0.063");
+        assert_eq!(n(-7.25), "-7.25");
+        assert_eq!(n(120.0), "120");
+        assert_eq!(n(-0.0), "0");
+        assert_eq!(n(-0.0004), "0");
+        assert_eq!(n(1e12), "1000000000000");
+        assert_eq!(n(f64::NAN), "0");
+        assert_eq!(n(f64::INFINITY), "0");
+    }
 }
