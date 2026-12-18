@@ -1024,12 +1024,15 @@ fn page_size(svg: &str) -> (f64, f64) {
 }
 
 /// Every line of text on the page, in reading order: top to bottom, then left
-/// to right. A `<tspan>` with its own position starts a new line.
+/// to right, with columns of running text read one column at a time. A
+/// `<tspan>` with its own position starts a new line.
 /// Converter-labeled glyph paths contribute their original text when present.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
-    Ok(join_fragments(extract_positioned_text(
-        svg, precision, true,
-    )?))
+    let lines = join_fragments(extract_positioned_text(svg, precision, true)?);
+    Ok(order_columns(lines)
+        .into_iter()
+        .map(|positioned| positioned.line)
+        .collect())
 }
 
 pub(crate) struct PositionedTextLine {
@@ -1044,8 +1047,10 @@ pub(crate) struct PositionedTextLine {
     /// Where the last glyph ends, in page units along the baseline: from the
     /// glyph positions the SVG gives, plus one estimated glyph advance.
     pub(crate) end_x: f64,
-    /// A piece of PDF text drawn left to right on a level baseline, so it
-    /// can be joined with the piece that follows it on the same baseline.
+    /// Drawn left to right on a level baseline.
+    pub(crate) level: bool,
+    /// A piece of PDF text on a level baseline, so it can be joined with
+    /// the piece that follows it on the same baseline.
     pub(crate) joinable: bool,
     /// The text began or ended with white space before it was trimmed.
     pub(crate) leading_space: bool,
@@ -1188,10 +1193,10 @@ fn extract_positioned_text(
             .abs()
             .sqrt();
         let scale = if scale > 0.0 { scale } else { 1.0 };
-        let joinable = pdf
-            && transform.a > 0.0
+        let level = transform.a > 0.0
             && transform.b.abs() <= transform.a * 1e-3
             && transform.c.abs() <= transform.a * 1e-3;
+        let joinable = pdf && level;
         let end_x = if anchor == 0 {
             transform.apply(Point2D::new(end_local, local.y)).x
         } else {
@@ -1209,6 +1214,7 @@ fn extract_positioned_text(
             text: text_element,
             page_corners,
             end_x,
+            level,
             joinable,
             leading_space,
             trailing_space,
@@ -1477,7 +1483,7 @@ fn wide(character: char) -> bool {
 /// first ends, give or take most of an em; a gap wider than a space but
 /// still inside that distance becomes one space. Wider gaps, such as
 /// between table cells, keep the pieces apart.
-fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<TextLine> {
+fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
     let mut joined: Vec<PositionedTextLine> = Vec::with_capacity(lines.len());
     for line in lines {
         if let Some(previous) = joined.last_mut()
@@ -1513,10 +1519,131 @@ fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<TextLine> {
         joined.push(line);
     }
     joined
-        .into_iter()
-        .map(|positioned| positioned.line)
-        .collect()
 }
+
+/// Columns of running text read one column at a time.
+///
+/// Lines are first read row by row, left to right. On a two-column page
+/// that interleaves the columns: the first line of the left column, then the
+/// first of the right, and neither reads as a sentence. Where a run of rows
+/// shares a clear gap that no line crosses, and the text on each side of it
+/// reads as prose (several lines of several words), each column is read top
+/// to bottom before the next. Tables, forms and chart labels keep their rows:
+/// their cells are short, and a label belongs next to its value.
+fn order_columns(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
+    let mut rows: Vec<Vec<PositionedTextLine>> = Vec::new();
+    for line in lines {
+        if let Some(row) = rows.last_mut()
+            && let Some(first) = row.first()
+            && (line.line.y - first.line.y).abs() <= first.line.size.max(line.line.size) * 0.5
+        {
+            row.push(line);
+            continue;
+        }
+        rows.push(vec![line]);
+    }
+
+    let mut ordered = Vec::new();
+    let mut index = 0;
+    while index < rows.len() {
+        match column_band(&rows[index..]) {
+            Some((count, gutters)) => {
+                let mut columns: Vec<Vec<PositionedTextLine>> =
+                    (0..=gutters.len()).map(|_| Vec::new()).collect();
+                for row in rows.drain(index..index + count) {
+                    for line in row {
+                        let column = gutters
+                            .iter()
+                            .take_while(|gap| line.line.x >= (gap.0 + gap.1) / 2.0)
+                            .count();
+                        columns[column].push(line);
+                    }
+                }
+                let inserted: Vec<PositionedTextLine> = columns.into_iter().flatten().collect();
+                ordered.extend(inserted);
+            }
+            None => {
+                ordered.append(&mut rows[index]);
+                index += 1;
+            }
+        }
+    }
+    ordered
+}
+
+/// The rows at the start of `rows` that are set in columns, with the gaps
+/// between the columns, or `None` when the first row does not start such a
+/// run.
+fn column_band(rows: &[Vec<PositionedTextLine>]) -> Option<(usize, Vec<(f64, f64)>)> {
+    let mut first: Vec<&PositionedTextLine> = rows.first()?.iter().collect();
+    first.sort_by(|a, b| a.line.x.total_cmp(&b.line.x));
+    let size = first.iter().map(|line| line.line.size).fold(0.0, f64::max);
+    if size <= 0.0 || first.len() < 2 || first.iter().any(|line| !line.level) {
+        return None;
+    }
+    // Gaps inside the first row wide enough to be a gutter.
+    let mut gutters: Vec<(f64, f64)> = first
+        .windows(2)
+        .map(|pair| (pair[0].end_x, pair[1].line.x))
+        .filter(|(start, end)| end - start >= size * GUTTER)
+        .collect();
+    if gutters.is_empty() || gutters.len() > 3 {
+        return None;
+    }
+    let mut count = 1;
+    let mut last_y = first[0].line.y;
+    for row in &rows[1..] {
+        let y = row[0].line.y;
+        if y - last_y > size * 4.0 || row.iter().any(|line| !line.level) {
+            break;
+        }
+        // A gutter narrows to what this row leaves free, and goes when a
+        // line crosses its middle or it becomes too narrow.
+        let kept: Vec<(f64, f64)> = gutters
+            .iter()
+            .filter_map(|&(start, end)| {
+                let middle = (start + end) / 2.0;
+                let (mut start, mut end) = (start, end);
+                for line in row {
+                    if line.end_x <= middle {
+                        start = start.max(line.end_x);
+                    } else if line.line.x >= middle {
+                        end = end.min(line.line.x);
+                    } else {
+                        return None;
+                    }
+                }
+                (end - start >= size * GUTTER * 0.5).then_some((start, end))
+            })
+            .collect();
+        if kept.is_empty() {
+            break;
+        }
+        gutters = kept;
+        count += 1;
+        last_y = y;
+    }
+    // Each column must hold running text: at least three lines, averaging
+    // three words and fifteen characters.
+    let mut columns: Vec<(usize, usize, usize)> = vec![(0, 0, 0); gutters.len() + 1];
+    for line in rows[..count].iter().flatten() {
+        let column = gutters
+            .iter()
+            .take_while(|gap| line.line.x >= (gap.0 + gap.1) / 2.0)
+            .count();
+        let entry = &mut columns[column];
+        entry.0 += 1;
+        entry.1 += line.line.text.split_whitespace().count();
+        entry.2 += line.line.text.chars().count();
+    }
+    let prose = columns.iter().all(|&(lines, words, characters)| {
+        lines >= 3 && words >= lines * 3 && characters >= lines * 15
+    });
+    prose.then_some((count, gutters))
+}
+
+/// The narrowest gap, in ems, between two columns of text.
+const GUTTER: f64 = 1.0;
 
 /// The widest gap, in ems, still read as part of the same line. Word spaces
 /// in justified text stay below it; the gap between two table cells is
@@ -1633,6 +1760,58 @@ mod tests {
 <text x="10" y="20">売上は</text><text x="40" y="20">増加</text><text x="61" y="20">した。</text>
 </svg>"#;
         assert_eq!(texts(svg), ["売上は増加した。"]);
+    }
+
+    #[test]
+    fn two_columns_of_prose_are_read_one_after_the_other() {
+        let mut svg = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 400" font-size="9"><text x="72" y="40" font-size="16">Annual review</text>"#,
+        );
+        let left = [
+            "Revenue grew in every region.",
+            "Europe led with steady renewals.",
+            "Asia added three partners.",
+        ];
+        let right = [
+            "Next year we open in Lyon.",
+            "Hiring focuses on support staff.",
+            "Capital spending stays limited.",
+        ];
+        for (index, (a, b)) in left.iter().zip(right).enumerate() {
+            let y = 70 + index * 11;
+            svg.push_str(&format!(
+                r#"<text x="72" y="{y}">{a}</text><text x="336" y="{y}">{b}</text>"#
+            ));
+        }
+        svg.push_str(r#"<text x="72" y="140">A closing line across the whole page width, both columns and the gutter.</text></svg>"#);
+        let mut expected = vec!["Annual review"];
+        expected.extend(left);
+        expected.extend(right);
+        expected.push("A closing line across the whole page width, both columns and the gutter.");
+        assert_eq!(texts(&svg), expected);
+    }
+
+    #[test]
+    fn tables_and_forms_keep_their_rows() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 200" font-size="10">
+<text x="72" y="20">Region</text><text x="300" y="20">Revenue</text>
+<text x="72" y="40">North</text><text x="300" y="40">1,234.50</text>
+<text x="72" y="60">South</text><text x="300" y="60">(1,500.00)</text>
+<text x="72" y="80">Contract amount:</text><text x="300" y="80">1,350,000</text>
+</svg>"#;
+        assert_eq!(
+            texts(svg),
+            [
+                "Region",
+                "Revenue",
+                "North",
+                "1,234.50",
+                "South",
+                "(1,500.00)",
+                "Contract amount:",
+                "1,350,000"
+            ]
+        );
     }
 
     #[test]
