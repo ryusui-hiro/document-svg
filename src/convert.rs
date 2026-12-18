@@ -575,65 +575,8 @@ impl SourceFormat {
             return Ok(format);
         }
 
-        if filename.ends_with(".chart.json") {
-            return Ok(Self::Chart);
-        } else if filename.ends_with(".fb2.zip") {
-            return Ok(Self::Fb2);
-        } else if filename.ends_with(".nii.gz") {
-            return Ok(Self::Nifti);
-        } else if filename.ends_with(".fits.gz") {
-            return Ok(Self::Fits);
-        } else if filename.ends_with(".mrc.gz") {
-            return Ok(Self::Mrc);
-        } else if filename.ends_with(".excalidraw.json") {
-            return Ok(Self::Excalidraw);
-        } else if filename.ends_with(".drawio.xml") || filename.ends_with(".dio.xml") {
-            return Ok(Self::Drawio);
-        } else if filename.ends_with(".openapi.json")
-            || filename.ends_with(".swagger.json")
-            || filename.ends_with(".openapi.yaml")
-            || filename.ends_with(".openapi.yml")
-            || filename.ends_with(".swagger.yaml")
-            || filename.ends_with(".swagger.yml")
-        {
-            return Ok(Self::Openapi);
-        } else if filename.ends_with(".asyncapi.json")
-            || filename.ends_with(".asyncapi.yaml")
-            || filename.ends_with(".asyncapi.yml")
-        {
-            return Ok(Self::Asyncapi);
-        } else if filename.ends_with(".warc") || filename.ends_with(".warc.gz") {
-            return Ok(Self::Warc);
-        } else if filename.ends_with(".postman_collection.json") {
-            return Ok(Self::Postman);
-        } else if filename.ends_with(".graphql") || filename.ends_with(".graphqls") {
-            return Ok(Self::Graphql);
-        } else if filename.ends_with(".proto") {
-            return Ok(Self::Protobuf);
-        } else if filename.ends_with(".k8s.yaml")
-            || filename.ends_with(".k8s.yml")
-            || filename.ends_with(".kubernetes.yaml")
-            || filename.ends_with(".kubernetes.yml")
-            || filename.ends_with(".kube.yaml")
-            || filename.ends_with(".kube.yml")
-        {
-            return Ok(Self::Kubernetes);
-        } else if filename == "compose.yaml"
-            || filename == "compose.yml"
-            || filename == "docker-compose.yaml"
-            || filename == "docker-compose.yml"
-            || filename.ends_with(".compose.yaml")
-            || filename.ends_with(".compose.yml")
-        {
-            return Ok(Self::Compose);
-        } else if filename.ends_with(".schema.json")
-            || filename.ends_with(".jsonschema")
-            || filename.ends_with(".schema.yaml")
-            || filename.ends_with(".schema.yml")
-            || filename.ends_with(".jsonschema.yaml")
-            || filename.ends_with(".jsonschema.yml")
-        {
-            return Ok(Self::JsonSchema);
+        if let Some(format) = format_of_file_name(COMPOUND_ENDING_FORMATS, &filename) {
+            return Ok(format);
         }
         if filename == "dicomdir" || filename.ends_with(".dicomdir") {
             return Ok(Self::DicomDir);
@@ -743,7 +686,6 @@ impl SourceFormat {
                 }
                 "vss" | "vst" | "vsw" => return Ok(Self::Vsd),
                 "vsdx" | "vsdm" | "vstx" | "vstm" => return Ok(Self::Visio),
-                "drawio" | "dio" => return Ok(Self::Drawio),
                 "xml" => {
                     let prefix = read_format_prefix(path)?;
                     let filename = path
@@ -888,16 +830,12 @@ impl SourceFormat {
                 "mmd" | "mermaid" => return Ok(Self::Mermaid),
                 "puml" | "plantuml" | "iuml" | "pu" | "wsd" => return Ok(Self::PlantUml),
                 "d2" => return Ok(Self::D2),
-                "excalidraw" => return Ok(Self::Excalidraw),
                 "html" | "htm" | "xhtml" => return Ok(Self::Html),
                 "dbk" | "docbook" => return Ok(Self::Docbook),
                 "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
-                "nii" => return Ok(Self::Nifti),
-                "fits" | "fit" | "fts" => return Ok(Self::Fits),
                 "gff" | "gff3" => return Ok(Self::Gff3),
                 "gtf" => return Ok(Self::Gtf),
-                "mrc" | "map" => return Ok(Self::Mrc),
                 "nc3" | "cdf" => return Ok(Self::Netcdf),
                 "nc" => {
                     let prefix = read_format_prefix(path)?;
@@ -946,11 +884,7 @@ impl SourceFormat {
                 "cbz" => return Ok(Self::Cbz),
                 "cdb" => return Ok(Self::Cdb),
                 "har" => return Ok(Self::Har),
-                "warc" => return Ok(Self::Warc),
                 "wacz" => return Ok(Self::Wacz),
-                "postman_collection" => return Ok(Self::Postman),
-                "graphql" | "graphqls" | "gql" => return Ok(Self::Graphql),
-                "proto" => return Ok(Self::Protobuf),
                 "inp" => return Ok(Self::Abaqus),
                 "op2" => return Ok(Self::Op2),
                 "bdf" | "nas" | "nastran" => return Ok(Self::Nastran),
@@ -969,7 +903,6 @@ impl SourceFormat {
                 "medit" => return Ok(Self::Medit),
                 "off" => return Ok(Self::Off),
                 "epub" => return Ok(Self::Epub),
-                "fb2" => return Ok(Self::Fb2),
                 "mobi" | "prc" | "azw" => return Ok(Self::Mobi),
                 "odt" | "ott" | "fodt" | "sxw" | "stw" | "sxg" => return Ok(Self::Odt),
                 "ods" | "ots" | "fods" | "sxc" => return Ok(Self::Ods),
@@ -1006,7 +939,6 @@ impl SourceFormat {
                 "csv" | "tsv" | "tab" => return Ok(Self::Csv),
                 "emf" | "wmf" => return Ok(Self::Emf),
                 "svgz" => return Ok(Self::Svg),
-                "chart" => return Ok(Self::Chart),
                 "tex" | "latex" | "ltx" => return Ok(Self::Tex),
                 "qr" | "qrcode" => return Ok(Self::Qr),
                 "png" | "jpg" | "jpeg" | "jpe" | "jfif" | "bmp" | "dib" | "gif" | "webp"
@@ -1789,6 +1721,10 @@ pub(crate) struct FormatSpec {
     pub(crate) format: SourceFormat,
     /// The name shown in reports and error messages.
     pub(crate) name: &'static str,
+    /// Lower-case whole file names, such as `compose.yaml`, that select the
+    /// format. They are tried together with the endings.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) file_names: &'static [&'static str],
     /// Lower-case endings of the file name that select the format. They are
     /// tried in the order of the family's table, at the family's place
     /// among the file-name checks of [`SourceFormat::detect`].
@@ -1813,6 +1749,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::CslJson,
         name: "CSL-JSON",
+        file_names: &[],
         suffixes: &[".csl.json", ".csl-json", ".cite.json"],
         extensions: &[],
         convert: crate::document::csl_json::convert,
@@ -1820,6 +1757,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::JsonPatch,
         name: "JSONPATCH",
+        file_names: &[],
         suffixes: &[".jsonpatch", ".json-patch", ".patch.json"],
         extensions: &[],
         convert: crate::document::jsonpatch::convert,
@@ -1827,6 +1765,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::JsonMergePatch,
         name: "JSONMERGEPATCH",
+        file_names: &[],
         suffixes: &[".mergepatch", ".json-merge-patch", ".merge-patch.json"],
         extensions: &[],
         convert: crate::document::jsonmergepatch::convert,
@@ -1834,6 +1773,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::JsonFeed,
         name: "JSONFEED",
+        file_names: &[],
         suffixes: &[".jsonfeed", ".json-feed", ".feed.json"],
         extensions: &[],
         convert: crate::document::jsonfeed::convert,
@@ -1841,6 +1781,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Iiif,
         name: "IIIF",
+        file_names: &[],
         suffixes: &[".iiif.json", ".iiif-manifest.json", ".manifest.json"],
         extensions: &["iiif"],
         convert: crate::document::iiif::convert,
@@ -1848,6 +1789,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::CloudEvents,
         name: "CLOUDEVENTS",
+        file_names: &[],
         suffixes: &[
             ".cloudevent.json",
             ".cloud-event.json",
@@ -1862,6 +1804,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::FhirJson,
         name: "FHIR-JSON",
+        file_names: &[],
         suffixes: &[
             ".fhir.json",
             ".fhirjson",
@@ -1875,6 +1818,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Avro,
         name: "AVRO",
+        file_names: &[],
         suffixes: &[".avsc", ".avpr", ".avro.json", ".avro-schema.json"],
         extensions: &[],
         convert: crate::document::avro::convert,
@@ -1882,6 +1826,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OtlpJson,
         name: "OTLP-JSON",
+        file_names: &[],
         suffixes: &[
             ".otlp.json",
             ".otlp-json",
@@ -1896,6 +1841,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OcelJson,
         name: "OCEL-JSON",
+        file_names: &[],
         suffixes: &[".jsonocel", ".ocel.json", ".ocel-json"],
         extensions: &[],
         convert: crate::document::ocel::convert,
@@ -1903,6 +1849,7 @@ const JSON_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::JsonApi,
         name: "JSON-API",
+        file_names: &[],
         suffixes: &[".jsonapi", ".json-api.json", ".jsonapi.json"],
         extensions: &[],
         convert: crate::document::jsonapi::convert,
@@ -1921,6 +1868,7 @@ const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Alto,
         name: "ALTO",
+        file_names: &[],
         suffixes: &[".alto", ".alto.xml"],
         extensions: &["alto"],
         convert: crate::document::alto::convert,
@@ -1928,6 +1876,7 @@ const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Mets,
         name: "METS",
+        file_names: &[],
         suffixes: &[".mets", ".mets.xml"],
         extensions: &["mets"],
         convert: crate::document::mets::convert,
@@ -1935,6 +1884,7 @@ const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Marcxml,
         name: "MARCXML",
+        file_names: &[],
         suffixes: &[".marcxml", ".marc.xml"],
         extensions: &["marcxml"],
         convert: crate::document::marcxml::convert,
@@ -1942,6 +1892,7 @@ const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Mods,
         name: "MODS",
+        file_names: &[],
         suffixes: &[".mods", ".mods.xml"],
         extensions: &["mods"],
         convert: crate::document::mods::convert,
@@ -1949,6 +1900,7 @@ const LIBRARY_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Marc,
         name: "MARC21",
+        file_names: &[],
         suffixes: &[".marc", ".iso2709"],
         extensions: &["marc", "iso2709"],
         convert: crate::document::marc::convert,
@@ -1968,6 +1920,7 @@ const ASAM_OPENX_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OpenDrive,
         name: "OPENDRIVE",
+        file_names: &[],
         suffixes: &[".opendrive.xml", ".open-drive.xml"],
         extensions: &["xodr", "opendrive"],
         convert: crate::cad::opendrive::convert,
@@ -1975,6 +1928,7 @@ const ASAM_OPENX_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OpenCrg,
         name: "OPENCRG",
+        file_names: &[],
         suffixes: &[".crg", ".opencrg"],
         extensions: &["crg", "opencrg"],
         convert: crate::cad::opencrg::convert,
@@ -1982,6 +1936,7 @@ const ASAM_OPENX_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OpenScenario,
         name: "OPENSCENARIO",
+        file_names: &[],
         suffixes: &[".openscenario.xml", ".open-scenario.xml"],
         extensions: &["xosc", "openscenario"],
         convert: crate::cad::openscenario::convert,
@@ -1989,6 +1944,7 @@ const ASAM_OPENX_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OpenLabel,
         name: "OPENLABEL",
+        file_names: &[],
         suffixes: &[".openlabel.json", ".openlabel", ".open-label.json"],
         extensions: &["openlabel"],
         convert: crate::document::openlabel::convert,
@@ -2009,6 +1965,7 @@ const ARCHIVAL_DESCRIPTION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Premis,
         name: "PREMIS",
+        file_names: &[],
         suffixes: &[".premis", ".premis.xml"],
         extensions: &["premis"],
         convert: crate::document::premis::convert,
@@ -2016,6 +1973,7 @@ const ARCHIVAL_DESCRIPTION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Tei,
         name: "TEI",
+        file_names: &[],
         suffixes: &[".tei", ".tei.xml"],
         extensions: &["tei"],
         convert: crate::document::tei::convert,
@@ -2023,6 +1981,7 @@ const ARCHIVAL_DESCRIPTION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Ead,
         name: "EAD",
+        file_names: &[],
         suffixes: &[".ead", ".ead.xml"],
         extensions: &["ead"],
         convert: crate::document::ead::convert,
@@ -2030,6 +1989,7 @@ const ARCHIVAL_DESCRIPTION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::EacCpf,
         name: "EAC-CPF",
+        file_names: &[],
         suffixes: &[".eac-cpf", ".eac-cpf.xml", ".eac"],
         extensions: &["eac", "eac-cpf"],
         convert: crate::document::eac_cpf::convert,
@@ -2037,6 +1997,7 @@ const ARCHIVAL_DESCRIPTION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::DublinCore,
         name: "DUBLIN-CORE",
+        file_names: &[],
         suffixes: &[".dublin-core.xml", ".dublin.xml", ".dc.xml"],
         extensions: &["dc", "dublin", "dublincore"],
         convert: crate::document::dc::convert,
@@ -2054,6 +2015,7 @@ const XML_TOOLING_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xsd,
         name: "XSD",
+        file_names: &[],
         suffixes: &[".xsd", ".xsd.xml", ".schema.xsd"],
         extensions: &[],
         convert: crate::document::xsd::convert,
@@ -2061,6 +2023,7 @@ const XML_TOOLING_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xslt,
         name: "XSLT",
+        file_names: &[],
         suffixes: &[".xsl", ".xslt", ".xsl.xml"],
         extensions: &[],
         convert: crate::document::xslt::convert,
@@ -2068,6 +2031,7 @@ const XML_TOOLING_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::XslFo,
         name: "XSL-FO",
+        file_names: &[],
         suffixes: &[".fo", ".xslfo", ".xsl-fo.xml", ".fo.xml"],
         extensions: &[],
         convert: crate::document::xslfo::convert,
@@ -2075,6 +2039,7 @@ const XML_TOOLING_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xproc,
         name: "XPROC",
+        file_names: &[],
         suffixes: &[".xpl", ".xproc", ".xproc.xml"],
         extensions: &[],
         convert: crate::document::xproc::convert,
@@ -2094,6 +2059,7 @@ const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Wadl,
         name: "WADL",
+        file_names: &[],
         suffixes: &[".wadl", ".wadl.xml"],
         extensions: &[],
         convert: crate::document::wadl::convert,
@@ -2101,6 +2067,7 @@ const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OpenSearch,
         name: "OPENSEARCH",
+        file_names: &[],
         suffixes: &[".osdd", ".opensearch", ".opensearchdescription.xml"],
         extensions: &[],
         convert: crate::document::opensearch::convert,
@@ -2108,6 +2075,7 @@ const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Saml,
         name: "SAML",
+        file_names: &[],
         suffixes: &[".saml", ".saml.xml", ".saml-metadata.xml"],
         extensions: &[],
         convert: crate::document::saml::convert,
@@ -2115,6 +2083,7 @@ const WEB_SERVICE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xacml,
         name: "XACML",
+        file_names: &[],
         suffixes: &[".xacml", ".xacml.xml", ".policy.xml"],
         extensions: &[],
         convert: crate::document::xacml::convert,
@@ -2138,6 +2107,7 @@ const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Sbml,
         name: "SBML",
+        file_names: &[],
         suffixes: &[".sbml", ".sbml.xml"],
         extensions: &[],
         convert: crate::document::sbml::convert,
@@ -2145,6 +2115,7 @@ const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Cellml,
         name: "CELLML",
+        file_names: &[],
         suffixes: &[".cellml", ".cellml.xml"],
         extensions: &[],
         convert: crate::document::cellml::convert,
@@ -2152,6 +2123,7 @@ const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Sedml,
         name: "SEDML",
+        file_names: &[],
         suffixes: &[".sedml", ".sedml.xml", ".sed-ml.xml"],
         extensions: &[],
         convert: crate::document::sedml::convert,
@@ -2159,6 +2131,7 @@ const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Sbgnml,
         name: "SBGNML",
+        file_names: &[],
         suffixes: &[".sbgn", ".sbgnml", ".sbgn.xml"],
         extensions: &[],
         convert: crate::document::sbgnml::convert,
@@ -2166,6 +2139,7 @@ const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Omex,
         name: "OMEX",
+        file_names: &[],
         suffixes: &[".omex", ".omex.zip", ".combine"],
         extensions: &[],
         convert: crate::document::omex::convert,
@@ -2173,6 +2147,7 @@ const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Neuroml,
         name: "NEUROML",
+        file_names: &[],
         suffixes: &[".nml", ".neuroml", ".neuroml.xml"],
         extensions: &[],
         convert: crate::document::neuroml::convert,
@@ -2180,6 +2155,7 @@ const SYSTEMS_BIOLOGY_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Biopax,
         name: "BIOPAX",
+        file_names: &[],
         suffixes: &[".biopax", ".biopax.xml"],
         extensions: &[],
         convert: crate::document::biopax::convert,
@@ -2202,6 +2178,7 @@ const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xjdf,
         name: "XJDF",
+        file_names: &[],
         suffixes: &[".xjdf"],
         extensions: &["xjdf"],
         convert: crate::document::jdf::convert_xjdf,
@@ -2209,6 +2186,7 @@ const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Idml,
         name: "IDML",
+        file_names: &[],
         suffixes: &[".idml"],
         extensions: &[],
         convert: crate::document::idml::convert,
@@ -2216,6 +2194,7 @@ const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Tmx,
         name: "TMX",
+        file_names: &[],
         suffixes: &[".tmx", ".tmx.xml"],
         extensions: &[],
         convert: crate::document::tmx::convert,
@@ -2223,6 +2202,7 @@ const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Tbx,
         name: "TBX",
+        file_names: &[],
         suffixes: &[".tbx", ".tbx.xml"],
         extensions: &[],
         convert: crate::document::tbx::convert,
@@ -2230,6 +2210,7 @@ const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Onix,
         name: "ONIX",
+        file_names: &[],
         suffixes: &[".onix", ".onix.xml", ".onix3"],
         extensions: &[],
         convert: crate::document::onix::convert,
@@ -2237,6 +2218,7 @@ const PUBLISHING_EXCHANGE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Abiword,
         name: "ABIWORD",
+        file_names: &[],
         suffixes: &[".abw"],
         extensions: &[],
         convert: crate::document::abiword::convert,
@@ -2260,6 +2242,7 @@ const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::FhirXml,
         name: "FHIR-XML",
+        file_names: &[],
         suffixes: &[".fhir.xml", ".fhirxml"],
         extensions: &[],
         convert: crate::document::fhir_xml::convert,
@@ -2267,6 +2250,7 @@ const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OaiPmh,
         name: "OAIPMH",
+        file_names: &[],
         suffixes: &[".oaipmh", ".oai-pmh", ".oai.xml"],
         extensions: &[],
         convert: crate::document::oaipmh::convert,
@@ -2274,6 +2258,7 @@ const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xpdl,
         name: "XPDL",
+        file_names: &[],
         suffixes: &[".xpdl", ".xpdl.xml"],
         extensions: &[],
         convert: crate::document::xpdl::convert,
@@ -2281,6 +2266,7 @@ const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Cda,
         name: "CDA",
+        file_names: &[],
         suffixes: &[".cda", ".cda.xml", ".ccd.xml"],
         extensions: &[],
         convert: crate::document::cda::convert,
@@ -2288,6 +2274,7 @@ const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Iso20022,
         name: "ISO20022",
+        file_names: &[],
         suffixes: &[".iso20022.xml", ".pain.xml", ".pacs.xml", ".camt.xml"],
         extensions: &[],
         convert: crate::document::iso20022::convert,
@@ -2295,6 +2282,7 @@ const EXCHANGE_RECORD_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::OcelXml,
         name: "OCEL-XML",
+        file_names: &[],
         suffixes: &[".xmlocel", ".ocel.xml"],
         extensions: &[],
         convert: crate::document::ocel_xml::convert,
@@ -2318,6 +2306,7 @@ const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::GbXml,
         name: "GBXML",
+        file_names: &[],
         suffixes: &[".gbxml", ".gbxml.xml"],
         extensions: &[],
         convert: crate::document::gbxml::convert,
@@ -2325,6 +2314,7 @@ const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::EnergyPlusIdf,
         name: "ENERGYPLUS-IDF",
+        file_names: &[],
         suffixes: &[".idf", ".energyplus.idf"],
         extensions: &[],
         convert: crate::document::energyplus::convert_idf,
@@ -2332,6 +2322,7 @@ const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::EnergyPlusEpw,
         name: "ENERGYPLUS-EPW",
+        file_names: &[],
         suffixes: &[".epw", ".energyplus.epw"],
         extensions: &[],
         convert: crate::document::energyplus::convert_epw,
@@ -2339,6 +2330,7 @@ const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Rinex,
         name: "RINEX",
+        file_names: &[],
         suffixes: &[".rnx", ".rinex", ".obs", ".nav", ".gnav"],
         extensions: &[],
         convert: crate::document::rinex::convert,
@@ -2346,6 +2338,7 @@ const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xdmf,
         name: "XDMF",
+        file_names: &[],
         suffixes: &[".xdmf", ".xmf"],
         extensions: &[],
         convert: crate::document::xdmf::convert,
@@ -2353,6 +2346,7 @@ const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Pvd,
         name: "PVD",
+        file_names: &[],
         suffixes: &[".pvd"],
         extensions: &[],
         convert: crate::document::pvd::convert,
@@ -2360,6 +2354,7 @@ const ENGINEERING_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Fds,
         name: "FDS",
+        file_names: &[],
         suffixes: &[".fds"],
         extensions: &[],
         convert: crate::document::fds::convert,
@@ -2378,6 +2373,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Fasta,
         name: "FASTA",
+        file_names: &[],
         suffixes: &[],
         extensions: &["fa", "fasta", "fna", "faa"],
         convert: crate::document::fastx::convert_fasta,
@@ -2385,6 +2381,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Fastq,
         name: "FASTQ",
+        file_names: &[],
         suffixes: &[],
         extensions: &["fq", "fastq"],
         convert: crate::document::fastx::convert_fastq,
@@ -2392,6 +2389,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Wig,
         name: "WIG",
+        file_names: &[],
         suffixes: &[],
         extensions: &["wig", "wiggle"],
         convert: crate::document::wig::convert,
@@ -2399,6 +2397,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Sam,
         name: "SAM",
+        file_names: &[],
         suffixes: &[],
         extensions: &["sam"],
         convert: crate::document::sam::convert,
@@ -2406,6 +2405,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Maf,
         name: "MAF",
+        file_names: &[],
         suffixes: &[],
         extensions: &["maf"],
         convert: crate::document::maf::convert,
@@ -2413,6 +2413,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Newick,
         name: "NEWICK",
+        file_names: &[],
         suffixes: &[],
         extensions: &["nwk", "newick", "tree"],
         convert: crate::document::newick::convert,
@@ -2420,6 +2421,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Stockholm,
         name: "STOCKHOLM",
+        file_names: &[],
         suffixes: &[],
         extensions: &["sto", "stockholm"],
         convert: crate::document::stockholm::convert,
@@ -2427,6 +2429,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Clustal,
         name: "CLUSTAL",
+        file_names: &[],
         suffixes: &[],
         extensions: &["aln", "clustal", "clustalw"],
         convert: crate::document::clustal::convert,
@@ -2434,6 +2437,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Nexus,
         name: "NEXUS",
+        file_names: &[],
         suffixes: &[],
         extensions: &["nex", "nexus"],
         convert: crate::document::nexus::convert,
@@ -2441,6 +2445,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Genbank,
         name: "GENBANK",
+        file_names: &[],
         suffixes: &[],
         extensions: &["gb", "gbk", "genbank"],
         convert: crate::document::genbank::convert,
@@ -2448,6 +2453,7 @@ const BIOINFORMATICS_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Embl,
         name: "EMBL",
+        file_names: &[],
         suffixes: &[],
         extensions: &["embl", "emb"],
         convert: crate::document::embl::convert,
@@ -2468,6 +2474,7 @@ const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Msg,
         name: "MSG",
+        file_names: &[],
         suffixes: &[],
         extensions: &["msg"],
         convert: crate::document::msg::convert,
@@ -2475,6 +2482,7 @@ const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Ical,
         name: "ICAL",
+        file_names: &[],
         suffixes: &[],
         extensions: &["ics"],
         convert: crate::document::ical::convert,
@@ -2482,6 +2490,7 @@ const MAIL_AND_CALENDAR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Vcalendar,
         name: "VCALENDAR",
+        file_names: &[],
         suffixes: &[],
         extensions: &["vcs"],
         convert: crate::document::ical::convert_vcalendar,
@@ -2502,6 +2511,7 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::TopoJson,
         name: "TOPOJSON",
+        file_names: &[],
         suffixes: &[],
         extensions: &["topojson"],
         convert: crate::geospatial::topojson::convert,
@@ -2509,6 +2519,7 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Gpx,
         name: "GPX",
+        file_names: &[],
         suffixes: &[],
         extensions: &["gpx"],
         convert: crate::geospatial::gpx::convert,
@@ -2516,6 +2527,7 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Wkt,
         name: "WKT",
+        file_names: &[],
         suffixes: &[],
         extensions: &["wkt", "ewkt"],
         convert: crate::geospatial::wkt::convert,
@@ -2523,6 +2535,7 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Kml,
         name: "KML",
+        file_names: &[],
         suffixes: &[],
         extensions: &["kml"],
         convert: crate::geospatial::kml::convert_kml,
@@ -2530,6 +2543,7 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Kmz,
         name: "KMZ",
+        file_names: &[],
         suffixes: &[],
         extensions: &["kmz"],
         convert: crate::geospatial::kml::convert_kmz,
@@ -2537,6 +2551,7 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Shapefile,
         name: "SHAPEFILE",
+        file_names: &[],
         suffixes: &[],
         extensions: &["shp"],
         convert: crate::geospatial::shapefile::convert,
@@ -2544,6 +2559,7 @@ const GEOSPATIAL_VECTOR_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Dbf,
         name: "DBF",
+        file_names: &[],
         suffixes: &[],
         extensions: &["dbf"],
         convert: crate::geospatial::dbase::convert,
@@ -2560,6 +2576,7 @@ const LINKED_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::RdfXml,
         name: "RDF-XML",
+        file_names: &[],
         suffixes: &[],
         extensions: &["rdf"],
         convert: crate::document::rdfxml::convert,
@@ -2567,6 +2584,7 @@ const LINKED_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Turtle,
         name: "TURTLE",
+        file_names: &[],
         suffixes: &[],
         extensions: &["ttl", "nt", "nq"],
         convert: crate::document::turtle::convert,
@@ -2574,6 +2592,7 @@ const LINKED_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::JsonLd,
         name: "JSON-LD",
+        file_names: &[],
         suffixes: &[],
         extensions: &["jsonld", "json-ld"],
         convert: crate::document::jsonld::convert,
@@ -2581,6 +2600,7 @@ const LINKED_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Graphml,
         name: "GRAPHML",
+        file_names: &[],
         suffixes: &[],
         extensions: &["graphml"],
         convert: crate::document::graphml::convert,
@@ -2588,6 +2608,7 @@ const LINKED_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Gexf,
         name: "GEXF",
+        file_names: &[],
         suffixes: &[],
         extensions: &["gexf"],
         convert: crate::document::gexf::convert,
@@ -2595,6 +2616,7 @@ const LINKED_DATA_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xgmml,
         name: "XGMML",
+        file_names: &[],
         suffixes: &[],
         extensions: &["xgmml"],
         convert: crate::document::xgmml::convert,
@@ -2611,6 +2633,7 @@ const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Bpmn,
         name: "BPMN",
+        file_names: &[],
         suffixes: &[],
         extensions: &["bpmn", "bpmn2"],
         convert: crate::document::bpmn::convert,
@@ -2618,6 +2641,7 @@ const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Dmn,
         name: "DMN",
+        file_names: &[],
         suffixes: &[],
         extensions: &["dmn"],
         convert: crate::document::dmn::convert,
@@ -2625,6 +2649,7 @@ const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Cmmn,
         name: "CMMN",
+        file_names: &[],
         suffixes: &[],
         extensions: &["cmmn"],
         convert: crate::document::cmmn::convert,
@@ -2632,6 +2657,7 @@ const PROCESS_MODEL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xmi,
         name: "XMI",
+        file_names: &[],
         suffixes: &[],
         extensions: &["xmi"],
         convert: crate::document::xmi::convert,
@@ -2650,6 +2676,7 @@ const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Pdb,
         name: "PDB",
+        file_names: &[],
         suffixes: &[],
         extensions: &["pdb", "ent"],
         convert: crate::document::pdb::convert,
@@ -2657,6 +2684,7 @@ const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Cif,
         name: "CIF",
+        file_names: &[],
         suffixes: &[],
         extensions: &["cif", "mmcif"],
         convert: crate::document::cif::convert,
@@ -2664,6 +2692,7 @@ const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Cml,
         name: "CML",
+        file_names: &[],
         suffixes: &[],
         extensions: &["cml"],
         convert: crate::document::cml::convert,
@@ -2671,6 +2700,7 @@ const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Mol2,
         name: "MOL2",
+        file_names: &[],
         suffixes: &[],
         extensions: &["mol2"],
         convert: crate::document::mol2::convert,
@@ -2678,6 +2708,7 @@ const CHEMICAL_STRUCTURE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Rxn,
         name: "RXN",
+        file_names: &[],
         suffixes: &[],
         extensions: &["rxn"],
         convert: crate::document::molfile::convert_rxn,
@@ -2695,6 +2726,7 @@ const AUTHORING_MARKUP_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Dita,
         name: "DITA",
+        file_names: &[],
         suffixes: &[],
         extensions: &["dita", "ditamap"],
         convert: crate::document::dita::convert,
@@ -2702,6 +2734,7 @@ const AUTHORING_MARKUP_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Jats,
         name: "JATS",
+        file_names: &[],
         suffixes: &[],
         extensions: &["jats", "nxml"],
         convert: crate::document::jats::convert,
@@ -2709,6 +2742,7 @@ const AUTHORING_MARKUP_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Quarto,
         name: "QUARTO",
+        file_names: &[],
         suffixes: &[],
         extensions: &["qmd", "rmd", "rmarkdown"],
         convert: crate::document::quarto::convert,
@@ -2716,6 +2750,7 @@ const AUTHORING_MARKUP_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Rst,
         name: "RST",
+        file_names: &[],
         suffixes: &[],
         extensions: &["rst", "rest"],
         convert: crate::document::rst::convert,
@@ -2723,6 +2758,7 @@ const AUTHORING_MARKUP_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Org,
         name: "ORG",
+        file_names: &[],
         suffixes: &[],
         extensions: &["org"],
         convert: crate::document::orgmode::convert,
@@ -2742,6 +2778,7 @@ const REFERENCE_AND_TRANSLATION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Ris,
         name: "RIS",
+        file_names: &[],
         suffixes: &[],
         extensions: &["ris"],
         convert: crate::document::ris::convert,
@@ -2749,6 +2786,7 @@ const REFERENCE_AND_TRANSLATION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Po,
         name: "PO",
+        file_names: &[],
         suffixes: &[],
         extensions: &["po", "pot"],
         convert: crate::document::po::convert,
@@ -2756,6 +2794,7 @@ const REFERENCE_AND_TRANSLATION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Bib,
         name: "BIB",
+        file_names: &[],
         suffixes: &[],
         extensions: &["bib", "bibtex"],
         convert: crate::document::bib::convert,
@@ -2763,6 +2802,7 @@ const REFERENCE_AND_TRANSLATION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Ttml,
         name: "TTML",
+        file_names: &[],
         suffixes: &[],
         extensions: &["ttml", "dfxp"],
         convert: crate::document::ttml::convert,
@@ -2770,6 +2810,7 @@ const REFERENCE_AND_TRANSLATION_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xliff,
         name: "XLIFF",
+        file_names: &[],
         suffixes: &[],
         extensions: &["xlf", "xliff"],
         convert: crate::document::xliff::convert,
@@ -2786,6 +2827,7 @@ const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Toml,
         name: "TOML",
+        file_names: &[],
         suffixes: &[],
         extensions: &["toml"],
         convert: crate::document::toml::convert,
@@ -2793,6 +2835,7 @@ const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Properties,
         name: "JAVA PROPERTIES",
+        file_names: &[],
         suffixes: &[],
         extensions: &["properties"],
         convert: crate::document::properties::convert,
@@ -2800,6 +2843,7 @@ const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Dif,
         name: "DIF",
+        file_names: &[],
         suffixes: &[],
         extensions: &["dif"],
         convert: crate::document::dif::convert,
@@ -2807,6 +2851,7 @@ const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Sylk,
         name: "SYLK",
+        file_names: &[],
         suffixes: &[],
         extensions: &["slk"],
         convert: crate::document::sylk::convert,
@@ -2814,6 +2859,7 @@ const SETTINGS_AND_TABLE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Arff,
         name: "ARFF",
+        file_names: &[],
         suffixes: &[],
         extensions: &["arff"],
         convert: crate::document::arff::convert,
@@ -2831,6 +2877,7 @@ const THREAT_INTELLIGENCE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::StixJson,
         name: "STIX-JSON",
+        file_names: &[],
         suffixes: &[".stix.json", ".stix-json", ".stix"],
         extensions: &[],
         convert: crate::document::stix::convert,
@@ -2838,6 +2885,7 @@ const THREAT_INTELLIGENCE_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::TaxiiJson,
         name: "TAXII-JSON",
+        file_names: &[],
         suffixes: &[".taxii.json", ".taxii-json", ".taxii"],
         extensions: &[],
         convert: crate::document::taxii::convert,
@@ -2863,6 +2911,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Wsdl,
         name: "WSDL",
+        file_names: &[],
         suffixes: &[".wsdl", ".wsdl.xml"],
         extensions: &["wsdl"],
         convert: crate::document::wsdl::convert,
@@ -2870,6 +2919,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Opml,
         name: "OPML",
+        file_names: &[],
         suffixes: &[".opml", ".opml.xml"],
         extensions: &["opml"],
         convert: crate::document::opml::convert,
@@ -2877,6 +2927,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Plist,
         name: "PLIST",
+        file_names: &[],
         suffixes: &[".plist", ".plist.xml"],
         extensions: &["plist"],
         convert: crate::document::plist::convert,
@@ -2884,6 +2935,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Iso19115,
         name: "ISO 19115",
+        file_names: &[],
         suffixes: &[
             ".iso19115",
             ".iso19115.xml",
@@ -2897,6 +2949,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Ubl,
         name: "UBL",
+        file_names: &[],
         suffixes: &[".ubl", ".ubl.xml"],
         extensions: &["ubl"],
         convert: crate::document::ubl::convert,
@@ -2904,6 +2957,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Xbrl,
         name: "XBRL",
+        file_names: &[],
         suffixes: &[".xbrl", ".xbrl.xml", ".xbrli"],
         extensions: &["xbrl", "xbrli"],
         convert: crate::document::xbrl::convert,
@@ -2911,6 +2965,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::LandXml,
         name: "LANDXML",
+        file_names: &[],
         suffixes: &[".landxml", ".landxml.xml"],
         extensions: &["landxml"],
         convert: crate::document::landxml::convert,
@@ -2918,6 +2973,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::Mathml,
         name: "MATHML",
+        file_names: &[],
         suffixes: &[".mathml", ".mathml.xml", ".mml"],
         extensions: &["mathml", "mml"],
         convert: crate::document::mathml::convert,
@@ -2925,6 +2981,7 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::S1000d,
         name: "S1000D",
+        file_names: &[],
         suffixes: &[".s1000d", ".dmodule", ".dmodule.xml"],
         extensions: &["s1000d", "dmodule"],
         convert: crate::document::s1000d::convert,
@@ -2934,13 +2991,15 @@ const STANDARD_DOCUMENT_FORMATS: &[FormatSpec] = &[
 /// 3D city models: CityGML and CityJSON.
 ///
 /// Their endings are tried in this order, after the library records and
-/// before the `.chart.json` check, where their hand-written checks stood.
+/// before the compound endings ([`COMPOUND_ENDING_FORMATS`]), where their
+/// hand-written checks stood.
 /// Neither has an extension of its own; a `.gml` file is CityGML only when
 /// its content says so.
 const CITY_MODEL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::CityGml,
         name: "CITYGML",
+        file_names: &[],
         suffixes: &[".citygml", ".citygml.xml", ".citygml.gml"],
         extensions: &[],
         convert: crate::document::citygml::convert,
@@ -2948,9 +3007,180 @@ const CITY_MODEL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         format: SourceFormat::CityJson,
         name: "CITYJSON",
+        file_names: &[],
         suffixes: &[".cityjson", ".city.json", ".cityjson.json"],
         extensions: &[],
         convert: crate::document::cityjson::convert,
+    },
+];
+
+/// Formats named by a compound ending whose last part alone would say
+/// something else, such as `.chart.json`, `.nii.gz`, `.drawio.xml` or
+/// `.k8s.yaml`: charts and diagrams, compressed science images, API and
+/// schema descriptions, web archives and deployment files.
+///
+/// Their names are tried in this order, after the city models and before
+/// the DICOM names, where their hand-written chain stood. They come after
+/// the JUnit rule for `test-*.xml`, so `test-page.drawio.xml` is still a
+/// JUnit report. Compose is also selected by four whole file names. The
+/// extensions are looked up only once no file-name check and no other
+/// extension arm of [`SourceFormat::detect`] has decided; `.json`, `.yaml`
+/// and `.yml` files without one of these endings are sniffed by their
+/// content instead.
+const COMPOUND_ENDING_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Chart,
+        name: "CHART",
+        file_names: &[],
+        suffixes: &[".chart.json"],
+        extensions: &["chart"],
+        convert: crate::chart::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Fb2,
+        name: "FB2",
+        file_names: &[],
+        suffixes: &[".fb2.zip"],
+        extensions: &["fb2"],
+        convert: crate::document::fb2::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Nifti,
+        name: "NIFTI",
+        file_names: &[],
+        suffixes: &[".nii.gz"],
+        extensions: &["nii"],
+        convert: crate::document::nifti::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Fits,
+        name: "FITS",
+        file_names: &[],
+        suffixes: &[".fits.gz"],
+        extensions: &["fits", "fit", "fts"],
+        convert: crate::document::fits::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Mrc,
+        name: "MRC",
+        file_names: &[],
+        suffixes: &[".mrc.gz"],
+        extensions: &["mrc", "map"],
+        convert: crate::document::mrc::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Excalidraw,
+        name: "EXCALIDRAW",
+        file_names: &[],
+        suffixes: &[".excalidraw.json"],
+        extensions: &["excalidraw"],
+        convert: crate::diagram::excalidraw::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Drawio,
+        name: "DRAWIO",
+        file_names: &[],
+        suffixes: &[".drawio.xml", ".dio.xml"],
+        extensions: &["drawio", "dio"],
+        convert: crate::drawio::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Openapi,
+        name: "OPENAPI",
+        file_names: &[],
+        suffixes: &[
+            ".openapi.json",
+            ".swagger.json",
+            ".openapi.yaml",
+            ".openapi.yml",
+            ".swagger.yaml",
+            ".swagger.yml",
+        ],
+        extensions: &[],
+        convert: crate::document::openapi::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Asyncapi,
+        name: "ASYNCAPI",
+        file_names: &[],
+        suffixes: &[".asyncapi.json", ".asyncapi.yaml", ".asyncapi.yml"],
+        extensions: &[],
+        convert: crate::document::asyncapi::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Warc,
+        name: "WARC",
+        file_names: &[],
+        suffixes: &[".warc", ".warc.gz"],
+        extensions: &["warc"],
+        convert: crate::document::warc::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Postman,
+        name: "POSTMAN",
+        file_names: &[],
+        suffixes: &[".postman_collection.json"],
+        extensions: &["postman_collection"],
+        convert: crate::document::postman::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Graphql,
+        name: "GRAPHQL",
+        file_names: &[],
+        suffixes: &[".graphql", ".graphqls"],
+        extensions: &["graphql", "graphqls", "gql"],
+        convert: crate::document::graphql::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Protobuf,
+        name: "PROTOBUF",
+        file_names: &[],
+        suffixes: &[".proto"],
+        extensions: &["proto"],
+        convert: crate::document::protobuf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Kubernetes,
+        name: "KUBERNETES",
+        file_names: &[],
+        suffixes: &[
+            ".k8s.yaml",
+            ".k8s.yml",
+            ".kubernetes.yaml",
+            ".kubernetes.yml",
+            ".kube.yaml",
+            ".kube.yml",
+        ],
+        extensions: &[],
+        convert: crate::document::kubernetes::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Compose,
+        name: "COMPOSE",
+        file_names: &[
+            "compose.yaml",
+            "compose.yml",
+            "docker-compose.yaml",
+            "docker-compose.yml",
+        ],
+        suffixes: &[".compose.yaml", ".compose.yml"],
+        extensions: &[],
+        convert: crate::document::compose::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::JsonSchema,
+        name: "JSONSCHEMA",
+        file_names: &[],
+        suffixes: &[
+            ".schema.json",
+            ".jsonschema",
+            ".schema.yaml",
+            ".schema.yml",
+            ".jsonschema.yaml",
+            ".jsonschema.yml",
+        ],
+        extensions: &[],
+        convert: crate::document::jsonschema::convert,
     },
 ];
 
@@ -2978,6 +3208,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     THREAT_INTELLIGENCE_FORMATS,
     STANDARD_DOCUMENT_FORMATS,
     CITY_MODEL_FORMATS,
+    COMPOUND_ENDING_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -2988,16 +3219,19 @@ fn format_spec(format: SourceFormat) -> Option<&'static FormatSpec> {
         .find(|spec| spec.format == format)
 }
 
-/// The first format in `family` with an ending that `file_name`, already in
-/// lower case, ends with.
+/// The first format in `family` that `file_name`, already in lower case,
+/// selects: it is one of the format's whole file names or ends with one of
+/// its endings.
 #[cfg(not(target_arch = "wasm32"))]
 fn format_of_file_name(family: &[FormatSpec], file_name: &str) -> Option<SourceFormat> {
     family
         .iter()
         .find(|spec| {
-            spec.suffixes
-                .iter()
-                .any(|suffix| file_name.ends_with(suffix))
+            spec.file_names.contains(&file_name)
+                || spec
+                    .suffixes
+                    .iter()
+                    .any(|suffix| file_name.ends_with(suffix))
         })
         .map(|spec| spec.format)
 }
@@ -4139,7 +4373,6 @@ impl std::fmt::Display for SourceFormat {
             Self::GraphGml => "GRAPH GML",
             Self::EsriAsciiGrid => "ESRI ASCII GRID",
             Self::Docx => "DOCX",
-            Self::Drawio => "DRAWIO",
             Self::Dxf => "DXF",
             Self::Gerber => "GERBER",
             Self::KicadPcb => "KICAD PCB",
@@ -4180,24 +4413,17 @@ impl std::fmt::Display for SourceFormat {
             Self::Plot3d => "PLOT3D",
             Self::Uniprot => "UNIPROT",
             Self::Spice => "SPICE",
-            Self::Openapi => "OPENAPI",
-            Self::Asyncapi => "ASYNCAPI",
-            Self::JsonSchema => "JSONSCHEMA",
             Self::Simulation => "SIMULATION",
             Self::Dot => "DOT",
             Self::Mermaid => "MERMAID",
             Self::PlantUml => "PLANTUML",
             Self::D2 => "D2",
-            Self::Excalidraw => "EXCALIDRAW",
             Self::Html => "HTML",
             Self::Docbook => "DOCBOOK",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
-            Self::Nifti => "NIFTI",
-            Self::Fits => "FITS",
             Self::Gff3 => "GFF3",
             Self::Gtf => "GTF",
-            Self::Mrc => "MRC",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
             Self::Bcfzip => "BCFZIP",
@@ -4223,7 +4449,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Jt => "JT",
             Self::Eps => "EPS",
             Self::Epub => "EPUB",
-            Self::Fb2 => "FB2",
             Self::Mobi => "MOBI",
             Self::Eml => "EML",
             Self::Emlx => "EMLX",
@@ -4249,13 +4474,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Cbz => "CBZ",
             Self::Cdb => "CDB",
             Self::Har => "HAR",
-            Self::Warc => "WARC",
             Self::Wacz => "WACZ",
-            Self::Postman => "POSTMAN",
-            Self::Graphql => "GRAPHQL",
-            Self::Protobuf => "PROTOBUF",
-            Self::Kubernetes => "KUBERNETES",
-            Self::Compose => "COMPOSE",
             Self::GithubActions => "GITHUB-ACTIONS",
             Self::Junit => "JUNIT",
             Self::Sarif => "SARIF",
@@ -4281,10 +4500,25 @@ impl std::fmt::Display for SourceFormat {
             Self::Ass => "ASS",
             Self::Csv => "CSV",
             Self::Emf => "EMF",
-            Self::Chart => "CHART",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Chart
+            | Self::Fb2
+            | Self::Nifti
+            | Self::Fits
+            | Self::Mrc
+            | Self::Excalidraw
+            | Self::Drawio
+            | Self::Openapi
+            | Self::Asyncapi
+            | Self::Warc
+            | Self::Postman
+            | Self::Graphql
+            | Self::Protobuf
+            | Self::Kubernetes
+            | Self::Compose
+            | Self::JsonSchema
             | Self::StixJson
             | Self::TaxiiJson
             | Self::Wsdl
@@ -4690,7 +4924,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Ppt => crate::document::legacy_ppt::convert(input, options, sink)?,
         SourceFormat::Doc => crate::document::legacy_doc::convert(input, options, "doc", sink)?,
         SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, sink)?,
-        SourceFormat::Drawio => crate::drawio::convert(input, options, sink)?,
         SourceFormat::KicadPcb => crate::cad::kicad::convert(input, options, sink)?,
         SourceFormat::KicadSchLegacy => crate::cad::kicad_sch::convert(input, options, sink)?,
         SourceFormat::KicadSch => crate::cad::kicad_sch_modern::convert(input, options, sink)?,
@@ -4774,13 +5007,10 @@ pub(crate) fn convert_path_with(
         SourceFormat::Dot | SourceFormat::Mermaid => crate::diagram::convert(input, options, sink)?,
         SourceFormat::PlantUml => crate::diagram::plantuml::convert(input, options, sink)?,
         SourceFormat::D2 => crate::diagram::d2::convert(input, options, sink)?,
-        SourceFormat::Excalidraw => crate::diagram::excalidraw::convert(input, options, sink)?,
         SourceFormat::Html => crate::document::html::convert(input, options, sink)?,
         SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
-        SourceFormat::Nifti => crate::document::nifti::convert(input, options, sink)?,
-        SourceFormat::Fits => crate::document::fits::convert(input, options, sink)?,
         SourceFormat::Gff3 => crate::document::gff::convert(
             input,
             options,
@@ -4793,7 +5023,6 @@ pub(crate) fn convert_path_with(
             sink,
             crate::document::gff::FeatureFormat::Gtf,
         )?,
-        SourceFormat::Mrc => crate::document::mrc::convert(input, options, sink)?,
         SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
         SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
         #[cfg(feature = "sqlite")]
@@ -4819,7 +5048,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
         SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
         SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
-        SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
         SourceFormat::Mobi => crate::document::mobi::convert(input, options, sink)?,
         #[cfg(feature = "mail")]
         SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
@@ -4885,11 +5113,7 @@ pub(crate) fn convert_path_with(
         }
         SourceFormat::Op2 => crate::document::op2::convert(input, options, sink)?,
         SourceFormat::Har => crate::document::har::convert(input, options, sink)?,
-        SourceFormat::Warc => crate::document::warc::convert(input, options, sink)?,
         SourceFormat::Wacz => crate::document::wacz::convert(input, options, sink)?,
-        SourceFormat::Postman => crate::document::postman::convert(input, options, sink)?,
-        SourceFormat::Graphql => crate::document::graphql::convert(input, options, sink)?,
-        SourceFormat::Protobuf => crate::document::protobuf::convert(input, options, sink)?,
         SourceFormat::Abaqus => {
             let file = std::fs::File::open(input)?;
             crate::cad::simulation::convert_abaqus(file, options, sink)?
@@ -4931,11 +5155,6 @@ pub(crate) fn convert_path_with(
         )?,
         SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
-        SourceFormat::Openapi => crate::document::openapi::convert(input, options, sink)?,
-        SourceFormat::Asyncapi => crate::document::asyncapi::convert(input, options, sink)?,
-        SourceFormat::JsonSchema => crate::document::jsonschema::convert(input, options, sink)?,
-        SourceFormat::Kubernetes => crate::document::kubernetes::convert(input, options, sink)?,
-        SourceFormat::Compose => crate::document::compose::convert(input, options, sink)?,
         SourceFormat::GithubActions => {
             crate::document::github_actions::convert(input, options, sink)?
         }
@@ -4965,9 +5184,24 @@ pub(crate) fn convert_path_with(
             crate::document::subtitle::SubtitleKind::Ass,
         )?,
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
-        SourceFormat::Chart => crate::chart::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Chart
+        | SourceFormat::Fb2
+        | SourceFormat::Nifti
+        | SourceFormat::Fits
+        | SourceFormat::Mrc
+        | SourceFormat::Excalidraw
+        | SourceFormat::Drawio
+        | SourceFormat::Openapi
+        | SourceFormat::Asyncapi
+        | SourceFormat::Warc
+        | SourceFormat::Postman
+        | SourceFormat::Graphql
+        | SourceFormat::Protobuf
+        | SourceFormat::Kubernetes
+        | SourceFormat::Compose
+        | SourceFormat::JsonSchema
         | SourceFormat::StixJson
         | SourceFormat::TaxiiJson
         | SourceFormat::Wsdl
@@ -6347,6 +6581,16 @@ mod tests {
                 Some(spec.name)
             );
 
+            for file_name in spec.file_names {
+                assert_eq!(file_name.to_ascii_lowercase(), *file_name);
+                let named = directory.path().join(file_name);
+                fs::write(&named, b"{}").unwrap();
+                assert_eq!(
+                    SourceFormat::detect(&named).unwrap(),
+                    spec.format,
+                    "{file_name}"
+                );
+            }
             for suffix in spec.suffixes {
                 assert_eq!(suffix.to_ascii_lowercase(), *suffix);
                 let named = directory.path().join(format!("input{index}{suffix}"));
@@ -6377,10 +6621,11 @@ mod tests {
         for family in FORMAT_FAMILIES {
             for (index, spec) in family.iter().enumerate() {
                 for earlier in &family[..index] {
-                    for suffix in spec.suffixes {
+                    for name in spec.suffixes.iter().chain(spec.file_names) {
                         assert!(
-                            !earlier.suffixes.iter().any(|other| suffix.ends_with(other)),
-                            "{suffix} of {:?} is taken by {:?}",
+                            !earlier.file_names.contains(name)
+                                && !earlier.suffixes.iter().any(|other| name.ends_with(other)),
+                            "{name} of {:?} is taken by {:?}",
                             spec.format,
                             earlier.format
                         );
@@ -8333,6 +8578,278 @@ mod tests {
         assert_eq!(cases.len(), CITY_MODEL_FORMATS.len());
         for (fixture, format, direct) in cases {
             assert_dispatch_matches_converter(fixture, format, direct);
+        }
+    }
+
+    #[test]
+    fn compound_ending_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        type Row = (
+            SourceFormat,
+            &'static str,
+            &'static [&'static str],
+            &'static [&'static str],
+            &'static [&'static str],
+        );
+        let table: Vec<Row> = COMPOUND_ENDING_FORMATS
+            .iter()
+            .map(|spec| {
+                (
+                    spec.format,
+                    spec.name,
+                    spec.file_names,
+                    spec.suffixes,
+                    spec.extensions,
+                )
+            })
+            .collect();
+        let expected: [Row; 16] = [
+            (Chart, "CHART", &[], &[".chart.json"], &["chart"]),
+            (Fb2, "FB2", &[], &[".fb2.zip"], &["fb2"]),
+            (Nifti, "NIFTI", &[], &[".nii.gz"], &["nii"]),
+            (Fits, "FITS", &[], &[".fits.gz"], &["fits", "fit", "fts"]),
+            (Mrc, "MRC", &[], &[".mrc.gz"], &["mrc", "map"]),
+            (
+                Excalidraw,
+                "EXCALIDRAW",
+                &[],
+                &[".excalidraw.json"],
+                &["excalidraw"],
+            ),
+            (
+                Drawio,
+                "DRAWIO",
+                &[],
+                &[".drawio.xml", ".dio.xml"],
+                &["drawio", "dio"],
+            ),
+            (
+                Openapi,
+                "OPENAPI",
+                &[],
+                &[
+                    ".openapi.json",
+                    ".swagger.json",
+                    ".openapi.yaml",
+                    ".openapi.yml",
+                    ".swagger.yaml",
+                    ".swagger.yml",
+                ],
+                &[],
+            ),
+            (
+                Asyncapi,
+                "ASYNCAPI",
+                &[],
+                &[".asyncapi.json", ".asyncapi.yaml", ".asyncapi.yml"],
+                &[],
+            ),
+            (Warc, "WARC", &[], &[".warc", ".warc.gz"], &["warc"]),
+            (
+                Postman,
+                "POSTMAN",
+                &[],
+                &[".postman_collection.json"],
+                &["postman_collection"],
+            ),
+            (
+                Graphql,
+                "GRAPHQL",
+                &[],
+                &[".graphql", ".graphqls"],
+                &["graphql", "graphqls", "gql"],
+            ),
+            (Protobuf, "PROTOBUF", &[], &[".proto"], &["proto"]),
+            (
+                Kubernetes,
+                "KUBERNETES",
+                &[],
+                &[
+                    ".k8s.yaml",
+                    ".k8s.yml",
+                    ".kubernetes.yaml",
+                    ".kubernetes.yml",
+                    ".kube.yaml",
+                    ".kube.yml",
+                ],
+                &[],
+            ),
+            (
+                Compose,
+                "COMPOSE",
+                &[
+                    "compose.yaml",
+                    "compose.yml",
+                    "docker-compose.yaml",
+                    "docker-compose.yml",
+                ],
+                &[".compose.yaml", ".compose.yml"],
+                &[],
+            ),
+            (
+                JsonSchema,
+                "JSONSCHEMA",
+                &[],
+                &[
+                    ".schema.json",
+                    ".jsonschema",
+                    ".schema.yaml",
+                    ".schema.yml",
+                    ".jsonschema.yaml",
+                    ".jsonschema.yml",
+                ],
+                &[],
+            ),
+        ];
+        assert_eq!(table, expected);
+
+        // No other descriptor claims these extensions, so looking them up
+        // after the remaining extension arms gives the same format.
+        for spec in COMPOUND_ENDING_FORMATS {
+            for extension in spec.extensions {
+                assert_eq!(format_of_extension(extension), Some(spec.format));
+            }
+        }
+
+        // The family keeps its place: the JUnit rule and the endings before
+        // it still win, its names win over the DICOM names after it and
+        // over the content, a whole file name matches only as the whole
+        // name, and names without one of its endings are still decided by
+        // their extension and content.
+        let directory = tempfile::tempdir().unwrap();
+        let kubernetes = b"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n";
+        let schema =
+            br#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}"#;
+        let cases: [(&str, &[u8], SourceFormat); 48] = [
+            ("SALES.CHART.JSON", b"{}", Chart),
+            ("sales.chart", b"", Chart),
+            ("book.fb2.zip", b"", Fb2),
+            ("book.fb2", b"", Fb2),
+            ("brain.nii.gz", b"", Nifti),
+            ("brain.nii", b"", Nifti),
+            ("sky.fits.gz", b"", Fits),
+            ("sky.fit", b"", Fits),
+            ("sky.FTS", b"", Fits),
+            ("density.mrc.gz", b"", Mrc),
+            ("density.map", b"", Mrc),
+            ("sketch.excalidraw.json", schema, Excalidraw),
+            ("sketch.excalidraw", b"", Excalidraw),
+            ("page.drawio.xml", b"", Drawio),
+            ("page.dio.xml", b"", Drawio),
+            ("page.dio", b"", Drawio),
+            ("test-page.drawio.xml", b"", Junit),
+            ("api.openapi.json", schema, Openapi),
+            ("api.swagger.yml", kubernetes, Openapi),
+            ("events.asyncapi.yaml", kubernetes, Asyncapi),
+            ("crawl.warc.gz", b"", Warc),
+            ("crawl.warc", b"", Warc),
+            ("api.postman_collection.json", schema, Postman),
+            ("api.postman_collection", b"", Postman),
+            ("api.graphqls", b"", Graphql),
+            ("api.gql", b"", Graphql),
+            ("api.proto", b"", Protobuf),
+            ("app.k8s.yaml", b"", Kubernetes),
+            ("app.kube.yml", b"", Kubernetes),
+            ("app.kubernetes.yaml", b"", Kubernetes),
+            ("compose.yaml", kubernetes, Compose),
+            ("COMPOSE.YML", kubernetes, Compose),
+            ("docker-compose.yaml", kubernetes, Compose),
+            ("Docker-Compose.yml", kubernetes, Compose),
+            ("web.compose.yaml", kubernetes, Compose),
+            ("mycompose.yaml", kubernetes, Kubernetes),
+            ("xdocker-compose.yml", kubernetes, Kubernetes),
+            ("compose.yaml.txt", kubernetes, Text),
+            ("order.schema.json", b"{}", JsonSchema),
+            ("order.jsonschema", b"", JsonSchema),
+            ("order.schema.yml", kubernetes, JsonSchema),
+            ("order.json", schema, JsonSchema),
+            ("town.cityjson.chart.json", b"", Chart),
+            ("sales.chart.json.cityjson", b"", CityJson),
+            ("sales.chart.json.dicomdir", b"", DicomDir),
+            ("scan.dicomdir.proto", b"", Protobuf),
+            ("api.openapi.yaml.k8s.yaml", b"", Kubernetes),
+            ("app.k8s.yaml.schema.yaml", b"", JsonSchema),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn compound_ending_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let cases: [(&str, SourceFormat, ConvertFn); 13] = [
+            ("sample.fb2", Fb2, crate::document::fb2::convert),
+            ("sample.nii.gz", Nifti, crate::document::nifti::convert),
+            ("sample.fits.gz", Fits, crate::document::fits::convert),
+            ("sample.mrc.gz", Mrc, crate::document::mrc::convert),
+            ("goal/corpus/flow.drawio", Drawio, crate::drawio::convert),
+            (
+                "sample.openapi.yaml",
+                Openapi,
+                crate::document::openapi::convert,
+            ),
+            (
+                "sample.asyncapi.json",
+                Asyncapi,
+                crate::document::asyncapi::convert,
+            ),
+            ("sample.warc.gz", Warc, crate::document::warc::convert),
+            (
+                "sample.postman_collection.json",
+                Postman,
+                crate::document::postman::convert,
+            ),
+            ("sample.graphql", Graphql, crate::document::graphql::convert),
+            ("sample.proto", Protobuf, crate::document::protobuf::convert),
+            (
+                "sample.k8s.yaml",
+                Kubernetes,
+                crate::document::kubernetes::convert,
+            ),
+            (
+                "sample.schema.json",
+                JsonSchema,
+                crate::document::jsonschema::convert,
+            ),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // The repository has no chart or Excalidraw fixture, and its Compose
+        // fixture is not named by one of the whole file names; small
+        // synthetic files stand in.
+        let directory = tempfile::tempdir().unwrap();
+        let written: [(&str, &[u8], SourceFormat, ConvertFn); 3] = [
+            (
+                "sales.chart.json",
+                br#"{"type":"bar","title":"Sales","labels":["Q1","Q2"],"series":[{"name":"2026","data":[10.0,20.0]}]}"#,
+                Chart,
+                crate::chart::convert,
+            ),
+            (
+                "sketch.excalidraw.json",
+                br##"{"type":"excalidraw","version":2,"elements":[{"id":"box1","type":"rectangle","x":100,"y":100,"width":200,"height":120,"strokeColor":"#1e1e1e","backgroundColor":"#a5d8ff","strokeWidth":2}]}"##,
+                Excalidraw,
+                crate::diagram::excalidraw::convert,
+            ),
+            (
+                "docker-compose.yml",
+                b"services:\n  web:\n    image: example/web:1\n    ports:\n      - \"8080:80\"\n",
+                Compose,
+                crate::document::compose::convert,
+            ),
+        ];
+        assert_eq!(cases.len() + written.len(), COMPOUND_ENDING_FORMATS.len());
+        for (name, body, format, direct) in written {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_dispatch_matches_converter_at(&path, format, direct);
         }
     }
 
