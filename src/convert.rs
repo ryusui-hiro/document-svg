@@ -632,23 +632,7 @@ impl SourceFormat {
                 "x3d" => return Ok(Self::X3d),
                 "wrl" | "vrml" => return Ok(Self::Vrml),
                 "ply" => return Ok(Self::Ply),
-                "pcd" => return Ok(Self::Pcd),
-                "pts" => return Ok(Self::Pts),
-                "ptx" => return Ok(Self::Ptx),
-                "xyz" => return Ok(Self::Xyz),
-                "e57" => return Ok(Self::E57),
-                "las" | "laz" => return Ok(Self::Las),
                 "3mf" => return Ok(Self::ThreeMf),
-                "ifc" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(if crate::cad::ifc::looks_like_ifcxml_prefix(&prefix) {
-                        Self::IfcXml
-                    } else {
-                        Self::Ifc
-                    });
-                }
-                "ifcxml" => return Ok(Self::IfcXml),
-                "ifczip" => return Ok(Self::IfcZip),
                 "step" | "stp" | "p21" | "stpnc" => {
                     return Ok(if crate::cad::sxf::declares_sfc(path)? {
                         Self::Sfc
@@ -4094,6 +4078,110 @@ const SOLVER_DATA_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Building models and scanned point clouds: IFC as STEP text, as XML and
+/// as a ZIP archive, and E57, LAS, PCD, PTS, PTX and XYZ points.
+///
+/// None of them is named by a file-name ending: each extension listed
+/// selects its format alone, once no file-name check has matched, exactly
+/// as its arm in the extension `match` of [`SourceFormat::detect`] selected
+/// it. `.ifc` is listed by no descriptor: a rule in
+/// [`EXTENSION_CONTENT_RULES`] reads the file, which is ifcXML when it says
+/// so and STEP text otherwise.
+///
+/// LAS and PCD are read by the shared CAD converter, which the other
+/// formats of its arm in the converter dispatch still call. The readers of
+/// IFC text, ifcXML, PTS, PTX and XYZ take an open file, so their
+/// converters open it first.
+const BUILDING_AND_POINT_CLOUD_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Ifc,
+        name: "IFC",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ifc::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::IfcXml,
+        name: "IFCXML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ifcxml"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ifc::convert_ifcxml(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::IfcZip,
+        name: "IFCZIP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ifczip"],
+        convert: crate::cad::ifc::convert_ifczip,
+    },
+    FormatSpec {
+        format: SourceFormat::E57,
+        name: "E57",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["e57"],
+        convert: crate::cad::e57::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Las,
+        name: "LAS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["las", "laz"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Pcd,
+        name: "PCD",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["pcd"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Pts,
+        name: "PTS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["pts"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::pts::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Ptx,
+        name: "PTX",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ptx"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ptx::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Xyz,
+        name: "XYZ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["xyz"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::xyz::convert(file, options, sink)
+        },
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -4209,6 +4297,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     PRODUCT_DATA_FORMATS,
     ELECTRONICS_DESIGN_FORMATS,
     SOLVER_DATA_FORMATS,
+    BUILDING_AND_POINT_CLOUD_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4386,6 +4475,14 @@ const EXTENSION_CONTENT_RULES: &[ExtensionContentRule] = &[
             SourceFormat::Iwork,
         )],
         otherwise: Some(SourceFormat::LsDyna),
+    },
+    ExtensionContentRule {
+        extensions: &["ifc"],
+        checks: &[(
+            crate::cad::ifc::looks_like_ifcxml_prefix,
+            SourceFormat::IfcXml,
+        )],
+        otherwise: Some(SourceFormat::Ifc),
     },
 ];
 
@@ -5492,21 +5589,12 @@ impl std::fmt::Display for SourceFormat {
             Self::Sfc => "SXF (SFC)",
             Self::Obj => "OBJ",
             Self::Ply => "PLY",
-            Self::Pcd => "PCD",
-            Self::Pts => "PTS",
-            Self::Ptx => "PTX",
-            Self::Xyz => "XYZ",
-            Self::E57 => "E57",
-            Self::Las => "LAS",
             Self::ThreeMf => "3MF",
             Self::Gltf => "GLTF",
             Self::Collada => "COLLADA",
             Self::X3d => "X3D",
             Self::Vrml => "VRML",
             Self::Iges => "IGES",
-            Self::Ifc => "IFC",
-            Self::IfcXml => "IFCXML",
-            Self::IfcZip => "IFCZIP",
             Self::Simulation => "SIMULATION",
             Self::Sqlite => "SQLITE",
             Self::OpenScad => "OPENSCAD",
@@ -5529,6 +5617,15 @@ impl std::fmt::Display for SourceFormat {
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Ifc
+            | Self::IfcXml
+            | Self::IfcZip
+            | Self::E57
+            | Self::Las
+            | Self::Pcd
+            | Self::Pts
+            | Self::Ptx
+            | Self::Xyz
             | Self::Unv
             | Self::Su2
             | Self::OpenFoam
@@ -6030,15 +6127,6 @@ pub(crate) fn convert_path_with(
             crate::geospatial::ascii_grid::convert(input, options, sink)?
         }
         SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, sink)?,
-        SourceFormat::Ifc => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::ifc::convert(file, options, sink)?
-        }
-        SourceFormat::IfcXml => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::ifc::convert_ifcxml(file, options, sink)?
-        }
-        SourceFormat::IfcZip => crate::cad::ifc::convert_ifczip(input, options, sink)?,
         SourceFormat::Sxf => crate::cad::sxf::convert(input, options, sink)?,
         SourceFormat::Sfc => crate::cad::sxf::sfc::convert(input, options, sink)?,
         SourceFormat::Dxf
@@ -6048,8 +6136,6 @@ pub(crate) fn convert_path_with(
         | SourceFormat::Excellon
         | SourceFormat::Stl
         | SourceFormat::Ply
-        | SourceFormat::Pcd
-        | SourceFormat::Las
         | SourceFormat::ThreeMf
         | SourceFormat::Gltf
         | SourceFormat::Collada
@@ -6061,19 +6147,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Vrml => {
             let file = std::fs::File::open(input)?;
             crate::cad::vrml::convert(file, options, sink)?
-        }
-        SourceFormat::Ptx => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::ptx::convert(file, options, sink)?
-        }
-        SourceFormat::Pts => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::pts::convert(file, options, sink)?
-        }
-        SourceFormat::E57 => crate::cad::e57::convert(input, options, sink)?,
-        SourceFormat::Xyz => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::xyz::convert(file, options, sink)?
         }
         #[cfg(feature = "sqlite")]
         SourceFormat::Sqlite => crate::document::sqlite::convert(input, options, sink)?,
@@ -6124,6 +6197,15 @@ pub(crate) fn convert_path_with(
         }
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Ifc
+        | SourceFormat::IfcXml
+        | SourceFormat::IfcZip
+        | SourceFormat::E57
+        | SourceFormat::Las
+        | SourceFormat::Pcd
+        | SourceFormat::Pts
+        | SourceFormat::Ptx
+        | SourceFormat::Xyz
         | SourceFormat::Unv
         | SourceFormat::Su2
         | SourceFormat::OpenFoam
@@ -10339,6 +10421,11 @@ mod tests {
             } else {
                 LsDyna
             }),
+            "ifc" => Some(if crate::cad::ifc::looks_like_ifcxml_prefix(prefix) {
+                IfcXml
+            } else {
+                Ifc
+            }),
             _ => return None,
         })
     }
@@ -10362,7 +10449,7 @@ mod tests {
                 )
             })
             .collect();
-        let expected: [Row; 10] = [
+        let expected: [Row; 11] = [
             (&["geojson"], vec![GeoJsonSeq], Some(GeoJson)),
             (&["rss", "atom", "georss"], vec![GeoRss], Some(Feed)),
             (&["gml"], vec![CityGml, GraphGml], Some(Gml)),
@@ -10373,6 +10460,7 @@ mod tests {
             (&["dat"], vec![Uniprot, Tecplot], None),
             (&["e"], vec![Exodus], None),
             (&["key"], vec![Iwork], Some(LsDyna)),
+            (&["ifc"], vec![IfcXml], Some(Ifc)),
         ];
         assert_eq!(table, expected);
 
@@ -10412,6 +10500,8 @@ mod tests {
             "sample_tecplot.dat",
             "sample.exo",
             "sample.key",
+            "sample.ifc",
+            "sample_ifcxml.ifcxml",
         ]
         .iter()
         .map(|name| (name.to_string(), fs::read(fixtures.join(name)).unwrap()))
@@ -10472,6 +10562,8 @@ mod tests {
             Exodus,
             Iwork,
             LsDyna,
+            IfcXml,
+            Ifc,
         ] {
             assert!(picked.contains(&format), "{format}");
         }
@@ -12094,5 +12186,119 @@ mod tests {
         for (name, body, format, direct) in decks {
             assert_dispatch_matches_converter_for(name, body, format, direct);
         }
+    }
+
+    #[test]
+    fn building_and_point_cloud_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = BUILDING_AND_POINT_CLOUD_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 9] = [
+            (Ifc, "IFC", &[], &[]),
+            (IfcXml, "IFCXML", &[], &[]),
+            (IfcZip, "IFCZIP", &[], &[]),
+            (E57, "E57", &[], &[]),
+            (Las, "LAS", &[], &[]),
+            (Pcd, "PCD", &[], &[]),
+            (Pts, "PTS", &[], &[]),
+            (Ptx, "PTX", &[], &[]),
+            (Xyz, "XYZ", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`. `.ifc` is
+        // decided by content, so no descriptor lists it.
+        let arms: [(&[&str], SourceFormat); 8] = [
+            (&["pcd"], Pcd),
+            (&["pts"], Pts),
+            (&["ptx"], Ptx),
+            (&["xyz"], Xyz),
+            (&["e57"], E57),
+            (&["las", "laz"], Las),
+            (&["ifcxml"], IfcXml),
+            (&["ifczip"], IfcZip),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = BUILDING_AND_POINT_CLOUD_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        assert_eq!(format_of_extension("ifc"), None);
+
+        // A file-name ending still wins over these extensions, and the
+        // content still decides `.ifc`.
+        let directory = tempfile::tempdir().unwrap();
+        let cases: [(&str, &[u8], SourceFormat); 6] = [
+            ("scan.xyz.sbml", b"", Sbml),
+            ("scan.las.xsd", b"", Xsd),
+            ("test-model.ifcxml.xml", b"", Junit),
+            ("model.ifc", b"ISO-10303-21;\n", Ifc),
+            ("MODEL.IFC", b"", Ifc),
+            (
+                "model2.ifc",
+                b"<?xml version=\"1.0\"?><ifcXML xmlns=\"http://www.buildingsmart-tech.org/ifcXML/IFC4/Add2\"/>",
+                IfcXml,
+            ),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn building_and_point_cloud_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+
+        let ifc_text: ConvertFn = |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ifc::convert(file, options, sink)
+        };
+        let ifc_xml: ConvertFn = |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::ifc::convert_ifcxml(file, options, sink)
+        };
+        let cases: [(&str, SourceFormat, ConvertFn); 8] = [
+            ("sample.ifc", Ifc, ifc_text),
+            ("sample_ifcxml.ifcxml", IfcXml, ifc_xml),
+            ("sample_e57_bunny.e57", E57, crate::cad::e57::convert),
+            ("sample_rgb.las", Las, crate::cad::convert),
+            ("point_cloud_ascii.pcd", Pcd, crate::cad::convert),
+            ("sample.pts", Pts, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::pts::convert(file, options, sink)
+            }),
+            ("sample.ptx", Ptx, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::ptx::convert(file, options, sink)
+            }),
+            ("sample.xyz", Xyz, |input, options, sink| {
+                let file = std::fs::File::open(input)?;
+                crate::cad::xyz::convert(file, options, sink)
+            }),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // An ifcXML document named `.ifc` is still read as ifcXML, and an
+        // archive of the IFC fixture stands in for an ifcZIP fixture.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let ifcxml = fs::read(fixtures.join("sample_ifcxml.ifcxml")).unwrap();
+        assert_dispatch_matches_converter_for("renamed.ifc", &ifcxml, IfcXml, ifc_xml);
+        let ifc = fs::read(fixtures.join("sample.ifc")).unwrap();
+        let archive = zip_archive_of(&[("model.ifc", &ifc)]);
+        assert_dispatch_matches_converter_for(
+            "model.ifczip",
+            &archive,
+            IfcZip,
+            crate::cad::ifc::convert_ifczip,
+        );
     }
 }
