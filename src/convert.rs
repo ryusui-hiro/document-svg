@@ -794,8 +794,6 @@ impl SourceFormat {
                 "dbk" | "docbook" => return Ok(Self::Docbook),
                 "hwpx" => return Ok(Self::Hwpx),
                 "xmind" => return Ok(Self::Xmind),
-                "gff" | "gff3" => return Ok(Self::Gff3),
-                "gtf" => return Ok(Self::Gtf),
                 "nc3" | "cdf" => return Ok(Self::Netcdf),
                 "nc" => {
                     let prefix = read_format_prefix(path)?;
@@ -883,19 +881,12 @@ impl SourceFormat {
                     return Ok(Self::Markdown);
                 }
                 "adoc" | "asciidoc" => return Ok(Self::Asciidoc),
-                "bed" | "bed3" | "bed4" | "bed5" | "bed6" | "bed9" | "bed12" => {
-                    return Ok(Self::Bed);
-                }
-                "bedgraph" | "bg" => return Ok(Self::BedGraph),
                 "fdf" => return Ok(Self::Fdf),
                 "xfdf" => return Ok(Self::Xfdf),
                 "xmp" => return Ok(Self::Xmp),
                 "xdp" => return Ok(Self::Xdp),
                 "spreadsheetml" | "xmlss" => return Ok(Self::Spreadsheetml),
                 "uniprot" | "swissprot" => return Ok(Self::Uniprot),
-                "srt" => return Ok(Self::Srt),
-                "vtt" => return Ok(Self::Vtt),
-                "ass" | "ssa" => return Ok(Self::Ass),
                 "csv" | "tsv" | "tab" => return Ok(Self::Csv),
                 "emf" | "wmf" => return Ok(Self::Emf),
                 "svgz" => return Ok(Self::Svg),
@@ -1694,6 +1685,8 @@ pub(crate) struct FormatSpec {
     /// no file-name ending has.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) extensions: &'static [&'static str],
+    /// The converter. A converter that reads several formats and takes the
+    /// one to read as an argument is wrapped in a closure that passes it.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) convert: ConvertFn,
 }
@@ -3227,6 +3220,132 @@ const BUILD_REPORT_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// Genome annotations and tracks: GFF3, GTF, BED and bedGraph.
+///
+/// One converter reads GFF3 and GTF and another BED and bedGraph, each
+/// told which of its two formats the file is; the descriptors pass that
+/// argument. They have no file-name endings: the extensions are looked up
+/// once no file-name check and no other extension arm of
+/// [`SourceFormat::detect`] has decided, and a file without one of them is
+/// sniffed by its content.
+const GENOME_ANNOTATION_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Gff3,
+        name: "GFF3",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["gff", "gff3"],
+        convert: |input, options, sink| {
+            crate::document::gff::convert(
+                input,
+                options,
+                sink,
+                crate::document::gff::FeatureFormat::Gff3,
+            )
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Gtf,
+        name: "GTF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["gtf"],
+        convert: |input, options, sink| {
+            crate::document::gff::convert(
+                input,
+                options,
+                sink,
+                crate::document::gff::FeatureFormat::Gtf,
+            )
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Bed,
+        name: "BED",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["bed", "bed3", "bed4", "bed5", "bed6", "bed9", "bed12"],
+        convert: |input, options, sink| {
+            crate::document::bed::convert(
+                input,
+                options,
+                sink,
+                crate::document::bed::BedFormat::Bed,
+            )
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::BedGraph,
+        name: "BEDGRAPH",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["bedgraph", "bg"],
+        convert: |input, options, sink| {
+            crate::document::bed::convert(
+                input,
+                options,
+                sink,
+                crate::document::bed::BedFormat::BedGraph,
+            )
+        },
+    },
+];
+
+/// Subtitle files: SubRip, WebVTT and Advanced SubStation Alpha (also the
+/// older `.ssa`).
+///
+/// One converter reads all three, told which one the file is; the
+/// descriptors pass that argument. They have no file-name endings: the
+/// extensions are looked up once no file-name check and no other extension
+/// arm of [`SourceFormat::detect`] has decided.
+const SUBTITLE_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Srt,
+        name: "SRT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["srt"],
+        convert: |input, options, sink| {
+            crate::document::subtitle::convert(
+                input,
+                options,
+                sink,
+                crate::document::subtitle::SubtitleKind::Srt,
+            )
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Vtt,
+        name: "VTT",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["vtt"],
+        convert: |input, options, sink| {
+            crate::document::subtitle::convert(
+                input,
+                options,
+                sink,
+                crate::document::subtitle::SubtitleKind::Vtt,
+            )
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Ass,
+        name: "ASS",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ass", "ssa"],
+        convert: |input, options, sink| {
+            crate::document::subtitle::convert(
+                input,
+                options,
+                sink,
+                crate::document::subtitle::SubtitleKind::Ass,
+            )
+        },
+    },
+];
+
 /// Every family of descriptors.
 const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     JSON_RECORD_FORMATS,
@@ -3254,6 +3373,8 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     COMPOUND_ENDING_FORMATS,
     TEST_REPORT_FORMATS,
     BUILD_REPORT_FORMATS,
+    GENOME_ANNOTATION_FORMATS,
+    SUBTITLE_FORMATS,
 ];
 
 /// The descriptor of `format`, if its family has moved into one.
@@ -4467,8 +4588,6 @@ impl std::fmt::Display for SourceFormat {
             Self::Docbook => "DOCBOOK",
             Self::Hwpx => "HWPX",
             Self::Xmind => "XMIND",
-            Self::Gff3 => "GFF3",
-            Self::Gtf => "GTF",
             Self::Netcdf => "NETCDF",
             Self::Sqlite => "SQLITE",
             Self::Bcfzip => "BCFZIP",
@@ -4531,16 +4650,18 @@ impl std::fmt::Display for SourceFormat {
             Self::Markdown => "MARKDOWN",
             Self::Text => "TEXT",
             Self::Asciidoc => "ASCIIDOC",
-            Self::Bed => "BED",
-            Self::BedGraph => "BEDGRAPH",
-            Self::Srt => "SRT",
-            Self::Vtt => "VTT",
-            Self::Ass => "ASS",
             Self::Csv => "CSV",
             Self::Emf => "EMF",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
             Self::CslJson
+            | Self::Gff3
+            | Self::Gtf
+            | Self::Bed
+            | Self::BedGraph
+            | Self::Srt
+            | Self::Vtt
+            | Self::Ass
             | Self::Junit
             | Self::Coverage
             | Self::Lcov
@@ -5056,18 +5177,6 @@ pub(crate) fn convert_path_with(
         SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
         SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
         SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
-        SourceFormat::Gff3 => crate::document::gff::convert(
-            input,
-            options,
-            sink,
-            crate::document::gff::FeatureFormat::Gff3,
-        )?,
-        SourceFormat::Gtf => crate::document::gff::convert(
-            input,
-            options,
-            sink,
-            crate::document::gff::FeatureFormat::Gtf,
-        )?,
         SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
         SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
         #[cfg(feature = "sqlite")]
@@ -5186,44 +5295,21 @@ pub(crate) fn convert_path_with(
         SourceFormat::Markdown => crate::document::markdown::convert(input, options, sink)?,
         SourceFormat::Text => crate::document::plaintext::convert(input, options, sink)?,
         SourceFormat::Asciidoc => crate::document::asciidoc::convert(input, options, sink)?,
-        SourceFormat::Bed => crate::document::bed::convert(
-            input,
-            options,
-            sink,
-            crate::document::bed::BedFormat::Bed,
-        )?,
-        SourceFormat::BedGraph => crate::document::bed::convert(
-            input,
-            options,
-            sink,
-            crate::document::bed::BedFormat::BedGraph,
-        )?,
         SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
         SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
         SourceFormat::GithubActions => {
             crate::document::github_actions::convert(input, options, sink)?
         }
-        SourceFormat::Srt => crate::document::subtitle::convert(
-            input,
-            options,
-            sink,
-            crate::document::subtitle::SubtitleKind::Srt,
-        )?,
-        SourceFormat::Vtt => crate::document::subtitle::convert(
-            input,
-            options,
-            sink,
-            crate::document::subtitle::SubtitleKind::Vtt,
-        )?,
-        SourceFormat::Ass => crate::document::subtitle::convert(
-            input,
-            options,
-            sink,
-            crate::document::subtitle::SubtitleKind::Ass,
-        )?,
         SourceFormat::Csv => crate::table::convert(input, options, sink)?,
         // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::CslJson
+        | SourceFormat::Gff3
+        | SourceFormat::Gtf
+        | SourceFormat::Bed
+        | SourceFormat::BedGraph
+        | SourceFormat::Srt
+        | SourceFormat::Vtt
+        | SourceFormat::Ass
         | SourceFormat::Junit
         | SourceFormat::Coverage
         | SourceFormat::Lcov
@@ -9122,6 +9208,163 @@ mod tests {
             fs::copy(fixtures.join(fixture), &path).unwrap();
             assert_dispatch_matches_converter_at(&path, format, direct);
         }
+    }
+
+    #[test]
+    fn annotation_and_subtitle_descriptors_keep_their_names_order_and_file_names() {
+        use SourceFormat::*;
+
+        let rows = |family: &'static [FormatSpec]| -> Vec<(SourceFormat, &str, &[&str], &[&str])> {
+            family
+                .iter()
+                .map(|spec| {
+                    assert!(spec.file_names.is_empty());
+                    (spec.format, spec.name, spec.suffixes, spec.extensions)
+                })
+                .collect()
+        };
+        let annotations: [(SourceFormat, &str, &[&str], &[&str]); 4] = [
+            (Gff3, "GFF3", &[], &["gff", "gff3"]),
+            (Gtf, "GTF", &[], &["gtf"]),
+            (
+                Bed,
+                "BED",
+                &[],
+                &["bed", "bed3", "bed4", "bed5", "bed6", "bed9", "bed12"],
+            ),
+            (BedGraph, "BEDGRAPH", &[], &["bedgraph", "bg"]),
+        ];
+        assert_eq!(rows(GENOME_ANNOTATION_FORMATS), annotations);
+        let subtitles: [(SourceFormat, &str, &[&str], &[&str]); 3] = [
+            (Srt, "SRT", &[], &["srt"]),
+            (Vtt, "VTT", &[], &["vtt"]),
+            (Ass, "ASS", &[], &["ass", "ssa"]),
+        ];
+        assert_eq!(rows(SUBTITLE_FORMATS), subtitles);
+
+        // The extension alone decides, whatever the file holds; file-name
+        // endings and plain-text names are still tried first.
+        let directory = tempfile::tempdir().unwrap();
+        let gtf = b"chr1\tsrc\texon\t1\t9\t.\t+\t.\tgene_id \"g\"; transcript_id \"t\";\n";
+        let cases: [(&str, &[u8], SourceFormat); 20] = [
+            ("genes.gff", gtf, Gff3),
+            ("GENES.GFF3", b"", Gff3),
+            ("genes.gtf", b"{}", Gtf),
+            ("peaks.bed", gtf, Bed),
+            ("peaks.bed3", b"", Bed),
+            ("peaks.bed4", b"", Bed),
+            ("peaks.bed5", b"", Bed),
+            ("peaks.bed6", b"", Bed),
+            ("peaks.bed9", b"", Bed),
+            ("peaks.BED12", b"", Bed),
+            ("signal.bedgraph", gtf, BedGraph),
+            ("signal.bg", b"", BedGraph),
+            ("talk.srt", gtf, Srt),
+            ("talk.VTT", b"", Vtt),
+            ("talk.ass", b"", Ass),
+            ("talk.ssa", gtf, Ass),
+            ("talk.srt.sbml", b"", Sbml),
+            ("talk.schema.json.srt", b"", Srt),
+            ("genes.gtf.txt", gtf, Text),
+            ("genes.gtf.json", b"{}", Json),
+        ];
+        for (name, body, format) in cases {
+            let path = directory.path().join(name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn annotation_and_subtitle_descriptors_convert_like_their_converters() {
+        use crate::document::bed::BedFormat;
+        use crate::document::gff::FeatureFormat;
+        use crate::document::subtitle::SubtitleKind;
+        use SourceFormat::*;
+
+        // Each descriptor passes its converter the argument the hand-written
+        // arm passed: the direct calls below are those arms.
+        let cases: [(&str, SourceFormat, ConvertFn); 6] = [
+            ("sample.gff3", Gff3, |input, options, sink| {
+                crate::document::gff::convert(input, options, sink, FeatureFormat::Gff3)
+            }),
+            ("sample.gtf", Gtf, |input, options, sink| {
+                crate::document::gff::convert(input, options, sink, FeatureFormat::Gtf)
+            }),
+            ("sample.bed", Bed, |input, options, sink| {
+                crate::document::bed::convert(input, options, sink, BedFormat::Bed)
+            }),
+            ("sample.bedgraph", BedGraph, |input, options, sink| {
+                crate::document::bed::convert(input, options, sink, BedFormat::BedGraph)
+            }),
+            ("sample.srt", Srt, |input, options, sink| {
+                crate::document::subtitle::convert(input, options, sink, SubtitleKind::Srt)
+            }),
+            ("sample.vtt", Vtt, |input, options, sink| {
+                crate::document::subtitle::convert(input, options, sink, SubtitleKind::Vtt)
+            }),
+        ];
+        for (fixture, format, direct) in cases {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+
+        // The repository has no ASS fixture; a small synthetic file stands
+        // in, under both of its extensions.
+        let directory = tempfile::tempdir().unwrap();
+        let ass = "[Script Info]\nScriptType: v4.00+\n\n[Events]\n\
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n\
+            Dialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,Hello\n";
+        for name in ["talk.ass", "talk.ssa"] {
+            let path = directory.path().join(name);
+            fs::write(&path, ass).unwrap();
+            assert_dispatch_matches_converter_at(&path, Ass, |input, options, sink| {
+                crate::document::subtitle::convert(input, options, sink, SubtitleKind::Ass)
+            });
+        }
+        assert_eq!(
+            cases.len() + 1,
+            GENOME_ANNOTATION_FORMATS.len() + SUBTITLE_FORMATS.len()
+        );
+
+        // A converter given the other format of its pair reads the file
+        // differently, so the comparison above does tell the arguments
+        // apart.
+        let pages_of = |fixture: &str, convert: ConvertFn| {
+            let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(fixture);
+            let mut pages = Vec::new();
+            let mut sink = FnPageConsumer(|page: Page| {
+                pages.push(page);
+                Ok(())
+            });
+            let warnings = convert(&input, &ConvertOptions::default(), &mut sink).ok();
+            (pages, warnings)
+        };
+        assert_ne!(
+            pages_of("sample.gtf", |input, options, sink| {
+                crate::document::gff::convert(input, options, sink, FeatureFormat::Gtf)
+            }),
+            pages_of("sample.gtf", |input, options, sink| {
+                crate::document::gff::convert(input, options, sink, FeatureFormat::Gff3)
+            })
+        );
+        assert_ne!(
+            pages_of("sample.bedgraph", |input, options, sink| {
+                crate::document::bed::convert(input, options, sink, BedFormat::BedGraph)
+            }),
+            pages_of("sample.bedgraph", |input, options, sink| {
+                crate::document::bed::convert(input, options, sink, BedFormat::Bed)
+            })
+        );
+        assert_ne!(
+            pages_of("sample.vtt", |input, options, sink| {
+                crate::document::subtitle::convert(input, options, sink, SubtitleKind::Vtt)
+            }),
+            pages_of("sample.vtt", |input, options, sink| {
+                crate::document::subtitle::convert(input, options, sink, SubtitleKind::Srt)
+            })
+        );
     }
 
     #[test]
