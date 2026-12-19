@@ -68,10 +68,10 @@ def license_files(package):
         notices.append(('licenses/CC0-1.0.txt (official CC0 text)',
                         cc0_path.read_text(encoding='utf-8')))
     if not notices and package.get('repository') == 'https://github.com/Enet4/dicom-rs':
-        # DICOM-rs 0.10.0 crate archives omit the workspace license files.
+        # DICOM-rs crate archives omit the workspace license files.
         # Fetch the exact release-tagged MIT/Apache texts, not a moving branch.
         tag = f'v{package["version"]}'
-        if tag != 'v0.10.0' or package.get('license') != 'MIT OR Apache-2.0':
+        if tag not in ('v0.10.0', 'v0.10.1') or package.get('license') != 'MIT OR Apache-2.0':
             raise ValueError(f'{package["name"]}: unreviewed DICOM-rs version or license expression')
         for filename, marker in (
             ('LICENSE-MIT', 'Permission is hereby granted, free of charge'),
