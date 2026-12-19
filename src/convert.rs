@@ -591,11 +591,9 @@ impl SourceFormat {
                     }
                     return Self::detect_from_content(path);
                 }
-                "dxf" => return Ok(Self::Dxf),
-                "gbr" | "gerber" | "gtl" | "gbl" | "gts" | "gbs" | "gto" | "gbo" | "gko"
-                | "gm1" | "gm2" | "art" | "pho" | "cmp" | "sol" | "sts" => {
-                    return Ok(Self::Gerber);
-                }
+                // A StarOffice Calc template is a ZIP package, which the
+                // prefix checks of `EXTENSION_CONTENT_RULES` cannot open;
+                // any other `.stc` file is a Gerber solder-paste layer.
                 "stc" => {
                     return Ok(
                         if crate::document::ods::looks_like_legacy_calc_archive(path) {
@@ -605,16 +603,10 @@ impl SourceFormat {
                         },
                     );
                 }
-                "plt" | "hpgl" | "hpg" | "gl2" | "prn" => return Ok(Self::Hpgl),
-                "gcode" | "ngc" | "tap" | "gco" | "cnc" => return Ok(Self::Gcode),
-                "drl" | "drd" | "xln" | "exc" => return Ok(Self::Excellon),
-                "stl" => return Ok(Self::Stl),
-                "gltf" | "glb" => return Ok(Self::Gltf),
-                "dae" => return Ok(Self::Collada),
-                "x3d" => return Ok(Self::X3d),
-                "wrl" | "vrml" => return Ok(Self::Vrml),
-                "ply" => return Ok(Self::Ply),
-                "3mf" => return Ok(Self::ThreeMf),
+                // A Part 21 file is an SFC drawing, an SXF drawing or a STEP
+                // model by what it declares. The checks read the file and
+                // can fail, so they are not prefix checks of
+                // `EXTENSION_CONTENT_RULES`.
                 "step" | "stp" | "p21" | "stpnc" => {
                     return Ok(if crate::cad::sxf::declares_sfc(path)? {
                         Self::Sfc
@@ -637,27 +629,10 @@ impl SourceFormat {
                         path.display()
                     )));
                 }
-                "sfc" => return Ok(Self::Sfc),
-                "iges" | "igs" => return Ok(Self::Iges),
-                "obj" => return Ok(Self::Obj),
-                "msh" | "vtk" | "vtu" | "vtp" | "vti" | "vtr" | "vts" => {
-                    return Ok(Self::Simulation);
-                }
-                "nc" => {
-                    let prefix = read_format_prefix(path)?;
-                    return Ok(if crate::document::netcdf::looks_like_prefix(&prefix) {
-                        Self::Netcdf
-                    } else {
-                        Self::Gcode
-                    });
-                }
-                "scad" => return Ok(Self::OpenScad),
-                "amf" => return Ok(Self::Amf),
                 "dcm" | "dicom" => {
                     let prefix = read_format_prefix(path)?;
                     return Ok(dicom_format_of_prefix(&prefix).unwrap_or(Self::Dicom));
                 }
-                "off" => return Ok(Self::Off),
                 // `.odf` is LibreOffice Math's own extension, but its package
                 // carries META-INF/manifest.xml like an OMEX archive does.
                 // Only the formula mimetype makes it a formula; anything else
@@ -4434,6 +4409,204 @@ const GATED_READER_FORMATS: &[FormatSpec] = &[
     },
 ];
 
+/// CAD drawings, fabrication files and 3D models: DXF, Gerber, HPGL, G-code,
+/// Excellon, STL, STEP, the SXF drawings (P21 and SFC), OBJ, PLY, 3MF, glTF,
+/// COLLADA, X3D, VRML, IGES, simulation meshes (Gmsh and VTK), OpenSCAD, AMF
+/// and OFF.
+///
+/// They have no file-name endings. The extensions listed select their format
+/// alone, exactly as their arms in the extension `match` of
+/// [`SourceFormat::detect`] did. Three extensions stay out of the
+/// descriptors, because the content of the file decides them: `.stc` (a
+/// StarOffice Calc template or a Gerber layer) and the Part 21 extensions
+/// `.step`, `.stp`, `.p21` and `.stpnc` (an SFC drawing, an SXF drawing or a
+/// STEP model) keep their arms in that `match`, and `.nc` (NetCDF or G-code)
+/// is a rule in [`EXTENSION_CONTENT_RULES`]. STEP and SXF therefore list no
+/// extension.
+///
+/// Most of the descriptors hold [`crate::cad::convert`], the converter their
+/// shared arm in the dispatch called; it picks the reader by the extension
+/// of the file, or by its content when the extension says nothing.
+const CAD_AND_MODEL_FORMATS: &[FormatSpec] = &[
+    FormatSpec {
+        format: SourceFormat::Dxf,
+        name: "DXF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["dxf"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Gerber,
+        name: "GERBER",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[
+            "gbr", "gerber", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gko", "gm1", "gm2", "art",
+            "pho", "cmp", "sol", "sts",
+        ],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Hpgl,
+        name: "HPGL",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["plt", "hpgl", "hpg", "gl2", "prn"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Gcode,
+        name: "GCODE",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["gcode", "ngc", "tap", "gco", "cnc"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Excellon,
+        name: "EXCELLON",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["drl", "drd", "xln", "exc"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Stl,
+        name: "STL",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["stl"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Step,
+        name: "STEP",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sxf,
+        name: "SXF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &[],
+        convert: crate::cad::sxf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Sfc,
+        name: "SXF (SFC)",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["sfc"],
+        convert: crate::cad::sxf::sfc::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Obj,
+        name: "OBJ",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["obj"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Ply,
+        name: "PLY",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["ply"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::ThreeMf,
+        name: "3MF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["3mf"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Gltf,
+        name: "GLTF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["gltf", "glb"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Collada,
+        name: "COLLADA",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["dae"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::X3d,
+        name: "X3D",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["x3d"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Vrml,
+        name: "VRML",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["wrl", "vrml"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::vrml::convert(file, options, sink)
+        },
+    },
+    FormatSpec {
+        format: SourceFormat::Iges,
+        name: "IGES",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["iges", "igs"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Simulation,
+        name: "SIMULATION",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["msh", "vtk", "vtu", "vtp", "vti", "vtr", "vts"],
+        convert: crate::cad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::OpenScad,
+        name: "OPENSCAD",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["scad"],
+        convert: crate::document::openscad::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Amf,
+        name: "AMF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["amf"],
+        convert: crate::cad::amf::convert,
+    },
+    FormatSpec {
+        format: SourceFormat::Off,
+        name: "OFF",
+        file_names: &[],
+        suffixes: &[],
+        extensions: &["off"],
+        convert: |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::off::convert(file, options, sink)
+        },
+    },
+];
+
 /// Formats that share an extension with another format, so the content of
 /// the file chooses between them ([`EXTENSION_CONTENT_RULES`]): GeoJSON and
 /// GeoJSON text sequences, GeoRSS and plain feeds, geographic GML and graph
@@ -4551,6 +4724,7 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     SOLVER_DATA_FORMATS,
     BUILDING_AND_POINT_CLOUD_FORMATS,
     GATED_READER_FORMATS,
+    CAD_AND_MODEL_FORMATS,
     SHARED_EXTENSION_FORMATS,
 ];
 
@@ -4750,6 +4924,16 @@ const EXTENSION_CONTENT_RULES: &[ExtensionContentRule] = &[
             ),
         ],
         otherwise: Some(SourceFormat::Asciidoc),
+    },
+    // A NetCDF classic file starts with its magic number; any other `.nc`
+    // file is a G-code program for a machine tool.
+    ExtensionContentRule {
+        extensions: &["nc"],
+        checks: &[(
+            crate::document::netcdf::looks_like_prefix,
+            SourceFormat::Netcdf,
+        )],
+        otherwise: Some(SourceFormat::Gcode),
     },
 ];
 
@@ -5843,30 +6027,30 @@ fn looks_like_abaqus_inp(bytes: &[u8]) -> bool {
 impl std::fmt::Display for SourceFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Dxf => "DXF",
-            Self::Gerber => "GERBER",
-            Self::Hpgl => "HPGL",
-            Self::Gcode => "GCODE",
-            Self::Excellon => "EXCELLON",
-            Self::Stl => "STL",
-            Self::Step => "STEP",
-            Self::Sxf => "SXF",
-            Self::Sfc => "SXF (SFC)",
-            Self::Obj => "OBJ",
-            Self::Ply => "PLY",
-            Self::ThreeMf => "3MF",
-            Self::Gltf => "GLTF",
-            Self::Collada => "COLLADA",
-            Self::X3d => "X3D",
-            Self::Vrml => "VRML",
-            Self::Iges => "IGES",
-            Self::Simulation => "SIMULATION",
-            Self::OpenScad => "OPENSCAD",
-            Self::Amf => "AMF",
-            Self::Off => "OFF",
             // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
             // test pins.
-            Self::CslJson
+            Self::Dxf
+            | Self::Gerber
+            | Self::Hpgl
+            | Self::Gcode
+            | Self::Excellon
+            | Self::Stl
+            | Self::Step
+            | Self::Sxf
+            | Self::Sfc
+            | Self::Obj
+            | Self::Ply
+            | Self::ThreeMf
+            | Self::Gltf
+            | Self::Collada
+            | Self::X3d
+            | Self::Vrml
+            | Self::Iges
+            | Self::Simulation
+            | Self::OpenScad
+            | Self::Amf
+            | Self::Off
+            | Self::CslJson
             | Self::Eml
             | Self::Emlx
             | Self::Mbox
@@ -6388,35 +6572,29 @@ pub(crate) fn convert_path_with(
     }
     let format = SourceFormat::detect(input)?;
     let warnings = match format {
-        SourceFormat::Sxf => crate::cad::sxf::convert(input, options, sink)?,
-        SourceFormat::Sfc => crate::cad::sxf::sfc::convert(input, options, sink)?,
+        // Converted through their descriptors (`FORMAT_FAMILIES`).
         SourceFormat::Dxf
         | SourceFormat::Gerber
         | SourceFormat::Hpgl
         | SourceFormat::Gcode
         | SourceFormat::Excellon
         | SourceFormat::Stl
+        | SourceFormat::Step
+        | SourceFormat::Sxf
+        | SourceFormat::Sfc
+        | SourceFormat::Obj
         | SourceFormat::Ply
         | SourceFormat::ThreeMf
         | SourceFormat::Gltf
         | SourceFormat::Collada
         | SourceFormat::X3d
-        | SourceFormat::Step
+        | SourceFormat::Vrml
         | SourceFormat::Iges
-        | SourceFormat::Obj
-        | SourceFormat::Simulation => crate::cad::convert(input, options, sink)?,
-        SourceFormat::Vrml => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::vrml::convert(file, options, sink)?
-        }
-        SourceFormat::OpenScad => crate::document::openscad::convert(input, options, sink)?,
-        SourceFormat::Amf => crate::cad::amf::convert(input, options, sink)?,
-        SourceFormat::Off => {
-            let file = std::fs::File::open(input)?;
-            crate::cad::off::convert(file, options, sink)?
-        }
-        // Converted through their descriptors (`FORMAT_FAMILIES`).
-        SourceFormat::CslJson
+        | SourceFormat::Simulation
+        | SourceFormat::OpenScad
+        | SourceFormat::Amf
+        | SourceFormat::Off
+        | SourceFormat::CslJson
         | SourceFormat::Eml
         | SourceFormat::Emlx
         | SourceFormat::Mbox
@@ -10690,6 +10868,11 @@ mod tests {
                     Asciidoc
                 },
             ),
+            "nc" => Some(if crate::document::netcdf::looks_like_prefix(prefix) {
+                Netcdf
+            } else {
+                Gcode
+            }),
             _ => return None,
         })
     }
@@ -10713,7 +10896,7 @@ mod tests {
                 )
             })
             .collect();
-        let expected: [Row; 12] = [
+        let expected: [Row; 13] = [
             (&["geojson"], vec![GeoJsonSeq], Some(GeoJson)),
             (&["rss", "atom", "georss"], vec![GeoRss], Some(Feed)),
             (&["gml"], vec![CityGml, GraphGml], Some(Gml)),
@@ -10726,6 +10909,7 @@ mod tests {
             (&["key"], vec![Iwork], Some(LsDyna)),
             (&["ifc"], vec![IfcXml], Some(Ifc)),
             (&["asc"], vec![EsriAsciiGrid, LtspiceAsc], Some(Asciidoc)),
+            (&["nc"], vec![Netcdf], Some(Gcode)),
         ];
         assert_eq!(table, expected);
 
@@ -10769,6 +10953,8 @@ mod tests {
             "sample_ifcxml.ifcxml",
             "sample_elevation.asc",
             "sample_ltspice.asc",
+            "sample_netcdf.nc",
+            "sample_netcdf_cdf2.nc",
         ]
         .iter()
         .map(|name| (name.to_string(), fs::read(fixtures.join(name)).unwrap()))
@@ -10834,6 +11020,8 @@ mod tests {
             EsriAsciiGrid,
             LtspiceAsc,
             Asciidoc,
+            Netcdf,
+            Gcode,
         ] {
             assert!(picked.contains(&format), "{format}");
         }
@@ -12443,6 +12631,336 @@ mod tests {
         );
         for (name, body, format, direct) in written {
             assert_dispatch_matches_converter_for(name, body, format, direct);
+        }
+    }
+
+    #[test]
+    fn cad_and_model_descriptors_keep_their_names_order_and_extensions() {
+        use SourceFormat::*;
+
+        let table: Vec<(SourceFormat, &str, &[&str], &[&str])> = CAD_AND_MODEL_FORMATS
+            .iter()
+            .map(|spec| (spec.format, spec.name, spec.suffixes, spec.file_names))
+            .collect();
+        let expected: [(SourceFormat, &str, &[&str], &[&str]); 21] = [
+            (Dxf, "DXF", &[], &[]),
+            (Gerber, "GERBER", &[], &[]),
+            (Hpgl, "HPGL", &[], &[]),
+            (Gcode, "GCODE", &[], &[]),
+            (Excellon, "EXCELLON", &[], &[]),
+            (Stl, "STL", &[], &[]),
+            (Step, "STEP", &[], &[]),
+            (Sxf, "SXF", &[], &[]),
+            (Sfc, "SXF (SFC)", &[], &[]),
+            (Obj, "OBJ", &[], &[]),
+            (Ply, "PLY", &[], &[]),
+            (ThreeMf, "3MF", &[], &[]),
+            (Gltf, "GLTF", &[], &[]),
+            (Collada, "COLLADA", &[], &[]),
+            (X3d, "X3D", &[], &[]),
+            (Vrml, "VRML", &[], &[]),
+            (Iges, "IGES", &[], &[]),
+            (Simulation, "SIMULATION", &[], &[]),
+            (OpenScad, "OPENSCAD", &[], &[]),
+            (Amf, "AMF", &[], &[]),
+            (Off, "OFF", &[], &[]),
+        ];
+        assert_eq!(table, expected);
+
+        // The arms these formats had in the extension `match`, in the order
+        // they stood there. STEP and SXF had none of their own: the content
+        // decides the Part 21 extensions.
+        let arms: [(&[&str], SourceFormat); 19] = [
+            (&["dxf"], Dxf),
+            (
+                &[
+                    "gbr", "gerber", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gko", "gm1", "gm2",
+                    "art", "pho", "cmp", "sol", "sts",
+                ],
+                Gerber,
+            ),
+            (&["plt", "hpgl", "hpg", "gl2", "prn"], Hpgl),
+            (&["gcode", "ngc", "tap", "gco", "cnc"], Gcode),
+            (&["drl", "drd", "xln", "exc"], Excellon),
+            (&["stl"], Stl),
+            (&["gltf", "glb"], Gltf),
+            (&["dae"], Collada),
+            (&["x3d"], X3d),
+            (&["wrl", "vrml"], Vrml),
+            (&["ply"], Ply),
+            (&["3mf"], ThreeMf),
+            (&["sfc"], Sfc),
+            (&["iges", "igs"], Iges),
+            (&["obj"], Obj),
+            (
+                &["msh", "vtk", "vtu", "vtp", "vti", "vtr", "vts"],
+                Simulation,
+            ),
+            (&["scad"], OpenScad),
+            (&["amf"], Amf),
+            (&["off"], Off),
+        ];
+        assert_extensions_select_like_their_arms(&arms);
+        let listed: usize = CAD_AND_MODEL_FORMATS
+            .iter()
+            .map(|spec| spec.extensions.len())
+            .sum();
+        let pinned: usize = arms.iter().map(|(extensions, _)| extensions.len()).sum();
+        assert_eq!(listed, pinned);
+        for extension in ["stc", "step", "stp", "p21", "stpnc", "p2z", "sfz", "nc"] {
+            assert_eq!(format_of_extension(extension), None, "{extension}");
+        }
+
+        // A file-name ending still wins over these extensions, and the
+        // content still decides the extensions that stayed out of the
+        // descriptors: a Part 21 file is an SFC drawing, an SXF drawing or a
+        // STEP model by what it declares; `.stc` is a StarOffice Calc
+        // template or a Gerber layer; `.nc` is NetCDF or G-code.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let sxf = fs::read(fixtures.join("sxf/pair.p21")).unwrap();
+        let sfc = fs::read(fixtures.join("sxf/pair.sfc")).unwrap();
+        let calc = fs::read(fixtures.join("sample.sxc")).unwrap();
+        let netcdf = fs::read(fixtures.join("sample_netcdf.nc")).unwrap();
+        let model: &[u8] = b"ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
+        let directory = tempfile::tempdir().unwrap();
+        let mut cases: Vec<(String, &[u8], SourceFormat)> = vec![
+            ("part.stl.sbml".into(), b"", Sbml),
+            ("board.gbr.xsd".into(), b"", Xsd),
+            ("test-part.step.xml".into(), b"", Junit),
+            ("part.dxf.csl.json".into(), b"", CslJson),
+            ("part.obj.txt".into(), b"", Text),
+            ("layer.stc".into(), b"G04 layer*\n", Gerber),
+            ("LAYER.STC".into(), b"", Gerber),
+            ("sheet.stc".into(), &calc, Ods),
+            ("grid.nc".into(), &netcdf, Netcdf),
+            ("path.nc".into(), b"G1 X1 Y1\n", Gcode),
+            ("PATH.NC".into(), b"", Gcode),
+            ("drawing.sfc".into(), &sxf, Sfc),
+            ("drawing.sfc".into(), model, Sfc),
+        ];
+        for extension in ["step", "stp", "p21", "stpnc", "STEP", "P21"] {
+            cases.push((format!("sfc.{extension}"), &sfc, Sfc));
+            cases.push((format!("sxf.{extension}"), &sxf, Sxf));
+            cases.push((format!("model.{extension}"), model, Step));
+            cases.push((format!("empty.{extension}"), b"", Step));
+        }
+        for (name, body, format) in cases {
+            let path = directory.path().join(&name);
+            fs::write(&path, body).unwrap();
+            assert_eq!(SourceFormat::detect(&path).unwrap(), format, "{name}");
+        }
+        // A Part 21 file that cannot be read is still an error, not a STEP
+        // model.
+        assert!(SourceFormat::detect(Path::new("no-such-directory/model.step")).is_err());
+
+        // A zipped SXF archive is still refused with the same words, and a
+        // `.p2z` or `.sfz` file that is not a ZIP is still left to content
+        // sniffing.
+        for (name, package, drawing) in
+            [("drawing.p2z", "P2Z", "p21"), ("DRAWING.SFZ", "SFZ", "sfc")]
+        {
+            let path = directory.path().join(name);
+            fs::write(&path, b"PK\x03\x04ISO-10303-21;").unwrap();
+            let expected = format!(
+                "SXF {package} archives are not supported ({}); unzip a trusted copy locally, keep any SAF and raster files, and pass the .{drawing} drawing for a partial preview only",
+                path.display()
+            );
+            assert!(
+                matches!(
+                    SourceFormat::detect(&path),
+                    Err(Error::Unsupported(message)) if message == expected
+                ),
+                "{name}"
+            );
+            fs::write(&path, &sxf).unwrap();
+            assert_eq!(
+                SourceFormat::detect(&path).map_err(|error| error.to_string()),
+                SourceFormat::detect_from_content(&path).map_err(|error| error.to_string()),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn cad_and_model_descriptors_convert_like_their_converters() {
+        use SourceFormat::*;
+        use std::io::Write;
+
+        // The converters the arms of the dispatch called.
+        let shared: ConvertFn = crate::cad::convert;
+        let vrml: ConvertFn = |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::vrml::convert(file, options, sink)
+        };
+        let off: ConvertFn = |input, options, sink| {
+            let file = std::fs::File::open(input)?;
+            crate::cad::off::convert(file, options, sink)
+        };
+
+        let fixtures: [(&str, SourceFormat, ConvertFn); 9] = [
+            ("binary_line.dxf", Dxf, shared),
+            ("sxf/pair.p21", Sxf, crate::cad::sxf::convert),
+            ("sxf/pair.sfc", Sfc, crate::cad::sxf::sfc::convert),
+            ("triangle.gltf", Gltf, shared),
+            ("triangle.glb", Gltf, shared),
+            ("triangle.dae", Collada, shared),
+            ("triangle.x3d", X3d, shared),
+            ("sample.wrl", Vrml, vrml),
+            ("sample.scad", OpenScad, crate::document::openscad::convert),
+        ];
+        for (fixture, format, direct) in fixtures {
+            assert_dispatch_matches_converter(fixture, format, direct);
+        }
+        assert_dispatch_matches_converter("sample.amf", Amf, crate::cad::amf::convert);
+
+        let iges = format!(
+            "{:72}S{:07}\n{:72}G{:07}\n{:72}D{:07}\n{:72}D{:07}\n{:72}P{:07}\n{:72}T{:07}\n",
+            "Synthetic IGES line",
+            1,
+            "1H,,1H;,4HSTEP,4HFILE,16,38,6,38,15,4HSTEP,1.,1,4HINCH,1,0.01;",
+            1,
+            "     110       1       0       0       0       0       0       000000000",
+            1,
+            "     110       0       0       1       0                               0",
+            2,
+            "110,0.,0.,0.,10.,20.,30.;",
+            1,
+            "S      1G      1D      2P      1",
+            1
+        );
+        let mut package = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        package
+            .start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        package
+            .write_all(
+                br#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <object id="1" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="0" y="0" z="0" />
+          <vertex x="10" y="0" z="0" />
+          <vertex x="0" y="10" z="0" />
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="1" v3="2" />
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build>
+    <item objectid="1" />
+  </build>
+</model>"#,
+            )
+            .unwrap();
+        let threemf = package.finish().unwrap().into_inner();
+
+        let written: [(&str, &[u8], SourceFormat, ConvertFn); 16] = [
+            (
+                "line.dxf",
+                b"0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0.0\n20\n0.0\n11\n10.0\n21\n10.0\n0\nENDSEC\n0\nEOF\n",
+                Dxf,
+                shared,
+            ),
+            (
+                "copper.gbr",
+                b"%FSLAX25Y25*%\n%MOMM*%\n%ADD10C,0.3000*%\nD10*\nX0500000Y0500000D02*\nX4500000Y0500000D01*\nM02*\n",
+                Gerber,
+                shared,
+            ),
+            (
+                "plot.plt",
+                b"IN;SP1;PA100,100;PD900,100,900,650,100,650,100,100;PU;SP0;",
+                Hpgl,
+                shared,
+            ),
+            // `.prn` has no reader of its own in `crate::cad::convert`,
+            // which sniffs the content as it did.
+            (
+                "plot.prn",
+                b"IN;SP1;PA100,100;PD900,100,900,650,100,650,100,100;PU;SP0;",
+                Hpgl,
+                shared,
+            ),
+            (
+                "path.gcode",
+                b"G21\nG90\nG0 X0 Y0\nG1 X10 Y0 F300\nG1 X10 Y10\n",
+                Gcode,
+                shared,
+            ),
+            (
+                "path.nc",
+                b"G21\nG90\nG0 X0 Y0\nG1 X10 Y0 F300\nG1 X10 Y10\n",
+                Gcode,
+                shared,
+            ),
+            (
+                "holes.drl",
+                b"M48\nMETRIC,TZ\nT01C0.8\n%\nT01\nX10.000Y10.000\nX20.000Y10.000\nM30\n",
+                Excellon,
+                shared,
+            ),
+            (
+                "part.stl",
+                b"solid part\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid part\n",
+                Stl,
+                shared,
+            ),
+            (
+                "part.step",
+                b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('part.step','2026-01-01',(''),(''),'','','');\nFILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));\nENDSEC;\nDATA;\n#10 = CARTESIAN_POINT('', (0.0, 0.0, 0.0));\n#11 = CARTESIAN_POINT('', (60.0, 0.0, 0.0));\n#20 = VERTEX_POINT('', #10);\n#21 = VERTEX_POINT('', #11);\n#30 = EDGE_CURVE('', #20, #21, #0, .T.);\nENDSEC;\nEND-ISO-10303-21;\n",
+                Step,
+                shared,
+            ),
+            (
+                "part.obj",
+                b"v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n",
+                Obj,
+                shared,
+            ),
+            (
+                "part.ply",
+                b"ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n100 0 0\n50 80 0\n3 0 1 2\n",
+                Ply,
+                shared,
+            ),
+            ("part.3mf", &threemf, ThreeMf, shared),
+            ("part.igs", iges.as_bytes(), Iges, shared),
+            (
+                "mesh.vtk",
+                b"# vtk DataFile Version 3.0\nSynthetic quad\nASCII\nDATASET UNSTRUCTURED_GRID\nPOINTS 4 float\n0.0 0.0 0.0\n50.0 0.0 0.0\n50.0 50.0 0.0\n0.0 50.0 0.0\nCELLS 1 5\n4 0 1 2 3\nCELL_TYPES 1\n9\n",
+                Simulation,
+                shared,
+            ),
+            (
+                "mesh.msh",
+                b"$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$Nodes\n3\n1 0 0 0\n2 10 0 0\n3 0 10 0\n$EndNodes\n$Elements\n1\n1 2 2 0 1 1 2 3\n$EndElements\n",
+                Simulation,
+                shared,
+            ),
+            (
+                "surface.off",
+                b"OFF 4 1 4\n0 0 0\n100 0 0\n100 100 0\n0 100 0\n4 0 1 2 3\n",
+                Off,
+                off,
+            ),
+        ];
+        for (name, body, format, direct) in written {
+            assert_dispatch_matches_converter_for(name, body, format, direct);
+        }
+
+        // Every format of the family is converted above.
+        let converted: Vec<SourceFormat> = fixtures
+            .iter()
+            .map(|&(_, format, _)| format)
+            .chain(written.iter().map(|&(_, _, format, _)| format))
+            .chain([Amf])
+            .collect();
+        for spec in CAD_AND_MODEL_FORMATS {
+            assert!(converted.contains(&spec.format), "{}", spec.format);
         }
     }
 
