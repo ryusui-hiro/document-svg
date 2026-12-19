@@ -7,7 +7,10 @@
 //! as a 3D printer program: only moves that push filament are drawn solid,
 //! every other move (travel, retraction) dashed, and a label gives the
 //! number of layers, the filament length, the printed size and the
-//! temperatures set.
+//! temperatures set. When the slicer marks what each move prints
+//! (`;TYPE:` comments from Cura, PrusaSlicer, OrcaSlicer, Bambu Studio and
+//! others), the extrusion is coloured by feature, as a slicer preview does,
+//! with a legend; the slicer's time estimate and filament type join the label.
 
 pub mod writer;
 
@@ -23,6 +26,95 @@ const TARGET_PAGE_LONG_EDGE: f64 = 1200.0;
 const MIN_PAGE_DIMENSION: f64 = 400.0;
 const MAX_GCODE_MOVES: usize = 1_000_000;
 
+/// What an extruding move prints, as the slicer's `;TYPE:` comment names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Feature {
+    OuterWall,
+    InnerWall,
+    TopBottom,
+    Infill,
+    Support,
+    SkirtBrim,
+    Other,
+}
+
+impl Feature {
+    const ALL: [Self; 7] = [
+        Self::OuterWall,
+        Self::InnerWall,
+        Self::TopBottom,
+        Self::Infill,
+        Self::Support,
+        Self::SkirtBrim,
+        Self::Other,
+    ];
+
+    /// The feature a slicer's type name stands for: Cura (`WALL-OUTER`,
+    /// `SKIN`, `FILL`), PrusaSlicer and OrcaSlicer (`External perimeter`,
+    /// `Solid infill`, `Support material`) and the like.
+    fn from_slicer(name: &str) -> Self {
+        let name = name.trim().to_ascii_lowercase();
+        let has = |word: &str| name.contains(word);
+        if has("support") {
+            Self::Support
+        } else if has("skirt") || has("brim") {
+            Self::SkirtBrim
+        } else if has("outer") || has("external") {
+            Self::OuterWall
+        } else if has("skin")
+            || has("solid")
+            || has("top")
+            || has("bottom")
+            || has("ironing")
+            || has("bridge")
+        {
+            Self::TopBottom
+        } else if has("fill") {
+            Self::Infill
+        } else if has("wall") || has("perimeter") {
+            Self::InnerWall
+        } else {
+            Self::Other
+        }
+    }
+
+    fn slug(self) -> &'static str {
+        match self {
+            Self::OuterWall => "outer-wall",
+            Self::InnerWall => "inner-wall",
+            Self::TopBottom => "top-bottom",
+            Self::Infill => "infill",
+            Self::Support => "support",
+            Self::SkirtBrim => "skirt-brim",
+            Self::Other => "other",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::OuterWall => "Outer wall",
+            Self::InnerWall => "Inner wall",
+            Self::TopBottom => "Top and bottom",
+            Self::Infill => "Infill",
+            Self::Support => "Support",
+            Self::SkirtBrim => "Skirt and brim",
+            Self::Other => "Other",
+        }
+    }
+
+    fn colour(self) -> &'static str {
+        match self {
+            Self::OuterWall => "#f97316",
+            Self::InnerWall => "#facc15",
+            Self::TopBottom => "#ef4444",
+            Self::Infill => "#a855f7",
+            Self::Support => "#22c55e",
+            Self::SkirtBrim => "#14b8a6",
+            Self::Other => "#e5e7eb",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 enum ToolpathMove {
@@ -37,6 +129,8 @@ enum ToolpathMove {
         feed: f64,
         /// Whether the move pushes filament: `None` when it has no `E` word.
         extrudes: Option<bool>,
+        /// What the slicer said it prints, if it said.
+        feature: Option<Feature>,
     },
     CutArc {
         from: (f64, f64),
@@ -46,6 +140,7 @@ enum ToolpathMove {
         clockwise: bool,
         z: f64,
         extrudes: Option<bool>,
+        feature: Option<Feature>,
     },
 }
 
@@ -60,6 +155,10 @@ struct PrintSummary {
     max: [f64; 3],
     nozzle_celsius: Option<f64>,
     bed_celsius: Option<f64>,
+    /// The print time the slicer estimated, as it wrote it.
+    slicer_time: Option<String>,
+    /// The filament type the slicer was set up for (PLA, PETG, ...).
+    filament_type: Option<String>,
 }
 
 impl PrintSummary {
@@ -82,27 +181,114 @@ impl PrintSummary {
         }
     }
 
-    fn label(&self) -> String {
+    /// The summary as one line or two: what was printed, then the settings
+    /// it was printed with, so a narrow page keeps both in view.
+    fn label(&self) -> Vec<String> {
         let filament = if self.filament >= 1000.0 {
             format!("{:.2} m", self.filament / 1000.0)
         } else {
             format!("{:.1} mm", self.filament)
         };
-        let mut text = format!(
+        let text = format!(
             "3D printer G-code | Layers: {} | Filament: {filament} | Size: {:.2} x {:.2} x {:.2} mm",
             self.layers.len(),
             self.max[0] - self.min[0],
             self.max[1] - self.min[1],
             self.max[2],
         );
+        let mut settings = Vec::new();
         if let Some(t) = self.nozzle_celsius {
-            text.push_str(&format!(" | Nozzle: {t:.0} °C"));
+            settings.push(format!("Nozzle: {t:.0} °C"));
         }
         if let Some(t) = self.bed_celsius {
-            text.push_str(&format!(" | Bed: {t:.0} °C"));
+            settings.push(format!("Bed: {t:.0} °C"));
         }
-        text
+        if let Some(material) = &self.filament_type {
+            settings.push(format!("Material: {material}"));
+        }
+        if let Some(time) = &self.slicer_time {
+            settings.push(format!("Slicer estimate: {time}"));
+        }
+        if settings.is_empty() {
+            vec![text]
+        } else {
+            vec![text, settings.join(" | ")]
+        }
     }
+
+    /// Reads what a slicer writes in its comments: the time it estimated
+    /// and the filament type. Returns the feature a `;TYPE:` line starts.
+    fn read_comment(&mut self, comment: &str) -> Option<Feature> {
+        let comment = comment.trim();
+        if let Some(name) = comment.strip_prefix("TYPE:") {
+            return Some(Feature::from_slicer(name));
+        }
+        if self.slicer_time.is_none() {
+            if let Some(seconds) = comment
+                .strip_prefix("TIME:")
+                .and_then(|value| value.trim().parse::<f64>().ok())
+                .filter(|value| value.is_finite() && *value > 0.0)
+            {
+                self.slicer_time = Some(format_duration(seconds));
+            } else if let Some(value) = comment
+                .strip_prefix("estimated printing time (normal mode) =")
+                .or_else(|| {
+                    comment
+                        .find("total estimated time:")
+                        .map(|at| &comment[at + "total estimated time:".len()..])
+                })
+            {
+                let value = value.split(';').next().unwrap_or_default().trim();
+                if !value.is_empty()
+                    && value.len() <= 40
+                    && value.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ')
+                {
+                    self.slicer_time = Some(value.to_string());
+                }
+            }
+        }
+        if self.filament_type.is_none()
+            && let Some(value) = comment.strip_prefix("filament_type =")
+        {
+            let value = value.trim();
+            if !value.is_empty()
+                && value.len() <= 40
+                && value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || " ;+-_./".contains(c))
+            {
+                self.filament_type = Some(value.to_string());
+            }
+        }
+        None
+    }
+}
+
+/// Seconds as `2h 5m 38s`, the way slicers write their estimates.
+fn format_duration(seconds: f64) -> String {
+    let total = seconds.round() as u64;
+    let (h, m, s) = (total / 3600, total % 3600 / 60, total % 60);
+    if h > 0 {
+        format!("{h}h {m}m {s}s")
+    } else if m > 0 {
+        format!("{m}m {s}s")
+    } else {
+        format!("{s}s")
+    }
+}
+
+/// The text after a G-code line's `;`, if it has one.
+fn line_comment(line: &str) -> Option<&str> {
+    let mut in_paren = false;
+    for (at, c) in line.char_indices() {
+        match c {
+            '(' => in_paren = true,
+            ')' => in_paren = false,
+            ';' if !in_paren => return Some(&line[at + 1..]),
+            _ => {}
+        }
+    }
+    None
 }
 
 pub(crate) fn convert<R: Read>(
@@ -125,6 +311,7 @@ pub(crate) fn convert<R: Read>(
     let mut cur_e = 0.0;
     let mut e_relative = false;
     let mut print = PrintSummary::default();
+    let mut feature: Option<Feature> = None;
 
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
@@ -172,6 +359,12 @@ pub(crate) fn convert<R: Read>(
             Ok(s) => s.to_string(),
             Err(_) => raw_line.iter().map(|&b| b as char).collect(),
         };
+
+        if let Some(comment) = line_comment(&line)
+            && let Some(named) = print.read_comment(comment)
+        {
+            feature = Some(named);
+        }
 
         let cleaned = strip_comments(&line);
         let trimmed = cleaned.trim();
@@ -341,6 +534,7 @@ pub(crate) fn convert<R: Read>(
                 clockwise,
                 z: next_z,
                 extrudes,
+                feature,
             });
         } else if xy_moved {
             update_bbox(
@@ -363,6 +557,7 @@ pub(crate) fn convert<R: Read>(
                         z: next_z,
                         feed: cur_feed,
                         extrudes,
+                        feature,
                     });
                 }
                 _ => {}
@@ -435,7 +630,7 @@ pub(crate) fn convert<R: Read>(
     });
 
     let mut rapid_nodes = Vec::new();
-    let mut cut_nodes = Vec::new();
+    let mut cut_nodes: Vec<(Option<Feature>, Node)> = Vec::new();
 
     let rapid_stroke = Stroke {
         paint: Paint::solid("#38bdf8"), // Sky blue
@@ -481,7 +676,11 @@ pub(crate) fn convert<R: Read>(
                 });
             }
             ToolpathMove::CutLine {
-                from, to, extrudes, ..
+                from,
+                to,
+                extrudes,
+                feature,
+                ..
             } => {
                 let p1 = map_pt(from.0, from.1);
                 let p2 = map_pt(to.0, to.1);
@@ -494,12 +693,7 @@ pub(crate) fn convert<R: Read>(
                 );
                 // In a print, a G1 that pushes no filament is a travel.
                 let travel = printing && extrudes != Some(true);
-                let (nodes, stroke) = if travel {
-                    (&mut rapid_nodes, &rapid_stroke)
-                } else {
-                    (&mut cut_nodes, &cut_stroke)
-                };
-                nodes.push(Node::Path {
+                let node = |stroke: &Stroke| Node::Path {
                     id: String::new(),
                     d,
                     fill_rule: "nonzero".into(),
@@ -508,7 +702,12 @@ pub(crate) fn convert<R: Read>(
                     transform: IDENTITY,
                     clip_id: None,
                     meta: SourceMeta::default(),
-                });
+                };
+                if travel {
+                    rapid_nodes.push(node(&rapid_stroke));
+                } else {
+                    cut_nodes.push((feature, node(&cut_stroke)));
+                }
             }
             ToolpathMove::CutArc {
                 from,
@@ -517,6 +716,7 @@ pub(crate) fn convert<R: Read>(
                 cy,
                 clockwise,
                 extrudes,
+                feature,
                 ..
             } => {
                 let p1 = map_pt(from.0, from.1);
@@ -574,12 +774,7 @@ pub(crate) fn convert<R: Read>(
                     )
                 };
                 let travel = printing && extrudes != Some(true);
-                let (nodes, stroke) = if travel {
-                    (&mut rapid_nodes, &rapid_stroke)
-                } else {
-                    (&mut cut_nodes, &cut_stroke)
-                };
-                nodes.push(Node::Path {
+                let node = |stroke: &Stroke| Node::Path {
                     id: String::new(),
                     d,
                     fill_rule: "nonzero".into(),
@@ -588,7 +783,12 @@ pub(crate) fn convert<R: Read>(
                     transform: IDENTITY,
                     clip_id: None,
                     meta: SourceMeta::default(),
-                });
+                };
+                if travel {
+                    rapid_nodes.push(node(&rapid_stroke));
+                } else {
+                    cut_nodes.push((feature, node(&cut_stroke)));
+                }
             }
         }
     }
@@ -622,10 +822,43 @@ pub(crate) fn convert<R: Read>(
         });
     }
 
-    if !cut_nodes.is_empty() {
+    // Colour a print by what each move prints when the slicer says so; a
+    // program without `;TYPE:` comments keeps one colour.
+    let by_feature = printing && cut_nodes.iter().any(|(feature, _)| feature.is_some());
+    let mut legend: Vec<Feature> = Vec::new();
+    let work_nodes: Vec<Node> = if by_feature {
+        let mut groups: std::collections::BTreeMap<Feature, Vec<Node>> =
+            std::collections::BTreeMap::new();
+        for (feature, mut node) in cut_nodes {
+            let feature = feature.unwrap_or(Feature::Other);
+            if let Node::Path { stroke, .. } = &mut node {
+                stroke.paint = Paint::solid(feature.colour());
+            }
+            groups.entry(feature).or_default().push(node);
+        }
+        legend = groups.keys().copied().collect();
+        groups
+            .into_iter()
+            .map(|(feature, nodes)| Node::Group {
+                id: format!("extrusion-{}", feature.slug()),
+                nodes,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta {
+                    semantic_role: format!("gcode:extrude:{}", feature.slug()),
+                    ..Default::default()
+                },
+            })
+            .collect()
+    } else {
+        cut_nodes.into_iter().map(|(_, node)| node).collect()
+    };
+
+    if !work_nodes.is_empty() {
         page.nodes.push(Node::Group {
             id: work_id.into(),
-            nodes: cut_nodes,
+            nodes: work_nodes,
             transform: IDENTITY,
             opacity: 1.0,
             clip_id: None,
@@ -636,34 +869,85 @@ pub(crate) fn convert<R: Read>(
         });
     }
 
-    if printing {
-        page.nodes.push(Node::Text {
-            id: "print-summary".into(),
-            x: 20.0,
-            y: page_h - 20.0,
-            runs: vec![TextRun {
-                text: print.label(),
-                font_family: "monospace, monospace".into(),
-                font_size: 14.0,
-                bold: true,
-                italic: false,
-                fill: Paint::solid("#94a3b8"),
-                baseline_shift: 0.0,
-                glyph_x_offsets: Vec::new(),
-                target_advance: None,
-                underline: false,
-                line_through: false,
-            }],
-            anchor: TextAnchor::Start,
+    if !legend.is_empty() {
+        let entries = Feature::ALL
+            .iter()
+            .filter(|feature| legend.contains(feature))
+            .enumerate()
+            .map(|(row, feature)| Node::Text {
+                id: format!("legend-{}", feature.slug()),
+                x: 20.0,
+                y: 28.0 + 20.0 * row as f64,
+                runs: vec![TextRun {
+                    text: format!("■ {}", feature.name()),
+                    font_family: "monospace, monospace".into(),
+                    font_size: 14.0,
+                    bold: true,
+                    italic: false,
+                    fill: Paint::solid(feature.colour()),
+                    baseline_shift: 0.0,
+                    glyph_x_offsets: Vec::new(),
+                    target_advance: None,
+                    underline: false,
+                    line_through: false,
+                }],
+                anchor: TextAnchor::Start,
+                transform: IDENTITY,
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta::default(),
+            })
+            .collect();
+        page.nodes.push(Node::Group {
+            id: "feature-legend".into(),
+            nodes: entries,
             transform: IDENTITY,
             opacity: 1.0,
-            stroke: Stroke::default(),
             clip_id: None,
             meta: SourceMeta {
-                semantic_role: "gcode:print-summary".into(),
+                semantic_role: "gcode:legend".into(),
                 ..Default::default()
             },
         });
+    }
+
+    if printing {
+        let lines = print.label();
+        let count = lines.len();
+        for (row, line) in lines.into_iter().enumerate() {
+            page.nodes.push(Node::Text {
+                id: if row == 0 {
+                    "print-summary".into()
+                } else {
+                    "print-settings".into()
+                },
+                x: 20.0,
+                y: page_h - 20.0 - 20.0 * (count - 1 - row) as f64,
+                runs: vec![TextRun {
+                    text: line,
+                    font_family: "monospace, monospace".into(),
+                    font_size: 14.0,
+                    bold: true,
+                    italic: false,
+                    fill: Paint::solid("#94a3b8"),
+                    baseline_shift: 0.0,
+                    glyph_x_offsets: Vec::new(),
+                    target_advance: None,
+                    underline: false,
+                    line_through: false,
+                }],
+                anchor: TextAnchor::Start,
+                transform: IDENTITY,
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta {
+                    semantic_role: "gcode:print-summary".into(),
+                    ..Default::default()
+                },
+            });
+        }
     }
 
     sink.consume(page)?;
@@ -781,7 +1065,20 @@ M02
     fn label(page: &Page) -> Option<String> {
         page.nodes.iter().find_map(|node| match node {
             Node::Text { id, runs, .. } if id == "print-summary" => {
-                Some(runs.iter().map(|run| run.text.as_str()).collect())
+                let settings: String = page
+                    .nodes
+                    .iter()
+                    .filter_map(|node| match node {
+                        Node::Text { id, runs, .. } if id == "print-settings" => {
+                            Some(runs.iter().map(|run| run.text.as_str()).collect::<String>())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                Some(format!(
+                    "{} | {settings}",
+                    runs.iter().map(|run| run.text.as_str()).collect::<String>()
+                ))
             }
             _ => None,
         })
@@ -824,6 +1121,74 @@ M02
         assert!(label.contains("Size: 50.00 x 40.00 x 0.40 mm"), "{label}");
         assert!(label.contains("Nozzle: 210 °C"), "{label}");
         assert!(label.contains("Bed: 60 °C"), "{label}");
+    }
+
+    #[test]
+    fn slicer_features_colour_the_print_and_its_settings_join_the_label() {
+        let page = convert_text(
+            ";FLAVOR:Marlin\n;TIME:6683\nM104 S210\nG21\nG90\nM83\nG1 Z0.2\n\
+             ;TYPE:SKIRT\nG1 X5 Y5 E1\n;TYPE:WALL-OUTER\nG1 X10 Y0\nG1 X20 Y0 E1\n\
+             G1 X20 Y10 E1\n;TYPE:WALL-INNER\nG1 X19 Y1 E1\n;TYPE:FILL\nG1 X11 Y9 E1\n\
+             ;TYPE:SKIN\nG1 X11 Y1 E1\n;TYPE:SUPPORT\nG1 X30 Y1 E1\n",
+        );
+        let work = group(&page, "extrusion-toolpath").unwrap();
+        let ids: Vec<&str> = work
+            .iter()
+            .map(|node| match node {
+                Node::Group { id, .. } => id.as_str(),
+                other => panic!("expected feature groups, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "extrusion-outer-wall",
+                "extrusion-inner-wall",
+                "extrusion-top-bottom",
+                "extrusion-infill",
+                "extrusion-support",
+                "extrusion-skirt-brim",
+            ]
+        );
+        let outer = work
+            .iter()
+            .find_map(|node| match node {
+                Node::Group { id, nodes, .. } if id == "extrusion-outer-wall" => Some(nodes),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(outer.len(), 2);
+        assert_eq!(group(&page, "feature-legend").unwrap().len(), 6);
+        let label = label(&page).unwrap();
+        assert!(label.contains("Slicer estimate: 1h 51m 23s"), "{label}");
+        assert!(label.contains("Nozzle: 210 °C"), "{label}");
+    }
+
+    #[test]
+    fn prusaslicer_names_its_features_and_filament_type_in_words() {
+        let page = convert_text(
+            "G21\nG90\nM83\nG1 Z0.2\n;TYPE:External perimeter\nG1 X10 Y0 E0.5\n\
+             ;TYPE:Perimeter\nG1 X10 Y10 E0.5\n;TYPE:Solid infill\nG1 X0 Y10 E0.5\n\
+             ;TYPE:Internal infill\nG1 X0 Y0 E0.5\n;TYPE:Support material interface\nG1 X5 Y5 E0.5\n\
+             ; estimated printing time (normal mode) = 1h 2m 3s\n; filament_type = PETG\n",
+        );
+        let work = group(&page, "extrusion-toolpath").unwrap();
+        assert_eq!(work.len(), 5);
+        let label = label(&page).unwrap();
+        assert!(label.contains("Material: PETG"), "{label}");
+        assert!(label.contains("Slicer estimate: 1h 2m 3s"), "{label}");
+        assert_eq!(Feature::from_slicer("Skirt/Brim"), Feature::SkirtBrim);
+        assert_eq!(Feature::from_slicer("Wipe tower"), Feature::Other);
+        assert_eq!(Feature::from_slicer("Ironing"), Feature::TopBottom);
+        assert_eq!(Feature::from_slicer("Gap infill"), Feature::Infill);
+    }
+
+    #[test]
+    fn a_print_without_feature_comments_keeps_one_colour() {
+        let page = convert_text("G21\nG90\nM83\nG1 Z0.2\nG1 X10 Y0 E0.5\nG1 X10 Y10 E0.5\n");
+        let work = group(&page, "extrusion-toolpath").unwrap();
+        assert!(work.iter().all(|node| matches!(node, Node::Path { .. })));
+        assert!(group(&page, "feature-legend").is_none());
     }
 
     #[test]
