@@ -2903,6 +2903,7 @@ def test_reverses_svg_to_cad_formats(tmp_path: Path) -> None:
     source.write_text(
         '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
         '<line x1="10" y1="10" x2="90" y2="90" stroke="black"/>'
+        '<rect x="20" y="20" width="40" height="30"/>'
         "</svg>",
         encoding="utf-8",
     )

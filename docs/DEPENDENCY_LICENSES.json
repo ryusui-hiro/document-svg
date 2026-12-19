@@ -288,9 +288,9 @@
     },
     {
       "name": "block-buffer",
-      "version": "0.12.1",
+      "version": "0.12.2",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/block-buffer/0.12.1",
+      "source": "https://crates.io/crates/block-buffer/0.12.2",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -448,9 +448,9 @@
     },
     {
       "name": "cc",
-      "version": "1.13.0",
+      "version": "1.14.0",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/cc/1.13.0",
+      "source": "https://crates.io/crates/cc/1.14.0",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -532,9 +532,9 @@
     },
     {
       "name": "chrono",
-      "version": "0.4.45",
+      "version": "0.4.46",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/chrono/0.4.45",
+      "source": "https://crates.io/crates/chrono/0.4.46",
       "notice_files": [
         {
           "path": "LICENSE.txt",
@@ -784,9 +784,9 @@
     },
     {
       "name": "cpufeatures",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/cpufeatures/0.3.1",
+      "source": "https://crates.io/crates/cpufeatures/0.3.2",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -940,112 +940,112 @@
     },
     {
       "name": "dicom-core",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/dicom-core/0.10.0",
+      "source": "https://crates.io/crates/dicom-core/0.10.1",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-MIT",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-MIT",
           "sha256": "77fbf925c55b05c210868fa639de038b4f01d9a19b9309f7db46f32ce0d5661f"
         },
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-APACHE",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-APACHE",
           "sha256": "ae8a8e2f408f02b92bbaa5a4b482209288ec1d9dac85b5722b001040f1f13a9d"
         }
       ]
     },
     {
       "name": "dicom-dictionary-std",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/dicom-dictionary-std/0.10.0",
+      "source": "https://crates.io/crates/dicom-dictionary-std/0.10.1",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-MIT",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-MIT",
           "sha256": "77fbf925c55b05c210868fa639de038b4f01d9a19b9309f7db46f32ce0d5661f"
         },
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-APACHE",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-APACHE",
           "sha256": "ae8a8e2f408f02b92bbaa5a4b482209288ec1d9dac85b5722b001040f1f13a9d"
         }
       ]
     },
     {
       "name": "dicom-encoding",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/dicom-encoding/0.10.0",
+      "source": "https://crates.io/crates/dicom-encoding/0.10.1",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-MIT",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-MIT",
           "sha256": "77fbf925c55b05c210868fa639de038b4f01d9a19b9309f7db46f32ce0d5661f"
         },
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-APACHE",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-APACHE",
           "sha256": "ae8a8e2f408f02b92bbaa5a4b482209288ec1d9dac85b5722b001040f1f13a9d"
         }
       ]
     },
     {
       "name": "dicom-object",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/dicom-object/0.10.0",
+      "source": "https://crates.io/crates/dicom-object/0.10.1",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-MIT",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-MIT",
           "sha256": "77fbf925c55b05c210868fa639de038b4f01d9a19b9309f7db46f32ce0d5661f"
         },
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-APACHE",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-APACHE",
           "sha256": "ae8a8e2f408f02b92bbaa5a4b482209288ec1d9dac85b5722b001040f1f13a9d"
         }
       ]
     },
     {
       "name": "dicom-parser",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/dicom-parser/0.10.0",
+      "source": "https://crates.io/crates/dicom-parser/0.10.1",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-MIT",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-MIT",
           "sha256": "77fbf925c55b05c210868fa639de038b4f01d9a19b9309f7db46f32ce0d5661f"
         },
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-APACHE",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-APACHE",
           "sha256": "ae8a8e2f408f02b92bbaa5a4b482209288ec1d9dac85b5722b001040f1f13a9d"
         }
       ]
     },
     {
       "name": "dicom-pixeldata",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/dicom-pixeldata/0.10.0",
+      "source": "https://crates.io/crates/dicom-pixeldata/0.10.1",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-MIT",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-MIT",
           "sha256": "77fbf925c55b05c210868fa639de038b4f01d9a19b9309f7db46f32ce0d5661f"
         },
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-APACHE",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-APACHE",
           "sha256": "ae8a8e2f408f02b92bbaa5a4b482209288ec1d9dac85b5722b001040f1f13a9d"
         }
       ]
     },
     {
       "name": "dicom-transfer-syntax-registry",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/dicom-transfer-syntax-registry/0.10.0",
+      "source": "https://crates.io/crates/dicom-transfer-syntax-registry/0.10.1",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-MIT",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-MIT",
           "sha256": "77fbf925c55b05c210868fa639de038b4f01d9a19b9309f7db46f32ce0d5661f"
         },
         {
-          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.0/LICENSE-APACHE",
+          "path": "https://raw.githubusercontent.com/Enet4/dicom-rs/v0.10.1/LICENSE-APACHE",
           "sha256": "ae8a8e2f408f02b92bbaa5a4b482209288ec1d9dac85b5722b001040f1f13a9d"
         }
       ]
@@ -1424,9 +1424,9 @@
     },
     {
       "name": "find-msvc-tools",
-      "version": "0.1.17",
+      "version": "0.1.18",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/find-msvc-tools/0.1.17",
+      "source": "https://crates.io/crates/find-msvc-tools/0.1.18",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -1512,9 +1512,9 @@
     },
     {
       "name": "fontconfig-parser",
-      "version": "0.5.8",
+      "version": "0.5.9",
       "license": "MIT",
-      "source": "https://crates.io/crates/fontconfig-parser/0.5.8",
+      "source": "https://crates.io/crates/fontconfig-parser/0.5.9",
       "notice_files": [
         {
           "path": "LICENSE",
@@ -1696,9 +1696,9 @@
     },
     {
       "name": "getrandom",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/getrandom/0.4.3",
+      "source": "https://crates.io/crates/getrandom/0.4.4",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -1804,9 +1804,9 @@
     },
     {
       "name": "hashlink",
-      "version": "0.12.2",
+      "version": "0.12.3",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/hashlink/0.12.2",
+      "source": "https://crates.io/crates/hashlink/0.12.3",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -1868,9 +1868,9 @@
     },
     {
       "name": "hybrid-array",
-      "version": "0.4.15",
+      "version": "0.4.16",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/hybrid-array/0.4.15",
+      "source": "https://crates.io/crates/hybrid-array/0.4.16",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -2076,9 +2076,9 @@
     },
     {
       "name": "indexmap",
-      "version": "2.14.2",
+      "version": "2.15.0",
       "license": "Apache-2.0 OR MIT",
-      "source": "https://crates.io/crates/indexmap/2.14.2",
+      "source": "https://crates.io/crates/indexmap/2.15.0",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -2124,9 +2124,9 @@
     },
     {
       "name": "itertools",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/itertools/0.14.0",
+      "source": "https://crates.io/crates/itertools/0.15.0",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -2444,9 +2444,9 @@
     },
     {
       "name": "memchr",
-      "version": "2.8.3",
+      "version": "2.8.4",
       "license": "Unlicense OR MIT",
-      "source": "https://crates.io/crates/memchr/2.8.3",
+      "source": "https://crates.io/crates/memchr/2.8.4",
       "notice_files": [
         {
           "path": "COPYING",
@@ -2524,9 +2524,9 @@
     },
     {
       "name": "moxcms",
-      "version": "0.8.1",
+      "version": "0.8.2",
       "license": "BSD-3-Clause OR Apache-2.0",
-      "source": "https://crates.io/crates/moxcms/0.8.1",
+      "source": "https://crates.io/crates/moxcms/0.8.2",
       "notice_files": [
         {
           "path": "LICENSE-APACHE.md",
@@ -2616,24 +2616,24 @@
     },
     {
       "name": "napi-derive",
-      "version": "3.7.2",
+      "version": "3.8.0",
       "license": "MIT",
-      "source": "https://crates.io/crates/napi-derive/3.7.2",
+      "source": "https://crates.io/crates/napi-derive/3.8.0",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/napi-rs/napi-rs/7c3a64925749715400e29d51c36395a9d4ed3783/LICENSE",
+          "path": "https://raw.githubusercontent.com/napi-rs/napi-rs/3aec61ffbbb72d9da45dbd2a7b84dfb8aef3836b/LICENSE",
           "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
         }
       ]
     },
     {
       "name": "napi-derive-backend",
-      "version": "8.0.0",
+      "version": "9.0.0",
       "license": "MIT",
-      "source": "https://crates.io/crates/napi-derive-backend/8.0.0",
+      "source": "https://crates.io/crates/napi-derive-backend/9.0.0",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/napi-rs/napi-rs/7c3a64925749715400e29d51c36395a9d4ed3783/LICENSE",
+          "path": "https://raw.githubusercontent.com/napi-rs/napi-rs/3aec61ffbbb72d9da45dbd2a7b84dfb8aef3836b/LICENSE",
           "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
         }
       ]
@@ -2888,9 +2888,9 @@
     },
     {
       "name": "pxfm",
-      "version": "0.1.30",
+      "version": "0.2.2",
       "license": "BSD-3-Clause OR Apache-2.0",
-      "source": "https://crates.io/crates/pxfm/0.1.30",
+      "source": "https://crates.io/crates/pxfm/0.2.2",
       "notice_files": [
         {
           "path": "LICENSE-APACHE.md",
@@ -3040,25 +3040,25 @@
     },
     {
       "name": "r-efi",
-      "version": "6.0.0",
+      "version": "7.2.0",
       "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
-      "source": "https://crates.io/crates/r-efi/6.0.0",
+      "source": "https://crates.io/crates/r-efi/7.2.0",
       "notice_files": [
         {
           "path": "AUTHORS",
-          "sha256": "d027e91dbc9cdbb2f1190068e498bd6b61cff022b6a032b191021ba658d96111"
+          "sha256": "cfb1806058da831762bbfd08d2f44da0f4cba49339e0782d8985ed84d42de75e"
         }
       ]
     },
     {
       "name": "rand",
-      "version": "0.10.4",
+      "version": "0.10.5",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/rand/0.10.4",
+      "source": "https://crates.io/crates/rand/0.10.5",
       "notice_files": [
         {
           "path": "COPYRIGHT",
-          "sha256": "90eb64f0279b0d9432accfa6023ff803bc4965212383697eee27a0f426d5f8d5"
+          "sha256": "b45e2cf53cd85e1c44330bdaf8dea7102f3703a113c849009b058bb43d6e2d86"
         },
         {
           "path": "LICENSE-APACHE",
@@ -3179,22 +3179,6 @@
         {
           "path": "LICENSE",
           "sha256": "457b464bc0fba8a3d67d2458569104f5611869f0c1563a1a12d9c51a0bca9261"
-        }
-      ]
-    },
-    {
-      "name": "roxmltree",
-      "version": "0.20.0",
-      "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/roxmltree/0.20.0",
-      "notice_files": [
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899"
         }
       ]
     },
@@ -3340,9 +3324,9 @@
     },
     {
       "name": "serde",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/serde/1.0.229",
+      "source": "https://crates.io/crates/serde/1.0.230",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -3368,9 +3352,9 @@
     },
     {
       "name": "serde_core",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/serde_core/1.0.229",
+      "source": "https://crates.io/crates/serde_core/1.0.230",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -3384,9 +3368,9 @@
     },
     {
       "name": "serde_derive",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/serde_derive/1.0.229",
+      "source": "https://crates.io/crates/serde_derive/1.0.230",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -3512,9 +3496,9 @@
     },
     {
       "name": "siphasher",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/siphasher/1.0.4",
+      "source": "https://crates.io/crates/siphasher/1.0.5",
       "notice_files": [
         {
           "path": "COPYING",
@@ -4040,9 +4024,9 @@
     },
     {
       "name": "tracing-attributes",
-      "version": "0.1.31",
+      "version": "0.1.32",
       "license": "MIT",
-      "source": "https://crates.io/crates/tracing-attributes/0.1.31",
+      "source": "https://crates.io/crates/tracing-attributes/0.1.32",
       "notice_files": [
         {
           "path": "LICENSE",
@@ -4052,9 +4036,9 @@
     },
     {
       "name": "tracing-core",
-      "version": "0.1.36",
+      "version": "0.1.37",
       "license": "MIT",
-      "source": "https://crates.io/crates/tracing-core/0.1.36",
+      "source": "https://crates.io/crates/tracing-core/0.1.37",
       "notice_files": [
         {
           "path": "LICENSE",
@@ -4208,9 +4192,9 @@
     },
     {
       "name": "unicode-segmentation",
-      "version": "1.13.3",
+      "version": "1.14.0",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/unicode-segmentation/1.13.3",
+      "source": "https://crates.io/crates/unicode-segmentation/1.14.0",
       "notice_files": [
         {
           "path": "COPYRIGHT",
@@ -4971,49 +4955,49 @@
     },
     {
       "name": "@inquirer/ansi",
-      "version": "2.1.1",
+      "version": "2.1.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/checkbox",
-      "version": "5.3.1",
+      "version": "5.3.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/confirm",
-      "version": "6.4.1",
+      "version": "6.4.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/core",
-      "version": "12.1.1",
+      "version": "12.1.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/editor",
-      "version": "5.5.0",
+      "version": "5.5.1",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/expand",
-      "version": "5.2.1",
+      "version": "5.2.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/external-editor",
-      "version": "3.1.1",
+      "version": "3.1.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
@@ -5027,63 +5011,63 @@
     },
     {
       "name": "@inquirer/input",
-      "version": "5.2.1",
+      "version": "5.2.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/number",
-      "version": "4.3.1",
+      "version": "4.3.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/password",
-      "version": "5.3.1",
+      "version": "5.3.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/prompts",
-      "version": "8.8.1",
+      "version": "8.8.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/rawlist",
-      "version": "5.4.1",
+      "version": "5.4.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/search",
-      "version": "4.4.1",
+      "version": "4.4.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/select",
-      "version": "5.3.1",
+      "version": "5.3.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@inquirer/type",
-      "version": "4.3.1",
+      "version": "4.3.2",
       "license": "MIT",
       "scope": "development",
       "optional": false
     },
     {
       "name": "@napi-rs/cli",
-      "version": "3.11.1",
+      "version": "3.12.0",
       "license": "MIT",
       "scope": "development",
       "optional": false
@@ -5622,7 +5606,7 @@
     },
     {
       "name": "es-toolkit",
-      "version": "1.53.2",
+      "version": "1.54.0",
       "license": "MIT",
       "scope": "development",
       "optional": false
@@ -5643,7 +5627,7 @@
     },
     {
       "name": "fast-wrap-ansi",
-      "version": "0.2.2",
+      "version": "0.2.4",
       "license": "MIT",
       "scope": "development",
       "optional": false
@@ -5657,7 +5641,7 @@
     },
     {
       "name": "js-yaml",
-      "version": "5.5.0",
+      "version": "5.6.0",
       "license": "MIT",
       "scope": "development",
       "optional": false
@@ -5748,12 +5732,6 @@
       "scope": "test"
     },
     {
-      "name": "maturin",
-      "version": "1.16.0",
-      "license": "MIT OR Apache-2.0",
-      "scope": "test"
-    },
-    {
       "name": "packaging",
       "version": "26.4",
       "license": "Apache-2.0 OR BSD-2-Clause",
@@ -5841,7 +5819,7 @@
     }
   ],
   "lockfiles": {
-    "Cargo.lock": "d0b0d2e8c354ead38f41c505bdb526b8627db51bd6bc92cf4f295e9af20f3596",
-    "bindings/node/package-lock.json": "642b47448aa30d53d6dbe676cb4f9eb2ceb763ee19656105d461c9e1eee10132"
+    "Cargo.lock": "06913c0146f57a4ab786d5fd561dc106040d2eb17538837905d70baf1abf53fd",
+    "bindings/node/package-lock.json": "5afefa04f88874d3a77d1529a6fcd76730d923e787d6e626f77beead2562658f"
   }
 }
