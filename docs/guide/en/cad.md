@@ -84,7 +84,7 @@ The report says `SVG vector contours were extruded into a 3D printable STL trian
 
 ## Circuit boards and machining {#pcb}
 
-Gerber (RS-274X) layers are drawn with their apertures and flashes, Excellon files as drill holes, and KiCad boards as tracks, pads, outlines and filled zones. G-code shows the tool path, and HP-GL the pen moves. For a 3D printer's G-code, only the moves that push filament are drawn solid and the travels dashed, and a label gives the number of layers, the filament length, the printed size and the nozzle and bed temperatures. This makes a quick visual check of a board or a job before it goes to the fabricator or the machine.
+Gerber (RS-274X) layers are drawn with their apertures and flashes, Excellon files as drill holes, and KiCad boards as tracks, pads, outlines and filled zones. G-code shows the tool path, and HP-GL the pen moves. For a 3D printer's G-code, only the moves that push filament are drawn solid and the travels dashed, and a label gives the number of layers, the filament length, the printed size and the nozzle and bed temperatures. When the slicer marks what each move prints (`;TYPE:` in Cura, PrusaSlicer, OrcaSlicer, Bambu Studio and others), the extrusion is coloured as in a slicer preview, outer wall, inner wall, top and bottom, infill, support, and skirt and brim, with a legend, and the slicer's time estimate and filament type join the label. This makes a quick visual check of a board or a job before it goes to the fabricator or the machine.
 
 ## Units and scale {#units}
 
