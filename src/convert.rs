@@ -1411,9 +1411,12 @@ type ConvertFn = fn(&Path, &ConvertOptions, &mut dyn PageConsumer) -> Result<Vec
 /// names that select it, the name reports and errors show, and the
 /// converter that reads it.
 ///
-/// Formats move into these descriptors family by family (#560). A format
-/// that is not in one yet keeps its arms in [`SourceFormat::detect`], in
-/// the `Display` implementation and in the converter dispatch.
+/// Every format has exactly one descriptor, in one of the family tables
+/// collected in [`FORMAT_FAMILIES`] (#560): the `Display` implementation and
+/// the converter dispatch look the format up there, and a test checks that
+/// no [`SourceFormat`] is left out. What stays in [`SourceFormat::detect`]
+/// is the order of the file-name checks and the few extensions whose format
+/// the content of the file decides.
 pub(crate) struct FormatSpec {
     pub(crate) format: SourceFormat,
     /// The name shown in reports and error messages.
@@ -4728,7 +4731,8 @@ const FORMAT_FAMILIES: &[&[FormatSpec]] = &[
     SHARED_EXTENSION_FORMATS,
 ];
 
-/// The descriptor of `format`, if its family has moved into one.
+/// The descriptor of `format`. Every format has one; a test checks that
+/// against the variants of [`SourceFormat`].
 fn format_spec(format: SourceFormat) -> Option<&'static FormatSpec> {
     FORMAT_FAMILIES
         .iter()
@@ -6026,308 +6030,9 @@ fn looks_like_abaqus_inp(bytes: &[u8]) -> bool {
 
 impl std::fmt::Display for SourceFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            // Named by their descriptors (`FORMAT_FAMILIES`), whose names a
-            // test pins.
-            Self::Dxf
-            | Self::Gerber
-            | Self::Hpgl
-            | Self::Gcode
-            | Self::Excellon
-            | Self::Stl
-            | Self::Step
-            | Self::Sxf
-            | Self::Sfc
-            | Self::Obj
-            | Self::Ply
-            | Self::ThreeMf
-            | Self::Gltf
-            | Self::Collada
-            | Self::X3d
-            | Self::Vrml
-            | Self::Iges
-            | Self::Simulation
-            | Self::OpenScad
-            | Self::Amf
-            | Self::Off
-            | Self::CslJson
-            | Self::Eml
-            | Self::Emlx
-            | Self::Mbox
-            | Self::Mhtml
-            | Self::Sqlite
-            | Self::Geopackage
-            | Self::DicomDir
-            | Self::DicomSr
-            | Self::Dicom
-            | Self::Vsd
-            | Self::Hdf5
-            | Self::Cgns
-            | Self::Jpeg2000
-            | Self::EsriAsciiGrid
-            | Self::Mol
-            | Self::Sdf
-            | Self::Wacz
-            | Self::Ifc
-            | Self::IfcXml
-            | Self::IfcZip
-            | Self::E57
-            | Self::Las
-            | Self::Pcd
-            | Self::Pts
-            | Self::Ptx
-            | Self::Xyz
-            | Self::Unv
-            | Self::Su2
-            | Self::OpenFoam
-            | Self::OpenFoamField
-            | Self::Tecplot
-            | Self::Ensight
-            | Self::Plot3d
-            | Self::Cdb
-            | Self::Abaqus
-            | Self::Nastran
-            | Self::Op2
-            | Self::LsDyna
-            | Self::Medit
-            | Self::Netcdf
-            | Self::Exodus
-            | Self::Spice
-            | Self::KicadPcb
-            | Self::KicadSch
-            | Self::KicadSchLegacy
-            | Self::EagleSch
-            | Self::LtspiceAsc
-            | Self::Ipc2581
-            | Self::Sat
-            | Self::Bcfzip
-            | Self::FlatOpc
-            | Self::Aasx
-            | Self::PlmXml
-            | Self::StepXml
-            | Self::Qif
-            | Self::B2mml
-            | Self::Jdf
-            | Self::ThreeDXml
-            | Self::Jt
-            | Self::Rhino3dm
-            | Self::Dwg
-            | Self::Csv
-            | Self::Json
-            | Self::JsonSeq
-            | Self::Yaml
-            | Self::Xml
-            | Self::Spreadsheetml
-            | Self::ProjectXml
-            | Self::Reqif
-            | Self::Uniprot
-            | Self::Har
-            | Self::Jupyter
-            | Self::GithubActions
-            | Self::Raster
-            | Self::Tiff
-            | Self::Svg
-            | Self::Emf
-            | Self::Qr
-            | Self::Dot
-            | Self::Mermaid
-            | Self::PlantUml
-            | Self::D2
-            | Self::Xmind
-            | Self::Visio
-            | Self::Fdf
-            | Self::Xfdf
-            | Self::Pdf
-            | Self::Xmp
-            | Self::Xdp
-            | Self::Eps
-            | Self::Xps
-            | Self::Epub
-            | Self::Mobi
-            | Self::Cbz
-            | Self::Html
-            | Self::Markdown
-            | Self::Asciidoc
-            | Self::Docbook
-            | Self::Tex
-            | Self::Text
-            | Self::Odt
-            | Self::Ods
-            | Self::Odp
-            | Self::Odg
-            | Self::OdfFormula
-            | Self::Pptx
-            | Self::Ppt
-            | Self::Xlsx
-            | Self::Xlsb
-            | Self::Xls
-            | Self::Access
-            | Self::Docx
-            | Self::Doc
-            | Self::Rtf
-            | Self::Hwpx
-            | Self::Iwork
-            | Self::GeoJson
-            | Self::GeoJsonSeq
-            | Self::GeoRss
-            | Self::Feed
-            | Self::Gml
-            | Self::GraphGml
-            | Self::Vcard
-            | Self::Vcf
-            | Self::Gff3
-            | Self::Gtf
-            | Self::Bed
-            | Self::BedGraph
-            | Self::Srt
-            | Self::Vtt
-            | Self::Ass
-            | Self::Junit
-            | Self::Coverage
-            | Self::Lcov
-            | Self::Sarif
-            | Self::TerraformPlan
-            | Self::CycloneDx
-            | Self::Spdx
-            | Self::Chart
-            | Self::Fb2
-            | Self::Nifti
-            | Self::Fits
-            | Self::Mrc
-            | Self::Excalidraw
-            | Self::Drawio
-            | Self::Openapi
-            | Self::Asyncapi
-            | Self::Warc
-            | Self::Postman
-            | Self::Graphql
-            | Self::Protobuf
-            | Self::Kubernetes
-            | Self::Compose
-            | Self::JsonSchema
-            | Self::StixJson
-            | Self::TaxiiJson
-            | Self::Wsdl
-            | Self::Opml
-            | Self::Plist
-            | Self::Iso19115
-            | Self::Ubl
-            | Self::Xbrl
-            | Self::LandXml
-            | Self::Mathml
-            | Self::S1000d
-            | Self::CityGml
-            | Self::CityJson
-            | Self::JsonPatch
-            | Self::JsonMergePatch
-            | Self::JsonFeed
-            | Self::Iiif
-            | Self::CloudEvents
-            | Self::FhirJson
-            | Self::Avro
-            | Self::OtlpJson
-            | Self::OcelJson
-            | Self::JsonApi
-            | Self::Alto
-            | Self::Mets
-            | Self::Marcxml
-            | Self::Mods
-            | Self::Marc
-            | Self::OpenDrive
-            | Self::OpenCrg
-            | Self::OpenScenario
-            | Self::OpenLabel
-            | Self::Premis
-            | Self::Tei
-            | Self::Ead
-            | Self::EacCpf
-            | Self::DublinCore
-            | Self::Xsd
-            | Self::Xslt
-            | Self::XslFo
-            | Self::Xproc
-            | Self::Wadl
-            | Self::OpenSearch
-            | Self::Saml
-            | Self::Xacml
-            | Self::Sbml
-            | Self::Cellml
-            | Self::Sedml
-            | Self::Sbgnml
-            | Self::Omex
-            | Self::Neuroml
-            | Self::Biopax
-            | Self::Xjdf
-            | Self::Idml
-            | Self::Tmx
-            | Self::Tbx
-            | Self::Onix
-            | Self::Abiword
-            | Self::FhirXml
-            | Self::OaiPmh
-            | Self::Xpdl
-            | Self::Cda
-            | Self::Iso20022
-            | Self::OcelXml
-            | Self::GbXml
-            | Self::EnergyPlusIdf
-            | Self::EnergyPlusEpw
-            | Self::Rinex
-            | Self::Xdmf
-            | Self::Pvd
-            | Self::Fds
-            | Self::Fasta
-            | Self::Fastq
-            | Self::Wig
-            | Self::Sam
-            | Self::Maf
-            | Self::Newick
-            | Self::Stockholm
-            | Self::Clustal
-            | Self::Nexus
-            | Self::Genbank
-            | Self::Embl
-            | Self::Msg
-            | Self::Ical
-            | Self::Vcalendar
-            | Self::TopoJson
-            | Self::Gpx
-            | Self::Wkt
-            | Self::Kml
-            | Self::Kmz
-            | Self::Shapefile
-            | Self::Dbf
-            | Self::RdfXml
-            | Self::Turtle
-            | Self::JsonLd
-            | Self::Graphml
-            | Self::Gexf
-            | Self::Xgmml
-            | Self::Bpmn
-            | Self::Dmn
-            | Self::Cmmn
-            | Self::Xmi
-            | Self::Pdb
-            | Self::Cif
-            | Self::Cml
-            | Self::Mol2
-            | Self::Rxn
-            | Self::Dita
-            | Self::Jats
-            | Self::Quarto
-            | Self::Rst
-            | Self::Org
-            | Self::Ris
-            | Self::Po
-            | Self::Bib
-            | Self::Ttml
-            | Self::Xliff
-            | Self::Toml
-            | Self::Properties
-            | Self::Dif
-            | Self::Sylk
-            | Self::Arff => format_spec(*self).map_or("", |spec| spec.name),
-        })
+        // Every format is named by its descriptor (`FORMAT_FAMILIES`); a
+        // test checks that none is missing.
+        formatter.write_str(format_spec(*self).map_or("", |spec| spec.name))
     }
 }
 
@@ -6571,307 +6276,8 @@ pub(crate) fn convert_path_with(
         return Err(Error::InvalidInput("jobs must be at least 1".into()));
     }
     let format = SourceFormat::detect(input)?;
-    let warnings = match format {
-        // Converted through their descriptors (`FORMAT_FAMILIES`).
-        SourceFormat::Dxf
-        | SourceFormat::Gerber
-        | SourceFormat::Hpgl
-        | SourceFormat::Gcode
-        | SourceFormat::Excellon
-        | SourceFormat::Stl
-        | SourceFormat::Step
-        | SourceFormat::Sxf
-        | SourceFormat::Sfc
-        | SourceFormat::Obj
-        | SourceFormat::Ply
-        | SourceFormat::ThreeMf
-        | SourceFormat::Gltf
-        | SourceFormat::Collada
-        | SourceFormat::X3d
-        | SourceFormat::Vrml
-        | SourceFormat::Iges
-        | SourceFormat::Simulation
-        | SourceFormat::OpenScad
-        | SourceFormat::Amf
-        | SourceFormat::Off
-        | SourceFormat::CslJson
-        | SourceFormat::Eml
-        | SourceFormat::Emlx
-        | SourceFormat::Mbox
-        | SourceFormat::Mhtml
-        | SourceFormat::Sqlite
-        | SourceFormat::Geopackage
-        | SourceFormat::DicomDir
-        | SourceFormat::DicomSr
-        | SourceFormat::Dicom
-        | SourceFormat::Vsd
-        | SourceFormat::Hdf5
-        | SourceFormat::Cgns
-        | SourceFormat::Jpeg2000
-        | SourceFormat::EsriAsciiGrid
-        | SourceFormat::Mol
-        | SourceFormat::Sdf
-        | SourceFormat::Wacz
-        | SourceFormat::Ifc
-        | SourceFormat::IfcXml
-        | SourceFormat::IfcZip
-        | SourceFormat::E57
-        | SourceFormat::Las
-        | SourceFormat::Pcd
-        | SourceFormat::Pts
-        | SourceFormat::Ptx
-        | SourceFormat::Xyz
-        | SourceFormat::Unv
-        | SourceFormat::Su2
-        | SourceFormat::OpenFoam
-        | SourceFormat::OpenFoamField
-        | SourceFormat::Tecplot
-        | SourceFormat::Ensight
-        | SourceFormat::Plot3d
-        | SourceFormat::Cdb
-        | SourceFormat::Abaqus
-        | SourceFormat::Nastran
-        | SourceFormat::Op2
-        | SourceFormat::LsDyna
-        | SourceFormat::Medit
-        | SourceFormat::Netcdf
-        | SourceFormat::Exodus
-        | SourceFormat::Spice
-        | SourceFormat::KicadPcb
-        | SourceFormat::KicadSch
-        | SourceFormat::KicadSchLegacy
-        | SourceFormat::EagleSch
-        | SourceFormat::LtspiceAsc
-        | SourceFormat::Ipc2581
-        | SourceFormat::Sat
-        | SourceFormat::Bcfzip
-        | SourceFormat::FlatOpc
-        | SourceFormat::Aasx
-        | SourceFormat::PlmXml
-        | SourceFormat::StepXml
-        | SourceFormat::Qif
-        | SourceFormat::B2mml
-        | SourceFormat::Jdf
-        | SourceFormat::ThreeDXml
-        | SourceFormat::Jt
-        | SourceFormat::Rhino3dm
-        | SourceFormat::Dwg
-        | SourceFormat::Csv
-        | SourceFormat::Json
-        | SourceFormat::JsonSeq
-        | SourceFormat::Yaml
-        | SourceFormat::Xml
-        | SourceFormat::Spreadsheetml
-        | SourceFormat::ProjectXml
-        | SourceFormat::Reqif
-        | SourceFormat::Uniprot
-        | SourceFormat::Har
-        | SourceFormat::Jupyter
-        | SourceFormat::GithubActions
-        | SourceFormat::Raster
-        | SourceFormat::Tiff
-        | SourceFormat::Svg
-        | SourceFormat::Emf
-        | SourceFormat::Qr
-        | SourceFormat::Dot
-        | SourceFormat::Mermaid
-        | SourceFormat::PlantUml
-        | SourceFormat::D2
-        | SourceFormat::Xmind
-        | SourceFormat::Visio
-        | SourceFormat::Fdf
-        | SourceFormat::Xfdf
-        | SourceFormat::Pdf
-        | SourceFormat::Xmp
-        | SourceFormat::Xdp
-        | SourceFormat::Eps
-        | SourceFormat::Xps
-        | SourceFormat::Epub
-        | SourceFormat::Mobi
-        | SourceFormat::Cbz
-        | SourceFormat::Html
-        | SourceFormat::Markdown
-        | SourceFormat::Asciidoc
-        | SourceFormat::Docbook
-        | SourceFormat::Tex
-        | SourceFormat::Text
-        | SourceFormat::Odt
-        | SourceFormat::Ods
-        | SourceFormat::Odp
-        | SourceFormat::Odg
-        | SourceFormat::OdfFormula
-        | SourceFormat::Pptx
-        | SourceFormat::Ppt
-        | SourceFormat::Xlsx
-        | SourceFormat::Xlsb
-        | SourceFormat::Xls
-        | SourceFormat::Access
-        | SourceFormat::Docx
-        | SourceFormat::Doc
-        | SourceFormat::Rtf
-        | SourceFormat::Hwpx
-        | SourceFormat::Iwork
-        | SourceFormat::GeoJson
-        | SourceFormat::GeoJsonSeq
-        | SourceFormat::GeoRss
-        | SourceFormat::Feed
-        | SourceFormat::Gml
-        | SourceFormat::GraphGml
-        | SourceFormat::Vcard
-        | SourceFormat::Vcf
-        | SourceFormat::Gff3
-        | SourceFormat::Gtf
-        | SourceFormat::Bed
-        | SourceFormat::BedGraph
-        | SourceFormat::Srt
-        | SourceFormat::Vtt
-        | SourceFormat::Ass
-        | SourceFormat::Junit
-        | SourceFormat::Coverage
-        | SourceFormat::Lcov
-        | SourceFormat::Sarif
-        | SourceFormat::TerraformPlan
-        | SourceFormat::CycloneDx
-        | SourceFormat::Spdx
-        | SourceFormat::Chart
-        | SourceFormat::Fb2
-        | SourceFormat::Nifti
-        | SourceFormat::Fits
-        | SourceFormat::Mrc
-        | SourceFormat::Excalidraw
-        | SourceFormat::Drawio
-        | SourceFormat::Openapi
-        | SourceFormat::Asyncapi
-        | SourceFormat::Warc
-        | SourceFormat::Postman
-        | SourceFormat::Graphql
-        | SourceFormat::Protobuf
-        | SourceFormat::Kubernetes
-        | SourceFormat::Compose
-        | SourceFormat::JsonSchema
-        | SourceFormat::StixJson
-        | SourceFormat::TaxiiJson
-        | SourceFormat::Wsdl
-        | SourceFormat::Opml
-        | SourceFormat::Plist
-        | SourceFormat::Iso19115
-        | SourceFormat::Ubl
-        | SourceFormat::Xbrl
-        | SourceFormat::LandXml
-        | SourceFormat::Mathml
-        | SourceFormat::S1000d
-        | SourceFormat::CityGml
-        | SourceFormat::CityJson
-        | SourceFormat::JsonPatch
-        | SourceFormat::JsonMergePatch
-        | SourceFormat::JsonFeed
-        | SourceFormat::Iiif
-        | SourceFormat::CloudEvents
-        | SourceFormat::FhirJson
-        | SourceFormat::Avro
-        | SourceFormat::OtlpJson
-        | SourceFormat::OcelJson
-        | SourceFormat::JsonApi
-        | SourceFormat::Alto
-        | SourceFormat::Mets
-        | SourceFormat::Marcxml
-        | SourceFormat::Mods
-        | SourceFormat::Marc
-        | SourceFormat::OpenDrive
-        | SourceFormat::OpenCrg
-        | SourceFormat::OpenScenario
-        | SourceFormat::OpenLabel
-        | SourceFormat::Premis
-        | SourceFormat::Tei
-        | SourceFormat::Ead
-        | SourceFormat::EacCpf
-        | SourceFormat::DublinCore
-        | SourceFormat::Xsd
-        | SourceFormat::Xslt
-        | SourceFormat::XslFo
-        | SourceFormat::Xproc
-        | SourceFormat::Wadl
-        | SourceFormat::OpenSearch
-        | SourceFormat::Saml
-        | SourceFormat::Xacml
-        | SourceFormat::Sbml
-        | SourceFormat::Cellml
-        | SourceFormat::Sedml
-        | SourceFormat::Sbgnml
-        | SourceFormat::Omex
-        | SourceFormat::Neuroml
-        | SourceFormat::Biopax
-        | SourceFormat::Xjdf
-        | SourceFormat::Idml
-        | SourceFormat::Tmx
-        | SourceFormat::Tbx
-        | SourceFormat::Onix
-        | SourceFormat::Abiword
-        | SourceFormat::FhirXml
-        | SourceFormat::OaiPmh
-        | SourceFormat::Xpdl
-        | SourceFormat::Cda
-        | SourceFormat::Iso20022
-        | SourceFormat::OcelXml
-        | SourceFormat::GbXml
-        | SourceFormat::EnergyPlusIdf
-        | SourceFormat::EnergyPlusEpw
-        | SourceFormat::Rinex
-        | SourceFormat::Xdmf
-        | SourceFormat::Pvd
-        | SourceFormat::Fds
-        | SourceFormat::Fasta
-        | SourceFormat::Fastq
-        | SourceFormat::Wig
-        | SourceFormat::Sam
-        | SourceFormat::Maf
-        | SourceFormat::Newick
-        | SourceFormat::Stockholm
-        | SourceFormat::Clustal
-        | SourceFormat::Nexus
-        | SourceFormat::Genbank
-        | SourceFormat::Embl
-        | SourceFormat::Msg
-        | SourceFormat::Ical
-        | SourceFormat::Vcalendar
-        | SourceFormat::TopoJson
-        | SourceFormat::Gpx
-        | SourceFormat::Wkt
-        | SourceFormat::Kml
-        | SourceFormat::Kmz
-        | SourceFormat::Shapefile
-        | SourceFormat::Dbf
-        | SourceFormat::RdfXml
-        | SourceFormat::Turtle
-        | SourceFormat::JsonLd
-        | SourceFormat::Graphml
-        | SourceFormat::Gexf
-        | SourceFormat::Xgmml
-        | SourceFormat::Bpmn
-        | SourceFormat::Dmn
-        | SourceFormat::Cmmn
-        | SourceFormat::Xmi
-        | SourceFormat::Pdb
-        | SourceFormat::Cif
-        | SourceFormat::Cml
-        | SourceFormat::Mol2
-        | SourceFormat::Rxn
-        | SourceFormat::Dita
-        | SourceFormat::Jats
-        | SourceFormat::Quarto
-        | SourceFormat::Rst
-        | SourceFormat::Org
-        | SourceFormat::Ris
-        | SourceFormat::Po
-        | SourceFormat::Bib
-        | SourceFormat::Ttml
-        | SourceFormat::Xliff
-        | SourceFormat::Toml
-        | SourceFormat::Properties
-        | SourceFormat::Dif
-        | SourceFormat::Sylk
-        | SourceFormat::Arff => convert_with_spec(format, input, options, sink)?,
-    };
+    // Every format is converted through its descriptor (`FORMAT_FAMILIES`).
+    let warnings = convert_with_spec(format, input, options, sink)?;
     Ok((format, metadata.len(), warnings))
 }
 
@@ -8171,6 +7577,53 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn every_source_format_has_exactly_one_descriptor() {
+        // The `Display` implementation and the converter dispatch look every
+        // format up in the descriptors, so a variant without one would have
+        // no name and no converter. The variants are read from this file,
+        // because the enum cannot list itself.
+        let source = include_str!("convert.rs");
+        let start = source
+            .find("pub enum SourceFormat {")
+            .expect("the SourceFormat enum");
+        let body = &source[start..];
+        let body = &body[..body.find("\n}\n").expect("the end of the enum")];
+        let mut variants: Vec<&str> = body
+            .lines()
+            .skip(1)
+            .map(str::trim)
+            .filter(|line| !line.starts_with("#[") && !line.starts_with("//"))
+            .filter_map(|line| line.strip_suffix(','))
+            .collect();
+        assert!(
+            variants
+                .iter()
+                .all(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric())),
+            "{variants:?}"
+        );
+        assert_eq!(variants.len(), 298);
+
+        let mut described: Vec<String> = FORMAT_FAMILIES
+            .iter()
+            .flat_map(|family| family.iter())
+            .map(|spec| format!("{:?}", spec.format))
+            .collect();
+        variants.sort_unstable();
+        described.sort_unstable();
+        assert_eq!(described, variants);
+
+        // Each one is named and found again by its own descriptor.
+        for spec in FORMAT_FAMILIES.iter().flat_map(|family| family.iter()) {
+            assert!(!spec.name.is_empty(), "{:?}", spec.format);
+            assert_eq!(spec.format.to_string(), spec.name);
+            assert_eq!(
+                format_spec(spec.format).map(|found| found.name),
+                Some(spec.name)
+            );
         }
     }
 
