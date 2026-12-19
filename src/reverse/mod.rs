@@ -581,14 +581,8 @@ pub fn svg_to_document(
         writer.flush()?;
     } else if is_mesh {
         // Mesh formats take one page (`requires_single_page`).
-        let (mesh, notes) = crate::fabrication::svg_extrusion(&pages[0].bytes, thickness)?;
+        let (bytes, notes) = page_mesh(format, &pages[0].bytes, thickness)?;
         mesh_warnings = notes;
-        let bytes = match format {
-            ReverseFormat::Stl => mesh_ascii_stl(&mesh).into_bytes(),
-            ReverseFormat::Obj => mesh_obj(&mesh).into_bytes(),
-            ReverseFormat::Ply => mesh_ply(&mesh).into_bytes(),
-            _ => mesh.to_3mf(crate::fabrication::Unit::Mm)?,
-        };
         temporary.as_file_mut().write_all(&bytes)?;
     } else if format == ReverseFormat::Step {
         let mut writer = BufWriter::new(temporary.as_file_mut());
@@ -925,6 +919,34 @@ pub fn svg_to_document(
     })
 }
 
+/// One page as a closed plate in the mesh format asked for, with the notes
+/// the extrusion made.
+#[cfg(not(target_arch = "wasm32"))]
+fn page_mesh(format: ReverseFormat, svg: &[u8], thickness: f64) -> Result<(Vec<u8>, Vec<String>)> {
+    let (mesh, notes) = crate::fabrication::svg_extrusion(svg, thickness)?;
+    let bytes = match format {
+        ReverseFormat::Stl => mesh_ascii_stl(&mesh).into_bytes(),
+        ReverseFormat::Obj => mesh_obj(&mesh).into_bytes(),
+        ReverseFormat::Ply => mesh_ply(&mesh).into_bytes(),
+        _ => mesh.to_3mf(crate::fabrication::Unit::Mm)?,
+    };
+    Ok((bytes, notes))
+}
+
+/// The plate is built by the fabrication module, which the WebAssembly
+/// build leaves out.
+#[cfg(target_arch = "wasm32")]
+fn page_mesh(
+    format: ReverseFormat,
+    _svg: &[u8],
+    _thickness: f64,
+) -> Result<(Vec<u8>, Vec<String>)> {
+    Err(Error::Unsupported(format!(
+        "{format} output is not available in the WebAssembly build"
+    )))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn facet_normal(mesh: &crate::fabrication::Mesh, triangle: &[usize; 3]) -> [f64; 3] {
     let [a, b, c] = triangle.map(|i| mesh.vertices[i]);
     let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
@@ -942,6 +964,7 @@ fn facet_normal(mesh: &crate::fabrication::Mesh, triangle: &[usize; 3]) -> [f64;
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn mesh_ascii_stl(mesh: &crate::fabrication::Mesh) -> String {
     use std::fmt::Write as _;
     let mut out = String::from("solid document_svg_extrusion\n");
@@ -959,6 +982,7 @@ fn mesh_ascii_stl(mesh: &crate::fabrication::Mesh) -> String {
     out
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn mesh_obj(mesh: &crate::fabrication::Mesh) -> String {
     use std::fmt::Write as _;
     let mut out =
@@ -972,6 +996,7 @@ fn mesh_obj(mesh: &crate::fabrication::Mesh) -> String {
     out
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn mesh_ply(mesh: &crate::fabrication::Mesh) -> String {
     use std::fmt::Write as _;
     let mut out =
