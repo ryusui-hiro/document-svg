@@ -118,7 +118,11 @@ las = { version = "0.11.1", features = ["laz"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "limits", "hooks"] }
 
 [profile.release]
-codegen-units = 1
+# With one codegen unit this crate compiles on a single core for over 20
+# minutes on a CI runner, and each release job builds it up to three times,
+# past the job's time limit. 16 units are about 3x faster to build, with the
+# same conversion speed and a binary about 12% larger (3% compressed).
+codegen-units = 16
 lto = "thin"
 panic = "unwind"
 strip = "symbols"
