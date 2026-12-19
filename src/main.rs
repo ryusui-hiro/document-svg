@@ -163,6 +163,11 @@ struct ReverseCli {
     #[arg(long)]
     editable: bool,
 
+    /// Thickness of STL, OBJ, PLY or 3MF output in millimetres (default 3,
+    /// as `docsvg fabricate`).
+    #[arg(long, value_name = "MM")]
+    thickness: Option<f64>,
+
     /// Write the complete reverse report as JSON to standard output.
     #[arg(long)]
     json: bool,
@@ -1411,6 +1416,7 @@ fn reverse(cli: ReverseCli) -> anyhow::Result<()> {
         max_input_bytes: cli.max_input_mib.saturating_mul(1024 * 1024),
         max_pages: cli.max_pages,
         editable: cli.editable,
+        thickness: cli.thickness,
     };
     let report = svg_to_document(&cli.input, &cli.output, &options).with_context(|| {
         format!(

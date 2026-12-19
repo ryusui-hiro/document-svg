@@ -74,13 +74,13 @@ IFC materials, object properties, units, georeferencing, and project hierarchy a
 
 OBJ、PLY、3MF などのメッシュは、簡単な陰影を付けた等角図として描画するので、部品の形が読み取りやすくなります。点だけの PLY ファイルは色を保ちます。STL は高さの中央で切った断面として描きます。穴は穴として抜け、ラベルに部品の寸法が出ます。その高さでメッシュに隙間があって閉じない輪郭は破線で描き、警告に出します。
 
-`reverse` で逆方向にも変換できます。SVG の輪郭を押し出して、3D プリントできるメッシュにします。ロゴや看板を STL にしたいときに便利です。
+`reverse` で逆方向にも変換できます。1 ページの SVG の閉じた輪郭を押し出して、3D プリントできる閉じた板（STL、OBJ、PLY、3MF）にします。ロゴや看板を部品にしたいときに便利です。`docsvg fabricate` と同じ作り方で、ページは mm で測り（SVG が宣言する寸法、なければ 1 インチ 96 px として）、y はページと同じく上向き、穴は抜けたまま、凹んだ形も崩れません。`--thickness` で板の厚みを mm で指定します（既定は 3）。3MF には mm と書くので、スライサーが正しい大きさで読み込みます。文字・画像・閉じない線は入れず、その数を警告に出します。
 
 ```bash
-docsvg reverse logo.svg --output logo.stl
+docsvg reverse logo.svg --output logo.stl --thickness 2
 ```
 
-レポートには `SVG vector contours were extruded into a 3D printable STL triangle mesh` と書かれます。
+寸法を確かめ、貫通穴や手順の記録が要る部品には [`docsvg fabricate`](fabrication.md) を使ってください。
 
 ## 基板と加工 {#pcb}
 
