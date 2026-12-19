@@ -1,0 +1,60 @@
+name: glTF Validator
+
+# Check the .glb that `docsvg fabricate --formats glb` writes with the Khronos
+# glTF Validator (issue #424): the asymmetric plate of the fabrication tests in
+# mm and in inches, and the same recipe rebuilt at another thickness. Each file
+# must come back with no errors and no warnings. Blender's import is not run.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/fabrication/**'
+      - 'tests/fixtures/fabrication/**'
+      - 'scripts/validate-glb.cjs'
+      - '.github/workflows/gltf-validator.yml'
+  pull_request:
+    paths:
+      - 'src/fabrication/**'
+      - 'tests/fixtures/fabrication/**'
+      - 'scripts/validate-glb.cjs'
+      - '.github/workflows/gltf-validator.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.0'
+      GLTF_VALIDATOR_VERSION: '2.0.0-dev.3.10'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Install the Khronos glTF Validator
+        run: npm install --prefix "$RUNNER_TEMP/gltf-validator" --no-save --ignore-scripts "gltf-validator@$GLTF_VALIDATOR_VERSION"
+      - name: Build docsvg
+        run: cargo build --locked --bin docsvg
+      - name: Write the plate as GLB in mm, in inches and rebuilt at 6 mm
+        run: |
+          out="$RUNNER_TEMP/glb"
+          plate=tests/fixtures/fabrication/plate-asymmetric.svg
+          target/debug/docsvg fabricate "$plate" --formats glb --output "$out/mm"
+          target/debug/docsvg fabricate "$plate" --formats glb --unit in --output "$out/in"
+          target/debug/docsvg fabricate --plan "$out/mm/fabrication.json" --set thickness=6 --output "$out/mm-6"
+      - name: Validate every GLB
+        env:
+          GLTF_VALIDATOR_DIR: ${{ runner.temp }}/gltf-validator
+        run: node scripts/validate-glb.cjs "$RUNNER_TEMP"/glb/*/part.glb

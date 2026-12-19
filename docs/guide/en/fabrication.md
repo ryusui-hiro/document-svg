@@ -79,7 +79,7 @@ The node’s `extras` identify the source revision by SHA-256 and point to the c
 | `frameUnit`, `origin` | The recipe’s unit and origin |
 | `placedAxes`, `metresPerUnit` | Where each glTF axis comes from (`["x", "z", "-y"]`) and the scale: glTF = (x, z, −y) × `metresPerUnit` |
 
-To go back to the recipe’s frame, take (x, −z, y) and divide by `metresPerUnit`. This is a rotation, not a mirror, so the faces keep their winding and point outwards. The file holds one mesh with positions and indices only: no external URIs, extensions, materials, textures, normals or animation. docsvg’s tests check the file against the glTF 2.0 rules a test can check (header, chunk lengths and padding, buffer and view lengths, accessor bounds, index range) and read it back on their own; CI does not run the Khronos glTF Validator or Blender.
+To go back to the recipe’s frame, take (x, −z, y) and divide by `metresPerUnit`. This is a rotation, not a mirror, so the faces keep their winding and point outwards. The file holds one mesh with positions and indices only: no external URIs, extensions, materials, textures, normals or animation. docsvg’s tests check the file against the glTF 2.0 rules a test can check (header, chunk lengths and padding, buffer and view lengths, accessor bounds, index range) and read it back on their own; A CI job also checks the plate of these tests, in mm, in inches and rebuilt at another thickness, with the Khronos glTF Validator and allows no errors or warnings (`scripts/validate-glb.cjs`). Importing into Blender is not checked.
 
 ## Size, units and axes {#units}
 
