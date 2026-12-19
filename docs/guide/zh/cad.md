@@ -74,13 +74,13 @@ IFC materials, object properties, units, georeferencing, and project hierarchy a
 
 OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。STL 绘制为高度中间处的截面：孔保持镂空，标签给出零件尺寸，该高度上不闭合的轮廓（网格在此处有缺口）以虚线绘制并作为警告报告。
 
-`reverse` 可以反向转换：把 SVG 轮廓拉伸成可打印的网格，便于把标志或标牌变成 STL：
+`reverse` 可以反向转换：把一页 SVG 的闭合轮廓拉伸成可打印的闭合板（STL、OBJ、PLY 或 3MF），便于把标志或标牌变成零件。它的做法与 `docsvg fabricate` 相同：页面以毫米计量（按 SVG 声明的尺寸，否则按每英寸 96 px），y 与页面一样朝上，孔保持镂空，凹形轮廓不变形。`--thickness` 以毫米设定板的厚度（默认 3）；3MF 声明毫米，切片软件按正确尺寸读取。文字、图像和不闭合的线不会放入，并在警告中计数：
 
 ```bash
-docsvg reverse logo.svg --output logo.stl
+docsvg reverse logo.svg --output logo.stl --thickness 2
 ```
 
-报告会显示 `SVG vector contours were extruded into a 3D printable STL triangle mesh`。
+需要核对尺寸、贯通孔和记录步骤的零件，请使用 [`docsvg fabricate`](fabrication.md)。
 
 ## 电路板和加工 {#pcb}
 
