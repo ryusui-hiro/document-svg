@@ -70,7 +70,7 @@
 <p>IFC 建筑模型绘制为其构件的着色等轴测视图：带有三角化或拉伸几何的墙、楼板和其他构件，放在模型指定的位置。报告会说明哪些内容没有显示：</p>
 <div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">IFC materials, object properties, units, georeferencing, and project hierarchy are not displayed; mesh geometry is shaded with a neutral preview style</code></pre></div>
 <h2 id="meshes">网格</h2>
-<p>OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。STL 绘制为高度中间处的截面：孔保持镂空，标签给出零件尺寸，该高度上不闭合的轮廓（网格在此处有缺口）以虚线绘制并作为警告报告。</p>
+<p>OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。STL 绘制为高度中间处的截面：孔保持镂空，标签给出零件尺寸，该高度上不闭合的轮廓（网格在此处有缺口）以虚线绘制并作为警告报告。整个网格也会检查：闭合网格在标签中给出体积，不闭合或内外翻转的网格因可能无法作为实体打印而给出警告。</p>
 <p><code>reverse</code> 可以反向转换：把一页 SVG 的闭合轮廓拉伸成可打印的闭合板（STL、OBJ、PLY 或 3MF），便于把标志或标牌变成零件。它的做法与 <code>docsvg fabricate</code> 相同：页面以毫米计量（按 SVG 声明的尺寸，否则按每英寸 96 px），y 与页面一样朝上，孔保持镂空，凹形轮廓不变形。<code>--thickness</code> 以毫米设定板的厚度（默认 3）；3MF 声明毫米，切片软件按正确尺寸读取。文字、图像和不闭合的线不会放入，并在警告中计数：</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse logo.svg <span class="hl-o">--output</span> logo.stl <span class="hl-o">--thickness</span> 2</code></pre></div>
 <p>需要核对尺寸、贯通孔和记录步骤的零件，请使用 <a href="guide-fabrication.html"><code>docsvg fabricate</code></a>。</p>
