@@ -535,7 +535,9 @@ This is a paragraph with [hyperlink text](https://example.com) and **strong emph
     // Verify inline formatting delimiters were cleaned
     assert!(svg_str.contains("Title with Bold and Code"));
     assert!(svg_str.contains("hyperlink text and strong emphasis"));
-    assert!(svg_str.contains("Bullet with inline_code() and strikethrough"));
+    assert!(svg_str.contains("Bullet with inline_code() and </tspan>"));
+    assert!(svg_str.contains("text-decoration=\"line-through\""));
+    assert!(svg_str.contains(">strikethrough</tspan>"));
     assert!(!svg_str.contains("**Bold**"));
     assert!(!svg_str.contains("[hyperlink text]("));
 

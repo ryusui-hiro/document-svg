@@ -1460,6 +1460,73 @@ impl Drawing {
     }
 }
 
+/// One SVG page as a solid plate for `docsvg reverse`, made the way
+/// `docsvg fabricate` makes its mesh: y turned up, holes kept open, each
+/// region triangulated with its holes, closed and wound outward.
+///
+/// The page is measured in millimetres: by the size its root declares, or
+/// else with CSS lengths at 96 px per inch. Text, images and open lines
+/// are left out and counted in the warnings.
+///
+/// # Errors
+///
+/// When the SVG cannot be read, has no closed outline, or its outlines
+/// cannot make a part (they cross, or a feature is thinner than 0.5 mm).
+pub fn svg_extrusion(bytes: &[u8], thickness_mm: f64) -> Result<(Mesh, Vec<String>)> {
+    if !thickness_mm.is_finite() || thickness_mm <= 0.0 {
+        return Err(Error::InvalidInput(
+            "the thickness must be a positive number of millimetres".into(),
+        ));
+    }
+    let mut source = tempfile::Builder::new().suffix(".svg").tempfile()?;
+    std::io::Write::write_all(source.as_file_mut(), bytes)?;
+    let options = PlanOptions {
+        assume_css_units: true,
+        thickness: thickness_mm,
+        skip_unusable: true,
+        exports: Vec::new(),
+        ..PlanOptions::default()
+    };
+    let document = plan(source.path(), &options)?;
+    let evaluation = evaluate(&document);
+    let mut warnings = Vec::new();
+    if document.frame.scale_status == ScaleStatus::Estimated {
+        warnings.push(
+            "the SVG does not declare a physical size, so its lengths were taken as CSS px (96 per inch) in millimetres"
+                .to_string(),
+        );
+    }
+    let skipped = document.outline.ignored.len()
+        + document
+            .outline
+            .contours
+            .iter()
+            .filter(|contour| !contour.closed)
+            .count();
+    if skipped > 0 {
+        warnings.push(format!(
+            "{skipped} item(s) were left out of the solid because they are not closed outlines (text, images or open lines)"
+        ));
+    }
+    let Some(model) = evaluation.model else {
+        let problems: Vec<String> = evaluation
+            .checks
+            .iter()
+            .filter(|check| check.severity == Severity::Error)
+            .map(|check| check.message.clone())
+            .collect();
+        return Err(Error::InvalidInput(format!(
+            "the SVG outlines cannot be made into a solid: {}",
+            if problems.is_empty() {
+                "no closed outline".to_string()
+            } else {
+                problems.join("; ")
+            }
+        )));
+    };
+    Ok((Mesh::build(&model), warnings))
+}
+
 /// Plan, optionally attach a proposal, and execute: one call for the
 /// command line and the MCP tool.
 pub fn fabricate(

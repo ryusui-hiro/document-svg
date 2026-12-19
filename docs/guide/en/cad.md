@@ -74,13 +74,13 @@ IFC materials, object properties, units, georeferencing, and project hierarchy a
 
 OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part's form is easy to read. Point-only PLY files keep their colours. STL is drawn as a cross-section through the middle of its height: holes stay open, the label gives the part's size, and outlines that do not close (a mesh with a gap at that height) are drawn dashed and reported as a warning.
 
-`reverse` can go the other way: SVG outlines are extruded into a printable mesh, which is handy for turning a logo or a sign into an STL:
+`reverse` can go the other way: the closed outlines of one SVG page are extruded into a closed, printable plate (STL, OBJ, PLY or 3MF), which is handy for turning a logo or a sign into a part. It is made the way `docsvg fabricate` makes its mesh: the page is measured in millimetres (by the size the SVG declares, or else at 96 px per inch), y points up as on the page, holes stay open, and concave outlines keep their shape. `--thickness` sets the plate's thickness in millimetres (3 by default); a 3MF declares millimetres so slicers scale it right. Text, images and open lines are left out and counted in a warning:
 
 ```bash
-docsvg reverse logo.svg --output logo.stl
+docsvg reverse logo.svg --output logo.stl --thickness 2
 ```
 
-The report says `SVG vector contours were extruded into a 3D printable STL triangle mesh`.
+For a part with checked dimensions, through holes and a recorded plan, use [`docsvg fabricate`](fabrication.md).
 
 ## Circuit boards and machining {#pcb}
 

@@ -10,7 +10,8 @@ use std::path::Path;
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::document::html::{
-    HtmlBlock, InlineHtmlImage, load_local_image_sources, render_blocks_to_pages,
+    HtmlBlock, HtmlTextBlockKind, InlineHtmlImage, STRIKE_END, STRIKE_START,
+    load_local_image_sources, render_blocks_to_pages, text_block,
 };
 use crate::error::{Error, Result};
 use crate::table::{TableAlign, TableData};
@@ -163,10 +164,10 @@ fn parse_markdown_blocks_inner(
             if hash_count <= 6 {
                 let rest = trimmed[hash_count..].trim();
                 if !rest.is_empty() || trimmed.chars().nth(hash_count) == Some(' ') {
-                    blocks.push(HtmlBlock::Heading {
-                        level: hash_count as u8,
-                        text: clean_markdown_inline(rest),
-                    });
+                    blocks.push(markdown_block(
+                        HtmlTextBlockKind::Heading(hash_count as u8),
+                        rest,
+                    ));
                     i += 1;
                     continue;
                 }
@@ -217,9 +218,10 @@ fn parse_markdown_blocks_inner(
                     break;
                 }
             }
-            blocks.push(HtmlBlock::Paragraph {
-                text: clean_markdown_inline(&join_soft_lines(&quote_lines)),
-            });
+            blocks.push(markdown_block(
+                HtmlTextBlockKind::Paragraph,
+                &join_soft_lines(&quote_lines),
+            ));
             continue;
         }
 
@@ -245,29 +247,33 @@ fn parse_markdown_blocks_inner(
             };
             i += 1;
             let text = list_item_text(text, &lines, &mut i);
-            blocks.push(HtmlBlock::ListItem {
-                bullet,
-                text: clean_markdown_inline(&text),
-            });
+            blocks.push(markdown_block(
+                HtmlTextBlockKind::ListItem { bullet },
+                &text,
+            ));
             continue;
         }
 
         if let Some((num, delimiter, text)) = ordered_list_marker(trimmed) {
             i += 1;
             let text = list_item_text(text, &lines, &mut i);
-            blocks.push(HtmlBlock::ListItem {
-                bullet: format!("{indent_prefix}{num}{delimiter} "),
-                text: clean_markdown_inline(&text),
-            });
+            blocks.push(markdown_block(
+                HtmlTextBlockKind::ListItem {
+                    bullet: format!("{indent_prefix}{num}{delimiter} "),
+                },
+                &text,
+            ));
             continue;
         }
 
         // 7. Definition list definition line (: Definition description)
         if let Some(def_text) = trimmed.strip_prefix(": ") {
-            blocks.push(HtmlBlock::ListItem {
-                bullet: format!("{indent_prefix}  • "),
-                text: clean_markdown_inline(def_text),
-            });
+            blocks.push(markdown_block(
+                HtmlTextBlockKind::ListItem {
+                    bullet: format!("{indent_prefix}  • "),
+                },
+                def_text,
+            ));
             i += 1;
             continue;
         }
@@ -278,10 +284,12 @@ fn parse_markdown_blocks_inner(
         {
             let label = &trimmed[2..colon_pos];
             let note_body = trimmed[colon_pos + 2..].trim();
-            blocks.push(HtmlBlock::ListItem {
-                bullet: format!("[{label}] "),
-                text: clean_markdown_inline(note_body),
-            });
+            blocks.push(markdown_block(
+                HtmlTextBlockKind::ListItem {
+                    bullet: format!("[{label}] "),
+                },
+                note_body,
+            ));
             i += 1;
             continue;
         }
@@ -328,10 +336,10 @@ fn parse_markdown_blocks_inner(
         }
 
         if is_setext {
-            blocks.push(HtmlBlock::Heading {
-                level: setext_level,
-                text: clean_markdown_inline(&join_soft_lines(&para_lines)),
-            });
+            blocks.push(markdown_block(
+                HtmlTextBlockKind::Heading(setext_level),
+                &join_soft_lines(&para_lines),
+            ));
         } else if !para_lines.is_empty() {
             push_markdown_paragraph_with_images(
                 &join_soft_lines(&para_lines),
@@ -344,9 +352,7 @@ fn parse_markdown_blocks_inner(
     }
 
     if blocks.is_empty() && !text.trim().is_empty() {
-        blocks.push(HtmlBlock::Paragraph {
-            text: clean_markdown_inline(text.trim()),
-        });
+        blocks.push(markdown_block(HtmlTextBlockKind::Paragraph, text.trim()));
     }
 
     Ok((blocks, warnings))
@@ -832,9 +838,13 @@ fn push_markdown_paragraph_with_images(
 }
 
 fn push_markdown_paragraph_fragment(text: &str, blocks: &mut Vec<HtmlBlock>) {
-    let text = clean_markdown_inline(text);
-    if !text.trim().is_empty() {
-        blocks.push(HtmlBlock::Paragraph { text });
+    let text = clean_markdown_inline_marked(text);
+    if !text
+        .replace([STRIKE_START, STRIKE_END], "")
+        .trim()
+        .is_empty()
+    {
+        blocks.push(text_block(HtmlTextBlockKind::Paragraph, text));
     }
 }
 
@@ -905,7 +915,24 @@ fn parse_pipe_row(line: &str) -> Vec<String> {
 }
 
 pub fn clean_markdown_inline(text: &str) -> String {
+    clean_inline(text, false)
+}
+
+/// Like [`clean_markdown_inline`], but `~~struck~~` text is kept between
+/// strike marks for [`text_block`], so it is drawn with a line through it.
+fn clean_markdown_inline_marked(text: &str) -> String {
+    clean_inline(text, true)
+}
+
+/// A paragraph, heading or list item of Markdown text, with `~~` kept as
+/// struck-through runs.
+fn markdown_block(kind: HtmlTextBlockKind, text: &str) -> HtmlBlock {
+    text_block(kind, clean_markdown_inline_marked(text))
+}
+
+fn clean_inline(text: &str, mark_strikes: bool) -> String {
     let mut out = String::with_capacity(text.len());
+    let mut strike_open: Option<usize> = None;
     let chars: Vec<char> = text.chars().collect();
     // Offset from `from` to the next `target`, from a table built once: a
     // fresh scan at every `[` made a line of unclosed brackets quadratic.
@@ -953,7 +980,7 @@ pub fn clean_markdown_inline(text: &str) -> String {
             {
                 let paren_end = bracket_end + 1 + close_paren;
                 let label: String = chars[i + 2..bracket_end].iter().collect();
-                out.push_str(&clean_markdown_inline(&label));
+                out.push_str(&clean_inline(&label, mark_strikes));
                 i = paren_end + 1;
                 continue;
             }
@@ -983,7 +1010,7 @@ pub fn clean_markdown_inline(text: &str) -> String {
             {
                 let paren_end = bracket_end + 1 + close_paren;
                 let label: String = chars[i + 1..bracket_end].iter().collect();
-                out.push_str(&clean_markdown_inline(&label));
+                out.push_str(&clean_inline(&label, mark_strikes));
                 i = paren_end + 1;
                 continue;
             }
@@ -1055,6 +1082,15 @@ pub fn clean_markdown_inline(text: &str) -> String {
 
         // Strikethrough: ~~
         if chars[i] == '~' && i + 1 < chars.len() && chars[i + 1] == '~' {
+            if mark_strikes {
+                match strike_open.take() {
+                    Some(_) => out.push(STRIKE_END),
+                    None => {
+                        strike_open = Some(out.len());
+                        out.push(STRIKE_START);
+                    }
+                }
+            }
             i += 2;
             continue;
         }
@@ -1081,12 +1117,64 @@ pub fn clean_markdown_inline(text: &str) -> String {
         i += 1;
     }
 
+    // A `~~` with no closing partner is dropped, as before, not struck.
+    if let Some(at) = strike_open {
+        out.remove(at);
+    }
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_strikes_become_struck_runs_and_lone_tildes_are_dropped() {
+        let blocks = parse_markdown_blocks(
+            "# Plan ~~A~~ B\n\nPay ~~100~~ 120\n\n- ship ~~May~~ June\n- a ~~ b\n",
+        )
+        .unwrap();
+        let runs = |block: &HtmlBlock| match block {
+            HtmlBlock::StyledText { runs, .. } => runs
+                .iter()
+                .map(|run| (run.text.clone(), run.style.line_through == Some(true)))
+                .collect::<Vec<_>>(),
+            other => panic!("expected styled runs, got {other:?}"),
+        };
+        assert!(matches!(
+            &blocks[0],
+            HtmlBlock::StyledText {
+                kind: HtmlTextBlockKind::Heading(1),
+                ..
+            }
+        ));
+        assert_eq!(
+            runs(&blocks[0]),
+            [
+                ("Plan ".into(), false),
+                ("A".into(), true),
+                (" B".into(), false)
+            ]
+        );
+        assert_eq!(
+            runs(&blocks[1]),
+            [
+                ("Pay ".into(), false),
+                ("100".into(), true),
+                (" 120".into(), false)
+            ]
+        );
+        assert_eq!(
+            runs(&blocks[2]),
+            [
+                ("ship ".into(), false),
+                ("May".into(), true),
+                (" June".into(), false)
+            ]
+        );
+        assert!(matches!(&blocks[3], HtmlBlock::ListItem { text, .. } if text == "a  b"));
+        assert_eq!(clean_markdown_inline("~~x~~ y"), "x y");
+    }
 
     #[test]
     fn decodes_numeric_and_named_character_references() {

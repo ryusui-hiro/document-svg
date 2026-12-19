@@ -113,6 +113,87 @@ pub enum HtmlTextBlockKind {
     ListItem { bullet: String },
 }
 
+/// Marks the start of struck-through text inside a block's plain text, while
+/// it is being parsed. A Unicode noncharacter, so it never comes from a
+/// document; [`text_block`] turns the marks into styled runs.
+pub(crate) const STRIKE_START: char = '\u{FDD0}';
+/// Marks the end of struck-through text; see [`STRIKE_START`].
+pub(crate) const STRIKE_END: char = '\u{FDD1}';
+
+/// A heading, paragraph or list item. Text with strike marks becomes styled
+/// runs, so the struck part is drawn with a line through it and reaches the
+/// model's text as `~~…~~`; text without them stays a plain block.
+pub(crate) fn text_block(kind: HtmlTextBlockKind, text: String) -> HtmlBlock {
+    if !text.contains([STRIKE_START, STRIKE_END]) {
+        return match kind {
+            HtmlTextBlockKind::Heading(level) => HtmlBlock::Heading { level, text },
+            HtmlTextBlockKind::Paragraph => HtmlBlock::Paragraph { text },
+            HtmlTextBlockKind::ListItem { bullet } => HtmlBlock::ListItem { bullet, text },
+        };
+    }
+    let mut runs: Vec<HtmlTextRun> = Vec::new();
+    let mut depth = 0usize;
+    let mut pending = String::new();
+    let flush = |runs: &mut Vec<HtmlTextRun>, pending: &mut String, struck: bool| {
+        let mut piece = std::mem::take(pending);
+        if runs
+            .last()
+            .is_some_and(|last| last.text.ends_with(char::is_whitespace))
+        {
+            piece = piece.trim_start().to_string();
+        }
+        if piece.is_empty() {
+            return;
+        }
+        let style = HtmlTextStyle {
+            line_through: struck.then_some(true),
+            ..HtmlTextStyle::default()
+        };
+        append_html_text_run(runs, &piece, &style);
+    };
+    for character in text.chars() {
+        match character {
+            STRIKE_START => {
+                flush(&mut runs, &mut pending, depth > 0);
+                depth += 1;
+            }
+            STRIKE_END => {
+                flush(&mut runs, &mut pending, depth > 0);
+                depth = depth.saturating_sub(1);
+            }
+            other => pending.push(other),
+        }
+    }
+    flush(&mut runs, &mut pending, depth > 0);
+    if let Some(last) = runs.last_mut() {
+        let trimmed = last.text.trim_end().len();
+        last.text.truncate(trimmed);
+    }
+    runs.retain(|run| !run.text.is_empty());
+    if !runs.iter().any(|run| run.style.line_through == Some(true)) {
+        let text: String = runs.into_iter().map(|run| run.text).collect();
+        return text_block(kind, text);
+    }
+    HtmlBlock::StyledText { kind, runs }
+}
+
+/// Whether an HTML element draws a line through its text: `<del>`, `<s>`,
+/// `<strike>`, or `text-decoration: line-through` in its `style`.
+fn strikes_through(name: &[u8], element: &quick_xml::events::BytesStart<'_>) -> bool {
+    matches!(name, b"del" | b"s" | b"strike")
+        || html_attribute(element, b"style").is_some_and(|style| {
+            style.split(';').any(|declaration| {
+                declaration
+                    .split_once(':')
+                    .is_some_and(|(property, value)| {
+                        let property = property.trim().to_ascii_lowercase();
+                        (property == "text-decoration" || property == "text-decoration-line")
+                            && value.to_ascii_lowercase().contains("line-through")
+                    })
+            })
+        })
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct InlineHtmlImage {
     pub href: String,
@@ -965,6 +1046,8 @@ fn parse_html_blocks_with_inline_images_impl(
     let mut current_text = String::new();
     let mut list_stack: Vec<usize> = Vec::new();
     let mut ignore_depth = 0usize;
+    // Depths in `current_tag` of open elements that strike their text through.
+    let mut strike_depths: Vec<usize> = Vec::new();
 
     let mut in_table = false;
     let mut in_th = false;
@@ -981,9 +1064,10 @@ fn parse_html_blocks_with_inline_images_impl(
     let flush_text = |blocks: &mut Vec<HtmlBlock>, current_text: &mut String| {
         let trimmed = current_text.trim();
         if !trimmed.is_empty() {
-            blocks.push(HtmlBlock::Paragraph {
-                text: trimmed.to_string(),
-            });
+            blocks.push(text_block(
+                HtmlTextBlockKind::Paragraph,
+                trimmed.to_string(),
+            ));
         }
         current_text.clear();
     };
@@ -1005,10 +1089,10 @@ fn parse_html_blocks_with_inline_images_impl(
                 } else {
                     "• ".to_string()
                 };
-                blocks.push(HtmlBlock::ListItem {
-                    bullet,
-                    text: trimmed.to_string(),
-                });
+                blocks.push(text_block(
+                    HtmlTextBlockKind::ListItem { bullet },
+                    trimmed.to_string(),
+                ));
             }
             current_text.clear();
         };
@@ -1159,6 +1243,9 @@ fn parse_html_blocks_with_inline_images_impl(
                                 "HTML nests elements deeper than {MAX_HTML_ELEMENT_DEPTH} levels"
                             )));
                         }
+                        if strikes_through(&name, e) {
+                            strike_depths.push(current_tag.len());
+                        }
                         current_tag.push(name);
                     }
                 }
@@ -1185,24 +1272,24 @@ fn parse_html_blocks_with_inline_images_impl(
 
                         match name {
                             b"h1" => {
-                                blocks.push(HtmlBlock::Heading { level: 1, text });
+                                blocks.push(text_block(HtmlTextBlockKind::Heading(1), text));
                                 current_text.clear();
                             }
                             b"h2" => {
-                                blocks.push(HtmlBlock::Heading { level: 2, text });
+                                blocks.push(text_block(HtmlTextBlockKind::Heading(2), text));
                                 current_text.clear();
                             }
                             b"h3" => {
-                                blocks.push(HtmlBlock::Heading { level: 3, text });
+                                blocks.push(text_block(HtmlTextBlockKind::Heading(3), text));
                                 current_text.clear();
                             }
                             b"h4" | b"h5" | b"h6" => {
-                                blocks.push(HtmlBlock::Heading { level: 4, text });
+                                blocks.push(text_block(HtmlTextBlockKind::Heading(4), text));
                                 current_text.clear();
                             }
                             b"p" | b"blockquote" => {
                                 if !text.is_empty() {
-                                    blocks.push(HtmlBlock::Paragraph { text });
+                                    blocks.push(text_block(HtmlTextBlockKind::Paragraph, text));
                                 }
                                 current_text.clear();
                             }
@@ -1213,16 +1300,18 @@ fn parse_html_blocks_with_inline_images_impl(
                             }
                             b"dt" => {
                                 if !text.is_empty() {
-                                    blocks.push(HtmlBlock::Heading { level: 4, text });
+                                    blocks.push(text_block(HtmlTextBlockKind::Heading(4), text));
                                 }
                                 current_text.clear();
                             }
                             b"dd" => {
                                 if !text.is_empty() {
-                                    blocks.push(HtmlBlock::ListItem {
-                                        bullet: "  • ".to_string(),
+                                    blocks.push(text_block(
+                                        HtmlTextBlockKind::ListItem {
+                                            bullet: "  • ".to_string(),
+                                        },
                                         text,
-                                    });
+                                    ));
                                 }
                                 current_text.clear();
                             }
@@ -1317,6 +1406,7 @@ fn parse_html_blocks_with_inline_images_impl(
 
                     if let Some(pos) = current_tag.iter().rposition(|t| t.as_slice() == name) {
                         current_tag.remove(pos);
+                        strike_depths.retain(|depth| *depth < pos);
                     }
                 }
                 Event::Empty(ref e) => {
@@ -1432,7 +1522,14 @@ fn parse_html_blocks_with_inline_images_impl(
                         if in_th || in_td {
                             append_html_text(&mut current_cell, &t, in_pre);
                         } else if !in_table {
+                            let struck = !in_pre && !strike_depths.is_empty();
+                            if struck {
+                                current_text.push(STRIKE_START);
+                            }
                             append_html_text(&mut current_text, &t, in_pre);
+                            if struck {
+                                current_text.push(STRIKE_END);
+                            }
                         }
                     }
                 }
@@ -1446,7 +1543,14 @@ fn parse_html_blocks_with_inline_images_impl(
                         if in_th || in_td {
                             current_cell.push_str(&decoded);
                         } else if !in_table {
-                            current_text.push_str(&decoded);
+                            let in_pre = current_tag.iter().any(|t| t.as_slice() == b"pre");
+                            if !in_pre && !strike_depths.is_empty() {
+                                current_text.push(STRIKE_START);
+                                current_text.push_str(&decoded);
+                                current_text.push(STRIKE_END);
+                            } else {
+                                current_text.push_str(&decoded);
+                            }
                         }
                     }
                 }
@@ -2793,6 +2897,71 @@ pub(crate) fn expand_tab_stops(text: &str, tab_size: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn struck_runs(block: &HtmlBlock) -> Vec<(String, bool)> {
+        match block {
+            HtmlBlock::StyledText { runs, .. } => runs
+                .iter()
+                .map(|run| (run.text.clone(), run.style.line_through == Some(true)))
+                .collect(),
+            other => panic!("expected styled runs, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn struck_through_html_becomes_struck_runs_and_the_rest_stays_plain() {
+        let blocks = parse_html_blocks(
+            r#"<h2>Terms <del>old</del></h2>
+            <p>Amount: <del>1,200</del> 1,350 <s>yen</s></p>
+            <ul><li><span style="color: red; text-decoration: line-through">gone</span> kept</li></ul>
+            <del><p>one</p><p>two</p></del>
+            <p>Plain</p><pre>a <del>b</del></pre>
+            <table><tr><td><del>cell</del></td></tr></table>"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            &blocks[0],
+            HtmlBlock::StyledText {
+                kind: HtmlTextBlockKind::Heading(2),
+                ..
+            }
+        ));
+        assert_eq!(
+            struck_runs(&blocks[0]),
+            [("Terms ".to_string(), false), ("old".to_string(), true)]
+        );
+        assert_eq!(
+            struck_runs(&blocks[1]),
+            [
+                ("Amount: ".to_string(), false),
+                ("1,200".to_string(), true),
+                (" 1,350 ".to_string(), false),
+                ("yen".to_string(), true),
+            ]
+        );
+        assert!(matches!(
+            &blocks[2],
+            HtmlBlock::StyledText {
+                kind: HtmlTextBlockKind::ListItem { .. },
+                ..
+            }
+        ));
+        assert_eq!(
+            struck_runs(&blocks[2]),
+            [("gone".to_string(), true), (" kept".to_string(), false)]
+        );
+        // A strike around whole paragraphs reaches each of them.
+        assert_eq!(struck_runs(&blocks[3]), [("one".to_string(), true)]);
+        assert_eq!(struck_runs(&blocks[4]), [("two".to_string(), true)]);
+        assert!(matches!(&blocks[5], HtmlBlock::Paragraph { text } if text == "Plain"));
+        assert!(matches!(&blocks[6], HtmlBlock::CodeBlock { text } if text == "a b"));
+        assert!(matches!(&blocks[7], HtmlBlock::Table(table) if table.headers == ["cell"]));
+        for block in &blocks {
+            if let HtmlBlock::Paragraph { text } | HtmlBlock::Heading { text, .. } = block {
+                assert!(!text.contains([STRIKE_START, STRIKE_END]));
+            }
+        }
+    }
 
     #[test]
     fn wraps_code_lines_wider_than_the_block_without_changing_them() {
