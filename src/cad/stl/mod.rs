@@ -32,6 +32,44 @@ struct Triangle {
     v3: Vec3,
 }
 
+/// Whether a mesh can print as a solid: the directed edges that do not meet
+/// exactly one opposite edge (zero for a closed mesh wound one way), and the
+/// signed volume it encloses (negative when its triangles face inward).
+struct MeshHealth {
+    unpaired_edges: usize,
+    /// In cubic millimetres; meaningful only when no edge is unpaired.
+    volume: f64,
+}
+
+impl MeshHealth {
+    fn of(triangles: &[Triangle]) -> Self {
+        let key = |v: Vec3| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()];
+        let mut edges: std::collections::HashMap<([u64; 3], [u64; 3]), usize> =
+            std::collections::HashMap::new();
+        let mut volume = 0.0;
+        for t in triangles {
+            let (a, b, c) = (key(t.v1), key(t.v2), key(t.v3));
+            if a == b || b == c || c == a {
+                continue;
+            }
+            for edge in [(a, b), (b, c), (c, a)] {
+                *edges.entry(edge).or_default() += 1;
+            }
+            volume += t.v1.x * (t.v2.y * t.v3.z - t.v2.z * t.v3.y)
+                - t.v1.y * (t.v2.x * t.v3.z - t.v2.z * t.v3.x)
+                + t.v1.z * (t.v2.x * t.v3.y - t.v2.y * t.v3.x);
+        }
+        let unpaired_edges = edges
+            .iter()
+            .filter(|((a, b), count)| **count != 1 || edges.get(&(*b, *a)) != Some(&1))
+            .count();
+        Self {
+            unpaired_edges,
+            volume: volume / 6.0,
+        }
+    }
+}
+
 pub(crate) fn convert<R: Read>(
     input: R,
     options: &ConvertOptions,
@@ -95,6 +133,18 @@ pub(crate) fn convert<R: Read>(
     // Slice at midpoint Z plane
     let slice_z = (min_z + max_z) / 2.0;
     let segments = slice_mesh(&triangles, slice_z);
+    let health = MeshHealth::of(&triangles);
+    if health.unpaired_edges > 0 {
+        warnings.push(format!(
+            "STL mesh has {} triangle edge(s) without a matching opposite edge: the mesh is not closed or its triangles are not wound the same way, so it may not print as a solid",
+            health.unpaired_edges
+        ));
+    } else if health.volume < 0.0 {
+        warnings.push(
+            "STL mesh is closed but its triangles face inward (it is inside out): slicers may refuse it or print it hollow"
+                .into(),
+        );
+    }
 
     let raw_w = (max_x - min_x).max(1.0);
     let raw_h = (max_y - min_y).max(1.0);
@@ -111,12 +161,20 @@ pub(crate) fn convert<R: Read>(
     let size = if triangles.is_empty() {
         String::new()
     } else {
-        format!(
+        let mut text = format!(
             " | Size: {:.2} x {:.2} x {:.2} mm",
             max_x - min_x,
             max_y - min_y,
             max_z - min_z
-        )
+        );
+        // Only a closed mesh encloses a volume.
+        if health.unpaired_edges == 0 {
+            text.push_str(&format!(
+                " | Volume: {:.2} cm³",
+                health.volume.abs() / 1000.0
+            ));
+        }
+        text
     };
 
     let map_pt = |x: f64, y: f64| -> (f64, f64) {
@@ -637,9 +695,14 @@ endsolid cube
         let mut sink = DummySink(Vec::new());
         let options = ConvertOptions::default();
         let warnings = convert(Cursor::new(stl_text), &options, &mut sink).expect("convert stl");
-        // Only the top and one side: the cut through the side is not closed.
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("open outline"), "{warnings:?}");
+        // Only the top and one side: neither the mesh nor the cut through
+        // the side is closed.
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].contains("may not print as a solid"),
+            "{warnings:?}"
+        );
+        assert!(warnings[1].contains("open outline"), "{warnings:?}");
         assert_eq!(sink.0.len(), 1);
         let page = &sink.0[0];
         assert_eq!(page.source_format, "stl");
@@ -694,7 +757,12 @@ endsolid cube
         let mut sink = DummySink(Vec::new());
         let options = ConvertOptions::default();
         let warnings = convert(Cursor::new(stl_bytes), &options, &mut sink).expect("convert stl");
-        assert!(warnings.is_empty());
+        // One loose triangle: read, and reported as not closed.
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("may not print as a solid"),
+            "{warnings:?}"
+        );
         assert_eq!(sink.0.len(), 1);
     }
 
@@ -721,7 +789,11 @@ endsolid cube
         let options = ConvertOptions::default();
         let warnings =
             convert(Cursor::new(bin_stl), &options, &mut sink).expect("convert binary stl");
-        assert!(warnings.is_empty());
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("may not print as a solid"),
+            "{warnings:?}"
+        );
         assert_eq!(sink.0.len(), 1);
     }
 
@@ -750,16 +822,22 @@ endsolid cube
                 });
             }
         }
-        for z in [0.0, z1] {
+        // The top faces up and the bottom down: a closed box wound outward.
+        for (z, up) in [(0.0, false), (z1, true)] {
+            let (p, q) = if up {
+                (v(x1, 0.0, z), v(0.0, y1, z))
+            } else {
+                (v(0.0, y1, z), v(x1, 0.0, z))
+            };
             tris.push(Triangle {
                 v1: v(0.0, 0.0, z),
-                v2: v(x1, 0.0, z),
+                v2: p,
                 v3: v(x1, y1, z),
             });
             tris.push(Triangle {
                 v1: v(0.0, 0.0, z),
                 v2: v(x1, y1, z),
-                v3: v(0.0, y1, z),
+                v3: q,
             });
         }
         tris
@@ -791,6 +869,63 @@ endsolid cube
             },
             _ => None,
         })
+    }
+
+    fn label_of(page: &Page) -> String {
+        page.nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Text { id, runs, .. } if id == "slice-label" => {
+                    Some(runs.iter().map(|run| run.text.as_str()).collect())
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_closed_mesh_gives_its_volume_and_an_inside_out_one_is_reported() {
+        let tris = box_split_at(30.0, 20.0, 10.0, 5.0);
+        let health = MeshHealth::of(&tris);
+        assert_eq!(health.unpaired_edges, 0);
+        assert!((health.volume - 6000.0).abs() < 1e-6, "{}", health.volume);
+        let mut sink = DummySink(Vec::new());
+        let warnings = convert(
+            Cursor::new(binary_stl(&tris)),
+            &ConvertOptions::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(label_of(&sink.0[0]).ends_with("| Volume: 6.00 cm³"));
+
+        let inside_out: Vec<Triangle> = tris
+            .iter()
+            .map(|t| Triangle {
+                v1: t.v1,
+                v2: t.v3,
+                v3: t.v2,
+            })
+            .collect();
+        let mut sink = DummySink(Vec::new());
+        let warnings = convert(
+            Cursor::new(binary_stl(&inside_out)),
+            &ConvertOptions::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("inside out"), "{warnings:?}");
+
+        let open = &tris[..tris.len() - 2];
+        let mut sink = DummySink(Vec::new());
+        convert(
+            Cursor::new(binary_stl(open)),
+            &ConvertOptions::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert!(!label_of(&sink.0[0]).contains("Volume"));
     }
 
     #[test]
@@ -853,16 +988,25 @@ endsolid cube
                     });
                 }
             }
-            for z in [0.0, 10.0] {
+            // The top faces up and the bottom down, so the tube is closed
+            // and wound outward.
+            for (z, up) in [(0.0, false), (10.0, true)] {
+                let (a, b, c, d) = (
+                    ring(20.0, i, z),
+                    ring(20.0, j, z),
+                    ring(12.0, j, z),
+                    ring(12.0, i, z),
+                );
+                let quad = if up { [a, b, c, d] } else { [a, d, c, b] };
                 tris.push(Triangle {
-                    v1: ring(20.0, i, z),
-                    v2: ring(20.0, j, z),
-                    v3: ring(12.0, j, z),
+                    v1: quad[0],
+                    v2: quad[1],
+                    v3: quad[2],
                 });
                 tris.push(Triangle {
-                    v1: ring(20.0, i, z),
-                    v2: ring(12.0, j, z),
-                    v3: ring(12.0, i, z),
+                    v1: quad[0],
+                    v2: quad[2],
+                    v3: quad[3],
                 });
             }
         }
@@ -906,8 +1050,12 @@ endsolid cube
             &mut sink,
         )
         .unwrap();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("1 open outline"), "{warnings:?}");
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].contains("may not print as a solid"),
+            "{warnings:?}"
+        );
+        assert!(warnings[1].contains("1 open outline"), "{warnings:?}");
         let page = &sink.0[0];
         assert!(slice_path(page).is_none());
         let open = page
