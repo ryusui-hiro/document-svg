@@ -261,7 +261,15 @@ pub struct ReverseOptions {
     /// one picture per page. Elements that cannot be rebuilt stay pictures;
     /// [`ReverseReport::editable`] counts both. Other output formats refuse it.
     pub editable: bool,
+    /// How thick STL, OBJ, PLY and 3MF output is, in millimetres
+    /// ([`DEFAULT_MESH_THICKNESS_MM`] when not given). Other output formats
+    /// refuse it.
+    pub thickness: Option<f64>,
 }
+
+/// The thickness of a 3D mesh written by `docsvg reverse` when none is
+/// given: the same plate `docsvg fabricate` makes.
+pub const DEFAULT_MESH_THICKNESS_MM: f64 = 3.0;
 
 impl Default for ReverseOptions {
     fn default() -> Self {
@@ -269,6 +277,7 @@ impl Default for ReverseOptions {
             max_input_bytes: 512 * 1024 * 1024,
             max_pages: 10_000,
             editable: false,
+            thickness: None,
         }
     }
 }
@@ -419,6 +428,21 @@ pub fn svg_to_document(
             "editable reconstruction applies to PPTX, DOCX, XLSX and draw.io output, not {format}"
         )));
     }
+    let is_mesh = matches!(
+        format,
+        ReverseFormat::Stl | ReverseFormat::Obj | ReverseFormat::Ply | ReverseFormat::ThreeMf
+    );
+    if options.thickness.is_some() && !is_mesh {
+        return Err(Error::InvalidInput(format!(
+            "a thickness applies to STL, OBJ, PLY and 3MF output, not {format}"
+        )));
+    }
+    let thickness = options.thickness.unwrap_or(DEFAULT_MESH_THICKNESS_MM);
+    if !thickness.is_finite() || thickness <= 0.0 {
+        return Err(Error::InvalidInput(
+            "the thickness must be a positive number of millimetres".into(),
+        ));
+    }
     let paths = collect_svg_paths(input, options.max_pages)?;
     if format.requires_single_page() && paths.len() != 1 {
         return Err(Error::InvalidInput(format!(
@@ -501,6 +525,7 @@ pub fn svg_to_document(
         .filter(|page| !page.diagrams.is_empty())
         .count();
     let mut editable = options.editable.then(EditableSummary::default);
+    let mut mesh_warnings: Vec<String> = Vec::new();
     if editable.is_some() {
         render_options.get_or_insert_with(system_render_options);
     }
@@ -554,30 +579,11 @@ pub fn svg_to_document(
             crate::cad::excellon::writer::write_svg_to_excellon(svg_str, &mut writer)?;
         }
         writer.flush()?;
-    } else if format == ReverseFormat::Stl {
-        let mut writer = BufWriter::new(temporary.as_file_mut());
-        for page in &pages {
-            let svg_str = std::str::from_utf8(&page.bytes)
-                .map_err(|e| Error::InvalidInput(format!("SVG is not valid UTF-8: {e}")))?;
-            crate::cad::stl::writer::write_svg_to_stl(svg_str, &mut writer)?;
-        }
-        writer.flush()?;
-    } else if format == ReverseFormat::Obj {
-        let mut writer = BufWriter::new(temporary.as_file_mut());
-        for page in &pages {
-            let svg_str = std::str::from_utf8(&page.bytes)
-                .map_err(|e| Error::InvalidInput(format!("SVG is not valid UTF-8: {e}")))?;
-            crate::cad::obj::writer::write_svg_to_obj(svg_str, &mut writer)?;
-        }
-        writer.flush()?;
-    } else if format == ReverseFormat::Ply {
-        let mut writer = BufWriter::new(temporary.as_file_mut());
-        for page in &pages {
-            let svg_str = std::str::from_utf8(&page.bytes)
-                .map_err(|e| Error::InvalidInput(format!("SVG is not valid UTF-8: {e}")))?;
-            crate::cad::ply::writer::write_svg_to_ply(svg_str, &mut writer)?;
-        }
-        writer.flush()?;
+    } else if is_mesh {
+        // Mesh formats take one page (`requires_single_page`).
+        let (bytes, notes) = page_mesh(format, &pages[0].bytes, thickness)?;
+        mesh_warnings = notes;
+        temporary.as_file_mut().write_all(&bytes)?;
     } else if format == ReverseFormat::Step {
         let mut writer = BufWriter::new(temporary.as_file_mut());
         for page in &pages {
@@ -586,12 +592,6 @@ pub fn svg_to_document(
             crate::cad::step::writer::write_svg_to_step(svg_str, &mut writer)?;
         }
         writer.flush()?;
-    } else if format == ReverseFormat::ThreeMf {
-        for page in &pages {
-            let svg_str = std::str::from_utf8(&page.bytes)
-                .map_err(|e| Error::InvalidInput(format!("SVG is not valid UTF-8: {e}")))?;
-            crate::cad::threemf::write_svg_to_threemf(svg_str, temporary.as_file_mut())?;
-        }
     } else if format == ReverseFormat::Iges {
         let mut writer = BufWriter::new(temporary.as_file_mut());
         for page in &pages {
@@ -833,18 +833,15 @@ pub fn svg_to_document(
             "SVG circles and drill pads were converted to Excellon NC drill commands"
                 .into(),
         ],
-        (ReverseFormat::Stl, _, _) => vec![
-            "SVG vector contours were extruded into a 3D printable STL triangle mesh"
-                .into(),
-        ],
-        (ReverseFormat::Obj, _, _) => vec![
-            "SVG vector contours were extruded into a 3D Wavefront OBJ polygonal mesh"
-                .into(),
-        ],
-        (ReverseFormat::Ply, _, _) => vec![
-            "SVG vector contours were extruded into a Stanford PLY 3D mesh"
-                .into(),
-        ],
+        (ReverseFormat::Stl, _, _) => vec![format!(
+            "SVG closed outlines were extruded {thickness} mm into a closed solid mesh, written as an STL (millimetres); y points up as on the page, holes stay open"
+        )],
+        (ReverseFormat::Obj, _, _) => vec![format!(
+            "SVG closed outlines were extruded {thickness} mm into a closed solid mesh, written as a Wavefront OBJ (millimetres); y points up as on the page, holes stay open"
+        )],
+        (ReverseFormat::Ply, _, _) => vec![format!(
+            "SVG closed outlines were extruded {thickness} mm into a closed solid mesh, written as a Stanford PLY (millimetres); y points up as on the page, holes stay open"
+        )],
         (ReverseFormat::Step, _, _) => vec![
             "SVG vector elements were converted to ISO 10303-21 STEP mechanical CAD wireframe entities"
                 .into(),
@@ -857,10 +854,9 @@ pub fn svg_to_document(
             "SVG vector polygons were converted to a VTK Legacy polygonal dataset"
                 .into(),
         ],
-        (ReverseFormat::ThreeMf, _, _) => vec![
-            "SVG vector contours were extruded into a 3MF 3D manufacturing package"
-                .into(),
-        ],
+        (ReverseFormat::ThreeMf, _, _) => vec![format!(
+            "SVG closed outlines were extruded {thickness} mm into a closed solid mesh, written as a 3MF package that declares millimetres; y points up as on the page, holes stay open"
+        )],
         (ReverseFormat::Iges, _, _) => vec![
             "SVG vector elements were converted to ANSI IGES mechanical CAD entities"
                 .into(),
@@ -904,6 +900,7 @@ pub fn svg_to_document(
     if let Some(summary) = &editable {
         warnings.extend(editable_warnings(format, summary, restored));
     }
+    warnings.extend(mesh_warnings);
     if scaled_pages > 0 {
         warnings.push(format!(
             "{scaled_pages} page(s) were scaled to fit the largest or smallest page {format} allows"
@@ -920,6 +917,101 @@ pub fn svg_to_document(
         warnings,
         editable,
     })
+}
+
+/// One page as a closed plate in the mesh format asked for, with the notes
+/// the extrusion made.
+#[cfg(not(target_arch = "wasm32"))]
+fn page_mesh(format: ReverseFormat, svg: &[u8], thickness: f64) -> Result<(Vec<u8>, Vec<String>)> {
+    let (mesh, notes) = crate::fabrication::svg_extrusion(svg, thickness)?;
+    let bytes = match format {
+        ReverseFormat::Stl => mesh_ascii_stl(&mesh).into_bytes(),
+        ReverseFormat::Obj => mesh_obj(&mesh).into_bytes(),
+        ReverseFormat::Ply => mesh_ply(&mesh).into_bytes(),
+        _ => mesh.to_3mf(crate::fabrication::Unit::Mm)?,
+    };
+    Ok((bytes, notes))
+}
+
+/// The plate is built by the fabrication module, which the WebAssembly
+/// build leaves out.
+#[cfg(target_arch = "wasm32")]
+fn page_mesh(
+    format: ReverseFormat,
+    _svg: &[u8],
+    _thickness: f64,
+) -> Result<(Vec<u8>, Vec<String>)> {
+    Err(Error::Unsupported(format!(
+        "{format} output is not available in the WebAssembly build"
+    )))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn facet_normal(mesh: &crate::fabrication::Mesh, triangle: &[usize; 3]) -> [f64; 3] {
+    let [a, b, c] = triangle.map(|i| mesh.vertices[i]);
+    let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if length > 0.0 {
+        n.map(|value| value / length)
+    } else {
+        [0.0, 0.0, 0.0]
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn mesh_ascii_stl(mesh: &crate::fabrication::Mesh) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("solid document_svg_extrusion\n");
+    for triangle in &mesh.triangles {
+        let n = facet_normal(mesh, triangle);
+        let _ = writeln!(out, "  facet normal {:.6e} {:.6e} {:.6e}", n[0], n[1], n[2]);
+        out.push_str("    outer loop\n");
+        for &i in triangle {
+            let v = mesh.vertices[i];
+            let _ = writeln!(out, "      vertex {:.4} {:.4} {:.4}", v[0], v[1], v[2]);
+        }
+        out.push_str("    endloop\n  endfacet\n");
+    }
+    out.push_str("endsolid document_svg_extrusion\n");
+    out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn mesh_obj(mesh: &crate::fabrication::Mesh) -> String {
+    use std::fmt::Write as _;
+    let mut out =
+        String::from("# document-svg reverse: millimetres, y up, z the thickness\no part\n");
+    for v in &mesh.vertices {
+        let _ = writeln!(out, "v {:.4} {:.4} {:.4}", v[0], v[1], v[2]);
+    }
+    for [a, b, c] in &mesh.triangles {
+        let _ = writeln!(out, "f {} {} {}", a + 1, b + 1, c + 1);
+    }
+    out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn mesh_ply(mesh: &crate::fabrication::Mesh) -> String {
+    use std::fmt::Write as _;
+    let mut out =
+        String::from("ply\nformat ascii 1.0\ncomment document-svg reverse: millimetres\n");
+    let _ = writeln!(out, "element vertex {}", mesh.vertices.len());
+    out.push_str("property float x\nproperty float y\nproperty float z\n");
+    let _ = writeln!(out, "element face {}", mesh.triangles.len());
+    out.push_str("property list uchar int vertex_indices\nend_header\n");
+    for v in &mesh.vertices {
+        let _ = writeln!(out, "{:.4} {:.4} {:.4}", v[0], v[1], v[2]);
+    }
+    for [a, b, c] in &mesh.triangles {
+        let _ = writeln!(out, "3 {a} {b} {c}");
+    }
+    out
 }
 
 /// fontdb can map the generic family to a name that is not installed
