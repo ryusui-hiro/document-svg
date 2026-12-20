@@ -172,7 +172,7 @@ impl PrintSummary {
             self.max = [f64::NEG_INFINITY; 3];
         }
         self.filament += length;
-        self.layers.insert((z * 1000.0).round() as i64);
+        self.layers.insert(layer_key(z));
         for (x, y) in [from, to] {
             for (k, v) in [x, y, z].into_iter().enumerate() {
                 self.min[k] = self.min[k].min(v);
@@ -652,142 +652,21 @@ pub(crate) fn convert<R: Read>(
         dash_offset: 0.0,
     };
 
-    for m in moves {
+    for m in &moves {
+        let d = move_path(m, &map_pt, scale);
         match m {
-            ToolpathMove::Rapid { from, to } => {
-                let p1 = map_pt(from.0, from.1);
-                let p2 = map_pt(to.0, to.1);
-                let d = format!(
-                    "M {} {} L {} {}",
-                    fmt_coord(p1.0),
-                    fmt_coord(p1.1),
-                    fmt_coord(p2.0),
-                    fmt_coord(p2.1)
-                );
-                rapid_nodes.push(Node::Path {
-                    id: String::new(),
-                    d,
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::None,
-                    stroke: rapid_stroke.clone(),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                });
-            }
+            ToolpathMove::Rapid { .. } => rapid_nodes.push(path_node(d, &rapid_stroke)),
             ToolpathMove::CutLine {
-                from,
-                to,
-                extrudes,
-                feature,
-                ..
-            } => {
-                let p1 = map_pt(from.0, from.1);
-                let p2 = map_pt(to.0, to.1);
-                let d = format!(
-                    "M {} {} L {} {}",
-                    fmt_coord(p1.0),
-                    fmt_coord(p1.1),
-                    fmt_coord(p2.0),
-                    fmt_coord(p2.1)
-                );
-                // In a print, a G1 that pushes no filament is a travel.
-                let travel = printing && extrudes != Some(true);
-                let node = |stroke: &Stroke| Node::Path {
-                    id: String::new(),
-                    d,
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::None,
-                    stroke: stroke.clone(),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                };
-                if travel {
-                    rapid_nodes.push(node(&rapid_stroke));
-                } else {
-                    cut_nodes.push((feature, node(&cut_stroke)));
-                }
+                extrudes, feature, ..
             }
-            ToolpathMove::CutArc {
-                from,
-                to,
-                cx,
-                cy,
-                clockwise,
-                extrudes,
-                feature,
-                ..
+            | ToolpathMove::CutArc {
+                extrudes, feature, ..
             } => {
-                let p1 = map_pt(from.0, from.1);
-                let p2 = map_pt(to.0, to.1);
-                let r = ((from.0 - cx).powi(2) + (from.1 - cy).powi(2)).sqrt() * scale;
-                // SVG Y is inverted, so CW in CNC (sweep 1) becomes CCW in SVG (sweep 0)
-                let sweep = if clockwise { 0 } else { 1 };
-                let dist = ((from.0 - to.0).powi(2) + (from.1 - to.1).powi(2)).sqrt();
-
-                let d = if dist < 1e-5 && r > 1e-5 {
-                    // Full 360-degree circle: two 180-degree arcs to avoid degenerate SVG arc
-                    let opp_x = 2.0 * cx - from.0;
-                    let opp_y = 2.0 * cy - from.1;
-                    let p_mid = map_pt(opp_x, opp_y);
-                    format!(
-                        "M {} {} A {} {} 0 0 {} {} {} A {} {} 0 0 {} {} {}",
-                        fmt_coord(p1.0),
-                        fmt_coord(p1.1),
-                        fmt_coord(r),
-                        fmt_coord(r),
-                        sweep,
-                        fmt_coord(p_mid.0),
-                        fmt_coord(p_mid.1),
-                        fmt_coord(r),
-                        fmt_coord(r),
-                        sweep,
-                        fmt_coord(p1.0),
-                        fmt_coord(p1.1)
-                    )
+                // In a print, a G1 that pushes no filament is a travel.
+                if printing && *extrudes != Some(true) {
+                    rapid_nodes.push(path_node(d, &rapid_stroke));
                 } else {
-                    let theta_1 = (from.1 - cy).atan2(from.0 - cx);
-                    let theta_2 = (to.1 - cy).atan2(to.0 - cx);
-                    let mut delta = if clockwise {
-                        theta_1 - theta_2
-                    } else {
-                        theta_2 - theta_1
-                    };
-                    while delta < 0.0 {
-                        delta += 2.0 * std::f64::consts::PI;
-                    }
-                    while delta >= 2.0 * std::f64::consts::PI {
-                        delta -= 2.0 * std::f64::consts::PI;
-                    }
-                    let large_arc = if delta > std::f64::consts::PI { 1 } else { 0 };
-                    format!(
-                        "M {} {} A {} {} 0 {} {} {} {}",
-                        fmt_coord(p1.0),
-                        fmt_coord(p1.1),
-                        fmt_coord(r),
-                        fmt_coord(r),
-                        large_arc,
-                        sweep,
-                        fmt_coord(p2.0),
-                        fmt_coord(p2.1)
-                    )
-                };
-                let travel = printing && extrudes != Some(true);
-                let node = |stroke: &Stroke| Node::Path {
-                    id: String::new(),
-                    d,
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::None,
-                    stroke: stroke.clone(),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                };
-                if travel {
-                    rapid_nodes.push(node(&rapid_stroke));
-                } else {
-                    cut_nodes.push((feature, node(&cut_stroke)));
+                    cut_nodes.push((*feature, path_node(d, &cut_stroke)));
                 }
             }
         }
@@ -951,7 +830,317 @@ pub(crate) fn convert<R: Read>(
     }
 
     sink.consume(page)?;
+
+    // A print of more than one layer: a page for each layer, or for an even
+    // spread of them, drawn on the same canvas as the whole print.
+    if printing && print.layers.len() > 1 {
+        let layers: Vec<i64> = print.layers.iter().copied().collect();
+        let room = MAX_LAYER_PAGES.min(options.max_pages.saturating_sub(1));
+        let picks = pick_layers(layers.len(), room);
+        let frame = LayerFrame {
+            page_w,
+            page_h,
+            scale,
+            map: &map_pt,
+            by_feature: print_has_features(&moves),
+        };
+        for (index, &pick) in picks.iter().enumerate() {
+            let previous = pick.checked_sub(1).map(|k| layers[k]);
+            sink.consume(layer_page(
+                index + 2,
+                &moves,
+                (pick + 1, layers.len()),
+                layers[pick],
+                previous,
+                &frame,
+            ))?;
+        }
+        if picks.len() < layers.len() {
+            warnings.push(format!(
+                "the print has {} layers; layer pages show {} of them, the first, the last and an even spread between",
+                layers.len(),
+                picks.len()
+            ));
+        }
+    }
     Ok(warnings)
+}
+
+/// The most pages a print's layers get after its overview.
+const MAX_LAYER_PAGES: usize = 12;
+
+/// Which of `count` layers get a page when there is room for `room`: all of
+/// them, or the first, the last and an even spread between.
+fn pick_layers(count: usize, room: usize) -> Vec<usize> {
+    if room == 0 {
+        return Vec::new();
+    }
+    if count <= room {
+        return (0..count).collect();
+    }
+    if room == 1 {
+        return vec![0];
+    }
+    let mut picks: Vec<usize> = (0..room)
+        .map(|i| (i * (count - 1) + (room - 1) / 2) / (room - 1))
+        .collect();
+    picks.dedup();
+    picks
+}
+
+fn layer_key(z: f64) -> i64 {
+    (z * 1000.0).round() as i64
+}
+
+fn print_has_features(moves: &[ToolpathMove]) -> bool {
+    moves.iter().any(|m| {
+        matches!(
+            m,
+            ToolpathMove::CutLine {
+                extrudes: Some(true),
+                feature: Some(_),
+                ..
+            } | ToolpathMove::CutArc {
+                extrudes: Some(true),
+                feature: Some(_),
+                ..
+            }
+        )
+    })
+}
+
+/// What every layer page shares with the overview.
+struct LayerFrame<'a> {
+    page_w: f64,
+    page_h: f64,
+    scale: f64,
+    map: &'a dyn Fn(f64, f64) -> (f64, f64),
+    by_feature: bool,
+}
+
+/// One layer of a print: the filament laid at `z`, coloured as in the
+/// overview, over the layer below in grey.
+fn layer_page(
+    number: usize,
+    moves: &[ToolpathMove],
+    (ordinal, total): (usize, usize),
+    z: i64,
+    below: Option<i64>,
+    frame: &LayerFrame<'_>,
+) -> Page {
+    let mut page = Page::new(number, frame.page_w, frame.page_h, "gcode");
+    page.title = format!("3D Print Layer {ordinal} of {total}");
+    page.nodes.push(Node::Path {
+        id: "cam-workspace".into(),
+        d: format!(
+            "M 0 0 L {} 0 L {} {} L 0 {} Z",
+            fmt_coord(frame.page_w),
+            fmt_coord(frame.page_w),
+            fmt_coord(frame.page_h),
+            fmt_coord(frame.page_h)
+        ),
+        fill_rule: "nonzero".into(),
+        fill: Paint::solid("#18181b"),
+        stroke: Stroke::default(),
+        transform: IDENTITY,
+        clip_id: None,
+        meta: SourceMeta {
+            semantic_role: "cam:workspace".into(),
+            ..Default::default()
+        },
+    });
+    let stroke = |colour: &str| Stroke {
+        paint: Paint::solid(colour),
+        width: 1.75,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        miter_limit: 4.0,
+        dash_array: Vec::new(),
+        dash_offset: 0.0,
+    };
+    let mut below_nodes = Vec::new();
+    let mut layer_nodes = Vec::new();
+    let mut filament = 0usize;
+    for m in moves {
+        let (at, feature) = match m {
+            ToolpathMove::CutLine {
+                z,
+                extrudes: Some(true),
+                feature,
+                ..
+            }
+            | ToolpathMove::CutArc {
+                z,
+                extrudes: Some(true),
+                feature,
+                ..
+            } => (layer_key(*z), *feature),
+            _ => continue,
+        };
+        if at == z {
+            let colour = if frame.by_feature {
+                feature.unwrap_or(Feature::Other).colour()
+            } else {
+                "#f97316"
+            };
+            filament += 1;
+            layer_nodes.push(path_node(
+                move_path(m, frame.map, frame.scale),
+                &stroke(colour),
+            ));
+        } else if Some(at) == below {
+            below_nodes.push(path_node(
+                move_path(m, frame.map, frame.scale),
+                &stroke("#52525b"),
+            ));
+        }
+    }
+    for (id, role, nodes) in [
+        ("layer-below", "gcode:layer-below", below_nodes),
+        ("layer-extrusion", "gcode:layer", layer_nodes),
+    ] {
+        if !nodes.is_empty() {
+            page.nodes.push(Node::Group {
+                id: id.into(),
+                nodes,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta {
+                    semantic_role: role.into(),
+                    ..Default::default()
+                },
+            });
+        }
+    }
+    page.nodes.push(Node::Text {
+        id: "layer-summary".into(),
+        x: 20.0,
+        y: frame.page_h - 20.0,
+        runs: vec![TextRun {
+            text: format!(
+                "Layer {ordinal} of {total} | Z: {:.2} mm | Moves laying filament: {filament}{}",
+                z as f64 / 1000.0,
+                if below.is_some() {
+                    " | Grey: the layer below"
+                } else {
+                    ""
+                }
+            ),
+            font_family: "monospace, monospace".into(),
+            font_size: 14.0,
+            bold: true,
+            italic: false,
+            fill: Paint::solid("#94a3b8"),
+            baseline_shift: 0.0,
+            glyph_x_offsets: Vec::new(),
+            target_advance: None,
+            underline: false,
+            line_through: false,
+        }],
+        anchor: TextAnchor::Start,
+        transform: IDENTITY,
+        opacity: 1.0,
+        stroke: Stroke::default(),
+        clip_id: None,
+        meta: SourceMeta {
+            semantic_role: "gcode:layer-summary".into(),
+            ..Default::default()
+        },
+    });
+    page
+}
+
+fn path_node(d: String, stroke: &Stroke) -> Node {
+    Node::Path {
+        id: String::new(),
+        d,
+        fill_rule: "nonzero".into(),
+        fill: Paint::None,
+        stroke: stroke.clone(),
+        transform: IDENTITY,
+        clip_id: None,
+        meta: SourceMeta::default(),
+    }
+}
+
+/// A move as SVG path data on the page.
+fn move_path(m: &ToolpathMove, map_pt: &dyn Fn(f64, f64) -> (f64, f64), scale: f64) -> String {
+    match *m {
+        ToolpathMove::Rapid { from, to } | ToolpathMove::CutLine { from, to, .. } => {
+            let p1 = map_pt(from.0, from.1);
+            let p2 = map_pt(to.0, to.1);
+            format!(
+                "M {} {} L {} {}",
+                fmt_coord(p1.0),
+                fmt_coord(p1.1),
+                fmt_coord(p2.0),
+                fmt_coord(p2.1)
+            )
+        }
+        ToolpathMove::CutArc {
+            from,
+            to,
+            cx,
+            cy,
+            clockwise,
+            ..
+        } => {
+            let p1 = map_pt(from.0, from.1);
+            let p2 = map_pt(to.0, to.1);
+            let r = ((from.0 - cx).powi(2) + (from.1 - cy).powi(2)).sqrt() * scale;
+            // SVG Y is inverted, so CW in CNC (sweep 1) becomes CCW in SVG (sweep 0)
+            let sweep = if clockwise { 0 } else { 1 };
+            let dist = ((from.0 - to.0).powi(2) + (from.1 - to.1).powi(2)).sqrt();
+            if dist < 1e-5 && r > 1e-5 {
+                // Full 360-degree circle: two 180-degree arcs to avoid degenerate SVG arc
+                let opp_x = 2.0 * cx - from.0;
+                let opp_y = 2.0 * cy - from.1;
+                let p_mid = map_pt(opp_x, opp_y);
+                format!(
+                    "M {} {} A {} {} 0 0 {} {} {} A {} {} 0 0 {} {} {}",
+                    fmt_coord(p1.0),
+                    fmt_coord(p1.1),
+                    fmt_coord(r),
+                    fmt_coord(r),
+                    sweep,
+                    fmt_coord(p_mid.0),
+                    fmt_coord(p_mid.1),
+                    fmt_coord(r),
+                    fmt_coord(r),
+                    sweep,
+                    fmt_coord(p1.0),
+                    fmt_coord(p1.1)
+                )
+            } else {
+                let theta_1 = (from.1 - cy).atan2(from.0 - cx);
+                let theta_2 = (to.1 - cy).atan2(to.0 - cx);
+                let mut delta = if clockwise {
+                    theta_1 - theta_2
+                } else {
+                    theta_2 - theta_1
+                };
+                while delta < 0.0 {
+                    delta += 2.0 * std::f64::consts::PI;
+                }
+                while delta >= 2.0 * std::f64::consts::PI {
+                    delta -= 2.0 * std::f64::consts::PI;
+                }
+                let large_arc = if delta > std::f64::consts::PI { 1 } else { 0 };
+                format!(
+                    "M {} {} A {} {} 0 {} {} {} {}",
+                    fmt_coord(p1.0),
+                    fmt_coord(p1.1),
+                    fmt_coord(r),
+                    fmt_coord(r),
+                    large_arc,
+                    sweep,
+                    fmt_coord(p2.0),
+                    fmt_coord(p2.1)
+                )
+            }
+        }
+    }
 }
 
 fn strip_comments(line: &str) -> String {
@@ -1089,7 +1278,7 @@ M02
         let warnings =
             convert(Cursor::new(gcode), &ConvertOptions::default(), &mut sink).expect("convert");
         assert!(warnings.is_empty(), "{warnings:?}");
-        sink.0.pop().unwrap()
+        sink.0.remove(0)
     }
 
     #[test]
@@ -1189,6 +1378,68 @@ M02
         let work = group(&page, "extrusion-toolpath").unwrap();
         assert!(work.iter().all(|node| matches!(node, Node::Path { .. })));
         assert!(group(&page, "feature-legend").is_none());
+    }
+
+    fn convert_pages(gcode: &str) -> (Vec<Page>, Vec<String>) {
+        let mut sink = DummySink(Vec::new());
+        let warnings =
+            convert(Cursor::new(gcode), &ConvertOptions::default(), &mut sink).expect("convert");
+        (sink.0, warnings)
+    }
+
+    #[test]
+    fn a_print_of_several_layers_gets_a_page_for_each_with_the_layer_below_in_grey() {
+        let (pages, warnings) = convert_pages(
+            "G21\nG90\nM83\nG1 Z0.2\nG1 X10 Y0 E1\nG1 X10 Y10 E1\nG1 Z0.4\nG1 X0 Y0\n\
+             G1 X5 Y0 E1\nG1 Z0.6\nG1 X5 Y5 E1\n",
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(pages.len(), 4);
+        assert_eq!(pages[0].title, "3D Print Toolpath");
+        assert_eq!(pages[2].title, "3D Print Layer 2 of 3");
+        assert_eq!(group(&pages[1], "layer-extrusion").unwrap().len(), 2);
+        assert!(group(&pages[1], "layer-below").is_none());
+        assert_eq!(group(&pages[2], "layer-extrusion").unwrap().len(), 1);
+        assert_eq!(group(&pages[2], "layer-below").unwrap().len(), 2);
+        // Travels stay on the overview only.
+        assert!(group(&pages[2], "travel-moves").is_none());
+        let summary = pages[3]
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Text { id, runs, .. } if id == "layer-summary" => Some(runs[0].text.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(
+            summary.starts_with("Layer 3 of 3 | Z: 0.60 mm"),
+            "{summary}"
+        );
+    }
+
+    #[test]
+    fn a_tall_print_gets_an_even_spread_of_layer_pages_and_one_layer_none() {
+        let mut gcode = String::from("G21\nG90\nM83\n");
+        for layer in 1..=40 {
+            gcode.push_str(&format!(
+                "G1 Z{:.1}\nG1 X{layer} Y{layer} E1\n",
+                layer as f64 * 0.2
+            ));
+        }
+        let (pages, warnings) = convert_pages(&gcode);
+        assert_eq!(pages.len(), 1 + MAX_LAYER_PAGES);
+        assert_eq!(pages[1].title, "3D Print Layer 1 of 40");
+        assert_eq!(pages[MAX_LAYER_PAGES].title, "3D Print Layer 40 of 40");
+        assert!(warnings[0].contains("40 layers"), "{warnings:?}");
+        assert_eq!(pick_layers(5, 12), [0, 1, 2, 3, 4]);
+        assert_eq!(pick_layers(40, 1), [0]);
+        assert!(pick_layers(40, 0).is_empty());
+
+        let (pages, _) = convert_pages("G21\nG90\nM83\nG1 Z0.2\nG1 X10 Y0 E1\n");
+        assert_eq!(pages.len(), 1);
+        let (pages, _) =
+            convert_pages("G21 G90\nG0 X10 Y10\nG1 Z-1\nG1 X20 Y10 F300\nG1 Z-2\nG1 X30 Y10\n");
+        assert_eq!(pages.len(), 1, "a CNC program is one page");
     }
 
     #[test]

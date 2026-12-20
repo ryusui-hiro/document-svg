@@ -43,7 +43,14 @@ pub(crate) fn convert(
             .iter()
             .all(|l| l.starts_with('|') && l.contains('|'));
 
-    if is_pure_table && let Ok(table) = crate::table::parse_markdown_table(&text) {
+    if is_pure_table && let Ok(mut table) = crate::table::parse_markdown_table(&text) {
+        for cell in table
+            .headers
+            .iter_mut()
+            .chain(table.rows.iter_mut().flatten())
+        {
+            *cell = mark_tilde_strikes(cell);
+        }
         let page = crate::table::layout_and_render_table(&table, options)?;
         sink.consume(page)?;
         return Ok(encoding_note.into_iter().collect());
@@ -910,7 +917,7 @@ fn parse_embedded_table(lines: &[&str]) -> Result<TableData> {
 fn parse_pipe_row(line: &str) -> Vec<String> {
     crate::table::split_markdown_row(line)
         .into_iter()
-        .map(|cell| clean_markdown_inline(cell.trim()))
+        .map(|cell| clean_markdown_inline_marked(cell.trim()))
         .collect()
 }
 
@@ -928,6 +935,34 @@ fn clean_markdown_inline_marked(text: &str) -> String {
 /// struck-through runs.
 fn markdown_block(kind: HtmlTextBlockKind, text: &str) -> HtmlBlock {
     text_block(kind, clean_markdown_inline_marked(text))
+}
+
+/// A table cell whose `~~struck~~` pairs are turned into strike marks, the
+/// rest left as written. A cell with inline code is left alone, since `~~`
+/// may be part of the code.
+fn mark_tilde_strikes(cell: &str) -> String {
+    if cell.contains('`') || cell.matches("~~").count() < 2 {
+        return cell.to_string();
+    }
+    let pieces: Vec<&str> = cell.split("~~").collect();
+    let pairs = (pieces.len() - 1) / 2;
+    let mut out = String::with_capacity(cell.len());
+    for (index, piece) in pieces.iter().enumerate() {
+        if index > 0 {
+            let marker = index - 1;
+            if marker < pairs * 2 {
+                out.push(if marker % 2 == 0 {
+                    STRIKE_START
+                } else {
+                    STRIKE_END
+                });
+            } else {
+                out.push_str("~~");
+            }
+        }
+        out.push_str(piece);
+    }
+    out
 }
 
 fn clean_inline(text: &str, mark_strikes: bool) -> String {
@@ -1127,6 +1162,26 @@ fn clean_inline(text: &str, mark_strikes: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn struck_table_cells_keep_their_strike_marks() {
+        let blocks = parse_markdown_blocks(
+            "Intro\n\n| Item | Price |\n|---|---:|\n| ~~Old~~ | ~~1,200~~ 1,350 |\n| `a~~b~~` | 5 |\n",
+        )
+        .unwrap();
+        let table = blocks
+            .iter()
+            .find_map(|block| match block {
+                HtmlBlock::Table(table) => Some(table),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(table.rows[0][0], "\u{FDD0}Old\u{FDD1}");
+        assert_eq!(table.rows[0][1], "\u{FDD0}1,200\u{FDD1} 1,350");
+        assert_eq!(mark_tilde_strikes("~~a~~ b ~~c"), "\u{FDD0}a\u{FDD1} b ~~c");
+        assert_eq!(mark_tilde_strikes("`x ~~y~~`"), "`x ~~y~~`");
+        assert_eq!(mark_tilde_strikes("no marks"), "no marks");
+    }
 
     #[test]
     fn markdown_strikes_become_struck_runs_and_lone_tildes_are_dropped() {
