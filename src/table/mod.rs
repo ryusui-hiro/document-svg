@@ -898,14 +898,16 @@ pub fn layout_and_render_table(table: &TableData, _options: &ConvertOptions) -> 
             id: String::new(),
             x: text_x,
             y: text_y,
-            runs: vec![TextRun {
-                text: sanitize_cell_text(header),
-                font_size: header_font_size,
-                font_family: "Helvetica, Arial, sans-serif".to_string(),
-                bold: true,
-                fill: Paint::solid("#0f172a"),
-                ..Default::default()
-            }],
+            runs: cell_runs(
+                header,
+                TextRun {
+                    font_size: header_font_size,
+                    font_family: "Helvetica, Arial, sans-serif".to_string(),
+                    bold: true,
+                    fill: Paint::solid("#0f172a"),
+                    ..Default::default()
+                },
+            ),
             anchor,
             transform: IDENTITY,
             opacity: 1.0,
@@ -939,13 +941,15 @@ pub fn layout_and_render_table(table: &TableData, _options: &ConvertOptions) -> 
                     id: String::new(),
                     x: text_x,
                     y: text_y,
-                    runs: vec![TextRun {
-                        text: sanitize_cell_text(cell),
-                        font_size,
-                        font_family: "Helvetica, Arial, sans-serif".to_string(),
-                        fill: Paint::solid("#334155"),
-                        ..Default::default()
-                    }],
+                    runs: cell_runs(
+                        cell,
+                        TextRun {
+                            font_size,
+                            font_family: "Helvetica, Arial, sans-serif".to_string(),
+                            fill: Paint::solid("#334155"),
+                            ..Default::default()
+                        },
+                    ),
                     anchor,
                     transform: IDENTITY,
                     opacity: 1.0,
@@ -1136,6 +1140,28 @@ fn cell_text_is_truncated(text: &str) -> bool {
         .take(MAX_RENDERED_CELL_CHARS + 1)
         .count()
         > MAX_RENDERED_CELL_CHARS
+}
+
+/// A cell's text as runs like `base`: one run, or, where a Markdown table
+/// struck part of it through, the struck parts with a line through them.
+fn cell_runs(cell: &str, base: TextRun) -> Vec<TextRun> {
+    let text = sanitize_cell_text(cell);
+    let segments = crate::document::html::strike_segments(&text);
+    if segments.iter().all(|(_, struck)| !struck) {
+        let plain: String = segments.into_iter().map(|(text, _)| text).collect();
+        return vec![TextRun {
+            text: plain,
+            ..base
+        }];
+    }
+    segments
+        .into_iter()
+        .map(|(text, struck)| TextRun {
+            text,
+            line_through: struck,
+            ..base.clone()
+        })
+        .collect()
 }
 
 fn sanitize_cell_text(text: &str) -> String {

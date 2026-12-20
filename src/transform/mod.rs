@@ -510,19 +510,11 @@ fn round_numbers_in_str<'a>(s: &'a str, precision: usize) -> Cow<'a, str> {
                 && val.is_finite()
                 && (val == 0.0 || (1e-12..1e15).contains(&val.abs()))
             {
-                let formatted = format!("{val:.precision$}");
-                let trimmed = if formatted.contains('.') {
-                    formatted.trim_end_matches('0').trim_end_matches('.')
-                } else {
-                    &formatted
-                };
-                let normalized = if trimmed.is_empty() || trimmed == "-0" {
-                    "0"
-                } else {
-                    trimmed
-                };
+                // The spelling every SVG writer here shares: half away from
+                // zero, no trailing zeroes, never `-0`.
+                let normalized = crate::svg::number(val, precision);
                 if normalized != raw {
-                    rounded = Some(normalized.to_string());
+                    rounded = Some(normalized);
                 }
             }
 
@@ -1296,5 +1288,59 @@ mod monochrome_tests {
         assert_eq!(format_coord(-0.0), "0");
         assert_eq!(format_coord(-0.000_000_1), "0");
         assert_eq!(format_coord(f64::NAN), "0");
+    }
+}
+
+#[cfg(test)]
+mod precision_tests {
+    use super::round_numbers_in_str;
+
+    fn rounded(text: &str, precision: usize) -> String {
+        round_numbers_in_str(text, precision).into_owned()
+    }
+
+    #[test]
+    fn precision_writes_numbers_the_way_every_svg_writer_does() {
+        // Ordinary values: rounded, trailing zeroes and the point dropped.
+        assert_eq!(rounded("10.123 10.50 3.000", 2), "10.12 10.5 3");
+        assert_eq!(rounded("1.5e1 2.5E-1 1e2", 2), "15 0.25 100");
+        assert_eq!(rounded(".5 -.25 +1.50", 2), "0.5 -0.25 1.5");
+        // Never `-0`.
+        assert_eq!(rounded("-0.0 -0.004 -0.4", 2), "0 0 -0.4");
+        assert_eq!(rounded("-0.4", 0), "0");
+    }
+
+    #[test]
+    fn a_number_halfway_between_two_steps_rounds_away_from_zero() {
+        // Before the shared writer these went to the even neighbour:
+        // `0 2 2 0 -2` and `0.12 0.32812`.
+        assert_eq!(rounded("0.5 1.5 2.5 -0.5 -2.5", 0), "1 2 3 -1 -3");
+        assert_eq!(rounded("0.125", 2), "0.13");
+        assert_eq!(rounded("0.328125", 5), "0.32813");
+        // Written as a half in decimal, a hair below it in binary: these
+        // went down (`0.1 2.67 105.19797`) and now go up.
+        assert_eq!(rounded("0.15", 1), "0.2");
+        assert_eq!(rounded("2.675", 2), "2.68");
+        assert_eq!(rounded("105.197975", 5), "105.19798");
+        // Not every such number: the product has to land on the half.
+        assert_eq!(rounded("1.005", 2), "1");
+        // A path whose numbers a decimal point alone separates stays two numbers.
+        assert_eq!(rounded("M1.5.5", 0), "M2 1");
+    }
+
+    #[test]
+    fn precision_leaves_alone_what_it_always_left_alone() {
+        // Whole numbers without a point or an exponent are not rewritten.
+        assert_eq!(rounded("M10 20L-30 +40", 1), "M10 20L-30 +40");
+        // Too small, too large or not finite: the text stays as it was.
+        assert_eq!(rounded("1e-13 1e15 1e999", 3), "1e-13 1e15 1e999");
+        // Twelve decimals at most, and large values keep their digits.
+        assert_eq!(rounded("0.30000000000000004", 12), "0.3");
+        assert_eq!(rounded("123456789012345.67", 3), "123456789012345.672");
+        // Words around the numbers are copied as they are.
+        assert_eq!(
+            rounded("rotate(2.50 1.234 5.678) scale(1.0)", 1),
+            "rotate(2.5 1.2 5.7) scale(1)"
+        );
     }
 }
