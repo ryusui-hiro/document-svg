@@ -79,7 +79,7 @@ docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6m
 | `frameUnit`、`origin` | 操作记录的单位和原点 |
 | `placedAxes`、`metresPerUnit` | glTF 各轴的来源（`["x", "z", "-y"]`）和比例：glTF = (x, z, −y) × `metresPerUnit` |
 
-要回到操作记录的坐标系，取 (x, −z, y) 再除以 `metresPerUnit`。这是旋转而非镜像，因此面的顶点顺序不变，法向仍朝外。文件只含一个由位置和索引组成的网格，没有外部 URI、扩展、材质、纹理、法线或动画。docsvg 的测试按测试能检查的 glTF 2.0 规则（文件头、块长度与填充、缓冲区和视图长度、访问器 min/max、索引范围）检查文件，并独立回读；CI 不运行 Khronos glTF Validator 和 Blender。
+要回到操作记录的坐标系，取 (x, −z, y) 再除以 `metresPerUnit`。这是旋转而非镜像，因此面的顶点顺序不变，法向仍朝外。文件只含一个由位置和索引组成的网格，没有外部 URI、扩展、材质、纹理、法线或动画。docsvg 的测试按测试能检查的 glTF 2.0 规则（文件头、块长度与填充、缓冲区和视图长度、访问器 min/max、索引范围）检查文件，并独立回读；CI 还会把测试用的板以 mm、英寸和改变厚度后重新生成三种方式导出，用 Khronos glTF Validator 检查，要求没有错误和警告（`scripts/validate-glb.cjs`）。未检查在 Blender 中的导入。
 
 ## 尺寸、单位与坐标轴 {#units}
 
