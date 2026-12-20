@@ -795,3 +795,78 @@ fn adapters_are_checked_not_trusted() {
             .contains("model unavailable")
     );
 }
+
+#[test]
+fn smil_numbers_use_the_shared_svg_spelling() {
+    // At most six decimals, no trailing zeroes.
+    assert_eq!(smil::num(0.25), "0.25");
+    assert_eq!(smil::num(90.0), "90");
+    assert_eq!(smil::num(-12.5), "-12.5");
+    assert_eq!(smil::num(12345.678), "12345.678");
+    // Before: every digit of the shortest spelling
+    // (`0.3333333333333333`, `0.30000000000000004`, `1.23456789`).
+    assert_eq!(smil::num(1.0 / 3.0), "0.333333");
+    assert_eq!(smil::num(0.1 + 0.2), "0.3");
+    assert_eq!(smil::num(1.234_567_89), "1.234568");
+    // Halves go away from zero.
+    assert_eq!(smil::num(0.000_002_5), "0.000003");
+    assert_eq!(smil::num(1.000_000_5), "1.000001");
+    // Below half a millionth is 0, and never `-0`.
+    assert_eq!(smil::num(0.000_000_4), "0");
+    assert_eq!(smil::num(-0.000_000_4), "0");
+    assert_eq!(smil::num(-0.0), "0");
+    // Before: `NaN`, `inf`, `-inf`, which no SVG reader takes as a number.
+    assert_eq!(smil::num(f64::NAN), "0");
+    assert_eq!(smil::num(f64::INFINITY), "0");
+    assert_eq!(smil::num(f64::NEG_INFINITY), "0");
+}
+
+#[test]
+fn smil_times_keep_every_digit() {
+    assert_eq!(smil::time(0.0), "0");
+    assert_eq!(smil::time(-0.0), "0");
+    assert_eq!(smil::time(1.0), "1");
+    assert_eq!(smil::time(0.6), "0.6");
+    assert_eq!(smil::time(0.4 / 0.6), "0.6666666666666667");
+    assert_eq!(smil::time(0.3 / 0.4), "0.7499999999999999");
+    assert_eq!(smil::time(f64::NAN), "0");
+    assert_eq!(smil::time(f64::INFINITY), "0");
+}
+
+#[test]
+fn the_animated_svg_rounds_values_and_keeps_times() {
+    let m = motion(&ICON_MOTION.replace(r#""value": 1.2,"#, r#""value": 1.23456789,"#));
+    let success = export_svg(&m, ICON, Some("success"), &Limits::default()).unwrap();
+    // Values: six decimals (was `0 0;1.23456789 1.23456789;1 1`).
+    assert!(
+        success
+            .text
+            .contains(r#"values="0 0;1.234568 1.234568;1 1""#),
+        "{}",
+        success.text
+    );
+    // Times: 0.4 s of 0.6 s, every digit, as before.
+    assert!(
+        success
+            .text
+            .contains(r#"keyTimes="0;0.6666666666666667;1""#),
+        "{}",
+        success.text
+    );
+    assert!(success.text.contains(r#"dur="0.6s""#));
+    // A hold that ends at 0.3 s of 0.4 s: the frame at 0.3 s shows the next
+    // value only because the key time is not rounded up to 0.75.
+    let m = motion(ICON_MOTION);
+    let error = export_svg(&m, ICON, Some("error"), &Limits::default()).unwrap();
+    assert!(error.text.contains("0.7499999999999999"), "{}", error.text);
+    assert_frame_matches(&m, ICON, "error", 0.3);
+    // A duration with more than six decimals keeps them too.
+    let mut fast = motion(ICON_MOTION);
+    fast.set_speed(3.0).unwrap();
+    let idle = export_svg(&fast, ICON, Some("idle"), &Limits::default()).unwrap();
+    assert!(
+        idle.text.contains(r#"dur="0.6666666666666666s""#),
+        "{}",
+        idle.text
+    );
+}
