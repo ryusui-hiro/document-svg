@@ -75,7 +75,7 @@
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse logo.svg <span class="hl-o">--output</span> logo.stl <span class="hl-o">--thickness</span> 2</code></pre></div>
 <p>需要核对尺寸、贯通孔和记录步骤的零件，请使用 <a href="guide-fabrication.html"><code>docsvg fabricate</code></a>。</p>
 <h2 id="pcb">电路板和加工</h2>
-<p>Gerber（RS-274X）图层按其光圈和闪光绘制，Excellon 文件绘制为钻孔，KiCad 电路板绘制为走线、焊盘、外形和填充区域。G-code 显示刀具路径，HP-GL 显示笔的移动。对于 3D 打印机的 G-code，只有挤出耗材的移动画为实线，空移画为虚线，并在标签中给出层数、耗材长度、打印尺寸以及喷嘴和热床温度。这样就能在电路板或加工任务交给制造商或机床之前快速目视检查。</p>
+<p>Gerber（RS-274X）图层按其光圈和闪光绘制，Excellon 文件绘制为钻孔，KiCad 电路板绘制为走线、焊盘、外形和填充区域。G-code 显示刀具路径，HP-GL 显示笔的移动。对于 3D 打印机的 G-code，只有挤出耗材的移动画为实线，空移画为虚线，并在标签中给出层数、耗材长度、打印尺寸以及喷嘴和热床温度。切片软件标明了每段移动打印的内容时（Cura、PrusaSlicer、OrcaSlicer、Bambu Studio 等的 <code>;TYPE:</code>），挤出部分会像切片预览一样按外墙、内墙、顶底面、填充、支撑、裙边和边缘分色并附图例，切片软件估算的时间和耗材类型也会加入标签。这样就能在电路板或加工任务交给制造商或机床之前快速目视检查。</p>
 <h2 id="units">单位与比例</h2>
 <p>图纸会缩放到适合页面的大小（SXF 图纸保持其幅面，见 <a href="#sxf">SXF (P21) 图纸</a>）。文件中声明的单位不用于确定比例，因此要按 1:1 打印，需要根据原文件计算比例。目标是一个用于查看的视图，而不是可测量的图纸。要根据图纸的轮廓按真实尺寸制作零件，请使用 <a href="guide-fabrication.html"><code>docsvg fabricate</code></a>。</p>
 <h2 id="safety">从不做的事</h2>

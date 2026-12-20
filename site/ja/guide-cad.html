@@ -75,7 +75,7 @@
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse logo.svg <span class="hl-o">--output</span> logo.stl <span class="hl-o">--thickness</span> 2</code></pre></div>
 <p>寸法を確かめ、貫通穴や手順の記録が要る部品には <a href="guide-fabrication.html"><code>docsvg fabricate</code></a> を使ってください。</p>
 <h2 id="pcb">基板と加工</h2>
-<p>Gerber（RS-274X）のレイヤーはアパーチャとフラッシュで、Excellon のファイルはドリル穴として、KiCad の基板は配線、パッド、外形、塗りつぶしたゾーンとして描画します。G-code は工具の経路を、HP-GL はペンの動きを表示します。3D プリンター用の G-code では、フィラメントを押し出す移動だけを実線、それ以外の移動を破線で描き、層数、フィラメントの長さ、造形サイズ、ノズルとベッドの温度をラベルに出します。基板や加工データを製造先や工作機械に送る前に、目で手早く確認できます。</p>
+<p>Gerber（RS-274X）のレイヤーはアパーチャとフラッシュで、Excellon のファイルはドリル穴として、KiCad の基板は配線、パッド、外形、塗りつぶしたゾーンとして描画します。G-code は工具の経路を、HP-GL はペンの動きを表示します。3D プリンター用の G-code では、フィラメントを押し出す移動だけを実線、それ以外の移動を破線で描き、層数、フィラメントの長さ、造形サイズ、ノズルとベッドの温度をラベルに出します。スライサーが各移動の種類を書いている場合（Cura・PrusaSlicer・OrcaSlicer・Bambu Studio などの <code>;TYPE:</code>）は、スライサーのプレビューと同じように外壁・内壁・上下面・インフィル・サポート・スカートとブリムで色分けして凡例を付け、スライサーの推定時間とフィラメントの種類もラベルに加えます。基板や加工データを製造先や工作機械に送る前に、目で手早く確認できます。</p>
 <h2 id="units">単位と縮尺</h2>
 <p>図面はページに収まるように拡大縮小します（SXF の用紙は用紙寸法のままです。<a href="#sxf">SXF (P21) 図面</a> を参照）。ファイルで宣言された単位は縮尺に使わないので、1:1 で印刷するには元のファイルから縮尺を計算する必要があります。目的は見るための図であり、寸法を測るための図面ではありません。図面の輪郭から実寸の部品を作るには <a href="guide-fabrication.html"><code>docsvg fabricate</code></a> を使います。</p>
 <h2 id="safety">決して行わないこと</h2>
