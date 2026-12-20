@@ -1019,9 +1019,9 @@
             "ply"
           ],
           "note": {
-            "en": "OBJ and PLY: 3D mesh isometric projection with diffuse shading. STL: the cross-section at mid-height, with holes kept open, the part's size in the label, and outlines that do not close drawn dashed with a warning. Vertex-only PLY point clouds preserve separate RGB properties in bounded point marks, quantizing only above 512 color groups. Reverse: one page's closed outlines become a closed plate in millimetres (y up, holes open, --thickness, 3 mm by default).",
-            "ja": "OBJ・PLY：3Dメッシュの等角投影・陰影シェーディング。STL：高さ中央の断面（穴は抜き、ラベルに寸法、閉じない輪郭は破線＋警告）。PLY vertex-only point cloudは上限付き点markで描画し、separate RGB propertyを保持（512色を超える場合のみquantize）。逆変換: 1ページの閉じた輪郭からmm単位の閉じた板を生成（yは上向き、穴は抜く、--thickness、既定3 mm）。",
-            "zh": "OBJ 与 PLY：带漫反射着色的 3D 网格等距投影。STL：高度中间的截面（孔保持镂空，标签给出尺寸，不闭合的轮廓以虚线绘制并给出警告）。仅含顶点的 PLY 点云在有界点标记中保留分离 RGB 属性，仅在超过 512 个颜色组时量化。反向：把单页的闭合轮廓生成毫米单位的闭合板（y 朝上，孔保持镂空，--thickness，默认 3 mm）。"
+            "en": "OBJ and PLY: 3D mesh isometric projection with diffuse shading. STL: the cross-section at mid-height, with holes kept open, the part's size in the label, and outlines that do not close drawn dashed with a warning; a closed mesh gets its volume in the label, and one that is not closed or is inside out is reported. Vertex-only PLY point clouds preserve separate RGB properties in bounded point marks, quantizing only above 512 color groups. Reverse: one page's closed outlines become a closed plate in millimetres (y up, holes open, --thickness, 3 mm by default).",
+            "ja": "OBJ・PLY：3Dメッシュの等角投影・陰影シェーディング。STL：高さ中央の断面（穴は抜き、ラベルに寸法、閉じない輪郭は破線＋警告）。閉じたメッシュはラベルに体積を出し、閉じていない・裏返しのメッシュは警告。PLY vertex-only point cloudは上限付き点markで描画し、separate RGB propertyを保持（512色を超える場合のみquantize）。逆変換: 1ページの閉じた輪郭からmm単位の閉じた板を生成（yは上向き、穴は抜く、--thickness、既定3 mm）。",
+            "zh": "OBJ 与 PLY：带漫反射着色的 3D 网格等距投影。STL：高度中间的截面（孔保持镂空，标签给出尺寸，不闭合的轮廓以虚线绘制并给出警告）。闭合网格在标签中给出体积，不闭合或内外翻转的网格会给出警告。仅含顶点的 PLY 点云在有界点标记中保留分离 RGB 属性，仅在超过 512 个颜色组时量化。反向：把单页的闭合轮廓生成毫米单位的闭合板（y 朝上，孔保持镂空，--thickness，默认 3 mm）。"
           }
         },
         {

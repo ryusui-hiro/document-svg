@@ -72,7 +72,7 @@ IFC materials, object properties, units, georeferencing, and project hierarchy a
 
 ## Meshes {#meshes}
 
-OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part's form is easy to read. Point-only PLY files keep their colours. STL is drawn as a cross-section through the middle of its height: holes stay open, the label gives the part's size, and outlines that do not close (a mesh with a gap at that height) are drawn dashed and reported as a warning.
+OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part's form is easy to read. Point-only PLY files keep their colours. STL is drawn as a cross-section through the middle of its height: holes stay open, the label gives the part's size, and outlines that do not close (a mesh with a gap at that height) are drawn dashed and reported as a warning. The whole mesh is checked too: a closed mesh gets its volume in the label, and one that is not closed, or is inside out, is reported, since it may not print as a solid.
 
 `reverse` can go the other way: the closed outlines of one SVG page are extruded into a closed, printable plate (STL, OBJ, PLY or 3MF), which is handy for turning a logo or a sign into a part. It is made the way `docsvg fabricate` makes its mesh: the page is measured in millimetres (by the size the SVG declares, or else at 96 px per inch), y points up as on the page, holes stay open, and concave outlines keep their shape. `--thickness` sets the plate's thickness in millimetres (3 by default); a 3MF declares millimetres so slicers scale it right. Text, images and open lines are left out and counted in a warning:
 
