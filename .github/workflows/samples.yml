@@ -43,6 +43,10 @@ jobs:
         run: rustup toolchain install 1.93.0 --profile minimal
       - name: Build the release binary
         run: cargo +1.93.0 build --release --locked --bin docsvg
+        env:
+          # Optimized rendering, without the release build's slow link settings.
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '64'
       - name: Re-render the samples
         run: python3 scripts/make_samples.py --docsvg target/release/docsvg
       # Only rendered output is compared. samples/source/sample.gpkg is written

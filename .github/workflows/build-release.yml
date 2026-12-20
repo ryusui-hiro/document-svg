@@ -9,12 +9,15 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'bindings/**'
-      - 'src/**'
+  # Eight jobs per source change filled the runner queue, so pull requests that
+  # only touch src are covered by one run a day instead.
+  schedule:
+    - cron: '43 18 * * *'
 permissions:
   contents: read
 concurrency:
   group: release-build-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   native:
     name: Build ${{ matrix.tag }}
