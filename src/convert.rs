@@ -6630,7 +6630,9 @@ where
                 self.max_pages
             )));
         }
-        let estimated_ir_bytes = estimate_page_bytes(&page);
+        let mut writer = LimitedBuffer::new(self.max_page_svg_bytes);
+        let (write_result, estimated_ir_bytes) =
+            with_page_estimate(&page, || write_page(&page, &mut writer, self.svg_options));
         let remaining_spans = self
             .max_total_text_spans
             .saturating_sub(self.total_text_spans)
@@ -6649,8 +6651,6 @@ where
             page_warnings.push(TEXT_LAYER_LIMIT_WARNING.into());
         }
         self.warnings.extend(page_warnings.iter().cloned());
-        let mut writer = LimitedBuffer::new(self.max_page_svg_bytes);
-        let write_result = write_page(&page, &mut writer, self.svg_options);
         if writer.exceeded {
             return Err(Error::LimitExceeded(format!(
                 "SVG page {} exceeds the {} byte preview limit",
@@ -6912,7 +6912,7 @@ impl PageConsumer for PageSink<'_> {
         let file_name = format!("page-{:04}.{extension}", page.number);
         let final_path = self.output_directory.join(&file_name);
         let mut file = create_private_new_file(&final_path)?;
-        {
+        let (written, estimated_ir_bytes) = with_page_estimate(&page, || -> Result<()> {
             let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
             if self.svgz {
                 let mut encoder = crate::svgz::encoder(&mut writer);
@@ -6922,8 +6922,9 @@ impl PageConsumer for PageSink<'_> {
                 write_page(&page, &mut writer, self.svg_options)?;
             }
             writer.flush()?;
-        }
-        let estimated_ir_bytes = estimate_page_bytes(&page);
+            Ok(())
+        });
+        written?;
         self.reports.push(PageReport {
             number: page.number,
             svg: file_name,
@@ -6937,6 +6938,32 @@ impl PageConsumer for PageSink<'_> {
         });
         Ok(())
     }
+}
+
+/// Pages with at least this many top-level nodes have their serialized size
+/// counted on a second thread while the SVG is written; below it the thread
+/// costs more than it saves.
+#[cfg(not(target_arch = "wasm32"))]
+const PARALLEL_ESTIMATE_MIN_NODES: usize = 64;
+
+/// Run `write` and count `page`'s serialized size, side by side when the
+/// page is large enough for that to pay. Counting serializes the whole page
+/// to JSON, which took a fifth of converting a large CSV and an eighth of an
+/// XLSX when it ran after writing. The count is the same either way.
+fn with_page_estimate<T>(page: &Page, write: impl FnOnce() -> T) -> (T, usize) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if page.nodes.len() >= PARALLEL_ESTIMATE_MIN_NODES {
+        return std::thread::scope(|scope| {
+            let estimate = scope.spawn(|| estimate_page_bytes(page));
+            let written = write();
+            let estimated = estimate
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            (written, estimated)
+        });
+    }
+    let written = write();
+    (written, estimate_page_bytes(page))
 }
 
 fn estimate_page_bytes(page: &Page) -> usize {
