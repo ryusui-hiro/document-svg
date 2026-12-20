@@ -19,7 +19,7 @@ jobs:
   native:
     name: Build ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

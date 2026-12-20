@@ -1379,7 +1379,9 @@ fn parse_html_blocks_with_inline_images_impl(
                                             let is_numeric = !table_rows.is_empty()
                                                 && table_rows.iter().all(|r| {
                                                     if let Some(val) = r.get(c) {
-                                                        crate::table::is_numeric_cell(val)
+                                                        crate::table::is_numeric_cell(
+                                                            &strip_strike_marks(val),
+                                                        )
                                                     } else {
                                                         true
                                                     }
@@ -1520,7 +1522,14 @@ fn parse_html_blocks_with_inline_images_impl(
                         let t = decode_html_entities(raw_str);
                         let in_pre = current_tag.iter().any(|t| t.as_slice() == b"pre");
                         if in_th || in_td {
+                            let struck = !in_pre && !strike_depths.is_empty();
+                            if struck {
+                                current_cell.push(STRIKE_START);
+                            }
                             append_html_text(&mut current_cell, &t, in_pre);
+                            if struck {
+                                current_cell.push(STRIKE_END);
+                            }
                         } else if !in_table {
                             let struck = !in_pre && !strike_depths.is_empty();
                             if struck {
@@ -1541,7 +1550,13 @@ fn parse_html_blocks_with_inline_images_impl(
                         let decoded = decode_named_or_numeric_entity(clean_name)
                             .unwrap_or_else(|| format!("&{clean_name};"));
                         if in_th || in_td {
-                            current_cell.push_str(&decoded);
+                            if !strike_depths.is_empty() {
+                                current_cell.push(STRIKE_START);
+                                current_cell.push_str(&decoded);
+                                current_cell.push(STRIKE_END);
+                            } else {
+                                current_cell.push_str(&decoded);
+                            }
                         } else if !in_table {
                             let in_pre = current_tag.iter().any(|t| t.as_slice() == b"pre");
                             if !in_pre && !strike_depths.is_empty() {
@@ -2092,7 +2107,7 @@ pub(crate) fn render_blocks_to_pages(
                 let mut col_char_counts = vec![4usize; col_count];
                 for (c, h) in table.headers.iter().enumerate() {
                     if c < col_count {
-                        col_char_counts[c] = col_char_counts[c].max(h.chars().count());
+                        col_char_counts[c] = col_char_counts[c].max(visible_chars(h));
                     }
                 }
                 for row in &table.rows {
@@ -2100,7 +2115,7 @@ pub(crate) fn render_blocks_to_pages(
                         if c < col_count {
                             let widest_line = table_cell_lines(cell)
                                 .iter()
-                                .map(|line| line.chars().count())
+                                .map(|line| visible_chars(line))
                                 .max()
                                 .unwrap_or(0);
                             col_char_counts[c] = col_char_counts[c].max(widest_line);
@@ -2168,23 +2183,24 @@ pub(crate) fn render_blocks_to_pages(
                             id: format!("tbl_hdr_txt_{}_{}", page_num, page.nodes.len()),
                             x: text_x,
                             y: y + header_height * 0.65,
-                            runs: vec![TextRun {
-                                text: fit_text_to_width(
-                                    header,
-                                    max_cell_text_w,
-                                    header_font_size * 0.6,
-                                ),
-                                font_family: "sans-serif".into(),
-                                font_size: header_font_size,
-                                bold: true,
-                                italic: false,
-                                fill: Paint::solid("#0f172a"),
-                                baseline_shift: 0.0,
-                                glyph_x_offsets: Vec::new(),
-                                target_advance: None,
-                                underline: false,
-                                line_through: false,
-                            }],
+                            runs: struck_cell_runs(
+                                header,
+                                max_cell_text_w,
+                                header_font_size * 0.6,
+                                &TextRun {
+                                    text: String::new(),
+                                    font_family: "sans-serif".into(),
+                                    font_size: header_font_size,
+                                    bold: true,
+                                    italic: false,
+                                    fill: Paint::solid("#0f172a"),
+                                    baseline_shift: 0.0,
+                                    glyph_x_offsets: Vec::new(),
+                                    target_advance: None,
+                                    underline: false,
+                                    line_through: false,
+                                },
+                            ),
                             anchor,
                             transform: IDENTITY,
                             opacity: 1.0,
@@ -2292,23 +2308,24 @@ pub(crate) fn render_blocks_to_pages(
                                 y: current_y
                                     + cell_height * 0.65
                                     + line_index as f64 * cell_line_height,
-                                runs: vec![TextRun {
-                                    text: fit_text_to_width(
-                                        line,
-                                        max_cell_text_w,
-                                        font_size * 0.58,
-                                    ),
-                                    font_family: "sans-serif".into(),
-                                    font_size,
-                                    bold: false,
-                                    italic: false,
-                                    fill: Paint::solid("#334155"),
-                                    baseline_shift: 0.0,
-                                    glyph_x_offsets: Vec::new(),
-                                    target_advance: None,
-                                    underline: false,
-                                    line_through: false,
-                                }],
+                                runs: struck_cell_runs(
+                                    line,
+                                    max_cell_text_w,
+                                    font_size * 0.58,
+                                    &TextRun {
+                                        text: String::new(),
+                                        font_family: "sans-serif".into(),
+                                        font_size,
+                                        bold: false,
+                                        italic: false,
+                                        fill: Paint::solid("#334155"),
+                                        baseline_shift: 0.0,
+                                        glyph_x_offsets: Vec::new(),
+                                        target_advance: None,
+                                        underline: false,
+                                        line_through: false,
+                                    },
+                                ),
                                 anchor,
                                 transform: IDENTITY,
                                 opacity: 1.0,
@@ -2806,6 +2823,77 @@ fn table_cell_lines(cell: &str) -> Vec<std::borrow::Cow<'_, str>> {
     lines
 }
 
+/// The text without its strike marks.
+pub(crate) fn strip_strike_marks(text: &str) -> String {
+    text.replace([STRIKE_START, STRIKE_END], "")
+}
+
+fn visible_chars(text: &str) -> usize {
+    text.chars()
+        .filter(|c| *c != STRIKE_START && *c != STRIKE_END)
+        .count()
+}
+
+/// The pieces of a line between strike marks, each with whether it is struck.
+pub(crate) fn strike_segments(line: &str) -> Vec<(String, bool)> {
+    let mut segments: Vec<(String, bool)> = Vec::new();
+    let mut depth = 0usize;
+    let mut pending = String::new();
+    for character in line.chars() {
+        let next = match character {
+            STRIKE_START => depth + 1,
+            STRIKE_END => depth.saturating_sub(1),
+            other => {
+                pending.push(other);
+                continue;
+            }
+        };
+        if !pending.is_empty() {
+            segments.push((std::mem::take(&mut pending), depth > 0));
+        }
+        depth = next;
+    }
+    if !pending.is_empty() {
+        segments.push((pending, depth > 0));
+    }
+    segments
+}
+
+/// A table cell's line fitted to its width as runs like `base`, the struck
+/// parts with a line through them.
+fn struck_cell_runs(line: &str, max_width: f64, char_width: f64, base: &TextRun) -> Vec<TextRun> {
+    let run = |text: String, struck: bool| TextRun {
+        text,
+        line_through: struck,
+        ..base.clone()
+    };
+    if !line.contains([STRIKE_START, STRIKE_END]) {
+        return vec![run(fit_text_to_width(line, max_width, char_width), false)];
+    }
+    let segments = strike_segments(line);
+    let plain: String = segments.iter().map(|(text, _)| text.as_str()).collect();
+    let fitted = fit_text_to_width(&plain, max_width, char_width);
+    if fitted == plain {
+        return segments
+            .into_iter()
+            .map(|(text, struck)| run(text, struck))
+            .collect();
+    }
+    // Cut short: keep the characters the fit kept, then the ellipsis.
+    let mut budget = fitted.chars().count().saturating_sub(1);
+    let mut runs = Vec::new();
+    for (text, struck) in segments {
+        if budget == 0 {
+            break;
+        }
+        let kept: String = text.chars().take(budget).collect();
+        budget -= kept.chars().count();
+        runs.push(run(kept, struck));
+    }
+    runs.push(run("…".into(), false));
+    runs
+}
+
 fn fit_text_to_width(text: &str, max_width: f64, char_width: f64) -> String {
     let text_w = estimate_token_width(text, char_width);
     if text_w <= max_width {
@@ -2898,6 +2986,26 @@ pub(crate) fn expand_tab_stops(text: &str, tab_size: usize) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn struck_table_cells_are_drawn_struck_and_cut_short_with_their_marks() {
+        let base = TextRun::default();
+        let runs = struck_cell_runs("a \u{FDD0}old\u{FDD1} new", 1000.0, 5.0, &base);
+        let got: Vec<(&str, bool)> = runs
+            .iter()
+            .map(|r| (r.text.as_str(), r.line_through))
+            .collect();
+        assert_eq!(got, [("a ", false), ("old", true), (" new", false)]);
+        // Too wide: the kept characters stay struck where they were.
+        let runs = struck_cell_runs("\u{FDD0}abcdefgh\u{FDD1}ij", 30.0, 5.0, &base);
+        let got: Vec<(&str, bool)> = runs
+            .iter()
+            .map(|r| (r.text.as_str(), r.line_through))
+            .collect();
+        assert_eq!(got.last(), Some(&("…", false)));
+        assert!(got[0].1 && got[0].0.starts_with("abc"), "{got:?}");
+        assert_eq!(strip_strike_marks("\u{FDD0}1,200\u{FDD1}"), "1,200");
+    }
+
     fn struck_runs(block: &HtmlBlock) -> Vec<(String, bool)> {
         match block {
             HtmlBlock::StyledText { runs, .. } => runs
@@ -2955,7 +3063,9 @@ mod tests {
         assert_eq!(struck_runs(&blocks[4]), [("two".to_string(), true)]);
         assert!(matches!(&blocks[5], HtmlBlock::Paragraph { text } if text == "Plain"));
         assert!(matches!(&blocks[6], HtmlBlock::CodeBlock { text } if text == "a b"));
-        assert!(matches!(&blocks[7], HtmlBlock::Table(table) if table.headers == ["cell"]));
+        assert!(
+            matches!(&blocks[7], HtmlBlock::Table(table) if table.headers == ["\u{FDD0}cell\u{FDD1}"])
+        );
         for block in &blocks {
             if let HtmlBlock::Paragraph { text } | HtmlBlock::Heading { text, .. } = block {
                 assert!(!text.contains([STRIKE_START, STRIKE_END]));
