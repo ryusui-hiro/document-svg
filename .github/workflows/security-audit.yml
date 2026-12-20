@@ -24,5 +24,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.93.0 --profile minimal
-      - run: cargo +1.93.0 install cargo-deny --version 0.20.2 --locked
+      - name: Install cargo-deny
+        run: |
+          sh scripts/install-ci-tool.sh cargo-deny "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: cargo deny --workspace --locked check advisories
