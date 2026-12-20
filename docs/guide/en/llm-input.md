@@ -65,7 +65,7 @@ A model that pairs them in order says Q3 FY25 was $48.2M. It was $36.4M. With `d
 
 The takeaways keep their place too: they start at `x = 432`, to the right of the chart, so they are not mixed into it.
 
-Struck-through text arrives between `~~` marks, as Markdown writes it, so a crossed-out figure is not read as the current one: `(160, 92) ~~1,200,000~~` next to `(220, 92) 1,350,000`. Word, PowerPoint and Excel mark the struck runs themselves, and so do HTML (`<del>`, `<s>`, `<strike>`, `text-decoration: line-through`) and Markdown (`~~…~~`) outside tables and code blocks, which are also drawn with a line through them; in a PDF the strike is a separate line, and text counts as struck where a thin horizontal stroke crosses it between 0.1 and 0.5 em above the baseline and ends within an em of it, which leaves out underlines and table rules.
+Struck-through text arrives between `~~` marks, as Markdown writes it, so a crossed-out figure is not read as the current one: `(160, 92) ~~1,200,000~~` next to `(220, 92) 1,350,000`. Word, PowerPoint and Excel mark the struck runs themselves, and so do HTML (`<del>`, `<s>`, `<strike>`, `text-decoration: line-through`) and Markdown (`~~…~~`), table cells included but not code, which are also drawn with a line through them; in a PDF the strike is a separate line, and text counts as struck where a thin horizontal stroke crosses it between 0.1 and 0.5 em above the baseline and ends within an em of it, which leaves out underlines and table rules.
 
 ## What each one keeps {#compare}
 

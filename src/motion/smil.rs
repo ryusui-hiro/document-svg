@@ -9,9 +9,30 @@ use super::{
 
 const LINEAR: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
 
-/// Shortest decimal for `n`, without `-0`.
+/// Decimals of the values this writer emits (offsets, angles, factors,
+/// opacities, curve handles): the same six the layered and spatial SVG
+/// writers use. A millionth of a unit or of a degree is far below what a
+/// renderer can show.
+const PRECISION: usize = 6;
+
+/// A value as the shared SVG number (`crate::svg::number`): at most
+/// [`PRECISION`] decimals, no trailing zeroes, and `0` for `-0`, NaN and
+/// infinity, so nothing a reader would refuse reaches an attribute.
 pub(crate) fn num(n: f64) -> String {
-    let n = if n == 0.0 { 0.0 } else { n };
+    crate::svg::number(n, PRECISION)
+}
+
+/// A time (`dur`, `keyTimes`) with every digit it has.
+///
+/// Times are not rounded like values: a frame asked for at a keyframe's own
+/// instant divides by the duration and compares with the key time, and the
+/// two agree only while both keep all their digits. Rounded to six decimals,
+/// 0.3 s of 0.4 s (0.7499999999999999) would be written 0.75, and the frame
+/// at 0.3 s would still show the value held before that key.
+pub(crate) fn time(n: f64) -> String {
+    if !n.is_finite() || n == 0.0 {
+        return "0".into();
+    }
     format!("{n}")
 }
 
@@ -23,7 +44,7 @@ fn lists(keys: &[Key], value: impl Fn([f64; 2]) -> String) -> (String, String, S
     let mut splines = Vec::new();
     for (i, key) in keys.iter().enumerate() {
         values.push(value(key.value));
-        times.push(num(key.at));
+        times.push(time(key.at));
         let Some(next) = keys.get(i + 1) else {
             break;
         };
@@ -32,7 +53,7 @@ fn lists(keys: &[Key], value: impl Fn([f64; 2]) -> String) -> (String, String, S
             None => {
                 splines.push(LINEAR);
                 values.push(value(key.value));
-                times.push(num(next.at));
+                times.push(time(next.at));
                 splines.push(LINEAR);
             }
         }
@@ -135,10 +156,13 @@ pub fn export_svg(
     let timing = if state.looping {
         format!(
             r#"begin="0s" dur="{}s" repeatCount="indefinite""#,
-            num(state.duration)
+            time(state.duration)
         )
     } else {
-        format!(r#"begin="0s" dur="{}s" fill="freeze""#, num(state.duration))
+        format!(
+            r#"begin="0s" dur="{}s" fill="freeze""#,
+            time(state.duration)
+        )
     };
     let mut inserted: BTreeMap<String, String> = BTreeMap::new();
     for id in motion.bindings.keys() {
@@ -212,7 +236,7 @@ pub fn export_svg(
             .map(String::as_str)
             .collect::<Vec<_>>()
             .join(", "),
-        num(state.duration),
+        time(state.duration),
         if state.looping { ", looping" } else { "" }
     );
     inserted
