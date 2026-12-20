@@ -19,7 +19,23 @@ const EXACT_INTEGER_LIMIT: f64 = 9.0e15;
 /// `10^-precision` steps, or `None` when that count is too large to be exact.
 #[inline]
 fn scaled(value: f64, precision: usize) -> Option<i64> {
-    let scaled = (value * POW10[precision]).round();
+    let product = value * POW10[precision];
+    // `f64::round` is a call into libm that took a tenth of the time of
+    // writing a page of glyph outlines. Below 2^52 the fraction a truncation
+    // leaves is exact, so rounding half away from zero by hand gives the
+    // same integer; NaN and anything near the limit take the long way.
+    if product.abs() < 4.0e15 {
+        let whole = product as i64;
+        let fraction = product - whole as f64;
+        return Some(if fraction >= 0.5 {
+            whole + 1
+        } else if fraction <= -0.5 {
+            whole - 1
+        } else {
+            whole
+        });
+    }
+    let scaled = product.round();
     (scaled.abs() < EXACT_INTEGER_LIMIT).then_some(scaled as i64)
 }
 
@@ -36,8 +52,35 @@ pub(crate) fn push_number(out: &mut String, value: f64, precision: usize, compac
     }
     match scaled(value, precision) {
         Some(0) => out.push('0'),
-        Some(steps) => push_steps(out, steps, precision, compact),
+        Some(steps) => {
+            let (spelled, used) = spell_steps(steps, precision, compact);
+            // Only ASCII digits, `-` and `.` were written.
+            out.push_str(std::str::from_utf8(&spelled[..used]).unwrap_or_default());
+        }
         None => push_large(out, value, precision),
+    }
+}
+
+/// [`push_number`] for a byte buffer, which needs no check that the
+/// spelling is text: the path writer, which writes most numbers, keeps its
+/// output as bytes until the end.
+fn push_number_bytes(out: &mut Vec<u8>, value: f64, precision: usize, compact: bool) {
+    let precision = precision.min(12);
+    if !value.is_finite() {
+        out.push(b'0');
+        return;
+    }
+    match scaled(value, precision) {
+        Some(0) => out.push(b'0'),
+        Some(steps) => {
+            let (spelled, used) = spell_steps(steps, precision, compact);
+            out.extend_from_slice(&spelled[..used]);
+        }
+        None => {
+            let mut large = String::new();
+            push_large(&mut large, value, precision);
+            out.extend_from_slice(large.as_bytes());
+        }
     }
 }
 
@@ -68,47 +111,100 @@ fn push_large(out: &mut String, value: f64, precision: usize) {
     out.push_str(trimmed);
 }
 
-fn push_steps(out: &mut String, steps: i64, mut precision: usize, compact: bool) {
+/// Powers of ten as integers, up to the largest a `u64` holds.
+const POW10_U64: [u64; 20] = {
+    let mut table = [1u64; 20];
+    let mut index = 1;
+    while index < 20 {
+        table[index] = table[index - 1] * 10;
+        index += 1;
+    }
+    table
+};
+
+/// `00` to `99`, for writing two digits at a time.
+const DIGIT_PAIRS: [u8; 200] = {
+    let mut table = [0u8; 200];
+    let mut index = 0;
+    while index < 100 {
+        table[index * 2] = b'0' + (index / 10) as u8;
+        table[index * 2 + 1] = b'0' + (index % 10) as u8;
+        index += 1;
+    }
+    table
+};
+
+/// How many decimal digits `value` has (1 for zero).
+#[inline]
+fn decimal_digits(value: u64) -> usize {
+    let mut digits = 1;
+    while digits < 20 && value >= POW10_U64[digits] {
+        digits += 1;
+    }
+    digits
+}
+
+/// Write `value` into the end of `slot`, two digits at a time; what is left
+/// at the front of `slot` keeps the `0` it was filled with.
+#[inline]
+fn write_digits(slot: &mut [u8], mut value: u64) {
+    let mut end = slot.len();
+    while value >= 100 && end >= 2 {
+        let pair = (value % 100) as usize * 2;
+        value /= 100;
+        slot[end - 2..end].copy_from_slice(&DIGIT_PAIRS[pair..pair + 2]);
+        end -= 2;
+    }
+    if value >= 10 && end >= 2 {
+        let pair = value as usize * 2;
+        slot[end - 2..end].copy_from_slice(&DIGIT_PAIRS[pair..pair + 2]);
+    } else if end >= 1 {
+        slot[end - 1] = b'0' + value as u8;
+    }
+}
+
+/// The spelling of `steps` steps of `10^-precision`, and its length.
+///
+/// The spelling is assembled in place and appended in one piece: a `push`
+/// per character, and a division per digit, were most of the cost of
+/// writing a page of glyph outlines.
+fn spell_steps(steps: i64, mut precision: usize, compact: bool) -> ([u8; 36], usize) {
     let mut magnitude = steps.unsigned_abs();
     while precision > 0 && magnitude.is_multiple_of(10) {
         magnitude /= 10;
         precision -= 1;
     }
-    let mut digits = [0u8; 24];
-    let mut length = 0;
-    loop {
-        digits[length] = b'0' + (magnitude % 10) as u8;
-        length += 1;
-        magnitude /= 10;
-        if magnitude == 0 {
-            break;
-        }
-    }
+    let length = decimal_digits(magnitude);
+    // At most a sign, `0.`, 12 zeroes and 20 digits. The zeroes a spelling
+    // pads with are already there.
+    let mut spelled = [b'0'; 36];
+    let mut used = 0;
     if steps < 0 {
-        out.push('-');
+        spelled[0] = b'-';
+        used = 1;
     }
     if length <= precision {
         if !compact {
-            out.push('0');
+            used += 1;
         }
-        out.push('.');
-        for _ in length..precision {
-            out.push('0');
-        }
-        for index in (0..length).rev() {
-            out.push(digits[index] as char);
-        }
+        spelled[used] = b'.';
+        used += 1 + precision - length;
+        write_digits(&mut spelled[used..used + length], magnitude);
+        used += length;
+    } else if precision == 0 {
+        write_digits(&mut spelled[used..used + length], magnitude);
+        used += length;
     } else {
-        for index in (precision..length).rev() {
-            out.push(digits[index] as char);
-        }
-        if precision > 0 {
-            out.push('.');
-            for index in (0..precision).rev() {
-                out.push(digits[index] as char);
-            }
-        }
+        let whole_digits = length - precision;
+        let divisor = POW10_U64[precision];
+        write_digits(&mut spelled[used..used + whole_digits], magnitude / divisor);
+        used += whole_digits;
+        spelled[used] = b'.';
+        used += 1;
+        write_digits(&mut spelled[used..used + precision], magnitude % divisor);
+        used += precision;
     }
+    (spelled, used)
 }
 
 /// The value a reader gets back from what [`push_number`] wrote.
@@ -341,11 +437,14 @@ impl Scanner<'_> {
                 index = exponent;
             }
         }
-        let value = std::str::from_utf8(&bytes[start..index])
-            .ok()?
-            .parse::<f64>()
-            .ok()
-            .filter(|value| value.is_finite())?;
+        let value = match exact_decimal(&bytes[start..index]) {
+            Some(value) => value,
+            None => std::str::from_utf8(&bytes[start..index])
+                .ok()?
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite())?,
+        };
         self.position = index;
         Some(value)
     }
@@ -362,6 +461,49 @@ impl Scanner<'_> {
         self.position += 1;
         Some(value)
     }
+}
+
+/// Powers of ten that an `f64` holds exactly.
+const EXACT_POW10: [f64; 23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+];
+
+/// A plain decimal such as `-12.375` read without the general parser, when
+/// the result is certain to be the same: with at most 15 digits the digits
+/// form an integer an `f64` holds exactly, and with at most 22 decimals the
+/// power of ten is exact too, so the one division rounds correctly, as
+/// `str::parse` does (Clinger's fast path). Anything else, an exponent
+/// included, is `None` and goes to `str::parse`.
+#[inline]
+fn exact_decimal(text: &[u8]) -> Option<f64> {
+    let (negative, digits) = match text.split_first()? {
+        (b'-', rest) => (true, rest),
+        (b'+', rest) => (false, rest),
+        _ => (false, text),
+    };
+    let mut mantissa = 0u64;
+    let mut count = 0usize;
+    let mut decimals = None;
+    for (index, byte) in digits.iter().enumerate() {
+        match byte {
+            b'0'..=b'9' => {
+                mantissa = mantissa * 10 + u64::from(byte - b'0');
+                count += 1;
+                if count > 15 {
+                    return None;
+                }
+            }
+            b'.' if decimals.is_none() => decimals = Some(index),
+            _ => return None,
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let decimals = decimals.map_or(0, |point| digits.len() - point - 1);
+    let magnitude = mantissa as f64 / *EXACT_POW10.get(decimals)?;
+    Some(if negative { -magnitude } else { magnitude })
 }
 
 /// Parse `d` into absolute segments. `None` for anything this parser does not
@@ -465,7 +607,8 @@ fn parse(d: &str) -> Option<Vec<Segment>> {
 
 /// Accumulates path data, choosing separators the way a reader needs them.
 struct PathWriter {
-    out: String,
+    /// Only ASCII is written, so this becomes a `String` at the end.
+    out: Vec<u8>,
     /// The last thing written was a number containing a decimal point, so a
     /// following `.5` needs no separator.
     last_had_point: bool,
@@ -476,7 +619,7 @@ struct PathWriter {
 
 impl PathWriter {
     fn letter(&mut self, letter: char) {
-        self.out.push(letter);
+        self.out.push(letter as u8);
         self.after_letter = true;
         self.last_had_point = false;
         self.last_letter = Some(letter);
@@ -487,9 +630,9 @@ impl PathWriter {
             || spelling.first == b'-'
             || (spelling.first == b'.' && self.last_had_point);
         if !joins {
-            self.out.push(' ');
+            self.out.push(b' ');
         }
-        self.out.push_str(&spelling.text);
+        spelling.write(&mut self.out);
         self.after_letter = false;
         self.last_had_point = spelling.last_had_point;
     }
@@ -497,8 +640,19 @@ impl PathWriter {
 
 /// A command's arguments in one of its two spellings, separated as a reader
 /// needs them, with the point a reader reaches at its end.
+///
+/// Every segment is weighed in both spellings but written in one, so a
+/// spelling is measured from its numbers without being written; [`write`]
+/// spells the chosen one.
+///
+/// [`write`]: Spelling::write
 struct Spelling {
-    text: String,
+    values: [f64; 7],
+    count: usize,
+    precision: usize,
+    arc: bool,
+    /// The length of the text [`Spelling::write`] appends.
+    length: usize,
     first: u8,
     last_had_point: bool,
     end: (f64, f64),
@@ -507,33 +661,128 @@ struct Spelling {
 impl Spelling {
     fn new() -> Self {
         Self {
-            text: String::with_capacity(64),
+            values: [0.0; 7],
+            count: 0,
+            precision: 0,
+            arc: false,
+            length: 0,
             first: b'0',
             last_had_point: false,
             end: (0.0, 0.0),
         }
     }
 
+    fn is_flag(&self, index: usize) -> bool {
+        self.arc && (index == 3 || index == 4)
+    }
+
     fn spell(&mut self, values: &[f64], precision: usize, arc: bool) {
-        self.text.clear();
+        self.values[..values.len()].copy_from_slice(values);
+        self.count = values.len();
+        self.precision = precision;
+        self.arc = arc;
+        let mut length = 0;
         let mut previous_point = false;
         for (index, value) in values.iter().enumerate() {
-            let start = self.text.len();
-            if arc && (index == 3 || index == 4) {
-                self.text.push(if *value != 0.0 { '1' } else { '0' });
+            let shape = if self.is_flag(index) {
+                NumberShape {
+                    length: 1,
+                    first: if *value != 0.0 { b'1' } else { b'0' },
+                    has_point: false,
+                }
             } else {
-                push_number(&mut self.text, *value, precision, true);
-            }
-            let first = self.text.as_bytes()[start];
-            let has_point = self.text.as_bytes()[start..].contains(&b'.');
+                number_shape(*value, precision)
+            };
             if index == 0 {
-                self.first = first;
-            } else if !(first == b'-' || (first == b'.' && previous_point)) {
-                self.text.insert(start, ' ');
+                self.first = shape.first;
+            } else if !(shape.first == b'-' || (shape.first == b'.' && previous_point)) {
+                length += 1;
             }
-            previous_point = has_point;
+            length += shape.length;
+            previous_point = shape.has_point;
         }
+        self.length = length;
         self.last_had_point = previous_point;
+    }
+
+    /// Append the spelling that [`Spelling::spell`] measured.
+    fn write(&self, out: &mut Vec<u8>) {
+        let mut previous_point = false;
+        for (index, value) in self.values[..self.count].iter().enumerate() {
+            if self.is_flag(index) {
+                // A flag is never first and is a digit, so it is separated.
+                out.push(b' ');
+                out.push(if *value != 0.0 { b'1' } else { b'0' });
+                previous_point = false;
+                continue;
+            }
+            let shape = number_shape(*value, self.precision);
+            if index > 0 && !(shape.first == b'-' || (shape.first == b'.' && previous_point)) {
+                out.push(b' ');
+            }
+            push_number_bytes(out, *value, self.precision, true);
+            previous_point = shape.has_point;
+        }
+    }
+}
+
+/// What [`push_number`] would append in its compact spelling: how many
+/// characters, the first of them, and whether there is a decimal point.
+struct NumberShape {
+    length: usize,
+    first: u8,
+    has_point: bool,
+}
+
+fn number_shape(value: f64, precision: usize) -> NumberShape {
+    let precision = precision.min(12);
+    let zero = NumberShape {
+        length: 1,
+        first: b'0',
+        has_point: false,
+    };
+    if !value.is_finite() {
+        return zero;
+    }
+    match scaled(value, precision) {
+        Some(0) => zero,
+        Some(steps) => {
+            let mut magnitude = steps.unsigned_abs();
+            let mut decimals = precision;
+            while decimals > 0 && magnitude.is_multiple_of(10) {
+                magnitude /= 10;
+                decimals -= 1;
+            }
+            let digits = decimal_digits(magnitude);
+            let leading = magnitude / POW10_U64[digits - 1];
+            let sign = usize::from(steps < 0);
+            if digits <= decimals {
+                NumberShape {
+                    length: sign + 1 + decimals,
+                    first: if sign == 1 { b'-' } else { b'.' },
+                    has_point: true,
+                }
+            } else {
+                NumberShape {
+                    length: sign + digits + usize::from(decimals > 0),
+                    first: if sign == 1 {
+                        b'-'
+                    } else {
+                        b'0' + leading as u8
+                    },
+                    has_point: decimals > 0,
+                }
+            }
+        }
+        None => {
+            let mut spelled = String::new();
+            push_large(&mut spelled, value, precision);
+            NumberShape {
+                length: spelled.len(),
+                first: spelled.as_bytes().first().copied().unwrap_or(b'0'),
+                has_point: spelled.contains('.'),
+            }
+        }
     }
 }
 
@@ -630,7 +879,7 @@ pub(crate) fn baked_path_data(d: &str, matrix: Matrix, precision: usize) -> Opti
 fn spell(segments: &[Segment], precision: usize, capacity: usize) -> String {
     let tolerance = 0.5 / POW10[precision];
     let mut writer = PathWriter {
-        out: String::with_capacity(capacity),
+        out: Vec::with_capacity(capacity),
         last_had_point: false,
         after_letter: false,
         last_letter: None,
@@ -700,7 +949,7 @@ fn spell(segments: &[Segment], precision: usize, capacity: usize) -> String {
         // What a spelling costs here: its own characters, plus either its
         // command letter or the separator that replaces the letter.
         let cost = |spelling: &Spelling, relative: bool| {
-            let length = spelling.text.len();
+            let length = spelling.length;
             if !implicit_after(kind.letter(relative)) {
                 return length + 1;
             }
@@ -730,7 +979,7 @@ fn spell(segments: &[Segment], precision: usize, capacity: usize) -> String {
             start_y = y;
         }
     }
-    writer.out
+    String::from_utf8(writer.out).expect("path data is written in ASCII")
 }
 
 #[cfg(test)]
@@ -955,6 +1204,288 @@ mod tests {
                 assert!(
                     (p.x - q.x).abs() < 1e-6 && (p.y - q.y).abs() < 1e-6,
                     "{compact}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_fast_decimal_reader_agrees_with_str_parse() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut checked = 0;
+        for _ in 0..200_000 {
+            let digits = (next() % 18 + 1) as usize;
+            let mut text = String::new();
+            match next() % 3 {
+                0 => text.push('-'),
+                1 if next() % 4 == 0 => text.push('+'),
+                _ => {}
+            }
+            let point = (next() % (digits as u64 + 2)) as usize;
+            for index in 0..digits {
+                if index == point {
+                    text.push('.');
+                }
+                text.push(char::from(b'0' + (next() % 10) as u8));
+            }
+            if point == digits {
+                text.push('.');
+            }
+            let expected = text.parse::<f64>().unwrap();
+            if let Some(actual) = exact_decimal(text.as_bytes()) {
+                assert_eq!(actual.to_bits(), expected.to_bits(), "{text}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 100_000);
+        for text in ["-0", "0.", ".5", "-.25", "+3", "007.50", "123456789012345"] {
+            assert_eq!(
+                exact_decimal(text.as_bytes()).map(f64::to_bits),
+                Some(text.parse::<f64>().unwrap().to_bits()),
+                "{text}"
+            );
+        }
+        for text in ["", "-", ".", "1e5", "1234567890123456", "1.2.3"] {
+            assert_eq!(exact_decimal(text.as_bytes()), None, "{text}");
+        }
+    }
+
+    /// The writer as it was before it assembled each number in one piece.
+    fn reference_steps(out: &mut String, steps: i64, mut precision: usize, compact: bool) {
+        let mut magnitude = steps.unsigned_abs();
+        while precision > 0 && magnitude.is_multiple_of(10) {
+            magnitude /= 10;
+            precision -= 1;
+        }
+        let mut digits = Vec::new();
+        loop {
+            digits.push(b'0' + (magnitude % 10) as u8);
+            magnitude /= 10;
+            if magnitude == 0 {
+                break;
+            }
+        }
+        let length = digits.len();
+        if steps < 0 {
+            out.push('-');
+        }
+        if length <= precision {
+            if !compact {
+                out.push('0');
+            }
+            out.push('.');
+            for _ in length..precision {
+                out.push('0');
+            }
+            for index in (0..length).rev() {
+                out.push(digits[index] as char);
+            }
+        } else {
+            for index in (precision..length).rev() {
+                out.push(digits[index] as char);
+            }
+            if precision > 0 {
+                out.push('.');
+                for index in (0..precision).rev() {
+                    out.push(digits[index] as char);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn numbers_spelled_in_one_piece_match_the_character_writer() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut steps = vec![
+            1,
+            -1,
+            10,
+            -10,
+            1_000_000,
+            i64::from(i32::MAX),
+            8_999_999_999_999_999,
+        ];
+        for _ in 0..20_000 {
+            let raw = next() as i64;
+            steps.push(raw >> (next() % 60));
+        }
+        for step in steps.into_iter().filter(|step| *step != 0) {
+            for precision in 0..=12 {
+                for compact in [false, true] {
+                    let (spelled, used) = spell_steps(step, precision, compact);
+                    let actual = std::str::from_utf8(&spelled[..used]).unwrap().to_string();
+                    let mut expected = String::new();
+                    reference_steps(&mut expected, step, precision, compact);
+                    assert_eq!(actual, expected, "{step} {precision} {compact}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_measured_number_matches_the_written_one() {
+        let mut state = 0x5851_f42d_4c95_7f2du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut values = vec![
+            0.0,
+            -0.0,
+            0.5,
+            -0.5,
+            1.0,
+            9.99999,
+            -9.999995,
+            0.000_004,
+            1e300,
+            -1e300,
+            f64::NAN,
+            f64::INFINITY,
+            1e15,
+            123_456.789,
+        ];
+        for _ in 0..50_000 {
+            let mantissa = (next() as i64 >> 11) as f64;
+            values.push(mantissa / 10f64.powi((next() % 24) as i32));
+        }
+        for value in values {
+            for precision in 0..=12 {
+                let mut written = String::new();
+                push_number(&mut written, value, precision, true);
+                let shape = number_shape(value, precision);
+                assert_eq!(shape.length, written.len(), "{value} {precision}");
+                assert_eq!(shape.first, written.as_bytes()[0], "{value} {precision}");
+                assert_eq!(
+                    shape.has_point,
+                    written.contains('.'),
+                    "{value} {precision}"
+                );
+            }
+        }
+    }
+
+    /// The spelling as it was written before spellings were measured.
+    fn reference_spelling(values: &[f64], precision: usize, arc: bool) -> (String, u8, bool) {
+        let mut text = String::new();
+        let mut first = b'0';
+        let mut previous_point = false;
+        for (index, value) in values.iter().enumerate() {
+            let start = text.len();
+            if arc && (index == 3 || index == 4) {
+                text.push(if *value != 0.0 { '1' } else { '0' });
+            } else {
+                push_number(&mut text, *value, precision, true);
+            }
+            let leading = text.as_bytes()[start];
+            let has_point = text.as_bytes()[start..].contains(&b'.');
+            if index == 0 {
+                first = leading;
+            } else if !(leading == b'-' || (leading == b'.' && previous_point)) {
+                text.insert(start, ' ');
+            }
+            previous_point = has_point;
+        }
+        (text, first, previous_point)
+    }
+
+    #[test]
+    fn a_measured_spelling_writes_what_it_measured() {
+        let mut state = 0x1405_7b7e_f767_814fu64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut spelling = Spelling::new();
+        for _ in 0..20_000 {
+            let arc = next() % 4 == 0;
+            let count = if arc {
+                7
+            } else {
+                [1, 2, 4, 6][(next() % 4) as usize]
+            };
+            let values: Vec<f64> = (0..count)
+                .map(|_| match next() % 5 {
+                    0 => 0.0,
+                    1 => ((next() % 2000) as f64 - 1000.0) / 7.0,
+                    2 => ((next() % 200) as f64 - 100.0) / 100_000.0,
+                    3 => (next() % 2) as f64,
+                    _ => ((next() as i64) >> 20) as f64 / 1e6,
+                })
+                .collect();
+            let precision = (next() % 8) as usize;
+            spelling.spell(&values, precision, arc);
+            let mut written = Vec::new();
+            spelling.write(&mut written);
+            let written = String::from_utf8(written).unwrap();
+            let (expected, first, last_had_point) = reference_spelling(&values, precision, arc);
+            assert_eq!(written, expected, "{values:?} {precision}");
+            assert_eq!(spelling.length, expected.len());
+            assert_eq!(spelling.first, first);
+            assert_eq!(spelling.last_had_point, last_had_point);
+        }
+    }
+
+    #[test]
+    fn rounding_by_hand_matches_f64_round() {
+        let mut state = 0xd1b5_4a32_d192_ed03u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let reference = |value: f64, precision: usize| {
+            let scaled = (value * POW10[precision]).round();
+            (scaled.abs() < EXACT_INTEGER_LIMIT).then_some(scaled as i64)
+        };
+        let mut values = vec![
+            0.5,
+            -0.5,
+            1.5,
+            -1.5,
+            2.5,
+            0.499_999_999_999_999_94,
+            -0.499_999_999_999_999_94,
+            4.0e15,
+            -4.0e15,
+            3.999_999_999_999_999e15,
+            8.999_999_999_999_999e15,
+            9.0e15,
+            1e300,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -0.0,
+            0.0,
+        ];
+        for _ in 0..200_000 {
+            values.push(f64::from_bits(next()));
+            values.push((next() as i64 >> (next() % 64)) as f64 / 2f64.powi((next() % 40) as i32));
+            values.push(((next() % 2_000_001) as f64 - 1_000_000.0) / 2.0);
+        }
+        for value in values {
+            for precision in 0..=12 {
+                assert_eq!(
+                    scaled(value, precision),
+                    reference(value, precision),
+                    "{value:e} {precision}"
                 );
             }
         }

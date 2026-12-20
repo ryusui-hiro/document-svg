@@ -561,8 +561,15 @@ const UNDRAWABLE_PAGE_HEIGHT: f64 = 792.0;
 /// Path data is numbers, separators and command letters; none of the
 /// commands is `n` or `i`, which is how Rust writes `NaN` and `inf`.
 fn has_non_finite_number(d: &str) -> bool {
-    d.bytes()
-        .any(|byte| matches!(byte, b'n' | b'N' | b'i' | b'I'))
+    // Folded a block at a time without stopping early, which the compiler
+    // turns into vector instructions: pages of glyph outlines hold megabytes
+    // of path data, and a byte at a time took several percent of converting
+    // them. `| 0x20` folds `N` onto `n` and `I` onto `i` and nothing else.
+    d.as_bytes().chunks(64).any(|block| {
+        block.iter().fold(false, |found, byte| {
+            found | (byte | 0x20 == b'n') | (byte | 0x20 == b'i')
+        })
+    })
 }
 
 fn drop_non_finite_paths(nodes: &mut Vec<Node>) -> usize {

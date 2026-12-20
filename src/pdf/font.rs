@@ -841,8 +841,12 @@ impl SvgGlyphOutline {
             self.path.push(' ');
         }
         self.path.push_str(operator);
+        // The spelling of `fmt`, written straight into the path.
         for (x, y) in points {
-            self.path.push_str(&format!(" {} {}", fmt(*x), fmt(*y)));
+            self.path.push(' ');
+            crate::svg::compact::push_number(&mut self.path, *x, 5, false);
+            self.path.push(' ');
+            crate::svg::compact::push_number(&mut self.path, *y, 5, false);
         }
     }
 }
