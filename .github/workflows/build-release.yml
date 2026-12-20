@@ -9,17 +9,10 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'bindings/**'
-  # Source changes build the eight targets after the merge, not on every pull request.
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-release.yml'
-      - 'scripts/release-*.py'
-      - 'scripts/release-targets.json'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'bindings/**'
-      - 'src/**'
+  # Eight jobs per source change filled the runner queue, so pull requests that
+  # only touch src are covered by one run a day instead.
+  schedule:
+    - cron: '43 18 * * *'
 permissions:
   contents: read
 concurrency:
