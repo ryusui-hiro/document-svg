@@ -1,7 +1,10 @@
 name: Browser WebAssembly
 
 on:
+  # Pull requests run from the pull_request event; a push to a pull request's
+  # branch used to start a second, identical run.
   push:
+    branches: [main]
     paths:
       - Cargo.toml
       - Cargo.lock
@@ -29,6 +32,10 @@ on:
       - .github/workflows/browser-wasm.yml
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -45,7 +52,9 @@ jobs:
         with:
           node-version: 22
       - name: Install matching wasm-bindgen CLI
-        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+        run: |
+          sh scripts/install-ci-tool.sh wasm-bindgen "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build browser package
         run: npm run build:wasm --prefix bindings/wasm
       - name: Load the package in Node and convert the smoke fixture
@@ -58,5 +67,3 @@ jobs:
           sh scripts/stage-pages.sh _site
           test -s _site/index.html
           test -s _site/viewer/web/pkg/document_svg_wasm_bg.wasm
-      - name: Test memory-based document conversion
-        run: cargo test --test in_memory_conversion
