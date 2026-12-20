@@ -9,12 +9,22 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'bindings/**'
+  # Source changes build the eight targets after the merge, not on every pull request.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-release.yml'
+      - 'scripts/release-*.py'
+      - 'scripts/release-targets.json'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'bindings/**'
       - 'src/**'
 permissions:
   contents: read
 concurrency:
   group: release-build-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   native:
     name: Build ${{ matrix.tag }}

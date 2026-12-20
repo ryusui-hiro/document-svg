@@ -23,11 +23,26 @@ jobs:
         run: python3 scripts/check-action-pins.py
         env:
           GH_TOKEN: ${{ github.token }}
-  quality:
+  # The checks below run side by side; `quality` collects their results because
+  # the branch ruleset requires a check of that name.
+  rust-test:
     runs-on: ubuntu-latest
-    # The steps take about 24 minutes on a hosted runner (Rust tests 5,
-    # Node 7.5, Python 8, license audit 2), so 25 cancelled runs on main.
-    timeout-minutes: 45
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal
+      - name: Rust workspace tests
+        run: cargo +1.93.0 test --workspace --locked
+        env:
+          # Keep source locations in CI backtraces without generating local-variable
+          # debug data for every test executable.
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  rust-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -35,33 +50,63 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
       - run: cargo +1.93.0 fmt --all -- --check
-      - name: Rust workspace tests
-        run: cargo +1.93.0 test --workspace --locked
-        env:
-          # Keep source locations in CI backtraces without generating local-variable
-          # debug data for every test executable.
-          CARGO_PROFILE_TEST_DEBUG: line-tables-only
       - run: cargo +1.93.0 clippy --workspace --all-targets --locked -- -D warnings
       - name: Library without optional formats
         run: |
           cargo +1.93.0 clippy -p document-svg --lib --tests --locked --no-default-features -- -D warnings
           cargo +1.93.0 test -p document-svg --lib --locked --no-default-features without_the_
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.0'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '64'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal
       - name: Node native build and tests
         working-directory: bindings/node
         run: |
           npm ci
           npm run build
           npm test
-        env:
-          RUSTUP_TOOLCHAIN: '1.93.0'
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.0'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '64'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal
       - name: Python wheel and tests
         run: |
           python3 -m venv .tmp/ci-python
           .tmp/ci-python/bin/pip install 'pytest>=8,<10' ./bindings/python
           .tmp/ci-python/bin/python -m pytest -q tests bindings/python/tests
-        env:
-          RUSTUP_TOOLCHAIN: '1.93.0'
       - name: Check dependency licenses and bundled notices
         run: |
           cargo +1.93.0 install cargo-deny --version 0.20.2 --locked
           .tmp/ci-python/bin/python scripts/audit-licenses.py --check
+  quality:
+    needs: [rust-test, rust-lint, node, python]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to have passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
