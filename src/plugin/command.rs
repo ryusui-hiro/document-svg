@@ -28,6 +28,19 @@ pub(crate) struct CommandRun<'a> {
     pub(crate) environment: Vec<(&'static str, OsString)>,
     pub(crate) timeout: Duration,
     pub(crate) max_stdout_bytes: u64,
+    /// Filled in as the run goes, for the audit log.
+    pub(crate) outcome: &'a mut RunOutcome,
+}
+
+/// What became of a run, beside its result.
+#[derive(Debug, Default)]
+pub(crate) struct RunOutcome {
+    /// The command was started.
+    pub(crate) started: bool,
+    /// The exit status, when the command ended by itself with one.
+    pub(crate) exit_code: Option<i32>,
+    /// The limit that stopped the run: `timeout`, `output-bytes` or `pages`.
+    pub(crate) limit: Option<&'static str>,
 }
 
 fn stop(child: &mut Child) {
@@ -45,6 +58,7 @@ fn stop(child: &mut Child) {
 /// never waits past the timeout: readers of pipes that a process started
 /// by the command still holds are left behind, not joined.
 pub(crate) fn run(run: CommandRun<'_>) -> Result<Vec<u8>> {
+    let outcome = run.outcome;
     let label = run.label;
     let mut command = Command::new(run.program);
     command
@@ -62,6 +76,7 @@ pub(crate) fn run(run: CommandRun<'_>) -> Result<Vec<u8>> {
             run.program
         )))
     })?;
+    outcome.started = true;
     let deadline = Instant::now() + run.timeout;
     let timed_out = || {
         Error::LimitExceeded(format!(
@@ -101,11 +116,13 @@ pub(crate) fn run(run: CommandRun<'_>) -> Result<Vec<u8>> {
         }
         Err(_) => {
             stop(&mut child);
+            outcome.limit = Some("timeout");
             return Err(timed_out());
         }
     };
     if bytes.len() as u64 > max_stdout_bytes {
         stop(&mut child);
+        outcome.limit = Some("output-bytes");
         return Err(Error::LimitExceeded(format!(
             "plugin format `{label}`: the command wrote more than {max_stdout_bytes} bytes to standard output and was stopped"
         )));
@@ -115,6 +132,7 @@ pub(crate) fn run(run: CommandRun<'_>) -> Result<Vec<u8>> {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
                 stop(&mut child);
+                outcome.limit = Some("timeout");
                 return Err(timed_out());
             }
             Ok(None) => thread::sleep(EXIT_POLL),
@@ -124,6 +142,7 @@ pub(crate) fn run(run: CommandRun<'_>) -> Result<Vec<u8>> {
             }
         }
     };
+    outcome.exit_code = status.code();
     if !status.success() {
         let stderr = stderr_receiver
             .recv_timeout(STDERR_GRACE)
