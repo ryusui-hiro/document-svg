@@ -3,7 +3,10 @@ name: glTF Validator
 # Check the .glb that `docsvg fabricate --formats glb` writes with the Khronos
 # glTF Validator (issue #424): the asymmetric plate of the fabrication tests in
 # mm and in inches, and the same recipe rebuilt at another thickness. Each file
-# must come back with no errors and no warnings. Blender's import is not run.
+# must come back with no errors and no warnings. Then Blender's own glTF importer
+# (the bpy module from PyPI) reads each file, and scripts/check-glb-blender.py
+# checks the part Blender made: size, corners, hole, a closed mesh facing out,
+# volume and the node's extras as custom properties.
 on:
   push:
     branches: [main]
@@ -11,12 +14,14 @@ on:
       - 'src/fabrication/**'
       - 'tests/fixtures/fabrication/**'
       - 'scripts/validate-glb.cjs'
+      - 'scripts/check-glb-blender.py'
       - '.github/workflows/gltf-validator.yml'
   pull_request:
     paths:
       - 'src/fabrication/**'
       - 'tests/fixtures/fabrication/**'
       - 'scripts/validate-glb.cjs'
+      - 'scripts/check-glb-blender.py'
       - '.github/workflows/gltf-validator.yml'
   workflow_dispatch: {}
 
@@ -34,6 +39,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.93.0'
       GLTF_VALIDATOR_VERSION: '2.0.0-dev.3.10'
+      BPY_VERSION: '5.3.1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,3 +64,16 @@ jobs:
         env:
           GLTF_VALIDATOR_DIR: ${{ runner.temp }}/gltf-validator
         run: node scripts/validate-glb.cjs "$RUNNER_TEMP"/glb/*/part.glb
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Install Blender as a Python module
+        run: |
+          python -m venv "$RUNNER_TEMP/blender"
+          "$RUNNER_TEMP/blender/bin/python" -m pip install --quiet "bpy==$BPY_VERSION"
+      - name: Import every GLB into Blender and check the part
+        run: |
+          py="$RUNNER_TEMP/blender/bin/python"
+          "$py" scripts/check-glb-blender.py "$RUNNER_TEMP/glb/mm/part.glb" --unit mm --thickness 3
+          "$py" scripts/check-glb-blender.py "$RUNNER_TEMP/glb/in/part.glb" --unit in --thickness 3
+          "$py" scripts/check-glb-blender.py "$RUNNER_TEMP/glb/mm-6/part.glb" --unit mm --thickness 6

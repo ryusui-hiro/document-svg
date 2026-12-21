@@ -105,6 +105,21 @@ Supported means the cited text exists where cited; it does not mean the claim is
 
 次に主張ごとに判定します。すべての引用が見つかり、数値がその中にあれば `supported`。そうでなければ上の順で最初の問題、または `uncited`（引用のない quoted の主張や計算の入力）、`number_mismatch`（`values` や主張の本文の数値が引用にない）、`unit_mismatch`（数値はあるが単位が違う）、`computation_mismatch`（式が結果にならない）。`inferred` の主張はよくても `inferred_only` です。引用の一方が見つかり、もう一方が架空の主張は supported になりません。見つかった引用は `evidence` に残り、もう一方は `dropped` に入ります。
 
+次の 3 つは、言葉はあっても今の数値ではない根拠で、それぞれ別の状態になります（[#503](https://github.com/ryusui-hiro/document-svg/issues/503)）。
+
+- `struck_value`：数値が引用の中で取り消し線の付いた箇所にしかない。訂正版の資料が旧い金額を消すような場合です。要素の索引は取り消された文字を `struck` に記録します（[アンカーと注釈](annotations.md) を参照）。元の形式が文字に取り消し線を付けている場合（Word、PowerPoint、Excel、HTML、Markdown）は `line-through`、PDF のように別の細い線が文字の中ほどを横切る場合は `stroke` です。`stroke` は `docsvg prompt` と同じ規則（ベースラインから 0.1〜0.5 em 上、太さ 1/4 em 以下、端が文字から 1 em 以内）で判定するので、下線や表の罫線は取り消しになりません。`stroke` は描画からの推定です。旧い金額と新しい金額をまとめて引用しても、旧い金額は今の値になりません。
+- `symbol_not_number`：引用した箇所が、表で数値の代わりに書く記号です。ダッシュ類（`-`、`―`、`ー`）、`X`・`×`、`*`、点や三点リーダー、`?`、`#`、`/`、または `n.a.`、`n/a`、`nd`、`nil`、`NaN`。秘匿の `X` は 0 ではありません。
+- `blank_cell`：引用した要素や枠に文字がない（表の空欄など）。引用には `blank` が付きます。
+
+記号の意味を決めるのは資料の凡例で、docsvg は推測しません。`--legend` で渡すと（JSON のオブジェクト、空欄はキー `""`）、理由に `meaning` として添えます。
+
+```bash
+echo '{"X": "秘匿", "-": "該当なし", "": "調査していない"}' > legend.json
+docsvg annotate verify-answer answer.json --manifest anchors/stats/manifest.json --legend legend.json
+```
+
+Rust では `grounding::verify_with` に凡例入りの `VerifyOptions` を渡します。
+
 ## 引用の比べ方 {#normalization}
 
 引用は 4 段階で探し、最初に見つかった段階を `matchLevel` として、文書の文言そのものを `documentText` として返します。答えの引用は書き換えません。
@@ -137,7 +152,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 そのまま quote.exact に写してください。文言が表のセルにあるときは要素 id も付けます。
 計算したときは kind を "computed" にして式と各入力の引用を付け、ページに直接
 書かれていないことは "inferred" にします。ページに答えがなければ、answerStatus を
-"not_in_document" にして主張を空にしてください。
+"not_in_document" にして主張を空にしてください。取り消し線の付いた数値（~~このように~~）は
+答えに使わず、X・-・… のような記号や空欄は数値として読まないでください。
 ```
 
 [AI プロンプト向けの SVG](ai.md) にもほかのツールと並べて同じ指示があります。

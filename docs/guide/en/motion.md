@@ -141,6 +141,10 @@ The interval includes its start, not its end. Here only sequence 1 matches. Samp
 
 Only `index_sample_seconds` are supported, not video PTS. The command checks SHA-256 identities, not authenticity or current PNG/video contents. It never opens paths in the index. Keep observations (1–128, review up to 1 MiB) separate from optional `suggested_edit` text. The `review_state` is `pending`, `accepted` or `rejected`; none applies an edit. Output is local JSON on stdout.
 
+#### Notes taken while watching a video {#review-video}
+
+When someone watches an encoded video, their times are video times. Carry each end of a note's interval to the index sample of the frame the video shows at that time, then review as above. For a constant-rate video encoded from the indexed PNGs in index order, frame *k* is shown from the *k*-th sample's `seconds`. The CI job `motion-mp4.yml` checks this with one synthetic MP4 (`scripts/check-motion-mp4.py`, which needs ffmpeg and ffprobe; docsvg does not): every frame's presentation time equals its sample's `seconds` and holds that PNG's pixels, a note from 0.45 to 0.7 s on `label` links samples 5 to 7, a misspelt id stays `unresolved`, and a new revision of the asset gives `stale`. A video that was re-timed, cut or encoded at another rate breaks that correspondence; docsvg does not read the video to find out.
+
 ## Export: animated SVG and Lottie {#export}
 
 Each export writes one state and reports what it moved, what it dropped and what it drew differently. Neither claims a full copy.
