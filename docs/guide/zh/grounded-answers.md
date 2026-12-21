@@ -105,6 +105,21 @@ Supported means the cited text exists where cited; it does not mean the claim is
 
 然后逐条判定主张：所有引用都找到且数值都在其中时为 `supported`；否则取上表顺序中的第一个问题，或 `uncited`（没有引用的 quoted 主张或计算输入）、`number_mismatch`（`values` 或主张正文中的数值不在引文中）、`unit_mismatch`（数值在，但单位不同）、`computation_mismatch`（公式算不出结果）。`inferred` 主张最多为 `inferred_only`。一条主张若一个引用找到、另一个是虚构的，则不算 supported：找到的留在 `evidence`，另一个进入 `dropped`。
 
+以下三种依据虽有文字，却不是当前的数值，各有单独的状态（[#503](https://github.com/ryusui-hiro/document-svg/issues/503)）：
+
+- `struck_value`：数值在引文中只出现在被划掉的位置，如更正版文件划掉旧金额。元素索引在 `struck` 中记录被划掉的文字（见[锚点与标注](annotations.md)）：源格式给文字加删除线时（Word、PowerPoint、Excel、HTML、Markdown）为 `line-through`；像 PDF 那样由另一条细线从文字中部穿过时为 `stroke`，按与 `docsvg prompt` 相同的规则判定（基线上方 0.1 至 0.5 em，粗细不超过 1/4 em，两端距文字不超过 1 em），因此下划线和表格线不算删除线。`stroke` 是根据绘图的推测。把旧金额和新金额一起引用，也不会让旧金额变成当前值。
+- `symbol_not_number`：引用处是表格中代替数值的记号：各种横线（`-`、`―`、`ー`）、`X` 或 `×`、`*`、点或省略号、`?`、`#`、`/`，或 `n.a.`、`n/a`、`nd`、`nil`、`NaN`。保密的 `X` 不是 0。
+- `blank_cell`：引用的元素或框内没有文字，如空白单元格；引用上会标注 `blank`。
+
+记号的含义由文件的图例决定，docsvg 不作推测。用 `--legend` 传入（JSON 对象，空白单元格的键为 `""`），理由中会以 `meaning` 附上：
+
+```bash
+echo '{"X": "保密", "-": "不适用", "": "未调查"}' > legend.json
+docsvg annotate verify-answer answer.json --manifest anchors/stats/manifest.json --legend legend.json
+```
+
+在 Rust 中，向 `grounding::verify_with` 传入带图例的 `VerifyOptions`。
+
 ## 引文的比对方式 {#normalization}
 
 引文分四个层级查找，最先找到的层级记为 `matchLevel`，并在 `documentText` 中给出文档自身的原文。回答中的引文绝不改写。
@@ -136,7 +151,8 @@ docsvg annotate answer-schema --strict > grounded-answer.strict.schema.json
 把回答拆成主张。每条主张写上给出的页码，把页面上的原文照抄到 quote.exact，
 原文在表格单元格中时同时写上元素 id。经过计算时，kind 用 "computed"，写出公式并为
 每个输入给出引用；页面没有直接写明的内容用 "inferred"。如果页面无法回答该问题，
-返回 answerStatus "not_in_document"，不写任何主张。
+返回 answerStatus "not_in_document"，不写任何主张。不要使用带删除线的数值
+（~~如此~~），也不要把 X、-、… 等记号或空白单元格当作数值。
 ```
 
 [用于 AI 提示词的 SVG](ai.md) 中也有同样的提示，与其他工具并列。
