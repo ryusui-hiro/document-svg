@@ -96,7 +96,7 @@
 <p><b>每次运行：你的设置文件。</b> 把插件放在设置文件夹的 <code>plugins/&lt;名称&gt;/</code> 中，并在同一文件夹的 <code>settings.json</code> 里按名称启用：</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
   <span class="hl-p">&quot;enabledPlugins&quot;</span>: { <span class="hl-p">&quot;points-format&quot;</span>: <span class="hl-n">true</span> },
-  <span class="hl-p">&quot;trustedProjects&quot;</span>: [<span class="hl-s">&quot;/home/me/work/site-a&quot;</span>]
+  <span class="hl-p">&quot;trustedProjects&quot;</span>: [<span class="hl-s">&quot;/srv/work/site-a&quot;</span>]
 }</code></pre></div>
 <p>设置文件夹是 <code>$DOCSVG_CONFIG_DIR</code>（如果已设置），否则是 <code>$XDG_CONFIG_HOME/docsvg</code>，否则是 <code>~/.config/docsvg</code>（Windows 上为 <code>%APPDATA%\docsvg</code>）。仅仅放在 <code>plugins/</code> 中的插件不会被加载；<code>&quot;名称&quot;: false</code> 可以关闭一个插件。</p>
 <p><b>按项目：<code>.docsvg/settings.json</code>。</b> 项目可以在运行 <code>docsvg</code> 的文件夹下的 <code>.docsvg/plugins/&lt;名称&gt;/</code> 中携带插件，并在 <code>.docsvg/settings.json</code> 中启用它们。<b>只有当你自己的设置文件在 <code>trustedProjects</code> 中列出了该项目文件夹时</b>，才会读取这个文件。克隆一个仓库并在其中运行 <code>docsvg</code>，绝不会自动运行仓库里的命令；未受信任的项目的设置会被跳过，并在标准错误中给出一行说明。</p>

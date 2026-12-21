@@ -96,7 +96,7 @@
 <p><b>毎回：自分の設定ファイル。</b> プラグインを設定フォルダの <code>plugins/&lt;名前&gt;/</code> に置き、同じフォルダの <code>settings.json</code> で名前を書いて有効にします。</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
   <span class="hl-p">&quot;enabledPlugins&quot;</span>: { <span class="hl-p">&quot;points-format&quot;</span>: <span class="hl-n">true</span> },
-  <span class="hl-p">&quot;trustedProjects&quot;</span>: [<span class="hl-s">&quot;/home/me/work/site-a&quot;</span>]
+  <span class="hl-p">&quot;trustedProjects&quot;</span>: [<span class="hl-s">&quot;/srv/work/site-a&quot;</span>]
 }</code></pre></div>
 <p>設定フォルダは、<code>$DOCSVG_CONFIG_DIR</code> があればそれ、なければ <code>$XDG_CONFIG_HOME/docsvg</code>、なければ <code>~/.config/docsvg</code>（Windows は <code>%APPDATA%\docsvg</code>）です。<code>plugins/</code> に置いてあるだけのプラグインは読み込まれません。<code>&quot;名前&quot;: false</code> で無効にできます。</p>
 <p><b>プロジェクトごと：<code>.docsvg/settings.json</code>。</b> プロジェクトは、<code>docsvg</code> を実行するフォルダの <code>.docsvg/plugins/&lt;名前&gt;/</code> にプラグインを持ち、<code>.docsvg/settings.json</code> で有効にできます。このファイルは、<b>自分の設定ファイルの <code>trustedProjects</code> にそのプロジェクトのフォルダが書かれているときだけ</b>読まれます。リポジトリを clone してその中で <code>docsvg</code> を実行しただけで、リポジトリのコマンドが動くことはありません。信頼されていないプロジェクトの設定は読み飛ばされ、そのことが標準エラーに 1 行出ます。</p>

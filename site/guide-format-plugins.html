@@ -96,7 +96,7 @@
 <p><b>For every run: your settings file.</b> Put the plugin in <code>plugins/&lt;name&gt;/</code> inside your settings folder and enable it by name in <code>settings.json</code> there:</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
   <span class="hl-p">&quot;enabledPlugins&quot;</span>: { <span class="hl-p">&quot;points-format&quot;</span>: <span class="hl-n">true</span> },
-  <span class="hl-p">&quot;trustedProjects&quot;</span>: [<span class="hl-s">&quot;/home/me/work/site-a&quot;</span>]
+  <span class="hl-p">&quot;trustedProjects&quot;</span>: [<span class="hl-s">&quot;/srv/work/site-a&quot;</span>]
 }</code></pre></div>
 <p>The settings folder is <code>$DOCSVG_CONFIG_DIR</code> when that is set, else <code>$XDG_CONFIG_HOME/docsvg</code>, else <code>~/.config/docsvg</code> (<code>%APPDATA%\docsvg</code> on Windows). A plugin that is merely present in <code>plugins/</code> is not loaded; <code>&quot;name&quot;: false</code> switches one off.</p>
 <p><b>For a project: <code>.docsvg/settings.json</code>.</b> A project can carry plugins in <code>.docsvg/plugins/&lt;name&gt;/</code> and enable them in <code>.docsvg/settings.json</code> in the folder you run <code>docsvg</code> from. That file is read <b>only when your own settings file lists the project folder under <code>trustedProjects</code></b>. Cloning a repository and running <code>docsvg</code> in it never runs the repository&#x27;s commands by itself; an untrusted project&#x27;s settings are skipped with a note on standard error.</p>

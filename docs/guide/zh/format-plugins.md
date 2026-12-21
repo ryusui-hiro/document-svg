@@ -120,7 +120,7 @@ docsvg demo.points --output out --plugin-dir ./all-my-plugins
 ```json
 {
   "enabledPlugins": { "points-format": true },
-  "trustedProjects": ["/home/me/work/site-a"]
+  "trustedProjects": ["/srv/work/site-a"]
 }
 ```
 
