@@ -143,18 +143,23 @@ pub fn load_plugins(sources: &PluginSources) -> Result<LoadedPlugins> {
     if let Some(project) = &sources.project_dir {
         let project_folder = project.join(PROJECT_FOLDER);
         let project_file = project_folder.join(SETTINGS_FILE);
-        if let Some(settings) = read_settings(&project_file)? {
-            let canonical_project = fs::canonicalize(project).ok();
-            let trusted = canonical_project.is_some()
-                && user
-                    .trusted_projects
-                    .iter()
-                    .any(|listed| fs::canonicalize(listed).ok() == canonical_project);
-            if trusted {
+        let canonical_project = fs::canonicalize(project).ok();
+        let trusted = canonical_project.is_some()
+            && user
+                .trusted_projects
+                .iter()
+                .any(|listed| fs::canonicalize(listed).ok() == canonical_project);
+        if trusted {
+            if let Some(settings) = read_settings(&project_file)? {
                 for (name, on) in settings.enabled_plugins {
                     enabled.insert(name, (on, project_folder.clone(), project_file.clone()));
                 }
-            } else if settings.enabled_plugins.values().any(|on| *on) {
+            }
+        } else if let Ok(Some(settings)) = read_settings(&project_file) {
+            // The file of a project that is not trusted decides nothing,
+            // not even whether the run fails: one that cannot be read is
+            // passed over like one that enables nothing.
+            if settings.enabled_plugins.values().any(|on| *on) {
                 loaded.notes.push(format!(
                     "skipped the plugins enabled in {}: the project is not trusted; to trust it, add its folder to \"trustedProjects\" in {}",
                     project_file.display(),
@@ -410,6 +415,27 @@ mod tests {
         );
         let loaded = load_plugins(&layout.sources(&[])).unwrap();
         assert!(loaded.plugins.is_empty() && loaded.notes.is_empty());
+    }
+
+    #[test]
+    fn a_broken_file_of_an_untrusted_project_does_not_fail_the_run() {
+        let layout = Layout::new();
+        fs::create_dir_all(layout.project.join(".docsvg")).unwrap();
+        fs::write(
+            layout.project.join(".docsvg").join(SETTINGS_FILE),
+            "{ not json",
+        )
+        .unwrap();
+        let loaded = load_plugins(&layout.sources(&[])).unwrap();
+        assert!(loaded.plugins.is_empty() && loaded.notes.is_empty());
+
+        // Once the project is trusted, its broken file is an error.
+        write_settings(
+            &layout.config,
+            serde_json::json!({"trustedProjects": [layout.project]}),
+        );
+        let error = load_plugins(&layout.sources(&[])).unwrap_err().to_string();
+        assert!(error.contains("settings file"), "{error}");
     }
 
     #[test]
