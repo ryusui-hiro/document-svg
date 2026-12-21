@@ -25,6 +25,19 @@
 //! # Ok::<(), document_svg::Error>(())
 //! ```
 //!
+//! # Plugins with a manifest
+//!
+//! A [`Plugin`] is a folder with a manifest, `.docsvg-plugin/plugin.json`,
+//! that declares formats and the command that reads each of them.
+//! [`ConverterBuilder::plugin`] registers them. The command gets the path
+//! of the input, writes its pages as SVG inside one JSON object on standard
+//! output, and runs under a timeout and an output limit ([`CommandLimits`]).
+//! **A plugin's command runs with the rights of the caller; there is no
+//! sandbox.** Nothing in the crate loads a plugin by itself:
+//! [`load_plugins`] returns the ones the user named with `--plugin-dir` or
+//! enabled by name in a settings file, and the `docsvg` command is its only
+//! caller.
+//!
 //! # Detection
 //!
 //! The built-in checks on the file name, its endings and its extension come
@@ -44,6 +57,13 @@
 //! caught and returned as an error (not in a `panic = "abort"` build).
 //! What a reader does between those two points — its loops, its
 //! allocations — is the responsibility of its author.
+
+mod command;
+mod manifest;
+mod settings;
+
+pub use manifest::{CommandLimits, MANIFEST_PATH, Plugin, PluginFormat, plugins_in};
+pub use settings::{LoadedPlugins, PluginSources, default_config_dir, load_plugins};
 
 use std::fmt::{Debug, Display, Formatter};
 use std::fs;
@@ -171,7 +191,6 @@ impl ExternalFormat {
         self.origin.as_deref()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn with_origin(mut self, origin: impl Into<String>) -> Self {
         self.origin = Some(origin.into());
         self
@@ -309,7 +328,6 @@ impl<'a> BoundedInput<'a> {
 
     /// The file itself, for a reader inside the crate that starts a command
     /// on it.
-    #[allow(dead_code)]
     pub(crate) fn path(&self) -> &Path {
         self.path
     }
@@ -416,6 +434,20 @@ impl ConverterBuilder {
             }
         }
         self.formats.push(format);
+        Ok(self)
+    }
+
+    /// Registers every format the manifest of `plugin` declares, each as
+    /// `plugin-name:format-id`, with the default [`CommandLimits`].
+    pub fn plugin(self, plugin: &Plugin) -> Result<Self> {
+        self.plugin_with_limits(plugin, CommandLimits::default())
+    }
+
+    /// [`plugin`](Self::plugin) with other limits on the plugin's commands.
+    pub fn plugin_with_limits(mut self, plugin: &Plugin, limits: CommandLimits) -> Result<Self> {
+        for format in plugin.external_formats(limits)? {
+            self = self.format(format)?;
+        }
         Ok(self)
     }
 

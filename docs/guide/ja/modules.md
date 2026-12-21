@@ -13,7 +13,7 @@
 ```text
 src/
 ├── lib.rs  main.rs  convert.rs  error.rs     entry points, detection, dispatch, errors
-├── plugin.rs                                 formats registered from outside the repository
+├── plugin.rs  plugin/                        formats registered from outside the repository, plugin folders
 ├── ir.rs  svg.rs  svg/  svgz.rs              the page model and the SVG writer and reader
 ├── pdf.rs  pdf/  pdf_base14.rs               PDF
 ├── ooxml/  document/  drawio/  diagram/       Office, ~200 document and data formats, diagrams
@@ -50,6 +50,7 @@ src/
 | `src/convert.rs` | `ConvertOptions`、`SourceFormat::detect`、フォーマットから読み込み処理への振り分け、`PageSink`、`convert_path`、`convert_bytes`、`read_limited_file` | `convert_path` |
 | `src/error.rs` | `Error` と、各バリアントが表示するメッセージの接頭辞 | `impl Display for Error` |
 | `src/plugin.rs` | `Converter`、`ExternalFormat`、`FormatId`、`BoundedInput`、`PageOutput`：リポジトリの外から登録する形式（feature `format-plugins`、不安定） | `Converter::detect` |
+| `src/plugin/` | プラグインのフォルダ：`manifest.rs` が `.docsvg-plugin/plugin.json` を読み、コマンドの答えをページにします。`command.rs` がタイムアウトと出力の上限のもとでコマンドを実行し、`settings.rs` が利用者の頼んだプラグインを決めます | `settings.rs` の `load_plugins` |
 
 ## ページモデルと SVG {#model}
 

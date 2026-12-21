@@ -47,9 +47,28 @@ struct Cli {
     #[command(flatten)]
     convert: ConvertArgs,
 
+    #[cfg(feature = "format-plugins")]
+    #[command(flatten)]
+    plugins: PluginArgs,
+
     /// Print the complete conversion report as JSON.
     #[arg(long)]
     json: bool,
+}
+
+/// Format plugins for one run (builds with the `format-plugins` feature).
+#[cfg(feature = "format-plugins")]
+#[derive(Clone, Debug, clap::Args)]
+struct PluginArgs {
+    /// Load the format plugin in DIR, or every plugin in its subfolders,
+    /// for this run. A plugin's commands run with your rights, without a
+    /// sandbox. Repeat for more than one.
+    #[arg(long = "plugin-dir", value_name = "DIR")]
+    plugin_dirs: Vec<PathBuf>,
+
+    /// Read the input as this plugin format, without detecting it.
+    #[arg(long = "format", value_name = "PLUGIN:FORMAT")]
+    format: Option<String>,
 }
 
 /// Options that decide how a file is converted, shared by `docsvg` and
@@ -985,6 +1004,12 @@ struct FormatsCli {
     /// Show the fidelity notes for each result.
     #[arg(long)]
     details: bool,
+
+    /// Also list the formats of the plugin in DIR, or of every plugin in
+    /// its subfolders. Repeat for more than one.
+    #[cfg(feature = "format-plugins")]
+    #[arg(long = "plugin-dir", value_name = "DIR")]
+    plugin_dirs: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -1235,14 +1260,96 @@ fn capabilities(cli: CapabilitiesCli) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The converter with the plugins this run loads: those of `--plugin-dir`
+/// and those enabled by name in a settings file. `None` when there is none,
+/// which leaves the run as it is without the feature.
+#[cfg(feature = "format-plugins")]
+fn plugin_converter(
+    plugin_dirs: &[PathBuf],
+) -> anyhow::Result<Option<document_svg::plugin::Converter>> {
+    use document_svg::plugin::{Converter, PluginSources, load_plugins};
+
+    let loaded = load_plugins(&PluginSources::from_environment(plugin_dirs.to_vec()))?;
+    for note in &loaded.notes {
+        eprintln!("note: {note}");
+    }
+    if loaded.plugins.is_empty() {
+        return Ok(None);
+    }
+    let mut builder = Converter::builder();
+    for plugin in &loaded.plugins {
+        builder = builder.plugin(plugin).with_context(|| {
+            format!(
+                "failed to load plugin {} from {}",
+                plugin.label(),
+                plugin.root().display()
+            )
+        })?;
+    }
+    Ok(Some(builder.build()))
+}
+
+/// The lines `docsvg formats` adds for the formats of loaded plugins.
+#[cfg(feature = "format-plugins")]
+fn plugin_format_lines(
+    converter: &document_svg::plugin::Converter,
+    query: Option<&str>,
+) -> Vec<String> {
+    converter
+        .formats()
+        .iter()
+        .filter(|format| {
+            let Some(query) = query else {
+                return true;
+            };
+            let origin = format.origin().unwrap_or_default();
+            "plugin".contains(query)
+                || format.id().contains(query)
+                || format.name().to_lowercase().contains(query)
+                || origin.to_lowercase().contains(query)
+                || format
+                    .extensions()
+                    .iter()
+                    .any(|extension| format!(".{extension}").contains(query))
+        })
+        .map(|format| {
+            let extensions = if format.extensions().is_empty() {
+                "(no extension; --format only)".to_owned()
+            } else {
+                format
+                    .extensions()
+                    .iter()
+                    .map(|extension| format!(".{extension}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            format!(
+                "{extensions}  |  to SVG: plugin  |  from SVG: -  |  plugin {} ({}, {})",
+                format.origin().unwrap_or("?"),
+                format.id(),
+                format.name()
+            )
+        })
+        .collect()
+}
+
 fn formats(cli: FormatsCli) -> anyhow::Result<()> {
     let catalog: FormatCatalog =
         serde_json::from_str(include_str!("../site/assets/data/formats.json"))?;
+    #[cfg(feature = "format-plugins")]
+    let plugins = plugin_converter(&cli.plugin_dirs)?;
     let Some(query) = cli.query.as_ref().map(|query| query.to_lowercase()) else {
         println!("Format categories (search with `docsvg formats QUERY`):");
         for category in &catalog.categories {
             let name = category.name.get(&cli.lang).unwrap_or(&category.id);
             println!("  {name}: {} formats", category.items.len());
+        }
+        #[cfg(feature = "format-plugins")]
+        if let Some(converter) = &plugins {
+            println!("Plugin formats (read by a plugin's command; fidelity is not rated):");
+            for line in plugin_format_lines(converter, None) {
+                println!("  {line}");
+            }
         }
         return Ok(());
     };
@@ -1276,6 +1383,13 @@ fn formats(cli: FormatsCli) -> anyhow::Result<()> {
             count += 1;
         }
     }
+    #[cfg(feature = "format-plugins")]
+    if let Some(converter) = &plugins {
+        for line in plugin_format_lines(converter, Some(&query)) {
+            println!("{line}");
+            count += 1;
+        }
+    }
     if count == 0 {
         anyhow::bail!("no supported formats match {query:?}");
     }
@@ -1283,8 +1397,71 @@ fn formats(cli: FormatsCli) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Converts with the loaded plugins' formats beside the built-in ones.
+#[cfg(feature = "format-plugins")]
+fn convert_with_plugins(
+    converter: &document_svg::plugin::Converter,
+    format: Option<&str>,
+    input: &std::path::Path,
+    output: &std::path::Path,
+    options: &ConvertOptions,
+    json: bool,
+) -> anyhow::Result<()> {
+    let report = match format {
+        Some(id) => converter.convert_as(id, input, output, options),
+        None => converter.convert_path(input, output, options),
+    }
+    .with_context(|| {
+        format!(
+            "failed to convert {} into {}",
+            input.display(),
+            output.display()
+        )
+    })?;
+    if json {
+        write_json_report(&report)?;
+    } else {
+        println!(
+            "converted {} {} page(s) to {} in {} ms",
+            converter.format_name(&report.source_format),
+            report.page_count,
+            report.output_directory,
+            report.elapsed_ms
+        );
+        if !report.warnings.is_empty() {
+            eprintln!(
+                "completed with {} distinct warning(s); see conversion.json",
+                report.warnings.len()
+            );
+        }
+    }
+    Ok(())
+}
+
 fn convert(cli: Cli) -> anyhow::Result<()> {
     let options = cli.convert.options();
+    #[cfg(feature = "format-plugins")]
+    {
+        match plugin_converter(&cli.plugins.plugin_dirs)? {
+            Some(converter) => {
+                return convert_with_plugins(
+                    &converter,
+                    cli.plugins.format.as_deref(),
+                    &cli.input,
+                    &cli.output,
+                    &options,
+                    cli.json,
+                );
+            }
+            None => {
+                if let Some(id) = &cli.plugins.format {
+                    anyhow::bail!(
+                        "--format {id}: no plugin is loaded; pass --plugin-dir or enable the plugin in the settings file"
+                    );
+                }
+            }
+        }
+    }
     let report = convert_path(&cli.input, &cli.output, &options).with_context(|| {
         format!(
             "failed to convert {} into {}",

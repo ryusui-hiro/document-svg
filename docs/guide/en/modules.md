@@ -13,7 +13,7 @@ Every top-level entry of `src/`, what it is for and where to start reading it, g
 ```text
 src/
 ├── lib.rs  main.rs  convert.rs  error.rs     entry points, detection, dispatch, errors
-├── plugin.rs                                 formats registered from outside the repository
+├── plugin.rs  plugin/                        formats registered from outside the repository, plugin folders
 ├── ir.rs  svg.rs  svg/  svgz.rs              the page model and the SVG writer and reader
 ├── pdf.rs  pdf/  pdf_base14.rs               PDF
 ├── ooxml/  document/  drawio/  diagram/       Office, ~200 document and data formats, diagrams
@@ -50,6 +50,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/convert.rs` | `ConvertOptions`, `SourceFormat::detect`, the dispatch from format to reader, `PageSink`, `convert_path`, `convert_bytes`, `read_limited_file` | `convert_path` |
 | `src/error.rs` | `Error` and the message prefix each variant prints | `impl Display for Error` |
 | `src/plugin.rs` | `Converter`, `ExternalFormat`, `FormatId`, `BoundedInput`, `PageOutput`: formats registered from outside the repository (feature `format-plugins`, unstable) | `Converter::detect` |
+| `src/plugin/` | Plugin folders: `manifest.rs` reads `.docsvg-plugin/plugin.json` and turns a command's answer into pages, `command.rs` runs the command under its timeout and output limit, `settings.rs` decides which plugins the user asked for | `load_plugins` in `settings.rs` |
 
 ## The page model and SVG {#model}
 
