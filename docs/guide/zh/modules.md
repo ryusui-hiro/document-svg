@@ -13,6 +13,7 @@
 ```text
 src/
 ├── lib.rs  main.rs  convert.rs  error.rs     entry points, detection, dispatch, errors
+├── plugin.rs                                 formats registered from outside the repository
 ├── ir.rs  svg.rs  svg/  svgz.rs              the page model and the SVG writer and reader
 ├── pdf.rs  pdf/  pdf_base14.rs               PDF
 ├── ooxml/  document/  drawio/  diagram/       Office, ~200 document and data formats, diagrams
@@ -48,6 +49,7 @@ src/
 | `src/main.rs` | `docsvg` 命令行：参数、子命令、退出码 | `Cli` 结构体 |
 | `src/convert.rs` | `ConvertOptions`、`SourceFormat::detect`、从格式到读取器的分发、`PageSink`、`convert_path`、`convert_bytes`、`read_limited_file` | `convert_path` |
 | `src/error.rs` | `Error` 以及每个变体输出的消息前缀 | `impl Display for Error` |
+| `src/plugin.rs` | `Converter`、`ExternalFormat`、`FormatId`、`BoundedInput`、`PageOutput`：从仓库之外注册的格式（feature `format-plugins`，不稳定） | `Converter::detect` |
 
 ## 页面模型与 SVG {#model}
 

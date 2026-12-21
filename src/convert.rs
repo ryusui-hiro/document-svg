@@ -444,6 +444,14 @@ pub enum SourceFormat {
 #[cfg(not(target_arch = "wasm32"))]
 impl SourceFormat {
     pub fn detect(path: &Path) -> Result<Self> {
+        Self::detect_then(path, &mut |path| Self::detect_from_content(path))
+    }
+
+    /// The checks of [`SourceFormat::detect`] on the file name, its endings
+    /// and its extension. When none of them decides, `unnamed` does: for
+    /// `detect` that is the content sniffing of
+    /// [`SourceFormat::detect_from_content`].
+    fn detect_then(path: &Path, unnamed: &mut dyn FnMut(&Path) -> Result<Self>) -> Result<Self> {
         let filename = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -658,6 +666,26 @@ impl SourceFormat {
         }
 
         // Content-based sniffing fallback when extension is missing, unknown, or generic
+        unnamed(path)
+    }
+
+    /// The format the file name, its endings or its extension give `path`,
+    /// or `None` when [`SourceFormat::detect`] would go on to sniff the
+    /// content. Registered external formats are looked up in between.
+    #[cfg(feature = "format-plugins")]
+    pub(crate) fn detect_by_name(path: &Path) -> Result<Option<Self>> {
+        let mut undecided = false;
+        let format = Self::detect_then(path, &mut |_| {
+            undecided = true;
+            // Never returned: `undecided` replaces it with `None`.
+            Ok(Self::Text)
+        })?;
+        Ok((!undecided).then_some(format))
+    }
+
+    /// The content sniffing [`SourceFormat::detect`] ends with.
+    #[cfg(feature = "format-plugins")]
+    pub(crate) fn detect_by_content(path: &Path) -> Result<Self> {
         Self::detect_from_content(path)
     }
 
@@ -4767,6 +4795,65 @@ fn format_of_extension(extension: &str) -> Option<SourceFormat> {
         .map(|spec| spec.format)
 }
 
+/// The extensions the arms of the `match` in [`SourceFormat::detect`] decide
+/// by hand. A test reads the arms from this file and checks the list.
+#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "format-plugins")))]
+const HAND_WRITTEN_EXTENSIONS: &[&str] = &[
+    "dot", "yaml", "yml", "vsd", "xml", "stc", "step", "stp", "p21", "stpnc", "p2z", "sfz", "dcm",
+    "dicom", "odf", "json",
+];
+
+/// Why the lower-case `extension` belongs to the built-in formats, or `None`
+/// when no built-in file-name check, descriptor, content rule or
+/// hand-written arm of [`SourceFormat::detect`] uses it. An external format
+/// may register only an extension that gets `None`.
+#[cfg(all(feature = "format-plugins", not(target_arch = "wasm32")))]
+pub(crate) fn built_in_use_of_extension(extension: &str) -> Option<String> {
+    let dotted = format!(".{extension}");
+    for spec in FORMAT_FAMILIES.iter().flat_map(|family| family.iter()) {
+        if spec.extensions.contains(&extension) {
+            return Some(format!("it is an extension of {}", spec.name));
+        }
+        if spec
+            .suffixes
+            .iter()
+            .chain(spec.file_names)
+            .any(|name| name.ends_with(&dotted))
+        {
+            return Some(format!("a file name of {} ends with it", spec.name));
+        }
+    }
+    if EXTENSION_CONTENT_RULES
+        .iter()
+        .any(|rule| rule.extensions.contains(&extension))
+    {
+        return Some("the content of the file chooses between built-in formats".into());
+    }
+    if HAND_WRITTEN_EXTENSIONS.contains(&extension) {
+        return Some("built-in detection reads the file to choose its format".into());
+    }
+    if crate::document::plaintext::is_plain_text_name(&format!("file{dotted}"), extension) {
+        return Some("it is read as plain text".into());
+    }
+    None
+}
+
+/// The built-in format whose name in reports (`"pdf"`, `"json-api"`) is
+/// `id`.
+#[cfg(all(feature = "format-plugins", not(target_arch = "wasm32")))]
+pub(crate) fn built_in_format_named(id: &str) -> Option<SourceFormat> {
+    FORMAT_FAMILIES
+        .iter()
+        .flat_map(|family| family.iter())
+        .map(|spec| spec.format)
+        .find(|format| {
+            serde_json::to_value(format)
+                .ok()
+                .and_then(|value| value.as_str().map(|name| name == id))
+                .unwrap_or(false)
+        })
+}
+
 /// Converts `input` with the converter in the descriptor of `format`.
 #[cfg(not(target_arch = "wasm32"))]
 fn convert_with_spec(
@@ -6145,6 +6232,19 @@ pub fn convert_path(
     options: &ConvertOptions,
 ) -> Result<ConversionReport> {
     let output_directory = output_directory.as_ref();
+    publish_conversion(output_directory, |staging| {
+        convert_path_into(input.as_ref(), staging, output_directory, options)
+    })
+}
+
+/// Runs `convert` on a private staging directory and, when it succeeds,
+/// publishes what it wrote as `output_directory`, which must be empty or
+/// not exist yet. A failed conversion leaves nothing behind.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn publish_conversion<T>(
+    output_directory: &Path,
+    convert: impl FnOnce(&Path) -> Result<T>,
+) -> Result<T> {
     let output_existed = match fs::symlink_metadata(output_directory) {
         Ok(metadata) => {
             if !metadata.is_dir() || fs::read_dir(output_directory)?.next().is_some() {
@@ -6178,7 +6278,7 @@ pub fn convert_path(
     } else {
         None
     };
-    let report = convert_path_into(input.as_ref(), staging.path(), output_directory, options)?;
+    let report = convert(staging.path())?;
     if output_existed {
         publish_into_existing_directory(staging.path(), output_directory)?;
         return Ok(report);
@@ -6258,6 +6358,17 @@ pub(crate) fn convert_path_with(
     options: &ConvertOptions,
     sink: &mut dyn PageConsumer,
 ) -> Result<(SourceFormat, u64, Vec<String>)> {
+    let input_bytes = checked_input_bytes(input, options)?;
+    let format = SourceFormat::detect(input)?;
+    // Every format is converted through its descriptor (`FORMAT_FAMILIES`).
+    let warnings = convert_with_spec(format, input, options, sink)?;
+    Ok((format, input_bytes, warnings))
+}
+
+/// The checks [`convert_path_with`] makes before it detects the format:
+/// `input` is a regular file within `max_input_bytes`. Returns its size.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn checked_input_bytes(input: &Path, options: &ConvertOptions) -> Result<u64> {
     let metadata = fs::metadata(input)?;
     if !metadata.is_file() {
         return Err(Error::InvalidInput(format!(
@@ -6275,10 +6386,32 @@ pub(crate) fn convert_path_with(
     if options.jobs == 0 {
         return Err(Error::InvalidInput("jobs must be at least 1".into()));
     }
-    let format = SourceFormat::detect(input)?;
-    // Every format is converted through its descriptor (`FORMAT_FAMILIES`).
-    let warnings = convert_with_spec(format, input, options, sink)?;
-    Ok((format, metadata.len(), warnings))
+    Ok(metadata.len())
+}
+
+/// Converts `input`, already known to be `format`, with the built-in reader.
+#[cfg(all(feature = "format-plugins", not(target_arch = "wasm32")))]
+pub(crate) fn convert_built_in(
+    format: SourceFormat,
+    input: &Path,
+    options: &ConvertOptions,
+    sink: &mut dyn PageConsumer,
+) -> Result<Vec<String>> {
+    convert_with_spec(format, input, options, sink)
+}
+
+/// Writes `report` as the `conversion.json` of `output_directory`.
+#[cfg(all(feature = "format-plugins", not(target_arch = "wasm32")))]
+pub(crate) fn write_conversion_manifest(
+    output_directory: &Path,
+    report: &impl Serialize,
+) -> Result<()> {
+    let mut manifest = create_private_new_file(&output_directory.join("conversion.json"))?;
+    let mut writer = BufWriter::new(&mut manifest);
+    serde_json::to_writer_pretty(&mut writer, report)?;
+    writer.write_all(b"\n")?;
+    writer.flush()?;
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -6874,7 +7007,7 @@ pub(crate) struct PageSink<'a> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl<'a> PageSink<'a> {
-    fn new(output_directory: &'a Path, options: &ConvertOptions) -> Self {
+    pub(crate) fn new(output_directory: &'a Path, options: &ConvertOptions) -> Self {
         let reports = Vec::with_capacity(options.max_pages.min(1024));
         Self {
             output_directory,
@@ -6888,7 +7021,7 @@ impl<'a> PageSink<'a> {
         }
     }
 
-    fn finish(self) -> Result<Vec<PageReport>> {
+    pub(crate) fn finish(self) -> Result<Vec<PageReport>> {
         if self.reports.is_empty() {
             return Err(Error::InvalidInput(
                 "input contains no renderable pages".into(),
@@ -7605,6 +7738,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The list the plugin registry checks an extension against must name
+    /// every extension that an arm of the `match` in `detect` decides.
+    #[test]
+    fn hand_written_extension_list_matches_the_arms_of_detect() {
+        let source = include_str!("convert.rs");
+        let start = source
+            .find("            match ext.as_str() {")
+            .expect("the extension match of detect");
+        let end = start
+            + source[start..]
+                .find("                _ => {")
+                .expect("the fallback arm of the extension match");
+        let mut arms = Vec::new();
+        for line in source[start..end].lines() {
+            let Some(rest) = line.strip_prefix("                \"") else {
+                continue;
+            };
+            let pattern = rest
+                .split(" =>")
+                .next()
+                .unwrap()
+                .split(" if ")
+                .next()
+                .unwrap();
+            for name in pattern.split('|') {
+                arms.push(name.trim().trim_matches('"').to_owned());
+            }
+        }
+        arms.sort();
+        let mut listed: Vec<String> = HAND_WRITTEN_EXTENSIONS
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        listed.sort();
+        assert_eq!(arms, listed);
     }
 
     #[test]

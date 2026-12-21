@@ -70,6 +70,8 @@ pub mod motion;
 mod ooxml;
 mod pdf;
 mod pdf_base14;
+#[cfg(all(feature = "format-plugins", not(target_arch = "wasm32")))]
+pub mod plugin;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod prompt;
 pub mod qr;
