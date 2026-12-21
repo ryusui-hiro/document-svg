@@ -198,7 +198,10 @@
             "ambiguous",
             "number_mismatch",
             "unit_mismatch",
-            "computation_mismatch"
+            "computation_mismatch",
+            "struck_value",
+            "symbol_not_number",
+            "blank_cell"
           ]
         },
         "reasons": {
@@ -314,6 +317,10 @@
         },
         "message": {
           "type": "string"
+        },
+        "blank": {
+          "description": "True when the citation names elements or a box that hold no text, such as a blank table cell. Left out when false.",
+          "type": "boolean"
         }
       }
     },
@@ -376,13 +383,20 @@
             "ambiguous",
             "number_mismatch",
             "unit_mismatch",
-            "computation_mismatch"
+            "computation_mismatch",
+            "struck_value",
+            "symbol_not_number",
+            "blank_cell"
           ]
         },
         "message": {
           "type": "string"
         },
         "path": {
+          "type": "string"
+        },
+        "meaning": {
+          "description": "For symbol_not_number and blank_cell: what the symbol or the blank means, as the legend the caller gave says (verify-answer --legend). docsvg never guesses it.",
           "type": "string"
         }
       }
@@ -409,7 +423,8 @@
           "enum": [
             "found",
             "number_missing",
-            "unit_missing"
+            "unit_missing",
+            "struck"
           ]
         },
         "foundIn": {

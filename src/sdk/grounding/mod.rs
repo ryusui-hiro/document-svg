@@ -61,7 +61,7 @@ pub use model::{
     DocumentRef, GroundedAnswer, GroundingReport, Quote, ReportStatus,
 };
 pub use normalize::MatchLevel;
-pub use verify::{MEANING, verify, verify_value};
+pub use verify::{MEANING, VerifyOptions, verify, verify_value, verify_value_with, verify_with};
 
 use super::annotation::{
     Annotation, AnnotationSet, Body, Origin, OriginType, Review, ReviewStatus, Target,

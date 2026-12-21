@@ -218,6 +218,35 @@
           "description": "True when the source drew this text as the continuation of the text element right before it in the page text: the next string of the same text-showing operator (one PDF TJ array), in the same font size and direction, on the same baseline, starting where the previous string ended. The line break between the two in the page text is then the index's own. Left out when false.",
           "type": "boolean"
         },
+        "struck": {
+          "description": "The parts of this element's text drawn struck through, as ranges of the page text in code points. by is line-through when the source styles the text so (Word, PowerPoint, Excel, HTML, Markdown) and stroke when a separate thin horizontal line crosses it between 0.1 and 0.5 em above the baseline, at most a quarter em thick and ending within an em of the text, as a PDF draws a strike: an estimate from the drawing. Left out when none is.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "range",
+              "by"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "range": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "by": {
+                "enum": [
+                  "line-through",
+                  "stroke"
+                ]
+              }
+            }
+          }
+        },
         "altText": {
           "type": "string"
         }

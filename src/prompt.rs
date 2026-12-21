@@ -22,6 +22,7 @@ use quick_xml::events::{BytesStart, Event};
 use serde::Serialize;
 
 use crate::svg::geometry::{Point2D, Transform2D, parse_transform, parse_view_box};
+use crate::svg::strike::{StrikeTarget, Stroke, straight_segments, struck_chars, struck_targets};
 use crate::xml_escape::quoted as escape;
 use crate::{Error, Result, TransformOptions, transform_svg};
 
@@ -1613,17 +1614,9 @@ fn collapse_whitespace(
     (collapsed, flags, positions)
 }
 
-/// A thin horizontal stroke on the page: its baseline `y`, its ends and how
-/// thick it is, in page units.
-struct Stroke {
-    y: f64,
-    start: f64,
-    end: f64,
-    thickness: f64,
-}
-
 /// The horizontal lines drawn on the page: stroked straight path segments,
-/// `<line>`s and filled `<rect>`s, outside definitions, clips and masks.
+/// filled bars of level and upright sides, `<line>`s and filled `<rect>`s,
+/// outside definitions, clips and masks.
 /// Only these can strike through PDF text, which draws its strikes apart
 /// from the glyphs.
 fn horizontal_strokes(svg: &str) -> Result<Vec<Stroke>> {
@@ -1700,6 +1693,36 @@ fn horizontal_strokes(svg: &str) -> Result<Vec<Stroke>> {
                     }
                 }
             }
+            // A filled bar of level and upright sides, as a PDF fills a
+            // thin rectangle for a strike: its middle line, as thick as
+            // the bar is tall.
+            b"path" if attribute(&element, b"fill").is_none_or(|fill| fill != "none") => {
+                if let Some(d) = attribute(&element, b"d") {
+                    let segments = straight_segments(&d);
+                    if !segments.is_empty()
+                        && segments
+                            .iter()
+                            .all(|(from, to)| from.x == to.x || from.y == to.y)
+                    {
+                        let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+                        let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+                        for point in segments.iter().flat_map(|(from, to)| [*from, *to]) {
+                            left = left.min(point.x);
+                            right = right.max(point.x);
+                            top = top.min(point.y);
+                            bottom = bottom.max(point.y);
+                        }
+                        if right > left && bottom > top {
+                            let middle = (top + bottom) / 2.0;
+                            add(
+                                Point2D::new(left, middle),
+                                Point2D::new(right, middle),
+                                bottom - top,
+                            );
+                        }
+                    }
+                }
+            }
             b"line" if painted => {
                 let number = |name: &[u8]| {
                     attribute(&element, name)
@@ -1738,86 +1761,6 @@ fn horizontal_strokes(svg: &str) -> Result<Vec<Stroke>> {
     Ok(strokes)
 }
 
-/// The straight segments of a path made only of moves and lines; a path
-/// with a curve or an arc gives none, as it is not a strike.
-fn straight_segments(d: &str) -> Vec<(Point2D, Point2D)> {
-    let mut tokens: Vec<String> = Vec::new();
-    let mut number = String::new();
-    for character in d.chars() {
-        let starts_number = character == '-' && !number.is_empty() && !number.ends_with(['e', 'E']);
-        if character.is_ascii_alphabetic() && character != 'e' && character != 'E' {
-            if !number.is_empty() {
-                tokens.push(std::mem::take(&mut number));
-            }
-            tokens.push(character.to_string());
-        } else if character.is_ascii_digit() || matches!(character, '.' | '-' | 'e' | 'E' | '+') {
-            if starts_number || (character == '.' && number.contains('.')) {
-                tokens.push(std::mem::take(&mut number));
-            }
-            number.push(character);
-        } else if !number.is_empty() {
-            tokens.push(std::mem::take(&mut number));
-        }
-    }
-    if !number.is_empty() {
-        tokens.push(number);
-    }
-    let mut segments = Vec::new();
-    let mut current = Point2D::new(0.0, 0.0);
-    let mut start = current;
-    let mut command = 'M';
-    let mut index = 0;
-    let next = |index: &mut usize| -> Option<f64> {
-        let value = tokens.get(*index)?.parse().ok()?;
-        *index += 1;
-        Some(value)
-    };
-    while index < tokens.len() {
-        if let Some(letter) = tokens[index]
-            .chars()
-            .next()
-            .filter(char::is_ascii_alphabetic)
-        {
-            command = letter;
-            index += 1;
-            if matches!(command, 'Z' | 'z') {
-                if current.x != start.x || current.y != start.y {
-                    segments.push((current, start));
-                }
-                current = start;
-                continue;
-            }
-        }
-        let point = match command {
-            'M' | 'L' => Point2D::new(
-                next(&mut index).unwrap_or(f64::NAN),
-                next(&mut index).unwrap_or(f64::NAN),
-            ),
-            'm' | 'l' => Point2D::new(
-                current.x + next(&mut index).unwrap_or(f64::NAN),
-                current.y + next(&mut index).unwrap_or(f64::NAN),
-            ),
-            'H' => Point2D::new(next(&mut index).unwrap_or(f64::NAN), current.y),
-            'h' => Point2D::new(current.x + next(&mut index).unwrap_or(f64::NAN), current.y),
-            'V' => Point2D::new(current.x, next(&mut index).unwrap_or(f64::NAN)),
-            'v' => Point2D::new(current.x, current.y + next(&mut index).unwrap_or(f64::NAN)),
-            _ => return Vec::new(),
-        };
-        if point.x.is_nan() || point.y.is_nan() {
-            return Vec::new();
-        }
-        if matches!(command, 'M' | 'm') {
-            start = point;
-            // Coordinates after a move are lines.
-            command = if command == 'M' { 'L' } else { 'l' };
-        } else {
-            segments.push((current, point));
-        }
-        current = point;
-    }
-    segments
-}
-
 /// Marks the characters of PDF text that a thin horizontal stroke crosses
 /// at mid height: between 0.1 and 0.5 em above the baseline, as strikes
 /// are drawn, and so not an underline or the rule between two rows. The
@@ -1825,65 +1768,28 @@ fn straight_segments(d: &str) -> Vec<(Point2D, Point2D)> {
 /// of a struck row, but neither end may reach more than one em past the
 /// text it crosses, so a rule across the page is not a strike.
 fn strike_through(lines: &mut [PositionedTextLine], strokes: &[Stroke]) {
+    // Only level PDF text can be struck by a separate stroke; the others
+    // stand outside every stroke.
+    let targets: Vec<StrikeTarget> = lines
+        .iter()
+        .map(|line| StrikeTarget {
+            baseline: line.line.y,
+            start: line.line.x,
+            end: if line.joinable { line.end_x } else { f64::NAN },
+            size: if line.joinable { line.line.size } else { 0.0 },
+        })
+        .collect();
     for stroke in strokes {
-        let crossed: Vec<usize> = lines
-            .iter()
-            .enumerate()
-            .filter(|(_, line)| {
-                let size = line.line.size;
-                line.joinable
-                    && size > 0.0
-                    && stroke.thickness <= size * 0.25
-                    && stroke.y >= line.line.y - size * 0.5
-                    && stroke.y <= line.line.y - size * 0.1
-                    && stroke.start < line.end_x
-                    && stroke.end > line.line.x
-            })
-            .map(|(index, _)| index)
-            .collect();
-        let Some(size) = crossed
-            .iter()
-            .map(|&index| lines[index].line.size)
-            .reduce(f64::max)
-        else {
-            continue;
-        };
-        let left = crossed
-            .iter()
-            .map(|&index| lines[index].line.x)
-            .fold(f64::INFINITY, f64::min);
-        let right = crossed
-            .iter()
-            .map(|&index| lines[index].end_x)
-            .fold(f64::NEG_INFINITY, f64::max);
-        if stroke.start < left - size || stroke.end > right + size {
-            continue;
-        }
-        for index in crossed {
+        for index in struck_targets(stroke, &targets) {
             let line = &mut lines[index];
             let characters: Vec<char> = line.line.text.chars().collect();
-            for (position, character) in characters.iter().enumerate() {
-                let start = line.char_x.get(position).copied().unwrap_or(f64::NAN);
-                let end = line.char_x.get(position + 1).copied().unwrap_or(line.end_x);
-                let middle = (start + end) / 2.0;
-                if !character.is_whitespace()
-                    && middle >= stroke.start
-                    && middle <= stroke.end
-                    && let Some(flag) = line.struck.get_mut(position)
-                {
-                    *flag = true;
-                }
-            }
-            // A space between two struck characters is struck too.
-            for (position, pair) in characters.windows(3).enumerate() {
-                if pair[1].is_whitespace()
-                    && line.struck.get(position) == Some(&true)
-                    && line.struck.get(position + 2) == Some(&true)
-                    && let Some(flag) = line.struck.get_mut(position + 1)
-                {
-                    *flag = true;
-                }
-            }
+            struck_chars(
+                stroke,
+                &characters,
+                &line.char_x,
+                line.end_x,
+                &mut line.struck,
+            );
         }
     }
 }

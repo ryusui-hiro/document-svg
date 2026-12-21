@@ -46,6 +46,13 @@ pub struct VerifyAnswerArgs {
     #[arg(long, value_name = "FILE")]
     annotations: Option<PathBuf>,
 
+    /// What the document's table symbols mean, from its own legend: a JSON
+    /// object such as {"X": "withheld", "-": "none", "": "blank: not surveyed"}.
+    /// A symbol_not_number or blank_cell reason then carries the meaning;
+    /// without it docsvg names the symbol and never guesses what it means.
+    #[arg(long, value_name = "FILE")]
+    legend: Option<PathBuf>,
+
     #[command(flatten)]
     convert: ConvertArgs,
 }
@@ -98,7 +105,17 @@ pub fn verify_answer(args: VerifyAnswerArgs) -> anyhow::Result<()> {
         }
         (None, None) => bail!("give --manifest or --input"),
     };
-    let report = grounding::verify_value(&value, &manifest, &indexes);
+    let mut options = grounding::VerifyOptions::default();
+    if let Some(path) = &args.legend {
+        let bytes = read_limited(path)?;
+        options.legend = serde_json::from_slice(&bytes).with_context(|| {
+            format!(
+                "{} is not a JSON object of strings (symbol: meaning)",
+                path.display()
+            )
+        })?;
+    }
+    let report = grounding::verify_value_with(&value, &manifest, &indexes, &options);
     if let Some(path) = &args.report {
         write_json(path, &report)?;
     }
@@ -172,14 +189,19 @@ fn print_report(report: &GroundingReport, manifest: &DocumentManifest, indexes: 
         if claim.status != ClaimStatus::Supported {
             for reason in &claim.reasons {
                 println!(
-                    "  {}{}: {}",
+                    "  {}{}: {}{}",
                     reason.code.name(),
                     reason
                         .path
                         .as_deref()
                         .map(|path| format!(" at {path}"))
                         .unwrap_or_default(),
-                    reason.message
+                    reason.message,
+                    reason
+                        .meaning
+                        .as_deref()
+                        .map(|meaning| format!(" (the legend: {meaning})"))
+                        .unwrap_or_default()
                 );
             }
         }
