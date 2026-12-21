@@ -2,14 +2,14 @@
 
 A format plugin teaches `docsvg` a file format from outside this repository: a folder with a manifest that names the format and the command that reads it. `docsvg` finds the folder, registers the format and runs the command when a file of that format is converted.
 
-Use one for a format of your own company or one whose licence does not fit this repository. Plugins are **unstable**: they need a `docsvg` built with the cargo feature `format-plugins`, which the released binaries and packages do not have, and the manifest and the exchange with the command may change before they are declared stable.
+Use one for a format of your own company or one whose licence does not fit this repository. Plugins are **unstable**: the manifest and the exchange with the command may change before they are declared stable. The `docsvg` binaries of a release load plugins; a `docsvg` built from source needs the cargo feature `format-plugins`, and the Node, Python and browser packages have no plugin support. An organisation can restrict plugins on its machines: see [For administrators](#enterprise).
 
 > [!WARNING]
 > **A plugin's command runs with your rights, without a sandbox.** Loading a plugin is running someone's program on your files. Load only plugins you trust, and read the manifest first: it names the program that will run.
 
 ## Before you begin {#before}
 
-- A `docsvg` built with the feature: `cargo build --release --features format-plugins --bin docsvg`. A build without it has no `--plugin-dir` flag and reads no plugin settings.
+- A `docsvg` that loads plugins: a binary from a release, or one built with the feature (`cargo build --release --features format-plugins --bin docsvg`, `cargo install document-svg --locked --features format-plugins`). A build without the feature has no `--plugin-dir` flag and no `docsvg plugins`, and reads no plugin settings. `docsvg plugins` tells you which one you have.
 - Whatever the plugin's command needs. The sample plugin needs Python 3.
 - To register a format from Rust code instead of a command, see [A format outside the repository](contributing-format.md#external).
 
@@ -65,7 +65,7 @@ The manifest is `.docsvg-plugin/plugin.json`, and nothing else belongs in `.docs
 | `formats[].id` | yes | The format's id inside the plugin: lower-case letters, digits and hyphens. |
 | `formats[].name` | yes | The name people see: in reports, in `data-source-format` and in messages. |
 | `formats[].extensions` | yes | Extensions without the dot. An empty list makes a format that only `--format` can name. |
-| `formats[].command` | yes | The program to run. `./bin/read` is a path inside the plugin folder (one that leaves the folder is refused); anything else is a program found on `PATH`. No shell is involved. |
+| `formats[].command` | yes | The program to run. A bare name such as `python3` is found on `PATH`, and an absolute path is that program. Any other path (`./bin/read`, `bin/read`) is taken from the plugin folder; one that leaves the folder, directly or through a link, is refused. No shell is involved. |
 | `formats[].args` | no | Arguments. `${DOCSVG_PLUGIN_ROOT}` and `${DOCSVG_INPUT}` are replaced; when no argument has `${DOCSVG_INPUT}`, the input path is added as the last one. |
 | `formats[].timeoutSeconds` | no | How long the command may run: 1 to 600, 60 when left out. |
 
@@ -128,7 +128,7 @@ The settings folder is `$DOCSVG_CONFIG_DIR` when that is set, else `$XDG_CONFIG_
 
 **For a project: `.docsvg/settings.json`.** A project can carry plugins in `.docsvg/plugins/<name>/` and enable them in `.docsvg/settings.json` in the folder you run `docsvg` from. That file is read **only when your own settings file lists the project folder under `trustedProjects`**. Cloning a repository and running `docsvg` in it never runs the repository's commands by itself; an untrusted project's settings are skipped with a note on standard error.
 
-When the same name appears twice, `--plugin-dir` wins over your settings, and your settings win over the project's.
+When the same name appears twice, `--plugin-dir` wins over your settings, and your settings win over the project's. On a machine with a [managed policy](#enterprise), that policy wins over all three. `docsvg plugins` shows the outcome: see [See what loads and why](#plugins-command).
 
 ## Which file goes to a plugin {#detection}
 
@@ -158,13 +158,138 @@ docsvg formats points --plugin-dir examples/plugins
 1 format(s) matched. A = faithful, B = traced, C = rebuilt; - = unavailable.
 ```
 
+## See what loads and why {#plugins-command}
+
+`docsvg plugins` lists every plugin it can find — those of `--plugin-dir`, those a settings file names, and those that merely sit in a `plugins/` folder — and says for each whether a conversion would load it, and why. It runs nothing.
+
+```bash
+docsvg plugins --plugin-dir examples/plugins
+```
+
+```text
+Managed policy: none (/etc/docsvg/managed-settings.json does not exist)
+Plugins:
+  points-format 0.1.0  |  enabled  |  plugin-dir
+    loaded for this run by --plugin-dir examples/plugins
+    folder: /srv/work/document-svg/examples/plugins/points-format
+    manifest sha256: 42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee
+    formats: points-format:points (.points)
+```
+
+The last word of a plugin's first line is the reason. `docsvg plugins --json` prints the same list for a program, with the reason as `reason` and the sentence as `detail`.
+
+| Reason | Loaded | What it means |
+|---|---|---|
+| `plugin-dir` | yes | Named with `--plugin-dir` for this run. |
+| `user-settings` | yes | Enabled in your `settings.json`. |
+| `project-settings` | yes | Enabled in the `.docsvg/settings.json` of a project you trust. |
+| `not-enabled` | no | Present in a `plugins/` folder; no settings file enables it. |
+| `disabled-in-user-settings`, `disabled-in-project-settings` | no | Set to `false` in that file. |
+| `untrusted-project` | no | The project's file enables it, and your settings do not list the project under `trustedProjects`. |
+| `replaced-by-plugin-dir` | no | A plugin of the same name came from `--plugin-dir` and is used instead. |
+| `missing`, `invalid-manifest`, `name-mismatch`, `invalid-name` | no | Enabled, but the folder or its manifest is not usable. A conversion stops with the same message. |
+| `managed-plugins-disabled`, `managed-blocked`, `managed-not-allowed`, `managed-pin-mismatch`, `managed-plugin-dir-not-allowed`, `managed-project-settings-not-allowed` | no | The [managed policy](#enterprise) refuses it. |
+| `managed-policy-invalid` | no | The managed settings file cannot be read, so nothing loads. |
+
+## For administrators: the managed policy {#enterprise}
+
+An organisation can decide what plugins may do on its machines with a **managed settings file**, in the manner of the managed settings of Claude Code. Its values win over the user's settings, a project's settings, `--plugin-dir` and a plugin's manifest. None of those can loosen it.
+
+| System | File |
+|---|---|
+| Linux | `/etc/docsvg/managed-settings.json` |
+| macOS | `/Library/Application Support/docsvg/managed-settings.json` |
+| Windows | `C:\ProgramData\docsvg\managed-settings.json`; when that file does not exist, `%ProgramData%\docsvg\managed-settings.json` |
+
+Create the folder and the file so that only administrators can write them (on Linux, owned by `root` with mode `0644`). `docsvg` does not check who owns the file. A machine without the file has no policy, and plugins behave as the rest of this page describes.
+
+```json
+{
+  "plugins": {
+    "enabled": true,
+    "allowedPlugins": [
+      "points-format",
+      { "name": "acme-formats", "version": "1.4.0", "sha256": "42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee" }
+    ],
+    "blockedPlugins": ["old-reader"],
+    "allowPluginDir": false,
+    "allowProjectSettings": false,
+    "maxTimeoutSeconds": 30,
+    "maxOutputBytes": 8388608,
+    "auditLog": "/var/log/docsvg/plugins.jsonl"
+  }
+}
+```
+
+| Key | Without it | What it does |
+|---|---|---|
+| `plugins.enabled` | `true` | `false` loads no plugin at all: not from settings, not from `--plugin-dir`. |
+| `plugins.allowedPlugins` | every plugin | Only the plugins listed load. An entry is a name, or an object with `name` and optionally `version` and `sha256`; with those, only a copy with that `version` in its manifest and that SHA-256 of its `plugin.json` loads. Several entries for one name are alternatives. An empty list allows none. |
+| `plugins.blockedPlugins` | none | Names that never load. A name on both lists is blocked. |
+| `plugins.allowPluginDir` | `true` | `false` refuses `--plugin-dir`. |
+| `plugins.allowProjectSettings` | `true` | `false` ignores the `.docsvg/settings.json` of every project, trusted or not. |
+| `plugins.maxTimeoutSeconds` | 600 | The longest any plugin command may run, 1 to 600. A manifest's `timeoutSeconds` counts only while it is shorter. |
+| `plugins.maxOutputBytes` | 64 MiB | The most a command may write to standard output. It can only lower the built-in limit. |
+| `plugins.auditLog` | no log | An absolute path. Every run of a plugin's command adds one line to this file. |
+
+**Order of precedence**, highest first:
+
+1. The managed policy.
+2. `--plugin-dir`.
+3. Your `settings.json`.
+4. The `.docsvg/settings.json` of a trusted project.
+
+Neither settings file has a key that changes the policy: a `plugins` object in `settings.json` is ignored, and a file named `managed-settings.json` anywhere but the system folder is never read.
+
+**When the policy refuses a plugin.** A plugin that a settings file enabled is left out, a `note:` on standard error says which key refused it, and the run goes on with the plugins that remain. A `--plugin-dir` that the policy refuses stops the run with an error, because the user asked for that plugin by name.
+
+**A file that cannot be understood restricts everything.** When the managed settings file exists but cannot be read, is not JSON, has a value of the wrong type or has a key inside `plugins` that this `docsvg` does not know, no plugin loads. Every run that asks for a plugin stops with an error that names the file and the key. Runs that ask for no plugin convert as always. Unknown keys *beside* `plugins` are ignored, so that later versions can add sections.
+
+**Pin a plugin.** `docsvg plugins` prints each plugin's `manifest sha256`; `sha256sum .docsvg-plugin/plugin.json` gives the same value. The hash covers the manifest — the program, its arguments, the extensions — not the plugin's other files. Keep pinned plugins in a folder users cannot write, and set `allowPluginDir` to `false`.
+
+> [!WARNING]
+> **The policy governs the `docsvg` command; it is not a sandbox.** A plugin that is allowed still runs with the user's rights. A user who can run another program — a `docsvg` they built themselves, for example — is not bound by the file. Use the operating system's controls for that.
+
+`docsvg` reads the variable `DOCSVG_MANAGED_SETTINGS_FILE` in debug builds only, for its own tests. Released binaries ignore it; do not deploy a policy through it. In Rust, `PluginSources::managed_settings` names the file, and `PluginSources::from_environment` uses the system location.
+
+### The audit log {#audit}
+
+With `plugins.auditLog` set, each run of a plugin's command appends one JSON object on one line:
+
+```json
+{"time":"2026-12-21T11:51:29Z","event":"plugin-run","plugin":"points-format","version":"0.1.0","manifestSha256":"42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee","format":"points-format:points","input":"/srv/work/demo.points","outcome":"ok","exitCode":0,"durationMs":25,"pages":1,"limit":null}
+```
+
+| Field | What it holds |
+|---|---|
+| `time` | When the run ended, in UTC. |
+| `event` | `plugin-run`. |
+| `plugin`, `version`, `manifestSha256` | The plugin, the version in its manifest (`null` when it has none) and the SHA-256 of the manifest. |
+| `format` | The format id, `plugin:format`. |
+| `input` | The absolute path of the input file. |
+| `outcome` | `ok`; `failed` (exit status other than 0, or a crash); `limit` (a limit stopped it); `invalid-output` (the answer was not the expected JSON or a page was refused); `not-started` (the command could not be started). |
+| `exitCode` | The exit status; `null` when the command was stopped or never started. |
+| `durationMs` | How long the run took. |
+| `pages` | How many pages were accepted. |
+| `limit` | `timeout`, `output-bytes`, `pages` or `page-size` when `outcome` is `limit`; otherwise `null`. |
+
+The line never holds what the input file contained, nor anything the command wrote to standard output or standard error.
+
+The file is opened before the command starts. When it cannot be opened — the folder is missing, or the user may not write there — the command is not started and the run fails. The users who run `docsvg` therefore need to be able to append to the file, which also means they could change it; where the log must be tamper-proof, make it append-only with the operating system's means or forward it to a collector.
+
+Without a policy, `--verbose` prints the same line to standard error for one run:
+
+```bash
+docsvg demo.points --output out --plugin-dir ./points-format --verbose
+```
+
 ## Limits {#limits}
 
 | What | Limit | When it is passed |
 |---|---|---|
 | Input size | `--max-input-mib` | `safety limit exceeded`; the command is never started |
-| Run time of the command | `timeoutSeconds` | the command is stopped; `safety limit exceeded` |
-| Standard output | 64 MiB | the command is stopped; `safety limit exceeded` |
+| Run time of the command | `timeoutSeconds`, or the managed `maxTimeoutSeconds` when that is shorter | the command is stopped; `safety limit exceeded` |
+| Standard output | 64 MiB, or the managed `maxOutputBytes` when that is lower | the command is stopped; `safety limit exceeded` |
 | Pages | `--max-pages` | `safety limit exceeded` |
 | Each page | the checks of an `.svg` input | `invalid input` |
 | Exit status other than 0, or a crash | | an error with the start of standard error |
@@ -183,12 +308,12 @@ use document_svg::plugin::{Converter, PluginSources, load_plugins};
 let loaded = load_plugins(&PluginSources::from_environment(vec!["./points-format".into()]))?;
 let mut builder = Converter::builder();
 for plugin in &loaded.plugins {
-    builder = builder.plugin(plugin)?;
+    builder = builder.plugin_with_limits(plugin, loaded.policy.limits())?;
 }
 let report = builder.build().convert_path("demo.points", "out", &Default::default())?;
 ```
 
-`load_plugins` only reads manifests. `Plugin::load` and `plugins_in` load a folder without looking at any settings file.
+`load_plugins` only reads manifests, and applies the managed policy of the machine; `loaded.policy` carries its caps and its audit log (`ConverterBuilder::plugin_with` takes an `AuditLog`). `survey_plugins` returns what `docsvg plugins` prints. `Plugin::load` and `plugins_in` load a folder without looking at any settings file or policy.
 
 ## Where plugins do not apply {#scope}
 
