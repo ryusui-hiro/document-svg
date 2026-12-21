@@ -415,7 +415,9 @@ fn survey(sources: &PluginSources, with_idle: bool) -> Result<PluginSurvey> {
         }
     }
     for (name, folder, code, detail) in set_aside {
-        if requested.contains_key(&name) {
+        // Only a survey shows them; a conversion does not open what an
+        // untrusted project put in its folder.
+        if !with_idle || requested.contains_key(&name) {
             continue;
         }
         // The name is the project's word; it is shown, never used as a path.
@@ -463,8 +465,8 @@ fn survey(sources: &PluginSources, with_idle: bool) -> Result<PluginSurvey> {
                 "disabled-in-project-settings"
             };
             status.detail = format!("switched off in {}", file.display());
-            status.plugin = root.as_ref().and_then(|root| Plugin::load(root).ok());
             if with_idle {
+                status.plugin = root.as_ref().and_then(|root| Plugin::load(root).ok());
                 survey.statuses.push(status);
             }
             continue;
@@ -597,7 +599,7 @@ fn survey(sources: &PluginSources, with_idle: bool) -> Result<PluginSurvey> {
                 };
                 if survey.statuses[from_plugin_dir..]
                     .iter()
-                    .any(|known| known.name == name)
+                    .any(|known| known.name == name && known.origin == origin)
                 {
                     continue;
                 }
