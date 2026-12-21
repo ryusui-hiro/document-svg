@@ -121,7 +121,7 @@
           }
         },
         "values": {
-          "description": "The numbers the claim states, with their units; each must be in the cited text.",
+          "description": "The numbers the claim states, with their units; each must be in the cited text. A number drawn struck through (between ~~ in docsvg prompt text) has been crossed out and is not current: do not state it. A symbol such as X, - or … , or a blank cell, is not a number: state no value for it.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/value"

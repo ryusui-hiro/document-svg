@@ -79,7 +79,7 @@ docsvg fabricate --plan prop/fabrication.json --set thickness=6 --output prop-6m
 | `frameUnit`、`origin` | 操作记录的单位和原点 |
 | `placedAxes`、`metresPerUnit` | glTF 各轴的来源（`["x", "z", "-y"]`）和比例：glTF = (x, z, −y) × `metresPerUnit` |
 
-要回到操作记录的坐标系，取 (x, −z, y) 再除以 `metresPerUnit`。这是旋转而非镜像，因此面的顶点顺序不变，法向仍朝外。文件只含一个由位置和索引组成的网格，没有外部 URI、扩展、材质、纹理、法线或动画。docsvg 的测试按测试能检查的 glTF 2.0 规则（文件头、块长度与填充、缓冲区和视图长度、访问器 min/max、索引范围）检查文件，并独立回读；CI 还会把测试用的板以 mm、英寸和改变厚度后重新生成三种方式导出，用 Khronos glTF Validator 检查，要求没有错误和警告（`scripts/validate-glb.cjs`）。未检查在 Blender 中的导入。
+要回到操作记录的坐标系，取 (x, −z, y) 再除以 `metresPerUnit`。这是旋转而非镜像，因此面的顶点顺序不变，法向仍朝外。文件只含一个由位置和索引组成的网格，没有外部 URI、扩展、材质、纹理、法线或动画。docsvg 的测试按测试能检查的 glTF 2.0 规则（文件头、块长度与填充、缓冲区和视图长度、访问器 min/max、索引范围）检查文件，并独立回读；CI 还会把测试用的板以 mm、英寸和改变厚度后重新生成三种方式导出，用 Khronos glTF Validator 检查，要求没有错误和警告（`scripts/validate-glb.cjs`）。同一作业随后用 Blender 自带的 glTF 导入器（Blender 5.3.1，`bpy` 模块）打开每个文件，并检查 Blender 生成的零件（`scripts/check-glb-blender.py`）：只有一个名为 `part` 的对象，节点的 `extras` 成为自定义属性；尺寸；所有角点都在且没有镜像的角点；孔的中心和半径；网格封闭且面朝向材料外侧；体积。用 Blender 的 Python 运行该脚本，也能以同样方式检查你自己的文件。
 
 ## 尺寸、单位与坐标轴 {#units}
 

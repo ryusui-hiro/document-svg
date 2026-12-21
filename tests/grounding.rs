@@ -1353,3 +1353,252 @@ fn a_number_one_pdf_operator_draws_in_pieces_is_read_whole() {
         }
     }
 }
+
+/// One quoted claim: the quote, the element ids, the box and the value.
+type CitedValue<'a> = (Option<&'a str>, Vec<String>, Option<Value>, f64);
+
+/// Verifies one quoted claim per case.
+fn verify_cases(
+    doc: &IndexedDocument,
+    document_id: &str,
+    cases: &[CitedValue<'_>],
+    options: &grounding::VerifyOptions,
+) -> GroundingReport {
+    let claims: Vec<Value> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (quote, elements, bbox, value))| {
+            let mut citation = json!({"page":1, "elementIds":elements});
+            if let Some(quote) = quote {
+                citation["quote"] = json!({"exact":quote});
+            }
+            if let Some(bbox) = bbox {
+                citation["bbox"] = bbox.clone();
+            }
+            json!({
+                "id":format!("case{i}"), "kind":"quoted", "text":"the value",
+                "values":[{"value":value}], "citations":[citation]
+            })
+        })
+        .collect();
+    let answer: GroundedAnswer = serde_json::from_value(json!({
+        "schemaVersion":"1.0",
+        "document":{"documentId":document_id,"revision":doc.manifest.source_sha256},
+        "claims":claims
+    }))
+    .unwrap();
+    grounding::verify_with(&answer, &doc.manifest, &doc.indexes(), options)
+}
+
+#[test]
+fn a_value_struck_through_by_a_separate_line_is_not_supported() {
+    // A corrected PDF: the old amount crossed out by a line drawn apart
+    // from the text, as PDFs draw strikes, and the new amount beside it.
+    // Under them, lines that are not strikes: an underline just under the
+    // baseline and a rule across the page through a row; then a strike
+    // drawn as a thin filled bar.
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("corrected.pdf");
+    std::fs::write(
+        &input,
+        pdf_with_content(
+            "BT /F1 10 Tf 40 190 Td (Total: ) Tj ET\n\
+             BT /F1 10 Tf 80 190 Td (1,200,000) Tj ET\n\
+             0.8 w 78 193.5 m 128 193.5 l S\n\
+             BT /F1 10 Tf 140 190 Td (1,350,000) Tj ET\n\
+             BT /F1 10 Tf 40 150 Td (Fee: ) Tj ET\n\
+             BT /F1 10 Tf 80 150 Td (5,000) Tj ET\n\
+             0.5 w 80 148 m 108 148 l S\n\
+             BT /F1 10 Tf 40 110 Td (Tax: ) Tj ET\n\
+             BT /F1 10 Tf 80 110 Td (9,000) Tj ET\n\
+             0.5 w 20 113 m 280 113 l S\n\
+             BT /F1 10 Tf 40 70 Td (Deposit: ) Tj ET\n\
+             BT /F1 10 Tf 90 70 Td (300) Tj ET\n\
+             90 72.5 20 1 re f",
+        ),
+    )
+    .unwrap();
+    let doc = index(&input, "corrected");
+    let indexes = doc.indexes();
+    let page = &indexes[0];
+    let struck: Vec<(&str, &str)> = page
+        .elements
+        .iter()
+        .flat_map(|element| {
+            element.struck.iter().map(|run| {
+                let text: String = page
+                    .text
+                    .chars()
+                    .skip(run.range[0])
+                    .take(run.range[1] - run.range[0])
+                    .collect();
+                (
+                    Box::leak(text.into_boxed_str()) as &str,
+                    match run.by {
+                        sdk::manifest::StrikeKind::Stroke => "stroke",
+                        sdk::manifest::StrikeKind::LineThrough => "line-through",
+                    },
+                )
+            })
+        })
+        .collect();
+    assert_eq!(struck, [("1,200,000", "stroke"), ("300", "stroke")]);
+
+    let cases = vec![
+        (Some("1,200,000"), vec![], None, 1_200_000.0),
+        (Some("1,350,000"), vec![], None, 1_350_000.0),
+        // Quoting both does not make the old one current.
+        (Some("1,200,000\n1,350,000"), vec![], None, 1_200_000.0),
+        (Some("1,200,000\n1,350,000"), vec![], None, 1_350_000.0),
+        (Some("5,000"), vec![], None, 5000.0),
+        (Some("9,000"), vec![], None, 9000.0),
+        (Some("300"), vec![], None, 300.0),
+    ];
+    let report = verify_cases(&doc, "corrected", &cases, &Default::default());
+    let statuses: Vec<ClaimStatus> = report.claims.iter().map(|claim| claim.status).collect();
+    assert_eq!(
+        statuses,
+        [
+            ClaimStatus::StruckValue,
+            ClaimStatus::Supported,
+            ClaimStatus::StruckValue,
+            ClaimStatus::Supported,
+            ClaimStatus::Supported,
+            ClaimStatus::Supported,
+            ClaimStatus::StruckValue,
+        ]
+    );
+    // The citation itself is found: the words are there, crossed out.
+    assert_eq!(report.claims[0].evidence.len(), 1);
+    assert!(
+        report.claims[0].reasons[0]
+            .message
+            .contains("struck through")
+    );
+}
+
+#[test]
+fn a_value_struck_through_in_the_text_style_is_not_supported() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("estimate.md");
+    std::fs::write(
+        &input,
+        "# Estimate\n\nTotal: ~~1,200,000~~ 1,350,000 yen\n\n| Item | Price |\n|---|---|\n| Fee | ~~500~~ 600 |\n",
+    )
+    .unwrap();
+    let doc = index(&input, "estimate");
+    let cases = vec![
+        (Some("1,200,000"), vec![], None, 1_200_000.0),
+        (Some("1,350,000"), vec![], None, 1_350_000.0),
+        (Some("500 600"), vec![], None, 500.0),
+        (Some("500 600"), vec![], None, 600.0),
+    ];
+    let report = verify_cases(&doc, "estimate", &cases, &Default::default());
+    let statuses: Vec<ClaimStatus> = report.claims.iter().map(|claim| claim.status).collect();
+    assert_eq!(
+        statuses,
+        [
+            ClaimStatus::StruckValue,
+            ClaimStatus::Supported,
+            ClaimStatus::StruckValue,
+            ClaimStatus::Supported,
+        ]
+    );
+    let page = &doc.indexes()[0];
+    assert!(
+        page.elements
+            .iter()
+            .flat_map(|element| &element.struck)
+            .all(|run| run.by == sdk::manifest::StrikeKind::LineThrough)
+    );
+}
+
+#[test]
+fn symbols_and_blank_cells_are_not_numbers() {
+    // A statistics table: X for a withheld value, - for none, an ellipsis,
+    // a blank cell, and a real 0.
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("stats.md");
+    std::fs::write(
+        &input,
+        "| Area | 2023 | 2024 |\n|---|---|---|\n| Tokyo | 120 | X |\n| Osaka | - | 95 |\n| Fukuoka |  | 0 |\n| Total | … | 215 |\n",
+    )
+    .unwrap();
+    let doc = index(&input, "stats");
+    let indexes = doc.indexes();
+    let page = &indexes[0];
+    let cell = |text: &str| {
+        page.elements
+            .iter()
+            .find(|element| element.text.as_deref() == Some(text))
+            .unwrap_or_else(|| panic!("no cell {text:?}"))
+    };
+    // The blank: the 2023 column (under "120") on the Fukuoka row (beside
+    // "Fukuoka").
+    let column = cell("120").bbox.unwrap();
+    let row = cell("Fukuoka").bbox.unwrap();
+    let blank = json!({"x":column.x, "y":row.y, "width":column.width, "height":row.height});
+    let id = |text: &str| vec![cell(text).element_id.clone()];
+    let cases = vec![
+        (Some("X"), vec![], None, 0.0),
+        (None, id("X"), None, 0.0),
+        (Some("-"), vec![], None, 0.0),
+        (Some("…"), vec![], None, 0.0),
+        (None, vec![], Some(blank.clone()), 0.0),
+        (Some("0"), vec![], None, 0.0),
+        // A number cited from a cell holding another number is still a
+        // number mismatch.
+        (Some("95"), vec![], None, 0.0),
+    ];
+    let legend = grounding::VerifyOptions {
+        legend: [
+            ("X".to_string(), "withheld".to_string()),
+            ("-".to_string(), "none".to_string()),
+            ("".to_string(), "not surveyed".to_string()),
+        ]
+        .into(),
+    };
+    for (options, meanings) in [
+        (
+            grounding::VerifyOptions::default(),
+            [None, None, None, None, None],
+        ),
+        (
+            legend,
+            [
+                Some("withheld"),
+                Some("withheld"),
+                Some("none"),
+                None,
+                Some("not surveyed"),
+            ],
+        ),
+    ] {
+        let report = verify_cases(&doc, "stats", &cases, &options);
+        let statuses: Vec<ClaimStatus> = report.claims.iter().map(|claim| claim.status).collect();
+        assert_eq!(
+            statuses,
+            [
+                ClaimStatus::SymbolNotNumber,
+                ClaimStatus::SymbolNotNumber,
+                ClaimStatus::SymbolNotNumber,
+                ClaimStatus::SymbolNotNumber,
+                ClaimStatus::BlankCell,
+                ClaimStatus::Supported,
+                ClaimStatus::NumberMismatch,
+            ]
+        );
+        for (claim, meaning) in report.claims.iter().zip(meanings) {
+            assert_eq!(claim.reasons[0].meaning.as_deref(), meaning, "{}", claim.id);
+        }
+        assert!(report.claims[4].evidence[0].blank);
+        // The report keeps to its schema.
+        assert_eq!(
+            schemas().check(
+                "grounding-report.schema.json",
+                &serde_json::to_value(&report).unwrap()
+            ),
+            Vec::<String>::new()
+        );
+    }
+}
