@@ -141,6 +141,10 @@ docsvg motion review caption.svg caption.motion.json review/frames.index.json no
 
 扱う時刻は `index_sample_seconds` のみで、動画の PTS は使えません。SHA-256 で照合しますが、真正性や PNG・動画本体は検査せず、索引のパスも開きません。指摘（1～128 件、ファイル全体で 1 MiB 以下）と任意の修正案 `suggested_edit` は分けます。`review_state` は `pending`、`accepted`、`rejected` のいずれでも変更を適用しません。ローカルで JSON を標準出力に返します。
 
+#### 動画を見ながら付けた指摘 {#review-video}
+
+エンコードした動画を見て付けた指摘の時刻は、動画の時刻です。指摘の区間の両端を、その時刻に動画が表示しているフレームの索引サンプルに置き換えてから、上のように照合します。索引の PNG を索引の順に固定フレームレートでエンコードした動画なら、*k* 番目のフレームは *k* 番目のサンプルの `seconds` から表示されます。CI の `motion-mp4.yml` が合成の MP4 1 本でこれを確かめます（`scripts/check-motion-mp4.py`。ffmpeg と ffprobe が要りますが、docsvg 自体は使いません）。各フレームの表示時刻がサンプルの `seconds` と一致してその PNG と同じ画素を持つこと、`label` への 0.45〜0.7 秒の指摘がサンプル 5〜7 に結び付くこと、綴りを誤った ID は `unresolved` のままになること、素材の版が変わると `stale` になることです。時刻を詰めた・切った・別のフレームレートでエンコードした動画では、この対応が崩れます。docsvg は動画を読んでそれを調べることはしません。
+
 ## 書き出し: アニメーション SVG と Lottie {#export}
 
 書き出しは 1 回に 1 つの状態です。動かしたもの、落としたもの、違う描き方にしたものを報告します。どちらも完全な再現とは言いません。

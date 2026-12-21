@@ -1,0 +1,58 @@
+name: Motion review with an MP4
+
+# Check timed review against one synthetic MP4 (issue #423): the fixture
+# caption is drawn with `docsvg motion frames --index`, encoded losslessly by
+# ffmpeg as a constant-rate MP4, and scripts/check-motion-mp4.py checks that
+# every frame's presentation time is its index sample's seconds and holds its
+# pixels, that notes written in video time and carried to index seconds link
+# the right samples, that an unknown element is held, and that another
+# revision links nothing. docsvg itself needs no codec; ffmpeg is used only
+# here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/motion/**'
+      - 'src/motion_cli/**'
+      - 'src/motion_cli.rs'
+      - 'tests/fixtures/motion/**'
+      - 'scripts/check-motion-mp4.py'
+      - '.github/workflows/motion-mp4.yml'
+  pull_request:
+    paths:
+      - 'src/motion/**'
+      - 'src/motion_cli/**'
+      - 'src/motion_cli.rs'
+      - 'tests/fixtures/motion/**'
+      - 'scripts/check-motion-mp4.py'
+      - '.github/workflows/motion-mp4.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          ffmpeg -version | head -1
+      - name: Build docsvg
+        run: cargo build --locked --bin docsvg
+      - name: Encode the caption as an MP4 and check review against it
+        run: python3 scripts/check-motion-mp4.py --docsvg target/debug/docsvg
