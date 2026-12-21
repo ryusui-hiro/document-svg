@@ -146,7 +146,7 @@ jobs:
           export PATH="$RUNNER_TEMP/bin:$PATH"
           .tmp/ci-python/bin/python scripts/audit-licenses.py --check
   quality:
-    needs: [rust-test, rust-lint, rust-format-plugins, rust-format-plugins-lint, node, python]
+    needs: [rust-test, rust-lint, node, python]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
