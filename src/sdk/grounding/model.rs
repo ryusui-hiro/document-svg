@@ -270,6 +270,15 @@ pub enum ClaimStatus {
     UnitMismatch,
     /// The formula does not give the stated result.
     ComputationMismatch,
+    /// The number is in the cited text only where it is drawn struck
+    /// through: a crossed-out value, not the current one.
+    StruckValue,
+    /// The cited text is a symbol that tables write in place of a number
+    /// (`-`, `X`, `…`, `*`, `n.a.`), not a number.
+    SymbolNotNumber,
+    /// The cited elements or box hold no text: a blank cell is not a
+    /// number.
+    BlankCell,
 }
 
 impl ClaimStatus {
@@ -292,6 +301,9 @@ impl ClaimStatus {
             ClaimStatus::NumberMismatch => "number_mismatch",
             ClaimStatus::UnitMismatch => "unit_mismatch",
             ClaimStatus::ComputationMismatch => "computation_mismatch",
+            ClaimStatus::StruckValue => "struck_value",
+            ClaimStatus::SymbolNotNumber => "symbol_not_number",
+            ClaimStatus::BlankCell => "blank_cell",
         }
     }
 
@@ -388,6 +400,10 @@ pub struct CitationReport {
     /// Empty when the evidence is one run (then it is `document_text`).
     #[serde(skip)]
     pub runs: Vec<String>,
+    /// True when the citation names elements or a box that hold no text,
+    /// such as a blank table cell.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blank: bool,
 }
 
 /// Why a claim has its status.
@@ -399,6 +415,11 @@ pub struct Reason {
     /// The part of the claim concerned: `citations[1]`, `values[0]`, `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// For `symbol_not_number` and `blank_cell`: what the symbol or the
+    /// blank means, as the legend the caller gave says. docsvg never guesses
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meaning: Option<String>,
 }
 
 /// Whether a number was found in the cited text.
@@ -408,6 +429,8 @@ pub enum ValueStatus {
     Found,
     NumberMissing,
     UnitMissing,
+    /// In the cited text, but only where it is drawn struck through.
+    Struck,
 }
 
 /// One number of a claim, looked for in its evidence.

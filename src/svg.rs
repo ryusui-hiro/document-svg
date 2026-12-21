@@ -8,6 +8,7 @@ pub mod color;
 pub(crate) mod compact;
 pub mod geometry;
 pub mod reader;
+pub(crate) mod strike;
 
 pub use color::{ParsedStyle, parse_color, parse_color_hex, parse_style};
 pub(crate) use compact::number;

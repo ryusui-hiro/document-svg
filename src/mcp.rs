@@ -514,8 +514,8 @@ mod tests {
         assert_eq!(
             (text.len(), digest.as_str()),
             (
-                62799,
-                "3c52299f7e89c9506a95c41e6b1c8e9a4d6530146d9cc519c8013149aef3b7ab"
+                63248,
+                "424470b8915bcb041de36fe590ff978f5b3601a7a2efcb6ba24b56f264192c4d"
             ),
             "tools/list changed; if that was intended, pin the new length and SHA-256"
         );

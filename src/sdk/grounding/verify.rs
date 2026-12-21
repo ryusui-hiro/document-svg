@@ -43,6 +43,38 @@ struct Pages<'a> {
     normalized: HashMap<(usize, MatchLevel), Normalized>,
     unindexed_outlines: HashMap<usize, bool>,
     number_texts: HashMap<usize, NumberText>,
+    options: &'a VerifyOptions,
+}
+
+/// What a caller may add to a verification.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VerifyOptions {
+    /// What the symbols of the document's tables mean, such as `X` for a
+    /// value withheld and `-` for none, as the caller knows it from the
+    /// document's legend: a `symbol_not_number` or `blank_cell` reason then
+    /// carries the meaning. The key `""` (or `blank`) gives the meaning of
+    /// a blank cell. docsvg never guesses a meaning.
+    pub legend: BTreeMap<String, String>,
+}
+
+impl VerifyOptions {
+    /// What `symbol` means, by the legend: compared after NFKC and with
+    /// white space at the ends left out.
+    fn meaning(&self, symbol: &str) -> Option<String> {
+        let key = |text: &str| {
+            normalize_str(text.trim(), MatchLevel::Nfkc)
+                .trim()
+                .to_string()
+        };
+        let wanted = key(symbol);
+        self.legend
+            .iter()
+            .find(|(name, _)| {
+                let name = key(name);
+                name == wanted || (wanted.is_empty() && name.eq_ignore_ascii_case("blank"))
+            })
+            .map(|(_, meaning)| meaning.clone())
+    }
 }
 
 /// A page's text as numbers are read from it: its characters, and the
@@ -55,6 +87,9 @@ struct NumberText {
     /// ([`crate::sdk::manifest::ElementEntry::continues_previous_text`]),
     /// with a digit, or a `,` or `.`, on both sides.
     joins: Vec<usize>,
+    /// Whether each character of `chars` is drawn struck through
+    /// ([`crate::sdk::manifest::ElementEntry::struck`]).
+    struck: Vec<bool>,
 }
 
 /// A character a number can be split at: a digit (full-width digits
@@ -80,7 +115,33 @@ impl NumberText {
             .collect();
         joins.sort_unstable();
         joins.dedup();
-        Self { chars, joins }
+        let mut struck = vec![false; chars.len()];
+        for run in index.elements.iter().flat_map(|element| &element.struck) {
+            for flag in struck.iter_mut().take(run.range[1]).skip(run.range[0]) {
+                *flag = true;
+            }
+        }
+        Self {
+            chars,
+            joins,
+            struck,
+        }
+    }
+
+    /// True when every character of `[start, end)` that is not white space
+    /// is drawn struck through.
+    fn struck(&self, start: usize, end: usize) -> bool {
+        let mut any = false;
+        for at in start..end.min(self.chars.len()) {
+            if self.chars[at].is_whitespace() || self.joined(at) {
+                continue;
+            }
+            if !self.struck[at] {
+                return false;
+            }
+            any = true;
+        }
+        any
     }
 
     fn joined(&self, at: usize) -> bool {
@@ -166,7 +227,18 @@ impl NumberText {
                     .any(|[cut_from, cut_to]| from < *cut_to && *cut_from < to)
             });
         }
-        NumberEvidence { chars, tokens }
+        let struck = tokens
+            .iter()
+            .map(|token| {
+                let [from, to] = origin(token);
+                self.struck(from, to)
+            })
+            .collect();
+        NumberEvidence {
+            chars,
+            tokens,
+            struck,
+        }
     }
 }
 
@@ -175,6 +247,8 @@ impl NumberText {
 struct NumberEvidence {
     chars: Vec<char>,
     tokens: Vec<NumberToken>,
+    /// Whether each token is drawn struck through.
+    struck: Vec<bool>,
 }
 
 impl NumberEvidence {
@@ -184,7 +258,12 @@ impl NumberEvidence {
             .chars()
             .collect();
         let tokens = numbers_in(&chars);
-        Self { chars, tokens }
+        let struck = vec![false; tokens.len()];
+        Self {
+            chars,
+            tokens,
+            struck,
+        }
     }
 }
 
@@ -263,6 +342,18 @@ pub fn verify(
     manifest: &DocumentManifest,
     indexes: &[ElementIndex],
 ) -> GroundingReport {
+    verify_with(answer, manifest, indexes, &VerifyOptions::default())
+}
+
+/// [`verify`] with `options`, such as the legend of the document's table
+/// symbols.
+#[must_use]
+pub fn verify_with(
+    answer: &GroundedAnswer,
+    manifest: &DocumentManifest,
+    indexes: &[ElementIndex],
+    options: &VerifyOptions,
+) -> GroundingReport {
     let mut issues = Vec::new();
     if !answer.schema_version.starts_with("1.") {
         issues.push(Issue {
@@ -314,6 +405,7 @@ pub fn verify(
         normalized: HashMap::new(),
         unindexed_outlines: HashMap::new(),
         number_texts: HashMap::new(),
+        options,
     };
     let claims: Vec<ClaimReport> = answer
         .claims
@@ -376,8 +468,19 @@ pub fn verify_value(
     manifest: &DocumentManifest,
     indexes: &[ElementIndex],
 ) -> GroundingReport {
+    verify_value_with(value, manifest, indexes, &VerifyOptions::default())
+}
+
+/// [`verify_value`] with `options`.
+#[must_use]
+pub fn verify_value_with(
+    value: &Value,
+    manifest: &DocumentManifest,
+    indexes: &[ElementIndex],
+    options: &VerifyOptions,
+) -> GroundingReport {
     match serde_json::from_value::<GroundedAnswer>(value.clone()) {
-        Ok(answer) => verify(&answer, manifest, indexes),
+        Ok(answer) => verify_with(&answer, manifest, indexes, options),
         Err(problem) => GroundingReport {
             schema_version: crate::sdk::SCHEMA_VERSION.into(),
             report: super::REPORT.into(),
@@ -446,6 +549,7 @@ fn verify_claim(answer: &GroundedAnswer, claim: &Claim, pages: &mut Pages<'_>) -
                 claim.citations.len()
             ),
             path: Some("citations".into()),
+            meaning: None,
         });
     }
     if let Some(computation) = &claim.computation {
@@ -461,6 +565,7 @@ fn verify_claim(answer: &GroundedAnswer, claim: &Claim, pages: &mut Pages<'_>) -
                         input.name
                     ),
                     path: Some(format!("computation.inputs[{position}]")),
+                    meaning: None,
                 }),
                 None => {}
             }
@@ -471,12 +576,14 @@ fn verify_claim(answer: &GroundedAnswer, claim: &Claim, pages: &mut Pages<'_>) -
             code: ClaimStatus::Uncited,
             message: "a quoted claim without a citation".into(),
             path: Some("citations".into()),
+            meaning: None,
         }),
         ClaimKind::Computed if claim.computation.is_none() => report.reasons.push(Reason {
             code: ClaimStatus::Invalid,
             message: "a computed claim needs a computation: its formula and the quoted inputs"
                 .into(),
             path: Some("computation".into()),
+            meaning: None,
         }),
         _ => {}
     }
@@ -500,12 +607,14 @@ fn verify_claim(answer: &GroundedAnswer, claim: &Claim, pages: &mut Pages<'_>) -
                     .clone()
                     .unwrap_or_else(|| resolved.status.name().replace('_', " ")),
                 path: Some(path.clone()),
+                meaning: None,
             });
             report.dropped.push(resolved);
         }
     }
     if report.reasons.is_empty() {
         check_numbers(claim, &mut report, &texts);
+        name_symbols_and_blanks(&mut report, pages.options);
     }
     report.status = report
         .reasons
@@ -533,6 +642,9 @@ fn severity(code: ClaimStatus) -> usize {
         ClaimStatus::ElementNotFound,
         ClaimStatus::LocationMismatch,
         ClaimStatus::Ambiguous,
+        ClaimStatus::StruckValue,
+        ClaimStatus::BlankCell,
+        ClaimStatus::SymbolNotNumber,
         ClaimStatus::NumberMismatch,
         ClaimStatus::UnitMismatch,
         ClaimStatus::ComputationMismatch,
@@ -558,6 +670,7 @@ fn citation_report(path: &str, citation: &Citation, status: CitationStatus) -> C
         candidates: Vec::new(),
         message: None,
         runs: Vec::new(),
+        blank: false,
     }
 }
 
@@ -939,6 +1052,19 @@ fn resolve_citation(
         // elements that the citation did not name stays out.
         let runs = runs_of(&index.text, &element_ranges);
         evidence.clone_from(&runs);
+        // Nothing but white space where the citation points: a blank cell
+        // or an empty area, when the elements named hold no text or no
+        // text is drawn in the box.
+        if runs
+            .iter()
+            .all(|range| chars_of(&index.text, *range).trim().is_empty())
+        {
+            report.blank = if element_ids.is_empty() {
+                boxes.iter().all(|(_, bbox)| !text_inside(index, bbox))
+            } else {
+                true
+            };
+        }
         if let [range] = runs[..] {
             report.text_range = Some(range);
             report.document_text = Some(chars_of(&index.text, range));
@@ -1122,16 +1248,25 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport, texts: &[(String, Numb
             if within.is_some_and(|within| within != citation) {
                 continue;
             }
-            for token in &evidence.tokens {
+            for (position, token) in evidence.tokens.iter().enumerate() {
                 if !same_literal(token.value, value) {
                     continue;
                 }
                 if unit.is_none_or(|unit| unit_next_to(&evidence.chars, token.range, unit)) {
+                    if evidence.struck.get(position).copied().unwrap_or(false) {
+                        // Crossed out: look on for the value where it is
+                        // not.
+                        status = ValueStatus::Struck;
+                        found_in = Some(citation.clone());
+                        continue;
+                    }
                     status = ValueStatus::Found;
                     found_in = Some(citation.clone());
                     break;
                 }
-                status = ValueStatus::UnitMissing;
+                if status == ValueStatus::NumberMissing {
+                    status = ValueStatus::UnitMissing;
+                }
             }
             if status == ValueStatus::Found {
                 break;
@@ -1200,6 +1335,13 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport, texts: &[(String, Numb
                 ClaimStatus::NumberMismatch,
                 format!("{} is not in the cited text", number_text(check.value)),
             ),
+            ValueStatus::Struck => (
+                ClaimStatus::StruckValue,
+                format!(
+                    "{} is in the cited text only where it is struck through: a crossed-out value, not the current one",
+                    number_text(check.value)
+                ),
+            ),
             ValueStatus::UnitMissing => (
                 ClaimStatus::UnitMismatch,
                 format!(
@@ -1213,6 +1355,7 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport, texts: &[(String, Numb
             code,
             message,
             path: Some(check.path.clone()),
+            meaning: None,
         });
     }
     report.values = checks;
@@ -1271,9 +1414,133 @@ fn check_numbers(claim: &Claim, report: &mut ClaimReport, texts: &[(String, Numb
                 },
                 message: check.message.clone().unwrap_or_default(),
                 path: Some("computation".into()),
+                meaning: None,
             });
         }
         report.computation = Some(check);
+    }
+}
+
+/// True when a visible text element that is not blank has its middle in
+/// `bbox`.
+fn text_inside(index: &ElementIndex, bbox: &Rect) -> bool {
+    index.elements.iter().any(|element| {
+        element.visible
+            && element
+                .text
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty())
+            && element.bbox.is_some_and(|found| {
+                let (x, y) = (found.x + found.width / 2.0, found.y + found.height / 2.0);
+                x >= bbox.x && x <= bbox.x + bbox.width && y >= bbox.y && y <= bbox.y + bbox.height
+            })
+    })
+}
+
+/// True when `text` is only a mark that tables write in place of a number:
+/// dashes (`-`, `―`, `ー`), `X` or `×` (withheld), `*`, dots or an ellipsis,
+/// `?`, `#`, `/`, or `n.a.`, `n/a`, `nd`, `nil`, `NaN`. What the mark means
+/// is the document's own legend's to say.
+fn is_table_symbol(text: &str) -> bool {
+    let text: String = normalize_str(text, MatchLevel::Nfkc)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if text.is_empty() {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    if ["n.a.", "na", "n/a", "nd", "n.d.", "nan", "nil"].contains(&lower.as_str()) {
+        return true;
+    }
+    text.chars().all(|c| {
+        matches!(
+            c,
+            '-' | '\u{2010}'
+                | '\u{2011}'
+                | '\u{2012}'
+                | '\u{2013}'
+                | '\u{2014}'
+                | '\u{2015}'
+                | '\u{2212}'
+                | '\u{30FC}'
+                | 'X'
+                | 'x'
+                | '\u{00D7}'
+                | '*'
+                | '.'
+                | '\u{30FB}'
+                | '\u{00B7}'
+                | '?'
+                | '#'
+                | '/'
+        )
+    })
+}
+
+/// Names what a number missing from its evidence stands on instead: a
+/// symbol that tables write in place of a number (`symbol_not_number`), or
+/// elements or a box with no text (`blank_cell`), with the meaning the
+/// caller's legend gives.
+fn name_symbols_and_blanks(report: &mut ClaimReport, options: &VerifyOptions) {
+    for reason in &mut report.reasons {
+        if reason.code != ClaimStatus::NumberMismatch {
+            continue;
+        }
+        let Some(path) = reason.path.as_deref() else {
+            continue;
+        };
+        // An input is looked for in its own citation, the rest in all.
+        let within = path
+            .starts_with("computation.inputs[")
+            .then(|| format!("{path}.citation"));
+        let cited: Vec<&CitationReport> = report
+            .evidence
+            .iter()
+            .filter(|citation| {
+                within
+                    .as_ref()
+                    .is_none_or(|within| &citation.path == within)
+            })
+            .collect();
+        if cited.is_empty() {
+            continue;
+        }
+        if cited.iter().all(|citation| citation.blank) {
+            reason.code = ClaimStatus::BlankCell;
+            reason.message = format!(
+                "{}: the cited place holds no text, and a blank cell is not a number",
+                reason.message
+            );
+            reason.meaning = options.meaning("");
+            continue;
+        }
+        let symbols: Vec<String> = cited
+            .iter()
+            .filter(|citation| !citation.blank)
+            .filter_map(|citation| citation.document_text.as_deref())
+            .map(|text| text.trim().to_string())
+            .collect();
+        if !symbols.is_empty()
+            && symbols.len() == cited.iter().filter(|citation| !citation.blank).count()
+            && symbols.iter().all(|symbol| is_table_symbol(symbol))
+        {
+            reason.code = ClaimStatus::SymbolNotNumber;
+            reason.message = format!(
+                "{}, which is {}: a symbol written in place of a number, not a number",
+                reason.message,
+                symbols
+                    .iter()
+                    .map(|symbol| format!("{symbol:?}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            reason.meaning = symbols
+                .iter()
+                .all(|symbol| *symbol == symbols[0])
+                .then(|| options.meaning(&symbols[0]))
+                .flatten();
+        }
     }
 }
 
