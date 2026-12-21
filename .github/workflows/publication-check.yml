@@ -83,7 +83,7 @@ jobs:
       # managed policy cannot be overridden, a pinned manifest hash must match,
       # and a command path cannot leave the plugin folder.
       - name: Plugin unit tests
-        run: cargo +1.93.0 test -p document-svg --locked --features format-plugins --lib plugin::
+        run: cargo +1.93.0 test -p document-svg --locked --features format-plugins --lib 'plugin::'
       # The command as it is released: plugins, and the help, format list and
       # JSON output that must stay what they are without a plugin.
       - name: Command tests with format plugins
