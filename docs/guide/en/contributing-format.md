@@ -256,6 +256,55 @@ cargo test --locked --test visual_verification java_properties
 ./scripts/check-local.sh
 ```
 
+## A format outside the repository {#external}
+
+A reader that cannot live in this repository — a company's own format, or one whose licence does not fit — can be registered from another crate instead. This is the cargo feature `format-plugins`. It is **unstable**: it is not in the default features, and it is outside the crate's semver promise until it is stabilised, so a minor release may change it.
+
+```toml
+[dependencies]
+document-svg = { version = "2", features = ["format-plugins"] }
+```
+
+```rust
+use document_svg::ir::Page;
+use document_svg::plugin::{BoundedInput, Converter, ExternalFormat, PageOutput};
+use document_svg::{ConvertOptions, Result};
+
+fn read_plan(
+    input: &mut BoundedInput<'_>,
+    _options: &ConvertOptions,
+    pages: &mut dyn PageOutput,
+) -> Result<Vec<String>> {
+    let bytes = input.read_all()?; // Error::LimitExceeded past max_input_bytes
+    let mut page = Page::new(1, 320.0, 180.0, "ACME PLAN");
+    page.title = format!("{} bytes", bytes.len());
+    pages.push_page(page)?; // Error::LimitExceeded past max_pages
+    Ok(Vec::new()) // warnings about the document as a whole
+}
+
+fn main() -> Result<()> {
+    let converter = Converter::builder()
+        .format(ExternalFormat::new("acme-plan", "ACME PLAN", ["aplan"], read_plan)?)?
+        .build();
+    let report = converter.convert_path("site.aplan", "out", &ConvertOptions::default())?;
+    println!("{}", report.source_format); // acme-plan
+    Ok(())
+}
+```
+
+`Converter::convert_path` is `convert_path` with the formats you registered: it writes the same pages and the same `conversion.json`, whose `source_format` is the id of your format. A converter with no registered format behaves exactly as `convert_path` does. `examples/external_format.rs` is a complete reader to copy.
+
+What is different from a reader inside the repository:
+
+- **You get bytes, not a path.** `BoundedInput::read_all` and `BoundedInput::reader` refuse a file larger than `max_input_bytes` with `Error::LimitExceeded`.
+- **Pages go through `PageOutput`.** It numbers them in the order they arrive and refuses the page after `max_pages` with `Error::LimitExceeded`.
+- **Everything else in [Limits every reader enforces](#limits) is yours to enforce.** The crate cannot bound the loops and allocations inside your reader.
+- **A panic in your reader becomes an error**, not a crash of the caller (except in a build with `panic = "abort"`).
+
+Detection cannot be taken over. The built-in checks on the file name, its endings and its extension run first; a registered extension is looked up only when none of them decided; the built-in content sniffing runs after that. Registering an extension that a built-in format uses — in a descriptor, a file-name ending, a content rule or a hand-written check such as `.xml` or `.json` — is an error, and so is the same extension in two external formats. For a file without an extension, or with one a built-in format owns, name your format: `converter.convert_as("acme-plan", input, output, &options)`.
+
+An external format is selected by extension only, is not listed in `formats.json`, and is not available in the browser build or through `convert_bytes`.
+
 ## Pitfalls {#pitfalls}
 
 > [!WARNING]

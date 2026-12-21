@@ -11,7 +11,7 @@ documentation = "https://docs.rs/document-svg"
 keywords = ["svg", "pdf", "office", "document-conversion", "cad"]
 categories = ["command-line-utilities", "multimedia::images"]
 repository = "https://github.com/ryusui-hiro/document-svg"
-include = ["/src/**", "/schemas/**", "/tests/*.rs", "/tests/common/**", "/tests/fixtures/**", "/examples/custom_ir.rs", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/LICENSE-MIT", "/LICENSE-APACHE", "/README.md", "/THIRD_PARTY_NOTICES.md", "/THIRD_PARTY_LICENSES.txt", "/licenses/**", "/docs/DEPENDENCY_LICENSES.json", "/docs/sxf-fidelity.json", "/docs/SXF_FIDELITY.md", "/docs/LICENSE_AUDIT.md", "/docs/SUPPORT.md", "/docs/ARCHITECTURE.md", "/docs/AI_USAGE_GUIDE.md", "/site/assets/data/formats.json"]
+include = ["/src/**", "/schemas/**", "/tests/*.rs", "/tests/common/**", "/tests/fixtures/**", "/examples/custom_ir.rs", "/examples/external_format.rs", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/LICENSE-MIT", "/LICENSE-APACHE", "/README.md", "/THIRD_PARTY_NOTICES.md", "/THIRD_PARTY_LICENSES.txt", "/licenses/**", "/docs/DEPENDENCY_LICENSES.json", "/docs/sxf-fidelity.json", "/docs/SXF_FIDELITY.md", "/docs/LICENSE_AUDIT.md", "/docs/SUPPORT.md", "/docs/ARCHITECTURE.md", "/docs/AI_USAGE_GUIDE.md", "/site/assets/data/formats.json"]
 
 [workspace]
 members = ["bindings/node", "bindings/python", "bindings/wasm"]
@@ -24,6 +24,10 @@ path = "src/lib.rs"
 [[bin]]
 name = "docsvg"
 path = "src/main.rs"
+
+[[example]]
+name = "external_format"
+required-features = ["format-plugins"]
 
 [features]
 default = ["mail", "dicom", "pointcloud", "sqlite"]
@@ -48,6 +52,10 @@ pointcloud = ["dep:e57", "dep:las"]
 # SQLite header, and converting one reports that the build leaves it out.
 # The browser build never has it.
 sqlite = ["dep:rusqlite"]
+# Unstable, and outside the crate's semver promise until it is stabilised:
+# `document_svg::plugin`, where a caller registers formats that live outside
+# this repository. Off by default; nothing in a default build changes.
+format-plugins = []
 
 [dependencies]
 anyhow = "1.0.104"

@@ -256,6 +256,55 @@ cargo test --locked --test visual_verification java_properties
 ./scripts/check-local.sh
 ```
 
+## リポジトリの外に置く場合 {#external}
+
+このリポジトリに入れられない読み込み処理（社内だけの形式や、ライセンスが合わない形式）は、別のクレートから登録できます。cargo の feature `format-plugins` です。**不安定な機能**で、既定の feature には入っていません。安定させるまでは semver の対象外なので、マイナーリリースで変わることがあります。
+
+```toml
+[dependencies]
+document-svg = { version = "2", features = ["format-plugins"] }
+```
+
+```rust
+use document_svg::ir::Page;
+use document_svg::plugin::{BoundedInput, Converter, ExternalFormat, PageOutput};
+use document_svg::{ConvertOptions, Result};
+
+fn read_plan(
+    input: &mut BoundedInput<'_>,
+    _options: &ConvertOptions,
+    pages: &mut dyn PageOutput,
+) -> Result<Vec<String>> {
+    let bytes = input.read_all()?; // Error::LimitExceeded past max_input_bytes
+    let mut page = Page::new(1, 320.0, 180.0, "ACME PLAN");
+    page.title = format!("{} bytes", bytes.len());
+    pages.push_page(page)?; // Error::LimitExceeded past max_pages
+    Ok(Vec::new()) // warnings about the document as a whole
+}
+
+fn main() -> Result<()> {
+    let converter = Converter::builder()
+        .format(ExternalFormat::new("acme-plan", "ACME PLAN", ["aplan"], read_plan)?)?
+        .build();
+    let report = converter.convert_path("site.aplan", "out", &ConvertOptions::default())?;
+    println!("{}", report.source_format); // acme-plan
+    Ok(())
+}
+```
+
+`Converter::convert_path` は、登録した形式が加わった `convert_path` です。同じページと同じ `conversion.json` を書き、`source_format` には登録した形式の ID が入ります。何も登録していない `Converter` は `convert_path` とまったく同じに動きます。`examples/external_format.rs` に、そのまま写せる読み込み処理が丸ごとあります。
+
+リポジトリの中の読み込み処理と違うところ：
+
+- **パスではなくバイト列を受け取ります。** `BoundedInput::read_all` と `BoundedInput::reader` は、`max_input_bytes` より大きいファイルを `Error::LimitExceeded` で断ります。
+- **ページは `PageOutput` に渡します。** 届いた順に番号を付け、`max_pages` を超えたページを `Error::LimitExceeded` で断ります。
+- **[どの読み込み処理も守る上限](#limits)のそれ以外は、自分で守ります。** 読み込み処理の中のループやメモリ確保までは、このクレートからは止められません。
+- **読み込み処理のパニックはエラーになります。** 呼び出し側は落ちません（`panic = "abort"` のビルドを除く）。
+
+判定を横取りすることはできません。まず組み込みのファイル名・語尾・拡張子の判定が走り、どれも決めなかったときだけ登録した拡張子を引き、そのあとに組み込みの内容判定が続きます。組み込みの形式が使っている拡張子（記述子、ファイル名の語尾、内容で決める規則、`.xml` や `.json` のような手書きの判定）を登録するとエラーになります。2 つの外部の形式が同じ拡張子を登録してもエラーです。拡張子のないファイルや、組み込みの形式が持っている拡張子のファイルは、形式を名指しします：`converter.convert_as("acme-plan", input, output, &options)`。
+
+外部の形式は拡張子だけで選ばれ、`formats.json` には載らず、ブラウザー版と `convert_bytes` では使えません。
+
 ## つまずきやすい点 {#pitfalls}
 
 > [!WARNING]

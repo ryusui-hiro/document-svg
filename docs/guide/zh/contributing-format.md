@@ -256,6 +256,55 @@ cargo test --locked --test visual_verification java_properties
 ./scripts/check-local.sh
 ```
 
+## 放在仓库之外的格式 {#external}
+
+不能放进本仓库的读取器（公司内部的格式，或许可证不合适的格式）可以从另一个 crate 注册。这是 cargo feature `format-plugins`。它是**不稳定的**：不在默认 feature 中，在稳定之前也不受 semver 约束，次版本发布可能会改动它。
+
+```toml
+[dependencies]
+document-svg = { version = "2", features = ["format-plugins"] }
+```
+
+```rust
+use document_svg::ir::Page;
+use document_svg::plugin::{BoundedInput, Converter, ExternalFormat, PageOutput};
+use document_svg::{ConvertOptions, Result};
+
+fn read_plan(
+    input: &mut BoundedInput<'_>,
+    _options: &ConvertOptions,
+    pages: &mut dyn PageOutput,
+) -> Result<Vec<String>> {
+    let bytes = input.read_all()?; // Error::LimitExceeded past max_input_bytes
+    let mut page = Page::new(1, 320.0, 180.0, "ACME PLAN");
+    page.title = format!("{} bytes", bytes.len());
+    pages.push_page(page)?; // Error::LimitExceeded past max_pages
+    Ok(Vec::new()) // warnings about the document as a whole
+}
+
+fn main() -> Result<()> {
+    let converter = Converter::builder()
+        .format(ExternalFormat::new("acme-plan", "ACME PLAN", ["aplan"], read_plan)?)?
+        .build();
+    let report = converter.convert_path("site.aplan", "out", &ConvertOptions::default())?;
+    println!("{}", report.source_format); // acme-plan
+    Ok(())
+}
+```
+
+`Converter::convert_path` 就是带有你所注册格式的 `convert_path`：它写出同样的页面和同样的 `conversion.json`，其中 `source_format` 是你的格式的 ID。没有注册任何格式的 `Converter` 与 `convert_path` 的行为完全相同。`examples/external_format.rs` 是一个可以照抄的完整读取器。
+
+与仓库内的读取器不同的地方：
+
+- **拿到的是字节，不是路径。** `BoundedInput::read_all` 和 `BoundedInput::reader` 会以 `Error::LimitExceeded` 拒绝超过 `max_input_bytes` 的文件。
+- **页面交给 `PageOutput`。** 它按到达顺序编号，并以 `Error::LimitExceeded` 拒绝超过 `max_pages` 的页面。
+- **[每个读取器都要执行的上限](#limits)中的其余部分由你自己执行。** 本 crate 无法限制你的读取器内部的循环和内存分配。
+- **读取器中的 panic 会变成错误**，而不会让调用方崩溃（`panic = "abort"` 的构建除外）。
+
+识别不能被抢占。先运行内置的文件名、结尾和扩展名检查；只有它们都没有决定时，才查找已注册的扩展名；之后才是内置的内容识别。注册内置格式使用的扩展名（描述符、文件名结尾、按内容决定的规则，或 `.xml`、`.json` 这样的手写检查）是错误，两个外部格式注册同一个扩展名也是错误。对于没有扩展名的文件，或扩展名属于内置格式的文件，请直接指定格式：`converter.convert_as("acme-plan", input, output, &options)`。
+
+外部格式只按扩展名选择，不列入 `formats.json`，在浏览器构建和 `convert_bytes` 中不可用。
+
 ## 注意事项 {#pitfalls}
 
 > [!WARNING]
