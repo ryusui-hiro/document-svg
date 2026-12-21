@@ -349,8 +349,36 @@ pub struct ElementEntry {
     /// in the source. Being near, or on the same line, is never enough.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub continues_previous_text: bool,
+    /// The parts of this element's text drawn struck through, in the page
+    /// text. Left out when none is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub struck: Vec<StruckRun>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alt_text: Option<String>,
+}
+
+/// A run of the page text drawn struck through.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StruckRun {
+    /// `[start, end)` in the page text, in code points.
+    pub range: [usize; 2],
+    pub by: StrikeKind,
+}
+
+/// How a strike was found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StrikeKind {
+    /// The source styles the text so (`text-decoration: line-through`, as
+    /// Word, PowerPoint, Excel, HTML and Markdown write strikes).
+    LineThrough,
+    /// A separate thin horizontal line crosses the text at mid height, as
+    /// a PDF draws a strike: an estimate from the drawing, judged by the
+    /// rule `docsvg prompt` uses (between 0.1 and 0.5 em above the
+    /// baseline, at most a quarter em thick, ending within an em of the
+    /// text it crosses).
+    Stroke,
 }
 
 /// How far from the end of the previous string a string of the same
@@ -838,8 +866,11 @@ pub fn index_page(
         text_chars: 0,
         max_elements,
         truncated: false,
+        strike_texts: Vec::new(),
+        strokes: Vec::new(),
     };
     walker.visit(&page.nodes, &Context::root(), &mut Vec::new());
+    walker.mark_stroke_strikes();
     ElementIndex {
         schema_version: SCHEMA_VERSION.into(),
         document_id: document_id.into(),
@@ -914,6 +945,24 @@ struct Walker<'a> {
     sequences: HashMap<&'a str, (usize, usize)>,
     /// The text element last added to the page text.
     last_text: Option<TextEnd>,
+    /// Level text that a separate stroke could strike, and the thin
+    /// horizontal strokes and bars drawn on the page, for finding the
+    /// strikes a PDF draws apart from its text.
+    strike_texts: Vec<StrikeText>,
+    strokes: Vec<crate::svg::strike::Stroke>,
+}
+
+/// A text element as a separate stroke could strike it.
+struct StrikeText {
+    /// Its position in `elements`.
+    position: usize,
+    /// Where its text starts in the page text, in code points.
+    start: usize,
+    characters: Vec<char>,
+    /// Where each character starts, in page units, and where the last ends.
+    char_x: Vec<f64>,
+    end: f64,
+    target: crate::svg::strike::StrikeTarget,
 }
 
 /// Where a text element's string ended, for deciding whether the next one
@@ -1111,6 +1160,7 @@ impl Walker<'_> {
             text_range: None,
             font_size: None,
             continues_previous_text: false,
+            struck: Vec::new(),
             alt_text: non_empty(&meta.alt_text),
         };
         self.elements.push(entry.clone());
@@ -1122,6 +1172,9 @@ impl Walker<'_> {
                 let painted = !matches!(fill, Paint::None)
                     || (!matches!(stroke.paint, Paint::None) && stroke.width > 0.0);
                 entry.visible &= painted;
+                if entry.visible && self.format == "pdf" {
+                    self.collect_strokes(d, fill, stroke, matrix);
+                }
                 match path_bounds(d, matrix) {
                     Some((rect, exact)) => {
                         if !exact {
@@ -1172,6 +1225,23 @@ impl Walker<'_> {
                     self.text.push_str(&text);
                     self.text_chars += text.chars().count();
                     entry.text_range = Some([start, self.text_chars]);
+                    let mut offset = start;
+                    for run in runs {
+                        let count = run.text.chars().count();
+                        if run.line_through && count > 0 {
+                            push_struck(
+                                &mut entry.struck,
+                                [offset, offset + count],
+                                StrikeKind::LineThrough,
+                            );
+                        }
+                        offset += count;
+                    }
+                    if self.format == "pdf" {
+                        self.add_strike_text(
+                            position, start, runs, left, *y, matrix, width, font_size,
+                        );
+                    }
                     // Only a node whose id is its own can be told apart
                     // in the page's text sequences.
                     let sequence = (self.id_counts.get(svg_id.as_str()) == Some(&1))
@@ -1245,6 +1315,175 @@ impl Walker<'_> {
         (bbox, approximate)
     }
 
+    /// Keeps the thin horizontal lines of a drawn path, as a PDF draws a
+    /// strike apart from its text: the level straight segments of a stroked
+    /// path, and the middle of a filled bar made of level and upright
+    /// segments, as thick as the bar is tall. A path with a curve gives none.
+    fn collect_strokes(
+        &mut self,
+        d: &str,
+        fill: &Paint,
+        stroke: &crate::ir::Stroke,
+        matrix: Matrix,
+    ) {
+        let [a, b, c, scale_y, _, _] = matrix;
+        if b.abs() > a.abs() * 1e-3 || c.abs() > scale_y.abs() * 1e-3 {
+            return;
+        }
+        let segments = crate::svg::strike::straight_segments(d);
+        if segments.is_empty() {
+            return;
+        }
+        let page = |point: crate::svg::geometry::Point2D| {
+            crate::ir::transform_point(matrix, point.x, point.y)
+        };
+        if !matches!(stroke.paint, Paint::None) && stroke.width > 0.0 {
+            for (from, to) in &segments {
+                let ((x1, y1), (x2, y2)) = (page(*from), page(*to));
+                if (y1 - y2).abs() <= 0.01 && (x1 - x2).abs() > 0.0 {
+                    self.strokes.push(crate::svg::strike::Stroke {
+                        y: y1,
+                        start: x1.min(x2),
+                        end: x1.max(x2),
+                        thickness: stroke.width * scale_y.abs(),
+                    });
+                }
+            }
+        } else if !matches!(fill, Paint::None)
+            && segments
+                .iter()
+                .all(|(from, to)| from.x == to.x || from.y == to.y)
+        {
+            let points: Vec<(f64, f64)> = segments
+                .iter()
+                .flat_map(|(from, to)| [page(*from), page(*to)])
+                .collect();
+            let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+            let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+            for (x, y) in points {
+                left = left.min(x);
+                right = right.max(x);
+                top = top.min(y);
+                bottom = bottom.max(y);
+            }
+            if right > left && bottom > top {
+                self.strokes.push(crate::svg::strike::Stroke {
+                    y: (top + bottom) / 2.0,
+                    start: left,
+                    end: right,
+                    thickness: bottom - top,
+                });
+            }
+        }
+    }
+
+    /// Keeps a level text element of a PDF, with where each of its
+    /// characters starts on the page, for the strokes that may strike it.
+    #[allow(clippy::too_many_arguments)]
+    fn add_strike_text(
+        &mut self,
+        position: usize,
+        start: usize,
+        runs: &[crate::ir::TextRun],
+        left: f64,
+        baseline: f64,
+        matrix: Matrix,
+        width: f64,
+        font_size: f64,
+    ) {
+        let [a, b, c, scale_y, _, _] = matrix;
+        if a <= 0.0 || b.abs() > a * 1e-3 || c.abs() > a * 1e-3 {
+            return;
+        }
+        let mut characters = Vec::new();
+        let mut local_x = Vec::new();
+        let mut cursor = left;
+        for run in runs {
+            let run_chars: Vec<char> = run.text.chars().collect();
+            let count = run_chars.len();
+            if count == 0 {
+                continue;
+            }
+            let advance = estimated_run_width(run);
+            if run.glyph_x_offsets.len() == count
+                && run.glyph_x_offsets.iter().all(|x| x.is_finite())
+            {
+                local_x.extend(&run.glyph_x_offsets);
+                cursor = run.glyph_x_offsets[count - 1] + advance / count as f64;
+            } else {
+                local_x
+                    .extend((0..count).map(|index| cursor + advance * index as f64 / count as f64));
+                cursor += advance;
+            }
+            characters.extend(run_chars);
+        }
+        let end_local = cursor.max(left + width);
+        let to_page = |x: f64| crate::ir::transform_point(matrix, x, baseline);
+        let char_x: Vec<f64> = local_x.iter().map(|x| to_page(*x).0).collect();
+        let (start_x, page_baseline) = to_page(left);
+        let end = to_page(end_local).0;
+        let scale = (a * scale_y - b * c).abs().sqrt();
+        self.strike_texts.push(StrikeText {
+            position,
+            start,
+            characters,
+            char_x,
+            end,
+            target: crate::svg::strike::StrikeTarget {
+                baseline: page_baseline,
+                start: start_x,
+                end,
+                size: font_size * scale,
+            },
+        });
+    }
+
+    /// Marks the characters that a kept stroke strikes, by the rule
+    /// `docsvg prompt` uses, as struck by a stroke.
+    fn mark_stroke_strikes(&mut self) {
+        if self.strokes.is_empty() || self.strike_texts.is_empty() {
+            return;
+        }
+        let targets: Vec<crate::svg::strike::StrikeTarget> =
+            self.strike_texts.iter().map(|text| text.target).collect();
+        let mut flags: Vec<Vec<bool>> = self
+            .strike_texts
+            .iter()
+            .map(|text| vec![false; text.characters.len()])
+            .collect();
+        for stroke in &self.strokes {
+            for index in crate::svg::strike::struck_targets(stroke, &targets) {
+                let text = &self.strike_texts[index];
+                crate::svg::strike::struck_chars(
+                    stroke,
+                    &text.characters,
+                    &text.char_x,
+                    text.end,
+                    &mut flags[index],
+                );
+            }
+        }
+        for (text, flags) in self.strike_texts.iter().zip(flags) {
+            let entry = &mut self.elements[text.position];
+            let mut run_start = None;
+            for (offset, flag) in flags.iter().chain([&false]).enumerate() {
+                match (flag, run_start) {
+                    (true, None) => run_start = Some(offset),
+                    (false, Some(from)) => {
+                        push_struck(
+                            &mut entry.struck,
+                            [text.start + from, text.start + offset],
+                            StrikeKind::Stroke,
+                        );
+                        run_start = None;
+                    }
+                    _ => {}
+                }
+            }
+            entry.struck.sort_by_key(|run| run.range);
+        }
+    }
+
     /// The page box of clip `id` drawn under `matrix`, intersected with its
     /// parent clips.
     fn clip_bounds(&mut self, id: &str, matrix: Matrix, depth: usize) -> Option<Rect> {
@@ -1285,6 +1524,19 @@ impl Walker<'_> {
         self.clip_cache.insert(key, rect);
         rect
     }
+}
+
+/// Adds a struck run, joined to the run before it when they touch and are
+/// found the same way.
+fn push_struck(runs: &mut Vec<StruckRun>, range: [usize; 2], by: StrikeKind) {
+    if let Some(last) = runs.last_mut()
+        && last.by == by
+        && last.range[1] == range[0]
+    {
+        last.range[1] = range[1];
+        return;
+    }
+    runs.push(StruckRun { range, by });
 }
 
 /// The advance of a run, as the browser text layer estimates it.

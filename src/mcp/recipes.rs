@@ -139,7 +139,13 @@ impl Server {
                 (indexed.manifest, indexes)
             }
         };
-        let report = grounding::verify_value(&value, &manifest, &indexes);
+        let mut options = grounding::VerifyOptions::default();
+        if let Some(legend) = arguments.get("legend").filter(|legend| !legend.is_null()) {
+            options.legend = serde_json::from_value(legend.clone()).map_err(|problem| {
+                format!("legend is not an object of strings (symbol: meaning): {problem}")
+            })?;
+        }
+        let report = grounding::verify_value_with(&value, &manifest, &indexes, &options);
         let mut result = json!({"report": report});
         if arguments["kept"].as_bool() == Some(true)
             && let Ok(answer) = serde_json::from_value::<grounding::GroundedAnswer>(value)
@@ -570,7 +576,7 @@ pub(super) fn verify_answer_tool(read_only: &Value) -> Value {
     json!({
         "name": "verify_answer",
         "title": "Check a grounded answer against its document",
-        "description": "Check a model's answer about a document claim by claim (schemas/1.0/grounded-answer.schema.json or its strict form for Structured Outputs; `docsvg annotate answer-schema` prints them). Each claim is quoted, computed or inferred and cites the document id, revision (source SHA-256), page (page-0001 or the physical number from 1, as read_pages numbers pages) and a quote, element ids, a box in page points or SDK selectors. Every citation is resolved on the document as it is now: wrong_document, stale_revision, page_not_found, quote_not_found, wrong_page (with where the quote is), ambiguous, element_not_found or location_mismatch; quotes are compared exactly, then after whitespace, NFKC and hyphenation rules, and the document's own words are returned, never a corrected quote. A claim's numbers and units must be in its cited text (number_mismatch, unit_mismatch) and a computed claim's formula must give its result (computation_mismatch); quoted claims without citations are uncited and inferred claims at best inferred_only. supported means the cited text exists where cited, not that the claim is true. With kept, also returns the answer with only the kept claims and their evidence as an annotation sidecar for draw_annotations. No model is called and nothing is written.",
+        "description": "Check a model's answer about a document claim by claim (schemas/1.0/grounded-answer.schema.json or its strict form for Structured Outputs; `docsvg annotate answer-schema` prints them). Each claim is quoted, computed or inferred and cites the document id, revision (source SHA-256), page (page-0001 or the physical number from 1, as read_pages numbers pages) and a quote, element ids, a box in page points or SDK selectors. Every citation is resolved on the document as it is now: wrong_document, stale_revision, page_not_found, quote_not_found, wrong_page (with where the quote is), ambiguous, element_not_found or location_mismatch; quotes are compared exactly, then after whitespace, NFKC and hyphenation rules, and the document's own words are returned, never a corrected quote. A claim's numbers and units must be in its cited text (number_mismatch, unit_mismatch), not only where it is struck through (struck_value), and not be a table symbol such as X or - (symbol_not_number) or a blank cell (blank_cell); a computed claim's formula must give its result (computation_mismatch); quoted claims without citations are uncited and inferred claims at best inferred_only. supported means the cited text exists where cited, not that the claim is true. With kept, also returns the answer with only the kept claims and their evidence as an annotation sidecar for draw_annotations. No model is called and nothing is written.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -579,7 +585,8 @@ pub(super) fn verify_answer_tool(read_only: &Value) -> Value {
                 "input": {"type": "string", "description": "The document, indexed under the answer's document id."},
                 "manifest": {"type": "string", "description": "Or the manifest.json docsvg manifest --output wrote, with the element indexes beside it."},
                 "document_id": {"type": "string"},
-                "kept": {"type": "boolean", "description": "Also return the kept answer and the evidence annotations."}
+                "kept": {"type": "boolean", "description": "Also return the kept answer and the evidence annotations."},
+                "legend": {"type": "object", "additionalProperties": {"type": "string"}, "description": "What the document's table symbols mean, from its own legend, such as {\"X\": \"withheld\", \"\": \"not surveyed\"} (the key \"\" for a blank cell): added to symbol_not_number and blank_cell reasons as meaning. Never guessed."}
             }
         },
         "annotations": read_only

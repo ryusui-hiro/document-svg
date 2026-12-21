@@ -105,6 +105,21 @@ Each citation, in this order:
 
 Then each claim: `supported` when all of its citations were found and its numbers are in them; otherwise the first problem in the order above, or `uncited` (a quoted claim, or a computation input, without a citation), `number_mismatch` (a number in `values` or in the claim's text is not in the cited text), `unit_mismatch` (the number is there with another unit) or `computation_mismatch` (the formula does not give the result). An `inferred` claim is at best `inferred_only`. A claim with one found and one invented citation is not supported: the found one stays in `evidence`, the other goes to `dropped`.
 
+Three kinds of evidence hold the words but not a current number ([#503](https://github.com/ryusui-hiro/document-svg/issues/503)), and each has its own status:
+
+- `struck_value`: the number is in the cited text only where it is drawn struck through, as a corrected document crosses out the old amount. The element index marks struck text (`struck`, see [Anchors and annotations](annotations.md)): `line-through` where the source styles the text so (Word, PowerPoint, Excel, HTML, Markdown), and `stroke` where a separate thin line crosses it at mid height, as a PDF draws a strike, judged by the same rule as `docsvg prompt` (between 0.1 and 0.5 em above the baseline, at most a quarter em thick, ending within an em of the text), so underlines and table rules are left alone. A `stroke` strike is an estimate from the drawing. Quoting the old and the new amount together does not make the old one current.
+- `symbol_not_number`: the cited text is a mark that tables write in place of a number: dashes (`-`, `―`, `ー`), `X` or `×`, `*`, dots or an ellipsis, `?`, `#`, `/`, or `n.a.`, `n/a`, `nd`, `nil`, `NaN`. A withheld `X` is not 0.
+- `blank_cell`: the cited elements or box hold no text, such as an empty table cell; `blank` is set on the citation.
+
+What a symbol means is the document's legend's to say, not docsvg's. Give it with `--legend` (a JSON object, the key `""` for a blank cell) and the reason carries it as `meaning`:
+
+```bash
+echo '{"X": "withheld", "-": "none", "": "not surveyed"}' > legend.json
+docsvg annotate verify-answer answer.json --manifest anchors/stats/manifest.json --legend legend.json
+```
+
+In Rust, `grounding::verify_with` takes a `VerifyOptions` with the legend.
+
 ## How quotes are compared {#normalization}
 
 A quote is looked for at four levels and the first that finds it is reported as `matchLevel`, with the document's own words in `documentText`. The quote in the answer is never rewritten.
@@ -138,7 +153,9 @@ copy the exact words from the page text into quote.exact, and add the element
 id when the words are in a table cell. Use kind "computed" with the formula and
 a citation for every input when you calculate, and "inferred" when the pages do
 not say it directly. If the pages do not answer the question, return
-answerStatus "not_in_document" and no claims.
+answerStatus "not_in_document" and no claims. Do not state a number shown
+struck through (~~like this~~), and do not read a symbol such as X, - or …,
+or a blank cell, as a number.
 ```
 
 [SVG for AI prompts](ai.md) has the same prompt beside the other tools.
