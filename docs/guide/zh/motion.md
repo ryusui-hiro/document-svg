@@ -141,6 +141,10 @@ docsvg motion review caption.svg caption.motion.json review/frames.index.json no
 
 仅支持 `index_sample_seconds`，不接受视频 PTS。SHA-256 用来比对版本，不验证真实性或 PNG、视频内容，也不打开索引中的路径。意见（1–128 条，文件不超过 1 MiB）与可选的 `suggested_edit` 文本分开。`review_state` 可为 `pending`、`accepted` 或 `rejected`，均不会应用修改。仅在本地向标准输出写入 JSON。
 
+#### 看视频时记下的意见 {#review-video}
+
+看着编码后的视频记下的时间是视频时间。把意见区间的两端换成视频在该时刻显示的那一帧对应的索引样本，再按上文核对。若视频是把索引中的 PNG 按索引顺序以固定帧率编码而成，第 *k* 帧从第 *k* 个样本的 `seconds` 开始显示。CI 中的 `motion-mp4.yml` 用一个合成的 MP4 检查这一点（`scripts/check-motion-mp4.py`，需要 ffmpeg 和 ffprobe；docsvg 本身不需要）：每帧的显示时间等于其样本的 `seconds` 并与该 PNG 像素相同；针对 `label` 的 0.45 至 0.7 秒的意见关联到样本 5 至 7；拼错的 ID 保持 `unresolved`；素材换版后为 `stale`。经过变速、剪辑或以其他帧率编码的视频会破坏这一对应关系，docsvg 不会读取视频去发现这一点。
+
 ## 导出：动画 SVG 与 Lottie {#export}
 
 每次导出一个状态，并报告移动了什么、丢弃了什么、哪些以不同方式绘制。两者都不声称完整再现。
