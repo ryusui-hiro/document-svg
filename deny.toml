@@ -30,3 +30,20 @@ ignore = [
     { id = "RUSTSEC-2024-0436", reason = "paste, through image's OpenEXR decoder (exr, pulp)" },
     { id = "RUSTSEC-2026-0543", reason = "chrono, through dicom-*" },
 ]
+
+[bans]
+# Several versions of one crate are reported, not refused: the dependency
+# tree has them through other crates.
+multiple-versions = "warn"
+# A `*` requirement would let any future release in. The bindings name the
+# main crate by path; that is the one wildcard allowed, and only because
+# they are not published.
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Every dependency comes from crates.io: no git repository, no other registry.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
