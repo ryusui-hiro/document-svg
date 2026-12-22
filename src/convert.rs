@@ -6414,6 +6414,67 @@ pub(crate) fn write_conversion_manifest(
     Ok(())
 }
 
+/// [`convert_path_with`] into a [`PageSink`] that writes on its own thread.
+///
+/// Reading a page and writing its SVG take turns otherwise, and writing
+/// (shortening path data, counting the page) was most of the time on large
+/// PDF and spreadsheet pages. The reader now goes on to the next page while
+/// the writer writes the last one; at most one finished page waits between
+/// them. Pages are written in the same order, to the same files, with the
+/// same reports. The first error stops both sides: one from writing a page
+/// wins over the reader's, since the reader only learns that the writer has
+/// stopped.
+#[cfg(not(target_arch = "wasm32"))]
+fn convert_path_with_page_writer(
+    input: &Path,
+    output_directory: &Path,
+    options: &ConvertOptions,
+) -> Result<(SourceFormat, u64, Vec<String>, Vec<PageReport>)> {
+    std::thread::scope(|scope| {
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<Page>(1);
+        let writer = scope.spawn(move || -> Result<PageSink<'_>> {
+            let mut sink = PageSink::new(output_directory, options);
+            for page in receiver {
+                sink.consume(page)?;
+            }
+            Ok(sink)
+        });
+        let mut forward = ForwardingSink(Some(sender));
+        let converted = convert_path_with(input, options, &mut forward);
+        // Closing the channel tells the writer that no more pages come.
+        drop(forward);
+        let written = writer
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        match (converted, written) {
+            (_, Err(error)) => Err(error),
+            (Err(error), Ok(_)) => Err(error),
+            (Ok((format, input_bytes, warnings)), Ok(sink)) => {
+                Ok((format, input_bytes, warnings, sink.finish()?))
+            }
+        }
+    })
+}
+
+/// Hands pages to the writer thread of [`convert_path_with_page_writer`].
+#[cfg(not(target_arch = "wasm32"))]
+struct ForwardingSink(Option<std::sync::mpsc::SyncSender<Page>>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PageConsumer for ForwardingSink {
+    fn consume(&mut self, page: Page) -> Result<()> {
+        let sent = self.0.as_ref().map(|sender| sender.send(page));
+        match sent {
+            Some(Ok(())) => Ok(()),
+            // The writer stopped on an error, which is what is reported.
+            _ => {
+                self.0 = None;
+                Err(Error::InvalidInput("the page writer stopped".into()))
+            }
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn convert_path_into(
     input: &Path,
@@ -6422,9 +6483,8 @@ pub(crate) fn convert_path_into(
     options: &ConvertOptions,
 ) -> Result<ConversionReport> {
     let started = Instant::now();
-    let mut sink = PageSink::new(output_directory, options);
-    let (format, input_bytes, warnings) = convert_path_with(input, options, &mut sink)?;
-    let pages = sink.finish()?;
+    let (format, input_bytes, warnings, pages) =
+        convert_path_with_page_writer(input, output_directory, options)?;
     let largest_page_ir_bytes = pages
         .iter()
         .map(|page| page.estimated_ir_bytes)
@@ -7133,6 +7193,64 @@ impl Write for ByteCounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn two_page_pdf() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/source/sample.pdf")
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_page_writer_writes_every_page_in_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let report = convert_path_into(
+            &two_page_pdf(),
+            directory.path(),
+            directory.path(),
+            &ConvertOptions::default(),
+        )
+        .unwrap();
+        let names = report
+            .pages
+            .iter()
+            .map(|page| page.svg.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["page-0001.svg", "page-0002.svg"]);
+        assert!(directory.path().join("page-0002.svg").is_file());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_error_writing_a_page_is_the_one_reported() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("page-0001.svg"), "taken").unwrap();
+        let error = convert_path_into(
+            &two_page_pdf(),
+            directory.path(),
+            directory.path(),
+            &ConvertOptions::default(),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&error, Error::Io(io) if io.kind() == std::io::ErrorKind::AlreadyExists),
+            "{error}"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_error_reading_the_input_is_the_one_reported() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("broken.pdf");
+        fs::write(&input, b"%PDF-1.7\nnot a document").unwrap();
+        let output = directory.path().join("out");
+        fs::create_dir(&output).unwrap();
+        let error = convert_path_into(&input, &output, &output, &ConvertOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(!error.contains("no renderable pages"), "{error}");
+        assert!(!error.contains("page writer stopped"), "{error}");
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
