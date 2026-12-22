@@ -29,12 +29,28 @@ mod workspace_cli;
 
 const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 
+/// The end of `docsvg --help`. A build with format plugins names one more
+/// subcommand; nothing else differs.
+macro_rules! after_help {
+    ($more:literal) => {
+        concat!(
+            "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose template workspace annotate recipe condition web fabricate session mcp capabilities",
+            $more,
+            "\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+        )
+    };
+}
+#[cfg(feature = "format-plugins")]
+const AFTER_HELP: &str = after_help!(" plugins");
+#[cfg(not(feature = "format-plugins"))]
+const AFTER_HELP: &str = after_help!("");
+
 #[derive(Debug, Parser)]
 #[command(
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose template workspace annotate recipe condition web fabricate session mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = AFTER_HELP
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -57,18 +73,42 @@ struct Cli {
 }
 
 /// Format plugins for one run (builds with the `format-plugins` feature).
+/// The flags are left out of `docsvg --help`, which is kept short;
+/// `docsvg plugins --help` describes them.
 #[cfg(feature = "format-plugins")]
 #[derive(Clone, Debug, clap::Args)]
 struct PluginArgs {
     /// Load the format plugin in DIR, or every plugin in its subfolders,
     /// for this run. A plugin's commands run with your rights, without a
     /// sandbox. Repeat for more than one.
-    #[arg(long = "plugin-dir", value_name = "DIR")]
+    #[arg(long = "plugin-dir", value_name = "DIR", hide = true)]
     plugin_dirs: Vec<PathBuf>,
 
     /// Read the input as this plugin format, without detecting it.
-    #[arg(long = "format", value_name = "PLUGIN:FORMAT")]
+    #[arg(long = "format", value_name = "PLUGIN:FORMAT", hide = true)]
     format: Option<String>,
+
+    /// Print one audit line per plugin run to standard error.
+    #[arg(long, hide = true)]
+    verbose: bool,
+}
+
+#[cfg(feature = "format-plugins")]
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg plugins",
+    about = "List format plugins and why each is or is not loaded",
+    after_help = "Nothing is run. The managed policy, when the machine has one, is shown first.\n\nConverting with plugins (their commands run with your rights, without a sandbox):\n  docsvg FILE --output DIR --plugin-dir DIR   load the plugin in DIR, or every plugin in its subfolders, for this run; repeatable\n  docsvg FILE --output DIR --format PLUGIN:FORMAT   read FILE as this plugin format, without detecting it\n  docsvg FILE --output DIR --verbose   print one audit line per plugin run to standard error\n\nGuide: https://ryusui-hiro.github.io/document-svg/guide-format-plugins.html"
+)]
+struct PluginsCli {
+    /// Also judge the plugin in DIR, or every plugin in its subfolders,
+    /// as a conversion with the same flag would. Repeat for more than one.
+    #[arg(long = "plugin-dir", value_name = "DIR")]
+    plugin_dirs: Vec<PathBuf>,
+
+    /// Print the list as JSON.
+    #[arg(long)]
+    json: bool,
 }
 
 /// Options that decide how a file is converted, shared by `docsvg` and
@@ -1054,6 +1094,15 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
         return formats(FormatsCli::parse_from(arguments));
+    } else if cfg!(feature = "format-plugins")
+        && arguments.get(1).is_some_and(|arg| arg == "plugins")
+    {
+        #[cfg(feature = "format-plugins")]
+        {
+            arguments.remove(1);
+            arguments[0] = "docsvg plugins".into();
+            return plugins(PluginsCli::parse_from(arguments));
+        }
     } else if arguments.get(1).is_some_and(|arg| arg == "compose")
         && arguments.get(2).is_some_and(|arg| arg == "deck")
     {
@@ -1266,8 +1315,9 @@ fn capabilities(cli: CapabilitiesCli) -> anyhow::Result<()> {
 #[cfg(feature = "format-plugins")]
 fn plugin_converter(
     plugin_dirs: &[PathBuf],
+    verbose: bool,
 ) -> anyhow::Result<Option<document_svg::plugin::Converter>> {
-    use document_svg::plugin::{Converter, PluginSources, load_plugins};
+    use document_svg::plugin::{AuditLog, Converter, PluginSources, load_plugins};
 
     let loaded = load_plugins(&PluginSources::from_environment(plugin_dirs.to_vec()))?;
     for note in &loaded.notes {
@@ -1276,15 +1326,23 @@ fn plugin_converter(
     if loaded.plugins.is_empty() {
         return Ok(None);
     }
+    // The managed policy's caps and its audit log apply to every command.
+    let limits = loaded.policy.limits();
+    let mut audit = AuditLog::default().stderr(verbose);
+    if let Some(path) = loaded.policy.audit_log() {
+        audit = audit.file(path);
+    }
     let mut builder = Converter::builder();
     for plugin in &loaded.plugins {
-        builder = builder.plugin(plugin).with_context(|| {
-            format!(
-                "failed to load plugin {} from {}",
-                plugin.label(),
-                plugin.root().display()
-            )
-        })?;
+        builder = builder
+            .plugin_with(plugin, limits, &audit)
+            .with_context(|| {
+                format!(
+                    "failed to load plugin {} from {}",
+                    plugin.label(),
+                    plugin.root().display()
+                )
+            })?;
     }
     Ok(Some(builder.build()))
 }
@@ -1333,11 +1391,180 @@ fn plugin_format_lines(
         .collect()
 }
 
+/// `docsvg plugins`: the managed policy and every plugin the sources name
+/// or hold, with whether a conversion would load it and why.
+#[cfg(feature = "format-plugins")]
+fn plugins(cli: PluginsCli) -> anyhow::Result<()> {
+    use document_svg::plugin::{PluginSources, survey_plugins};
+
+    let sources = PluginSources::from_environment(cli.plugin_dirs);
+    let survey = survey_plugins(&sources)?;
+    let policy = &survey.policy;
+    let limits = policy.limits();
+    let managed_path = sources
+        .managed_settings
+        .as_ref()
+        .map(|path| path.display().to_string());
+    if cli.json {
+        let plugins: Vec<serde_json::Value> = survey
+            .statuses
+            .iter()
+            .map(|status| {
+                let formats: Vec<serde_json::Value> = status
+                    .plugin
+                    .iter()
+                    .flat_map(|plugin| plugin.formats())
+                    .map(|format| {
+                        serde_json::json!({
+                            "id": format.id(),
+                            "name": format.name(),
+                            "extensions": format.extensions(),
+                            "timeoutSeconds": format.timeout().min(limits.max_timeout).as_secs(),
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "name": status.name,
+                    "version": status.plugin.as_ref().and_then(|plugin| plugin.version()),
+                    "origin": status.origin,
+                    "enabled": status.enabled,
+                    "reason": status.reason,
+                    "detail": status.detail,
+                    "root": status.root.as_ref().map(|root| root.display().to_string()),
+                    "manifestSha256": status.plugin.as_ref().map(|plugin| plugin.manifest_sha256()),
+                    "formats": formats,
+                })
+            })
+            .collect();
+        write_json_report(&serde_json::json!({
+            "managedPolicy": {
+                "path": managed_path,
+                "present": policy.source().is_some() || survey.policy_error.is_some(),
+                "error": survey.policy_error,
+                "plugins": {
+                    "enabled": policy.plugins_enabled() && survey.policy_error.is_none(),
+                    "allowedPluginCount": policy.allowed_count(),
+                    "blockedPlugins": policy.blocked(),
+                    "allowPluginDir": policy.allows_plugin_dir(),
+                    "allowProjectSettings": policy.allows_project_settings(),
+                    "maxTimeoutSeconds": policy.max_timeout_seconds(),
+                    "maxOutputBytes": policy.max_output_bytes(),
+                    "auditLog": policy.audit_log().map(|path| path.display().to_string()),
+                },
+            },
+            "limits": {
+                "timeoutSeconds": limits.max_timeout.as_secs(),
+                "outputBytes": limits.max_stdout_bytes,
+            },
+            "plugins": plugins,
+            "notes": survey.notes,
+        }))?;
+    } else {
+        let location = managed_path.as_deref().unwrap_or("-");
+        if let Some(error) = &survey.policy_error {
+            println!("Managed policy: cannot be read, so no plugin is loaded");
+            println!("  {error}");
+        } else if policy.source().is_none() {
+            println!("Managed policy: none ({location} does not exist)");
+        } else {
+            let unset = || "(not set)".to_owned();
+            println!("Managed policy: {location}");
+            println!("  plugins.enabled: {}", policy.plugins_enabled());
+            println!(
+                "  plugins.allowedPlugins: {}",
+                policy.allowed_count().map_or_else(
+                    || "(not set: every plugin that is not blocked)".to_owned(),
+                    |count| format!("{count} entries")
+                )
+            );
+            println!(
+                "  plugins.blockedPlugins: {}",
+                if policy.blocked().is_empty() {
+                    "(none)".to_owned()
+                } else {
+                    policy.blocked().join(", ")
+                }
+            );
+            println!("  plugins.allowPluginDir: {}", policy.allows_plugin_dir());
+            println!(
+                "  plugins.allowProjectSettings: {}",
+                policy.allows_project_settings()
+            );
+            println!(
+                "  plugins.maxTimeoutSeconds: {}",
+                policy
+                    .max_timeout_seconds()
+                    .map_or_else(unset, |seconds| seconds.to_string())
+            );
+            println!(
+                "  plugins.maxOutputBytes: {}",
+                policy
+                    .max_output_bytes()
+                    .map_or_else(unset, |bytes| bytes.to_string())
+            );
+            println!(
+                "  plugins.auditLog: {}",
+                policy
+                    .audit_log()
+                    .map_or_else(unset, |path| path.display().to_string())
+            );
+        }
+        if survey.statuses.is_empty() {
+            println!("Plugins: none found");
+        } else {
+            println!("Plugins:");
+        }
+        for status in &survey.statuses {
+            let label = status
+                .plugin
+                .as_ref()
+                .map_or_else(|| status.name.clone(), |plugin| plugin.label());
+            println!(
+                "  {label}  |  {}  |  {}",
+                if status.enabled {
+                    "enabled"
+                } else {
+                    "not loaded"
+                },
+                status.reason
+            );
+            println!("    {}", status.detail);
+            if let Some(plugin) = &status.plugin {
+                println!("    folder: {}", plugin.root().display());
+                println!("    manifest sha256: {}", plugin.manifest_sha256());
+                let formats = plugin
+                    .formats()
+                    .iter()
+                    .map(|format| {
+                        let extensions = format
+                            .extensions()
+                            .iter()
+                            .map(|extension| format!(".{extension}"))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if extensions.is_empty() {
+                            format.id().to_owned()
+                        } else {
+                            format!("{} ({extensions})", format.id())
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                println!("    formats: {formats}");
+            }
+        }
+    }
+    if let Some(error) = &survey.policy_error {
+        anyhow::bail!("{error}");
+    }
+    Ok(())
+}
+
 fn formats(cli: FormatsCli) -> anyhow::Result<()> {
     let catalog: FormatCatalog =
         serde_json::from_str(include_str!("../site/assets/data/formats.json"))?;
     #[cfg(feature = "format-plugins")]
-    let plugins = plugin_converter(&cli.plugin_dirs)?;
+    let plugins = plugin_converter(&cli.plugin_dirs, false)?;
     let Some(query) = cli.query.as_ref().map(|query| query.to_lowercase()) else {
         println!("Format categories (search with `docsvg formats QUERY`):");
         for category in &catalog.categories {
@@ -1442,7 +1669,7 @@ fn convert(cli: Cli) -> anyhow::Result<()> {
     let options = cli.convert.options();
     #[cfg(feature = "format-plugins")]
     {
-        match plugin_converter(&cli.plugins.plugin_dirs)? {
+        match plugin_converter(&cli.plugins.plugin_dirs, cli.plugins.verbose)? {
             Some(converter) => {
                 return convert_with_plugins(
                     &converter,

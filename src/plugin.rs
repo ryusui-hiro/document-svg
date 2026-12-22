@@ -38,6 +38,19 @@
 //! enabled by name in a settings file, and the `docsvg` command is its only
 //! caller.
 //!
+//! # The managed policy
+//!
+//! [`load_plugins`] applies a [`ManagedPolicy`] last: the policy of the
+//! machine's administrator, read from a managed settings file
+//! ([`managed_settings_path`]) that ordinary users cannot write. It can
+//! turn plugins off, allow or block them by name, pin an allowed plugin to
+//! a version or to the SHA-256 of its manifest, refuse `--plugin-dir` and
+//! project settings, cap the timeout and the output of every command, and
+//! name an [`AuditLog`] that gets one line per run. Nothing the user or a
+//! project writes can loosen it, and a managed settings file that cannot be
+//! read in full loads no plugin. [`survey_plugins`] lists every plugin with
+//! the decision on it, which is what `docsvg plugins` prints.
+//!
 //! # Detection
 //!
 //! The built-in checks on the file name, its endings and its extension come
@@ -58,12 +71,22 @@
 //! What a reader does between those two points — its loops, its
 //! allocations — is the responsibility of its author.
 
+mod audit;
 mod command;
 mod manifest;
+mod policy;
 mod settings;
 
+pub use audit::AuditLog;
 pub use manifest::{CommandLimits, MANIFEST_PATH, Plugin, PluginFormat, plugins_in};
-pub use settings::{LoadedPlugins, PluginSources, default_config_dir, load_plugins};
+pub use policy::{
+    MANAGED_SETTINGS_FILE, MANAGED_SETTINGS_VARIABLE, ManagedPolicy, PolicyDenial,
+    managed_settings_path,
+};
+pub use settings::{
+    LoadedPlugins, PluginSources, PluginStatus, PluginSurvey, default_config_dir, load_plugins,
+    survey_plugins,
+};
 
 use std::fmt::{Debug, Display, Formatter};
 use std::fs;
@@ -444,8 +467,21 @@ impl ConverterBuilder {
     }
 
     /// [`plugin`](Self::plugin) with other limits on the plugin's commands.
-    pub fn plugin_with_limits(mut self, plugin: &Plugin, limits: CommandLimits) -> Result<Self> {
-        for format in plugin.external_formats(limits)? {
+    pub fn plugin_with_limits(self, plugin: &Plugin, limits: CommandLimits) -> Result<Self> {
+        self.plugin_with(plugin, limits, &AuditLog::default())
+    }
+
+    /// [`plugin_with_limits`](Self::plugin_with_limits), with one line
+    /// written to `audit` for every run of one of the plugin's commands.
+    /// Under a managed policy, pass [`ManagedPolicy::limits`] and the log
+    /// the policy names.
+    pub fn plugin_with(
+        mut self,
+        plugin: &Plugin,
+        limits: CommandLimits,
+        audit: &AuditLog,
+    ) -> Result<Self> {
+        for format in plugin.external_formats_with(limits, audit)? {
             self = self.format(format)?;
         }
         Ok(self)

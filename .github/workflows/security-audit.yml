@@ -1,7 +1,9 @@
 name: Security audit
-# Checks Cargo.lock against the RustSec advisory database. It runs weekly and when
-# dependencies change rather than on every pull request, so a newly published
-# advisory opens a failing run here instead of blocking unrelated changes.
+# Checks Cargo.lock against the RustSec advisory database, and checks that every
+# dependency comes from crates.io with a stated version (no git or other
+# registry source, no `*` requirement). It runs weekly and when dependencies
+# change rather than on every pull request, so a newly published advisory opens
+# a failing run here instead of blocking unrelated changes.
 on:
   schedule:
     - cron: '17 3 * * 1'
@@ -11,6 +13,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'deny.toml'
+      - 'scripts/install-ci-tool.sh'
       - 'bindings/*/Cargo.toml'
       - '.github/workflows/security-audit.yml'
 permissions:
@@ -28,4 +31,9 @@ jobs:
         run: |
           sh scripts/install-ci-tool.sh cargo-deny "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - run: cargo deny --workspace --locked check advisories
+      - name: Known vulnerabilities and unmaintained crates
+        run: cargo deny --workspace --locked check advisories
+      # Run even when an advisory failed above, so one run reports both.
+      - name: Dependency sources and version requirements
+        if: ${{ !cancelled() }}
+        run: cargo deny --workspace --locked check bans sources

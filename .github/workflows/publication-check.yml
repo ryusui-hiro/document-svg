@@ -55,22 +55,52 @@ jobs:
         run: |
           cargo +1.93.0 clippy -p document-svg --lib --tests --locked --no-default-features -- -D warnings
           cargo +1.93.0 test -p document-svg --lib --locked --no-default-features without_the_
+  # The feature is off by default, so the workspace jobs do not build it, and
+  # the released `docsvg` command is built with it. Tests and lints run side by
+  # side: the two share no build (clippy only checks, tests compile), so one job
+  # after the other was the sum of both.
   rust-format-plugins:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Nothing here reads debug data or reuses incremental state, and both
+      # cost build time.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal
+      # One build for every test target below, so the dependencies and the
+      # library are compiled once.
+      - name: Build the tests
+        run: cargo +1.93.0 test -p document-svg --locked --features format-plugins --no-run --lib --test plugin_cli --test cli_help --test cli_formats --test cli_json
+      # The plugin tests run Python 3 scripts as plugin commands. They hold the
+      # security checks: an untrusted project never starts a command, the
+      # managed policy cannot be overridden, a pinned manifest hash must match,
+      # and a command path cannot leave the plugin folder.
+      - name: Plugin unit tests
+        run: cargo +1.93.0 test -p document-svg --locked --features format-plugins --lib 'plugin::'
+      # The command as it is released: plugins, and the help, format list and
+      # JSON output that must stay what they are without a plugin.
+      - name: Command tests with format plugins
+        run: cargo +1.93.0 test -p document-svg --locked --features format-plugins --test plugin_cli --test cli_help --test cli_formats --test cli_json
+  rust-format-plugins-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Rust toolchain
         run: rustup toolchain install 1.93.0 --profile minimal --component clippy
-      # The feature is off by default, so the workspace jobs do not build it.
-      # The plugin tests run Python 3 scripts as plugin commands.
-      - name: Library and command with format plugins
-        run: |
-          cargo +1.93.0 clippy -p document-svg --all-targets --locked --features format-plugins -- -D warnings
-          cargo +1.93.0 test -p document-svg --lib --locked --features format-plugins plugin::
-          cargo +1.93.0 test -p document-svg --locked --features format-plugins --test plugin_cli
+      - run: cargo +1.93.0 clippy -p document-svg --all-targets --locked --features format-plugins -- -D warnings
   node:
     runs-on: ubuntu-latest
     timeout-minutes: 30

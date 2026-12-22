@@ -60,3 +60,28 @@ def test_python_license_copies_match_binding_notices():
     root = Path(__file__).resolve().parents[1] / "bindings/python"
     for name in release.LICENSES:
         assert (root / "legal" / name).read_bytes() == (root / name).read_bytes()
+
+
+def test_only_the_released_command_is_built_with_format_plugins():
+    """The docsvg binaries of a release load format plugins; nothing else does."""
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github/workflows/build-release.yml").read_text(encoding="utf-8")
+    builds = [line for line in workflow.splitlines() if "cargo build" in line and "--bin docsvg" in line]
+    assert len(builds) == 2, builds
+    assert all("--features format-plugins" in line for line in builds), builds
+    # The Node and Python builds in the same workflow do not name the feature.
+    others = [line for line in workflow.splitlines()
+              if "format-plugins" in line and line not in builds and not line.lstrip().startswith("#")]
+    assert others == [], others
+
+    cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    assert cargo["features"]["format-plugins"] == []
+    assert "format-plugins" not in cargo["features"]["default"]
+    for binding in ("node", "python", "wasm"):
+        manifest = tomllib.loads((root / "bindings" / binding / "Cargo.toml").read_text(encoding="utf-8"))
+        dependency = manifest["dependencies"]["document-svg"]
+        assert "format-plugins" not in dependency.get("features", []), binding
+        assert "format-plugins" not in str(manifest.get("features", {})), binding
+

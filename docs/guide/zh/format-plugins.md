@@ -2,14 +2,14 @@
 
 格式插件让 `docsvg` 认识本仓库之外的文件格式：它是一个带清单的文件夹，清单写明格式的名称和读取它的命令。`docsvg` 找到这个文件夹，注册格式，并在转换该格式的文件时运行命令。
 
-它适用于公司内部的格式，或许可证不适合放进本仓库的格式。插件是**不稳定的**功能：需要用 cargo feature `format-plugins` 构建的 `docsvg`，发布的二进制文件和软件包都不包含它；在宣布稳定之前，清单以及与命令之间的约定都可能改变。
+它适用于公司内部的格式，或许可证不适合放进本仓库的格式。插件是**不稳定的**功能：在宣布稳定之前，清单以及与命令之间的约定都可能改变。发布版的 `docsvg` 二进制文件可以加载插件；从源码构建的 `docsvg` 需要 cargo feature `format-plugins`，Node、Python 和浏览器软件包不支持插件。组织可以在自己的机器上限制插件，见[面向管理员](#enterprise)。
 
 > [!WARNING]
 > **插件的命令以你的权限运行，没有沙箱。** 加载插件就是在你的文件上运行别人的程序。只加载你信任的插件，并先阅读清单：其中写明了将要运行的程序。
 
 ## 开始之前 {#before}
 
-- 带该 feature 构建的 `docsvg`：`cargo build --release --features format-plugins --bin docsvg`。不带它构建的程序没有 `--plugin-dir`，也不读取插件设置。
+- 能加载插件的 `docsvg`：发布版的二进制文件，或带该 feature 构建的程序（`cargo build --release --features format-plugins --bin docsvg`、`cargo install document-svg --locked --features format-plugins`）。不带该 feature 构建的程序没有 `--plugin-dir`，也没有 `docsvg plugins`，并且不读取插件设置。运行 `docsvg plugins` 就能知道你用的是哪一种。
 - 插件的命令所需要的东西。示例插件需要 Python 3。
 - 如果想用 Rust 代码而不是命令来注册格式，请参见[放在仓库之外的格式](contributing-format.md#external)。
 
@@ -65,7 +65,7 @@ points-format/
 | `formats[].id` | 必需 | 格式在插件内的 ID：小写字母、数字和连字符。 |
 | `formats[].name` | 必需 | 给人看的名称：出现在报告、`data-source-format` 和信息中。 |
 | `formats[].extensions` | 必需 | 不带点的扩展名。空列表表示这个格式只能用 `--format` 指定。 |
-| `formats[].command` | 必需 | 要运行的程序。`./bin/read` 是插件文件夹内的路径（离开该文件夹的路径会被拒绝）；其他写法表示从 `PATH` 中查找的程序。不经过 shell。 |
+| `formats[].command` | 必需 | 要运行的程序。`python3` 这样只有名称的写法从 `PATH` 中查找，绝对路径就是那个程序。其他路径（`./bin/read`、`bin/read`）取自插件文件夹；直接或通过链接离开该文件夹的路径会被拒绝。不经过 shell。 |
 | `formats[].args` | 可选 | 参数。`${DOCSVG_PLUGIN_ROOT}` 和 `${DOCSVG_INPUT}` 会被替换；如果没有任何参数包含 `${DOCSVG_INPUT}`，输入路径会作为最后一个参数追加。 |
 | `formats[].timeoutSeconds` | 可选 | 命令可以运行的秒数：1 到 600，省略时为 60。 |
 
@@ -128,7 +128,7 @@ docsvg demo.points --output out --plugin-dir ./all-my-plugins
 
 **按项目：`.docsvg/settings.json`。** 项目可以在运行 `docsvg` 的文件夹下的 `.docsvg/plugins/<名称>/` 中携带插件，并在 `.docsvg/settings.json` 中启用它们。**只有当你自己的设置文件在 `trustedProjects` 中列出了该项目文件夹时**，才会读取这个文件。克隆一个仓库并在其中运行 `docsvg`，绝不会自动运行仓库里的命令；未受信任的项目的设置会被跳过，并在标准错误中给出一行说明。
 
-同一个名称出现两次时，`--plugin-dir` 优先于你的设置，你的设置优先于项目的设置。
+同一个名称出现两次时，`--plugin-dir` 优先于你的设置，你的设置优先于项目的设置。在有[托管策略](#enterprise)的机器上，该策略优先于这三者。结果可以用 `docsvg plugins` 查看，见[查看加载了什么以及原因](#plugins-command)。
 
 ## 哪些文件交给插件 {#detection}
 
@@ -158,13 +158,138 @@ docsvg formats points --plugin-dir examples/plugins
 1 format(s) matched. A = faithful, B = traced, C = rebuilt; - = unavailable.
 ```
 
+## 查看加载了什么以及原因 {#plugins-command}
+
+`docsvg plugins` 列出它能找到的所有插件：`--plugin-dir` 指定的、设置文件提到名称的，以及仅仅放在 `plugins/` 文件夹里的。对每一个插件，它说明转换时是否会加载，以及原因。它不运行任何东西。
+
+```bash
+docsvg plugins --plugin-dir examples/plugins
+```
+
+```text
+Managed policy: none (/etc/docsvg/managed-settings.json does not exist)
+Plugins:
+  points-format 0.1.0  |  enabled  |  plugin-dir
+    loaded for this run by --plugin-dir examples/plugins
+    folder: /srv/work/document-svg/examples/plugins/points-format
+    manifest sha256: 42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee
+    formats: points-format:points (.points)
+```
+
+每个插件第一行的最后一个词是原因。`docsvg plugins --json` 为程序输出同一份列表，原因在 `reason` 中，说明的句子在 `detail` 中。
+
+| 原因 | 是否加载 | 含义 |
+|---|---|---|
+| `plugin-dir` | 是 | 本次运行用 `--plugin-dir` 指定。 |
+| `user-settings` | 是 | 在你的 `settings.json` 中启用。 |
+| `project-settings` | 是 | 在你信任的项目的 `.docsvg/settings.json` 中启用。 |
+| `not-enabled` | 否 | 存在于 `plugins/` 文件夹中，但没有设置文件启用它。 |
+| `disabled-in-user-settings`、`disabled-in-project-settings` | 否 | 在该文件中设为 `false`。 |
+| `untrusted-project` | 否 | 项目的文件启用了它，但你的设置的 `trustedProjects` 中没有这个项目。 |
+| `replaced-by-plugin-dir` | 否 | `--plugin-dir` 提供了同名插件，使用的是那一个。 |
+| `missing`、`invalid-manifest`、`name-mismatch`、`invalid-name` | 否 | 已启用，但文件夹或清单不可用。转换会以同样的消息停止。 |
+| `managed-plugins-disabled`、`managed-blocked`、`managed-not-allowed`、`managed-pin-mismatch`、`managed-plugin-dir-not-allowed`、`managed-project-settings-not-allowed` | 否 | [托管策略](#enterprise)拒绝了它。 |
+| `managed-policy-invalid` | 否 | 托管设置文件无法读取，因此什么都不加载。 |
+
+## 面向管理员：托管策略（Enterprise） {#enterprise}
+
+组织可以用一个**托管设置文件**决定在自己的机器上允许插件做什么，思路与 Claude Code 的托管设置（managed settings）相同。它的值优先于用户的设置、项目的设置、`--plugin-dir` 和插件的清单。这些都不能放宽它。
+
+| 系统 | 文件 |
+|---|---|
+| Linux | `/etc/docsvg/managed-settings.json` |
+| macOS | `/Library/Application Support/docsvg/managed-settings.json` |
+| Windows | `C:\ProgramData\docsvg\managed-settings.json`；该文件不存在时为 `%ProgramData%\docsvg\managed-settings.json` |
+
+创建文件夹和文件时，请确保只有管理员可以写入（在 Linux 上由 `root` 拥有，权限为 `0644`）。`docsvg` 不检查文件的所有者。没有该文件的机器没有策略，插件的行为如本页其余部分所述。
+
+```json
+{
+  "plugins": {
+    "enabled": true,
+    "allowedPlugins": [
+      "points-format",
+      { "name": "acme-formats", "version": "1.4.0", "sha256": "42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee" }
+    ],
+    "blockedPlugins": ["old-reader"],
+    "allowPluginDir": false,
+    "allowProjectSettings": false,
+    "maxTimeoutSeconds": 30,
+    "maxOutputBytes": 8388608,
+    "auditLog": "/var/log/docsvg/plugins.jsonl"
+  }
+}
+```
+
+| 键 | 不写时 | 作用 |
+|---|---|---|
+| `plugins.enabled` | `true` | 设为 `false` 时不加载任何插件：既不从设置文件加载，也不从 `--plugin-dir` 加载。 |
+| `plugins.allowedPlugins` | 所有插件 | 只加载列出的插件。条目可以是名称，也可以是带 `name` 以及可选的 `version`、`sha256` 的对象；写了它们之后，只有清单中的 `version` 与之相同、且 `plugin.json` 的 SHA-256 与之相同的那一份才会加载。同一名称的多个条目是可选其一的关系。空列表不允许任何插件。 |
+| `plugins.blockedPlugins` | 无 | 永不加载的名称。同时出现在两个列表中的名称会被拒绝。 |
+| `plugins.allowPluginDir` | `true` | 设为 `false` 时拒绝 `--plugin-dir`。 |
+| `plugins.allowProjectSettings` | `true` | 设为 `false` 时忽略所有项目的 `.docsvg/settings.json`，无论是否受信任。 |
+| `plugins.maxTimeoutSeconds` | 600 | 插件命令可以运行的最长时间（1 到 600 秒）。清单的 `timeoutSeconds` 只有在更短时才起作用。 |
+| `plugins.maxOutputBytes` | 64 MiB | 命令可以写到标准输出的最大字节数。它只能降低内置的上限。 |
+| `plugins.auditLog` | 不记录 | 绝对路径。每次运行插件的命令，都会向这个文件追加一行。 |
+
+**优先顺序**（从高到低）：
+
+1. 托管策略
+2. `--plugin-dir`
+3. 你的 `settings.json`
+4. 受信任项目的 `.docsvg/settings.json`
+
+两个设置文件都没有可以改变策略的键：`settings.json` 中的 `plugins` 对象会被忽略，系统文件夹以外任何地方名为 `managed-settings.json` 的文件都不会被读取。
+
+**策略拒绝某个插件时。** 设置文件启用的插件会被排除，标准错误上的 `note:` 说明是哪个键拒绝了它，运行会用剩下的插件继续。被策略拒绝的 `--plugin-dir` 会以错误停止运行，因为用户点名要求了那个插件。
+
+**无法理解的文件会限制一切。** 托管设置文件存在，但无法读取、不是 JSON、某个值的类型不对，或者 `plugins` 里有这个 `docsvg` 不认识的键时，不加载任何插件。凡是要求插件的运行，都会以指明文件和键的错误停止。不要求插件的运行照常转换。`plugins` *之外*的未知键会被忽略，以便以后的版本添加新的部分。
+
+**固定一个插件。** `docsvg plugins` 会输出每个插件的 `manifest sha256`；`sha256sum .docsvg-plugin/plugin.json` 给出同样的值。哈希覆盖的是清单（程序、参数、扩展名），不包括插件的其他文件。请把固定的插件放在用户无法写入的文件夹中，并把 `allowPluginDir` 设为 `false`。
+
+> [!WARNING]
+> **策略约束的是 `docsvg` 命令，它不是沙箱。** 被允许的插件仍然以用户的权限运行。能够运行其他程序（例如自己构建的 `docsvg`）的用户不受这个文件约束。这方面请使用操作系统的控制手段。
+
+变量 `DOCSVG_MANAGED_SETTINGS_FILE` 只有调试构建才会读取，用于 `docsvg` 自己的测试。发布的二进制文件会忽略它；不要通过它部署策略。在 Rust 中，`PluginSources::managed_settings` 指定该文件，`PluginSources::from_environment` 使用系统位置。
+
+### 审计日志 {#audit}
+
+设置了 `plugins.auditLog` 后，每次运行插件的命令都会追加一行 JSON 对象：
+
+```json
+{"time":"2026-12-21T11:51:29Z","event":"plugin-run","plugin":"points-format","version":"0.1.0","manifestSha256":"42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee","format":"points-format:points","input":"/srv/work/demo.points","outcome":"ok","exitCode":0,"durationMs":25,"pages":1,"limit":null}
+```
+
+| 字段 | 内容 |
+|---|---|
+| `time` | 运行结束的时间（UTC）。 |
+| `event` | `plugin-run`。 |
+| `plugin`、`version`、`manifestSha256` | 插件、清单中的版本（没有时为 `null`）以及清单的 SHA-256。 |
+| `format` | 格式 ID（`插件名:格式ID`）。 |
+| `input` | 输入文件的绝对路径。 |
+| `outcome` | `ok`；`failed`（退出状态不为 0，或崩溃）；`limit`（被某个上限停止）；`invalid-output`（回答不是约定的 JSON，或某一页被拒绝）；`not-started`（命令无法启动）。 |
+| `exitCode` | 退出状态；命令被停止或从未启动时为 `null`。 |
+| `durationMs` | 运行耗时。 |
+| `pages` | 接受的页数。 |
+| `limit` | `outcome` 为 `limit` 时是 `timeout`、`output-bytes`、`pages` 或 `page-size`；否则为 `null`。 |
+
+这一行不包含输入文件的内容，也不包含命令写到标准输出或标准错误的任何内容。
+
+文件在命令启动之前打开。无法打开时（文件夹不存在，或用户无权写入），命令不会启动，运行失败。因此运行 `docsvg` 的用户需要能够向该文件追加内容，这也意味着他们可以修改它；需要防篡改时，请用操作系统的手段把它设为只能追加，或转发到日志收集系统。
+
+没有策略时，`--verbose` 也会把同样的一行输出到本次运行的标准错误：
+
+```bash
+docsvg demo.points --output out --plugin-dir ./points-format --verbose
+```
+
 ## 上限 {#limits}
 
 | 对象 | 上限 | 超出时 |
 |---|---|---|
 | 输入大小 | `--max-input-mib` | `safety limit exceeded`；命令不会启动 |
-| 命令的运行时间 | `timeoutSeconds` | 命令被停止；`safety limit exceeded` |
-| 标准输出 | 64 MiB | 命令被停止；`safety limit exceeded` |
+| 命令的运行时间 | `timeoutSeconds`；托管策略的 `maxTimeoutSeconds` 更短时以它为准 | 命令被停止；`safety limit exceeded` |
+| 标准输出 | 64 MiB；托管策略的 `maxOutputBytes` 更小时以它为准 | 命令被停止；`safety limit exceeded` |
 | 页数 | `--max-pages` | `safety limit exceeded` |
 | 每一页 | 与 `.svg` 输入相同的检查 | `invalid input` |
 | 非 0 的退出状态或崩溃 | | 带有标准错误开头部分的错误 |
@@ -183,12 +308,12 @@ use document_svg::plugin::{Converter, PluginSources, load_plugins};
 let loaded = load_plugins(&PluginSources::from_environment(vec!["./points-format".into()]))?;
 let mut builder = Converter::builder();
 for plugin in &loaded.plugins {
-    builder = builder.plugin(plugin)?;
+    builder = builder.plugin_with_limits(plugin, loaded.policy.limits())?;
 }
 let report = builder.build().convert_path("demo.points", "out", &Default::default())?;
 ```
 
-`load_plugins` 只读取清单。`Plugin::load` 和 `plugins_in` 加载文件夹时不查看任何设置文件。
+`load_plugins` 只读取清单，并应用这台机器的托管策略；`loaded.policy` 带有策略的上限和审计日志（`ConverterBuilder::plugin_with` 接受一个 `AuditLog`）。`survey_plugins` 返回 `docsvg plugins` 输出的内容。`Plugin::load` 和 `plugins_in` 加载文件夹时不查看任何设置文件或策略。
 
 ## 插件不适用的地方 {#scope}
 

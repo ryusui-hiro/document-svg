@@ -145,6 +145,11 @@ jobs:
           else
             npm test
           fi
+      # The released docsvg command loads format plugins (`--plugin-dir`, the
+      # settings files, the managed policy, `docsvg plugins`), so it is built
+      # with `format-plugins`. The feature stays out of the crate's default
+      # set: the library, the Node and Python packages and the browser build
+      # are built without it.
       - name: Build CLI
         if: matrix.libc != 'glibc'
         env:
@@ -152,9 +157,9 @@ jobs:
         run: |
           if [[ "${{ matrix.libc }}" == "musl" ]]; then
             docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work rust:1.93-alpine \
-              sh -ec 'apk add --no-cache musl-dev; cargo build --release --locked --bin docsvg --target ${{ matrix.target }}'
+              sh -ec 'apk add --no-cache musl-dev; cargo build --release --locked --bin docsvg --features format-plugins --target ${{ matrix.target }}'
           else
-            cargo build --release --locked --bin docsvg --target ${{ matrix.target }}
+            cargo build --release --locked --bin docsvg --features format-plugins --target ${{ matrix.target }}
           fi
       - name: Build Python wheel
         if: matrix.libc != 'musl'

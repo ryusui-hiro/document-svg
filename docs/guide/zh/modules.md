@@ -50,7 +50,7 @@ src/
 | `src/convert.rs` | `ConvertOptions`、`SourceFormat::detect`、从格式到读取器的分发、`PageSink`、`convert_path`、`convert_bytes`、`read_limited_file` | `convert_path` |
 | `src/error.rs` | `Error` 以及每个变体输出的消息前缀 | `impl Display for Error` |
 | `src/plugin.rs` | `Converter`、`ExternalFormat`、`FormatId`、`BoundedInput`、`PageOutput`：从仓库之外注册的格式（feature `format-plugins`，不稳定） | `Converter::detect` |
-| `src/plugin/` | 插件文件夹：`manifest.rs` 读取 `.docsvg-plugin/plugin.json` 并把命令的回答变成页面，`command.rs` 在超时和输出上限内运行命令，`settings.rs` 决定用户要求了哪些插件 | `settings.rs` 中的 `load_plugins` |
+| `src/plugin/` | 插件文件夹：`manifest.rs` 读取 `.docsvg-plugin/plugin.json` 并把命令的回答变成页面，`command.rs` 在超时和输出上限内运行命令，`settings.rs` 决定用户要求了哪些插件，`policy.rs` 读取管理员的托管设置文件（其策略优先于用户和项目的设置），`audit.rs` 为命令的每次运行写一行 | `settings.rs` 中的 `load_plugins` |
 
 ## 页面模型与 SVG {#model}
 
