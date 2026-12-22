@@ -1,6 +1,8 @@
 mod color;
 mod frames;
 mod geometry;
+mod presets;
+mod style;
 mod table;
 mod theme;
 
@@ -20,6 +22,7 @@ use crate::ir::{
     LinearGradient, Matrix, Node, OuterShadow, Page, Paint, RadialGradient, SourceMeta, Stroke,
     TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
+use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::line_end::{LineEnd, end_shapes};
 use crate::ooxml::symbol_font::symbol_font_bullet;
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
@@ -34,6 +37,10 @@ use color::{
 };
 use frames::{parse_pptx_chart_frames, parse_pptx_embedded_frames, parse_pptx_smartart_frames};
 use geometry::{custom_geometry_path, preset_path, rectangle_path};
+use style::{
+    ShapeStyle, StyleReference, apply_shape_style, apply_shape_style_event, apply_theme_fill,
+    drawingml_color, transform_color,
+};
 use table::parse_pptx_table_frames;
 pub(crate) use theme::theme_colors;
 use theme::{Theme, parse_master_text_styles};
@@ -178,11 +185,13 @@ fn convert_package<R: Read + Seek>(
                         parsed
                     };
                 }
+                slide_theme.map_colors(&master_xml, "clrMap");
                 text_styles =
                     parse_master_text_styles(&master_xml, &slide_theme, options.max_xml_events)?;
                 master_placeholders = parse_placeholder_geometries(
                     &master_xml,
                     &empty_placeholders,
+                    &slide_theme,
                     options.max_xml_events,
                 )?;
                 let mut parsed_master = parse_slide(
@@ -198,13 +207,17 @@ fn convert_package<R: Read + Seek>(
                     "master",
                     &empty_placeholders,
                     &text_styles,
+                    &mut Vec::new(),
                 )?;
                 remove_placeholder_nodes(&mut parsed_master);
                 master_page = Some(parsed_master);
             }
+            let mut layout_theme = slide_theme.clone();
+            layout_theme.map_colors(&layout_xml, "overrideClrMapping");
             inherited_placeholders = parse_placeholder_geometries(
                 &layout_xml,
                 &master_placeholders,
+                &layout_theme,
                 options.max_xml_events,
             )?;
             let mut parsed_layout = parse_slide(
@@ -212,7 +225,7 @@ fn convert_package<R: Read + Seek>(
                 index + 1,
                 width,
                 height,
-                &slide_theme,
+                &layout_theme,
                 &layout_relationships,
                 &layout_part,
                 &mut package,
@@ -220,10 +233,13 @@ fn convert_package<R: Read + Seek>(
                 "layout",
                 &master_placeholders,
                 &text_styles,
+                &mut Vec::new(),
             )?;
             remove_placeholder_nodes(&mut parsed_layout);
             layout_page = Some(parsed_layout);
         }
+        slide_theme.map_colors(&slide_xml, "overrideClrMapping");
+        let mut frame_slots = Vec::new();
         let mut slide_page = parse_slide(
             &slide_xml,
             index + 1,
@@ -237,6 +253,7 @@ fn convert_package<R: Read + Seek>(
             "slide",
             &inherited_placeholders,
             &text_styles,
+            &mut frame_slots,
         )?;
         let (chart_nodes, chart_warnings) = parse_pptx_chart_frames(
             &slide_xml,
@@ -246,13 +263,13 @@ fn convert_package<R: Read + Seek>(
             &mut package,
             options.max_xml_events,
         )?;
-        slide_page.nodes.extend(chart_nodes);
+        let mut frames = chart_nodes;
         for warning in chart_warnings {
             slide_page.warn(warning);
         }
         let (table_nodes, table_clips, table_warnings) =
             parse_pptx_table_frames(&slide_xml, index + 1, &slide_theme, options.max_xml_events)?;
-        slide_page.nodes.extend(table_nodes);
+        frames.extend(table_nodes);
         slide_page.clips.extend(table_clips);
         for warning in table_warnings {
             slide_page.warn(warning);
@@ -268,7 +285,7 @@ fn convert_package<R: Read + Seek>(
                 &mut package,
                 options.max_xml_events,
             )?;
-        slide_page.nodes.extend(smartart_nodes);
+        frames.extend(smartart_nodes);
         slide_page.clips.extend(smartart_clips);
         slide_page.masks.extend(smartart_masks);
         slide_page.patterns.extend(smartart_patterns);
@@ -282,7 +299,9 @@ fn convert_package<R: Read + Seek>(
             &slide_part,
             options.max_xml_events,
         )?;
-        slide_page.nodes.extend(embedded_nodes);
+        frames.extend(embedded_nodes);
+        slide_page.nodes =
+            place_frames(std::mem::take(&mut slide_page.nodes), &frame_slots, frames);
         for warning in embedded_warnings {
             slide_page.warn(warning);
         }
@@ -302,6 +321,31 @@ fn convert_package<R: Read + Seek>(
         sink.consume(page)?;
     }
     Ok(deduplicate(warnings))
+}
+
+/// What a chart, table, SmartArt or embedded object draws, with the position
+/// of its `<p:graphicFrame>` among those of the slide.
+type FrameNodes = Vec<(usize, Vec<Node>)>;
+
+/// Puts what the graphic frames draw between the shapes, where the frames
+/// stand in the slide: a label written over a table comes after it.
+fn place_frames(shapes: Vec<Node>, slots: &[usize], mut frames: FrameNodes) -> Vec<Node> {
+    if frames.is_empty() {
+        return shapes;
+    }
+    frames.sort_by_key(|(frame, _)| *frame);
+    let mut frames = frames.into_iter().peekable();
+    let mut nodes = Vec::new();
+    let last = shapes.len();
+    for (position, shape) in shapes.into_iter().map(Some).chain([None]).enumerate() {
+        while let Some((_, mut drawn)) = frames.next_if(|(frame, _)| {
+            position == last || slots.get(*frame).is_some_and(|slot| *slot <= position)
+        }) {
+            nodes.append(&mut drawn);
+        }
+        nodes.extend(shape);
+    }
+    nodes
 }
 
 fn relationship_target_of_type(
@@ -450,6 +494,16 @@ fn take_background(page: &mut Page) -> Option<Node> {
         .map(|index| page.nodes.remove(index))
 }
 
+/// Whether a background is the opaque white a page has anyway. Nearly every
+/// master names one.
+fn is_plain_white(background: &Node) -> bool {
+    matches!(
+        background,
+        Node::Path { fill: Paint::Solid { color, opacity }, .. }
+            if color.eq_ignore_ascii_case("#FFFFFF") && *opacity >= 1.0
+    )
+}
+
 fn merge_page_layers(
     mut master: Option<Page>,
     mut layout: Option<Page>,
@@ -466,7 +520,9 @@ fn merge_page_layers(
     let layout_background = layout.as_mut().and_then(take_background);
     let slide_background = take_background(&mut slide);
     let mut nodes = Vec::new();
-    if let Some(background) = slide_background.or(layout_background).or(master_background) {
+    if let Some(background) = slide_background.or(layout_background).or(master_background)
+        && !is_plain_white(&background)
+    {
         nodes.push(background);
     }
     if let Some(mut master) = master {
@@ -597,6 +653,22 @@ struct Shape {
     glow: Option<GlowEffect>,
     text_glow: Option<GlowEffect>,
     has_direct_shape_effects: bool,
+    /// `<p:style>`: the theme fill, line and text colour that stand in for
+    /// whatever `<p:spPr>` leaves out.
+    style: ShapeStyle,
+    has_direct_fill: bool,
+    /// `<a:grpFill>`: the fill is the one of the group around the shape.
+    takes_group_fill: bool,
+    has_direct_line_paint: bool,
+    has_direct_line_width: bool,
+    has_direct_dash: bool,
+    /// `flipH` and `flipV` on the shape's own `<a:xfrm>`.
+    flip_horizontal: bool,
+    flip_vertical: bool,
+    /// `<a:normAutofit>`: the share of the text size PowerPoint shrank the
+    /// text to, and how much of the line spacing it took away.
+    text_scale: Option<f64>,
+    line_spacing_reduction: f64,
     image_crop: Option<ImageCrop>,
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
@@ -649,8 +721,11 @@ struct ShapeShadow {
     rotate_with_shape: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct GroupTransform {
+    /// A stand-in that reads the group's own fill, for the shapes in it that
+    /// ask for `<a:grpFill>`.
+    fill: Box<Shape>,
     offset_x: f64,
     offset_y: f64,
     extent_x: f64,
@@ -667,6 +742,7 @@ struct GroupTransform {
 impl Default for GroupTransform {
     fn default() -> Self {
         Self {
+            fill: Box::default(),
             offset_x: 0.0,
             offset_y: 0.0,
             extent_x: 1.0,
@@ -684,6 +760,7 @@ impl Default for GroupTransform {
 
 #[derive(Clone, Debug, Default)]
 struct CustomGeometryPath {
+    /// The size of the path's own coordinates; 0 when it names none.
     width: f64,
     height: f64,
     commands: Vec<CustomGeometryCommand>,
@@ -729,6 +806,12 @@ struct LevelOverride {
     font_size: Option<f64>,
     bold: Option<bool>,
     italic: Option<bool>,
+    indent: Option<f64>,
+    font_family: Option<String>,
+    fill: Option<Paint>,
+    bullet_font: Option<String>,
+    bullet_color: Option<Paint>,
+    spacing: ParagraphSpacing,
 }
 
 impl LevelOverride {
@@ -753,6 +836,22 @@ impl LevelOverride {
         if self.italic.is_none() {
             self.italic = base.italic;
         }
+        if self.indent.is_none() {
+            self.indent = base.indent;
+        }
+        if self.font_family.is_none() {
+            self.font_family.clone_from(&base.font_family);
+        }
+        if self.fill.is_none() {
+            self.fill.clone_from(&base.fill);
+        }
+        if self.bullet_font.is_none() {
+            self.bullet_font.clone_from(&base.bullet_font);
+        }
+        if self.bullet_color.is_none() {
+            self.bullet_color.clone_from(&base.bullet_color);
+        }
+        self.spacing = self.spacing.or(base.spacing);
     }
 
     fn apply_to(&self, style: &mut PptxTextStyle) {
@@ -774,6 +873,22 @@ impl LevelOverride {
         if let Some(italic) = self.italic {
             style.italic = italic;
         }
+        if let Some(indent) = self.indent {
+            style.indent = indent;
+        }
+        if let Some(font_family) = &self.font_family {
+            style.font_family.clone_from(font_family);
+        }
+        if self.fill.is_some() {
+            style.fill.clone_from(&self.fill);
+        }
+        if self.bullet_font.is_some() {
+            style.bullet_font.clone_from(&self.bullet_font);
+        }
+        if self.bullet_color.is_some() {
+            style.bullet_color.clone_from(&self.bullet_color);
+        }
+        style.spacing = self.spacing.or(style.spacing);
     }
 }
 
@@ -892,6 +1007,8 @@ struct PptxTextStyle {
     fill: Option<Paint>,
     alignment: Option<TextAnchor>,
     margin_left: f64,
+    /// `indent`: the first line's offset from `margin_left`.
+    indent: f64,
     bullet: String,
     /// `<a:buFont>`: the font the bullet is drawn in, such as Wingdings.
     bullet_font: Option<String>,
@@ -933,6 +1050,9 @@ enum PaintTarget {
     ShapeFill,
     ShapeStroke,
     Text,
+    /// The outline of a run's letters (`<a:ln>` inside `<a:rPr>`), which is
+    /// not drawn and must not be taken for the outline of the shape.
+    TextOutline,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -970,6 +1090,7 @@ fn parse_slide(
     id_namespace: &str,
     inherited_placeholders: &HashMap<String, ShapeGeometry>,
     text_styles: &PresentationTextStyles,
+    frame_slots: &mut Vec<usize>,
 ) -> Result<Page> {
     let mut page = Page::new(page_number, width, height, "pptx");
     if let Some(background_picture) = parse_background_picture(xml, max_events, page_number)? {
@@ -1020,6 +1141,7 @@ fn parse_slide(
     let mut events = 0usize;
     let mut shape_counter = 0usize;
     let mut background = None::<String>;
+    let mut background_style = None::<StyleReference>;
     // `<p:bgPr>` carries the same fill grammar as a shape. Routing it through a
     // page-sized stand-in shape reuses the gradient stop, angle and kind
     // handling instead of collapsing a gradient to whichever colour came last.
@@ -1042,6 +1164,9 @@ fn parse_slide(
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                if name == "graphicFrame" {
+                    frame_slots.push(page.nodes.len());
+                }
                 if name == "AlternateContent" {
                     alternate_content.push(AlternateContentState {
                         parent_active: alternate_content_is_active(&alternate_content),
@@ -1094,7 +1219,13 @@ fn parse_slide(
                     apply_group_transform_event(&start, &name, &stack, group);
                 }
                 let group_transform = current_group_transform(&group_stack);
+                note_background_style(&start, &name, &stack, &mut background_style, theme);
                 match name.as_str() {
+                    // A break that carries run properties of its own. Those
+                    // say nothing about the runs around it.
+                    "br" if shape.is_some() && current_paragraph.is_some() => {
+                        push_line_break(current_run.as_mut(), current_paragraph.as_mut());
+                    }
                     "sp" => {
                         shape_counter += 1;
                         shape = Some(Shape {
@@ -1161,10 +1292,7 @@ fn parse_slide(
                         &name,
                         &stack,
                         shape.as_mut().or_else(|| {
-                            stack
-                                .iter()
-                                .any(|item| item == "bgPr")
-                                .then_some(&mut background_shape)
+                            fill_stand_in(&stack, &mut background_shape, &mut group_stack)
                         }),
                         current_run.as_mut(),
                         current_paragraph.as_mut(),
@@ -1195,28 +1323,16 @@ fn parse_slide(
                 {
                     apply_group_transform_event(&start, &name, &stack, group);
                 }
+                note_background_style(&start, &name, &stack, &mut background_style, theme);
                 if name == "br" {
-                    if let Some(run) = current_run.as_mut() {
-                        run.text.push('\n');
-                    } else if let Some(paragraph) = current_paragraph.as_mut() {
-                        paragraph.runs.push(TextRun {
-                            text: "\n".into(),
-                            font_family: String::new(),
-                            font_size: 0.0,
-                            fill: Paint::None,
-                            ..TextRun::default()
-                        });
-                    }
+                    push_line_break(current_run.as_mut(), current_paragraph.as_mut());
                 } else {
                     apply_start(
                         &start,
                         &name,
                         &stack,
                         shape.as_mut().or_else(|| {
-                            stack
-                                .iter()
-                                .any(|item| item == "bgPr")
-                                .then_some(&mut background_shape)
+                            fill_stand_in(&stack, &mut background_shape, &mut group_stack)
                         }),
                         current_run.as_mut(),
                         current_paragraph.as_mut(),
@@ -1343,6 +1459,7 @@ fn parse_slide(
                                 });
                             }
                             inherit_shape_geometry(&mut finished, inherited_placeholders);
+                            take_group_fill(&mut finished, &group_stack);
                             append_shape(
                                 &mut page,
                                 finished,
@@ -1367,6 +1484,12 @@ fn parse_slide(
         }
         buffer.clear();
     }
+    if let Some(reference) = &background_style {
+        apply_theme_fill(&mut background_shape, reference, theme);
+        if let Paint::Solid { color, .. } = &background_shape.fill {
+            background = Some(color.clone());
+        }
+    }
     finalize_shape_gradient(&mut background_shape);
     let background_paint = match background_shape.fill {
         // A gradient survived; a lone solid colour is still tracked separately
@@ -1375,6 +1498,9 @@ fn parse_slide(
         _ => background.map(Paint::solid),
     };
     if let Some(fill) = background_paint {
+        for slot in frame_slots.iter_mut() {
+            *slot += 1;
+        }
         page.nodes.insert(
             0,
             Node::Path {
@@ -1405,6 +1531,76 @@ fn parse_slide(
         })
         .unwrap_or_default();
     Ok(page)
+}
+
+/// Adds the line break of an `<a:br>` to the run it stands in, or to the
+/// paragraph as a run of its own.
+fn push_line_break(run: Option<&mut TextRun>, paragraph: Option<&mut Paragraph>) {
+    if let Some(run) = run {
+        run.text.push('\n');
+    } else if let Some(paragraph) = paragraph {
+        paragraph.runs.push(TextRun {
+            text: "\n".into(),
+            font_family: String::new(),
+            font_size: 0.0,
+            fill: Paint::None,
+            ..TextRun::default()
+        });
+    }
+}
+
+/// The page-sized or group-sized stand-in that reads a fill written outside
+/// any shape, on `<p:bgPr>` or `<p:grpSpPr>`.
+fn fill_stand_in<'a>(
+    stack: &[String],
+    background: &'a mut Shape,
+    groups: &'a mut [GroupTransform],
+) -> Option<&'a mut Shape> {
+    if stack.iter().any(|item| item == "bgPr") {
+        Some(background)
+    } else if stack.iter().any(|item| item == "grpSpPr") {
+        groups.last_mut().map(|group| group.fill.as_mut())
+    } else {
+        None
+    }
+}
+
+/// Gives a shape filled with `<a:grpFill>` the fill of the nearest group that
+/// has one of its own.
+fn take_group_fill(shape: &mut Shape, groups: &[GroupTransform]) {
+    if !shape.takes_group_fill {
+        return;
+    }
+    let Some(group) = groups
+        .iter()
+        .rev()
+        .map(|group| &group.fill)
+        .find(|fill| fill.has_direct_fill && !fill.takes_group_fill)
+    else {
+        return;
+    };
+    shape.fill = group.fill.clone();
+    shape.gradient_stops.clone_from(&group.gradient_stops);
+    shape.gradient_angle = group.gradient_angle;
+    shape.gradient_kind.clone_from(&group.gradient_kind);
+    shape.pattern_fill.clone_from(&group.pattern_fill);
+}
+
+/// Reads a `<p:bgRef>` and the colour inside it.
+fn note_background_style(
+    start: &quick_xml::events::BytesStart<'_>,
+    name: &str,
+    stack: &[String],
+    reference: &mut Option<StyleReference>,
+    theme: &Theme,
+) {
+    if name == "bgRef" {
+        *reference = Some(StyleReference::read(start));
+    } else if let Some(reference) = reference
+        && stack.iter().any(|item| item == "bgRef")
+    {
+        reference.apply(start, name, theme);
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1589,9 +1785,35 @@ fn apply_start(
     {
         return;
     }
+    let mut shape = shape;
+    if stack.iter().any(|item| item == "lstStyle") {
+        if let Some(shape) = shape {
+            apply_list_style_event(start, name, stack, &mut shape.list_style, theme);
+        }
+        return;
+    }
+    if name != "effectRef" && stack.iter().any(|item| item == "style") {
+        if let Some(shape) = shape {
+            apply_shape_style_event(start, name, stack, shape, theme);
+        }
+        return;
+    }
     let in_background = stack.iter().any(|item| item == "bgPr");
     let target = paint_target(stack);
-    let mut shape = shape;
+    let parent = stack.last().map_or("", String::as_str);
+    let line_of_shape = parent == "ln" && stack.iter().rev().nth(1).is_some_and(|i| i == "spPr");
+    if let Some(shape) = shape.as_deref_mut()
+        && matches!(
+            name,
+            "noFill" | "solidFill" | "gradFill" | "blipFill" | "pattFill" | "grpFill"
+        )
+    {
+        if matches!(parent, "spPr" | "grpSpPr") {
+            shape.has_direct_fill = true;
+            shape.takes_group_fill = name == "grpFill";
+        }
+        shape.has_direct_line_paint |= line_of_shape;
+    }
     match name {
         "cNvPr" => {
             if let Some(shape) = shape.as_deref_mut() {
@@ -1634,6 +1856,8 @@ fn apply_start(
         "xfrm" => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.rotation = parse_i64(attribute(start, b"rot"), 0) as f64 / 60_000.0;
+                shape.flip_horizontal = is_true(attribute(start, b"flipH"));
+                shape.flip_vertical = is_true(attribute(start, b"flipV"));
             }
         }
         "txXfrm" => {
@@ -1680,10 +1904,10 @@ fn apply_start(
                 shape.custom_paths.push(CustomGeometryPath {
                     width: attribute(start, b"w")
                         .and_then(|value| value.parse().ok())
-                        .unwrap_or(21_600.0),
+                        .unwrap_or(0.0),
                     height: attribute(start, b"h")
                         .and_then(|value| value.parse().ok())
-                        .unwrap_or(21_600.0),
+                        .unwrap_or(0.0),
                     commands: Vec::new(),
                 });
             }
@@ -1778,25 +2002,36 @@ fn apply_start(
                     Some(parse_i64(attribute(start, b"bIns"), 45_720) as f64 / EMU_PER_POINT);
             }
         }
+        "normAutofit" => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let share = |key: &[u8], default: i64| {
+                    parse_i64(attribute(start, key), default) as f64 / 100_000.0
+                };
+                shape.text_scale = Some(share(b"fontScale", 100_000).clamp(0.01, 1.0));
+                shape.line_spacing_reduction = share(b"lnSpcReduction", 0).clamp(0.0, 0.9);
+            }
+        }
         "ph" => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.placeholder_key = placeholder_key(start);
                 shape.placeholder_type = attribute(start, b"type").unwrap_or_else(|| "body".into());
             }
         }
-        "ln" => {
+        "ln" if target != PaintTarget::Text => {
             if let Some(shape) = shape.as_deref_mut() {
-                shape.stroke.width =
-                    parse_i64(attribute(start, b"w"), 12_700) as f64 / EMU_PER_POINT;
+                let width = attribute(start, b"w");
+                shape.has_direct_line_width = width.is_some();
+                shape.stroke.width = parse_i64(width, 12_700) as f64 / EMU_PER_POINT;
             }
         }
-        "custDash" if stack.iter().any(|item| item == "ln") => {
+        "custDash" if target == PaintTarget::ShapeStroke => {
             if let Some(shape) = shape.as_deref_mut() {
+                shape.has_direct_dash = true;
                 shape.stroke.dash_array.clear();
             }
         }
         // Dash and gap lengths in thousandths of a percent of the line width.
-        "ds" if stack.iter().any(|item| item == "custDash") => {
+        "ds" if target == PaintTarget::ShapeStroke && parent == "custDash" => {
             if let Some(shape) = shape.as_deref_mut() {
                 let width = shape.stroke.width.max(0.25);
                 for key in [&b"d"[..], b"sp"] {
@@ -1827,15 +2062,11 @@ fn apply_start(
                 }
             }
         }
-        "prstDash" => {
+        "prstDash" if target == PaintTarget::ShapeStroke => {
             if let Some(shape) = shape.as_deref_mut() {
-                let width = shape.stroke.width.max(0.25);
-                shape.stroke.dash_array = match attribute(start, b"val").as_deref() {
-                    Some("dash") | Some("sysDash") => vec![4.0 * width, 3.0 * width],
-                    Some("dot") | Some("sysDot") => vec![width, 2.0 * width],
-                    Some("dashDot") => vec![4.0 * width, 2.0 * width, width, 2.0 * width],
-                    _ => Vec::new(),
-                };
+                shape.has_direct_dash = true;
+                shape.stroke.dash_array =
+                    preset_dash(attribute(start, b"val").as_deref(), shape.stroke.width);
             }
         }
         "effectLst"
@@ -1889,7 +2120,7 @@ fn apply_start(
                 shape.stroke.line_join = LineJoin::Round;
             }
         }
-        "bevel" => {
+        "bevel" if target == PaintTarget::ShapeStroke => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.stroke.line_join = LineJoin::Bevel;
             }
@@ -1971,17 +2202,6 @@ fn apply_start(
                     .clamp(0.0, 1.0);
             }
         }
-        "alpha" => {
-            if stack.iter().any(|item| item == "style") {
-                return;
-            }
-            apply_paint_opacity(
-                shape.as_deref_mut(),
-                current_run,
-                target,
-                parse_i64(attribute(start, b"val"), 100_000) as f64 / 100_000.0,
-            );
-        }
         "hueOff" | "hueMod" | "satOff" | "satMod" | "lumOff" | "lumMod" | "tint" | "shade"
         | "alphaOff" | "alphaMod"
             if stack
@@ -2029,20 +2249,6 @@ fn apply_start(
                 );
             }
         }
-        "hueOff" | "hueMod" | "satOff" | "satMod" | "lumOff" | "lumMod" | "tint" | "shade"
-        | "alphaOff" | "alphaMod" => {
-            if stack.iter().any(|item| item == "style") {
-                return;
-            }
-            apply_drawingml_color_transform(
-                shape.as_deref_mut(),
-                current_run,
-                target,
-                name,
-                parse_i64(attribute(start, b"val"), 0) as f64,
-                stack.iter().any(|item| item == "gradFill"),
-            );
-        }
         "srgbClr" | "sysClr" | "schemeClr" | "prstClr"
             if stack
                 .iter()
@@ -2082,81 +2288,65 @@ fn apply_start(
                 };
             }
         }
-        "srgbClr"
-            if stack.iter().any(|item| item == "outerShdw")
-                && !stack.iter().any(|item| item == "hiddenEffects") =>
+        "srgbClr" | "schemeClr" | "sysClr" | "prstClr"
+            if stack.iter().any(|item| item == "outerShdw") =>
         {
             if let Some(shadow) = shape
                 .as_deref_mut()
                 .and_then(|shape| active_outer_shadow_mut(shape, stack))
+                && let Some(color) = drawingml_color(start, name, theme)
             {
-                shadow.color =
-                    color_from_hex(&attribute(start, b"val").unwrap_or_default(), "#000000");
+                shadow.color = color;
             }
         }
-        "schemeClr"
-            if stack.iter().any(|item| item == "outerShdw")
-                && !stack.iter().any(|item| item == "hiddenEffects") =>
-        {
-            if let Some(shadow) = shape
-                .as_deref_mut()
-                .and_then(|shape| active_outer_shadow_mut(shape, stack))
-            {
-                shadow.color = theme.color(&attribute(start, b"val").unwrap_or_default());
-            }
-        }
-        "srgbClr"
-            if stack.iter().any(|item| item == "glow")
-                && !stack.iter().any(|item| item == "hiddenEffects") =>
+        "srgbClr" | "schemeClr" | "sysClr" | "prstClr"
+            if stack.iter().any(|item| item == "glow") =>
         {
             if let Some(glow) = shape
                 .as_deref_mut()
                 .and_then(|shape| active_glow_mut(shape, stack))
+                && let Some(color) = drawingml_color(start, name, theme)
             {
-                glow.color =
-                    color_from_hex(&attribute(start, b"val").unwrap_or_default(), "#000000");
+                glow.color = color;
             }
         }
-        "schemeClr"
-            if stack.iter().any(|item| item == "glow")
-                && !stack.iter().any(|item| item == "hiddenEffects") =>
-        {
-            if let Some(glow) = shape
-                .as_deref_mut()
-                .and_then(|shape| active_glow_mut(shape, stack))
-            {
-                glow.color = theme.color(&attribute(start, b"val").unwrap_or_default());
-            }
-        }
-        "srgbClr" | "schemeClr" if stack.iter().any(|item| item == "buClr") => {
+        // Colours of effects that are not drawn must not repaint the shape.
+        "srgbClr" | "schemeClr" | "sysClr" | "prstClr" | "alpha" | "alphaOff" | "alphaMod"
+        | "hueOff" | "hueMod" | "satOff" | "satMod" | "lumOff" | "lumMod" | "tint" | "shade"
+            if stack.iter().any(|item| {
+                matches!(
+                    item.as_str(),
+                    "effectLst" | "effectDag" | "scene3d" | "sp3d" | "highlight"
+                )
+            }) => {}
+        _ if stack.iter().any(|item| item == "buClr") => {
             if let Some(paragraph) = current_paragraph {
-                let value = attribute(start, b"val").unwrap_or_default();
-                paragraph.bullet_color = Some(Paint::solid(if name == "schemeClr" {
-                    theme.color(&value)
-                } else {
-                    color_from_hex(&value, "#000000")
-                }));
+                apply_paint_event(&mut paragraph.bullet_color, start, name, theme);
             }
         }
-        "srgbClr" => {
-            if stack.iter().any(|item| item == "style") {
-                return;
-            }
-            let color = color_from_hex(&attribute(start, b"val").unwrap_or_default(), "#000000");
-            if stack.iter().any(|item| item == "gradFill") {
-                append_gradient_stop(shape.as_deref_mut(), color.clone());
-            } else {
-                apply_color(shape.as_deref_mut(), current_run, target, color.clone());
-            }
-            if in_background {
-                *background = Some(color);
-            }
+        "alpha" => {
+            apply_paint_opacity(
+                shape.as_deref_mut(),
+                current_run,
+                target,
+                parse_i64(attribute(start, b"val"), 100_000) as f64 / 100_000.0,
+            );
         }
-        "schemeClr" => {
-            if stack.iter().any(|item| item == "style") {
+        "hueOff" | "hueMod" | "satOff" | "satMod" | "lumOff" | "lumMod" | "tint" | "shade"
+        | "alphaOff" | "alphaMod" => {
+            apply_drawingml_color_transform(
+                shape.as_deref_mut(),
+                current_run,
+                target,
+                name,
+                parse_i64(attribute(start, b"val"), 0) as f64,
+                stack.iter().any(|item| item == "gradFill"),
+            );
+        }
+        "srgbClr" | "schemeClr" | "sysClr" | "prstClr" => {
+            let Some(color) = drawingml_color(start, name, theme) else {
                 return;
-            }
-            let color = theme.color(&attribute(start, b"val").unwrap_or_default());
+            };
             if stack.iter().any(|item| item == "gradFill") {
                 append_gradient_stop(shape.as_deref_mut(), color.clone());
             } else {
@@ -2174,7 +2364,7 @@ fn apply_start(
                         shape.fill = Paint::None;
                         shape.gradient_stops.clear();
                     }
-                    PaintTarget::Text => {}
+                    PaintTarget::Text | PaintTarget::TextOutline => {}
                 }
             }
         }
@@ -2818,6 +3008,7 @@ fn apply_list_style_event(
     name: &str,
     stack: &[String],
     list_style: &mut Vec<LevelOverride>,
+    theme: &Theme,
 ) {
     let level = text_level(name).or_else(|| stack.iter().rev().find_map(|item| text_level(item)));
     let Some(level) = level.filter(|level| *level < 9) else {
@@ -2838,9 +3029,26 @@ fn apply_list_style_event(
         if let Some(margin_left) = attribute(start, b"marL") {
             style.margin_left = Some(parse_i64(Some(margin_left), 0) as f64 / EMU_PER_POINT);
         }
+        if let Some(indent) = attribute(start, b"indent") {
+            style.indent = Some(parse_i64(Some(indent), 0) as f64 / EMU_PER_POINT);
+        }
+        return;
+    }
+    // The outline or shadow of the letters, not their colour.
+    if stack
+        .iter()
+        .any(|item| matches!(item.as_str(), "ln" | "effectLst"))
+    {
         return;
     }
     match name {
+        "latin" | "ea" => {
+            if let Some(font_family) = run_typeface(name, start, theme) {
+                style.font_family = Some(font_family);
+            }
+        }
+        "buFont" => style.bullet_font = attribute(start, b"typeface"),
+        "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),
         "buNone" => style.bullet = Some(String::new()),
         "buChar" => style.bullet = Some(attribute(start, b"char").unwrap_or_default()),
         "defRPr" => {
@@ -2854,13 +3062,50 @@ fn apply_list_style_event(
                 style.italic = Some(italic == "1" || italic == "true");
             }
         }
-        _ => {}
+        _ => {
+            let paint = if stack.iter().any(|item| item == "buClr") {
+                &mut style.bullet_color
+            } else {
+                &mut style.fill
+            };
+            apply_paint_event(paint, start, name, theme);
+        }
+    }
+}
+
+/// Reads a colour, or a transform of the colour read before it, into `paint`.
+fn apply_paint_event(
+    paint: &mut Option<Paint>,
+    start: &quick_xml::events::BytesStart<'_>,
+    name: &str,
+    theme: &Theme,
+) {
+    if let Some(color) = drawingml_color(start, name, theme) {
+        *paint = Some(Paint::solid(color));
+    } else if let Some(Paint::Solid { color, opacity }) = paint {
+        transform_color(color, opacity, start, name);
+    }
+}
+
+fn is_true(value: Option<String>) -> bool {
+    value.is_some_and(|value| value == "1" || value == "true")
+}
+
+/// The dashes of a `prstDash` on a line `width` points wide.
+fn preset_dash(name: Option<&str>, width: f64) -> Vec<f64> {
+    let width = width.max(0.25);
+    match name {
+        Some("dash" | "sysDash") => vec![4.0 * width, 3.0 * width],
+        Some("dot" | "sysDot") => vec![width, 2.0 * width],
+        Some("dashDot") => vec![4.0 * width, 2.0 * width, width, 2.0 * width],
+        _ => Vec::new(),
     }
 }
 
 fn parse_placeholder_geometries(
     xml: &[u8],
     inherited: &HashMap<String, ShapeGeometry>,
+    theme: &Theme,
     max_events: usize,
 ) -> Result<HashMap<String, ShapeGeometry>> {
     let mut reader = Reader::from_reader(xml);
@@ -2883,13 +3128,19 @@ fn parse_placeholder_geometries(
                 if name == "sp" {
                     current = Some(Shape::default());
                 } else {
-                    apply_placeholder_geometry_event(&start, &name, &stack, current.as_mut());
+                    apply_placeholder_geometry_event(
+                        &start,
+                        &name,
+                        &stack,
+                        current.as_mut(),
+                        theme,
+                    );
                 }
                 stack.push(name);
             }
             Event::Empty(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                apply_placeholder_geometry_event(&start, &name, &stack, current.as_mut());
+                apply_placeholder_geometry_event(&start, &name, &stack, current.as_mut(), theme);
             }
             Event::End(end) => {
                 if local_name(end.name().as_ref()) == b"sp"
@@ -2935,6 +3186,7 @@ fn apply_placeholder_geometry_event(
     name: &str,
     stack: &[String],
     shape: Option<&mut Shape>,
+    theme: &Theme,
 ) {
     let Some(shape) = shape else {
         return;
@@ -2967,7 +3219,7 @@ fn apply_placeholder_geometry_event(
             }
         }
         _ if stack.iter().any(|item| item == "lstStyle") => {
-            apply_list_style_event(start, name, stack, &mut shape.list_style);
+            apply_list_style_event(start, name, stack, &mut shape.list_style, theme);
         }
         _ => {}
     }
@@ -3119,7 +3371,13 @@ fn append_shape(
     text_styles: &PresentationTextStyles,
     id_namespace: &str,
 ) -> Result<()> {
-    if (shape.width <= 0.0 || shape.height <= 0.0) && shape.kind != ShapeKind::Connector {
+    apply_shape_style(&mut shape, theme);
+    // A shape drawn as a line, with only one side of zero length, still shows
+    // its outline and its text.
+    let flat = shape.kind == ShapeKind::Shape
+        && shape.width.max(shape.height) > 0.0
+        && (shape.stroke.paint != Paint::None || shape_has_visible_text(&shape));
+    if (shape.width <= 0.0 || shape.height <= 0.0) && shape.kind != ShapeKind::Connector && !flat {
         let visible_text = shape_has_visible_text(&shape);
         let recovered = id_namespace == "slide"
             && visible_text
@@ -3143,12 +3401,21 @@ fn append_shape(
     }
     finalize_shape_gradient(&mut shape);
     finalize_shape_pattern(page, &mut shape, id_namespace);
-    let transform = compose(
+    let (center_x, center_y) = (shape.x + shape.width / 2.0, shape.y + shape.height / 2.0);
+    // Text turns with the shape, but is never mirrored: PowerPoint writes it
+    // upside down in a shape flipped top to bottom, and as usual in one
+    // flipped left to right.
+    let unflipped = compose(
         shape.group_transform.unwrap_or(IDENTITY),
-        rotation_matrix(
-            shape.rotation,
-            shape.x + shape.width / 2.0,
-            shape.y + shape.height / 2.0,
+        rotation_matrix(shape.rotation, center_x, center_y),
+    );
+    let transform = compose(
+        unflipped,
+        flip_matrix(
+            shape.flip_horizontal,
+            shape.flip_vertical,
+            center_x,
+            center_y,
         ),
     );
     let mut meta = SourceMeta {
@@ -3484,8 +3751,9 @@ fn append_shape(
         text_x = center_x - text_width / 2.0;
         text_y = center_y - text_height / 2.0;
     }
+    let flip_turn = if shape.flip_vertical { 180.0 } else { 0.0 };
     let text_transform = compose(
-        transform,
+        compose(unflipped, rotation_matrix(flip_turn, center_x, center_y)),
         rotation_matrix(
             shape.text_rotation + vertical_turn,
             text_x + text_width / 2.0,
@@ -3512,11 +3780,22 @@ fn append_shape(
     let mut block_height = 0.0f64;
     for (paragraph_index, mut paragraph) in shape.paragraphs.drain(..).enumerate() {
         let mut style = text_styles.style(&shape.placeholder_key, paragraph.level);
+        if let Some(paint) = shape.style.text_paint() {
+            style.fill = Some(paint);
+        }
         if let Some(level) = shape.list_style.get(paragraph.level) {
             level.apply_to(&mut style);
         }
+        let text_scale = shape.text_scale.unwrap_or(1.0);
         let paragraph_spacing = paragraph.spacing.or(style.spacing);
-        let line_spacing = paragraph_spacing.line;
+        let line_spacing = match paragraph_spacing.line {
+            _ if shape.line_spacing_reduction <= 0.0 => paragraph_spacing.line,
+            Some(TextSpacing::Percent(share)) => Some(TextSpacing::Percent(
+                (share - shape.line_spacing_reduction).max(0.1),
+            )),
+            Some(points) => Some(points),
+            None => Some(TextSpacing::Percent(1.0 - shape.line_spacing_reduction)),
+        };
         let style_size = if style.font_size > 0.0 {
             style.font_size
         } else {
@@ -3526,7 +3805,7 @@ fn append_shape(
             value.map_or(0.0, |spacing| spacing.line_height(size))
         };
         if paragraph.runs.is_empty() {
-            let size = paragraph.end_font_size.unwrap_or(style_size).max(1.0);
+            let size = (paragraph.end_font_size.unwrap_or(style_size) * text_scale).max(1.0);
             if paragraph_index > 0 {
                 block_height += spacing(paragraph_spacing.before, size);
             }
@@ -3539,6 +3818,7 @@ fn append_shape(
             if run.font_size <= 0.0 {
                 run.font_size = style_size;
             }
+            run.font_size *= text_scale;
             if run.font_family.is_empty() {
                 run.font_family = if style.font_family.is_empty() {
                     theme.minor_font.clone()
@@ -3614,7 +3894,7 @@ fn append_shape(
             index: paragraph_index,
             anchor,
             margin_left,
-            indent: paragraph.indent.unwrap_or(0.0),
+            indent: paragraph.indent.unwrap_or(style.indent),
             // A Wingdings or Symbol bullet as the character it draws:
             // Wingdings `§` is a small square, not a section sign.
             bullet: symbol_font_bullet(
@@ -3636,6 +3916,9 @@ fn append_shape(
     let top = match shape.vertical_anchor.as_str() {
         "ctr" => text_y + top_inset + (room - block_height) / 2.0,
         "b" => text_y + text_height - bottom_inset - block_height,
+        // A box with no height, drawn as a line, takes a bottom margin to
+        // write its text above the line.
+        _ if shape.height <= 0.0 && bottom_inset > top_inset => text_y - block_height,
         _ => text_y + top_inset,
     };
     let mut text_node_index = 0usize;
@@ -3920,6 +4203,9 @@ struct PptxStyledCharacter {
     width: f64,
 }
 
+/// Place a run of characters with no space in it. Japanese and Chinese text
+/// continues on the current line and breaks where those scripts allow it; a
+/// word of any other script stays whole unless it is wider than the line.
 #[allow(clippy::too_many_arguments)]
 fn place_pptx_word(
     lines: &mut Vec<Vec<TextRun>>,
@@ -3931,11 +4217,46 @@ fn place_pptx_word(
     word_width: &mut f64,
     width: f64,
 ) {
-    if word.is_empty() {
-        return;
+    *word_width = 0.0;
+    let mut characters = word.drain(..).peekable();
+    let mut part = Vec::new();
+    while let Some(character) = characters.next() {
+        let last = character.character;
+        part.push(character);
+        if characters
+            .peek()
+            .is_none_or(|next| breaks_between(last, next.character))
+        {
+            place_pptx_word_part(
+                lines,
+                styles,
+                line_width,
+                pending_space,
+                pending_space_width,
+                &mut part,
+                width,
+            );
+        }
     }
-    if *word_width <= width {
-        if *line_width > 0.0 && *line_width + *pending_space_width + *word_width > width {
+}
+
+fn place_pptx_word_part(
+    lines: &mut Vec<Vec<TextRun>>,
+    styles: &[TextRun],
+    line_width: &mut f64,
+    pending_space: &mut Vec<PptxStyledCharacter>,
+    pending_space_width: &mut f64,
+    part: &mut Vec<PptxStyledCharacter>,
+    width: f64,
+) {
+    let part_width = part.iter().map(|character| character.width).sum::<f64>();
+    // A closing 。 or 、 may hang past the end of the line.
+    let needed = match part.last() {
+        Some(last) if hangs(last.character) => part_width - last.width,
+        _ => part_width,
+    };
+    if needed <= width {
+        if *line_width > 0.0 && *line_width + *pending_space_width + needed > width {
             lines.push(Vec::new());
             *line_width = 0.0;
         }
@@ -3945,17 +4266,16 @@ fn place_pptx_word(
             }
             *line_width += *pending_space_width;
         }
-        for character in word.drain(..) {
+        for character in part.drain(..) {
             append_pptx_character(lines, styles, character);
         }
-        *line_width += *word_width;
+        *line_width += part_width;
     } else {
         if *line_width > 0.0 {
             lines.push(Vec::new());
             *line_width = 0.0;
         }
-        pending_space.clear();
-        for character in word.drain(..) {
+        for character in part.drain(..) {
             if *line_width > 0.0 && *line_width + character.width > width {
                 if lines.len() > MAX_PPTX_PARAGRAPH_LINES {
                     break;
@@ -3969,7 +4289,6 @@ fn place_pptx_word(
     }
     pending_space.clear();
     *pending_space_width = 0.0;
-    *word_width = 0.0;
 }
 
 fn append_pptx_character(
@@ -3999,6 +4318,12 @@ fn same_pptx_run_style(left: &TextRun, right: &TextRun) -> bool {
         && left.line_through == right.line_through
         && left.fill == right.fill
         && (left.baseline_shift - right.baseline_shift).abs() < 1e-9
+}
+
+fn flip_matrix(horizontal: bool, vertical: bool, center_x: f64, center_y: f64) -> Matrix {
+    let sign = |flipped: bool| if flipped { -1.0 } else { 1.0 };
+    let (x, y) = (sign(horizontal), sign(vertical));
+    [x, 0.0, 0.0, y, center_x * (1.0 - x), center_y * (1.0 - y)]
 }
 
 fn rotation_matrix(degrees: f64, center_x: f64, center_y: f64) -> Matrix {

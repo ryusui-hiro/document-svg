@@ -302,7 +302,7 @@ pin-project-lite 0.2.19 — LICENSE-MIT
 portable-atomic 1.15.0 — LICENSE-MIT
 proc-macro2 1.0.107 — LICENSE-MIT
 quote 1.0.47 — LICENSE-MIT
-rustc-hash 2.1.4 — LICENSE-MIT
+rustc-hash 2.1.5 — LICENSE-MIT
 rustix 1.1.6 — LICENSE-MIT
 rustversion 1.0.23 — LICENSE-MIT
 semver 1.0.28 — LICENSE-MIT
@@ -348,7 +348,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 
 aes 0.9.4 — LICENSE-APACHE
-block-buffer 0.12.2 — LICENSE-APACHE
+block-buffer 0.12.3 — LICENSE-APACHE
 block-padding 0.4.2 — LICENSE-APACHE
 cbc 0.2.1 — LICENSE-APACHE
 chacha20 0.10.2 — LICENSE-APACHE
@@ -1126,7 +1126,7 @@ itoa 1.0.19 — LICENSE-APACHE
 libc 0.2.191 — LICENSE-APACHE
 proc-macro2 1.0.107 — LICENSE-APACHE
 quote 1.0.47 — LICENSE-APACHE
-rustc-hash 2.1.4 — LICENSE-APACHE
+rustc-hash 2.1.5 — LICENSE-APACHE
 rustversion 1.0.23 — LICENSE-APACHE
 semver 1.0.28 — LICENSE-APACHE
 serde 1.0.230 — LICENSE-APACHE
@@ -1383,12 +1383,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ========================================================================
 
 arrayvec 0.7.9 — LICENSE-APACHE
-autocfg 1.5.1 — LICENSE-APACHE
+autocfg 1.5.2 — LICENSE-APACHE
 base64 0.23.1 — LICENSE-APACHE
 bitflags 1.3.2 — LICENSE-APACHE
 bitflags 2.13.1 — LICENSE-APACHE
 bumpalo 3.20.4 — LICENSE-APACHE
-cc 1.14.0 — LICENSE-APACHE
+cc 1.15.0 — LICENSE-APACHE
 cfg-if 1.0.5 — LICENSE-APACHE
 core-foundation-sys 0.8.7 — LICENSE-APACHE
 core_detect 1.0.0 — LICENSE-APACHE
@@ -1429,11 +1429,11 @@ pkg-config 0.3.34 — LICENSE-APACHE
 png 0.18.1 — LICENSE-APACHE
 rayon 1.12.0 — LICENSE-APACHE
 rayon-core 1.13.0 — LICENSE-APACHE
-roxmltree 0.21.1 — LICENSE-APACHE
+roxmltree 0.21.3 — LICENSE-APACHE
 rustix 1.1.6 — LICENSE-APACHE
 scopeguard 1.2.0 — LICENSE-APACHE
 simplecss 0.2.2 — LICENSE-APACHE
-smallvec 1.16.6 — LICENSE-APACHE
+smallvec 1.16.7 — LICENSE-APACHE
 stable_deref_trait 1.2.1 — LICENSE-APACHE
 svgtypes 0.16.2 — LICENSE-APACHE
 tempfile 3.27.0 — LICENSE-APACHE
@@ -1928,7 +1928,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-autocfg 1.5.1 — LICENSE-MIT
+autocfg 1.5.2 — LICENSE-MIT
 Text SHA-256: 27995d58ad5c1145c1a8cd86244ce844886958a35eb2b78c6b772748669999ac
 
 Copyright (c) 2018 Josh Stone
@@ -2048,7 +2048,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-block-buffer 0.12.2 — LICENSE-MIT
+block-buffer 0.12.3 — LICENSE-MIT
 block-padding 0.4.2 — LICENSE-MIT
 Text SHA-256: 98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01
 
@@ -2256,7 +2256,7 @@ THE SOFTWARE.
 byteordered 0.6.0 — LICENSE-APACHE
 codepage 0.1.3 — LICENSE-APACHE
 encoding_rs 0.8.44 — LICENSE-APACHE
-kurbo 0.13.1 — LICENSE-APACHE
+kurbo 0.13.2 — LICENSE-APACHE
 multiversion 0.8.1 — LICENSE-APACHE
 multiversion-macros 0.8.1 — LICENSE-APACHE
 multiversion_no_op 1.0.0 — LICENSE-APACHE
@@ -2570,7 +2570,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-cc 1.14.0 — LICENSE-MIT
+cc 1.15.0 — LICENSE-MIT
 cfg-if 1.0.5 — LICENSE-MIT
 find-msvc-tools 0.1.18 — LICENSE-MIT
 js-sys 0.3.107 — LICENSE-MIT
@@ -3701,8 +3701,8 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-ctor 1.0.14 — LICENSE-APACHE
-link-section 0.19.4 — LICENSE-APACHE
+ctor 1.0.15 — LICENSE-APACHE
+link-section 0.19.5 — LICENSE-APACHE
 Text SHA-256: a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae
 
 Apache License
@@ -3909,8 +3909,8 @@ Apache License
 
 ========================================================================
 
-ctor 1.0.14 — LICENSE-MIT
-link-section 0.19.4 — LICENSE-MIT
+ctor 1.0.15 — LICENSE-MIT
+link-section 0.19.5 — LICENSE-MIT
 tinyvec 1.13.3 — LICENSE-MIT.md
 Text SHA-256: fd80a26fbb3f644af1fa994134446702932968519797227e07a1368dea80f0bc
 
@@ -7568,7 +7568,7 @@ SOFTWARE.
 
 ========================================================================
 
-kurbo 0.13.1 — LICENSE-MIT
+kurbo 0.13.2 — LICENSE-MIT
 polycool 0.4.0 — LICENSE-MIT
 Text SHA-256: 23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e
 
@@ -7600,7 +7600,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-las 0.11.2 — LICENSE.txt
+las 0.11.3 — LICENSE.txt
 Text SHA-256: 7cf64cd01a4a150447f20a87eb0ce1f9862a660fa97ae5ea7a9b27c0b9fc0031
 
 The MIT License (MIT)
@@ -7627,7 +7627,7 @@ SOFTWARE.
 
 ========================================================================
 
-laz 0.13.0 — COPYING
+laz 0.14.0 — COPYING
 Text SHA-256: 048838ecab23173fe6db9b3a4f5d9e2f5480b8692dfca556fed4aa039ca06bc8
 
 Apache License
@@ -7684,7 +7684,7 @@ END OF TERMS AND CONDITIONS
 
 ========================================================================
 
-laz 0.13.0 — LICENSE.txt
+laz 0.14.0 — LICENSE.txt
 Text SHA-256: 1994396677f149094cb8d74037908783f87ccfc5e5d238bac31ffb6afabc81e3
 
 --------------------------------------------------------------------------
@@ -9810,7 +9810,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-rangemap 1.9.0 — LICENSE-APACHE
+rangemap 1.10.0 — LICENSE-APACHE
 Text SHA-256: 1c7745cc26c7294bc9dbc883bcd50700b99a8c0f4859bfce84ec555098ce1ab5
 
 
@@ -10007,7 +10007,7 @@ Text SHA-256: 1c7745cc26c7294bc9dbc883bcd50700b99a8c0f4859bfce84ec555098ce1ab5
 
 ========================================================================
 
-rangemap 1.9.0 — LICENSE-MIT
+rangemap 1.10.0 — LICENSE-MIT
 Text SHA-256: 29a4c3823ee29ee5a97c145574a1bac20629fd5e6708be1df0d25bab563e093c
 
 Copyright 2019 Jeffrey Parsons
@@ -10111,7 +10111,7 @@ SOFTWARE.
 
 ========================================================================
 
-roxmltree 0.21.1 — LICENSE-MIT
+roxmltree 0.21.3 — LICENSE-MIT
 Text SHA-256: fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899
 
 The MIT License (MIT)
@@ -10519,7 +10519,7 @@ the following restrictions:
 
 ========================================================================
 
-smallvec 1.16.6 — LICENSE-MIT
+smallvec 1.16.7 — LICENSE-MIT
 Text SHA-256: 0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9
 
 Copyright (c) 2018 The Servo Project Developers
@@ -11334,7 +11334,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 
-tracing 0.1.44 — LICENSE
+tracing 0.1.45 — LICENSE
 tracing-attributes 0.1.32 — LICENSE
 tracing-core 0.1.37 — LICENSE
 Text SHA-256: 898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1
@@ -13286,7 +13286,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-zip 9.9.0 — LICENSE
+zip 9.10.0 — LICENSE
 Text SHA-256: 58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79
 
 The MIT License (MIT)
@@ -13313,7 +13313,7 @@ SOFTWARE.
 
 ========================================================================
 
-zlib-rs 0.6.9 — LICENSE
+zlib-rs 0.6.10 — LICENSE
 Text SHA-256: ae078f5c300de75464ac3feafe98111bd27ce41d226d95d30adc280479517ac2
 
 (C) 2024 Trifecta Tech Foundation
@@ -13545,8 +13545,9 @@ Text SHA-256: 018b1cb87efdf7a04c2fcc13d57ed63f62149113fb207b27ea13430d64f13513
 
 ========================================================================
 
-zune-core 0.5.4 — LICENSE-APACHE
-zune-jpeg 0.5.15 — LICENSE-APACHE
+zune-core 0.5.5 — LICENSE-APACHE
+zune-inflate 0.2.55 — LICENSE-APACHE
+zune-jpeg 0.5.17 — LICENSE-APACHE
 Text SHA-256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
 
                                  Apache License
@@ -13753,8 +13754,9 @@ Text SHA-256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
 
 ========================================================================
 
-zune-core 0.5.4 — LICENSE-MIT
-zune-jpeg 0.5.15 — LICENSE-MIT
+zune-core 0.5.5 — LICENSE-MIT
+zune-inflate 0.2.55 — LICENSE-MIT
+zune-jpeg 0.5.17 — LICENSE-MIT
 Text SHA-256: d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745
 
 MIT License
@@ -13781,8 +13783,9 @@ SOFTWARE.
 
 ========================================================================
 
-zune-core 0.5.4 — LICENSE-ZLIB
-zune-jpeg 0.5.15 — LICENSE-ZLIB
+zune-core 0.5.5 — LICENSE-ZLIB
+zune-inflate 0.2.55 — LICENSE-ZLIB
+zune-jpeg 0.5.17 — LICENSE-ZLIB
 Text SHA-256: d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c
 
 zlib License
@@ -13804,38 +13807,3 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
-
-========================================================================
-
-zune-inflate 0.2.54 — https://raw.githubusercontent.com/etemesi254/zune-image/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE-ZLIB
-Text SHA-256: 7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352
-
-This software is provided 'as-is', without any express or implied
-warranty. In no event will the authors be held liable for any damages
-arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not
-   claim that you wrote the original software. If you use this software
-   in a product, an acknowledgment in the product documentation would be
-   appreciated but is not required.
-2. Altered source versions must be plainly marked as such, and must not be
-   misrepresented as being the original software.
-3. This notice may not be removed or altered from any source distribution.
-
-========================================================================
-
-zune-inflate 0.2.54 — https://raw.githubusercontent.com/etemesi254/zune-image/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE.md
-Text SHA-256: ab06c4120a17af4c930cde89c9a9087e2b6e8be08ed21652f32d2cbd7d890dc4
-
-// Copyright (c) 2022 zune-image developers
-// Licensed under the Apache License, Version 2.0
-// <LICENSE-APACHE or
-// http://www.apache.org/licenses/LICENSE-2.0> or the MIT
-// license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
-// at your option. All files in the project carrying such
-// notice may not be copied, modified, or distributed except
-// according to those terms

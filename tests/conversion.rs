@@ -3291,7 +3291,7 @@ fn converts_pptx_svg_blip_and_common_presets() {
     assert!(svg.contains("data-source-id=\"Input output\""));
     assert!(svg.contains(&format!(
         "d=\"{}\"",
-        common::path("M 170 80 L 250 80 L 230 130 L 150 130 Z")
+        common::path("M 150 130 L 170 80 L 250 80 L 230 130 Z")
     )));
 }
 

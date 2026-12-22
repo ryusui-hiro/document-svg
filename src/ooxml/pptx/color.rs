@@ -5,30 +5,34 @@
 use super::{PaintTarget, Shape};
 use crate::ir::{Paint, TextRun};
 
+/// The colour of a `<a:prstClr>`. The names are the CSS ones, with `dark`,
+/// `light` and `medium` also written `dk`, `lt` and `med`.
 pub(super) fn drawingml_preset_color(name: &str) -> String {
-    match name {
-        "white" => "#FFFFFF",
-        "black" => "#000000",
-        "red" => "#FF0000",
-        "green" => "#008000",
-        "blue" => "#0000FF",
-        "yellow" => "#FFFF00",
-        "gray" | "grey" => "#808080",
-        "ltGray" | "ltGrey" => "#D3D3D3",
-        "dkGray" | "dkGrey" => "#A9A9A9",
-        _ => "#000000",
-    }
-    .into()
+    let css = [("dk", "dark"), ("lt", "light"), ("med", "medium")]
+        .into_iter()
+        .find_map(|(short, long)| {
+            let rest = name.strip_prefix(short)?;
+            rest.starts_with(|first: char| first.is_ascii_uppercase())
+                .then(|| format!("{long}{rest}"))
+        })
+        .unwrap_or_else(|| name.to_owned());
+    crate::svg::color::parse_paint_color(&css.to_ascii_lowercase())
+        .map_or_else(|| "#000000".into(), crate::svg::color::hex_rgb)
 }
 
 pub(super) fn paint_target(stack: &[String]) -> PaintTarget {
-    if stack.iter().any(|item| item == "ln") {
-        PaintTarget::ShapeStroke
-    } else if stack
+    let outline = stack.iter().any(|item| item == "ln");
+    if stack
         .iter()
         .any(|item| matches!(item.as_str(), "rPr" | "defRPr" | "endParaRPr" | "buClr"))
     {
-        PaintTarget::Text
+        if outline {
+            PaintTarget::TextOutline
+        } else {
+            PaintTarget::Text
+        }
+    } else if outline {
+        PaintTarget::ShapeStroke
     } else {
         PaintTarget::ShapeFill
     }
@@ -46,6 +50,7 @@ pub(super) fn apply_color(
                 run.fill = Paint::solid(color);
             }
         }
+        PaintTarget::TextOutline => {}
         PaintTarget::ShapeStroke => {
             if let Some(shape) = shape {
                 shape.stroke.paint = Paint::solid(color);
@@ -68,6 +73,7 @@ pub(super) fn apply_paint_opacity(
     let opacity = opacity.clamp(0.0, 1.0);
     let paint = match target {
         PaintTarget::Text => run.map(|run| &mut run.fill),
+        PaintTarget::TextOutline => None,
         PaintTarget::ShapeStroke => shape.map(|shape| &mut shape.stroke.paint),
         PaintTarget::ShapeFill => shape.map(|shape| &mut shape.fill),
     };
@@ -120,6 +126,7 @@ pub(super) fn apply_drawingml_color_transform(
     }
     let paint = match target {
         PaintTarget::Text => run.map(|run| &mut run.fill),
+        PaintTarget::TextOutline => None,
         PaintTarget::ShapeStroke => shape.map(|shape| &mut shape.stroke.paint),
         PaintTarget::ShapeFill => shape.map(|shape| &mut shape.fill),
     };
@@ -173,9 +180,11 @@ pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_valu
     };
     let factor = raw_value / 100_000.0;
     match operation {
+        // A 10% tint is 10% of the colour and 90% white (ECMA-376 20.1.2.3.34),
+        // so 100% leaves the colour as it is.
         "tint" => {
             for channel in &mut rgb {
-                *channel += (1.0 - *channel) * factor.clamp(0.0, 1.0);
+                *channel = 1.0 - (1.0 - *channel) * factor.clamp(0.0, 1.0);
             }
         }
         "shade" => {
