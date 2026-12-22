@@ -312,6 +312,53 @@ def pdf_embedded():
                 numbers=['14', '12', '3.75', '1,204'])
 
 
+WRAPPED = [
+    ['Risk', 'Impact', 'Mitigation'],
+    ['Supplier delay', 'Shipments to the northern region could slip by up to three weeks in winter.',
+     'Keep a second supplier on standby and order fuel two weeks early.'],
+    ['Currency swings', 'A 10% fall in the yen would raise import costs by about 310,000 a year.',
+     'Hedge half of the expected exposure each quarter.'],
+    ['Staff turnover', 'Losing senior drivers slows onboarding and raises overtime.',
+     'Offer retention bonuses after eighteen months.'],
+]
+
+
+def wrap(text, width, size):
+    lines, line = [], ''
+    for word in text.split():
+        trial = f'{line} {word}'.strip()
+        if line and helvetica_width(trial, size) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    return lines + [line]
+
+
+def pdf_wrapped_table():
+    """A ruled table whose cells wrap their text, as a report's risk register
+    or a contract's schedule does: each cell must be read whole, in its row."""
+    content = text_at(72, 730, 'Operating hazards and responses', 14)
+    lefts, width, size, leading = [72, 200, 360, 520], [120, 152, 152], 10, 12
+    top = 712
+    content += '0.5 w\n'
+    rules = [top]
+    y = top
+    for row in WRAPPED:
+        wrapped = [wrap(cell, width[column] - 8, size) for column, cell in enumerate(row)]
+        for column, cell_lines in enumerate(wrapped):
+            for index, line in enumerate(cell_lines):
+                content += text_at(lefts[column] + 4, y - 14 - index * leading, line, size)
+        y -= 8 + leading * max(map(len, wrapped))
+        rules.append(y)
+    for rule in rules:
+        content += f'72 {rule} m 520 {rule} l S\n'
+    for x in lefts:
+        content += f'{x} {top} m {x} {y} l S\n'
+    return Case('pdf-wrapped-table', 'wrapped-table.pdf', 'tables, evidence', pdf_bytes([content]),
+                blocks=['Operating hazards and responses', *(cell for row in WRAPPED for cell in row)])
+
+
 def pdf_struck():
     content = text_at(72, 730, 'Correction notice', 14)
     old, new = '1,200,000', '1,350,000'
@@ -589,7 +636,8 @@ def markdown_page():
                 struck=['15,000'], unstruck=['18,500'])
 
 
-CASES = [pdf_two_column, pdf_table, pdf_kerned, pdf_paragraph, pdf_embedded, pdf_struck,
+CASES = [pdf_two_column, pdf_table, pdf_wrapped_table, pdf_kerned, pdf_paragraph, pdf_embedded,
+         pdf_struck,
          docx_report,
          docx_japanese, pptx_slide,
          xlsx_sheet, html_page, markdown_page]
