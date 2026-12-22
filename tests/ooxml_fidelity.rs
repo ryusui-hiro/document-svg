@@ -713,6 +713,166 @@ fn docx_list_text_starts_at_the_hanging_indent() {
     assert!(close(second.x, first.x), "{} {}", second.x, first.x);
 }
 
+/// Normal and one heading, as Japanese public documents have them: the
+/// heading's number, indent, shading and rule all come from its style.
+fn report_parts() -> [(&'static str, String); 2] {
+    [
+        (
+            "word/styles.xml",
+            format!(
+                r#"<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="21"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/><w:pPr><w:ind w:firstLine="240"/></w:pPr><w:rPr><w:sz w:val="24"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="1"><w:name w:val="heading 1"/><w:basedOn w:val="a"/><w:pPr><w:keepNext/><w:numPr><w:numId w:val="1"/></w:numPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="1" w:color="0070C0"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="B7DDE8"/><w:ind w:left="425" w:hanging="425"/></w:pPr></w:style></w:styles>"#
+            ),
+        ),
+        (
+            "word/numbering.xml",
+            format!(
+                r#"<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:pStyle w:val="1"/><w:lvlText w:val="%1"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimalEnclosedCircle"/><w:lvlText w:val="%1"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="4"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num></w:numbering>"#
+            ),
+        ),
+    ]
+}
+
+fn report(body: &str) -> String {
+    let parts = report_parts();
+    docx(
+        body,
+        &[(parts[0].0, &parts[0].1), (parts[1].0, &parts[1].1)],
+    )
+}
+
+#[test]
+fn docx_heading_takes_its_number_shading_and_rule_from_its_style() {
+    let svg = report(
+        r#"<w:p><w:pPr><w:pStyle w:val="1"/></w:pPr><w:r><w:t>概要</w:t></w:r></w:p><w:p><w:r><w:t>本文</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="1"/><w:numPr><w:numId w:val="0"/></w:numPr></w:pPr><w:r><w:t>付録</w:t></w:r></w:p>"#,
+    );
+    let texts = texts(&svg);
+    let number = text(&texts, "1");
+    let heading = text(&texts, "概要");
+    assert!(close(number.x, 72.0), "{}", number.x);
+    assert!(close(heading.x, 72.0 + 21.25), "{}", heading.x);
+    assert!(close(number.y, heading.y));
+    // `numId` 0 takes the style's number off.
+    assert_eq!(texts.len(), 4, "{texts:#?}");
+    // The band runs from margin to margin, before the text it is behind.
+    let band = svg.find("#B7DDE8").expect("the heading is shaded");
+    assert!(band < svg.find("概要").unwrap());
+    assert!(svg.contains("#0070C0"), "the rule under the heading");
+    // Normal's size and first-line indent reach a paragraph naming no style.
+    let body = text(&texts, "本文");
+    assert!(close(body.x, 72.0 + 12.0), "{}", body.x);
+}
+
+#[test]
+fn docx_list_numbers_follow_their_format_and_their_list() {
+    let item = |number: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{number}"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let svg = report(
+        &[
+            item(
+                "2",
+                "本書は、見積情報のデータモデルを策定することを目的としており、見積書そのものの様式を標準化するものではありません。",
+            ),
+            item("3", "続き"),
+            item("4", "新しい項目"),
+        ]
+        .concat(),
+    );
+    let texts = texts(&svg);
+    // Two `w:num` of one list go on counting; one with its own start does not.
+    let numbers = texts
+        .iter()
+        .filter(|text| matches!(text.content.as_str(), "①" | "②" | "③"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        numbers
+            .iter()
+            .map(|text| text.content.as_str())
+            .collect::<Vec<_>>(),
+        ["①", "②", "①"]
+    );
+    // The long item starts on its number's line, at the list's indent rather
+    // than Normal's, and goes on under itself.
+    let first = texts
+        .iter()
+        .find(|text| text.content.starts_with("本書は"))
+        .unwrap();
+    assert!(close(numbers[0].x, 72.0 + 18.0), "{}", numbers[0].x);
+    assert!(close(first.y, numbers[0].y));
+    assert!(close(first.x, 72.0 + 36.0), "{}", first.x);
+    let second = texts.iter().find(|text| text.y > first.y + 1.0).unwrap();
+    assert!(close(second.x, first.x), "{} {}", second.x, first.x);
+}
+
+#[test]
+fn docx_japanese_lines_keep_punctuation_off_their_start() {
+    // 39 characters of 12 points fill the 468 points between the margins.
+    let svg = docx(
+        r#"<w:p><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九。次の行「引用」</w:t></w:r></w:p><w:p><w:pPr><w:ind w:firstLineChars="200"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七（八九十</w:t></w:r></w:p>"#,
+        &[],
+    );
+    let lines = texts(&svg);
+    assert!(lines[0].content.ends_with("九。"), "{lines:#?}");
+    assert!(lines[1].content.starts_with("次"));
+    // The first line is two characters shorter, and an opening bracket goes
+    // to the next line with what it opens.
+    assert!(lines[2].content.ends_with('七'), "{lines:#?}");
+    assert!(lines[2].x > lines[3].x);
+    assert!(lines[3].content.starts_with('（'));
+}
+
+#[test]
+fn docx_blank_lines_take_room_and_lines_stand_on_the_page_grid() {
+    let body = r#"<w:p><w:r><w:t>一</w:t></w:r></w:p><w:p/><w:p><w:pPr><w:rPr><w:sz w:val="24"/></w:rPr></w:pPr></w:p><w:p><w:r><w:t>二</w:t></w:r></w:p><w:p><w:pPr><w:snapToGrid w:val="0"/></w:pPr><w:r><w:t>三</w:t></w:r></w:p><w:p><w:r><w:t>四</w:t></w:r></w:p>"#;
+    let grid = r#"<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:docGrid w:type="lines" w:linePitch="360"/></w:sectPr>"#;
+    let parts = report_parts();
+    let document = format!("<w:document {W}><w:body>{body}{grid}</w:body></w:document>");
+    let svg = first_page(
+        "grid.docx",
+        &[
+            ("word/document.xml", document.as_str()),
+            (parts[0].0, &parts[0].1),
+        ],
+    );
+    let texts = texts(&svg);
+    let y = |content: &str| text(&texts, content).y;
+    // Three lines of an 18 point grid, two of them blank.
+    assert!(close(y("二") - y("一"), 54.0), "{}", y("二") - y("一"));
+    // A paragraph off the grid is as tall as its text, 1.22 times 12 points;
+    // on the grid the text stands in the middle of its line.
+    let step = y("四") - y("三");
+    assert!(close(step, 14.64 + (18.0 - 14.64) / 2.0), "{step}");
+}
+
+#[test]
+fn docx_heading_moves_to_the_page_of_its_text() {
+    let line = r#"<w:p><w:pPr><w:spacing w:line="400" w:lineRule="exact"/></w:pPr><w:r><w:t>行</w:t></w:r></w:p>"#;
+    // 32 lines of 20 points leave 8 of the page's 648 for the heading.
+    let svg = report(&format!(
+        r#"{}<w:p><w:pPr><w:pStyle w:val="1"/></w:pPr><w:r><w:t>見出し</w:t></w:r></w:p><w:p><w:r><w:t>本文</w:t></w:r></w:p>"#,
+        line.repeat(31)
+    ));
+    // The heading alone would still fit.
+    assert_eq!(texts(&svg).len(), 31);
+    assert!(!svg.contains("見出し"));
+}
+
+#[test]
+fn docx_names_the_shapes_it_leaves_out() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("shape.docx");
+    let document = format!(
+        r#"<w:document {W} xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body><w:p><w:r><w:drawing><wp:anchor><wp:extent cx="127000" cy="1270000"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="leftBrace"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>{SECTION}</w:body></w:document>"#
+    );
+    make_zip(&input, &[("word/document.xml", &document)]);
+    let output = temporary.path().join("out");
+    let report = convert_path(&input, output, &ConvertOptions::default()).unwrap();
+    let warnings = report.warnings.join("; ");
+    assert!(warnings.contains("leftBrace"), "{warnings}");
+}
+
 #[test]
 fn docx_draws_a_chart_from_its_cached_values() {
     let chart = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:idx val="0"/><c:tx><c:strRef><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Sales</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:strCache><c:ptCount val="2"/><c:pt idx="0"><c:v>Alpha</c:v></c:pt><c:pt idx="1"><c:v>Beta</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#;
