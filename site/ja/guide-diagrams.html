@@ -74,7 +74,7 @@
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> samples/source/sample.dot <span class="hl-o">--output</span> out/graph
 <span class="hl-f">docsvg</span> samples/source/sample.mmd <span class="hl-o">--output</span> out/flowchart
 <span class="hl-f">docsvg</span> samples/source/sample.puml <span class="hl-o">--output</span> out/sequence</code></pre></div>
-<p>レイアウトは docsvg 独自のものです。Mermaid のフローチャートや Graphviz のグラフは、公式のツールと同じノードとエッジを表示しますが、同じ位置になるとは限りません。Mermaid のフローチャート、シーケンス図、円グラフは、その種類の図として描画されます。クラス図、状態遷移図、ER 図は箱と矢印で描画されます。クラスのメンバーとエンティティの属性は省かれ、関係はすべて普通の矢印になり、ラベルや多重度は矢印に文字で書かれます。省いたものはレポートに警告として出ます。YAML のフロントマター（<code>---</code> … <code>---</code>）も読み取り、その <code>title</code> がページのタイトルになります。<code>gantt</code>、<code>mindmap</code>、<code>gitGraph</code> などほかの種類は、間違った図を出す代わりに、種類の名前を示すエラーになります。</p>
+<p>レイアウトは docsvg 独自のものです。Mermaid のフローチャートや Graphviz のグラフは、公式のツールと同じノードとエッジを表示しますが、同じ位置になるとは限りません。Mermaid のフローチャート、シーケンス図、クラス図、ER 図、円グラフは、その種類の図として描画されます。クラスとエンティティにはメンバーと属性が並び、関係の端にはファイルの指定どおり UML の記号、多重度、カラスの足が付きます。状態遷移図は箱と矢印で描画されます。YAML のフロントマター（<code>---</code> … <code>---</code>）も読み取り、その <code>title</code> がページのタイトルになります。<code>gantt</code>、<code>mindmap</code>、<code>gitGraph</code> などほかの種類は、間違った図を出す代わりに、種類の名前を示すエラーになります。</p>
 <p><code>reverse</code> は SVG から <code>.dot</code> と <code>.mmd</code> を書き出せます。docsvg が <code>.dot</code> や <code>.mmd</code> ファイルから書き出した SVG は、メタデータから正確に復元します。それ以外の SVG は、四角形、ラベル、線を探して推測で読み取ります。</p>
 <h2 id="visio">Visio</h2>
 <p><code>.vsdx</code> の図面は、ページごとに ShapeSheet から読み込みます。</p>

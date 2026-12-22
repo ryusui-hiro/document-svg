@@ -1219,6 +1219,73 @@ fn test_mermaid_state_diagram_and_class_relations() -> Result<(), Box<dyn std::e
 }
 
 #[test]
+fn test_mermaid_class_and_er_boxes_keep_their_members() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempdir()?;
+    let draw = |name: &str, source: &str| -> Result<String, Box<dyn std::error::Error>> {
+        let input = temp.path().join(format!("{name}.mmd"));
+        let output = temp.path().join(name);
+        fs::write(&input, source)?;
+        let report = convert_path(&input, &output, &ConvertOptions::default())?;
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        Ok(fs::read_to_string(output.join("page-0001.svg"))?)
+    };
+
+    let class = draw(
+        "class",
+        r#"classDiagram
+class 見積 {
+  <<core>>
+  +見積番号 string
+  +見積日 date
+  +合計() number
+}
+class 明細["見積明細"] {
+  +数量 number
+}
+見積 "1" *-- "1..*" 明細 : 含む
+見積 ..|> 書類
+"#,
+    )?;
+    for text in [
+        "見積番号",
+        "見積日",
+        "合計()",
+        "見積明細",
+        "数量",
+        "書類",
+        "core",
+        "1..*",
+        "含む",
+    ] {
+        assert!(class.contains(text), "no {text}: {class}");
+    }
+    // Realisation is dashed.
+    assert!(class.contains("stroke-dasharray"), "{class}");
+
+    let er = draw(
+        "er",
+        r#"erDiagram
+CUSTOMER ||--o{ ORDER : places
+CUSTOMER {
+  string id PK "the number on the card"
+  string name
+}
+"#,
+    )?;
+    for text in [
+        "CUSTOMER",
+        "ORDER",
+        "places",
+        "PK",
+        "name",
+        "the number on the card",
+    ] {
+        assert!(er.contains(text), "no {text}: {er}");
+    }
+    Ok(())
+}
+
+#[test]
 fn test_table_financial_and_currency_alignment() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempdir()?;
     let csv_path = temp.path().join("financial.csv");
