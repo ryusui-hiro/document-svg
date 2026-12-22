@@ -1,0 +1,15 @@
+{
+  "name": "points-format",
+  "version": "0.1.0",
+  "description": "Sample docsvg format plugin: draws a text file of `x y` pairs as dots.",
+  "formats": [
+    {
+      "id": "points",
+      "name": "Points",
+      "extensions": ["points"],
+      "command": "python3",
+      "args": ["${DOCSVG_PLUGIN_ROOT}/convert.py", "${DOCSVG_INPUT}"],
+      "timeoutSeconds": 30
+    }
+  ]
+}

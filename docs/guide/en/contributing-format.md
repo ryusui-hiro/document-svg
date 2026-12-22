@@ -303,6 +303,8 @@ What is different from a reader inside the repository:
 
 Detection cannot be taken over. The built-in checks on the file name, its endings and its extension run first; a registered extension is looked up only when none of them decided; the built-in content sniffing runs after that. Registering an extension that a built-in format uses — in a descriptor, a file-name ending, a content rule or a hand-written check such as `.xml` or `.json` — is an error, and so is the same extension in two external formats. For a file without an extension, or with one a built-in format owns, name your format: `converter.convert_as("acme-plan", input, output, &options)`.
 
+To let `docsvg` users add a format without writing Rust, package it as a folder with a manifest and a command: see [Format plugins](format-plugins.md).
+
 An external format is selected by extension only, is not listed in `formats.json`, and is not available in the browser build or through `convert_bytes`.
 
 ## Pitfalls {#pitfalls}
