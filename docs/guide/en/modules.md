@@ -32,6 +32,7 @@ src/
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
+    failure/  failure_cli.rs                  hypotheses about a failed run, tried in simulation
     fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
     kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
     goal/  goal_cli.rs                        improvement goals and scorecards for long runs
@@ -100,6 +101,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/simtest_cli.rs` | The `docsvg simtest` subcommands |
 | `src/counterexample/` | Counterexample scenarios behind `docsvg counterexample`: the specification of a base scene and a declarative variation space, checks that refuse unit, frame and calibration mismatches, stale drawings, contracts and assets, unsupported parameters and physical properties, the one-at-a-time, grid and seeded random generator, placement checks, runs on a simtest adapter, the shrinking search, the dataset with its manifest and overlays, and replay |
 | `src/counterexample_cli.rs` | The `docsvg counterexample` subcommands |
+| `src/failure/` | Hypotheses about a failed run behind `docsvg failure`: `recording.rs` reads the returned frames and checks their hashes, `context.rs` what a model is told and its answer schema, `examine.rs` makes a counterexample specification per hypothesis and sorts the outcomes, `compare.rs` draws a reproducing case as a motion beside the recorded frames, `report.rs` the overlay, annotations and Markdown, `gap.rs` the differences a model names |
+| `src/failure_cli.rs` | The `docsvg failure` subcommands (`context`, `test`, `differences`, `schema`) |
 | `src/fwtrace/` | The firmware trace index behind `docsvg trace`: the session, symbol table, action log and instruction trace formats, the line reader with limits and the adapter seam (docsvg JSON Lines, unverified Renode text), the correlator that refuses another run, revision or build and links spans to operations by exact id then bounded time window, the queries in both directions, and the activity overlay |
 | `src/fwtrace_cli.rs` | The `docsvg trace` subcommands |
 | `src/kernel_eval/` | Kernel evaluation behind `docsvg kernel-eval`: the plan, report and comparison model, SVG cases pinned by revision with their physical scale, the built-in kernels with their instrumented twins, the independent reference geometry and quality measures (Hausdorff, area and length error, topology, raster IoU), Pareto fronts, the importer of external measurement traces and the comparison of two kernels |

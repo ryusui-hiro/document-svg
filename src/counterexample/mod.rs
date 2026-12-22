@@ -51,8 +51,10 @@ mod replay;
 mod tests;
 mod vary;
 
+pub(crate) use generate::boundary;
 pub use generate::{Dataset, Inputs, Prepared, check, generate};
 pub use model::*;
+pub(crate) use overlay::{Pen, insert, number};
 pub use replay::{ReadFile, replay};
 
 use crate::simtest::Refusal;

@@ -121,7 +121,8 @@
             "annotation_compare",
             "meeting_remarks",
             "compose_deck",
-            "robotlog"
+            "robotlog",
+            "failure_hypotheses"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

@@ -143,6 +143,7 @@ This was checked with small synthetic recordings, some of them written by the MC
 
 ## Related pages {#related}
 
+- [Failure hypotheses](failure-hypotheses.md): why a recorded run failed, tried in simulation.
 - [Map updates from a robot's round](map-updates.md): differences the laser confirms, and a proposal for a new map.
 - [Floor plans to robot maps](spatial.md): the calibration and the map findings are placed with.
 - [Show a model SVG motion as video](video-read.md): the same read request, answered from an SVG.

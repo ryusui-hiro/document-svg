@@ -15,16 +15,17 @@ pub const CASE_GROUP_ID: &str = "docsvg-counterexample";
 /// The id of the group the dataset's outcomes are drawn in.
 pub const SUMMARY_GROUP_ID: &str = "docsvg-counterexample-summary";
 
-struct Pen {
+/// Draws points of a contract's frame over a simtest overlay.
+pub(crate) struct Pen {
     scale: f64,
     y_axis: YAxis,
-    stroke: f64,
-    font: f64,
+    pub(crate) stroke: f64,
+    pub(crate) font: f64,
     origin: [f64; 2],
 }
 
 impl Pen {
-    fn new(drawn: &str, contract: &Contract) -> Result<Self> {
+    pub(crate) fn new(drawn: &str, contract: &Contract) -> Result<Self> {
         let scale = contract
             .frame
             .scale
@@ -51,14 +52,14 @@ impl Pen {
         })
     }
 
-    fn user(&self, [x, y]: Point) -> Point {
+    pub(crate) fn user(&self, [x, y]: Point) -> Point {
         match self.y_axis {
             YAxis::Down => [x / self.scale, y / self.scale],
             YAxis::Up => [x / self.scale, -y / self.scale],
         }
     }
 
-    fn pair(&self, point: Point) -> String {
+    pub(crate) fn pair(&self, point: Point) -> String {
         let [x, y] = self.user(point);
         format!("{},{}", number(x), number(y))
     }
@@ -93,7 +94,7 @@ impl Pen {
         }
     }
 
-    fn text_line(&self, line: usize) -> Point {
+    pub(crate) fn text_line(&self, line: usize) -> Point {
         [
             self.origin[0] + self.font * 0.5,
             self.origin[1] + self.font * (1.2 + line as f64 * 1.2),
@@ -111,7 +112,8 @@ fn colour(status: CaseStatus) -> &'static str {
     }
 }
 
-fn insert(drawn: &str, group: &str) -> Result<String> {
+/// `drawn` with `group` as its last child.
+pub(crate) fn insert(drawn: &str, group: &str) -> Result<String> {
     let at = drawn
         .rfind("</svg>")
         .ok_or_else(|| Error::InvalidInput("the overlay has no end".into()))?;
@@ -382,7 +384,7 @@ pub(crate) fn summary_overlay(
 }
 
 /// A length or value on the overlay, with up to four decimals.
-fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     crate::svg::number(value, 4)
 }
 

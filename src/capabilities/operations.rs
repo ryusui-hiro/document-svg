@@ -1253,6 +1253,53 @@ fn operation_specs() -> Vec<OperationSpec> {
                 Some("only from the docsvg robotlog command; `docsvg mcp` has no tool for it"),
             ],
         },
+        OperationSpec {
+            id: "failure_hypotheses",
+            inputs: &[
+                "counterexample_spec",
+                "simtest_contract",
+                "svg",
+                "failure_hypotheses",
+                "failure_differences",
+                "robotlog_read_record",
+                "png",
+                "trace_index",
+                "nav2_map",
+                "path",
+            ],
+            outputs: &[
+                "failure_context",
+                "failure_report",
+                "failure_gaps",
+                "counterexample_dataset",
+                "motion",
+                "annotations",
+                "svg",
+                "png",
+            ],
+            entry: [
+                Some(
+                    "document_svg::failure::context / test / record_gaps (Recording, Hypotheses, Setting, Report)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg failure context|test|differences|schema"),
+                None,
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "a reproduced hypothesis is not the cause: another condition may give the same failure; runs are on the built-in kinematic adapter unless the Rust caller gives another, and a condition the specification has no variable for is not tried; no model is called and no robot is commanded",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some("only from the docsvg failure command; `docsvg mcp` has no tool for it"),
+            ],
+        },
     ]
 }
 
