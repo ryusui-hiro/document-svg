@@ -968,3 +968,226 @@ fn symbol_and_wingdings_bullets_show_the_character_they_draw() {
     // In an ordinary font `§` is a section sign.
     text(&words, "§");
 }
+
+/// A deck with one slide on one layout, master and theme. The theme's dark
+/// text colour is `tx1`; the master maps the first accent to the second.
+fn themed_deck(master: &str, layout: &str, slide: &str) -> Vec<(&'static str, String)> {
+    let relationship = |kind: &str, target: &str| {
+        format!(
+            r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/></Relationships>"#
+        )
+    };
+    vec![
+        ("ppt/presentation.xml", r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.into()),
+        ("ppt/_rels/presentation.xml.rels", relationship("slide", "slides/slide1.xml")),
+        ("ppt/slides/slide1.xml", format!(r#"<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="r"><p:cSld><p:spTree>{slide}</p:spTree></p:cSld></p:sld>"#)),
+        ("ppt/slides/_rels/slide1.xml.rels", relationship("slideLayout", "../slideLayouts/slideLayout1.xml")),
+        ("ppt/slideLayouts/slideLayout1.xml", format!(r#"<p:sldLayout xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>{layout}</p:spTree></p:cSld></p:sldLayout>"#)),
+        ("ppt/slideLayouts/_rels/slideLayout1.xml.rels", relationship("slideMaster", "../slideMasters/slideMaster1.xml")),
+        ("ppt/slideMasters/slideMaster1.xml", format!(r#"<p:sldMaster xmlns:p="p" xmlns:a="a">{master}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent2" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:sldMaster>"#)),
+        ("ppt/slideMasters/_rels/slideMaster1.xml.rels", relationship("theme", "../theme/theme1.xml")),
+        ("ppt/theme/theme1.xml", r#"<a:theme xmlns:a="a"><a:themeElements><a:clrScheme name="t"><a:dk1><a:srgbClr val="101010"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="222222"/></a:dk2><a:lt2><a:srgbClr val="F2EEE6"/></a:lt2><a:accent1><a:srgbClr val="AA0000"/></a:accent1><a:accent2><a:srgbClr val="0000AA"/></a:accent2><a:accent3><a:srgbClr val="00AA00"/></a:accent3></a:clrScheme><a:fontScheme name="t"><a:majorFont><a:latin typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/></a:minorFont></a:fontScheme><a:fmtScheme name="t"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="38100"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst/><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"#.into()),
+    ]
+}
+
+fn themed_page(master: &str, layout: &str, slide: &str) -> String {
+    let deck = themed_deck(master, layout, slide);
+    let entries = deck
+        .iter()
+        .map(|(name, content)| (*name, content.as_str()))
+        .collect::<Vec<_>>();
+    first_page("deck.pptx", &entries)
+}
+
+fn shape(name: &str, preset: &str, size: (i64, i64), properties: &str, rest: &str) -> String {
+    let (cx, cy) = size;
+    format!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="7" name="{name}"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="{preset}"/>{properties}</p:spPr>{rest}</p:sp>"#
+    )
+}
+
+/// The first element drawn for the shape of that name.
+fn drawn<'a>(svg: &'a str, name: &str) -> &'a str {
+    let at = svg
+        .find(&format!("data-source-id=\"{name}\""))
+        .unwrap_or_else(|| panic!("no {name} in {svg}"));
+    let from = svg[..at].rfind('<').unwrap();
+    let to = at + svg[at..].find('>').unwrap();
+    &svg[from..=to]
+}
+
+const STYLE: &str = r#"<p:style><a:lnRef idx="2"><a:schemeClr val="accent3"/></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></p:style>"#;
+
+#[test]
+fn pptx_shape_style_gives_fill_line_and_text_colour_through_the_colour_map() {
+    let text = r#"<p:txBody><a:bodyPr/><a:p><a:r><a:t>Styled</a:t></a:r></a:p></p:txBody>"#;
+    let svg = themed_page(
+        "",
+        "",
+        &shape(
+            "Box",
+            "rect",
+            (2540000, 1270000),
+            "",
+            &format!("{STYLE}{text}"),
+        ),
+    );
+    let element = drawn(&svg, "Box");
+    assert_eq!(attribute(element, "fill").as_deref(), Some("#0000AA"));
+    assert_eq!(attribute(element, "stroke").as_deref(), Some("#00AA00"));
+    assert_eq!(attribute(element, "stroke-width").as_deref(), Some("2"));
+    assert_eq!(self::text(&texts(&svg), "Styled").fill, "#FFFFFF");
+
+    // The shape's own properties win over its style.
+    let svg = themed_page(
+        "",
+        "",
+        &shape(
+            "Box",
+            "rect",
+            (2540000, 1270000),
+            r#"<a:noFill/><a:ln><a:noFill/></a:ln>"#,
+            &format!("{STYLE}{text}"),
+        ),
+    );
+    assert!(!svg.contains("#0000AA"), "{svg}");
+}
+
+#[test]
+fn pptx_background_reference_takes_its_colour_from_the_theme() {
+    let svg = themed_page(
+        r#"<p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg2"/></p:bgRef></p:bg><p:spTree/></p:cSld>"#,
+        "",
+        "",
+    );
+    assert!(svg.contains("#F2EEE6"), "{svg}");
+}
+
+#[test]
+fn pptx_text_outline_does_not_become_the_outline_of_the_shape() {
+    let svg = themed_page(
+        "",
+        "",
+        &shape(
+            "Box",
+            "rect",
+            (2540000, 1270000),
+            r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#,
+            r#"<p:txBody><a:bodyPr/><a:p><a:r><a:rPr><a:ln><a:noFill/></a:ln></a:rPr><a:t>Text</a:t></a:r></a:p></p:txBody>"#,
+        ),
+    );
+    assert_eq!(
+        attribute(drawn(&svg, "Box"), "stroke").as_deref(),
+        Some("#123456")
+    );
+}
+
+#[test]
+fn pptx_shape_with_no_height_keeps_its_text() {
+    let svg = themed_page(
+        "",
+        "",
+        &shape(
+            "Heading",
+            "rect",
+            (2540000, 0),
+            r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#,
+            r#"<p:txBody><a:bodyPr/><a:p><a:r><a:t>On the line</a:t></a:r></a:p></p:txBody>"#,
+        ),
+    );
+    assert!(svg.contains("On the line"), "{svg}");
+    assert!(svg.contains("#123456"), "{svg}");
+}
+
+#[test]
+fn pptx_autofit_shrinks_text_and_line_breaks_survive_run_properties() {
+    let svg = themed_page(
+        "",
+        "",
+        &shape(
+            "Box",
+            "rect",
+            (2540000, 1270000),
+            "",
+            r#"<p:txBody><a:bodyPr><a:normAutofit fontScale="50000" lnSpcReduction="20000"/></a:bodyPr><a:p><a:r><a:rPr sz="2000"/><a:t>First</a:t></a:r><a:br><a:rPr sz="2000"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:rPr></a:br><a:r><a:rPr sz="2000"/><a:t>Second</a:t></a:r></a:p></p:txBody>"#,
+        ),
+    );
+    let texts = texts(&svg);
+    let (first, second) = (text(&texts, "First"), text(&texts, "Second"));
+    assert!(second.y > first.y, "the break is lost: {svg}");
+    assert!(svg.contains("font-size=\"10\""), "{svg}");
+}
+
+#[test]
+fn pptx_table_is_drawn_behind_a_shape_that_follows_it() {
+    let table = r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="3" name="Table"/></p:nvGraphicFramePr><p:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="370840"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="2540000"/></a:tblGrid><a:tr h="370840"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>Cell</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#;
+    let box_of = |name: &str| {
+        shape(
+            name,
+            "rect",
+            (1270000, 370840),
+            r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#,
+            "",
+        )
+    };
+    let svg = themed_page(
+        "",
+        "",
+        &format!("{}{table}{}", box_of("Behind"), box_of("In front")),
+    );
+    let at = |needle: &str| svg.find(needle).unwrap_or_else(|| panic!("no {needle}"));
+    assert!(at("\"Behind\"") < at(">Cell<"));
+    assert!(at(">Cell<") < at("\"In front\""));
+}
+
+#[test]
+fn pptx_flipped_shape_is_mirrored_and_its_text_is_not() {
+    let svg = themed_page(
+        "",
+        "",
+        &shape(
+            "Arrow",
+            "rightArrow",
+            (2540000, 1270000),
+            r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#,
+            r#"<p:txBody><a:bodyPr/><a:p><a:r><a:t>Back</a:t></a:r></a:p></p:txBody>"#,
+        )
+        .replace("<a:xfrm>", r#"<a:xfrm flipH="1">"#),
+    );
+    // The arrow starts at its right end and points left; the text stays.
+    let path = attribute(drawn(&svg, "Arrow"), "d").unwrap();
+    assert!(path.starts_with("M300 125H150"), "{path}");
+    let texts = texts(&svg);
+    assert!(text(&texts, "Back").x < 200.0, "{svg}");
+    assert!(!svg.contains("matrix(-1"), "{svg}");
+}
+
+#[test]
+fn pptx_japanese_text_does_not_start_a_line_with_closing_punctuation() {
+    // Seven characters of 18 points fit in the box's 130 points.
+    let lines = |content: &str| {
+        let svg = themed_page(
+            "",
+            "",
+            &shape(
+                "Box",
+                "rect",
+                (1651000, 1270000),
+                "",
+                &format!(
+                    r#"<p:txBody><a:bodyPr lIns="0" rIns="0"/><a:p><a:r><a:rPr sz="1800"/><a:t>{content}</a:t></a:r></a:p></p:txBody>"#
+                ),
+            ),
+        );
+        texts(&svg)
+            .into_iter()
+            .map(|text| text.content)
+            .collect::<Vec<_>>()
+    };
+    // 。 hangs past the end of the line.
+    assert_eq!(lines("一二三四五六七。八九"), ["一二三四五六七。", "八九"]);
+    // ） takes the character before it along.
+    assert_eq!(lines("（一二三四五六）八"), ["（一二三四五", "六）八"]);
+    // A Latin word is not broken in the middle.
+    assert_eq!(lines("一二三四五六GIFの話"), ["一二三四五六", "GIFの話"]);
+}
