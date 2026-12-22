@@ -5,10 +5,10 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::{
-    EMU_PER_POINT, MAX_PPTX_PARAGRAPH_LINES, Paragraph, Theme, apply_drawingml_text_lines,
-    apply_glow_color_transform, deduplicate, drawingml_glow, drawingml_outer_shadow,
-    rectangle_path, rotation_matrix, run_typeface, set_paint_opacity, transformed_drawingml_color,
-    wrap_pptx_runs, xml_contains_local_element,
+    EMU_PER_POINT, FrameNodes, MAX_PPTX_PARAGRAPH_LINES, Paragraph, Theme,
+    apply_drawingml_text_lines, apply_glow_color_transform, deduplicate, drawingml_glow,
+    drawingml_outer_shadow, rectangle_path, rotation_matrix, run_typeface, set_paint_opacity,
+    transformed_drawingml_color, wrap_pptx_runs, xml_contains_local_element,
 };
 use crate::error::{Error, Result};
 use crate::ir::{
@@ -80,7 +80,23 @@ impl Default for PptxTableCell {
     }
 }
 
-type PptxTableRender = (Vec<Node>, Vec<ClipPath>, Vec<String>);
+type PptxTableRender = (FrameNodes, Vec<ClipPath>, Vec<String>);
+
+/// Ends the open run at an `<a:br>` and adds the break as a run of its own.
+fn push_table_line_break(
+    run: &mut Option<TextRun>,
+    paragraph: &mut Option<Paragraph>,
+    theme: &Theme,
+) {
+    let Some(paragraph) = paragraph else {
+        return;
+    };
+    paragraph.runs.extend(run.take());
+    paragraph.runs.push(TextRun {
+        text: "\n".into(),
+        ..default_table_run(theme)
+    });
+}
 
 pub(super) fn parse_pptx_table_frames(
     xml: &[u8],
@@ -103,6 +119,7 @@ pub(super) fn parse_pptx_table_frames(
     let mut text_buffer = String::new();
     let mut frames = Vec::new();
     let mut events = 0usize;
+    let mut ordinal = 0usize;
     loop {
         events += 1;
         if events > max_events {
@@ -114,7 +131,13 @@ pub(super) fn parse_pptx_table_frames(
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 match name.as_str() {
-                    "graphicFrame" => frame = Some(PptxTableFrame::default()),
+                    "graphicFrame" => {
+                        ordinal += 1;
+                        frame = Some(PptxTableFrame::default());
+                    }
+                    "br" if paragraph.is_some() => {
+                        push_table_line_break(&mut run, &mut paragraph, theme);
+                    }
                     "tbl" if frame.is_some() => {
                         if let Some(frame) = frame.as_mut() {
                             frame.is_table = true;
@@ -162,9 +185,7 @@ pub(super) fn parse_pptx_table_frames(
             Event::Empty(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 if name == "br" && paragraph.is_some() {
-                    run.get_or_insert_with(|| default_table_run(theme))
-                        .text
-                        .push('\n');
+                    push_table_line_break(&mut run, &mut paragraph, theme);
                 } else {
                     apply_pptx_table_event(
                         &start,
@@ -224,7 +245,7 @@ pub(super) fn parse_pptx_table_frames(
                         if let Some(frame) = frame.take()
                             && frame.is_table
                         {
-                            frames.push(frame);
+                            frames.push((ordinal - 1, frame));
                         }
                     }
                     _ => {}
@@ -239,16 +260,18 @@ pub(super) fn parse_pptx_table_frames(
     let mut nodes = Vec::new();
     let mut clips = Vec::new();
     let mut warnings = Vec::new();
-    for (index, frame) in frames.iter().enumerate() {
+    for (index, (ordinal, frame)) in frames.iter().enumerate() {
+        let mut drawn = Vec::new();
         render_pptx_table(
             frame,
             page_number,
             index + 1,
             theme,
-            &mut nodes,
+            &mut drawn,
             &mut clips,
             &mut warnings,
         );
+        nodes.push((*ordinal, drawn));
     }
     Ok((nodes, clips, deduplicate(warnings)))
 }
@@ -719,7 +742,7 @@ fn render_pptx_table(
     );
     let accent = theme.color("accent1");
     let border_color = "#1F2937";
-    let band_color = transformed_drawingml_color(&accent, "tint", 90_000.0);
+    let band_color = transformed_drawingml_color(&accent, "tint", 10_000.0);
     for (row_index, row) in frame.rows.iter().enumerate() {
         for (column_index, cell) in row.cells.iter().enumerate() {
             if column_index >= frame.column_widths.len() {
