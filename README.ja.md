@@ -19,6 +19,8 @@
 
 **[インストールの詳しい手順](https://ryusui-hiro.github.io/document-svg/ja/installation.html)** · [ドキュメント](https://ryusui-hiro.github.io/document-svg/ja/docs.html) · [実践例](https://ryusui-hiro.github.io/document-svg/ja/examples.html)
 
+**これから：** [目指す姿とロードマップ](https://github.com/ryusui-hiro/document-svg/discussions/794)・[ボード](https://github.com/users/ryusui-hiro/projects/3)
+
 > **[document-svgの紹介サイトを見る](https://document-svg-guide.genialzebra5.chatgpt.site/)** — 実際の変換例を大きく見ながら、仕事での便利な使い方から導入手順まで確認できます。
 >
 > [日本語](https://document-svg-guide.genialzebra5.chatgpt.site/)・[English](https://document-svg-guide.genialzebra5.chatgpt.site/en/)・[简体中文](https://document-svg-guide.genialzebra5.chatgpt.site/zh/)でご覧いただけます。
