@@ -1345,6 +1345,33 @@ fn operation_specs() -> Vec<OperationSpec> {
                 Some("only from the docsvg demonstration command; `docsvg mcp` has no tool for it"),
             ],
         },
+        OperationSpec {
+            id: "defect_scouting",
+            inputs: &["scout_corpus", "path", "png", "scout_answer"],
+            outputs: &["scout_record", "scout_context", "scout_report", "markdown"],
+            entry: [
+                Some(
+                    "document_svg::scout::explore / context / draft (Corpus, Limits, Record, Answer, Report)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg scout list|run|context|draft|schema"),
+                None,
+            ],
+            temporary_files: [true, false, false, false, true, false],
+            approximate: Some(
+                "a signal is a reason to look, not a defect, and a quiet file may still be drawn wrongly; a kept draft shows the same symptom, which does not prove the same cause; nothing is downloaded, no model is called and no issue is filed",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some("only from the docsvg scout command; `docsvg mcp` has no tool for it"),
+            ],
+        },
     ]
 }
 

@@ -34,6 +34,7 @@ src/
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
     failure/  failure_cli.rs                  hypotheses about a failed run, tried in simulation
     demonstration/  demonstration_cli.rs      draft work cards from a recorded demonstration
+    scout/  scout_cli.rs                      looks for conversion defects in public files
     fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
     kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
     goal/  goal_cli.rs                        improvement goals and scorecards for long runs
@@ -106,6 +107,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/failure_cli.rs` | The `docsvg failure` subcommands (`context`, `test`, `differences`, `schema`) |
 | `src/demonstration/` | Drafts from a demonstration behind `docsvg demonstration`: `context.rs` what a model is told and its answer schema, `examine.rs` looks the quotes up, checks the limits and fills the card through `workcard`, `place.rs` lays a sketch on the map's keepout areas, `report.rs` the Markdown and the seconds annotations carry |
 | `src/demonstration_cli.rs` | The `docsvg demonstration` subcommands (`context`, `draft`, `schema`) |
+| `src/scout/` | The search for defects behind `docsvg scout`: `explore.rs` tries the files within the limits, `probe.rs` converts one in a process of its own and masks its messages, `draft.rs` tries a model's made-up files and writes the issue drafts |
+| `src/scout_cli.rs` | The `docsvg scout` subcommands (`list`, `run`, `context`, `draft`, `schema`) |
 | `src/fwtrace/` | The firmware trace index behind `docsvg trace`: the session, symbol table, action log and instruction trace formats, the line reader with limits and the adapter seam (docsvg JSON Lines, unverified Renode text), the correlator that refuses another run, revision or build and links spans to operations by exact id then bounded time window, the queries in both directions, and the activity overlay |
 | `src/fwtrace_cli.rs` | The `docsvg trace` subcommands |
 | `src/kernel_eval/` | Kernel evaluation behind `docsvg kernel-eval`: the plan, report and comparison model, SVG cases pinned by revision with their physical scale, the built-in kernels with their instrumented twins, the independent reference geometry and quality measures (Hausdorff, area and length error, topology, raster IoU), Pareto fronts, the importer of external measurement traces and the comparison of two kernels |

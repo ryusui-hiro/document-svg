@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/scout-answer-1.0.schema.json",
+  "title": "What a model makes of the signals",
+  "description": "docsvg scout context prints this schema with the signals and untried files of one record. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "record_sha256",
+    "origin",
+    "judgements",
+    "next",
+    "drafts"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/scout-answer"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "record_sha256": {
+      "type": "string",
+      "description": "SHA-256 of the record's file, as the context gives it."
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "model",
+        "run_id",
+        "prompt_version"
+      ],
+      "properties": {
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "judgements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "signal",
+          "verdict",
+          "why"
+        ],
+        "properties": {
+          "signal": {
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "defect",
+              "not_defect",
+              "unsure"
+            ]
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "One per signal."
+    },
+    "next": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Untried files, the most promising first."
+    },
+    "drafts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "signal",
+          "title",
+          "symptom",
+          "expected",
+          "reproduction"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "1 to 48 letters, digits, '-', '_' or '.', one per draft."
+          },
+          "signal": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "At most 200 characters."
+          },
+          "symptom": {
+            "type": "string",
+            "description": "What happens."
+          },
+          "expected": {
+            "type": "string",
+            "description": "What should happen."
+          },
+          "reproduction": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "format",
+              "text",
+              "parts",
+              "shows"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "description": "As the public file's."
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The file, of a text format; else null."
+              },
+              "parts": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "path",
+                        "text"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The parts of a zip format such as xlsx; else null."
+              },
+              "shows": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Words of the file a right conversion would show; needed for no_text and blank_page."
+              }
+            },
+            "description": "The smallest file that shows the symptom, made up, at most 64 KiB."
+          }
+        }
+      },
+      "description": "At most 64."
+    }
+  }
+}

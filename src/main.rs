@@ -22,6 +22,7 @@ mod motion_cli;
 mod recipe_cli;
 mod remarks_cli;
 mod robotlog_cli;
+mod scout_cli;
 mod sdk_cli;
 mod simtest_cli;
 mod sketch_cli;
@@ -1194,6 +1195,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg demonstration".into();
         return demonstration_cli::run(demonstration_cli::DemonstrationCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "scout") {
+        arguments.remove(1);
+        arguments[0] = "docsvg scout".into();
+        return scout_cli::run(scout_cli::ScoutCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "failure") {
         arguments.remove(1);
         arguments[0] = "docsvg failure".into();

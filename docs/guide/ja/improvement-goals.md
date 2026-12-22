@@ -151,6 +151,7 @@ baseline: 0 improved, 0 unchanged, 0 worse, 4 new
 
 ## 関連ページ {#related}
 
+- [公開資料で変換の不具合を探す](scout.md): 目標で直すべきものを見つける。
 - [kernel の品質とコスト](kernel-eval.md): `kernel_eval` の項目が使う計画と品質優先の比較。
 - [OpenAI Responses API から docsvg のツールを使う](responses-api.md): 自分のアプリから docsvg を動かす方法と呼び出しログ。
 - [変換レポートの読み方](reports.md): `conversion.json` とその警告の意味。
