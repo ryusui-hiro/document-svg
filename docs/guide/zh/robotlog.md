@@ -143,6 +143,7 @@ let read = log.read(&request, &VideoLimits::default())?;
 
 ## 相关页面 {#related}
 
+- [根据机器人巡检提出地图更新](map-updates.md)：激光确认的差异，以及新地图的提案。
 - [从平面图到机器人地图](spatial.md)：放置发现所用的标定和地图。
 - [把 SVG 动效作为视频给模型看](video-read.md)：用 SVG 回答同样的读取请求。
 - [锚点与标注](annotations.md)：标注契约和审核。

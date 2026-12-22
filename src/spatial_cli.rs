@@ -5,13 +5,15 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
+use document_svg::sdk::{self, AnnotationSet, IndexOptions};
+use document_svg::spatial::update::{self, Persistence, UpdateOptions};
 use document_svg::spatial::{self, OverlayStatus, Status};
 
 #[derive(Debug, Parser)]
 #[command(
     name = "docsvg spatial",
     about = "Turn a calibrated SVG or DXF floor plan into a Nav2 occupancy map (PGM + map_server YAML), a keepout filter mask and zones.json, keeping every cell traceable to its drawing element; read the files back; draw a planner's path back onto the drawing",
-    after_help = "Examples:\n  docsvg spatial map floor.svg --spec floor.spec.json --output maps/floor1\n  docsvg spatial verify maps/floor1\n  docsvg spatial locate maps/floor1 --point 3.2,1.5\n  docsvg spatial overlay maps/floor1 --path plan.json --drawing floor.svg --output plan.svg\n  docsvg spatial schema > spatial-1.0.schema.json\n\nThe size in metres comes only from the specification's calibration: control points\n(fitted, with residuals) or the unit the drawing declares times a stated drawing\nscale. px and pt are never taken as metres. Which element is a wall, floor, opening,\nobstacle, keepout or unknown area, work cell, dock or waypoint comes from rules on\nelement ids, SVG groups and DXF layers, never from colours. No ROS or Nav2 is run.\n\nExit status 0 when the map was written and read back (verify: every comparison\npassed; overlay: the path was drawn), 1 otherwise."
+    after_help = "Examples:\n  docsvg spatial map floor.svg --spec floor.spec.json --output maps/floor1\n  docsvg spatial verify maps/floor1\n  docsvg spatial locate maps/floor1 --point 3.2,1.5\n  docsvg spatial overlay maps/floor1 --path plan.json --drawing floor.svg --output plan.svg\n  docsvg spatial update maps/floor1 --drawing floor.svg --spec floor.spec.json --annotations s-1.json --expires 2026-12-24T18:00:00+09:00 --output maps/floor1-proposal\n  docsvg spatial schema > spatial-1.0.schema.json\n\nThe size in metres comes only from the specification's calibration: control points\n(fitted, with residuals) or the unit the drawing declares times a stated drawing\nscale. px and pt are never taken as metres. Which element is a wall, floor, opening,\nobstacle, keepout or unknown area, work cell, dock or waypoint comes from rules on\nelement ids, SVG groups and DXF layers, never from colours. No ROS or Nav2 is run.\n\nExit status 0 when the map was written and read back (verify: every comparison\npassed; overlay: the path was drawn;\nupdate: every accepted deviation is in the new map), 1 otherwise."
 )]
 pub struct SpatialCli {
     #[command(subcommand)]
@@ -31,6 +33,10 @@ enum Command {
         /// Folder for the files.
         #[arg(short, long)]
         output: PathBuf,
+        /// Leave out temporary keepouts that have expired by this time
+        /// (RFC 3339, such as 2026-12-24T18:00:00+09:00).
+        #[arg(long, value_name = "TIME")]
+        as_of: Option<String>,
         /// Write spatial.json to standard output.
         #[arg(long)]
         json: bool,
@@ -69,8 +75,47 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Propose a new map from the deviations people accepted (docsvg
+    /// robotlog deviations), with every changed cell and why. The present
+    /// map is not touched and nothing is sent to a robot.
+    Update {
+        /// The present map's folder.
+        folder: PathBuf,
+        /// The drawing it was built from.
+        #[arg(long)]
+        drawing: PathBuf,
+        /// The specification it was built with.
+        #[arg(long)]
+        spec: PathBuf,
+        /// The session they were reviewed in, or the reviewed annotation
+        /// sidecar.
+        #[arg(long)]
+        annotations: PathBuf,
+        /// When temporary keepouts end (RFC 3339, such as
+        /// 2026-12-24T18:00:00+09:00).
+        #[arg(long, value_name = "TIME")]
+        expires: Option<String>,
+        /// Treat these annotations as temporary. Repeatable.
+        #[arg(long, value_name = "ID")]
+        temporary: Vec<String>,
+        /// Treat these annotations as permanent. Repeatable.
+        #[arg(long, value_name = "ID")]
+        permanent: Vec<String>,
+        /// New folder for update.json, spec.json, the revised drawing and
+        /// the new map.
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     /// Print the JSON Schema of the specification, manifest, zones and path.
     Schema,
+}
+
+fn parse_time(text: &str) -> anyhow::Result<chrono::DateTime<chrono::FixedOffset>> {
+    chrono::DateTime::parse_from_rfc3339(text).with_context(|| {
+        format!("{text:?} is not a time with an offset such as 2026-12-24T18:00:00+09:00")
+    })
 }
 
 fn print_json<T: serde::Serialize>(value: &T) -> anyhow::Result<()> {
@@ -84,10 +129,16 @@ pub fn run(cli: SpatialCli) -> anyhow::Result<()> {
             drawing,
             spec,
             output,
+            as_of,
             json,
         } => {
-            let spec = spatial::load_spec(&spec)
+            let mut spec = spatial::load_spec(&spec)
                 .with_context(|| format!("failed to read the specification {}", spec.display()))?;
+            if let Some(time) = &as_of {
+                for id in spec.drop_expired(parse_time(time)?.to_utc()) {
+                    eprintln!("left out {id}: its temporary keepout has expired");
+                }
+            }
             let manifest = spatial::build(&drawing, &spec, &output)
                 .with_context(|| format!("failed to read {}", drawing.display()))?;
             if json {
@@ -209,6 +260,124 @@ pub fn run(cli: SpatialCli) -> anyhow::Result<()> {
                 }
             }
             if report.status != OverlayStatus::Drawn {
+                std::process::exit(1);
+            }
+        }
+        Command::Update {
+            folder,
+            drawing,
+            spec,
+            annotations,
+            expires,
+            temporary,
+            permanent,
+            output,
+            json,
+        } => {
+            if let Some(expires) = &expires {
+                let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now());
+                anyhow::ensure!(parse_time(expires)? > now, "--expires {expires} has passed");
+            }
+            let mut persistence = std::collections::BTreeMap::new();
+            for (ids, choice) in [
+                (temporary, Persistence::Temporary),
+                (permanent, Persistence::Permanent),
+            ] {
+                for id in ids {
+                    anyhow::ensure!(
+                        persistence.insert(id.clone(), choice).is_none(),
+                        "{id} is given twice"
+                    );
+                }
+            }
+            let spec = spatial::load_spec(&spec)
+                .with_context(|| format!("failed to read the specification {}", spec.display()))?;
+            let size = std::fs::metadata(&annotations)
+                .with_context(|| format!("failed to read {}", annotations.display()))?
+                .len();
+            anyhow::ensure!(
+                size <= 64 * 1024 * 1024,
+                "{} is {size} bytes; at most 64 MiB are read",
+                annotations.display()
+            );
+            let mut notes: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&annotations)?)
+                    .with_context(|| format!("{} is not JSON", annotations.display()))?;
+            if notes.get("sessionId").is_some() {
+                notes = notes["annotations"].take();
+            }
+            let notes: AnnotationSet = serde_json::from_value(notes).with_context(|| {
+                format!(
+                    "{} is neither an annotation sidecar nor a session",
+                    annotations.display()
+                )
+            })?;
+            let document = sdk::index_path(&drawing, &Default::default(), IndexOptions::default())
+                .with_context(|| format!("failed to read {}", drawing.display()))?;
+            let report = update::propose(
+                &folder,
+                &drawing,
+                &spec,
+                &document.manifest,
+                &notes,
+                &UpdateOptions {
+                    expires,
+                    persistence,
+                },
+                &output,
+            )?;
+            if json {
+                print_json(&report)?;
+            } else {
+                for change in &report.changes {
+                    let cells: Vec<String> = change
+                        .changed
+                        .iter()
+                        .map(|c| format!("{} cell(s) {} -> {}", c.cells, c.from, c.to))
+                        .collect();
+                    let action = match change.action {
+                        update::Action::TemporaryKeepout => "temporary keepout",
+                        update::Action::AddElement => "added to the drawing",
+                        update::Action::RemoveElement => "taken off the drawing",
+                    };
+                    match &change.by_hand {
+                        Some(why) => println!(
+                            "{}: {} is to be {action} by hand: {why}",
+                            change.annotation, change.element
+                        ),
+                        None => println!(
+                            "{}: {} {action}: {}",
+                            change.annotation,
+                            change.element,
+                            if cells.is_empty() {
+                                "no cell changes".into()
+                            } else {
+                                cells.join(", ")
+                            }
+                        ),
+                    }
+                }
+                for left in &report.not_used {
+                    println!(
+                        "not used {} ({}): {}",
+                        left.annotation, left.reason, left.message
+                    );
+                }
+                for note in &report.notes {
+                    println!("note: {note}");
+                }
+                println!(
+                    "{}: {} cell(s) differ, {} region(s) as before, in {}",
+                    report.status,
+                    report.changed_cells,
+                    report.unchanged_regions,
+                    output.display()
+                );
+            }
+            if report.proposed.is_none()
+                || report.changes.iter().any(|change| !change.applied)
+                || report.not_used.iter().any(update::NotUsed::accepted)
+            {
                 std::process::exit(1);
             }
         }

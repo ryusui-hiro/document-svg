@@ -26,6 +26,7 @@
 //!   to a robot.
 
 mod cdr;
+mod deviations;
 mod findings;
 mod mcap;
 
@@ -42,6 +43,10 @@ use crate::motion::{Limits, MotionError};
 use crate::sdk::manifest::sha256_hex;
 use cdr::Transform;
 
+pub use deviations::{
+    DEVIATIONS_JSON_SCHEMA, DEVIATIONS_SCHEMA, Deviations, DeviationsReport, SeenDeviation,
+    Unlocated, locate_deviations,
+};
 pub use findings::{
     FINDINGS_JSON_SCHEMA, FINDINGS_SCHEMA, Finding, Findings, FindingsReport, UnplacedFinding,
     annotate_findings,

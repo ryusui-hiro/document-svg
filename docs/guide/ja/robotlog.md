@@ -143,6 +143,7 @@ let read = log.read(&request, &VideoLimits::default())?;
 
 ## 関連ページ {#related}
 
+- [巡回の記録から地図の更新案を作る](map-updates.md): レーザーで確かめた違いと、新しい地図の案。
 - [平面図からロボットの地図へ](spatial.md): 所見を置くのに使う校正と地図。
 - [SVG のモーションを動画としてモデルに見せる](video-read.md): 同じ要求に SVG から答える。
 - [アンカーと注釈](annotations.md): 注釈の契約とレビュー。

@@ -110,6 +110,7 @@
             "observation_binding",
             "simtest",
             "spatial_map",
+            "map_update",
             "work_cards",
             "work_plan",
             "counterexample",

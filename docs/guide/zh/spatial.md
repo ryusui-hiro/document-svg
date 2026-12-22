@@ -110,6 +110,8 @@ assert!(verify(Path::new("maps/floor1"))?.passed);
 
 `map` 设置分辨率（每栅格米数，默认 0.05）、区域周围的留白（默认 0.5 m）、所有区域之外的状态（`outside`：`unknown` 或 `free`）、map_server 阈值（默认 `occupied_thresh` 0.65、`free_thresh` 0.196）以及 `negate`；`origin` 与 `size_m` 一起给出时，地图范围固定为它们。
 
+`temporary_keepouts` 添加图纸上没有的禁行区，每个都有 `id`、以米为单位的地图坐标 `polygon` 和结束时间 `expires`。在该时间之后用 `--as-of TIME` 重新生成之前，它们都在掩码和 `zones.json` 中；[地图更新](map-updates.md)会写入它们。
+
 ## 标定与单位 {#calibration}
 
 图纸坐标是应用所有 SVG 变换之后的 SVG 用户单位（根元素 `viewBox` 的单位，y 向下），或 DXF 图纸单位（y 向上）。地图坐标是 ROS REP 103 坐标系中的米：x 向前，y 向左，z 向上。默认不把任何长度当作米：用 px、pt 或无单位长度绘制的 SVG 没有物理尺寸，只能通过控制点测量。
@@ -235,6 +237,7 @@ global_costmap:
 | `open-region`、`thickness-required`、`degenerate-region` | 未闭合的区域；没有 `thickness_m` 的开放墙或障碍物；没有面积的轮廓 |
 | `unsupported-geometry` | 被规则选中但无法读取的元素（DXF 样条、块、SOLID 填充；SVG 图像） |
 | `rule-invalid`、`spec-invalid`、`nothing-to-map` | 不选择任何元素或误用字段的规则；自相矛盾的规格；什么都没有选中 |
+| `temporary-keepout` | 临时禁行区没有自己的 ID、没有面积，或 `expires` 无法读取 |
 
 警告（`calibration-unverified`、未给出 `source_sha256` 时的 `calibration-unbound`、`control-point-outside-drawing`、`implausible-size`、`opening-not-convex`、`region-outside-map`、`pose-blocked`、`footprint-blocked`、`rule-overlap`、`rule-unmatched`）不会阻止生成地图。文字以及没有被任何规则选中的元素会列为未使用。
 
@@ -254,6 +257,7 @@ global_costmap:
 
 ## 相关页面 {#related}
 
+- [根据机器人巡检提出地图更新](map-updates.md)：激光确认的差异，以及新地图的提案。
 - [制作](fabrication.md): 使用相同的 SVG 和 DXF 读取，把实际尺寸的轮廓做成板件。
 - [CAD、PCB 与 3D](cad.md): 把 DXF、DWG 等 CAD 文件显示为 SVG。
 - [用于 AI 提示词的 SVG](ai.md#assistants): `docsvg mcp` 的工具，包括 `spatial_map`。

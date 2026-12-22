@@ -31,8 +31,10 @@
 pub mod calibration;
 pub mod nav2;
 mod overlay;
+pub(crate) mod plan;
 mod raster;
 pub mod spec;
+pub mod update;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -50,7 +52,7 @@ pub use nav2::Occupancy;
 pub use overlay::{OverlayReport, OverlayStatus, PathCells, overlay};
 pub use spec::{
     Anchor, CalibrationSpec, ControlPoint, FitModel, MapSpec, Method, Outside, RegionClass, Robot,
-    Rule, SPEC_SCHEMA, Spec, load_spec, parse_spec,
+    Rule, SPEC_SCHEMA, Spec, TemporaryKeepout, load_spec, parse_spec,
 };
 
 use crate::digest::sha256_hex as sha256;
@@ -605,6 +607,27 @@ fn validate_spec(spec: &Spec, checks: &mut Vec<Check>) {
             ));
         }
     }
+    let mut zone_ids = std::collections::BTreeSet::new();
+    for zone in &spec.temporary_keepouts {
+        let mut bad = |why: String| {
+            checks.push(Check::error("temporary-keepout", why).at(&zone.id));
+        };
+        if zone.id.trim().is_empty() || !zone_ids.insert(&zone.id) {
+            bad("a temporary keepout needs an id of its own".into());
+        }
+        if chrono::DateTime::parse_from_rfc3339(&zone.expires).is_err() {
+            bad(format!(
+                "expires is {:?}, not a time with an offset such as 2026-12-24T18:00:00+09:00",
+                zone.expires
+            ));
+        }
+        if zone.polygon.len() < 3
+            || zone.polygon.iter().flatten().any(|v| !v.is_finite())
+            || raster::signed_area(&zone.polygon).abs() < 1e-9
+        {
+            bad("polygon needs three or more points enclosing an area".into());
+        }
+    }
     if let Some(robot) = &spec.robot {
         if let Some(r) = robot.footprint_radius_m
             && !(r > 0.0 && r.is_finite())
@@ -899,6 +922,61 @@ pub fn build(input: &Path, spec: &Spec, output: &Path) -> Result<Manifest> {
             notes: Vec::new(),
         });
     }
+    // Temporary keepouts become regions with a rule of their own, so that
+    // the manifest, zones.json, the probes and `locate` know them too.
+    let mut rules = spec.rules.clone();
+    if let Some(solved) = solved {
+        for (index, zone) in spec.temporary_keepouts.iter().enumerate() {
+            if used_ids.contains(&zone.id) {
+                checks.push(
+                    Check::error(
+                        "temporary-keepout",
+                        "an element of the drawing has the id of this temporary keepout",
+                    )
+                    .at(&zone.id),
+                );
+                continue;
+            }
+            let mut properties = BTreeMap::from([
+                ("temporary".to_string(), Value::Bool(true)),
+                ("expires".to_string(), Value::from(zone.expires.as_str())),
+            ]);
+            if let Some(reason) = &zone.reason {
+                properties.insert("reason".into(), Value::from(reason.as_str()));
+            }
+            regions.push(Region {
+                id: zone.id.clone(),
+                class: RegionClass::Keepout,
+                rule: rules.len(),
+                source: SourceRef {
+                    kind: "spec-zone".into(),
+                    index,
+                    ..Default::default()
+                },
+                thickness_m: None,
+                contours: vec![DrawnContour {
+                    closed: true,
+                    points: transform_points(solved.inverse, &zone.polygon),
+                }],
+                area_m2: None,
+                probe: None,
+                notes: vec![format!(
+                    "from the specification, not the drawing; holds until {}",
+                    zone.expires
+                )],
+            });
+            rules.push(Rule {
+                class: RegionClass::Keepout,
+                ids: vec![zone.id.clone()],
+                id_prefixes: Vec::new(),
+                groups: Vec::new(),
+                layers: Vec::new(),
+                thickness_m: None,
+                yaw_deg: None,
+                properties,
+            });
+        }
+    }
     for (k, hits) in rule_hits.iter().enumerate() {
         if *hits == 0 {
             checks.push(Check::warning(
@@ -960,7 +1038,7 @@ pub fn build(input: &Path, spec: &Spec, output: &Path) -> Result<Manifest> {
         spec_sha256: sha256(&serde_json::to_vec(spec).unwrap_or_default()),
         calibration_revision: spec.calibration.as_ref().map(|c| c.revision.clone()),
         geometry_revision: sha256(
-            &serde_json::to_vec(&serde_json::json!([spec.rules, geometry])).unwrap_or_default(),
+            &serde_json::to_vec(&serde_json::json!([rules, geometry])).unwrap_or_default(),
         ),
     };
     let frame = FrameInfo {
@@ -994,7 +1072,7 @@ pub fn build(input: &Path, spec: &Spec, output: &Path) -> Result<Manifest> {
         raster: None,
         nav2: None,
         robot: spec.robot.clone(),
-        rules: spec.rules.clone(),
+        rules,
         regions,
         unassigned,
         ignored,
@@ -1067,7 +1145,7 @@ fn rasterise(spec: &Spec, manifest: &mut Manifest, matrix: Matrix, output: &Path
             if !region.class.is_pose() {
                 return None;
             }
-            let rule = &spec.rules[region.rule];
+            let rule = &manifest.rules[region.rule];
             let contour = region
                 .contours
                 .iter()
@@ -1449,7 +1527,7 @@ fn rasterise(spec: &Spec, manifest: &mut Manifest, matrix: Matrix, output: &Path
             in_keepout,
             footprint_clear,
             footprint_note,
-            properties: spec.rules[region.rule].properties.clone(),
+            properties: manifest.rules[region.rule].properties.clone(),
         });
     }
 
@@ -1537,7 +1615,7 @@ fn rasterise(spec: &Spec, manifest: &mut Manifest, matrix: Matrix, output: &Path
         },
         thickness_m: region.thickness_m,
         area_m2: region.area_m2.unwrap_or(0.0),
-        properties: spec.rules[region.rule].properties.clone(),
+        properties: manifest.rules[region.rule].properties.clone(),
     };
     let zones = Zones {
         schema: ZONES_SCHEMA.to_string(),

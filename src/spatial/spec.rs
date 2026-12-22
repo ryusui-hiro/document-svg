@@ -38,6 +38,42 @@ pub struct Spec {
     /// static footprint check at each dock and waypoint.
     #[serde(default)]
     pub robot: Option<Robot>,
+    /// Keepout zones that hold for a time and are not on the drawing, such
+    /// as a pallet a robot met.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub temporary_keepouts: Vec<TemporaryKeepout>,
+}
+
+impl Spec {
+    /// Takes out the temporary keepouts that have expired at `time`, and
+    /// gives their ids. Nothing else here knows what time it is: a map is
+    /// the same whenever it is built.
+    pub fn drop_expired(&mut self, time: chrono::DateTime<chrono::Utc>) -> Vec<String> {
+        let (held, expired) = std::mem::take(&mut self.temporary_keepouts)
+            .into_iter()
+            .partition(|zone| {
+                // One without a readable time is kept, and refused when built.
+                chrono::DateTime::parse_from_rfc3339(&zone.expires).map_or(true, |at| at > time)
+            });
+        self.temporary_keepouts = held;
+        expired
+            .into_iter()
+            .map(|zone: TemporaryKeepout| zone.id)
+            .collect()
+    }
+}
+
+/// A keepout zone given in metres rather than drawn.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemporaryKeepout {
+    pub id: String,
+    /// The corners, in metres in the map frame.
+    pub polygon: Vec<[f64; 2]>,
+    /// When it ends (RFC 3339, with an offset).
+    pub expires: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 fn default_frame() -> String {
