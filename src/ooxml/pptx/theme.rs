@@ -6,18 +6,23 @@ use std::collections::HashMap;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
+use super::style::FormatScheme;
 use super::{
     EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow, apply_glow_color_transform,
-    drawingml_glow, drawingml_outer_shadow, office_font_stack, run_typeface, text_level,
-    transformed_alpha, transformed_drawingml_color,
+    apply_paint_event, drawingml_glow, drawingml_outer_shadow, office_font_stack, run_typeface,
+    text_level, transformed_alpha, transformed_drawingml_color,
 };
 use crate::error::{Error, Result};
-use crate::ir::{GlowEffect, Paint, TextAnchor};
+use crate::ir::{GlowEffect, TextAnchor};
 use crate::ooxml::{attribute, color_from_hex, local_name, parse_i64};
 
 #[derive(Clone, Debug)]
 pub(super) struct Theme {
     colors: HashMap<String, String>,
+    /// The master's `<p:clrMap>`: which theme colour `bg1`, `tx1` and the
+    /// rest stand for. Empty means the usual light background, dark text.
+    color_map: HashMap<String, String>,
+    pub(super) format: FormatScheme,
     pub(super) major_font: String,
     pub(super) minor_font: String,
     effect_styles: Vec<ThemeEffectStyle>,
@@ -47,6 +52,8 @@ impl Default for Theme {
         ]);
         Self {
             colors,
+            color_map: HashMap::new(),
+            format: FormatScheme::default(),
             major_font: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
             minor_font: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
             effect_styles: Vec::new(),
@@ -68,7 +75,10 @@ pub(crate) fn theme_colors(
 
 impl Theme {
     pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
-        let mut theme = Self::default();
+        let mut theme = Self {
+            format: FormatScheme::parse(xml, max_events)?,
+            ..Self::default()
+        };
         let mut reader = Reader::from_reader(xml);
         reader.config_mut().trim_text(true);
         let mut buffer = Vec::new();
@@ -173,17 +183,45 @@ impl Theme {
     }
 
     pub(super) fn color(&self, name: &str) -> String {
-        let resolved = match name {
+        let mapped = self.color_map.get(name).map_or(name, String::as_str);
+        let resolved = match mapped {
             "tx1" => "dk1",
             "tx2" => "dk2",
             "bg1" => "lt1",
             "bg2" => "lt2",
-            _ => name,
+            _ => mapped,
         };
         self.colors
             .get(resolved)
             .cloned()
             .unwrap_or_else(|| "#000000".into())
+    }
+
+    /// Takes over the colour mapping of the `element` in `xml`: a master's
+    /// `clrMap`, or the `overrideClrMapping` of a layout or slide. Without
+    /// one the mapping stays as it is.
+    pub(super) fn map_colors(&mut self, xml: &[u8], element: &str) {
+        let mut reader = Reader::from_reader(xml);
+        let mut buffer = Vec::new();
+        loop {
+            match reader.read_event_into(&mut buffer) {
+                Ok(Event::Start(start) | Event::Empty(start))
+                    if local_name(start.name().as_ref()) == element.as_bytes() =>
+                {
+                    for name in [
+                        "bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4",
+                        "accent5", "accent6", "hlink", "folHlink",
+                    ] {
+                        if let Some(target) = attribute(&start, name.as_bytes()) {
+                            self.color_map.insert(name.into(), target);
+                        }
+                    }
+                    return;
+                }
+                Ok(Event::Eof) | Err(_) => return,
+                _ => buffer.clear(),
+            }
+        }
     }
 
     pub(super) fn effect_style(&self, index: usize) -> Option<&ThemeEffectStyle> {
@@ -367,6 +405,7 @@ fn apply_master_text_style_event(
                     _ => TextAnchor::Start,
                 }),
                 margin_left: parse_i64(attribute(start, b"marL"), 0) as f64 / EMU_PER_POINT,
+                indent: parse_i64(attribute(start, b"indent"), 0) as f64 / EMU_PER_POINT,
                 ..PptxTextStyle::default()
             },
         ));
@@ -390,24 +429,17 @@ fn apply_master_text_style_event(
                 style.font_family = font_family;
             }
         }
-        "srgbClr" | "schemeClr" => {
-            let value = attribute(start, b"val").unwrap_or_default();
-            let paint = Paint::solid(if name == "schemeClr" {
-                theme.color(&value)
-            } else {
-                color_from_hex(&value, "#000000")
-            });
-            // A bullet colour must not become the level's text colour.
-            if stack.iter().any(|item| item == "buClr") {
-                style.bullet_color = Some(paint);
-            } else {
-                style.fill = Some(paint);
-            }
-        }
         "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),
         "buChar" => style.bullet = attribute(start, b"char").unwrap_or_default(),
         "buFont" => style.bullet_font = attribute(start, b"typeface"),
         "buNone" => style.bullet.clear(),
+        // A bullet colour must not become the level's text colour.
+        _ if stack.iter().any(|item| item == "buClr") => {
+            apply_paint_event(&mut style.bullet_color, start, name, theme);
+        }
+        _ if !stack.iter().any(|item| item == "ln" || item == "effectLst") => {
+            apply_paint_event(&mut style.fill, start, name, theme);
+        }
         _ => {}
     }
 }
