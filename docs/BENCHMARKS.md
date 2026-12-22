@@ -20,24 +20,27 @@ python3 scripts/benchmark-accuracy.py --docsvg target/release/docsvg
 python3 scripts/benchmark-accuracy.py --before OLD --after NEW --json scores.json
 ```
 
-2026-12-18、Linux x86_64、`main`（75abfa6）で測った結果です。
+2026-12-22、Linux x86_64、`main`（ebc0969）で測った結果です。
 
 | ケース | 用途 | text | words | numbers | order | rows | struck |
 |---|---|---:|---:|---:|---:|---:|---:|
-| pdf-two-column | LLM入力、RAG | 100% | 100% | — | 10% | — | — |
+| pdf-two-column | LLM入力、RAG | 100% | 100% | — | 100% | — | — |
 | pdf-table | 表・図 | 100% | 100% | 100% | — | 100% | — |
-| pdf-kerned | LLM入力、根拠確認 | 62% | 62% | 67% | 0% | — | — |
-| pdf-paragraph | LLM入力、RAG、根拠確認 | 48% | 48% | 60% | 0% | — | — |
-| pdf-struck | 根拠確認 | 100% | 100% | 100% | 100% | — | 0% |
-| docx-report | LLM入力、根拠確認 | 100% | 100% | 100% | 100% | 100% | 0% |
-| docx-japanese | LLM入力、根拠確認 | 100% | 100% | 100% | 100% | — | 0% |
-| pptx-slide | LLM入力、表 | 100% | 100% | 100% | 29% | 100% | 0% |
-| xlsx-sheet | 表・図、根拠確認 | 100% | 100% | 100% | — | 100% | 0% |
-| html-page | RAG、根拠確認 | 100% | 100% | 100% | 100% | 100% | 0% |
-| markdown | RAG、LLM入力 | 100% | 100% | 100% | 100% | 100% | 0% |
-| **平均** | | 92% | 92% | 93% | 60% | 100% | 0% |
+| pdf-kerned | LLM入力、根拠確認 | 100% | 100% | 100% | 100% | — | — |
+| pdf-paragraph | LLM入力、RAG、根拠確認 | 100% | 100% | 100% | 100% | — | — |
+| pdf-embedded-font | LLM入力、RAG、根拠確認 | 41% | 40% | 50% | 0% | — | — |
+| pdf-struck | 根拠確認 | 100% | 100% | 100% | 100% | — | 100% |
+| docx-report | LLM入力、根拠確認 | 100% | 100% | 100% | 100% | 100% | 100% |
+| docx-japanese | LLM入力、根拠確認 | 100% | 100% | 100% | 100% | — | 100% |
+| pptx-slide | LLM入力、表 | 100% | 100% | 100% | 100% | 100% | 100% |
+| xlsx-sheet | 表・図、根拠確認 | 100% | 100% | 100% | — | 100% | 100% |
+| html-page | RAG、根拠確認 | 100% | 100% | 100% | 100% | 100% | 100% |
+| markdown | RAG、LLM入力 | 100% | 100% | 100% | 100% | 100% | 100% |
+| **平均** | | 95% | 95% | 95% | 90% | 100% | 100% |
 
-弱いのは3点です。PDFが1行を字詰めや1文字ごとの位置指定で分けて書くと、語と数値が行をまたいで切れます（pdf-kerned、pdf-paragraph）。2段組みやスライドの横並びの枠は、行の高さ順に読まれて左右が混ざります（pdf-two-column、pptx-slide）。取り消し線は、どの形式でもテキストに印が残りません（struck）。
+pdf-embedded-font は、ブラウザにないフォントを埋め込んだ PDF です。LibreOffice・Word・TeX が書き出す PDF の多くがこれにあたり、変換器は字形をアウトラインで描きます。#777 の前は、字詰めで分かれた片が1片ずつ別の行として渡っていました。#777 の後は全項目 100% です。ベンチマークのフォントはその場で作るので、外部ファイルは使いません。
+
+2026-12-18 の `main`（75abfa6）では、pdf-kerned と pdf-paragraph の語と数値が行をまたいで切れ（#717）、pdf-two-column と pptx-slide の左右の行が混ざり（#718）、取り消し線はどの形式でも印が残りませんでした（#719）。この3点は直っています。
 
 ## 複数ページSVG → HTMLギャラリーのメモリ
 

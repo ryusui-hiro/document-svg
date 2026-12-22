@@ -22,6 +22,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -50,8 +51,74 @@ class Case:
 
 # ---------------------------------------------------------------- PDF
 
+def block_font():
+    """A TrueType font made here, so nothing is downloaded: every glyph is a
+    block, with Helvetica's advance and side bearings of about 7% of it, as
+    the letters of a proportional font have. The converter draws its text as
+    outlines, as it does any embedded font no browser has."""
+    glyphs = [b'']  # .notdef, empty
+    metrics = [(500, 0)]
+    for code in range(32, 127):
+        advance = HELVETICA[code - 32]
+        if code == 32:
+            glyphs.append(b''); metrics.append((advance, 0)); continue
+        bearing = max(20, advance * 7 // 100)
+        x0, x1, y0, y1 = bearing, advance - bearing, 0, 520 if chr(code).islower() else 720
+        points = [(x0, y0), (x0, y1), (x1, y1), (x1, y0)]
+        data = struct.pack('>hhhhh', 1, x0, y0, x1, y1) + struct.pack('>H', 3)
+        data += struct.pack('>H', 0) + bytes([1] * 4)
+        previous = 0
+        xs = []
+        for x, _ in points:
+            xs.append(x - previous); previous = x
+        previous = 0
+        ys = []
+        for _, y in points:
+            ys.append(y - previous); previous = y
+        data += b''.join(struct.pack('>h', v) for v in xs) + b''.join(struct.pack('>h', v) for v in ys)
+        if len(data) % 2: data += b'\0'
+        glyphs.append(data); metrics.append((advance, x0))
+    count = len(glyphs)
+    glyf = b''.join(glyphs)
+    offsets = [0]
+    for g in glyphs: offsets.append(offsets[-1] + len(g))
+    loca = b''.join(struct.pack('>I', o) for o in offsets)
+    hmtx = b''.join(struct.pack('>Hh', a, l) for a, l in metrics)
+    head = struct.pack('>IIIIHHqqhhhhHHhhh', 0x00010000, 0x00010000, 0, 0x5F0F3CF5, 0, 1000, 0, 0,
+                       0, -200, 1000, 800, 0, 8, 2, 1, 0)
+    hhea = struct.pack('>Ihhh' 'Hhhh' 'hhh' 'hhhhh' 'H', 0x00010000, 800, -200, 0, 1100, 0, 0, 1000,
+                       1, 0, 0, 0, 0, 0, 0, 0, count)
+    maxp = struct.pack('>IHHHHHHHHHHHHHH', 0x00010000, count, 4, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0)
+    # cmap format 4, (3,1): U+0020..U+007E -> glyphs 1..95
+    seg = [(32, 126, 1 - 32), (0xFFFF, 0xFFFF, 1)]
+    segx2 = len(seg) * 2
+    sub = struct.pack('>HHHHHHH', 4, 0, 0, segx2, 2, 0, 2)
+    sub += b''.join(struct.pack('>H', e) for _, e, _ in seg) + b'\0\0'
+    sub += b''.join(struct.pack('>H', s) for s, _, _ in seg)
+    sub += b''.join(struct.pack('>h', d) for _, _, d in seg)
+    sub += b''.join(struct.pack('>H', 0) for _ in seg)
+    sub = sub[:2] + struct.pack('>H', len(sub)) + sub[4:]
+    cmap = struct.pack('>HHHHI', 0, 1, 3, 1, 12) + sub
+    post = struct.pack('>IIhhIIIII', 0x00030000, 0, -100, 50, 0, 0, 0, 0, 0)
+    tables = {b'cmap': cmap, b'glyf': glyf, b'head': head, b'hhea': hhea, b'hmtx': hmtx,
+              b'loca': loca, b'maxp': maxp, b'post': post}
+    tags = sorted(tables)
+    out = struct.pack('>IHHHH', 0x00010000, len(tags), 128, 3, len(tags) * 16 - 128)
+    offset = 12 + 16 * len(tags)
+    directory, body = b'', b''
+    for tag in tags:
+        data = tables[tag]
+        padded = data + b'\0' * (-len(data) % 4)
+        checksum = sum(struct.unpack('>%dI' % (len(padded) // 4), padded)) & 0xFFFFFFFF
+        directory += tag + struct.pack('>III', checksum, offset + len(body), len(data))
+        body += padded
+    return out + directory + body
+
+
 def pdf_bytes(pages, width=612, height=792):
-    """pages: content streams. Helvetica as /F1, no embedded font."""
+    """pages: content streams. Helvetica as /F1, no embedded font, and an
+    embedded font as /F2, the way most PDFs carry their fonts: a family no
+    browser has, so its glyphs are drawn as outlines."""
     objects = []
 
     def add(body):
@@ -59,6 +126,15 @@ def pdf_bytes(pages, width=612, height=792):
         return len(objects)
 
     font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')
+    program = block_font()
+    font_file = add(f'<< /Length {len(program)} /Length1 {len(program)} >>\nstream\n'.encode()
+                    + program + b'\nendstream')
+    descriptor = add('<< /Type /FontDescriptor /FontName /BMKAAA+BlockSans /Flags 32 '
+                     '/FontBBox [0 -200 1000 800] /Ascent 800 /Descent -200 /CapHeight 720 '
+                     f'/ItalicAngle 0 /StemV 80 /FontFile2 {font_file} 0 R >>')
+    embedded = add('<< /Type /Font /Subtype /TrueType /BaseFont /BMKAAA+BlockSans /FirstChar 32 '
+                   f'/LastChar 126 /Widths [{" ".join(map(str, HELVETICA))}] '
+                   f'/FontDescriptor {descriptor} 0 R /Encoding /WinAnsiEncoding >>')
     pages_number = add(b'')  # filled below
     kids = []
     for content in pages:
@@ -66,7 +142,7 @@ def pdf_bytes(pages, width=612, height=792):
         stream = add(f'<< /Length {len(data)} /Filter /FlateDecode >>\nstream\n'.encode()
                      + data + b'\nendstream')
         kids.append(add(f'<< /Type /Page /Parent {pages_number} 0 R /MediaBox [0 0 {width} {height}] '
-                        f'/Resources << /Font << /F1 {font} 0 R >> >> /Contents {stream} 0 R >>'))
+                        f'/Resources << /Font << /F1 {font} 0 R /F2 {embedded} 0 R >> >> /Contents {stream} 0 R >>'))
     objects[pages_number - 1] = (f'<< /Type /Pages /Kids [{" ".join(f"{k} 0 R" for k in kids)}] '
                                  f'/Count {len(kids)} >>').encode()
     root = add(f'<< /Type /Catalog /Pages {pages_number} 0 R >>')
@@ -210,6 +286,30 @@ def pdf_paragraph():
         content += f'BT /F1 10 Tf 1 0 0 1 72 {700 - index * 12} Tm {tj_array(line)} ET\n'
     return Case('pdf-paragraph', 'paragraph.pdf', 'LLM input, RAG, evidence', pdf_bytes([content]),
                 blocks=PARAGRAPH, numbers=['25', '-40', '85', '0.8%', '1.35%'])
+
+
+EMBEDDED_LINES = [
+    'Samples from 14 wells were tested in June, and 12 of them met the limit.',
+    'Median nitrate was 3.75 mg/L across 1,204 readings from the field.',
+    'The two wells over the limit lie downhill of the old quarry.',
+]
+
+
+def pdf_embedded():
+    """Text in an embedded font, as nearly every PDF from an office suite or
+    TeX is: a heading placed one glyph at a time and lines with kerning in
+    TJ arrays. The converter draws these glyphs as outlines."""
+    content = ''
+    x = 72.0
+    for char in 'Field Report on Water Quality':
+        content += f'BT /F2 16 Tf 1 0 0 1 {x:.2f} 730 Tm ({pdf_escape(char)}) Tj ET\n'
+        x += helvetica_width(char, 16)
+    for index, line in enumerate(EMBEDDED_LINES):
+        content += f'BT /F2 9 Tf 1 0 0 1 72 {700 - index * 12} Tm {tj_array(line)} ET\n'
+    return Case('pdf-embedded-font', 'embedded-font.pdf', 'LLM input, RAG, evidence',
+                pdf_bytes([content]),
+                blocks=['Field Report on Water Quality', *EMBEDDED_LINES],
+                numbers=['14', '12', '3.75', '1,204'])
 
 
 def pdf_struck():
@@ -489,7 +589,8 @@ def markdown_page():
                 struck=['15,000'], unstruck=['18,500'])
 
 
-CASES = [pdf_two_column, pdf_table, pdf_kerned, pdf_paragraph, pdf_struck, docx_report,
+CASES = [pdf_two_column, pdf_table, pdf_kerned, pdf_paragraph, pdf_embedded, pdf_struck,
+         docx_report,
          docx_japanese, pptx_slide,
          xlsx_sheet, html_page, markdown_page]
 
