@@ -26,7 +26,7 @@ docsvg samples/source/sample.bpmn --output out/process
 | フォーマット | 拡張子 | 描画するもの | SVG から戻す |
 |---|---|---|---|
 | draw.io / diagrams.net | `.drawio`, `.dio`, `.xml` | ファイルのすべてのページ、図形、コネクタ、ラベル、図形ライブラリ | `.drawio`。ソースを埋め込んであれば編集できます |
-| BPMN 2.0 | `.bpmn` | イベント、アクティビティ、ゲートウェイ、レーン、シーケンスフローを図の座標どおりに | なし |
+| BPMN 2.0 | `.bpmn` | イベント、アクティビティ、ゲートウェイ、レーン、データ、注釈、各種のフローを図の座標どおりに | なし |
 | CMMN, DMN | `.cmmn`, `.dmn` | ケースプラン。デシジョンテーブルは表として | なし |
 | Graphviz | `.dot`, `.gv` | 階層的にレイアウトしたグラフ | `.dot` |
 | Mermaid | `.mmd` | フローチャート、シーケンス図、クラス図、状態遷移図、ER 図、円グラフ | `.mmd` |
@@ -79,7 +79,7 @@ BPMN ファイルは、ダイアグラム交換（BPMN DI）の部分から描�
 docsvg samples/source/sample.bpmn --output out/process
 ```
 
-メッセージフロー、データオブジェクト、イベント定義のアイコン、注釈は省き、警告を出します。プロセスを実行することはありません。
+シーケンスフロー、プール間のメッセージフロー、データオブジェクト、注釈、イベントが何を待つかを示す記号を描きます。ファイルに図形のない要素は省き、警告を出します。タスクの種類の記号とループの印は描きません。プロセスを実行することはありません。
 
 変換した BPMN の図は、生成 AI モデルに渡す例としても使えます。[few-shot の例](ai.md#few-shot)を見てください。
 
@@ -120,7 +120,7 @@ docsvg samples/source/sample.puml --output out/sequence
 図と docsvg を組み合わせる方法をいくつか挙げます。
 
 - **ソースを残し、SVG を公開する。** `.drawio` や `.bpmn` のファイルを CI で変換し、SVG をコミットするかデプロイします。両者を合わせておくワークフローは [CI と GitHub Actions](ci.md#sync) にあります。
-- **小さくする。** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` で、BPMN のサンプルは 12 KB から 9 KB になります。先に `--no-metadata` を付けて変換すると、もう少し小さくなります。
+- **小さくする。** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` で、BPMN のサンプルは 7 KB から 4 KB になります。先に `--no-metadata` を付けて変換すると、もう少し小さくなります。
 - **テーマに合わせて色を変えられるようにする。** `--monochrome currentColor` と `--responsive` を付けると、アイコンのように、ページの文字色と幅に合わせて変わる SVG になります。
 
 ## つまずきやすい点 {#pitfalls}

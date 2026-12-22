@@ -7,17 +7,17 @@
   "elapsed_ms": 0,
   "input_bytes": 3466,
   "page_count": 1,
-  "largest_page_ir_bytes": 19442,
+  "largest_page_ir_bytes": 18481,
   "pages": [
     {
       "number": 1,
       "svg": "page-0001.svg",
-      "width_points": 595.0,
-      "height_points": 842.0,
-      "node_count": 28,
+      "width_points": 734.0,
+      "height_points": 334.0,
+      "node_count": 27,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 19442
+      "estimated_ir_bytes": 18481
     }
   ],
   "warnings": []

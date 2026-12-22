@@ -26,7 +26,7 @@ docsvg samples/source/sample.bpmn --output out/process
 | 格式 | 扩展名 | 绘制内容 | 从 SVG 转回 |
 |---|---|---|---|
 | draw.io / diagrams.net | `.drawio`、`.dio`、`.xml` | 文件的每一页、形状、连接线、标签、形状库 | `.drawio`，嵌入了源数据时可编辑 |
-| BPMN 2.0 | `.bpmn` | 事件、活动、网关、泳道和顺序流，位于图表坐标处 | 否 |
+| BPMN 2.0 | `.bpmn` | 事件、活动、网关、泳道、数据、注释和各种流，位于图表坐标处 | 否 |
 | CMMN、DMN | `.cmmn`、`.dmn` | 案例计划；决策表绘制为表格 | 否 |
 | Graphviz | `.dot`、`.gv` | 按层次布局的图 | `.dot` |
 | Mermaid | `.mmd` | 流程图、时序图、类图、状态图、ER 图、饼图 | `.mmd` |
@@ -79,7 +79,7 @@ BPMN 文件根据其图表交换（BPMN DI）部分绘制：每个形状和路�
 docsvg samples/source/sample.bpmn --output out/process
 ```
 
-消息流、数据对象、事件定义图标和注释会被省略，并给出警告。流程永远不会被执行。
+顺序流、池之间的消息流、数据对象、注释，以及说明事件在等待什么的图标都会绘制。文件中没有形状的元素会被省略并给出警告。不绘制任务类型图标和循环标记，流程永远不会被执行。
 
 转换后的 BPMN 图表也很适合作为生成式 AI 模型的示例。参见[少样本示例](ai.md#few-shot)。
 
@@ -120,7 +120,7 @@ docsvg samples/source/sample.puml --output out/sequence
 图表与 docsvg 结合使用的几种方式：
 
 - **保留源文件，发布 SVG。** 在 CI 中转换 `.drawio` 或 `.bpmn` 文件，然后提交或部署 SVG；[CI 与 GitHub Actions](ci.md#sync) 中有一个让二者保持同步的工作流。
-- **让它们更小。** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` 把 BPMN 示例从 12 KB 缩小到 9 KB。先用 `--no-metadata` 转换还能再省一点。
+- **让它们更小。** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` 把 BPMN 示例从 7 KB 缩小到 4 KB。先用 `--no-metadata` 转换还能再省一点。
 - **让它们可以随主题变化。** `--monochrome currentColor` 和 `--responsive` 会生成类似图标的 SVG，跟随页面的文字颜色和宽度。
 
 ## 注意事项 {#pitfalls}

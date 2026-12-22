@@ -17737,6 +17737,85 @@ fn converts_bpmn_20_diagrams_and_sniffs_the_bpmn_namespace() {
 }
 
 #[test]
+fn draws_every_flow_data_and_event_icon_of_a_bpmn_collaboration() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("collaboration.bpmn");
+    let output = temporary.path().join("out");
+    let shape = |element: &str, x: u32, y: u32, width: u32, height: u32, rest: &str| {
+        format!(
+            r#"<di:BPMNShape id="{element}_di" {}{rest}><dc:Bounds x="{x}" y="{y}" width="{width}" height="{height}"/></di:BPMNShape>"#,
+            if element == "nothing" {
+                String::new()
+            } else {
+                format!("bpmnElement=\"{element}\"")
+            }
+        )
+    };
+    let edge = |element: &str, from: (u32, u32), to: (u32, u32)| {
+        format!(
+            r#"<di:BPMNEdge id="{element}_di" bpmnElement="{element}"><w:waypoint x="{}" y="{}"/><w:waypoint x="{}" y="{}"/></di:BPMNEdge>"#,
+            from.0, from.1, to.0, to.1
+        )
+    };
+    let shapes = [
+        shape("buyer", 0, 0, 900, 200, " isHorizontal=\"true\""),
+        shape("seller", 0, 300, 900, 120, " isHorizontal=\"true\""),
+        shape("wait", 100, 80, 36, 36, ""),
+        shape("task", 300, 60, 120, 80, ""),
+        shape("order", 500, 20, 36, 50, ""),
+        shape("note", 600, 20, 160, 50, ""),
+        shape("sent", 700, 80, 36, 36, ""),
+        shape("nothing", 800, 80, 36, 36, ""),
+    ]
+    .concat();
+    let edges = [
+        edge("flow", (136, 98), (300, 98)),
+        edge("request", (360, 140), (360, 300)),
+        edge("remark", (420, 60), (600, 45)),
+    ]
+    .concat();
+    fs::write(
+        &input,
+        format!(
+            r#"<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:w="http://www.omg.org/spec/DD/20100524/DI"><collaboration id="c"><participant id="buyer" name="Buyer" processRef="p"/><participant id="seller" name="Seller"/><messageFlow id="request" name="Purchase order" sourceRef="task" targetRef="seller"/></collaboration><process id="p"><intermediateCatchEvent id="wait" name="Two days"><timerEventDefinition id="t"/></intermediateCatchEvent><task id="task" name="Place the order"/><endEvent id="sent"><messageEventDefinition id="m"/></endEvent><dataObjectReference id="order" name="Order form"/><textAnnotation id="note"><text>Above 1000 needs approval</text></textAnnotation><sequenceFlow id="flow" sourceRef="wait" targetRef="task"/><association id="remark" sourceRef="task" targetRef="note"/></process><di:BPMNDiagram id="d"><di:BPMNPlane id="plane" bpmnElement="c">{shapes}{edges}</di:BPMNPlane></di:BPMNDiagram></definitions>"#
+        ),
+    )
+    .unwrap();
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    // The one shape that names no element is left out, not the whole file.
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.warnings[0].contains("name no model element"));
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for text in [
+        "Buyer",
+        "Seller",
+        "Purchase order",
+        "Order form",
+        "approval",
+    ] {
+        assert!(svg.contains(text), "no {text}: {svg}");
+    }
+    for role in [
+        "bpmn:message-flow",
+        "bpmn:association",
+        "dataObjectReference",
+        "textAnnotation",
+        "bpmn:timerEventDefinition",
+        "bpmn:messageEventDefinition",
+        "bpmn:intermediate-event-marker",
+    ] {
+        assert!(
+            svg.contains(&format!("data-semantic-role=\"{role}\"")),
+            "no {role}: {svg}"
+        );
+    }
+    // The page takes the size of the diagram.
+    assert!(svg.contains("viewBox=\"0 0 948 468\""), "{svg}");
+}
+
+#[test]
 fn converts_dmn_15_decision_tables_as_inert_rule_rows() {
     let temporary = TempDir::new().unwrap();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample_dmn.dmn");
