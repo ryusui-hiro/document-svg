@@ -134,6 +134,7 @@ falsified never-stops: 2 case(s) varying x-dropout; minimal case-0020: x-dropout
 
 ## 関連ページ {#related}
 
+- [図面からロボット用の正解ラベル付き画像を作る](labelled-images.md): 学習用の場面、マスク、検品済みの画像。
 - [失敗の仮説を試す](failure-hypotheses.md): 記録された失敗についてのモデルの仮説を、この変数で試す。
 - [図面からのシミュレーションテスト](simtest.md): 各ケースを判定する契約、アダプター、期待。
 - [平面図からロボットの地図へ](spatial.md): 校正した図面、座標枠、単位。

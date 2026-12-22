@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/labelled-images-1.0.schema.json",
+  "title": "Generated pictures",
+  "description": "Written by the caller for docsvg labelled prepare: which picture is of which scene, and how it was made.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "images"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/labelled-images"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file",
+          "scene",
+          "generator"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "1 to 64 letters, digits, '-', '_' or '.'."
+          },
+          "file": {
+            "type": "string",
+            "description": "Relative to this file."
+          },
+          "scene": {
+            "type": "string"
+          },
+          "generator": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "model"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "seed": {
+                "type": "string"
+              },
+              "run_id": {
+                "type": "string"
+              },
+              "terms": {
+                "type": "string",
+                "description": "The name of the terms its pictures are used under."
+              }
+            },
+            "description": "As the caller recorded it."
+          }
+        }
+      }
+    }
+  }
+}

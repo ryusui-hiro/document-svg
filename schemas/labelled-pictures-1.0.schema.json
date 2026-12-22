@@ -1,0 +1,305 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/labelled-pictures-1.0.schema.json",
+  "title": "Pictures to inspect",
+  "description": "pictures.json of docsvg labelled prepare.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "plan_sha256",
+    "scenes_sha256",
+    "drawing",
+    "pictures",
+    "unusable",
+    "notes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/labelled-pictures"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "plan_sha256": {
+      "type": "string"
+    },
+    "scenes_sha256": {
+      "type": "string"
+    },
+    "drawing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      }
+    },
+    "pictures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "scene",
+          "changes",
+          "file",
+          "sha256",
+          "mask_file",
+          "mask_sha256",
+          "width",
+          "height",
+          "regions",
+          "conditions",
+          "generated_sha256",
+          "generator"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scene": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "description": "One change from the drawing, in its user units.",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "do",
+                    "id",
+                    "by"
+                  ],
+                  "properties": {
+                    "do": {
+                      "const": "move"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "do",
+                    "a",
+                    "b"
+                  ],
+                  "properties": {
+                    "do": {
+                      "const": "swap"
+                    },
+                    "a": {
+                      "type": "string"
+                    },
+                    "b": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "do",
+                    "id"
+                  ],
+                  "properties": {
+                    "do": {
+                      "const": "remove"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "do",
+                    "id",
+                    "name",
+                    "rect"
+                  ],
+                  "properties": {
+                    "do": {
+                      "const": "add"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "rect": {
+                      "type": "array",
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "x, y, width, height"
+                    },
+                    "fill": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "file": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "mask_file": {
+            "type": "string"
+          },
+          "mask_sha256": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "regions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "region_id",
+                "name",
+                "value",
+                "present",
+                "bbox_pixels"
+              ],
+              "properties": {
+                "region_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The mask's pixel value, the same in every scene."
+                },
+                "present": {
+                  "type": "boolean",
+                  "description": "False when the scene leaves it out: its old place must not show it."
+                },
+                "bbox_pixels": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "Left, top, width, height."
+                }
+              }
+            }
+          },
+          "conditions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "generated_sha256": {
+            "type": "string",
+            "description": "Of the picture as the model made it."
+          },
+          "generator": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "model"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "seed": {
+                "type": "string"
+              },
+              "run_id": {
+                "type": "string"
+              },
+              "terms": {
+                "type": "string",
+                "description": "The name of the terms its pictures are used under."
+              }
+            },
+            "description": "As the caller recorded it."
+          }
+        }
+      }
+    },
+    "unusable": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

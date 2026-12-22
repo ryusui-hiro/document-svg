@@ -149,6 +149,7 @@ let candidates = generate_candidates(&svg, &set, &mut MyModel, &styles, None)?;
 
 ## 関連ページ {#related}
 
+- [図面からロボット用の正解ラベル付き画像を作る](labelled-images.md): 学習用の場面、マスク、検品済みの画像。
 - [AI プロンプト向けの SVG](ai.md): モデルが書いた SVG のための `check`、`render_svg` などのツール。
 - [コマンドライン](cli.md): ほかのコマンドとオプションのすべて。
 - [画像を SVG に](images.md): 逆向き、画像から SVG のパスへ。

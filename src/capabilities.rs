@@ -445,6 +445,7 @@ mod tests {
             "demonstration_drafts",
             "defect_scouting",
             "motion_fit",
+            "labelled_images",
             "map_update",
             "convert_path",
         ] {

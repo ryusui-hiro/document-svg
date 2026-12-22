@@ -708,6 +708,7 @@ GUIDE_GROUPS = [
                 ("scout", "guide-scout.html"),
                 ("action-sketches", "guide-action-sketches.html"),
                 ("conditions", "guide-conditions.html"),
+                ("labelled-images", "guide-labelled-images.html"),
                 ("templates", "guide-templates.html"), ("ci", "guide-ci.html"),
                 ("format-plugins", "guide-format-plugins.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html"),

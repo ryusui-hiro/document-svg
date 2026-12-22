@@ -1403,6 +1403,37 @@ fn operation_specs() -> Vec<OperationSpec> {
                 Some("only from the docsvg motion fit command; `docsvg mcp` has no tool for it"),
             ],
         },
+        OperationSpec {
+            id: "labelled_images",
+            inputs: &["labelled_plan", "svg", "png", "jpeg", "labelled_inspection"],
+            outputs: &[
+                "svg",
+                "png",
+                "labelled_context",
+                "labelled_dataset",
+                "labelled_agreement",
+            ],
+            entry: [
+                Some("document_svg::labelled::scenes / picture / context / collect / agreement"),
+                None,
+                None,
+                None,
+                Some("docsvg labelled scenes|prepare|collect|agreement|schema"),
+                None,
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "the masks come from the drawing, not from the generated picture, so a label is only as right as the inspection of the picture; whether a changed layout can happen is not checked, and no model is called",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some("only from the docsvg labelled command; `docsvg mcp` has no tool for it"),
+            ],
+        },
     ]
 }
 
