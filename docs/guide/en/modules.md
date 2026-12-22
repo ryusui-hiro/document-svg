@@ -27,6 +27,7 @@ src/
     sdk/compare.rs  compare_cli.rs            several models' annotations compared by place
     sdk/remarks.rs  remarks_cli.rs            meeting recording remarks placed by frames and quotes
     binding/  binding_cli.rs                  field observations bound to drawing elements
+    robotlog/  robotlog_cli.rs                robot recordings read as video, findings placed on a plan
     deck/  deck_cli.rs                        approval decks checked page by page
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
@@ -72,6 +73,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/fabrication/` | `docsvg fabricate`: closed outlines from SVG or DXF in real units, checked, extruded into a plate with through holes by recorded operations, written as STL, OBJ, DXF and a preview, and read back |
 | `src/spatial/` | `docsvg spatial`: SVG or DXF floor plans calibrated to metres by control points or a declared unit and scale, regions picked by id, group or layer, rasterised to a Nav2 occupancy map (PGM + map_server YAML), keepout mask and zones file, and read back by an independent reader |
 | `src/spatial_cli.rs` | The `docsvg spatial` subcommands (`map`, `verify`, `locate`, `overlay`, `schema`) |
+| `src/robotlog/` | `docsvg robotlog`: ROS 2 recordings without ROS. `mcap.rs` reads the container (chunks, compression, checksums, one pass with the SHA-256), `cdr.rs` the five message types, `mod.rs` the clock, the frames with their time difference and the poses, `findings.rs` a model's findings placed on the calibrated drawing |
+| `src/robotlog_cli.rs` | The `docsvg robotlog` subcommands (`topics`, `read`, `findings`, `schema`) |
 | `src/diagram/` | Graphviz DOT, Mermaid, D2, PlantUML and Excalidraw, with a layered layout |
 | `src/cad/` | DXF, DWG, STEP, SXF (P21 and SFC) drawings in `sxf/`, IGES, IFC, meshes, PCB, G-code and simulation formats, and CAD output for `reverse` |
 | `src/geospatial/` | GeoJSON, Shapefile, GeoPackage, KML, GPX and other GIS formats; the bounded XML tree `xml_tree.rs` |

@@ -1,0 +1,19 @@
+{
+  "description": "One synthetic drive (fn drive in tests/robotlog.rs: 22 grey JPEG pictures and 13 poses), stored five ways by the MCAP project's own Rust writer. No real robot, place or person.",
+  "writer": "crate mcap 0.26.0 (MIT), https://github.com/foxglove/mcap; not a dependency of this repository",
+  "options": {
+    "drive-zstd.mcap": "WriteOptions::new().compression(Some(Compression::Zstd))",
+    "drive-lz4.mcap": "WriteOptions::new().compression(Some(Compression::Lz4))",
+    "drive-none.mcap": "WriteOptions::new().compression(None)",
+    "drive-flat.mcap": "WriteOptions::new().use_chunks(false)",
+    "drive-bare.mcap": "WriteOptions::new().emit_summary_records(false)"
+  },
+  "profile": "ros2",
+  "sha256": {
+    "drive-bare.mcap": "7b869e194338ca88c58401963e1fdf3884d1f3cb02982f7712f9b4e662afaf7a",
+    "drive-flat.mcap": "ab4642babb3a13cf140ad3ce49acae48106ee45b8b7cb518cba0d0f83795a855",
+    "drive-lz4.mcap": "1379db4794648b78104393b786f46769a7854dbfd822f6e6dfb6f5b7af5e4690",
+    "drive-none.mcap": "90a7144cd8861c8c268c9031c65e40acd5e35a65073b8a035dff0fd0d5eca7ee",
+    "drive-zstd.mcap": "073520247a5fc437fc0b818b37d35060de0b2d668a6e0de1e6ade619c42ea1d6"
+  }
+}

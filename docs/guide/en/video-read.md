@@ -164,3 +164,4 @@ This was built from the published description of `video_read` and checked with r
 - [SVG for AI prompts](ai.md#code-media): SVG that moves and speaks as code, and `play_media`.
 - [The docsvg tools from the OpenAI Responses API](responses-api.md): the bridge, what leaves your computer and the call log.
 - [Annotations](annotations.md): the annotation contract, `TimeRangeSelector` and review.
+- [Robot recordings on the floor plan](robotlog.md): the same read request, answered from a robot's camera recording.

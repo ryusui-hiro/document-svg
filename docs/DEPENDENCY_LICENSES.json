@@ -2411,6 +2411,18 @@
       ]
     },
     {
+      "name": "lz4_flex",
+      "version": "0.14.2",
+      "license": "MIT",
+      "source": "https://crates.io/crates/lz4_flex/0.14.2",
+      "notice_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "0982c33390159842ecce8e9d6ce2e5e39961fe0e0ffbb2eec39c9ba46db6db10"
+        }
+      ]
+    },
+    {
       "name": "mail-parser",
       "version": "0.11.9",
       "license": "Apache-2.0 OR MIT",
@@ -3279,6 +3291,18 @@
       ]
     },
     {
+      "name": "ruzstd",
+      "version": "0.9.1",
+      "license": "MIT",
+      "source": "https://crates.io/crates/ruzstd/0.9.1",
+      "notice_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "d715eb0d9cfe1cc0cc22577e387436aa568b31ca272a7c837004dc0cdde925b5"
+        }
+      ]
+    },
+    {
       "name": "safe-transmute",
       "version": "0.11.3",
       "license": "MIT",
@@ -4043,6 +4067,18 @@
         {
           "path": "LICENSE",
           "sha256": "898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1"
+        }
+      ]
+    },
+    {
+      "name": "twox-hash",
+      "version": "2.1.5",
+      "license": "MIT",
+      "source": "https://crates.io/crates/twox-hash/2.1.5",
+      "notice_files": [
+        {
+          "path": "LICENSE.txt",
+          "sha256": "f59bcb1c02654665f78a5f290bae76b6358137675f6459f51e6d474a4623d8ea"
         }
       ]
     },
@@ -5819,7 +5855,7 @@
     }
   ],
   "lockfiles": {
-    "Cargo.lock": "06913c0146f57a4ab786d5fd561dc106040d2eb17538837905d70baf1abf53fd",
+    "Cargo.lock": "f219c0e5336400db9552d3a4a10d157bd4dc510df6a14febbb8c7f32ebb5d530",
     "bindings/node/package-lock.json": "5afefa04f88874d3a77d1529a6fcd76730d923e787d6e626f77beead2562658f"
   }
 }

@@ -258,3 +258,4 @@ global_costmap:
 - [CAD、PCB 与 3D](cad.md): 把 DXF、DWG 等 CAD 文件显示为 SVG。
 - [用于 AI 提示词的 SVG](ai.md#assistants): `docsvg mcp` 的工具，包括 `spatial_map`。
 - [命令行](cli.md): 所有 `docsvg` 命令。
+- [把机器人录制放到平面图上](robotlog.md): 读取带位置的机器人相机录制，并用此地图把发现放到图纸上。
