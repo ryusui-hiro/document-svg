@@ -19,6 +19,8 @@
 
 **[完整安装指南](https://ryusui-hiro.github.io/document-svg/zh/installation.html)** · [文档](https://ryusui-hiro.github.io/document-svg/zh/docs.html) · [实践示例](https://ryusui-hiro.github.io/document-svg/zh/examples.html)
 
+**今后的方向：** [目标与路线图（英文、日文）](https://github.com/ryusui-hiro/document-svg/discussions/794) · [看板（英文）](https://github.com/users/ryusui-hiro/projects/3)
+
 > **[了解 document-svg 的实际用法](https://document-svg-guide.genialzebra5.chatgpt.site/zh/)** — 查看真实转换效果，了解适合你的应用场景，并按步骤开始使用。
 >
 > 提供[简体中文](https://document-svg-guide.genialzebra5.chatgpt.site/zh/)、[English](https://document-svg-guide.genialzebra5.chatgpt.site/en/)和[日本語](https://document-svg-guide.genialzebra5.chatgpt.site/)版本。
