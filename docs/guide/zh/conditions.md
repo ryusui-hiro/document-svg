@@ -149,6 +149,7 @@ let candidates = generate_candidates(&svg, &set, &mut MyModel, &styles, None)?;
 
 ## 相关页面 {#related}
 
+- [从图纸制作机器人用的带标签图像](labelled-images.md)：用于训练的场景、掩码和经过检查的图像。
 - [用于 AI 提示词的 SVG](ai.md)：针对模型所写 SVG 的 `check`、`render_svg` 等工具。
 - [命令行](cli.md)：其他所有命令和选项。
 - [图像转 SVG](images.md)：反方向，从图像到 SVG 路径。

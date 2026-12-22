@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/labelled-agreement-1.0.schema.json",
+  "title": "How often models judge as a person does",
+  "description": "Printed by docsvg labelled agreement.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "pictures_sha256",
+    "person_inspected",
+    "models",
+    "notes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/labelled-agreement"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "pictures_sha256": {
+      "type": "string"
+    },
+    "person_inspected": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider",
+          "model",
+          "prompt_version",
+          "regions",
+          "pictures",
+          "disagreements"
+        ],
+        "properties": {
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prompt_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "regions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "compared",
+              "agreed",
+              "passed_wrongly",
+              "refused_wrongly",
+              "rate"
+            ],
+            "properties": {
+              "compared": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "agreed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "passed_wrongly": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The person refused it and the model let it pass."
+              },
+              "refused_wrongly": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "pictures": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "compared",
+              "agreed",
+              "passed_wrongly",
+              "refused_wrongly",
+              "rate"
+            ],
+            "properties": {
+              "compared": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "agreed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "passed_wrongly": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The person refused it and the model let it pass."
+              },
+              "refused_wrongly": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "disagreements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "picture_id",
+                "region_id",
+                "person",
+                "model"
+              ],
+              "properties": {
+                "picture_id": {
+                  "type": "string"
+                },
+                "region_id": {
+                  "type": "string"
+                },
+                "person": {
+                  "enum": [
+                    "match",
+                    "wrong",
+                    "missing",
+                    "unclear"
+                  ]
+                },
+                "model": {
+                  "enum": [
+                    "match",
+                    "wrong",
+                    "missing",
+                    "unclear"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

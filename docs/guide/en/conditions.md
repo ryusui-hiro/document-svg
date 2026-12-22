@@ -149,6 +149,7 @@ let candidates = generate_candidates(&svg, &set, &mut MyModel, &styles, None)?;
 
 ## Related pages {#related}
 
+- [Make labelled pictures for a robot from a drawing](labelled-images.md): scenes, masks and inspected pictures for training.
 - [SVG for AI prompts](ai.md): `check`, `render_svg` and the other tools for SVG a model writes.
 - [Command line](cli.md): every other command and option.
 - [Images to SVG](images.md): the other direction, from a picture to SVG paths.

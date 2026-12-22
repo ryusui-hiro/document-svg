@@ -42,6 +42,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) use asset::{Action as TagAction, rewrite as rewrite_tags};
 pub use asset::{AssetInfo, recolor, replace_text};
 pub use lottie::export_lottie;
 pub use smil::export_svg;

@@ -16,6 +16,7 @@ mod fwtrace_cli;
 mod goal_cli;
 mod grounding_cli;
 mod kernel_eval_cli;
+mod labelled_cli;
 mod layered_cli;
 mod mcp_cli;
 mod motion_cli;
@@ -1195,6 +1196,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg demonstration".into();
         return demonstration_cli::run(demonstration_cli::DemonstrationCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "labelled") {
+        arguments.remove(1);
+        arguments[0] = "docsvg labelled".into();
+        return labelled_cli::run(labelled_cli::LabelledCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "scout") {
         arguments.remove(1);
         arguments[0] = "docsvg scout".into();
