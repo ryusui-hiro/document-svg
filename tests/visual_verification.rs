@@ -1126,8 +1126,8 @@ fn test_visual_rendering_mermaid_pie_class_state_and_er() -> Result<(), Box<dyn 
         (
             "class.mmd",
             "classDiagram\n  Animal <|-- Duck\n  Duck : +swim()\n",
-            &["Animal", "Duck"][..],
-            2,
+            &["Animal", "Duck", "+swim()"][..],
+            0,
         ),
         (
             "state.mmd",
@@ -1138,8 +1138,8 @@ fn test_visual_rendering_mermaid_pie_class_state_and_er() -> Result<(), Box<dyn 
         (
             "er.mmd",
             "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n",
-            &["CUSTOMER", "ORDER", "places (||--o{)"][..],
-            1,
+            &["CUSTOMER", "ORDER", "places"][..],
+            0,
         ),
     ];
     for (name, source, expected, warning_count) in cases {

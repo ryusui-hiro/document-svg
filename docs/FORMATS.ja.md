@@ -106,7 +106,7 @@
 | | `.puml`, `.plantuml` | **A** | - | PlantUMLテキストダイアグラム（シーケンス図・参加者・メッセージ・ライフライン・一般グラフ）。 |
 | | `.d2` | **A** | - | D2宣言型アーキテクチャ図（シェイプ宣言・方向付きエッジ・ラベル・グリッド配置）。 |
 | | `.dot`, `.gv` | **A** | **A** / **C** | Graphviz階層DAGレイアウト。`graph`/`digraph`（`strict`も）、入れ子・無名subgraph（エッジ端も）、`node`/`edge`/`graph`属性文、ポート、引用・HTML ID、`//`・`/* */`・`#`コメントを読みます。`rankdir`などのレイアウト属性は描画に反映しません。<br>逆: メタデータ復元(**A**)またはテキスト・矢印からのトポロジー推定(**C**)。 |
-| | `.mmd`, `.mermaid` | **A** | **A** / **C** | フローチャート・シーケンス図。<br>逆: メタデータ復元(**A**)またはヒューリスティック抽出(**C**)。 |
+| | `.mmd`, `.mermaid` | **A** | **A** / **C** | フローチャート、シーケンス図、クラス図、状態遷移図、ER図、円グラフ。クラスとエンティティはメンバー・属性を、関係はUMLの端の記号・カラスの足・多重度を描画。<br>逆: メタデータ復元(**A**)またはヒューリスティック抽出(**C**)。 |
 | **CAD / CAM / 3D** | `.dxf` | **A** | **A** | ASCIIおよびBinary DXFの2D/3Dエンティティ。順: 2D/3Dエンティティ。<br>逆: SVGパス・テキストをAutoCAD R12 DXFへ直接マッピング。 |
 | | `.gbr`, `.gerber`, `.gtl`, `.gbl`, `.gts`, `.gbs`, `.gto`, `.gbo`, `.gko`, `.gm1`, `.gm2` | **A** | **A** | プリント基板RS-274Xアパーチャ・フラッシュ（全標準レイヤー拡張子に対応）。<br>逆: CAMフォトプロッターコマンド生成。 |
 | | `.kicad_pcb` | **A** | - | KiCad board S-expressionをミリメートル座標の2D previewへ変換します。trace/arc/via、common pad、Edge.Cuts、board/footprint graphicと保存済みfilled zoneを描画。image、3D model、custom pad、複雑なcurve、non-unit scale footprint、DRC、zone再計算は行わず、回転textは水平表示します。 |
