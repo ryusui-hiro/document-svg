@@ -707,7 +707,7 @@ GUIDE_GROUPS = [
                 ("templates", "guide-templates.html"), ("ci", "guide-ci.html"),
                 ("format-plugins", "guide-format-plugins.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html"),
-                 ("fabrication", "guide-fabrication.html"), ("spatial", "guide-spatial.html"),
+                 ("fabrication", "guide-fabrication.html"), ("spatial", "guide-spatial.html"), ("robotlog", "guide-robotlog.html"),
                  ("work-plans", "guide-work-plans.html")]),
     ("recipes", [("recipes", "recipes.html"), ("recipe-fastapi", "recipe-fastapi.html"),
                  ("recipe-flask", "recipe-flask.html"), ("recipe-node-server", "recipe-node-server.html"),

@@ -258,3 +258,4 @@ Warnings (`calibration-unverified`, `calibration-unbound` when `source_sha256` i
 - [CAD, PCB and 3D](cad.md): Viewing DXF, DWG and other CAD files as SVG.
 - [SVG for AI prompts](ai.md#assistants): The `docsvg mcp` tools, including `spatial_map`.
 - [Command line](cli.md): Every `docsvg` command.
+- [Robot recordings on the floor plan](robotlog.md): a robot's camera recording read with positions, and findings placed on this map.

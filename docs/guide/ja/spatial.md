@@ -258,3 +258,4 @@ global_costmap:
 - [CAD、PCB、3D](cad.md): DXF、DWG などの CAD ファイルを SVG で見る。
 - [AI プロンプト向けの SVG](ai.md#assistants): `spatial_map` を含む `docsvg mcp` のツール。
 - [コマンドライン](cli.md): `docsvg` のすべてのコマンド。
+- [ロボットの記録を平面図に置く](robotlog.md): ロボットのカメラの記録を位置付きで読み、所見をこの地図で図面に置く。

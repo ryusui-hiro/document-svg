@@ -106,6 +106,10 @@ getrandom = { version = "0.4.3", features = ["wasm_js"] }
 web-time = "1.1.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Compressed chunks of MCAP robot logs (`docsvg robotlog`). Both decode only,
+# in safe Rust.
+lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-decode", "frame"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # Bearer tokens and session ids for `docsvg mcp --transport http`; already
 # in the build through tempfile.
 getrandom = "0.4.3"

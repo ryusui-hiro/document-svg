@@ -27,6 +27,7 @@ src/
     sdk/compare.rs  compare_cli.rs            several models' annotations compared by place
     sdk/remarks.rs  remarks_cli.rs            meeting recording remarks placed by frames and quotes
     binding/  binding_cli.rs                  绑定到图纸元素的现场观测
+    robotlog/  robotlog_cli.rs                robot recordings read as video, findings placed on a plan
     deck/  deck_cli.rs                        approval decks checked page by page
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
@@ -72,6 +73,8 @@ src/
 | `src/fabrication/` | `docsvg fabricate`：以真实单位提取 SVG 或 DXF 的闭合轮廓并检查，按记录的操作挤出为带通孔的板，写出 STL、OBJ、DXF 和预览，并读回检查 |
 | `src/spatial/` | `docsvg spatial`：用控制点或声明的单位和比例把 SVG 或 DXF 平面图标定为米，按 ID、分组或图层选出区域，栅格化为 Nav2 占用栅格地图（PGM 与 map_server YAML）、禁行掩码和区域文件，并用独立的读取器读回 |
 | `src/spatial_cli.rs` | `docsvg spatial` 子命令（`map`、`verify`、`locate`、`overlay`、`schema`） |
+| `src/robotlog/` | `docsvg robotlog`：不需要 ROS 读取 ROS 2 录制。`mcap.rs` 读取容器（数据块、压缩、校验和，一次通读并计算 SHA-256），`cdr.rs` 读取五种消息，`mod.rs` 负责时钟选择、带时间差的帧和位姿，`findings.rs` 把模型的发现放到已标定的图纸上 |
+| `src/robotlog_cli.rs` | `docsvg robotlog` 子命令（`topics`、`read`、`findings`、`schema`） |
 | `src/diagram/` | Graphviz DOT、Mermaid、D2、PlantUML 和 Excalidraw，使用分层布局 |
 | `src/cad/` | DXF、DWG、STEP、SXF (P21 与 SFC) 图纸（`sxf/`）、IGES、IFC、网格、PCB、G-code 和仿真格式，以及供 `reverse` 使用的 CAD 输出 |
 | `src/geospatial/` | GeoJSON、Shapefile、GeoPackage、KML、GPX 和其他 GIS 格式；有上限的 XML 树 `xml_tree.rs` |

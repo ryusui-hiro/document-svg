@@ -673,32 +673,7 @@ impl VideoSource {
         limits: &VideoLimits,
     ) -> Result<Vec<f64>, MotionError> {
         self.check_interval(start, end)?;
-        if !(fps.is_finite() && fps > 0.0 && fps <= limits.max_fps) {
-            return Err(MotionError::Limit(format!(
-                "frames.fps is above 0 and at most {}; {fps} was asked for",
-                limits.max_fps
-            )));
-        }
-        let span = (end - start) * fps;
-        let count = (span - 1e-9).ceil().max(1.0);
-        if count > limits.max_frames as f64 {
-            return Err(MotionError::Limit(format!(
-                "{start} to {end} s at {fps} fps is {count} frames; at most {} are returned per read. Ask for a shorter interval or a lower fps",
-                limits.max_frames
-            )));
-        }
-        let mut times = Vec::with_capacity(count as usize);
-        for i in 0..count as usize {
-            let t = ((start + i as f64 / fps) * 1e6).round() / 1e6;
-            if t >= end {
-                break;
-            }
-            if times.last().is_some_and(|last| t <= *last) {
-                continue;
-            }
-            times.push(t);
-        }
-        Ok(times)
+        sample_times(start, end, fps, limits)
     }
 
     fn check_interval(&self, start: f64, end: f64) -> Result<(), MotionError> {
@@ -757,7 +732,12 @@ impl VideoSource {
         let plan = match &request.frames {
             Some(frames) => Some((
                 self.frame_times(start, end, frames.fps, limits)?,
-                self.layout(frames, limits)?,
+                frame_layout(
+                    [self.reference.width, self.reference.height],
+                    frames,
+                    limits,
+                    &self.limits,
+                )?,
             )),
             None => None,
         };
@@ -824,97 +804,6 @@ impl VideoSource {
             frames,
             wav: audio.map(|(_, wav)| wav),
             record,
-        })
-    }
-
-    /// The pixel size and placement of frames.
-    fn layout(&self, frames: &FrameRequest, limits: &VideoLimits) -> Result<Layout, MotionError> {
-        let (w, h) = (
-            f64::from(self.reference.width),
-            f64::from(self.reference.height),
-        );
-        let crop = match frames.crop {
-            None => None,
-            Some(crop) => {
-                let numbers = [crop.x, crop.y, crop.width, crop.height];
-                if numbers.iter().any(|n| !n.is_finite())
-                    || crop.x < 0.0
-                    || crop.y < 0.0
-                    || crop.width <= 0.0
-                    || crop.height <= 0.0
-                    || crop.x + crop.width > w + 1e-6
-                    || crop.y + crop.height > h + 1e-6
-                {
-                    return Err(invalid(format!(
-                        "frames.crop {} {} {} {} is not inside the {} × {} source pixels (top-left origin, width and height above 0)",
-                        crop.x,
-                        crop.y,
-                        crop.width,
-                        crop.height,
-                        self.reference.width,
-                        self.reference.height
-                    )));
-                }
-                Some(crop)
-            }
-        };
-        let region = crop.unwrap_or(Crop {
-            x: 0.0,
-            y: 0.0,
-            width: w,
-            height: h,
-        });
-        let follow = |side: u32, along: f64, across: f64| -> u32 {
-            (f64::from(side) * across / along)
-                .round()
-                .clamp(1.0, f64::from(u32::MAX)) as u32
-        };
-        let size = frames.size.unwrap_or_default();
-        let (width, height) = match (size.width, size.height) {
-            (Some(width), Some(height)) => (width, height),
-            (Some(width), None) => (width, follow(width, region.width, region.height)),
-            (None, Some(height)) => (follow(height, region.height, region.width), height),
-            (None, None) => (
-                (region.width.round().max(1.0)) as u32,
-                (region.height.round().max(1.0)) as u32,
-            ),
-        };
-        if width > limits.max_frame_dimension
-            || height > limits.max_frame_dimension
-            || u64::from(width) * u64::from(height) > limits.max_frame_pixels
-            || width > self.limits.max_dimension
-            || height > self.limits.max_dimension
-            || u64::from(width) * u64::from(height) > self.limits.max_pixels
-        {
-            return Err(MotionError::Limit(format!(
-                "a {width} × {height} frame is over the limit of {} pixels a side and {} pixels; it is refused rather than made smaller",
-                limits.max_frame_dimension.min(self.limits.max_dimension),
-                limits.max_frame_pixels.min(self.limits.max_pixels)
-            )));
-        }
-        // The whole frame at a width-led size is drawn exactly as `docsvg
-        // motion frames --width` draws it.
-        let whole = crop.is_none()
-            && (size.width.is_none() || size.height.is_none() || height == follow(width, w, h));
-        let scale = (f64::from(width) / region.width).min(f64::from(height) / region.height);
-        let content = [
-            (f64::from(width) - region.width * scale) / 2.0,
-            (f64::from(height) - region.height * scale) / 2.0,
-            region.width * scale,
-            region.height * scale,
-        ];
-        Ok(Layout {
-            width,
-            height,
-            crop,
-            region,
-            scale,
-            content_box: if whole {
-                [0.0, 0.0, f64::from(width), f64::from(height)]
-            } else {
-                content
-            },
-            whole,
         })
     }
 
@@ -1075,19 +964,142 @@ fn root_view_box(svg: &str) -> Option<[f64; 4]> {
     }
 }
 
+/// The seconds of `[start, end)` at `fps`, from `start` on.
+pub(crate) fn sample_times(
+    start: f64,
+    end: f64,
+    fps: f64,
+    limits: &VideoLimits,
+) -> Result<Vec<f64>, MotionError> {
+    if !(fps.is_finite() && fps > 0.0 && fps <= limits.max_fps) {
+        return Err(MotionError::Limit(format!(
+            "frames.fps is above 0 and at most {}; {fps} was asked for",
+            limits.max_fps
+        )));
+    }
+    let span = (end - start) * fps;
+    let count = (span - 1e-9).ceil().max(1.0);
+    if count > limits.max_frames as f64 {
+        return Err(MotionError::Limit(format!(
+            "{start} to {end} s at {fps} fps is {count} frames; at most {} are returned per read. Ask for a shorter interval or a lower fps",
+            limits.max_frames
+        )));
+    }
+    let mut times = Vec::with_capacity(count as usize);
+    for i in 0..count as usize {
+        let t = ((start + i as f64 / fps) * 1e6).round() / 1e6;
+        if t >= end {
+            break;
+        }
+        if times.last().is_some_and(|last| t <= *last) {
+            continue;
+        }
+        times.push(t);
+    }
+    Ok(times)
+}
+
+/// The pixel size and placement of frames.
+pub(crate) fn frame_layout(
+    reference: [u32; 2],
+    frames: &FrameRequest,
+    limits: &VideoLimits,
+    drawing: &Limits,
+) -> Result<Layout, MotionError> {
+    let (w, h) = (f64::from(reference[0]), f64::from(reference[1]));
+    let crop = match frames.crop {
+        None => None,
+        Some(crop) => {
+            let numbers = [crop.x, crop.y, crop.width, crop.height];
+            if numbers.iter().any(|n| !n.is_finite())
+                || crop.x < 0.0
+                || crop.y < 0.0
+                || crop.width <= 0.0
+                || crop.height <= 0.0
+                || crop.x + crop.width > w + 1e-6
+                || crop.y + crop.height > h + 1e-6
+            {
+                return Err(invalid(format!(
+                    "frames.crop {} {} {} {} is not inside the {} × {} source pixels (top-left origin, width and height above 0)",
+                    crop.x, crop.y, crop.width, crop.height, reference[0], reference[1]
+                )));
+            }
+            Some(crop)
+        }
+    };
+    let region = crop.unwrap_or(Crop {
+        x: 0.0,
+        y: 0.0,
+        width: w,
+        height: h,
+    });
+    let follow = |side: u32, along: f64, across: f64| -> u32 {
+        (f64::from(side) * across / along)
+            .round()
+            .clamp(1.0, f64::from(u32::MAX)) as u32
+    };
+    let size = frames.size.unwrap_or_default();
+    let (width, height) = match (size.width, size.height) {
+        (Some(width), Some(height)) => (width, height),
+        (Some(width), None) => (width, follow(width, region.width, region.height)),
+        (None, Some(height)) => (follow(height, region.height, region.width), height),
+        (None, None) => (
+            (region.width.round().max(1.0)) as u32,
+            (region.height.round().max(1.0)) as u32,
+        ),
+    };
+    if width > limits.max_frame_dimension
+        || height > limits.max_frame_dimension
+        || u64::from(width) * u64::from(height) > limits.max_frame_pixels
+        || width > drawing.max_dimension
+        || height > drawing.max_dimension
+        || u64::from(width) * u64::from(height) > drawing.max_pixels
+    {
+        return Err(MotionError::Limit(format!(
+            "a {width} × {height} frame is over the limit of {} pixels a side and {} pixels; it is refused rather than made smaller",
+            limits.max_frame_dimension.min(drawing.max_dimension),
+            limits.max_frame_pixels.min(drawing.max_pixels)
+        )));
+    }
+    // The whole frame at a width-led size is drawn exactly as `docsvg
+    // motion frames --width` draws it.
+    let whole = crop.is_none()
+        && (size.width.is_none() || size.height.is_none() || height == follow(width, w, h));
+    let scale = (f64::from(width) / region.width).min(f64::from(height) / region.height);
+    let content = [
+        (f64::from(width) - region.width * scale) / 2.0,
+        (f64::from(height) - region.height * scale) / 2.0,
+        region.width * scale,
+        region.height * scale,
+    ];
+    Ok(Layout {
+        width,
+        height,
+        crop,
+        region,
+        scale,
+        content_box: if whole {
+            [0.0, 0.0, f64::from(width), f64::from(height)]
+        } else {
+            content
+        },
+        whole,
+    })
+}
+
 /// Where frames are drawn.
-struct Layout {
-    width: u32,
-    height: u32,
-    crop: Option<Crop>,
+pub(crate) struct Layout {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) crop: Option<Crop>,
     /// The crop, or the whole source.
-    region: Crop,
+    pub(crate) region: Crop,
     /// Output pixels per source pixel.
-    scale: f64,
+    pub(crate) scale: f64,
     /// Where the region lands in the frame: x, y, width, height in pixels.
-    content_box: [f64; 4],
+    pub(crate) content_box: [f64; 4],
     /// The whole frame at the source's own shape: drawn as `motion frames`.
-    whole: bool,
+    pub(crate) whole: bool,
 }
 
 /// One returned frame.

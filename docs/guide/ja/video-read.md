@@ -164,3 +164,4 @@ let read = source.read(&request, &VideoLimits::default(), &Cancel::new())?;
 - [AI プロンプト向けの SVG](ai.md#code-media): 動きと音をコードで持つ SVG と `play_media`。
 - [OpenAI Responses API から docsvg のツールを使う](responses-api.md): 橋渡し、手元を離れるもの、呼び出しログ。
 - [アンカーと注釈](annotations.md): 注釈の契約、`TimeRangeSelector`、レビュー。
+- [ロボットの記録を平面図に置く](robotlog.md): 同じ要求に、ロボットのカメラの記録から答える。

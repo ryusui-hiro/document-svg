@@ -1180,6 +1180,45 @@ fn operation_specs() -> Vec<OperationSpec> {
                 ),
             ],
         },
+        OperationSpec {
+            id: "robotlog",
+            inputs: &[
+                "mcap",
+                "video_read_request",
+                "robotlog_findings",
+                "nav2_map",
+                "spatial_manifest",
+                "path",
+            ],
+            outputs: &[
+                "video_metadata",
+                "png",
+                "robotlog_read_record",
+                "annotations",
+            ],
+            entry: [
+                Some(
+                    "document_svg::robotlog::RobotLog::open / metadata / read, topics, annotate_findings",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg robotlog topics|read|findings|schema"),
+                None,
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "frames are the recorded ones nearest to the seconds asked for, with the difference; positions between two samples are interpolated and marked, and depend on the recording's clocks and localisation, which are not checked; no ROS node runs and no robot is commanded",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some("only from the docsvg robotlog command; `docsvg mcp` has no tool for it"),
+            ],
+        },
     ]
 }
 

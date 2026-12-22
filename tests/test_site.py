@@ -206,7 +206,7 @@ def test_pages_workflow_stages_the_viewer():
 # Guides that follow the full order: summary, before you begin, a quick example,
 # the details, pitfalls and related pages. Pages added later can opt in here.
 STRUCTURED_GUIDES = ["installation", "quickstart", "cli", "python", "node", "rust", "web", "images", "ai", "llm-input", "responses-api", "annotations", "bindings", "sessions", "grounded-answers", "model-comparison", "meeting-remarks", "inspection-recipes", "work-cards", "motion", "video-read", "layered", "compose", "approval-decks", "workspace", "simtest", "counterexample", "firmware-trace", "kernel-eval", "improvement-goals", "action-sketches", "conditions", "templates", "ci",
-                     "office", "diagrams", "cad", "fabrication", "spatial", "work-plans", "concepts", "reports", "internals", "architecture",
+                     "office", "diagrams", "cad", "fabrication", "spatial", "robotlog", "work-plans", "concepts", "reports", "internals", "architecture",
                      "modules", "contributing-format"]
 # Guides that end with related pages without the rest of the order.
 RELATED_ONLY_GUIDES = ["capabilities", "faq"]

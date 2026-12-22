@@ -164,3 +164,4 @@ let read = source.read(&request, &VideoLimits::default(), &Cancel::new())?;
 - [用于 AI 提示词的 SVG](ai.md#code-media)：以代码形式带动画和声音的 SVG，以及 `play_media`。
 - [从 OpenAI Responses API 使用 docsvg 的工具](responses-api.md)：桥接、离开电脑的内容和调用日志。
 - [锚点与标注](annotations.md)：标注契约、`TimeRangeSelector` 和审核。
+- [把机器人录制放到平面图上](robotlog.md)：用机器人的相机录制回答同样的读取请求。
