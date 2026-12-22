@@ -111,6 +111,7 @@ src/
 | `src/scout_cli.rs` | 命令行的 `docsvg scout` 子命令（`list`、`run`、`context`、`draft`、`schema`） |
 | `src/motion/fit.rs` | `docsvg motion fit` 让动效贴近参考视频的处理：告诉模型的内容、把关键帧写入动效，以及在每个参考帧上测量差异 |
 | `src/labelled/`、`src/labelled_cli.rs` | `docsvg labelled` 从图纸制作带标签图像的处理：每次只改一处的场景、待检查的图像与掩码、合格图像的数据集，以及模型与人的一致率 |
+| `src/redraw/`、`src/redraw_cli.rs` | `docsvg redraw` 只重画漏掉的线的处理：取出有线条的图层、把照片叠放到作业计划上、沿每条线测量墨迹，以及剩余作业的记录 |
 | `src/fwtrace/` | `docsvg trace` 背后的固件跟踪索引：会话、符号表、动作日志和指令跟踪的格式，带上限的逐行读取和适配器接口（docsvg 的 JSON Lines、未验证的 Renode 文本），拒绝其他运行、版本或构建并先按 ID 精确匹配、再按有界时间窗口把片段对应到作业的关联器，双向查询，以及活动叠加图 |
 | `src/fwtrace_cli.rs` | 命令行的 `docsvg trace` 子命令 |
 | `src/kernel_eval/` | `docsvg kernel-eval` 背后的 kernel 评估：计划、报告和比较的模型，按版本和物理比例固定的 SVG 用例，带插桩 twin 的内置 kernel，独立的参考几何与质量指标（Hausdorff、面积和长度误差、拓扑、栅格 IoU），Pareto front，外部测量 trace 的导入，以及两个 kernel 的比较 |

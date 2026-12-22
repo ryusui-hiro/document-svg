@@ -161,6 +161,7 @@ let trace = machine.trace(&report.run_id, &plan);
 
 ## 関連ページ {#related}
 
+- [描き損じた線だけを描き直す](redraw.md): 描き上がりの写真を計画と比べる。
 - [点検レシピ](inspection-recipes.md): この計画を物理作業のペイロードとして持つレシピの約束事。
 - [アンカーと注釈](annotations.md): 計画が参照する要素 ID とオーバーレイ。
 - [製作](fabrication.md): SVG の輪郭から実寸で作る、貫通穴のある板。
