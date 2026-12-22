@@ -28,6 +28,10 @@ jobs:
   rust-test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # A fresh runner has no incremental state to reuse, and writing it made
+      # the test build about a fifth slower.
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -43,6 +47,8 @@ jobs:
   rust-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -51,6 +57,22 @@ jobs:
         run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
       - run: cargo +1.93.0 fmt --all -- --check
       - run: cargo +1.93.0 clippy --workspace --all-targets --locked -- -D warnings
+  # Was the second half of rust-lint (about 5 of its 8 minutes); it builds
+  # the library with other features, so it shares nothing with the steps
+  # above and runs beside them.
+  rust-no-default:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal --component clippy
       - name: Library without optional formats
         run: |
           cargo +1.93.0 clippy -p document-svg --lib --tests --locked --no-default-features -- -D warnings
@@ -146,7 +168,7 @@ jobs:
           export PATH="$RUNNER_TEMP/bin:$PATH"
           .tmp/ci-python/bin/python scripts/audit-licenses.py --check
   quality:
-    needs: [rust-test, rust-lint, node, python]
+    needs: [rust-test, rust-lint, rust-no-default, node, python]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
