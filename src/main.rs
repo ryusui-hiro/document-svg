@@ -1410,6 +1410,7 @@ fn plugins(cli: PluginsCli) -> anyhow::Result<()> {
             .statuses
             .iter()
             .map(|status| {
+                let folder = status.plugin.as_ref().map(|plugin| plugin.folder_sha256());
                 let formats: Vec<serde_json::Value> = status
                     .plugin
                     .iter()
@@ -1432,6 +1433,11 @@ fn plugins(cli: PluginsCli) -> anyhow::Result<()> {
                     "detail": status.detail,
                     "root": status.root.as_ref().map(|root| root.display().to_string()),
                     "manifestSha256": status.plugin.as_ref().map(|plugin| plugin.manifest_sha256()),
+                    "folderSha256": folder.as_ref().and_then(|folder| folder.as_ref().ok()),
+                    "folderSha256Error": folder
+                        .as_ref()
+                        .and_then(|folder| folder.as_ref().err())
+                        .map(ToString::to_string),
                     "formats": formats,
                 })
             })
@@ -1532,6 +1538,10 @@ fn plugins(cli: PluginsCli) -> anyhow::Result<()> {
             if let Some(plugin) = &status.plugin {
                 println!("    folder: {}", plugin.root().display());
                 println!("    manifest sha256: {}", plugin.manifest_sha256());
+                match plugin.folder_sha256() {
+                    Ok(sha256) => println!("    folder sha256: {sha256}"),
+                    Err(error) => println!("    folder sha256: none ({error})"),
+                }
                 let formats = plugin
                     .formats()
                     .iter()

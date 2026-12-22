@@ -73,6 +73,7 @@
 
 mod audit;
 mod command;
+mod folder;
 mod manifest;
 mod policy;
 mod settings;

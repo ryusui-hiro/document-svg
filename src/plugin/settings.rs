@@ -271,7 +271,7 @@ fn survey(sources: &PluginSources, with_idle: bool) -> Result<PluginSurvey> {
                 continue;
             }
         };
-        for plugin in found {
+        for mut plugin in found {
             if dir_gate.is_none()
                 && let Some(other) = survey
                     .statuses
@@ -287,10 +287,13 @@ fn survey(sources: &PluginSources, with_idle: bool) -> Result<PluginSurvey> {
             }
             let gate = match &dir_gate {
                 Some((code, detail)) => Some((*code, detail.clone())),
-                None => policy
-                    .check(&plugin)
-                    .err()
-                    .map(|denial| (denial.code(), policy.explain(&denial))),
+                None => match policy.admit(&plugin) {
+                    Ok(folder) => {
+                        plugin.pin_folder(folder);
+                        None
+                    }
+                    Err(denial) => Some((denial.code(), policy.explain(&denial))),
+                },
             };
             let (enabled, reason, detail) = match gate {
                 None => (
@@ -534,7 +537,7 @@ fn survey(sources: &PluginSources, with_idle: bool) -> Result<PluginSurvey> {
             survey.statuses.push(status);
             continue;
         }
-        let plugin = match Plugin::load(&root) {
+        let mut plugin = match Plugin::load(&root) {
             Ok(plugin) => plugin,
             Err(error) => {
                 fail(&mut status, "invalid-manifest", error);
@@ -555,8 +558,9 @@ fn survey(sources: &PluginSources, with_idle: bool) -> Result<PluginSurvey> {
             survey.statuses.push(status);
             continue;
         }
-        match policy.check(&plugin) {
-            Ok(()) => {
+        match policy.admit(&plugin) {
+            Ok(folder) => {
+                plugin.pin_folder(folder);
                 status.enabled = true;
                 status.reason = if origin == "user" {
                     "user-settings"

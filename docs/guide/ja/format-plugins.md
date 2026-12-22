@@ -173,6 +173,7 @@ Plugins:
     loaded for this run by --plugin-dir examples/plugins
     folder: /srv/work/document-svg/examples/plugins/points-format
     manifest sha256: 42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee
+    folder sha256: fec5a51473f0196fda90b873e4bf8cbe009c6749ea68ac9abad80d1333a8b01a
     formats: points-format:points (.points)
 ```
 
@@ -209,7 +210,7 @@ Plugins:
     "enabled": true,
     "allowedPlugins": [
       "points-format",
-      { "name": "acme-formats", "version": "1.4.0", "sha256": "42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee" }
+      { "name": "acme-formats", "version": "1.4.0", "folderSha256": "fec5a51473f0196fda90b873e4bf8cbe009c6749ea68ac9abad80d1333a8b01a" }
     ],
     "blockedPlugins": ["old-reader"],
     "allowPluginDir": false,
@@ -224,7 +225,7 @@ Plugins:
 | キー | 書かないとき | 働き |
 |---|---|---|
 | `plugins.enabled` | `true` | `false` にすると、プラグインを 1 つも読み込みません。設定ファイルからも `--plugin-dir` からもです。 |
-| `plugins.allowedPlugins` | すべてのプラグイン | 並べたプラグインだけを読み込みます。項目は名前、または `name` と、任意の `version`・`sha256` を持つオブジェクトです。`version`・`sha256` を書くと、マニフェストの `version` がそれと同じで、`plugin.json` の SHA-256 がそれと同じものだけを読み込みます。同じ名前の項目をいくつか書くと、どれかに合えば読み込みます。空のリストは何も許しません。 |
+| `plugins.allowedPlugins` | すべてのプラグイン | 並べたプラグインだけを読み込みます。項目は名前、または `name` と、任意の `version`・`sha256`・`folderSha256` を持つオブジェクトです。これらを書くと、マニフェストの `version`、`plugin.json` の SHA-256、フォルダ全体のハッシュがそれと同じものだけを読み込みます（[プラグインを固定する](#pin)）。同じ名前の項目をいくつか書くと、どれかに合えば読み込みます。空のリストは何も許しません。 |
 | `plugins.blockedPlugins` | なし | 決して読み込まない名前。両方のリストにある名前は断ります。 |
 | `plugins.allowPluginDir` | `true` | `false` にすると `--plugin-dir` を断ります。 |
 | `plugins.allowProjectSettings` | `true` | `false` にすると、信頼しているかどうかにかかわらず、どのプロジェクトの `.docsvg/settings.json` も無視します。 |
@@ -245,7 +246,26 @@ Plugins:
 
 **読めないファイルは、すべてを禁じます。** 管理設定ファイルがあるのに、読めない、JSON でない、値の型が違う、`plugins` の中にこの `docsvg` が知らないキーがある、のどれかのときは、プラグインを 1 つも読み込みません。プラグインを頼んだ実行は、ファイルとキーの名前を挙げたエラーで止まります。プラグインを頼まない実行は、今までどおり変換します。`plugins` の*外*にある知らないキーは無視します（後の版が節を足せるように）。
 
-**プラグインを固定する。** `docsvg plugins` は各プラグインの `manifest sha256` を出します。`sha256sum .docsvg-plugin/plugin.json` でも同じ値になります。ハッシュが守るのはマニフェスト（プログラム、引数、拡張子）で、プラグインのほかのファイルは含みません。固定するプラグインは利用者が書き込めないフォルダに置き、`allowPluginDir` を `false` にしてください。
+### プラグインを固定する {#pin}
+
+`docsvg plugins` は、プラグインごとに 2 つのハッシュを出します。使うほうを `allowedPlugins` の項目に写します。
+
+| キー | 表示 | 守る範囲 |
+|---|---|---|
+| `folderSha256` | `folder sha256` | プラグインのフォルダのすべてのファイル（マニフェスト、スクリプト、データ）。**こちらを使ってください。** |
+| `sha256` | `manifest sha256` | `plugin.json` だけ（プログラム、引数、拡張子）。隣のスクリプトが変わっても読み込みます。 |
+
+フォルダのハッシュは、プラグインを読み込むときと、コマンドを実行する直前に毎回確かめます。ファイルが変わる、増える、減るのどれかがあれば、コマンドは起動しません。`docsvg` を使わずに値を求めるには、プラグインのフォルダで次を実行します（macOS では `sha256sum` の代わりに `shasum -a 256`）。
+
+```bash
+find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
+- **固定できないフォルダ**：シンボリックリンク、デバイス、ソケットがある。名前にバックスラッシュか制御文字がある。ファイルとフォルダが 10,000 個を超える。合計が 256 MiB を超える。どれに当たるかは `docsvg plugins` が示します。項目に `folderSha256` があるプラグインは、この場合は読み込みません。
+- **自分のフォルダに書き込むコマンド**は、固定した値と合わなくなります。Python は、スクリプトが隣のモジュールを import すると `__pycache__` を作ります。フォルダを読み取り専用にするか、Python に `-B` を付けてください。
+- **ハッシュに入らないもの**：フォルダの外のプログラムやファイル（インストール済みの `python3` など）、ファイルの権限、空のフォルダ。
+- **確認してからコマンドが起動するまでの間の変更**は見つけられません。固定するプラグインは利用者が書き込めないフォルダに置き、`allowPluginDir` を `false` にしてください。
+- このキーを知らない以前の `docsvg` は、ポリシー全体を理解できないものとして扱い、プラグインを 1 つも読み込みません。先に `docsvg` を更新してください。
 
 > [!WARNING]
 > **ポリシーが縛るのは `docsvg` コマンドです。サンドボックスではありません。** 許可されたプラグインは、やはり利用者の権限で動きます。別のプログラム（たとえば自分でビルドした `docsvg`）を実行できる利用者は、このファイルに縛られません。そこは OS の仕組みで守ってください。
@@ -257,7 +277,7 @@ Plugins:
 `plugins.auditLog` を設定すると、プラグインのコマンドを 1 回実行するたびに、JSON オブジェクトを 1 行で足します。
 
 ```json
-{"time":"2026-12-21T11:51:29Z","event":"plugin-run","plugin":"points-format","version":"0.1.0","manifestSha256":"42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee","format":"points-format:points","input":"/srv/work/demo.points","outcome":"ok","exitCode":0,"durationMs":25,"pages":1,"limit":null}
+{"time":"2026-12-21T11:51:29Z","event":"plugin-run","plugin":"points-format","version":"0.1.0","manifestSha256":"42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee","folderSha256":null,"format":"points-format:points","input":"/srv/work/demo.points","outcome":"ok","exitCode":0,"durationMs":25,"pages":1,"limit":null}
 ```
 
 | 項目 | 内容 |
@@ -265,9 +285,10 @@ Plugins:
 | `time` | 実行が終わった時刻（UTC）。 |
 | `event` | `plugin-run`。 |
 | `plugin`、`version`、`manifestSha256` | プラグイン、マニフェストのバージョン（なければ `null`）、マニフェストの SHA-256。 |
+| `folderSha256` | ポリシーがプラグインを固定しているフォルダのハッシュ。固定していなければ `null`。コマンドは、フォルダがこの値のときだけ動きます。 |
 | `format` | 形式の ID（`プラグイン名:形式ID`）。 |
 | `input` | 入力ファイルの絶対パス。 |
-| `outcome` | `ok`、`failed`（0 以外の終了コードか異常終了）、`limit`（上限で止めた）、`invalid-output`（答えが決まった JSON でない、またはページを断った）、`not-started`（コマンドを起動できなかった）。 |
+| `outcome` | `ok`、`failed`（0 以外の終了コードか異常終了）、`limit`（上限で止めた）、`invalid-output`（答えが決まった JSON でない、またはページを断った）、`not-started`（コマンドを起動できなかった、またはフォルダが固定したハッシュと違った）。 |
 | `exitCode` | 終了コード。止めたとき、起動しなかったときは `null`。 |
 | `durationMs` | 実行にかかった時間。 |
 | `pages` | 受け取ったページ数。 |

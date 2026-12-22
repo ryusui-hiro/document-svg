@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use super::audit::{AuditLog, AuditRecord};
 use super::command::{CommandRun, RunOutcome, run};
+use super::folder::hash_folder;
 use super::{BoundedInput, ExternalFormat, PageOutput, is_valid_id};
 use crate::ConvertOptions;
 use crate::convert::{PageConsumer, read_limited_file};
@@ -116,6 +117,7 @@ pub struct Plugin {
     description: Option<String>,
     root: PathBuf,
     manifest_sha256: String,
+    pinned_folder_sha256: Option<String>,
     formats: Vec<PluginFormat>,
 }
 
@@ -216,6 +218,7 @@ impl Plugin {
             description: printable(file.description, 400),
             root,
             manifest_sha256: crate::digest::sha256_hex(&bytes),
+            pinned_folder_sha256: None,
             formats,
         })
     }
@@ -240,9 +243,31 @@ impl Plugin {
     /// The SHA-256 of the manifest file as it was read, in lower-case
     /// hex. The commands this plugin runs are those of exactly these
     /// bytes, so a managed policy can pin a plugin to it. It does not
-    /// cover the other files of the plugin folder.
+    /// cover the other files of the plugin folder;
+    /// [`folder_sha256`](Self::folder_sha256) does.
     pub fn manifest_sha256(&self) -> &str {
         &self.manifest_sha256
+    }
+
+    /// The SHA-256 of every file in the plugin folder as it is now, in
+    /// lower-case hex: that of the list `sha256sum` prints for the files,
+    /// in the byte order of their paths (`./read.py`). It reads the whole
+    /// folder on each call. A folder with a symbolic link, a special file,
+    /// more than 10,000 entries or more than 256 MiB has none, nor has one
+    /// whose manifest is no longer the one this plugin was loaded from.
+    pub fn folder_sha256(&self) -> Result<String> {
+        folder_sha256(&self.root, &self.manifest_sha256).map_err(|message| {
+            Error::InvalidInput(format!(
+                "plugin folder {} cannot be hashed: {message}",
+                self.root.display()
+            ))
+        })
+    }
+
+    /// Lets the commands of this plugin start only while the folder has
+    /// this hash.
+    pub(crate) fn pin_folder(&mut self, sha256: Option<String>) {
+        self.pinned_folder_sha256 = sha256;
     }
 
     pub fn formats(&self) -> &[PluginFormat] {
@@ -280,6 +305,7 @@ impl Plugin {
                     name: self.name.clone(),
                     version: self.version.clone(),
                     manifest_sha256: self.manifest_sha256.clone(),
+                    pinned_folder_sha256: self.pinned_folder_sha256.clone(),
                 };
                 ExternalFormat::new(
                     format.id.clone(),
@@ -302,6 +328,16 @@ impl Plugin {
             })
             .collect()
     }
+}
+
+fn folder_sha256(root: &Path, manifest_sha256: &str) -> std::result::Result<String, String> {
+    let digest = hash_folder(root, MANIFEST_PATH)?;
+    // The commands are those of the manifest that was read. Without this,
+    // one put back before the folder is hashed would lend them its hash.
+    if digest.file_sha256.as_deref() != Some(manifest_sha256) {
+        return Err(format!("{MANIFEST_PATH} changed after it was read"));
+    }
+    Ok(digest.sha256)
 }
 
 /// The program a manifest's `command` names. A bare name is a program for
@@ -392,6 +428,27 @@ struct AuditedPlugin {
     name: String,
     version: Option<String>,
     manifest_sha256: String,
+    pinned_folder_sha256: Option<String>,
+}
+
+impl AuditedPlugin {
+    /// Hashes a pinned folder again, right before its command starts: a
+    /// run over many files, or a program that keeps a converter, starts
+    /// commands long after the plugin was loaded.
+    fn check_folder(&self, root: &Path, format: &str) -> Result<()> {
+        let Some(pinned) = &self.pinned_folder_sha256 else {
+            return Ok(());
+        };
+        let problem = match folder_sha256(root, &self.manifest_sha256) {
+            Ok(found) if found == *pinned => return Ok(()),
+            Ok(found) => format!("it now has folder sha256 {found}"),
+            Err(message) => message,
+        };
+        Err(Error::InvalidInput(format!(
+            "plugin format `{format}`: the managed policy pins the plugin folder {} to folder sha256 {pinned}, so the command was not started: {problem}",
+            root.display()
+        )))
+    }
 }
 
 /// [`read_with_command`], with the run written to the audit log.
@@ -410,6 +467,7 @@ fn read_audited(
     pages: &mut dyn PageOutput,
 ) -> Result<Vec<String>> {
     if !audit.is_enabled() {
+        plugin.check_folder(root, &format.id)?;
         return read_with_command(
             root,
             format,
@@ -424,7 +482,9 @@ fn read_audited(
     let started = Instant::now();
     let pages_before = pages.remaining_pages();
     let mut outcome = RunOutcome::default();
-    let result = read_with_command(root, format, limits, input, options, pages, &mut outcome);
+    let result = plugin.check_folder(root, &format.id).and_then(|()| {
+        read_with_command(root, format, limits, input, options, pages, &mut outcome)
+    });
     let (word, limit) = match &result {
         Ok(_) => ("ok", None),
         Err(_) if !outcome.started => ("not-started", None),
@@ -441,6 +501,7 @@ fn read_audited(
             plugin: &plugin.name,
             version: plugin.version.as_deref(),
             manifest_sha256: &plugin.manifest_sha256,
+            folder_sha256: plugin.pinned_folder_sha256.as_deref(),
             format: &format.id,
             input: fs::canonicalize(input.path())
                 .unwrap_or_else(|_| input.path().to_path_buf())
@@ -1221,6 +1282,58 @@ json.dump({{"protocol": 1, "pages": [{{"svg": svg}}, {{"svg": svg}}], "warnings"
     }
 
     #[test]
+    fn a_pinned_folder_is_checked_again_before_each_run() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = plugin_folder(directory.path(), "acme-formats", "aplan", &pages_script(1));
+        let mut plugin = Plugin::load(&root).unwrap();
+        let pinned = plugin.folder_sha256().unwrap();
+        plugin.pin_folder(Some(pinned.clone()));
+        let log = directory.path().join("audit.jsonl");
+        let input = directory.path().join("site.aplan");
+        fs::write(&input, "x").unwrap();
+        let options = crate::ConvertOptions::default();
+        let marker = directory.path().join("ran");
+        for (index, audit) in [AuditLog::default(), AuditLog::default().file(&log)]
+            .iter()
+            .enumerate()
+        {
+            fs::write(root.join("read.py"), pages_script(1)).unwrap();
+            let converter = Converter::builder()
+                .plugin_with(&plugin, CommandLimits::default(), audit)
+                .unwrap()
+                .build();
+            let output = directory.path().join(format!("out-{index}"));
+            converter.convert_path(&input, &output, &options).unwrap();
+            // Changed while the converter that checked it is still in use.
+            fs::write(
+                root.join("read.py"),
+                format!("open({:?}, 'w').close()\n", marker.to_str().unwrap()),
+            )
+            .unwrap();
+            let output = directory.path().join(format!("changed-{index}"));
+            let error = converter
+                .convert_path(&input, &output, &options)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(&pinned) && error.contains("the command was not started"),
+                "{error}"
+            );
+            assert!(!marker.exists() && !output.exists());
+        }
+        let lines: Vec<serde_json::Value> = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        for (line, outcome) in lines.iter().zip(["ok", "not-started"]) {
+            assert_eq!(line["outcome"], outcome);
+            assert_eq!(line["folderSha256"], pinned.as_str());
+        }
+    }
+
+    #[test]
     fn each_run_writes_one_audit_line_without_any_content() {
         let script = format!(
             "import json, sys\nsys.stderr.write('SECRET-STDERR')\njson.dump({{'protocol': 1, 'pages': [{{'svg': {ONE_PAGE:?}}}] * 2, 'warnings': ['SECRET-WARNING']}}, sys.stdout)\n"
@@ -1246,6 +1359,7 @@ json.dump({{"protocol": 1, "pages": [{{"svg": svg}}, {{"svg": svg}}], "warnings"
                 "durationMs",
                 "event",
                 "exitCode",
+                "folderSha256",
                 "format",
                 "input",
                 "limit",
@@ -1261,6 +1375,7 @@ json.dump({{"protocol": 1, "pages": [{{"svg": svg}}, {{"svg": svg}}], "warnings"
         assert_eq!(line["plugin"], "acme-formats");
         assert_eq!(line["version"], "1.2.3");
         assert_eq!(line["manifestSha256"], plugin.manifest_sha256());
+        assert!(line["folderSha256"].is_null());
         assert_eq!(line["format"], "acme-formats:plan");
         assert!(
             line["input"].as_str().unwrap().ends_with("/site.aplan"),
