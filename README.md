@@ -19,6 +19,8 @@
 
 **[Full installation guide](https://ryusui-hiro.github.io/document-svg/installation.html)** · [Docs](https://ryusui-hiro.github.io/document-svg/docs.html) · [Practical examples](https://ryusui-hiro.github.io/document-svg/examples.html)
 
+**Where it is going:** [goals and roadmap](https://github.com/ryusui-hiro/document-svg/discussions/794) · [board](https://github.com/users/ryusui-hiro/projects/3)
+
 > **[Explore the product showcase](https://document-svg-guide.genialzebra5.chatgpt.site/en/)** — See real conversion results, practical use cases and step-by-step setup guides.
 >
 > Available in [English](https://document-svg-guide.genialzebra5.chatgpt.site/en/), [日本語](https://document-svg-guide.genialzebra5.chatgpt.site/) and [简体中文](https://document-svg-guide.genialzebra5.chatgpt.site/zh/).
