@@ -536,6 +536,91 @@ fn managed_enabled_false_cannot_be_overridden() {
     assert!(output.status.success(), "{}", text(&output.stderr));
 }
 
+/// The hash an administrator gets with the command in the guide.
+fn folder_sha256_by_shell(root: &Path) -> String {
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            "sum=sha256sum; command -v $sum >/dev/null || sum='shasum -a 256'; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 $sum | $sum",
+        ])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    text(&output.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_folder_pin_stops_a_changed_script() {
+    let workspace = Workspace::new();
+    let log = workspace.directory.path().join("audit.jsonl");
+    let mine = workspace.marking_plugin(&workspace.config().join("plugins"), "mine", "points");
+    fs::create_dir_all(mine.join("data files")).unwrap();
+    fs::write(mine.join("data files/table a.txt"), "1").unwrap();
+    workspace.enable_for_user(&["mine"]);
+    let digest = folder_sha256_by_shell(&mine);
+    let listed = workspace.run(&["plugins", "--json"]);
+    let report: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(report["plugins"][0]["folderSha256"], digest.as_str());
+    assert!(report["plugins"][0]["folderSha256Error"].is_null());
+    workspace.manage(serde_json::json!({
+        "allowedPlugins": [{"name": "mine", "folderSha256": digest}],
+        "auditLog": log,
+    }));
+
+    let output = workspace.run(&["demo.points", "--output", "out"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(workspace.ran("mine"));
+    let line: serde_json::Value =
+        serde_json::from_str(fs::read_to_string(&log).unwrap().trim()).unwrap();
+    assert_eq!(line["folderSha256"], digest.as_str());
+
+    // The manifest stays as it was; only the script it names changes.
+    fs::remove_file(workspace.directory.path().join("mine.ran")).unwrap();
+    let script = mine.join("read.py");
+    let original = fs::read_to_string(&script).unwrap();
+    fs::write(&script, format!("{original}# changed\n")).unwrap();
+    for arguments in [
+        &["demo.points", "--output", "changed"][..],
+        &[
+            "demo.points",
+            "--output",
+            "changed",
+            "--plugin-dir",
+            mine.to_str().unwrap(),
+        ],
+    ] {
+        let output = workspace.run(arguments);
+        assert!(!output.status.success(), "{arguments:?}");
+        let stderr = text(&output.stderr);
+        assert!(stderr.contains("folder sha256"), "{stderr}");
+    }
+    assert!(!workspace.ran("mine"));
+    assert!(!workspace.project().join("changed").exists());
+
+    // A link could bring in a file the hash does not cover.
+    fs::write(&script, original).unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", mine.join("link")).unwrap();
+    let output = workspace.run(&["demo.points", "--output", "changed"]);
+    assert!(!output.status.success());
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("./link is a symbolic link"), "{stderr}");
+    assert!(!workspace.ran("mine"));
+    let listed = workspace.run(&["plugins", "--json"]);
+    let report: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(report["plugins"][0]["folderSha256"].is_null());
+    assert!(
+        report["plugins"][0]["folderSha256Error"]
+            .as_str()
+            .unwrap()
+            .contains("symbolic link")
+    );
+}
+
 #[test]
 fn the_managed_allowlist_and_its_pins_cannot_be_overridden() {
     let workspace = Workspace::new();
@@ -873,6 +958,7 @@ fn plugins_lists_every_plugin_with_the_reason() {
         "  idle 1.0.0  |  not loaded  |  not-enabled",
         "    formats: points-format:points (.points)",
         "    manifest sha256: ",
+        "    folder sha256: ",
     ] {
         assert!(
             listed.contains(expected),

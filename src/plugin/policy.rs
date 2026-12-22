@@ -79,7 +79,10 @@ fn windows_path(program_data: Option<PathBuf>, exists: impl Fn(&Path) -> bool) -
 struct AllowedPlugin {
     name: String,
     version: Option<String>,
+    /// The hash of the manifest.
     sha256: Option<String>,
+    /// The hash of every file in the plugin folder.
+    folder_sha256: Option<String>,
 }
 
 /// Why the managed policy keeps a plugin from loading.
@@ -91,8 +94,8 @@ pub enum PolicyDenial {
     Blocked,
     /// `plugins.allowedPlugins` is set and does not name the plugin.
     NotAllowed,
-    /// `plugins.allowedPlugins` names the plugin with a version or a
-    /// manifest hash that this copy does not have.
+    /// `plugins.allowedPlugins` names the plugin with a version, a
+    /// manifest hash or a folder hash that this copy does not have.
     PinMismatch(String),
     /// `plugins.allowPluginDir` is `false` and the plugin came from
     /// `--plugin-dir`.
@@ -372,29 +375,61 @@ impl ManagedPolicy {
     }
 
     /// Whether `plugin` may load: [`check_name`](Self::check_name), and
-    /// when the allowlist pins the name to a version or a manifest hash,
-    /// that this copy has it.
+    /// when the allowlist pins the name to a version, a manifest hash or a
+    /// folder hash, that this copy has it.
     pub fn check(&self, plugin: &Plugin) -> std::result::Result<(), PolicyDenial> {
+        self.admit(plugin).map(|_| ())
+    }
+
+    /// [`check`](Self::check), with the folder hash that let the plugin in,
+    /// for the check before each run. `None` when no pin of the folder was
+    /// needed; the folder is then not read.
+    pub(crate) fn admit(
+        &self,
+        plugin: &Plugin,
+    ) -> std::result::Result<Option<String>, PolicyDenial> {
         self.check_name(plugin.name())?;
         let Some(allowed) = &self.allowed else {
-            return Ok(());
+            return Ok(None);
         };
         let entries: Vec<&AllowedPlugin> = allowed
             .iter()
             .filter(|entry| entry.name == plugin.name())
             .collect();
-        let matches = |entry: &&AllowedPlugin| {
-            entry
-                .version
-                .as_deref()
-                .is_none_or(|version| plugin.version() == Some(version))
-                && entry
-                    .sha256
+        let candidates: Vec<&&AllowedPlugin> = entries
+            .iter()
+            .filter(|entry| {
+                entry
+                    .version
                     .as_deref()
-                    .is_none_or(|sha256| plugin.manifest_sha256() == sha256)
-        };
-        if entries.iter().any(matches) {
-            return Ok(());
+                    .is_none_or(|version| plugin.version() == Some(version))
+                    && entry
+                        .sha256
+                        .as_deref()
+                        .is_none_or(|sha256| plugin.manifest_sha256() == sha256)
+            })
+            .collect();
+        if candidates.iter().any(|entry| entry.folder_sha256.is_none()) {
+            return Ok(None);
+        }
+        let mut found = format!(
+            "version {} with manifest sha256 {}",
+            plugin.version().unwrap_or("(none)"),
+            plugin.manifest_sha256()
+        );
+        if !candidates.is_empty() {
+            match plugin.folder_sha256() {
+                Ok(folder) => {
+                    if candidates
+                        .iter()
+                        .any(|entry| entry.folder_sha256.as_ref() == Some(&folder))
+                    {
+                        return Ok(Some(folder));
+                    }
+                    found.push_str(&format!(" and folder sha256 {folder}"));
+                }
+                Err(error) => found.push_str(&format!(", and {error}")),
+            }
         }
         let wanted = entries
             .iter()
@@ -406,14 +441,15 @@ impl ManagedPolicy {
                 if let Some(sha256) = &entry.sha256 {
                     parts.push(format!("manifest sha256 {sha256}"));
                 }
+                if let Some(sha256) = &entry.folder_sha256 {
+                    parts.push(format!("folder sha256 {sha256}"));
+                }
                 parts.join(" with ")
             })
             .collect::<Vec<_>>()
             .join(", or ");
         Err(PolicyDenial::PinMismatch(format!(
-            "{wanted}; this copy is version {} with manifest sha256 {}",
-            plugin.version().unwrap_or("(none)"),
-            plugin.manifest_sha256()
+            "{wanted}; this copy is {found}"
         )))
     }
 
@@ -462,15 +498,16 @@ fn allowed_plugin(value: &Value) -> std::result::Result<AllowedPlugin, String> {
                 name,
                 version: None,
                 sha256: None,
+                folder_sha256: None,
             })
             .map_err(|_| {
-                "must be a plugin name or an object with `name` and optionally `version` and `sha256`"
+                "must be a plugin name or an object with `name` and optionally `version`, `sha256` and `folderSha256`"
                     .to_owned()
             });
     };
     if let Some(unknown) = entry
         .keys()
-        .find(|key| !["name", "version", "sha256"].contains(&key.as_str()))
+        .find(|key| !["name", "version", "sha256", "folderSha256"].contains(&key.as_str()))
     {
         return Err(format!("has the unknown key `{unknown}`"));
     }
@@ -483,19 +520,22 @@ fn allowed_plugin(value: &Value) -> std::result::Result<AllowedPlugin, String> {
         Some(Value::String(version)) if !version.trim().is_empty() => Some(version.clone()),
         Some(_) => return Err("`version` must be a non-empty string".into()),
     };
-    let sha256 = match entry.get("sha256") {
-        None => None,
+    let digest = |key: &str| match entry.get(key) {
+        None => Ok(None),
         Some(Value::String(digest))
             if digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
         {
-            Some(digest.to_ascii_lowercase())
+            Ok(Some(digest.to_ascii_lowercase()))
         }
-        Some(_) => return Err("`sha256` must be 64 hexadecimal digits".into()),
+        Some(_) => Err(format!("`{key}` must be 64 hexadecimal digits")),
     };
+    let sha256 = digest("sha256")?;
+    let folder_sha256 = digest("folderSha256")?;
     Ok(AllowedPlugin {
         name,
         version,
         sha256,
+        folder_sha256,
     })
 }
 
@@ -650,6 +690,10 @@ mod tests {
             (
                 r#"{"plugins": {"allowedPlugins": [{"name": "a", "sha256": "abc"}]}}"#,
                 "`sha256` must be 64 hexadecimal digits",
+            ),
+            (
+                r#"{"plugins": {"allowedPlugins": [{"name": "a", "folderSha256": 1}]}}"#,
+                "`folderSha256` must be 64 hexadecimal digits",
             ),
             (
                 r#"{"plugins": {"allowedPlugins": [{"name": "a", "version": 2}]}}"#,
@@ -813,6 +857,56 @@ mod tests {
             by_hash.check(&changed).unwrap_err().code(),
             "managed-pin-mismatch"
         );
+    }
+
+    #[test]
+    fn a_folder_pin_covers_every_file_of_the_plugin() {
+        let directory = tempfile::tempdir().unwrap();
+        let acme = plugin(directory.path(), "acme", "1.0.0");
+        let script = acme.root().join("read.py");
+        fs::write(&script, "good").unwrap();
+        let folder = acme.folder_sha256().unwrap();
+        let pinned = policy(serde_json::json!({"plugins": {"allowedPlugins": [
+            {"name": "acme", "folderSha256": folder.to_uppercase()}
+        ]}}));
+        assert_eq!(pinned.admit(&acme), Ok(Some(folder.clone())));
+        let manifest_only = policy(serde_json::json!({"plugins": {"allowedPlugins": [
+            {"name": "acme", "sha256": acme.manifest_sha256()}
+        ]}}));
+
+        // The same manifest beside another script.
+        fs::write(&script, "evil").unwrap();
+        assert_eq!(manifest_only.admit(&acme), Ok(None));
+        let denial = pinned.check(&acme).unwrap_err();
+        assert_eq!(denial.code(), "managed-pin-mismatch");
+        assert!(
+            denial
+                .to_string()
+                .contains(&format!("folder sha256 {folder}; this copy")),
+            "{denial}"
+        );
+
+        // Entries are alternatives, and every pin of one must hold.
+        let either = policy(serde_json::json!({"plugins": {"allowedPlugins": [
+            {"name": "acme", "folderSha256": folder}, {"name": "acme", "version": "1.0.0"}
+        ]}}));
+        assert_eq!(either.admit(&acme), Ok(None));
+        fs::write(&script, "good").unwrap();
+        let both = policy(serde_json::json!({"plugins": {"allowedPlugins": [
+            {"name": "acme", "version": "2.0.0", "folderSha256": folder}
+        ]}}));
+        assert!(both.check(&acme).is_err());
+        assert!(pinned.check(&acme).is_ok());
+
+        // A manifest put in place after another one was read does not lend
+        // that one its folder hash.
+        let manifest = acme.root().join(MANIFEST_PATH);
+        let original = fs::read_to_string(&manifest).unwrap();
+        fs::write(&manifest, original.replace("never-run", "evil-run")).unwrap();
+        let evil = Plugin::load(acme.root()).unwrap();
+        fs::write(&manifest, original).unwrap();
+        let denial = pinned.check(&evil).unwrap_err().to_string();
+        assert!(denial.contains("changed after it was read"), "{denial}");
     }
 
     #[test]

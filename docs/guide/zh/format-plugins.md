@@ -173,6 +173,7 @@ Plugins:
     loaded for this run by --plugin-dir examples/plugins
     folder: /srv/work/document-svg/examples/plugins/points-format
     manifest sha256: 42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee
+    folder sha256: fec5a51473f0196fda90b873e4bf8cbe009c6749ea68ac9abad80d1333a8b01a
     formats: points-format:points (.points)
 ```
 
@@ -209,7 +210,7 @@ Plugins:
     "enabled": true,
     "allowedPlugins": [
       "points-format",
-      { "name": "acme-formats", "version": "1.4.0", "sha256": "42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee" }
+      { "name": "acme-formats", "version": "1.4.0", "folderSha256": "fec5a51473f0196fda90b873e4bf8cbe009c6749ea68ac9abad80d1333a8b01a" }
     ],
     "blockedPlugins": ["old-reader"],
     "allowPluginDir": false,
@@ -224,7 +225,7 @@ Plugins:
 | 键 | 不写时 | 作用 |
 |---|---|---|
 | `plugins.enabled` | `true` | 设为 `false` 时不加载任何插件：既不从设置文件加载，也不从 `--plugin-dir` 加载。 |
-| `plugins.allowedPlugins` | 所有插件 | 只加载列出的插件。条目可以是名称，也可以是带 `name` 以及可选的 `version`、`sha256` 的对象；写了它们之后，只有清单中的 `version` 与之相同、且 `plugin.json` 的 SHA-256 与之相同的那一份才会加载。同一名称的多个条目是可选其一的关系。空列表不允许任何插件。 |
+| `plugins.allowedPlugins` | 所有插件 | 只加载列出的插件。条目可以是名称，也可以是带 `name` 以及可选的 `version`、`sha256`、`folderSha256` 的对象；写了它们之后，只有清单中的 `version`、`plugin.json` 的 SHA-256 以及整个文件夹的哈希都与之相同的那一份才会加载（见[固定一个插件](#pin)）。同一名称的多个条目是可选其一的关系。空列表不允许任何插件。 |
 | `plugins.blockedPlugins` | 无 | 永不加载的名称。同时出现在两个列表中的名称会被拒绝。 |
 | `plugins.allowPluginDir` | `true` | 设为 `false` 时拒绝 `--plugin-dir`。 |
 | `plugins.allowProjectSettings` | `true` | 设为 `false` 时忽略所有项目的 `.docsvg/settings.json`，无论是否受信任。 |
@@ -245,7 +246,26 @@ Plugins:
 
 **无法理解的文件会限制一切。** 托管设置文件存在，但无法读取、不是 JSON、某个值的类型不对，或者 `plugins` 里有这个 `docsvg` 不认识的键时，不加载任何插件。凡是要求插件的运行，都会以指明文件和键的错误停止。不要求插件的运行照常转换。`plugins` *之外*的未知键会被忽略，以便以后的版本添加新的部分。
 
-**固定一个插件。** `docsvg plugins` 会输出每个插件的 `manifest sha256`；`sha256sum .docsvg-plugin/plugin.json` 给出同样的值。哈希覆盖的是清单（程序、参数、扩展名），不包括插件的其他文件。请把固定的插件放在用户无法写入的文件夹中，并把 `allowPluginDir` 设为 `false`。
+### 固定一个插件 {#pin}
+
+`docsvg plugins` 会为每个插件输出两个哈希。把要用的那个写进 `allowedPlugins` 的条目。
+
+| 键 | 输出中的名称 | 覆盖范围 |
+|---|---|---|
+| `folderSha256` | `folder sha256` | 插件文件夹中的所有文件：清单、脚本、数据。**请使用这一个。** |
+| `sha256` | `manifest sha256` | 仅 `plugin.json`：程序、参数、扩展名。旁边的脚本改变后仍会加载。 |
+
+加载插件时会检查文件夹的哈希，每次运行命令之前还会再检查一次。只要有文件被修改、增加或删除，命令就不会启动。不使用 `docsvg` 计算该值时，在插件文件夹中运行（在 macOS 上用 `shasum -a 256` 代替 `sha256sum`）：
+
+```bash
+find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
+- **无法固定的文件夹**：含有符号链接、设备或套接字；名称中有反斜杠或控制字符；文件和文件夹超过 10,000 个；总大小超过 256 MiB。`docsvg plugins` 会说明是哪一种。此时，条目中带有 `folderSha256` 的插件不会加载。
+- **向自己的文件夹写入的命令**会使固定的值不再相符。Python 脚本导入旁边的模块时会生成 `__pycache__`：请把文件夹设为只读，或给 Python 加上 `-B`。
+- **哈希不包括**：文件夹之外的程序和文件（例如已安装的 `python3`）、文件权限、空文件夹。
+- **在检查之后、命令启动之前发生的修改**无法发现。请把固定的插件放在用户无法写入的文件夹中，并把 `allowPluginDir` 设为 `false`。
+- 不认识这个键的旧版 `docsvg` 会把整个策略视为无法理解，不加载任何插件。请先更新 `docsvg`。
 
 > [!WARNING]
 > **策略约束的是 `docsvg` 命令，它不是沙箱。** 被允许的插件仍然以用户的权限运行。能够运行其他程序（例如自己构建的 `docsvg`）的用户不受这个文件约束。这方面请使用操作系统的控制手段。
@@ -257,7 +277,7 @@ Plugins:
 设置了 `plugins.auditLog` 后，每次运行插件的命令都会追加一行 JSON 对象：
 
 ```json
-{"time":"2026-12-21T11:51:29Z","event":"plugin-run","plugin":"points-format","version":"0.1.0","manifestSha256":"42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee","format":"points-format:points","input":"/srv/work/demo.points","outcome":"ok","exitCode":0,"durationMs":25,"pages":1,"limit":null}
+{"time":"2026-12-21T11:51:29Z","event":"plugin-run","plugin":"points-format","version":"0.1.0","manifestSha256":"42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee","folderSha256":null,"format":"points-format:points","input":"/srv/work/demo.points","outcome":"ok","exitCode":0,"durationMs":25,"pages":1,"limit":null}
 ```
 
 | 字段 | 内容 |
@@ -265,9 +285,10 @@ Plugins:
 | `time` | 运行结束的时间（UTC）。 |
 | `event` | `plugin-run`。 |
 | `plugin`、`version`、`manifestSha256` | 插件、清单中的版本（没有时为 `null`）以及清单的 SHA-256。 |
+| `folderSha256` | 策略为该插件固定的文件夹哈希；没有固定时为 `null`。只有文件夹与该值相符时命令才会运行。 |
 | `format` | 格式 ID（`插件名:格式ID`）。 |
 | `input` | 输入文件的绝对路径。 |
-| `outcome` | `ok`；`failed`（退出状态不为 0，或崩溃）；`limit`（被某个上限停止）；`invalid-output`（回答不是约定的 JSON，或某一页被拒绝）；`not-started`（命令无法启动）。 |
+| `outcome` | `ok`；`failed`（退出状态不为 0，或崩溃）；`limit`（被某个上限停止）；`invalid-output`（回答不是约定的 JSON，或某一页被拒绝）；`not-started`（命令无法启动，或文件夹已与固定的哈希不符）。 |
 | `exitCode` | 退出状态；命令被停止或从未启动时为 `null`。 |
 | `durationMs` | 运行耗时。 |
 | `pages` | 接受的页数。 |

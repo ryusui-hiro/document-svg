@@ -173,6 +173,7 @@ Plugins:
     loaded for this run by --plugin-dir examples/plugins
     folder: /srv/work/document-svg/examples/plugins/points-format
     manifest sha256: 42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee
+    folder sha256: fec5a51473f0196fda90b873e4bf8cbe009c6749ea68ac9abad80d1333a8b01a
     formats: points-format:points (.points)
 ```
 
@@ -209,7 +210,7 @@ Create the folder and the file so that only administrators can write them (on Li
     "enabled": true,
     "allowedPlugins": [
       "points-format",
-      { "name": "acme-formats", "version": "1.4.0", "sha256": "42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee" }
+      { "name": "acme-formats", "version": "1.4.0", "folderSha256": "fec5a51473f0196fda90b873e4bf8cbe009c6749ea68ac9abad80d1333a8b01a" }
     ],
     "blockedPlugins": ["old-reader"],
     "allowPluginDir": false,
@@ -224,7 +225,7 @@ Create the folder and the file so that only administrators can write them (on Li
 | Key | Without it | What it does |
 |---|---|---|
 | `plugins.enabled` | `true` | `false` loads no plugin at all: not from settings, not from `--plugin-dir`. |
-| `plugins.allowedPlugins` | every plugin | Only the plugins listed load. An entry is a name, or an object with `name` and optionally `version` and `sha256`; with those, only a copy with that `version` in its manifest and that SHA-256 of its `plugin.json` loads. Several entries for one name are alternatives. An empty list allows none. |
+| `plugins.allowedPlugins` | every plugin | Only the plugins listed load. An entry is a name, or an object with `name` and optionally `version`, `sha256` and `folderSha256`; with those, only a copy with that `version` in its manifest, that SHA-256 of its `plugin.json` and that hash of its whole folder loads ([Pin a plugin](#pin)). Several entries for one name are alternatives. An empty list allows none. |
 | `plugins.blockedPlugins` | none | Names that never load. A name on both lists is blocked. |
 | `plugins.allowPluginDir` | `true` | `false` refuses `--plugin-dir`. |
 | `plugins.allowProjectSettings` | `true` | `false` ignores the `.docsvg/settings.json` of every project, trusted or not. |
@@ -245,7 +246,26 @@ Neither settings file has a key that changes the policy: a `plugins` object in `
 
 **A file that cannot be understood restricts everything.** When the managed settings file exists but cannot be read, is not JSON, has a value of the wrong type or has a key inside `plugins` that this `docsvg` does not know, no plugin loads. Every run that asks for a plugin stops with an error that names the file and the key. Runs that ask for no plugin convert as always. Unknown keys *beside* `plugins` are ignored, so that later versions can add sections.
 
-**Pin a plugin.** `docsvg plugins` prints each plugin's `manifest sha256`; `sha256sum .docsvg-plugin/plugin.json` gives the same value. The hash covers the manifest — the program, its arguments, the extensions — not the plugin's other files. Keep pinned plugins in a folder users cannot write, and set `allowPluginDir` to `false`.
+### Pin a plugin {#pin}
+
+`docsvg plugins` prints two hashes for each plugin. Copy the one you want into the plugin's entry of `allowedPlugins`.
+
+| Key | Printed as | What it covers |
+|---|---|---|
+| `folderSha256` | `folder sha256` | Every file in the plugin folder: the manifest, the scripts, the data. **Use this one.** |
+| `sha256` | `manifest sha256` | `plugin.json` only: the program, its arguments, the extensions. A changed script beside it still loads. |
+
+The folder is hashed when the plugin loads and again right before each run of its command. When a file was changed, added or removed, the command is not started. To compute the value without `docsvg`, run this in the plugin folder (on macOS, with `shasum -a 256` for `sha256sum`):
+
+```bash
+find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
+- **A folder that cannot be pinned** holds a symbolic link, a device or a socket, a name with a backslash or a control character, more than 10,000 files and folders, or more than 256 MiB. `docsvg plugins` says which. A plugin with a `folderSha256` in its entry does not load then.
+- **A command that writes into its own folder** breaks its pin. Python does so when a script imports a module beside it (`__pycache__`): make the folder read-only, or run Python with `-B`.
+- **What the hash leaves out**: programs and files outside the folder, such as the installed `python3`; file permissions; empty folders.
+- **A file changed between the check and the start** of the command is not seen. Keep pinned plugins in a folder users cannot write, and set `allowPluginDir` to `false`.
+- A `docsvg` from before this key refuses the whole policy as one it does not understand, and loads no plugin. Update `docsvg` first.
 
 > [!WARNING]
 > **The policy governs the `docsvg` command; it is not a sandbox.** A plugin that is allowed still runs with the user's rights. A user who can run another program — a `docsvg` they built themselves, for example — is not bound by the file. Use the operating system's controls for that.
@@ -257,7 +277,7 @@ Neither settings file has a key that changes the policy: a `plugins` object in `
 With `plugins.auditLog` set, each run of a plugin's command appends one JSON object on one line:
 
 ```json
-{"time":"2026-12-21T11:51:29Z","event":"plugin-run","plugin":"points-format","version":"0.1.0","manifestSha256":"42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee","format":"points-format:points","input":"/srv/work/demo.points","outcome":"ok","exitCode":0,"durationMs":25,"pages":1,"limit":null}
+{"time":"2026-12-21T11:51:29Z","event":"plugin-run","plugin":"points-format","version":"0.1.0","manifestSha256":"42e7cb5e0ed364e8262ec91a52e02c11a2badac14ba6e9dd0167e6dcb71b08ee","folderSha256":null,"format":"points-format:points","input":"/srv/work/demo.points","outcome":"ok","exitCode":0,"durationMs":25,"pages":1,"limit":null}
 ```
 
 | Field | What it holds |
@@ -265,9 +285,10 @@ With `plugins.auditLog` set, each run of a plugin's command appends one JSON obj
 | `time` | When the run ended, in UTC. |
 | `event` | `plugin-run`. |
 | `plugin`, `version`, `manifestSha256` | The plugin, the version in its manifest (`null` when it has none) and the SHA-256 of the manifest. |
+| `folderSha256` | The folder hash the policy pins the plugin to; `null` without such a pin. The command ran only if the folder had it. |
 | `format` | The format id, `plugin:format`. |
 | `input` | The absolute path of the input file. |
-| `outcome` | `ok`; `failed` (exit status other than 0, or a crash); `limit` (a limit stopped it); `invalid-output` (the answer was not the expected JSON or a page was refused); `not-started` (the command could not be started). |
+| `outcome` | `ok`; `failed` (exit status other than 0, or a crash); `limit` (a limit stopped it); `invalid-output` (the answer was not the expected JSON or a page was refused); `not-started` (the command could not be started, or its folder no longer had the pinned hash). |
 | `exitCode` | The exit status; `null` when the command was stopped or never started. |
 | `durationMs` | How long the run took. |
 | `pages` | How many pages were accepted. |

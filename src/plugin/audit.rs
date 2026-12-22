@@ -13,8 +13,8 @@ use crate::error::{Error, Result};
 /// writes none.
 ///
 /// A line is one JSON object: `time`, `event` (`plugin-run`), `plugin`,
-/// `version`, `manifestSha256`, `format`, `input` (the path), `outcome`
-/// (`ok`, `failed`, `limit`, `invalid-output` or `not-started`),
+/// `version`, `manifestSha256`, `folderSha256` (when the managed policy pins
+/// the folder), `format`, `input` (the path), `outcome` (`ok`, `failed`, `limit`, `invalid-output` or `not-started`),
 /// `exitCode`, `durationMs`, `pages` and `limit` (`timeout`,
 /// `output-bytes`, `pages` or `page-size` when one stopped the run). It
 /// never holds anything the input file or the command's output contained.
@@ -100,6 +100,7 @@ pub(crate) struct AuditRecord<'a> {
     pub(crate) plugin: &'a str,
     pub(crate) version: Option<&'a str>,
     pub(crate) manifest_sha256: &'a str,
+    pub(crate) folder_sha256: Option<&'a str>,
     pub(crate) format: &'a str,
     pub(crate) input: String,
     pub(crate) outcome: &'static str,

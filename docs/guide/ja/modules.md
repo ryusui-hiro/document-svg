@@ -50,7 +50,7 @@ src/
 | `src/convert.rs` | `ConvertOptions`、`SourceFormat::detect`、フォーマットから読み込み処理への振り分け、`PageSink`、`convert_path`、`convert_bytes`、`read_limited_file` | `convert_path` |
 | `src/error.rs` | `Error` と、各バリアントが表示するメッセージの接頭辞 | `impl Display for Error` |
 | `src/plugin.rs` | `Converter`、`ExternalFormat`、`FormatId`、`BoundedInput`、`PageOutput`：リポジトリの外から登録する形式（feature `format-plugins`、不安定） | `Converter::detect` |
-| `src/plugin/` | プラグインのフォルダ：`manifest.rs` が `.docsvg-plugin/plugin.json` を読み、コマンドの答えをページにします。`command.rs` がタイムアウトと出力の上限のもとでコマンドを実行し、`settings.rs` が利用者の頼んだプラグインを決めます。`policy.rs` は管理者の管理設定ファイルを読み、そのポリシーは利用者とプロジェクトの設定より優先されます。`audit.rs` はコマンドの実行ごとに 1 行を書きます | `settings.rs` の `load_plugins` |
+| `src/plugin/` | プラグインのフォルダ：`manifest.rs` が `.docsvg-plugin/plugin.json` を読み、コマンドの答えをページにします。`command.rs` がタイムアウトと出力の上限のもとでコマンドを実行し、`settings.rs` が利用者の頼んだプラグインを決めます。`policy.rs` は管理者の管理設定ファイルを読み、そのポリシーは利用者とプロジェクトの設定より優先されます。`folder.rs` は、ポリシーが固定するプラグインのフォルダのハッシュを求めます。`audit.rs` はコマンドの実行ごとに 1 行を書きます | `settings.rs` の `load_plugins` |
 
 ## ページモデルと SVG {#model}
 
