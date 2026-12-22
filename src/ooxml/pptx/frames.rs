@@ -8,8 +8,8 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::{
-    EMU_PER_POINT, PresentationTextStyles, Theme, deduplicate, parse_slide, rectangle_path,
-    relationship_target_of_type, xml_contains_local_element,
+    EMU_PER_POINT, FrameNodes, PresentationTextStyles, Theme, deduplicate, parse_slide,
+    rectangle_path, relationship_target_of_type, xml_contains_local_element,
 };
 use crate::error::{Error, Result};
 use crate::ir::{
@@ -37,7 +37,7 @@ pub(super) fn parse_pptx_chart_frames(
     slide_part: &str,
     package: &mut ZipPackage<impl Read + Seek>,
     max_events: usize,
-) -> Result<(Vec<Node>, Vec<String>)> {
+) -> Result<(FrameNodes, Vec<String>)> {
     if !xml_contains_local_element(xml, b"chart") {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -50,6 +50,7 @@ pub(super) fn parse_pptx_chart_frames(
     let mut warnings = Vec::new();
     let mut frame_index = 0usize;
     let mut events = 0usize;
+    let mut ordinal = 0usize;
     loop {
         events += 1;
         if events > max_events {
@@ -61,6 +62,7 @@ pub(super) fn parse_pptx_chart_frames(
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 if name == "graphicFrame" {
+                    ordinal += 1;
                     frame = Some(PptxChartFrame::default());
                 } else {
                     apply_pptx_chart_frame_event(&start, &name, &stack, frame.as_mut());
@@ -81,13 +83,16 @@ pub(super) fn parse_pptx_chart_frames(
                         relationships.target(&frame.relationship_id, slide_part)
                     {
                         if let Some(chart_xml) = package.read_optional(&chart_part)? {
-                            nodes.extend(render_chart(
-                                &parse_chart(&chart_xml, max_events)?,
-                                frame.x,
-                                frame.y,
-                                frame.width,
-                                frame.height,
-                                &format!("pptx-chart-{page_number}-{frame_index}"),
+                            nodes.push((
+                                ordinal - 1,
+                                render_chart(
+                                    &parse_chart(&chart_xml, max_events)?,
+                                    frame.x,
+                                    frame.y,
+                                    frame.width,
+                                    frame.height,
+                                    &format!("pptx-chart-{page_number}-{frame_index}"),
+                                ),
                             ));
                         } else {
                             warnings.push(format!("chart part {chart_part} is missing"));
@@ -151,7 +156,7 @@ pub(super) fn parse_pptx_embedded_frames(
     relationships: &Relationships,
     slide_part: &str,
     max_events: usize,
-) -> Result<(Vec<Node>, Vec<String>)> {
+) -> Result<(FrameNodes, Vec<String>)> {
     if !xml_contains_local_element(xml, b"oleObj") {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -164,6 +169,7 @@ pub(super) fn parse_pptx_embedded_frames(
     let mut warnings = Vec::new();
     let mut frame_index = 0usize;
     let mut events = 0usize;
+    let mut ordinal = 0usize;
     loop {
         events += 1;
         if events > max_events {
@@ -175,6 +181,7 @@ pub(super) fn parse_pptx_embedded_frames(
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 if name == "graphicFrame" {
+                    ordinal += 1;
                     frame = Some(EmbeddedObjectFrame::default());
                 } else {
                     apply_embedded_object_frame_event(&start, &name, &stack, frame.as_mut());
@@ -233,7 +240,7 @@ pub(super) fn parse_pptx_embedded_frames(
                             alt_text: frame.program_id.clone(),
                             ..SourceMeta::default()
                         };
-                        nodes.push(Node::Path {
+                        let mut drawn = vec![Node::Path {
                             id: format!("pptx-ole-{page_number}-{frame_index}"),
                             d: rectangle_path(frame.x, frame.y, width, height),
                             fill_rule: "nonzero".into(),
@@ -247,8 +254,8 @@ pub(super) fn parse_pptx_embedded_frames(
                             transform: IDENTITY,
                             clip_id: None,
                             meta: meta.clone(),
-                        });
-                        nodes.push(Node::Text {
+                        }];
+                        drawn.push(Node::Text {
                             id: format!("pptx-ole-{page_number}-{frame_index}-label"),
                             x: frame.x + width / 2.0,
                             y: frame.y + height / 2.0 + 4.0,
@@ -269,6 +276,7 @@ pub(super) fn parse_pptx_embedded_frames(
                                 ..meta
                             },
                         });
+                        nodes.push((ordinal - 1, drawn));
                     }
                 }
                 stack.pop();
@@ -331,7 +339,7 @@ struct SmartArtFrame {
 }
 
 type SmartArtRender = (
-    Vec<Node>,
+    FrameNodes,
     Vec<ClipPath>,
     Vec<MaskDefinition>,
     Vec<TilingPatternDefinition>,
@@ -359,6 +367,7 @@ pub(super) fn parse_pptx_smartart_frames(
     let mut frame = None::<SmartArtFrame>;
     let mut frames = Vec::new();
     let mut events = 0usize;
+    let mut ordinal = 0usize;
     loop {
         events += 1;
         if events > max_events {
@@ -370,6 +379,7 @@ pub(super) fn parse_pptx_smartart_frames(
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 if name == "graphicFrame" {
+                    ordinal += 1;
                     frame = Some(SmartArtFrame::default());
                 } else {
                     apply_smartart_frame_event(&start, &name, &stack, frame.as_mut());
@@ -385,7 +395,7 @@ pub(super) fn parse_pptx_smartart_frames(
                     && let Some(frame) = frame.take()
                     && !frame.data_relationship_id.is_empty()
                 {
-                    frames.push(frame);
+                    frames.push((ordinal - 1, frame));
                 }
                 stack.pop();
             }
@@ -399,7 +409,7 @@ pub(super) fn parse_pptx_smartart_frames(
     let mut masks = Vec::new();
     let mut patterns = Vec::new();
     let mut warnings = Vec::new();
-    for (index, frame) in frames.into_iter().enumerate() {
+    for (index, (ordinal, frame)) in frames.into_iter().enumerate() {
         let Some(data_part) = relationships.target(&frame.data_relationship_id, slide_part) else {
             warnings.push(format!(
                 "SmartArt data relationship {} is missing",
@@ -442,9 +452,10 @@ pub(super) fn parse_pptx_smartart_frames(
             &format!("smartart-{}", index + 1),
             &HashMap::new(),
             text_styles,
+            &mut Vec::new(),
         )?;
         let translation = [1.0, 0.0, 0.0, 1.0, frame.x, frame.y];
-        nodes.push(Node::Group {
+        let group = Node::Group {
             id: format!("pptx-smartart-{page_number}-{}", index + 1),
             nodes: std::mem::take(&mut drawing_page.nodes),
             transform: translation,
@@ -460,7 +471,8 @@ pub(super) fn parse_pptx_smartart_frames(
                 semantic_role: "diagram".into(),
                 ..SourceMeta::default()
             },
-        });
+        };
+        nodes.push((ordinal, vec![group]));
         clips.append(&mut drawing_page.clips);
         masks.append(&mut drawing_page.masks);
         patterns.append(&mut drawing_page.patterns);
