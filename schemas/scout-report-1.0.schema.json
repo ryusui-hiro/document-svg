@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/scout-report-1.0.schema.json",
+  "title": "What became of the drafts",
+  "description": "report.json of docsvg scout draft. Nothing was filed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "record_sha256",
+    "origin",
+    "drafts",
+    "open",
+    "verdicts",
+    "next",
+    "notes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/scout-report"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "record_sha256": {
+      "type": "string"
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "prompt_version": {
+          "type": "string"
+        }
+      }
+    },
+    "drafts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "signal",
+          "status",
+          "message",
+          "observed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "signal": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "reproduced",
+              "not_reproduced",
+              "invalid",
+              "duplicate",
+              "cannot_tell"
+            ],
+            "description": "Only reproduced drafts are kept."
+          },
+          "message": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "code"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "FILE.N"
+                },
+                "code": {
+                  "enum": [
+                    "crashed",
+                    "timed_out",
+                    "convert_failed",
+                    "many_warnings",
+                    "no_text",
+                    "blank_page",
+                    "unlike_reference"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "docsvg's message with every name and number masked."
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "description": "The first pages it is on."
+                }
+              }
+            },
+            "description": "What the made-up file did."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reproduction": {
+            "type": "string"
+          },
+          "issue": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "open": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Signals called defects without a draft kept."
+    },
+    "verdicts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "next": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

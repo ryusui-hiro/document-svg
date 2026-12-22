@@ -34,6 +34,7 @@ src/
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
     failure/  failure_cli.rs                  hypotheses about a failed run, tried in simulation
     demonstration/  demonstration_cli.rs      draft work cards from a recorded demonstration
+    scout/  scout_cli.rs                      looks for conversion defects in public files
     fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
     kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
     goal/  goal_cli.rs                        improvement goals and scorecards for long runs
@@ -106,6 +107,8 @@ src/
 | `src/failure_cli.rs` | コマンドラインの `docsvg failure` サブコマンド（`context`、`test`、`differences`、`schema`） |
 | `src/demonstration/` | `docsvg demonstration` の実演からの下書き。`context.rs` はモデルに伝える内容と回答のスキーマ、`examine.rs` は引用の引き直し、上限の確認、`workcard` によるカードの作成、`place.rs` は地図の立入禁止の領域とスケッチの照合、`report.rs` は Markdown と注釈に付ける秒 |
 | `src/demonstration_cli.rs` | コマンドラインの `docsvg demonstration` サブコマンド（`context`、`draft`、`schema`） |
+| `src/scout/` | `docsvg scout` の不具合探し。`explore.rs` は上限の中でファイルを試し、`probe.rs` は一つを別のプロセスで変換してメッセージを伏せ、`draft.rs` はモデルが作ったファイルを試して Issue の下書きを書く |
+| `src/scout_cli.rs` | コマンドラインの `docsvg scout` サブコマンド（`list`、`run`、`context`、`draft`、`schema`） |
 | `src/fwtrace/` | `docsvg trace` の土台となるファームウェアトレース索引。セッション・シンボル表・動作ログ・命令トレースの形式、上限付きの行読み取りとアダプターの境界(docsvg の JSON Lines、未検証の Renode テキスト)、別の実行・revision・ビルドを拒否して区間を ID の一致、次に範囲を限った時間窓で作業へ結ぶ対応付け、両方向の問い合わせ、動作の重ね描き |
 | `src/fwtrace_cli.rs` | コマンドラインの `docsvg trace` サブコマンド |
 | `src/kernel_eval/` | `docsvg kernel-eval` の土台となる kernel 評価。計画・レポート・比較のモデル、revision と物理スケールを固定した SVG ケース、計装した twin 付きの組み込み kernel、独立した基準形状と品質指標 (Hausdorff、面積・長さの誤差、トポロジー、ラスター IoU)、Pareto front、外部計測トレースの取り込み、2 つの kernel の比較 |

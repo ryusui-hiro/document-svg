@@ -443,6 +443,7 @@ mod tests {
             "robotlog",
             "failure_hypotheses",
             "demonstration_drafts",
+            "defect_scouting",
             "map_update",
             "convert_path",
         ] {

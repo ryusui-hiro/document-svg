@@ -151,6 +151,7 @@ baseline: 0 improved, 0 unchanged, 0 worse, 4 new
 
 ## 相关页面 {#related}
 
+- [用公开文件寻找转换缺陷](scout.md)：找出目标应当修复的问题。
 - [kernel 的质量与成本](kernel-eval.md)：`kernel_eval` 项目所用的计划与质量优先的比较。
 - [从 OpenAI Responses API 使用 docsvg 的工具](responses-api.md)：从自己的应用运行 docsvg，以及调用日志。
 - [阅读转换报告](reports.md)：`conversion.json` 及其警告的含义。
