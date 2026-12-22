@@ -1300,6 +1300,51 @@ fn operation_specs() -> Vec<OperationSpec> {
                 Some("only from the docsvg failure command; `docsvg mcp` has no tool for it"),
             ],
         },
+        OperationSpec {
+            id: "demonstration_drafts",
+            inputs: &[
+                "demonstration_setup",
+                "demonstration_steps",
+                "robotlog_read_record",
+                "png",
+                "svg",
+                "pdf",
+                "plane_calibration",
+                "nav2_map",
+                "path",
+            ],
+            outputs: &[
+                "demonstration_context",
+                "demonstration_report",
+                "work_card",
+                "robot_sketch",
+                "annotations",
+                "svg",
+                "png",
+            ],
+            entry: [
+                Some(
+                    "document_svg::demonstration::context / draft (Setup, Steps, Setting, Ground, Report)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg demonstration context|draft|schema"),
+                None,
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "every step and sketch is a model's proposal that nobody has reviewed: the card is a draft, a step that could not be confirmed waits behind a safety hold, and a sketch is compared with keepout areas only as if it lay flat on a calibrated plane; no model is called and no robot is commanded",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some("only from the docsvg demonstration command; `docsvg mcp` has no tool for it"),
+            ],
+        },
     ]
 }
 

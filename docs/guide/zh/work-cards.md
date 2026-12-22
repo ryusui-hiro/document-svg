@@ -104,6 +104,7 @@ let validation = workcard::validate(&card, &ValidateOptions { documents: &curren
 ## 相关页面 {#related}
 
 - [检查配方](inspection-recipes.md)：读取卡片数值的配方。
+- [从示范起草作业卡](demonstrations.md)：从人示范的录像起草卡片和草图。
 - [锚点与标注](annotations.md)：卡片依据使用的选择器和边车文件。
 - [模板](templates.md)：绘制可打印卡片的模板引擎。
 - [命令行](cli.md)：`docsvg` 的所有子命令。

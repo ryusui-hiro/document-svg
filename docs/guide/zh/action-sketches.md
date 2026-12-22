@@ -157,5 +157,6 @@ place-cup-01: 42 events, 0 mismatches (profile action-sketcher-libero-demo@0.1-d
 
 - [从平面图到机器人地图](spatial.md)：`resolve --spatial` 读取的标定。
 - [机器人作业卡](work-cards.md)：每一步都依据文档中证据的任务。
+- [从示范起草作业卡](demonstrations.md)：从人示范的录像起草卡片和草图。
 - [用于 AI 提示词的 SVG](ai.md)：MCP 服务器的只读工具 `validate_action_sketch`。
 - [功能一览](capabilities.md)：各运行时中的 `action_sketch` 操作。

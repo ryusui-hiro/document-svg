@@ -157,5 +157,6 @@ A recording is a sequence of sketches, validations, observations, calibrations, 
 
 - [Floor plans to robot maps](spatial.md): the calibration `resolve --spatial` reads.
 - [Robot work cards](work-cards.md): tasks whose steps rest on evidence in documents.
+- [Work card drafts from a demonstration](demonstrations.md): a card or sketch drafted from a recording of a person showing the task.
 - [SVG for AI prompts](ai.md): the read-only `validate_action_sketch` tool of the MCP server.
 - [Features at a glance](capabilities.md): the `action_sketch` operation in each runtime.

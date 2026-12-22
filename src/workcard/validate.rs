@@ -639,7 +639,9 @@ fn resolve_here(
         })
         .unwrap_or_default();
     check.current_text = Some(text.clone());
-    if !text.contains(evidence.quote.trim()) {
+    // A quote over several elements has the page's line breaks in it.
+    let spaced = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !spaced(&text).contains(&spaced(&evidence.quote)) {
         check.status = EvidenceStatus::Changed;
         check.note = Some(format!(
             "the element now reads {text:?}, not {:?}",

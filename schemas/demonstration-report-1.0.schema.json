@@ -1,0 +1,410 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/demonstration-report-1.0.schema.json",
+  "title": "What became of the steps of a demonstration",
+  "description": "report.json of docsvg demonstration draft. Every step and sketch is a model's proposal; drafted means that its quotes were found and nothing broke a limit, not that a person agreed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "setup_sha256",
+    "video_id",
+    "revision",
+    "origin",
+    "documents",
+    "keepout",
+    "card",
+    "steps",
+    "notes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/demonstration-report"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "setup_sha256": {
+      "type": "string"
+    },
+    "video_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "string"
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "prompt_version": {
+          "type": "string"
+        }
+      }
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "document_id",
+          "source_sha256",
+          "annotations"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "document_id": {
+            "type": "string"
+          },
+          "source_sha256": {
+            "type": "string"
+          },
+          "annotations": {
+            "type": "string",
+            "description": "The sidecar with the quotes found in it and the steps' seconds."
+          }
+        }
+      }
+    },
+    "keepout": {
+      "description": "null: no calibration and map were given, so no place was checked.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "calibration_id",
+            "calibration_revision",
+            "frame_id",
+            "map_geometry_revision",
+            "clearance",
+            "areas"
+          ],
+          "properties": {
+            "calibration_id": {
+              "type": "string"
+            },
+            "calibration_revision": {
+              "type": "string"
+            },
+            "frame_id": {
+              "type": "string"
+            },
+            "map_geometry_revision": {
+              "type": "string"
+            },
+            "clearance": {
+              "type": "number",
+              "description": "Metres."
+            },
+            "areas": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "draft",
+            "no_step",
+            "inconsistent"
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "text",
+          "start_seconds",
+          "end_seconds",
+          "action",
+          "object",
+          "destination",
+          "confidence",
+          "status",
+          "reasons",
+          "grounds",
+          "limits",
+          "sketch",
+          "holds"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "start_seconds": {
+            "type": "number"
+          },
+          "end_seconds": {
+            "type": "number"
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "observe",
+              "pick",
+              "place",
+              "move",
+              "inspect",
+              "wait",
+              null
+            ]
+          },
+          "object": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "destination": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "drafted",
+              "unconfirmed",
+              "unmapped",
+              "rejected"
+            ],
+            "description": "The gravest status of its reasons; drafted when it has none."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "status"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "no_action, unknown_object, missing_object, unknown_location, missing_location, not_shown, overlap, uncited, limit_not_checked, limit_broken, no_sketch, sketch_not_shown, invalid_sketch, incomplete_sketch, place_not_checked, keepout, or the status of a quote such as quote_not_found or number_mismatch."
+                },
+                "message": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "drafted",
+                    "unconfirmed",
+                    "unmapped",
+                    "rejected"
+                  ]
+                }
+              }
+            }
+          },
+          "grounds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "document",
+                "quote",
+                "status"
+              ],
+              "properties": {
+                "document": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "As docsvg annotate verify-answer names it; supported when found."
+                },
+                "message": {
+                  "type": "string"
+                },
+                "annotation": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "limit",
+                "status"
+              ],
+              "properties": {
+                "limit": {
+                  "type": "string"
+                },
+                "from": {
+                  "enum": [
+                    "recording",
+                    "property",
+                    "parameter"
+                  ]
+                },
+                "value": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "properties": {
+                    "value": {
+                      "type": "number"
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "status": {
+                  "enum": [
+                    "within",
+                    "broken",
+                    "not_checked"
+                  ]
+                }
+              }
+            }
+          },
+          "sketch": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "file",
+                  "overlay",
+                  "frame_seconds",
+                  "frame_sha256",
+                  "content_hash",
+                  "review",
+                  "place"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "overlay": {
+                    "type": "string"
+                  },
+                  "frame_seconds": {
+                    "type": "number"
+                  },
+                  "frame_sha256": {
+                    "type": "string"
+                  },
+                  "content_hash": {
+                    "type": "string"
+                  },
+                  "review": {
+                    "enum": [
+                      "proposed",
+                      "rejected"
+                    ]
+                  },
+                  "place": {
+                    "enum": [
+                      "clear",
+                      "keepout",
+                      "not_checked"
+                    ]
+                  },
+                  "keepouts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The safety holds of the card it waits behind."
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

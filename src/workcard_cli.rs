@@ -27,7 +27,7 @@ pub struct WorkcardCli {
 }
 
 #[derive(Debug, Clone, clap::Args)]
-struct Documents {
+pub struct Documents {
     /// A document under its role: ROLE=PATH.
     #[arg(long = "doc", value_name = "ROLE=PATH")]
     docs: Vec<String>,
@@ -515,10 +515,10 @@ pub fn workcard(cli: WorkcardCli) -> anyhow::Result<()> {
 }
 
 /// A document indexed under its role.
-struct Loaded {
+pub struct Loaded {
     document: IndexedDocument,
-    manifest: sdk::DocumentManifest,
-    indexes: Vec<sdk::ElementIndex>,
+    pub manifest: sdk::DocumentManifest,
+    pub indexes: Vec<sdk::ElementIndex>,
 }
 
 fn split_role(entry: &str) -> anyhow::Result<(String, PathBuf)> {
@@ -532,7 +532,7 @@ fn split_role(entry: &str) -> anyhow::Result<(String, PathBuf)> {
 
 /// Indexes every `--doc` under the document id the card or spec gives its
 /// role, so another revision keeps the id and is told apart by its hash.
-fn load_documents(
+pub fn load_documents(
     documents: &Documents,
     ids: &[(String, String)],
     with_svg: bool,

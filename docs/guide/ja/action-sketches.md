@@ -157,5 +157,6 @@ place-cup-01: 42 events, 0 mismatches (profile action-sketcher-libero-demo@0.1-d
 
 - [平面図からロボットの地図へ](spatial.md): `resolve --spatial` が読むキャリブレーション。
 - [ロボット作業カード](work-cards.md): 各手順が文書中の根拠に基づく作業。
+- [実演から作業カードの下書きを作る](demonstrations.md): 人がやって見せた録画から、カードとスケッチの下書きを作る。
 - [AI プロンプト向けの SVG](ai.md): MCP サーバーの読み取り専用ツール `validate_action_sketch`。
 - [機能の一覧](capabilities.md): 各ランタイムでの `action_sketch` 操作。
