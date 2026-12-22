@@ -685,7 +685,7 @@ GUIDE_DIR = ROOT / "docs/guide"
 GUIDE_LANG_DIRS = {"en": "en", "ja": "ja", "zh": "zh"}
 # (group key, [(markdown name, site file name), ...]) in sidebar order.
 GUIDE_GROUPS = [
-    ("start", [("index", "docs.html"), ("capabilities", "capabilities.html"), ("installation", "installation.html"),
+    ("start", [("index", "docs.html"), ("capabilities", "capabilities.html"), ("real-documents", "guide-real-documents.html"), ("installation", "installation.html"),
                ("quickstart", "quickstart.html")]),
     ("guides", [("cli", "guide-cli.html"), ("library", "guide-library.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
@@ -1583,6 +1583,8 @@ def outputs():
     files[SITE / "assets/samples" / HERO_PAGE] = (ROOT / "samples/svg" / HERO_PAGE).read_bytes()
     for _, name in FEW_SHOT_FILES:
         files[SITE / "assets/samples/few-shot" / Path(name).name] = (ROOT / "samples/few-shot" / name).read_bytes()
+    for page in sorted((ROOT / "samples/real/svg").glob("*.svg")):
+        files[SITE / "assets/samples/real" / page.name] = page.read_bytes()
     source = ROOT / "samples/source" / SAMPLE_SOURCE_FILES[SHOWCASE_SAMPLE]
     files[SITE / "assets/samples" / SHOWCASE_SAMPLE / SHOWCASE_PNG] = source.read_bytes()
     return files

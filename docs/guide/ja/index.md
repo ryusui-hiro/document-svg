@@ -32,6 +32,7 @@ document-svg は、文書、図、図面、画像を SVG に変換します。1 
 | 写真、スキャン画像、AI が生成した画像を滑らかな輪郭線にする | [画像を SVG に](images.md) |
 | 文書や図を、AI モデルが読んで真似できるテキストとして渡す | [AI プロンプト向けの SVG](ai.md) |
 | 実際のアプリにアップロードのプレビュー、ジョブキュー、ドキュメントのビルドを組み込む | [レシピ](recipes.md) |
+| 公開されている実際の資料で、できたこととできなかったことを知る | [実際の資料で試した結果](real-documents.md) |
 | PDF、Word、Excel、PowerPoint のファイルがどう表示されるかを知る | [PDF と Office 文書](office.md) |
 | draw.io、BPMN、Mermaid の図を公開し、編集できる状態を保つ | [ダイアグラム](diagrams.md) |
 | DXF の図面、STEP の部品、IFC の建物、基板を CAD ソフトなしで表示する | [CAD、PCB、3D](cad.md) |

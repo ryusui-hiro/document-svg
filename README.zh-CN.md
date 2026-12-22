@@ -119,7 +119,7 @@ docsvg samples/source/sample.dxf --output out/dxf --json
 - **没有 CAD 也能检查图纸和三维模型：** 在网页上查看平面图、电路板、加工路径和模型。
 - **让 AI 助手读懂文档：** 用一个可靠的步骤代替截图；AI 画的幻灯片和流程图，也能变成别人可以编辑的 PowerPoint 和 draw.io 文件。
 
-每个例子在[项目网站](https://ryusui-hiro.github.io/document-svg/zh/use-cases.html)上都有更详细的说明。
+每个例子在[项目网站](https://ryusui-hiro.github.io/document-svg/zh/use-cases.html)上都有更详细的说明。[真实文档的转换结果](https://ryusui-hiro.github.io/document-svg/zh/guide-real-documents.html)记录了用政府资料、论文、业务流程图等 20 个公开文件试用后，哪些做得到、哪些做不到。
 
 ## 安装
 

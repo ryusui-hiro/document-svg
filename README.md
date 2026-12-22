@@ -156,6 +156,7 @@ docsvg samples/source/sample.dxf --output out/dxf --json
   PowerPoint and draw.io files people can edit.
 
 Each example is explained in more detail on the [project site](https://ryusui-hiro.github.io/document-svg/use-cases.html).
+[Results on real documents](https://ryusui-hiro.github.io/document-svg/guide-real-documents.html) shows what came out, and what did not, for 20 published files such as government slides, papers and business processes.
 
 ## Install
 

@@ -232,6 +232,27 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/capabilities.html"/>
   </url>
   <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-real-documents.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-real-documents.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-real-documents.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-real-documents.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-real-documents.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-real-documents.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-real-documents.html"/>
+  </url>
+  <url>
     <loc>https://ryusui-hiro.github.io/document-svg/installation.html</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/installation.html"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/installation.html"/>

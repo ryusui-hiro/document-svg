@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="594.6496pt" height="714pt" viewBox="0 0 594.6496 714" data-source-format="diagram" data-source-page="1" font-family="Helvetica, Arial, sans-serif" font-size="11" content="classDiagram&#10;&#10;見積情報 --&gt; &quot;0..*&quot; 役務明細情報_明細毎 : ad&amp;#58役務明細情報&#10;見積情報 --&gt; &quot;0..*&quot; 経費明細情報_明細毎 : ad&amp;#58経費明細情報&#10;見積情報 --&gt; &quot;0..*&quot; 諸費用明細情報_明細毎 : ad&amp;#58諸費用明細情報&#10;&#10;    class 見積情報 [&quot;ad:見積情報&quot;] {&#10;        ad:宛先組織名&#10;        ad:案件番号&#10;        ad:件名&#10;        ad:作成日&#10;        ad:見積有効期限&#10;        ad:法人番号&#10;        ad:法人名&#10;        ad:法人住所&#10;        ad:法人担当所属&#10;        ad:見積小計額&#10;        ad:見積税率&#10;        ad:見積税額&#10;        ad:見積金額&#10;        ad:備考&#10;        ad:役務明細情報&#10;        ad:経費明細情報&#10;        ad:諸費用明細情報&#10;    }&#10;&#10;    class 役務明細情報_明細毎 [&quot;ad:役務明細情報&quot;] {&#10;        ad:役務分類&#10;        ad:役務細分類&#10;        ad:役割&#10;        ad:ランク&#10;        ad:単価&#10;        ad:数量&#10;        ad:単位&#10;        ad:明細金額&#10;        ad:委託先法人名&#10;        ad:委託先法人番号&#10;        ad:再々委託フラグ&#10;        ad:備考&#10;    }&#10;&#10;    class 経費明細情報_明細毎 [&quot;ad:経費明細情報&quot;] {&#10;        ad:経費分類&#10;        ad:品名&#10;        ad:品名詳細&#10;        ad:単価&#10;        ad:数量&#10;        ad:単位&#10;        ad:明細金額&#10;        ad:備考&#10;    }&#10;&#10;    class 諸費用明細情報_明細毎 [&quot;ad:諸費用明細情報&quot;] {&#10;        ad:諸費用分類&#10;        ad:諸費用名&#10;        ad:詳細&#10;        ad:単価&#10;        ad:数量&#10;        ad:単位&#10;        ad:明細金額&#10;        ad:備考&#10;    }&#10;">
+  <rect width="594.6496" height="714" fill="#FFFFFF" data-role="page-background"/>
+  <path d="M251.82 352c0 54.21-101.32 35.79-101.32 90" fill="none" stroke="#4b5563" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" data-source-id="見積情報 役務明細情報_明細毎"/>
+  <path d="M155.5 432l-5 10-5-10" fill="none" stroke="#4b5563" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" data-source-id="見積情報 役務明細情報_明細毎"/>
+  <text x="157.5" y="428" data-source-id="見積情報 役務明細情報_明細毎"><tspan fill="#1e293b">0..*</tspan></text>
+  <path d="M157.9 389h86.52v16H157.9Z" fill="#ffffff" fill-opacity="0.85" data-source-id="見積情報 役務明細情報_明細毎"/>
+  <text x="201.1624" y="401" text-anchor="middle" data-source-id="見積情報 役務明細情報_明細毎"><tspan fill="#1e293b">ad:役務明細情報</tspan></text>
+  <path d="M296.74 352c0 36-1.16 54-1.16 90" fill="none" stroke="#4b5563" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" data-source-id="見積情報 経費明細情報_明細毎"/>
+  <path d="M300.58 432l-5 10-5-10" fill="none" stroke="#4b5563" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" data-source-id="見積情報 経費明細情報_明細毎"/>
+  <text x="302.5812" y="428" data-source-id="見積情報 経費明細情報_明細毎"><tspan fill="#1e293b">0..*</tspan></text>
+  <path d="M252.9 389h86.52v16H252.9Z" fill="#ffffff" fill-opacity="0.85" data-source-id="見積情報 経費明細情報_明細毎"/>
+  <text x="296.1624" y="401" text-anchor="middle" data-source-id="見積情報 経費明細情報_明細毎"><tspan fill="#1e293b">ad:経費明細情報</tspan></text>
+  <path d="M342.82 352c0 53.04 97.38 36.96 97.38 90" fill="none" stroke="#4b5563" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" data-source-id="見積情報 諸費用明細情報_明細毎"/>
+  <path d="M445.2 432l-5 10-5-10" fill="none" stroke="#4b5563" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" data-source-id="見積情報 諸費用明細情報_明細毎"/>
+  <text x="447.19744" y="428" data-source-id="見積情報 諸費用明細情報_明細毎"><tspan fill="#1e293b">0..*</tspan></text>
+  <path d="M342.75 389h97.52v16h-97.52Z" fill="#ffffff" fill-opacity="0.85" data-source-id="見積情報 諸費用明細情報_明細毎"/>
+  <text x="391.51112" y="401" text-anchor="middle" data-source-id="見積情報 諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:諸費用明細情報</tspan></text>
+  <path d="M232.32 40h130v312h-130Z" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-source-id="見積情報"/>
+  <path d="M232.32 40h130v30h-130Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-source-id="見積情報"/>
+  <text x="297.3248" y="60" text-anchor="middle" data-source-id="見積情報"><tspan font-size="13" font-weight="700" fill="#1e293b">ad:見積情報</tspan></text>
+  <text x="242.3248" y="87" data-source-id="見積情報"><tspan fill="#1e293b">ad:宛先組織名</tspan></text>
+  <text x="242.3248" y="103" data-source-id="見積情報"><tspan fill="#1e293b">ad:案件番号</tspan></text>
+  <text x="242.3248" y="119" data-source-id="見積情報"><tspan fill="#1e293b">ad:件名</tspan></text>
+  <text x="242.3248" y="135" data-source-id="見積情報"><tspan fill="#1e293b">ad:作成日</tspan></text>
+  <text x="242.3248" y="151" data-source-id="見積情報"><tspan fill="#1e293b">ad:見積有効期限</tspan></text>
+  <text x="242.3248" y="167" data-source-id="見積情報"><tspan fill="#1e293b">ad:法人番号</tspan></text>
+  <text x="242.3248" y="183" data-source-id="見積情報"><tspan fill="#1e293b">ad:法人名</tspan></text>
+  <text x="242.3248" y="199" data-source-id="見積情報"><tspan fill="#1e293b">ad:法人住所</tspan></text>
+  <text x="242.3248" y="215" data-source-id="見積情報"><tspan fill="#1e293b">ad:法人担当所属</tspan></text>
+  <text x="242.3248" y="231" data-source-id="見積情報"><tspan fill="#1e293b">ad:見積小計額</tspan></text>
+  <text x="242.3248" y="247" data-source-id="見積情報"><tspan fill="#1e293b">ad:見積税率</tspan></text>
+  <text x="242.3248" y="263" data-source-id="見積情報"><tspan fill="#1e293b">ad:見積税額</tspan></text>
+  <text x="242.3248" y="279" data-source-id="見積情報"><tspan fill="#1e293b">ad:見積金額</tspan></text>
+  <text x="242.3248" y="295" data-source-id="見積情報"><tspan fill="#1e293b">ad:備考</tspan></text>
+  <text x="242.3248" y="311" data-source-id="見積情報"><tspan fill="#1e293b">ad:役務明細情報</tspan></text>
+  <text x="242.3248" y="327" data-source-id="見積情報"><tspan fill="#1e293b">ad:経費明細情報</tspan></text>
+  <text x="242.3248" y="343" data-source-id="見積情報"><tspan fill="#1e293b">ad:諸費用明細情報</tspan></text>
+  <path d="M40 442h130v232H40Z" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-source-id="役務明細情報_明細毎"/>
+  <path d="M40 442h130v30H40Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-source-id="役務明細情報_明細毎"/>
+  <text x="105" y="462" text-anchor="middle" data-source-id="役務明細情報_明細毎"><tspan font-size="13" font-weight="700" fill="#1e293b">ad:役務明細情報</tspan></text>
+  <text x="50" y="489" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:役務分類</tspan></text>
+  <text x="50" y="505" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:役務細分類</tspan></text>
+  <text x="50" y="521" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:役割</tspan></text>
+  <text x="50" y="537" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:ランク</tspan></text>
+  <text x="50" y="553" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:単価</tspan></text>
+  <text x="50" y="569" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:数量</tspan></text>
+  <text x="50" y="585" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:単位</tspan></text>
+  <text x="50" y="601" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:明細金額</tspan></text>
+  <text x="50" y="617" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:委託先法人名</tspan></text>
+  <text x="50" y="633" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:委託先法人番号</tspan></text>
+  <text x="50" y="649" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:再々委託フラグ</tspan></text>
+  <text x="50" y="665" data-source-id="役務明細情報_明細毎"><tspan fill="#1e293b">ad:備考</tspan></text>
+  <path d="M230 442h130v168H230Z" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-source-id="経費明細情報_明細毎"/>
+  <path d="M230 442h130v30H230Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-source-id="経費明細情報_明細毎"/>
+  <text x="295" y="462" text-anchor="middle" data-source-id="経費明細情報_明細毎"><tspan font-size="13" font-weight="700" fill="#1e293b">ad:経費明細情報</tspan></text>
+  <text x="240" y="489" data-source-id="経費明細情報_明細毎"><tspan fill="#1e293b">ad:経費分類</tspan></text>
+  <text x="240" y="505" data-source-id="経費明細情報_明細毎"><tspan fill="#1e293b">ad:品名</tspan></text>
+  <text x="240" y="521" data-source-id="経費明細情報_明細毎"><tspan fill="#1e293b">ad:品名詳細</tspan></text>
+  <text x="240" y="537" data-source-id="経費明細情報_明細毎"><tspan fill="#1e293b">ad:単価</tspan></text>
+  <text x="240" y="553" data-source-id="経費明細情報_明細毎"><tspan fill="#1e293b">ad:数量</tspan></text>
+  <text x="240" y="569" data-source-id="経費明細情報_明細毎"><tspan fill="#1e293b">ad:単位</tspan></text>
+  <text x="240" y="585" data-source-id="経費明細情報_明細毎"><tspan fill="#1e293b">ad:明細金額</tspan></text>
+  <text x="240" y="601" data-source-id="経費明細情報_明細毎"><tspan fill="#1e293b">ad:備考</tspan></text>
+  <path d="M420 442h134.65v168H420Z" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-source-id="諸費用明細情報_明細毎"/>
+  <path d="M420 442h134.65v30H420Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-source-id="諸費用明細情報_明細毎"/>
+  <text x="487.3248" y="462" text-anchor="middle" data-source-id="諸費用明細情報_明細毎"><tspan font-size="13" font-weight="700" fill="#1e293b">ad:諸費用明細情報</tspan></text>
+  <text x="430" y="489" data-source-id="諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:諸費用分類</tspan></text>
+  <text x="430" y="505" data-source-id="諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:諸費用名</tspan></text>
+  <text x="430" y="521" data-source-id="諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:詳細</tspan></text>
+  <text x="430" y="537" data-source-id="諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:単価</tspan></text>
+  <text x="430" y="553" data-source-id="諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:数量</tspan></text>
+  <text x="430" y="569" data-source-id="諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:単位</tspan></text>
+  <text x="430" y="585" data-source-id="諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:明細金額</tspan></text>
+  <text x="430" y="601" data-source-id="諸費用明細情報_明細毎"><tspan fill="#1e293b">ad:備考</tspan></text>
+</svg>

@@ -1,0 +1,226 @@
+{
+  "schema": "document-svg/scout-corpus",
+  "schema_version": "1.0",
+  "files": [
+    {
+      "id": "slides",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/410_%E5%85%A8%E4%BD%93%E8%AA%AC%E6%98%8E/411_GIF%E8%AA%AC%E6%98%8E%E8%B3%87%E6%96%99.pptx",
+      "sha256": "a31c742013b5e395b6ed684434e71bda374df606f1ce9fbeeee99af8edbe88bc",
+      "license": "CC0-1.0",
+      "format": "pptx",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "report-overview",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/430_%E3%82%B3%E3%82%A2%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB/docx/430_%E3%82%B3%E3%82%A2%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB%E5%85%A8%E4%BD%93%E6%A6%82%E8%A6%81.docx",
+      "sha256": "a27574eb9f7a2f57799f166ec37ef3e5f2d9f5f4eb309f94a2136cec37364d00",
+      "license": "CC0-1.0",
+      "format": "docx",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "report-estimate",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/451_%E5%AE%9F%E8%A3%85%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E8%A1%8C%E6%94%BF/docx/451-9_%E5%AE%9F%E8%A3%85%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E8%A6%8B%E7%A9%8D%EF%BC%88%CE%B2%E7%89%88%EF%BC%89.docx",
+      "sha256": "cc14e7e72c10856e446ff25e8d11e7f351a0ad3a6addcd9a360e0e420de4a9d5",
+      "license": "CC0-1.0",
+      "format": "docx",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "code-lists",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/490_%E3%81%9D%E3%81%AE%E4%BB%96/491-2_%E3%82%B3%E3%83%BC%E3%83%89_%E3%82%B3%E3%83%BC%E3%83%89%E4%B8%80%E8%A6%A7_20240814.xlsx",
+      "sha256": "aa6a47424da03465db607b76f89ee1dd06fb72698f94419ca786c58bf1a212de",
+      "license": "CC0-1.0",
+      "format": "xlsx",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "comparison-table",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/451_%E5%AE%9F%E8%A3%85%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E8%A1%8C%E6%94%BF/451-8-1_%E5%88%A5%E8%A1%A8%E5%90%84%E7%A8%AE%E8%AA%BF%E9%81%94%E6%A8%99%E6%BA%96%E3%81%AE%E6%AF%94%E8%BC%83.xlsx",
+      "sha256": "19d11216ef4a5dba8e901a19e3d1652a97b0fefa33565c95a8b452b952b1ad21",
+      "license": "CC0-1.0",
+      "format": "xlsx",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "model-shelter",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/455_%E5%AE%9F%E8%A3%85%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E9%98%B2%E7%81%BD/mermaid/21%E9%81%BF%E9%9B%A3%E6%89%80%E7%AD%89.mmd",
+      "sha256": "d40519fa654bab81308bf9174b8db90fd38ed62ece330268a84b23d687d64f03",
+      "license": "CC0-1.0",
+      "format": "mmd",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "model-health",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/454_%E5%AE%9F%E8%A3%85%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E6%95%99%E8%82%B2/mermaid/10%E6%B4%BB%E5%8B%95%E6%83%85%E5%A0%B1_%E5%81%A5%E5%BA%B7%E8%A8%BA%E6%96%AD%E6%83%85%E5%A0%B1.mmd",
+      "sha256": "532fbe85e637c46feecb5748876b0159abeb9246b7d3fe2e538a2296ae9eca4c",
+      "license": "CC0-1.0",
+      "format": "mmd",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "model-procurement",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/451_%E5%AE%9F%E8%A3%85%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E8%A1%8C%E6%94%BF/mermaid/451-8-2_%E8%AA%BF%E9%81%94%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E3%82%AF%E3%83%A9%E3%82%B9%E5%9B%B3.mmd",
+      "sha256": "d06ac1eab2cb439a3f208a29808afd0bd994e12daa202e681a605dc0ea9f5e4b",
+      "license": "CC0-1.0",
+      "format": "mmd",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "model-estimate",
+      "url": "https://raw.githubusercontent.com/digital-go-jp/GIF/6a83b77e874cc8932638f7e2b3fde21ae53a1c20/451_%E5%AE%9F%E8%A3%85%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E8%A1%8C%E6%94%BF/mermaid/451-9-1_%E8%A6%8B%E7%A9%8D%E3%83%87%E3%83%BC%E3%82%BF%E3%83%A2%E3%83%87%E3%83%AB_%E3%82%AF%E3%83%A9%E3%82%B9%E5%9B%B3.mmd",
+      "sha256": "4baa6adf0d0776c4282cf8ca0b37d3c349de272f963973ac2676bea77c9628a7",
+      "license": "CC0-1.0",
+      "format": "mmd",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "paper-05713",
+      "url": "https://raw.githubusercontent.com/openjournals/joss-papers/8ed10fa65e77a4b3560ba99ae290fd7a3540a19a/joss.05713/10.21105.joss.05713.pdf",
+      "sha256": "a652203c635d596c07bc66f0b04c8db7d66efb177e112ed66c94f231f5c73893",
+      "license": "CC-BY-4.0",
+      "format": "pdf",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "paper-06599",
+      "url": "https://raw.githubusercontent.com/openjournals/joss-papers/8ed10fa65e77a4b3560ba99ae290fd7a3540a19a/joss.06599/10.21105.joss.06599.pdf",
+      "sha256": "bd98bc4938f2229d271657f68c459edf566295412b301960837a10b9227c92ec",
+      "license": "CC-BY-4.0",
+      "format": "pdf",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "process-collaboration",
+      "url": "https://raw.githubusercontent.com/bpmn-miwg/bpmn-miwg-test-suite/4d7d9ffd33387613bf865d791c84c0c67ced03a3/Reference/A.4.1.bpmn",
+      "sha256": "99546cb45a277e0cbf8c32f196628925d06fb963738d824f428e1d6849918840",
+      "license": "CC-BY-3.0",
+      "format": "bpmn",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "process-elements",
+      "url": "https://raw.githubusercontent.com/bpmn-miwg/bpmn-miwg-test-suite/4d7d9ffd33387613bf865d791c84c0c67ced03a3/Reference/B.2.0.bpmn",
+      "sha256": "1e4472cec448c41caad5345e46019ee913fb2df5bc904ab6f29c99c27131908d",
+      "license": "CC-BY-3.0",
+      "format": "bpmn",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "process-invoice",
+      "url": "https://raw.githubusercontent.com/bpmn-miwg/bpmn-miwg-test-suite/4d7d9ffd33387613bf865d791c84c0c67ced03a3/Reference/C.1.0.bpmn",
+      "sha256": "b05ff7b0734a7926a1bc49348ff332c05fea773ce2c2bd31e6a857eb732f252b",
+      "license": "CC-BY-3.0",
+      "format": "bpmn",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "process-stray-shape",
+      "url": "https://raw.githubusercontent.com/bpmn-miwg/bpmn-miwg-test-suite/4d7d9ffd33387613bf865d791c84c0c67ced03a3/Reference/C.7.0.bpmn",
+      "sha256": "21ec44b748dd0522ee01de3bce0df9b93f825e91cb1c0cbad993bb6854a649d5",
+      "license": "CC-BY-3.0",
+      "format": "bpmn",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "building",
+      "url": "https://raw.githubusercontent.com/buildingSMART/Sample-Test-Files/5030f652e85d3e679b392fcb38bfa3328d6d9f79/IFC%204.0.2.1%20%28IFC%204%20ADD2%20TC1%29/Simple-Scene/Building-Architecture.ifc",
+      "sha256": "8790a1e193e82b8e7e7f337ec2633cd40f2120590317a1443503a25b079e2e80",
+      "license": "CC-BY-4.0",
+      "format": "ifc",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "bridge",
+      "url": "https://raw.githubusercontent.com/buildingSMART/Sample-Test-Files/5030f652e85d3e679b392fcb38bfa3328d6d9f79/IFC%204.0.2.1%20%28IFC%204%20ADD2%20TC1%29/Simple-Scene/Infra-Bridge.ifc",
+      "sha256": "6012bb5e0c33d9923d08fd04e561f0c2d897674a8f3066808494addcadae1276",
+      "license": "CC-BY-4.0",
+      "format": "ifc",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "floorplan",
+      "url": "https://raw.githubusercontent.com/jgraph/drawio-diagrams/844e04e13de45dec8e5c57b503b66ef859517bca/blog/floorplan-apartment.drawio",
+      "sha256": "038119361b0d9eef75484145110e5a92bdc573bac496becb3ab0846ca3cdbd19",
+      "license": "Apache-2.0",
+      "format": "drawio",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "data-flow",
+      "url": "https://raw.githubusercontent.com/jgraph/drawio-diagrams/844e04e13de45dec8e5c57b503b66ef859517bca/blog/data-flow.drawio",
+      "sha256": "19d09077790b48b0b8dc9ef32dcad2d69cfb38f80771ef0e38accfd7f1a9392a",
+      "license": "Apache-2.0",
+      "format": "drawio",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    },
+    {
+      "id": "er-library",
+      "url": "https://raw.githubusercontent.com/jgraph/drawio-diagrams/844e04e13de45dec8e5c57b503b66ef859517bca/blog/er-diagram-library.drawio",
+      "sha256": "14f4dc59266c91135d466bf17fe97c0ac3bedbda88743abc5513bfa30ca05686",
+      "license": "Apache-2.0",
+      "format": "drawio",
+      "expects": [
+        "text",
+        "ink"
+      ]
+    }
+  ]
+}
