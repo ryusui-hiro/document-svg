@@ -81,6 +81,8 @@ pub mod plugin;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod prompt;
 pub mod qr;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod redraw;
 mod reverse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod review;

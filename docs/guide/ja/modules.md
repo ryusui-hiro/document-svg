@@ -111,6 +111,7 @@ src/
 | `src/scout_cli.rs` | コマンドラインの `docsvg scout` サブコマンド（`list`、`run`、`context`、`draft`、`schema`） |
 | `src/motion/fit.rs` | `docsvg motion fit` で参考動画に動きを近づける処理。モデルに伝える内容、キーフレームの反映、参考動画のフレームごとの差の測定 |
 | `src/labelled/`、`src/labelled_cli.rs` | `docsvg labelled` で図面から正解ラベル付き画像を作る処理。一か所ずつ変えた場面、検品する画像とマスクの用意、合格した画像のデータセット、モデルと人の一致率 |
+| `src/redraw/`、`src/redraw_cli.rs` | `docsvg redraw` で描き損じた線だけを描き直す処理。線のある層の取り出し、写真と作業計画の重ね合わせ、線に沿ったインクの測定、残りの作業の記録 |
 | `src/fwtrace/` | `docsvg trace` の土台となるファームウェアトレース索引。セッション・シンボル表・動作ログ・命令トレースの形式、上限付きの行読み取りとアダプターの境界(docsvg の JSON Lines、未検証の Renode テキスト)、別の実行・revision・ビルドを拒否して区間を ID の一致、次に範囲を限った時間窓で作業へ結ぶ対応付け、両方向の問い合わせ、動作の重ね描き |
 | `src/fwtrace_cli.rs` | コマンドラインの `docsvg trace` サブコマンド |
 | `src/kernel_eval/` | `docsvg kernel-eval` の土台となる kernel 評価。計画・レポート・比較のモデル、revision と物理スケールを固定した SVG ケース、計装した twin 付きの組み込み kernel、独立した基準形状と品質指標 (Hausdorff、面積・長さの誤差、トポロジー、ラスター IoU)、Pareto front、外部計測トレースの取り込み、2 つの kernel の比較 |

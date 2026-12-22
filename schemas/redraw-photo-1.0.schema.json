@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/redraw-photo-1.0.schema.json",
+  "title": "How a photograph lies on the work surface",
+  "description": "Written by a person for docsvg redraw.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "file",
+    "marks",
+    "max_residual",
+    "tolerance"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/redraw-photo"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "file": {
+      "type": "string",
+      "description": "Relative to this file."
+    },
+    "marks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "surface",
+          "pixel"
+        ],
+        "properties": {
+          "surface": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            },
+            "description": "In the surface's units and axes, as the machine's calibration."
+          },
+          "pixel": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            },
+            "description": "From the photograph's top left corner."
+          }
+        }
+      },
+      "description": "Marks measured on the surface and found in the photograph, spread over the sheet. Five or more show an error in one.",
+      "minItems": 4
+    },
+    "max_residual": {
+      "type": "number",
+      "description": "The largest error of a mark that is accepted, in photo pixels."
+    },
+    "tolerance": {
+      "type": "number",
+      "description": "How far from its planned place a line may lie, in surface units."
+    }
+  }
+}
