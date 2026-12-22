@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/deck-revision-1.0.schema.json",
+  "title": "Deck revision requests 1.0",
+  "description": "Accepted remarks to apply to a finished approval deck, read by docsvg compose deck --revise.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["revision_version", "deck", "requests"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "revision_version": { "const": "1.0" },
+    "deck": { "type": "string", "description": "The id of the deck the remarks are about." },
+    "requests": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "page", "elements", "remark", "accepted_by"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "description": "Unique among the requests." },
+          "page": { "type": "string", "description": "The page's id in the deck file." },
+          "elements": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" },
+            "description": "The elements of the page's spec the remark may change. A group stands for everything in it."
+          },
+          "remark": { "type": "string", "minLength": 1, "description": "What to change, in words." },
+          "accepted_by": { "type": "string", "minLength": 1, "description": "Who accepted the remark." },
+          "allow_field_changes": {
+            "type": "boolean",
+            "default": false,
+            "description": "Lets the change show other data fields than the element shows now."
+          },
+          "source": { "description": "Where the remark comes from: any JSON, given to the model and copied to the change record." }
+        }
+      }
+    }
+  }
+}

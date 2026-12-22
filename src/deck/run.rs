@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::check::{PageOutcome, Prepared, UsedValue, check_answer, prepare};
-use super::model::{Deck, PageKind};
+use super::model::{Deck, DeckPage, PageKind};
 use crate::templates::{DataKind, DataSet, read_data};
 use crate::visual_spec::{
     Diagnostic, ExportOptions, OutputFormat, ProviderRequest, Rejected, Severity, SpecProvider,
@@ -206,7 +206,109 @@ pub struct PageCheck {
     pub next_request: Option<ProviderRequest>,
 }
 
-fn failure(code: &'static str, message: String) -> Rejected {
+impl PageCheck {
+    /// A verdict as the caller sees it; `first` is the request the retry of
+    /// a refused answer starts from.
+    pub(super) fn of(
+        page: &str,
+        attempt: u32,
+        output: &str,
+        verdict: Verdict<PageOutcome>,
+        first: impl FnOnce() -> ProviderRequest,
+    ) -> Self {
+        match verdict {
+            Verdict::Accept { value, diagnostics } => {
+                let rendered_png = crate::review::render_png(
+                    value.composition.svg.as_bytes(),
+                    &crate::review::RenderOptions::default(),
+                )
+                .ok()
+                .map(|drawn| drawn.png);
+                Self {
+                    page: page.to_owned(),
+                    attempt,
+                    accepted: true,
+                    findings: diagnostics,
+                    drawing: rendered_png.as_deref().and_then(Drawing::of),
+                    rendered_png,
+                    spec: Some(value.spec),
+                    next_request: None,
+                }
+            }
+            Verdict::Refuse {
+                diagnostics,
+                rendered_png,
+            } => {
+                let mut next = first();
+                next.attempt = attempt + 1;
+                next.previous_output = Some(output.to_owned());
+                next.diagnostics.clone_from(&diagnostics);
+                next.rendered_png.clone_from(&rendered_png);
+                Self {
+                    page: page.to_owned(),
+                    attempt,
+                    accepted: false,
+                    findings: diagnostics,
+                    drawing: rendered_png.as_deref().and_then(Drawing::of),
+                    rendered_png,
+                    spec: None,
+                    next_request: Some(next),
+                }
+            }
+        }
+    }
+}
+
+impl PageReport {
+    /// A page nothing passed for yet.
+    pub(super) fn new(page: &DeckPage, index: usize) -> Self {
+        Self {
+            id: page.id.clone(),
+            kind: page.kind,
+            number: index + 1,
+            title: page.title.clone(),
+            accepted: false,
+            attempts: Vec::new(),
+            files: BTreeMap::new(),
+            values: Vec::new(),
+            text: None,
+        }
+    }
+
+    pub(super) fn accept(&mut self, files: BTreeMap<&'static str, String>, outcome: &PageOutcome) {
+        self.files = files;
+        self.accepted = true;
+        self.values.clone_from(&outcome.values);
+        self.text = Some(outcome.text.clone());
+    }
+}
+
+/// The name of a page's files without their extensions.
+pub(super) fn page_stem(index: usize, page: &DeckPage) -> String {
+    format!("{:02}-{}", index + 1, page.id)
+}
+
+pub(super) fn record_attempt<T>(attempts: &mut Vec<Attempt>, attempt: u32, verdict: &Verdict<T>) {
+    attempts.push(match verdict {
+        Verdict::Accept { diagnostics, .. } => Attempt {
+            attempt,
+            accepted: true,
+            findings: diagnostics.clone(),
+            drawing: None,
+        },
+        Verdict::Refuse {
+            diagnostics,
+            rendered_png,
+        } => Attempt {
+            attempt,
+            accepted: false,
+            findings: diagnostics.clone(),
+            drawing: rendered_png.as_deref().and_then(Drawing::of),
+        },
+    });
+}
+
+pub(super) fn failure(code: &'static str, message: String) -> Rejected {
     Rejected {
         diagnostics: vec![Diagnostic {
             severity: Severity::Error,
@@ -219,7 +321,7 @@ fn failure(code: &'static str, message: String) -> Rejected {
     }
 }
 
-fn page_index(prepared: &Prepared, page: &str) -> Result<usize, Rejected> {
+pub(super) fn page_index(prepared: &Prepared, page: &str) -> Result<usize, Rejected> {
     prepared
         .deck
         .pages
@@ -282,51 +384,14 @@ pub fn check_page(
 ) -> Result<PageCheck, Rejected> {
     let prepared = prepare(deck, base, data)?;
     let index = page_index(&prepared, page)?;
-    let attempt = attempt.max(1);
-    Ok(match check_answer(&prepared, index, output) {
-        Verdict::Accept { value, diagnostics } => {
-            let rendered_png = crate::review::render_png(
-                value.composition.svg.as_bytes(),
-                &crate::review::RenderOptions::default(),
-            )
-            .ok()
-            .map(|drawn| drawn.png);
-            PageCheck {
-                page: page.to_owned(),
-                attempt,
-                accepted: true,
-                findings: diagnostics,
-                drawing: rendered_png.as_deref().and_then(Drawing::of),
-                rendered_png,
-                spec: Some(value.spec),
-                next_request: None,
-            }
-        }
-        Verdict::Refuse {
-            diagnostics,
-            rendered_png,
-        } => {
-            let mut next = first_request(&prepared, index);
-            next.attempt = attempt + 1;
-            next.previous_output = Some(output.to_owned());
-            next.diagnostics.clone_from(&diagnostics);
-            next.rendered_png.clone_from(&rendered_png);
-            PageCheck {
-                page: page.to_owned(),
-                attempt,
-                accepted: false,
-                findings: diagnostics,
-                drawing: rendered_png.as_deref().and_then(Drawing::of),
-                rendered_png,
-                spec: None,
-                next_request: Some(next),
-            }
-        }
-    })
+    let verdict = check_answer(&prepared, index, output);
+    Ok(PageCheck::of(page, attempt.max(1), output, verdict, || {
+        first_request(&prepared, index)
+    }))
 }
 
 /// Writes `bytes` to `path` through a temporary file in the same folder.
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(super) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let parent = path
         .parent()
@@ -339,11 +404,11 @@ fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn io(problem: impl std::fmt::Display) -> Rejected {
+pub(super) fn io(problem: impl std::fmt::Display) -> Rejected {
     failure("io", problem.to_string())
 }
 
-fn write_page(
+pub(super) fn write_page(
     output: &Path,
     stem: &str,
     outcome: &PageOutcome,
@@ -450,44 +515,17 @@ pub fn compose_deck(
             options.max_attempts,
             |answer, attempt| {
                 let verdict = check_answer(&prepared, index, answer);
-                attempts.push(match &verdict {
-                    Verdict::Accept { diagnostics, .. } => Attempt {
-                        attempt,
-                        accepted: true,
-                        findings: diagnostics.clone(),
-                        drawing: None,
-                    },
-                    Verdict::Refuse {
-                        diagnostics,
-                        rendered_png,
-                    } => Attempt {
-                        attempt,
-                        accepted: false,
-                        findings: diagnostics.clone(),
-                        drawing: rendered_png.as_deref().and_then(Drawing::of),
-                    },
-                });
+                record_attempt(&mut attempts, attempt, &verdict);
                 verdict
             },
         );
-        let stem = format!("{:02}-{}", index + 1, page.id);
-        let mut report = PageReport {
-            id: page.id.clone(),
-            kind: page.kind,
-            number: index + 1,
-            title: page.title.clone(),
-            accepted: false,
-            attempts: Vec::new(),
-            files: BTreeMap::new(),
-            values: Vec::new(),
-            text: None,
-        };
+        let mut report = PageReport::new(page, index);
         match result {
             Ok(accepted) => {
-                report.files = write_page(output, &stem, &accepted.value)?;
-                report.accepted = true;
-                report.values = accepted.value.values.clone();
-                report.text = Some(accepted.value.text.clone());
+                report.accept(
+                    write_page(output, &page_stem(index, page), &accepted.value)?,
+                    &accepted.value,
+                );
                 svgs.push(accepted.value.composition.svg.clone());
             }
             Err(failure) => {
@@ -505,6 +543,18 @@ pub fn compose_deck(
         report.attempts = attempts;
         pages.push(report);
     }
+    finish_deck(&prepared, output, options, pages, &svgs)
+}
+
+/// Writes the deck files when every page passed, and the report.
+pub(super) fn finish_deck(
+    prepared: &Prepared,
+    output: &Path,
+    options: &DeckOptions,
+    pages: Vec<PageReport>,
+    svgs: &[String],
+) -> Result<DeckReport, Rejected> {
+    let deck = &prepared.deck;
     let complete = pages.iter().all(|page| page.accepted);
     let mut outputs = Vec::new();
     let mut editable = None;
@@ -515,7 +565,7 @@ pub fn compose_deck(
     if complete {
         if options.pptx {
             let (written, reverse) =
-                write_deck_file(output, &svgs, OutputFormat::Pptx, options.editable)?;
+                write_deck_file(output, svgs, OutputFormat::Pptx, options.editable)?;
             outputs.push(written);
             if let Some(summary) = reverse.editable {
                 editable = Some(EditableParts {
@@ -554,7 +604,7 @@ pub fn compose_deck(
             }
         }
         if options.pdf {
-            let (written, _) = write_deck_file(output, &svgs, OutputFormat::Pdf, false)?;
+            let (written, _) = write_deck_file(output, svgs, OutputFormat::Pdf, false)?;
             outputs.push(written);
         }
     }

@@ -1,0 +1,17 @@
+{
+  "provider": "fake model (hand-written changes)",
+  "pages": {
+    "cost": [
+      {"changes": [
+        {"op": "set_text", "id": "note", "text": "The lowest total is {{recommended}} over {{period}}: ¥86,500,000, against {{a_total}} and {{c_total}}."},
+        {"op": "set_text", "id": "title", "text": "Costs"}
+      ]},
+      {"changes": [
+        {"op": "set_text", "id": "note", "text": "The lowest total wins. Over {{period}} that is {{recommended}}: {{b_total}}, against {{a_total}} and {{c_total}}."}
+      ]}
+    ],
+    "effect": [
+      [{"op": "set_text", "id": "after", "text": "After: {{recommended}}\nSaving {{saving}} over {{period}}\nPaid back in {{payback}}\nDowntime {{downtime_after}}"}]
+    ]
+  }
+}
