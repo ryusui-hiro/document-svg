@@ -168,7 +168,7 @@ total-note Ambiguous by text
   candidate on page-0001: pdf-text-1-8
 ```
 
-各注釈は、確かな手がかりから順に探します。1 つの対象を指す元文書 ID、元文書由来で文字列や大きさが同じ要素 ID、文字列、最後に領域内が何も変わっていない場合の位置です。見つかった注釈は新しい版向けに書き換えて `reanchored` を記録します。`orphaned` と `ambiguous` の注釈は、人が置き直せるように元のまま残します。
+各注釈は、確かな手がかりから順に探します。1 つの対象を指す元文書 ID、元文書由来で文字列や大きさが同じ要素 ID、文字列、最後に領域内が何も変わっていない場合の位置です。見つかった注釈は新しい版向けに書き換えて `reanchored` を記録します。`orphaned` と `ambiguous` の注釈は、人が置き直せるように元のまま残します。 デッキを[改訂](approval-decks.md#revise-annotations)したあとは、`--revised DIR` を付けると、反映済みの注釈を除いて移せます。
 
 `docsvg annotate merge notes.json --candidates run-2.json --output merged.json` は、人が作った注釈や判断を上書きせずにモデルの再実行結果を加えます。内容が異なる提案は `conflictsWith` を付けて隣に追加します。
 

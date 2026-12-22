@@ -168,7 +168,7 @@ total-note Ambiguous by text
   candidate on page-0001: pdf-text-1-8
 ```
 
-每条标注按最可靠的线索依次查找：指向单个对象的源 ID、来自源文件且文字或大小相同的元素 ID、文字，最后是区域内容完全没有变化时的位置。找到的标注会按新版本改写，并记录 `reanchored`；`orphaned` 和 `ambiguous` 的标注保持原样，留给人来重新放置。
+每条标注按最可靠的线索依次查找：指向单个对象的源 ID、来自源文件且文字或大小相同的元素 ID、文字，最后是区域内容完全没有变化时的位置。找到的标注会按新版本改写，并记录 `reanchored`；`orphaned` 和 `ambiguous` 的标注保持原样，留给人来重新放置。 文稿[修订](approval-decks.md#revise-annotations)之后，加上 `--revised DIR` 会略去该次修订已应用的标注。
 
 `docsvg annotate merge notes.json --candidates run-2.json --output merged.json` 加入模型重新运行的结果，但不会覆盖人创建或已经决定的内容：不同的提议会带上 `conflictsWith` 并列添加。
 

@@ -1157,7 +1157,7 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
             entry: [
                 Some(
-                    "document_svg::deck::compose_deck / revise_deck / check_page / page_request / extract_style (DeckReport)",
+                    "document_svg::deck::compose_deck / revise_deck / requests_from_annotations / check_page / page_request / extract_style (DeckReport)",
                 ),
                 None,
                 None,

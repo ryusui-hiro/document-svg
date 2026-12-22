@@ -7,9 +7,11 @@ use std::sync::OnceLock;
 
 use document_svg::check::Preservation;
 use document_svg::deck::{
-    Deck, DeckOptions, PageCheck, REVISION_SCHEMA, RecordedAnswers, Revision, check_revision,
-    compose_deck_files, read_deck_files, revise_deck, revision_request,
+    Deck, DeckOptions, PageCheck, REVISION_SCHEMA, RecordedAnswers, Revision, applied_annotations,
+    check_revision, compose_deck_files, read_deck_files, requests_from_annotations, revise_deck,
+    revision_request,
 };
+use document_svg::sdk::{self, AnnotationSet, IndexOptions, IndexedDocument};
 use document_svg::templates::DataSet;
 use document_svg::visual_spec::Rejected;
 use serde_json::{Value, json};
@@ -563,4 +565,317 @@ fn the_command_revises_a_deck_and_checks_one_answer() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&schema.stdout), REVISION_SCHEMA);
+}
+
+fn indexed(file: &Path) -> IndexedDocument {
+    sdk::index_path(file, &Default::default(), IndexOptions::default()).unwrap()
+}
+
+/// An annotation a person decided on, as a session leaves it.
+fn decided(page: &str, id: &str, selector: Value, comment: &str, status: &str, by: Value) -> Value {
+    json!({
+        "schemaVersion": "1.0", "id": id, "revision": 2,
+        "target": {"documentId": "", "pageId": page, "selectors": [selector]},
+        "body": {"type": "remark", "comment": comment},
+        "origin": {"type": "ai", "provider": "fake", "model": "fake", "runId": "run-1",
+            "evidence": [{"kind": "media_time_range", "mediaSha256": "ab", "startSeconds": 61.0, "endSeconds": 68.0}]},
+        "review": {"status": status, "requiresReview": false,
+            "history": [{"status": status, "by": by, "at": "2026-12-22T01:00:00Z"}]}
+    })
+}
+
+fn quote(exact: &str) -> Value {
+    json!({"type": "TextQuoteSelector", "exact": exact})
+}
+
+fn rect(x: f64, y: f64, width: f64, height: f64) -> Value {
+    json!({"type": "RectSelector", "x": x, "y": y, "width": width, "height": height})
+}
+
+fn annotated(document: &IndexedDocument, annotations: Vec<Value>) -> AnnotationSet {
+    let mut set = AnnotationSet::new(&document.manifest);
+    for mut annotation in annotations {
+        annotation["target"]["documentId"] = json!(document.manifest.document_id);
+        annotation["target"]["sourceSha256"] = json!(document.manifest.source_sha256);
+        set.annotations
+            .push(serde_json::from_value(annotation).unwrap());
+    }
+    set
+}
+
+const NOTE: &str = "Replace costs the least over 5 years";
+
+#[test]
+fn accepted_annotations_become_requests_and_the_rest_are_carried_over() {
+    let document = indexed(&finished().join("deck.pptx"));
+    let person = json!("Finance lead");
+    let set = annotated(
+        &document,
+        vec![
+            decided(
+                "page-0003",
+                "a-note",
+                quote(NOTE),
+                "Say what the comparison means.",
+                "accepted",
+                person.clone(),
+            ),
+            // A box drawn inside the card, over no text.
+            decided(
+                "page-0004",
+                "a-after",
+                rect(410.0, 250.0, 200.0, 40.0),
+                "Saving first.",
+                "corrected",
+                person.clone(),
+            ),
+            decided(
+                "page-0001",
+                "a-open",
+                quote("Why we ask"),
+                "Shorter?",
+                "needs_review",
+                Value::Null,
+            ),
+            decided(
+                "page-0002",
+                "a-no",
+                quote("Overhaul"),
+                "Drop it.",
+                "rejected",
+                person.clone(),
+            ),
+            decided(
+                "page-0005",
+                "a-nameless",
+                quote("Reviewed by"),
+                "Add a date.",
+                "accepted",
+                Value::Null,
+            ),
+            decided(
+                "page-0005",
+                "a-silent",
+                quote("Approved by"),
+                " ",
+                "accepted",
+                person.clone(),
+            ),
+            decided(
+                "page-0005",
+                "a-gone",
+                quote("Vetoed by"),
+                "Why?",
+                "accepted",
+                person.clone(),
+            ),
+            decided(
+                "page-0005",
+                "a-all",
+                rect(0.0, 0.0, 720.0, 405.0),
+                "Nicer.",
+                "accepted",
+                person,
+            ),
+        ],
+    );
+    let made = requests_from_annotations(finished(), &set, &document.manifest, &document.indexes())
+        .unwrap();
+    let requests = &made.revision.requests;
+    let found: Vec<(&str, &str, Vec<&str>)> = requests
+        .iter()
+        .map(|r| {
+            (
+                r.id.as_str(),
+                r.page.as_str(),
+                r.elements.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("a-note", "cost", vec!["note"]),
+            ("a-after", "effect", vec!["after"])
+        ]
+    );
+    assert_eq!(requests[0].accepted_by, "Finance lead");
+    let source = requests[0].source.as_ref().unwrap();
+    assert_eq!(source["annotation"], "a-note");
+    assert_eq!(source["evidence"][0]["startSeconds"], 61.0);
+    assert!(
+        !source.to_string().contains("Finance lead"),
+        "names are not sent to the model"
+    );
+    let left: Vec<(&str, &str)> = made
+        .left
+        .iter()
+        .map(|l| (l.id.as_str(), l.reason))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            ("a-open", "not-decided"),
+            ("a-no", "rejected"),
+            ("a-nameless", "no-name"),
+            ("a-silent", "no-remark"),
+            ("a-gone", "not-found"),
+            ("a-all", "whole-page"),
+        ]
+    );
+
+    // Applied, then the others follow to the new version.
+    let (deck, data) = deck_and_data();
+    let folder = tempfile::tempdir().unwrap();
+    let mut provider = RecordedAnswers::from_json(&read(&fixture("changes"))).unwrap();
+    let (report, record) = revise_deck(
+        &deck,
+        Path::new("."),
+        &data,
+        finished(),
+        &made.revision,
+        &mut provider,
+        folder.path(),
+        &DeckOptions::default(),
+    )
+    .unwrap();
+    assert!(report.complete, "{record:#?}");
+    let revised = indexed(&folder.path().join("deck.pptx"));
+    let applied = applied_annotations(folder.path(), &revised.manifest).unwrap();
+    assert_eq!(applied.iter().collect::<Vec<_>>(), ["a-after", "a-note"]);
+    // The manifest of another file is refused.
+    assert!(applied_annotations(folder.path(), &document.manifest).is_err());
+
+    // The command does the same from files.
+    let work = folder.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    for (name, document) in [("old", &document), ("new", &revised)] {
+        sdk::manifest::write_indexed(document, &work.join(name)).unwrap();
+    }
+    std::fs::write(
+        work.join("notes.json"),
+        serde_json::to_string(&set).unwrap(),
+    )
+    .unwrap();
+    let docsvg = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .current_dir(&work)
+            .args(["annotate"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let run = docsvg(&[
+        "revision-requests",
+        "notes.json",
+        "--manifest",
+        "old/manifest.json",
+        "--deck",
+        finished().to_str().unwrap(),
+        "--output",
+        "requests.json",
+    ]);
+    // Accepted annotations are left without a request.
+    assert_eq!(
+        run.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains("request a-note on page cost for note (accepted by Finance lead)"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("left a-nameless (no-name)"), "{stdout}");
+    assert_eq!(
+        Revision::from_json(&read(&work.join("requests.json"))).unwrap(),
+        made.revision
+    );
+
+    let run = docsvg(&[
+        "reanchor",
+        "notes.json",
+        "--from",
+        "old/manifest.json",
+        "--to",
+        "new/manifest.json",
+        "--revised",
+        folder.path().to_str().unwrap(),
+        "--output",
+        "moved.json",
+    ]);
+    assert!(String::from_utf8_lossy(&run.stderr).contains("a-note applied in"));
+    let moved: AnnotationSet = serde_json::from_str(&read(&work.join("moved.json"))).unwrap();
+    let ids: Vec<&str> = moved.annotations.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "a-open",
+            "a-no",
+            "a-nameless",
+            "a-silent",
+            "a-gone",
+            "a-all"
+        ]
+    );
+    for id in ["a-open", "a-no", "a-nameless", "a-silent"] {
+        let annotation = moved.get(id).unwrap();
+        assert_eq!(
+            annotation.target.source_sha256.as_ref(),
+            Some(&revised.manifest.source_sha256),
+            "{id}"
+        );
+        assert_eq!(annotation.review, set.get(id).unwrap().review, "{id}");
+    }
+}
+
+#[test]
+fn an_annotation_is_placed_by_its_box_when_the_file_names_no_elements() {
+    let by = json!("Finance lead");
+    let place = |file: &str, page: &str, selector: Value| -> Vec<String> {
+        let document = indexed(&finished().join(file));
+        let set = annotated(
+            &document,
+            vec![decided(
+                page,
+                "a",
+                selector,
+                "Change it.",
+                "accepted",
+                by.clone(),
+            )],
+        );
+        let made =
+            requests_from_annotations(finished(), &set, &document.manifest, &document.indexes())
+                .unwrap();
+        assert_eq!(made.left, []);
+        assert_eq!(made.revision.requests[0].page, "cost");
+        made.revision.requests[0].elements.clone()
+    };
+    // A box in the title: the title, not the band behind it.
+    assert_eq!(
+        place("deck.pdf", "page-0003", rect(30.0, 30.0, 60.0, 20.0)),
+        ["title"]
+    );
+    // Two cells of the table.
+    assert_eq!(
+        place("deck.pdf", "page-0003", rect(190.0, 130.0, 340.0, 46.0)),
+        ["cell-1-2", "cell-1-3"]
+    );
+    // One page on its own is the third of the deck.
+    assert_eq!(
+        place("pages/03-cost.svg", "page-0001", quote(NOTE)),
+        ["note"]
+    );
+}
+
+#[test]
+fn annotations_on_another_deck_make_no_requests() {
+    let document = indexed(&fixture("deck"));
+    let set = annotated(&document, vec![]);
+    let rejected =
+        requests_from_annotations(finished(), &set, &document.manifest, &document.indexes())
+            .unwrap_err();
+    assert_eq!(rejected.diagnostics[0].code, "base-changed");
 }

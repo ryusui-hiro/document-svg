@@ -207,6 +207,46 @@ docsvg compose deck deck.json --data data.json \
 
 要素の追加や削除が要る指摘は扱いません。実際のモデルでは試していないので、モデルが指定した要素だけを変える割合はわかっていません。
 
+### レビューの注釈から依頼を作る {#revise-annotations}
+
+依頼は、デッキのファイルに付けた[注釈](annotations.md)から作れます。たとえば[会議の録画](meeting-remarks.md)から取り込んだ指摘のうち、[セッション](sessions.md)で人が承認したものです。
+
+```bash
+# Index the reviewed file, then turn what people accepted into requests
+docsvg manifest out/deck.pptx --output anchors/v1
+docsvg annotate revision-requests notes.json --manifest anchors/v1/manifest.json \
+  --deck out --output requests.json
+
+docsvg compose deck deck.json --data data.json \
+  --revise requests.json --from out --answers changes.json --output out-2
+
+# Carry over the annotations that were not applied
+docsvg manifest out-2/deck.pptx --output anchors/v2
+docsvg annotate reanchor notes.json --from anchors/v1/manifest.json \
+  --to anchors/v2/manifest.json --revised out-2 --output notes-v2.json
+```
+
+依頼になるのは、状態が `accepted` か `corrected` で、だれが決めたかとコメントがあり、場所がページの要素の上にある注釈です。docsvg が自分で受け入れることはありません。反映する前に `requests.json` を読んでください。`elements` を絞ったり、`allow_field_changes` を付けたりできます。依頼にならなかったものは理由とともに表示します。
+
+| 理由 | 場合 |
+|---|---|
+| `not-decided`、`rejected` | まだだれも決めていない、または却下された |
+| `no-name`、`no-remark` | 決めた人の名前がない、またはコメントがない |
+| `not-found`、`no-element` | 場所がファイルに見つからない、または要素がない |
+| `whole-page` | ページの全要素にかかっている。変える要素を自分で指定してください |
+
+受け入れた注釈が依頼にならずに残ると、終了コードは 1 です。人の名前はモデルに渡す内容に入れません。`deck.pptx` では図形の名前で、`deck.pdf` と 1 ページの SVG・PNG では位置で要素を探します。対象は docsvg が書いたファイルそのものです。PowerPoint で保存し直すとハッシュが変わるため、断ります。
+
+`--revised` を付けると、反映した注釈は新しい注釈ファイルに入りません。元の注釈ファイルと変更記録には残ります。ほかの注釈は、レビューの状態を保ったまま移ります。
+
+改訂後のデッキの主張を出典の文書と照らすには、モデルに主張を[根拠付きの回答](grounded-answers.md)の形で出させ、次を実行します。
+
+```bash
+docsvg annotate verify-answer claims.json --manifest anchors/source/manifest.json
+```
+
+主張の一覧は docsvg では作りません。
+
 ## Structured Outputs と未確認の点 {#unverified}
 
 visual spec のスキーマは `oneOf`、`if` つきの `allOf`、`propertyNames`、id をキーにした対応表（`placement`・`assets`・テーマの `colors`）、省略できるプロパティを使います。文書化されている Structured Outputs の strict のサブセットはどれも受け付けません。strict 用のスキーマにするには、対応表をすべて配列に、省略できるプロパティをすべて null を許す必須に変える必要があり、別の形式を並べて保つことになります。そこで docsvg は `strict` なしで spec を求め、自分で検証してやり直させます。スキーマからこれらの構造がなくなるとテストが失敗し、この判断を見直すきっかけになります。実際のモデルや API では次の点を確かめていません。
