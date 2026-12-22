@@ -122,7 +122,8 @@
             "meeting_remarks",
             "compose_deck",
             "robotlog",
-            "failure_hypotheses"
+            "failure_hypotheses",
+            "demonstration_drafts"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

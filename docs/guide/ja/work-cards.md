@@ -104,6 +104,7 @@ let validation = workcard::validate(&card, &ValidateOptions { documents: &curren
 ## 関連ページ {#related}
 
 - [点検レシピ](inspection-recipes.md)：カードの値を読むレシピ。
+- [実演から作業カードの下書きを作る](demonstrations.md)：人がやって見せた録画から、カードとスケッチの下書きを作る。
 - [アンカーと注釈](annotations.md)：カードの根拠が使うセレクターとサイドカー。
 - [テンプレート](templates.md)：印刷用のカードを描くテンプレートエンジン。
 - [コマンドライン](cli.md)：`docsvg` のすべてのサブコマンド。

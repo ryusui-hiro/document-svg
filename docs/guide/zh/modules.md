@@ -33,6 +33,7 @@ src/
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
     failure/  failure_cli.rs                  hypotheses about a failed run, tried in simulation
+    demonstration/  demonstration_cli.rs      draft work cards from a recorded demonstration
     fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
     kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
     goal/  goal_cli.rs                        improvement goals and scorecards for long runs
@@ -103,6 +104,8 @@ src/
 | `src/counterexample_cli.rs` | 命令行的 `docsvg counterexample` 子命令 |
 | `src/failure/` | `docsvg failure` 背后的失败运行假设：`recording.rs` 读取返回的帧并核对哈希，`context.rs` 负责告诉模型的内容及其回答模式，`examine.rs` 为每个假设生成反例规格并对结果分类，`compare.rs` 把复现的用例绘成动效并与录制帧对照，`report.rs` 负责叠加图、标注和 Markdown，`gap.rs` 负责模型指出的差异 |
 | `src/failure_cli.rs` | 命令行的 `docsvg failure` 子命令（`context`、`test`、`differences`、`schema`） |
+| `src/demonstration/` | `docsvg demonstration` 的示范草稿：`context.rs` 是告诉模型的内容和回答模式，`examine.rs` 查找引用、检查上限并通过 `workcard` 填写卡片，`place.rs` 把草图与地图的禁入区域对照，`report.rs` 是 Markdown 和标注所带的秒数 |
+| `src/demonstration_cli.rs` | 命令行的 `docsvg demonstration` 子命令（`context`、`draft`、`schema`） |
 | `src/fwtrace/` | `docsvg trace` 背后的固件跟踪索引：会话、符号表、动作日志和指令跟踪的格式，带上限的逐行读取和适配器接口（docsvg 的 JSON Lines、未验证的 Renode 文本），拒绝其他运行、版本或构建并先按 ID 精确匹配、再按有界时间窗口把片段对应到作业的关联器，双向查询，以及活动叠加图 |
 | `src/fwtrace_cli.rs` | 命令行的 `docsvg trace` 子命令 |
 | `src/kernel_eval/` | `docsvg kernel-eval` 背后的 kernel 评估：计划、报告和比较的模型，按版本和物理比例固定的 SVG 用例，带插桩 twin 的内置 kernel，独立的参考几何与质量指标（Hausdorff、面积和长度误差、拓扑、栅格 IoU），Pareto front，外部测量 trace 的导入，以及两个 kernel 的比较 |

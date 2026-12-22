@@ -113,13 +113,20 @@ impl GenerationReport {
     }
 }
 
-/// The quote selector for an element: its text, with the page text around
-/// it as prefix and suffix.
+/// The quote selector for text that starts in an element: the text, with
+/// the page text around it as prefix and suffix. The text may be part of
+/// the element or run on into the next ones.
 fn quote_of(index: &ElementIndex, element_id: &str, exact: &str) -> TextQuoteSelector {
     let range = index
         .element(element_id)
         .and_then(|element| element.text_range);
     let chars: Vec<char> = index.text.chars().collect();
+    let wanted: Vec<char> = exact.chars().collect();
+    let range = range.map(|[start, end]| {
+        (start..end)
+            .find(|&at| !wanted.is_empty() && chars.get(at..at + wanted.len()) == Some(&wanted[..]))
+            .map_or([start, end], |at| [at, at + wanted.len()])
+    });
     let (prefix, suffix) = match range {
         Some([start, end]) if end <= chars.len() && start <= end => {
             let before: String = chars[start.saturating_sub(CONTEXT_CHARS)..start]

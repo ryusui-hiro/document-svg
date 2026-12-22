@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/demonstration-steps-1.0.schema.json",
+  "title": "The steps of a demonstration",
+  "description": "What a model answers after watching a person show a task. docsvg demonstration context prints this schema with the objects, places and documents of one setup. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "setup_sha256",
+    "video_id",
+    "revision",
+    "origin",
+    "steps"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/demonstration-steps"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "setup_sha256": {
+      "type": "string",
+      "description": "SHA-256 of the setup's file, as the context gives it."
+    },
+    "video_id": {
+      "type": "string",
+      "description": "The video_id the context gives."
+    },
+    "revision": {
+      "type": "string",
+      "description": "The revision the context gives."
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "model",
+        "run_id",
+        "prompt_version"
+      ],
+      "properties": {
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "description": "1 to 64 steps in order, without overlap.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "text",
+          "start_seconds",
+          "end_seconds",
+          "action",
+          "object",
+          "destination",
+          "parameters",
+          "grounds",
+          "sketch",
+          "confidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "1 to 48 letters, digits, '-', '_' or '.', one per step."
+          },
+          "text": {
+            "type": "string",
+            "description": "What the person does, for the reviewer."
+          },
+          "start_seconds": {
+            "type": "number",
+            "description": "Seconds from the start of the recording."
+          },
+          "end_seconds": {
+            "type": "number"
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "observe",
+              "pick",
+              "place",
+              "move",
+              "inspect",
+              "wait",
+              null
+            ],
+            "description": "null when none of them is what the person does; never the nearest one."
+          },
+          "object": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An object id of the setup."
+          },
+          "destination": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A location id of the setup; needed for place and move."
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "value",
+                "unit"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "grounds": {
+            "type": "array",
+            "description": "The words of the documents the step rests on.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text",
+                "document",
+                "quote",
+                "page",
+                "values"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "What they say for the step."
+                },
+                "document": {
+                  "type": "string",
+                  "description": "The role of the document."
+                },
+                "quote": {
+                  "type": "string",
+                  "description": "The words as printed there."
+                },
+                "page": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "From 1; null only when the document has one page."
+                },
+                "values": {
+                  "type": "array",
+                  "description": "The numbers taken from the quote.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value",
+                      "unit"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "number"
+                      },
+                      "unit": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "sketch": {
+            "description": "Where it happens, on one frame that was shown. Coordinates are fractions of the frame's width and height from its top left corner.",
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "frame_seconds",
+                  "object_box",
+                  "destination_box",
+                  "arrow"
+                ],
+                "properties": {
+                  "frame_seconds": {
+                    "type": "number",
+                    "description": "The timestamp_seconds of the frame, inside the step's time."
+                  },
+                  "object_box": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "Left, top, right, bottom around the object."
+                  },
+                  "destination_box": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "Left, top, right, bottom around the destination."
+                  },
+                  "arrow": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {
+                              "type": "number"
+                            }
+                          },
+                          "to": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "As the model gives it; not a probability."
+          }
+        }
+      }
+    }
+  }
+}

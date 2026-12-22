@@ -700,6 +700,7 @@ GUIDE_GROUPS = [
                 ("compose", "guide-compose.html"), ("approval-decks", "guide-approval-decks.html"), ("workspace", "guide-workspace.html"), ("simtest", "guide-simtest.html"),
                 ("counterexample", "guide-counterexample.html"),
                 ("failure-hypotheses", "guide-failure-hypotheses.html"),
+                ("demonstrations", "guide-demonstrations.html"),
                 ("firmware-trace", "guide-firmware-trace.html"),
                 ("kernel-eval", "guide-kernel-eval.html"),
                 ("improvement-goals", "guide-improvement-goals.html"),

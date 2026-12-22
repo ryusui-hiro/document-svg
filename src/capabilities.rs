@@ -442,6 +442,7 @@ mod tests {
             "compose_deck",
             "robotlog",
             "failure_hypotheses",
+            "demonstration_drafts",
             "map_update",
             "convert_path",
         ] {

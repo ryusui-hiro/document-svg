@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/demonstration-setup-1.0.schema.json",
+  "title": "What a demonstration of a robot task is about",
+  "description": "Written by a person before a model watches the recording: the objects, places and documents its answer may name and the limits of the work standard each step is checked against. A quote that is not in its document, or a number that is not in the quote, refuses the setup.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "card_id",
+    "title",
+    "documents",
+    "objects"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/demonstration-setup"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "card_id": {
+      "type": "string",
+      "description": "The id of the work card to draft: 1 to 48 letters, digits, '-', '_' or '.'."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "description": {
+      "type": "string"
+    },
+    "camera_id": {
+      "type": "string",
+      "description": "The camera, as its calibration names it. Default: camera."
+    },
+    "release_role": {
+      "type": "string",
+      "description": "Who may release the holds of the draft. Default: operator."
+    },
+    "documents": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "document_id"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "Such as drawing or procedure."
+          },
+          "document_id": {
+            "type": "string",
+            "description": "The stable id its revisions share."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "objects": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "part, fixture, tool, equipment or another word."
+          },
+          "source": {
+            "$ref": "#/$defs/source"
+          },
+          "properties": {
+            "type": "object",
+            "description": "What limits are compared with, such as mass.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "unit"
+              ],
+              "properties": {
+                "value": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "source": {
+                  "$ref": "#/$defs/source"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "locations": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/source"
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "parameter",
+          "op",
+          "value",
+          "unit",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string",
+            "description": "A property of the object, a parameter of the step, or duration: the step's seconds in the recording."
+          },
+          "op": {
+            "enum": [
+              "at_most",
+              "at_least"
+            ]
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "observe",
+                "pick",
+                "place",
+                "move",
+                "inspect",
+                "wait"
+              ]
+            },
+            "description": "The actions it holds for. Default: all."
+          },
+          "source": {
+            "$ref": "#/$defs/source"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document",
+        "quote"
+      ],
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "The role of the document."
+        },
+        "quote": {
+          "type": "string",
+          "description": "Its words there, as printed."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The page, from 1. Needed when the document has several."
+        }
+      },
+      "description": "Where a document says it."
+    }
+  }
+}

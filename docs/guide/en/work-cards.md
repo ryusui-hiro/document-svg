@@ -104,6 +104,7 @@ let validation = workcard::validate(&card, &ValidateOptions { documents: &curren
 ## Related pages {#related}
 
 - [Inspection recipes](inspection-recipes.md): The recipes that read a card's values.
+- [Work card drafts from a demonstration](demonstrations.md): a card or sketch drafted from a recording of a person showing the task.
 - [Anchors and annotations](annotations.md): The selectors and sidecars a card's evidence uses.
 - [Templates](templates.md): The template engine the printable card is drawn with.
 - [Command line](cli.md): Every `docsvg` subcommand.
