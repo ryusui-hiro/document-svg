@@ -1085,6 +1085,9 @@ struct PendingTextLine {
     pdf: bool,
     /// Whether each character of `text` is struck through.
     struck: Vec<bool>,
+    /// Where the drawn glyphs end, in the element's own space, when the
+    /// element is glyph outlines whose extent is known.
+    ink_end: Option<f64>,
 }
 
 pub(crate) fn positioned_text_lines(
@@ -1110,6 +1113,16 @@ fn outlined_text(
     }
     let raw = attribute(element, b"aria-label")?;
     let text = quick_xml::escape::unescape(&raw).ok()?.into_owned();
+    // The PDF reader writes one outline per text-showing operator, so a line
+    // set with kerning arrives in pieces as text elements do. The outlines'
+    // own extent says where the last glyph ends, where an estimate from
+    // Helvetica's widths would not for a font that is not Helvetica.
+    // Outline data that cannot be the label's glyphs, far narrower or wider
+    // than any font sets that text, says nothing about where it ends.
+    let estimate = text_advance(text.chars(), 1.0);
+    let ink_end = attribute(element, b"d")
+        .and_then(|d| outline_right(&d))
+        .filter(|&end| end >= estimate * 0.3 - 0.2 && end <= estimate * 2.5 + 0.5);
     Some(PendingTextLine {
         element: index,
         text_element: index,
@@ -1124,9 +1137,30 @@ fn outlined_text(
         text,
         local: Point2D::new(0.0, 0.0),
         x_list: Vec::new(),
-        pdf: false,
+        pdf: ink_end.is_some(),
         struck: Vec::new(),
+        ink_end,
     })
+}
+
+/// The rightmost x of glyph outline path data, in its own one-em space:
+/// where the last glyph's ink ends. `None` when the data draws nothing.
+fn outline_right(d: &str) -> Option<f64> {
+    use svgtypes::{SimplePathSegment, SimplifyingPathParser};
+    let mut right = f64::NEG_INFINITY;
+    for segment in SimplifyingPathParser::from(d) {
+        let Ok(segment) = segment else { break };
+        let x = match segment {
+            SimplePathSegment::MoveTo { x, .. } | SimplePathSegment::LineTo { x, .. } => x,
+            // An outline's extremes are on-curve points or close to their
+            // control points, near enough to place the next piece.
+            SimplePathSegment::Quadratic { x1, x, .. } => x1.max(x),
+            SimplePathSegment::CurveTo { x1, x2, x, .. } => x1.max(x2).max(x),
+            SimplePathSegment::ClosePath => continue,
+        };
+        right = right.max(x);
+    }
+    right.is_finite().then_some(right)
 }
 
 fn extract_positioned_text(
@@ -1166,6 +1200,7 @@ fn extract_positioned_text(
             x_list,
             pdf,
             struck,
+            ink_end,
         }) = current.take()
         else {
             return;
@@ -1175,9 +1210,19 @@ fn extract_positioned_text(
         // The end of the last glyph: the last position written, plus the
         // advance of what comes after it.
         let raw: Vec<char> = text.chars().collect();
-        let end_local = match x_list.len() {
-            0 => local.x + text_advance(raw.iter().copied(), size),
-            count => {
+        // Outlines say where their ink ends: estimated advances are scaled to
+        // reach it, so the characters spread over the width actually drawn.
+        let estimate = text_advance(raw.iter().copied(), size);
+        let stretch = match ink_end {
+            Some(end) if x_list.is_empty() && estimate > 0.0 && end > local.x => {
+                (end - local.x) / estimate
+            }
+            _ => 1.0,
+        };
+        let end_local = match (x_list.len(), ink_end) {
+            (0, Some(end)) => end,
+            (0, None) => local.x + estimate,
+            (count, _) => {
                 let last = (count - 1).min(raw.len().saturating_sub(1));
                 x_list[last] + text_advance(raw[last..].iter().copied(), size)
             }
@@ -1191,7 +1236,7 @@ fn extract_positioned_text(
                 cursor = x;
             }
             starts.push(transform.apply(Point2D::new(cursor, local.y)).x);
-            cursor += text_advance(std::iter::once(character), size);
+            cursor += text_advance(std::iter::once(character), size) * stretch;
         }
         let (text, struck, char_x) = collapse_whitespace(&text, &struck, &starts);
         if text.is_empty() {
@@ -1347,6 +1392,7 @@ fn extract_positioned_text(
                             x_list,
                             pdf: pdf_text,
                             struck: Vec::new(),
+                            ink_end: None,
                         });
                     }
                 }
@@ -1556,10 +1602,23 @@ fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
             {
                 let before = previous.line.text.chars().next_back();
                 let after = line.line.text.chars().next();
-                let cjk = before.is_some_and(wide) && after.is_some_and(wide);
-                let space = previous.trailing_space
-                    || line.leading_space
-                    || (!cjk && gap > size * SPACE_GAP);
+                // Next to a CJK character a gap is the spacing a typesetter
+                // puts between scripts, not a space anyone typed.
+                let cjk = before.is_some_and(wide) || after.is_some_and(wide);
+                let typed = previous.trailing_space || line.leading_space;
+                let spaced = !cjk && gap > size * SPACE_GAP;
+                // Two figures a gap apart are two cells, as in a narrow
+                // spreadsheet column, not one figure: joined, "987" and
+                // "(1,500.00)" would read as one value.
+                if spaced
+                    && !typed
+                    && ends_figure(&previous.line.text)
+                    && starts_figure(&line.line.text)
+                {
+                    joined.push(line);
+                    continue;
+                }
+                let space = typed || spaced;
                 if space {
                     previous.line.text.push(' ');
                     let joined = previous.struck.last().copied().unwrap_or(false)
@@ -1579,6 +1638,26 @@ fn join_fragments(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
         joined.push(line);
     }
     joined
+}
+
+/// Whether `text` ends with a figure: a digit, or a digit followed by a
+/// percent sign or a closing parenthesis.
+fn ends_figure(text: &str) -> bool {
+    text.trim_end_matches(['%', ')'])
+        .chars()
+        .next_back()
+        .is_some_and(|character| character.is_ascii_digit())
+}
+
+/// Whether `text` starts with a figure, signed, bracketed or after a
+/// currency sign.
+fn starts_figure(text: &str) -> bool {
+    text.trim_start_matches([
+        '(', '-', '+', '\u{2212}', '$', '\u{20AC}', '\u{00A3}', '\u{00A5}',
+    ])
+    .chars()
+    .next()
+    .is_some_and(|character| character.is_ascii_digit())
 }
 
 /// Text with runs of white space made one space and the ends trimmed, with
@@ -2137,6 +2216,80 @@ mod tests {
 <text x="10" y="20">売上は</text><text x="40" y="20">増加</text><text x="61" y="20">した。</text>
 </svg>"#;
         assert_eq!(texts(svg), ["売上は増加した。"]);
+    }
+
+    /// Glyph outlines the way the PDF reader writes an embedded font no
+    /// browser has: one path per piece of text, each glyph a block with
+    /// side bearings, in a one-em space scaled to the font size.
+    fn outline(x: f64, y: f64, size: f64, text: &str) -> String {
+        let mut d = String::new();
+        let mut cursor = 0.0;
+        for character in text.chars() {
+            let advance = text_advance(std::iter::once(character), 1.0);
+            if !character.is_whitespace() {
+                let bearing = advance * 0.07;
+                d.push_str(&format!(
+                    "M{} 0H{}V.52H{}Z",
+                    cursor + bearing,
+                    cursor + advance - bearing,
+                    cursor + bearing
+                ));
+            }
+            cursor += advance;
+        }
+        format!(
+            r#"<path d="{d}" transform="matrix({size} 0 0 -{size} {x} {y})" data-content-kind="text-outline" data-semantic-role="text" aria-label="{text}"/>"#
+        )
+    }
+
+    #[test]
+    fn outlined_pieces_are_read_as_one_line() {
+        let mut svg =
+            String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 200">"#);
+        // A heading set one glyph at a time, its spaces drawn as nothing.
+        let mut x = 72.0;
+        for character in "Quarterly Review".chars() {
+            if character != ' ' {
+                svg.push_str(&outline(x, 40.0, 20.0, &character.to_string()));
+            }
+            x += text_advance(std::iter::once(character), 20.0);
+        }
+        // A line broken at kerning pairs, with a space inside one piece.
+        let mut x = 72.0;
+        for piece in ["The offic", "e team fou", "nd that 12.5%"] {
+            svg.push_str(&outline(x, 80.0, 11.0, piece));
+            x += text_advance(piece.chars(), 11.0) - 0.2;
+        }
+        svg.push_str("</svg>");
+        let lines: Vec<String> = text_lines(&svg, 1)
+            .unwrap()
+            .into_iter()
+            .map(|line| line.text)
+            .collect();
+        assert_eq!(
+            lines,
+            ["Quarterly Review", "The office team found that 12.5%"]
+        );
+    }
+
+    #[test]
+    fn figures_a_gap_apart_stay_apart() {
+        // Two right-aligned cells of a narrow spreadsheet column, a third of
+        // an em apart, and a figure broken at its comma.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="10">
+<text x="100" y="20">987</text><text x="120" y="20">(1,500.00)</text>
+<text x="100" y="40">12,</text><text x="114.4" y="40">045</text>
+</svg>"#;
+        assert_eq!(texts(svg), ["987", "(1,500.00)", "12,045"]);
+    }
+
+    #[test]
+    fn the_gap_between_scripts_is_not_a_space() {
+        // A typesetter's quarter em between a figure and a kanji.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" font-size="10">
+<text x="10" y="20">2026</text><text x="34.7" y="20">年度の</text><text x="64.7" y="20">売上</text>
+</svg>"#;
+        assert_eq!(texts(svg), ["2026年度の売上"]);
     }
 
     #[test]
