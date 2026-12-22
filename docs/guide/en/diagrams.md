@@ -26,7 +26,7 @@ Each page of the diagram becomes `page-NNNN.svg` in the output folder, with `con
 | Format | Extensions | What is drawn | Back from SVG |
 |---|---|---|---|
 | draw.io / diagrams.net | `.drawio`, `.dio`, `.xml` | Every page of the file, shapes, connectors, labels, shape libraries | `.drawio`, editable when the source is embedded |
-| BPMN 2.0 | `.bpmn` | Events, activities, gateways, lanes and sequence flows at their diagram coordinates | No |
+| BPMN 2.0 | `.bpmn` | Events, activities, gateways, lanes, data, annotations and every flow at their diagram coordinates | No |
 | CMMN, DMN | `.cmmn`, `.dmn` | Case plans; decision tables as tables | No |
 | Graphviz | `.dot`, `.gv` | Graphs laid out hierarchically | `.dot` |
 | Mermaid | `.mmd` | Flowcharts, sequence, class, state and ER diagrams, pie charts | `.mmd` |
@@ -79,7 +79,7 @@ BPMN files are drawn from their diagram interchange (BPMN DI) section: every sha
 docsvg samples/source/sample.bpmn --output out/process
 ```
 
-Message flows, data objects, event-definition icons and annotations are left out with a warning. The process is never executed.
+Sequence flows, message flows between pools, data objects, annotations and the icon that says what an event waits for are all drawn. An element the file gives no shape is left out with a warning. Task-type icons and loop markers are not drawn, and the process is never executed.
 
 Converted BPMN diagrams also make good examples for a generative AI model. See the [few-shot example](ai.md#few-shot).
 
@@ -120,7 +120,7 @@ Not drawn: theme effects such as bevels, reflections and soft edges. They are le
 Some ways diagrams and docsvg fit together:
 
 - **Keep the source, publish the SVG.** Convert `.drawio` or `.bpmn` files in CI and commit or deploy the SVGs; the [CI guide](ci.md#sync) has a workflow that keeps them in step.
-- **Make them small.** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` takes the BPMN sample from 12 KB to 9 KB. Converting with `--no-metadata` first saves a little more.
+- **Make them small.** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` takes the BPMN sample from 7 KB to 4 KB. Converting with `--no-metadata` first saves a little more.
 - **Make them themeable.** `--monochrome currentColor` and `--responsive` give an icon-like SVG that follows the page's text colour and width.
 
 ## Pitfalls {#pitfalls}

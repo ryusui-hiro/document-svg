@@ -2998,11 +2998,10 @@ FEW_SHOT_REQUEST = (
 )
 FEW_SHOT_RESPONSE = "response/return-handling.svg"
 FEW_SHOT_ORIGIN = (
-    "Written by Claude (Anthropic, model claude-opus-5-5) in a Claude Code session, "
-    "answering samples/few-shot/prompt.md. Claude chose the layout and wrote the "
-    "markup with a short helper script that repeats the element patterns of the two "
-    "examples, rendered it with `docsvg reverse` and moved one connector that crossed "
-    "a label. Not converted from any BPMN file."
+    "Written by Claude (Anthropic) in a Claude Code session, answering "
+    "samples/few-shot/prompt.md. Claude chose the layout and wrote the markup with a "
+    "short helper script that repeats the element patterns of the two examples, then "
+    "rendered it with `docsvg reverse` to look at it. Not converted from any BPMN file."
 )
 
 
