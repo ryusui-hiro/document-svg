@@ -218,6 +218,7 @@ Over MCP, the `layered_asset` tool takes `action` (`validate`, `review`, `previe
 
 ## Related pages {#related}
 
+- [Draw only the missing lines again](redraw.md): a photograph of the sheet compared with the plan.
 - [Motion for SVG assets](motion.md): Making the parts move by their layer ids.
 - [Images to SVG](images.md): Tracing pictures into SVG with the raster tracer.
 - [PDF and Office documents](office.md): What `reverse --editable` rebuilds in PPTX, DOCX and XLSX.

@@ -218,6 +218,7 @@ MCP では `layered_asset` ツールが `action`（`validate`、`review`、`prev
 
 ## 関連ページ {#related}
 
+- [描き損じた線だけを描き直す](redraw.md): 描き上がりの写真を計画と比べる。
 - [SVG 素材のモーション](motion.md): レイヤー ID を使って部品を動かす。
 - [画像を SVG に](images.md): ラスタートレーサーで画像を SVG にする。
 - [PDF と Office 文書](office.md): `reverse --editable` が PPTX・DOCX・XLSX で作り直すもの。

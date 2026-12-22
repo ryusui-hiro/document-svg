@@ -161,6 +161,7 @@ let trace = machine.trace(&report.run_id, &plan);
 
 ## 相关页面 {#related}
 
+- [只重画漏掉的线](redraw.md)：把成品照片与计划比较。
 - [检查配方](inspection-recipes.md): 以本计划为物理作业载荷的配方约定。
 - [锚点与标注](annotations.md): 计划引用的元素 ID 和叠加图。
 - [制作](fabrication.md): 以真实单位从 SVG 轮廓制作带通孔的板。

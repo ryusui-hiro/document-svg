@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/redraw-report-1.0.schema.json",
+  "title": "Which lines are drawn again, and why",
+  "description": "redraw.json of docsvg redraw judge.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "plan_id",
+    "photo_sha256",
+    "origin",
+    "run_id",
+    "mark_residual",
+    "redraw",
+    "claims",
+    "stray",
+    "not_claimed",
+    "cannot_tell",
+    "notes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/redraw-report"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "plan_id": {
+      "type": "string"
+    },
+    "photo_sha256": {
+      "type": "string",
+      "description": "Of the photograph as taken."
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "prompt_version": {
+          "type": "string"
+        }
+      }
+    },
+    "run_id": {
+      "type": "string",
+      "description": "The run docsvg work gcode --run goes on with."
+    },
+    "mark_residual": {
+      "type": "number",
+      "description": "In photo pixels."
+    },
+    "redraw": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Operations drawn again."
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "element_id",
+          "flaw",
+          "note",
+          "standing",
+          "measured"
+        ],
+        "properties": {
+          "element_id": {
+            "type": "string"
+          },
+          "flaw": {
+            "enum": [
+              "missing",
+              "faint"
+            ],
+            "description": "missing: not there, or broken. faint: there, and clearly paler than the others."
+          },
+          "note": {
+            "type": "string"
+          },
+          "standing": {
+            "enum": [
+              "supported",
+              "refuted",
+              "cannot_tell"
+            ],
+            "description": "What the photograph's pixels say about the claim."
+          },
+          "measured": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "operation_id",
+                "element_id",
+                "points",
+                "drawn",
+                "contrast"
+              ],
+              "properties": {
+                "operation_id": {
+                  "type": "string"
+                },
+                "element_id": {
+                  "type": "string"
+                },
+                "points": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Points looked at: on the photograph and away from other lines."
+                },
+                "drawn": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "The part of them with ink, 0 to 1; null when there are too few or some of the line is not on the photograph."
+                },
+                "contrast": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "How much the ink stands out from the paper, 0 to 1."
+                }
+              }
+            }
+          },
+          "trace": {
+            "type": "object",
+            "description": "What a firmware trace of the run says about the element."
+          }
+        }
+      }
+    },
+    "stray": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bbox_pixels",
+          "note",
+          "standing"
+        ],
+        "properties": {
+          "bbox_pixels": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "number"
+            }
+          },
+          "note": {
+            "type": "string"
+          },
+          "standing": {
+            "enum": [
+              "supported",
+              "refuted",
+              "cannot_tell"
+            ],
+            "description": "What the photograph's pixels say about the claim."
+          }
+        }
+      },
+      "description": "A pen cannot take these back."
+    },
+    "not_claimed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "element_id",
+          "points",
+          "drawn",
+          "contrast"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string"
+          },
+          "element_id": {
+            "type": "string"
+          },
+          "points": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Points looked at: on the photograph and away from other lines."
+          },
+          "drawn": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The part of them with ink, 0 to 1; null when there are too few or some of the line is not on the photograph."
+          },
+          "contrast": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "How much the ink stands out from the paper, 0 to 1."
+          }
+        }
+      },
+      "description": "Lines whose pixels are missing and the model did not name. A person decides."
+    },
+    "cannot_tell": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Operations the photograph cannot tell about."
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

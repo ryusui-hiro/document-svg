@@ -1434,6 +1434,38 @@ fn operation_specs() -> Vec<OperationSpec> {
                 Some("only from the docsvg labelled command; `docsvg mcp` has no tool for it"),
             ],
         },
+        OperationSpec {
+            id: "redraw_missing_lines",
+            inputs: &[
+                "layer_asset",
+                "work_plan",
+                "work_run",
+                "png",
+                "jpeg",
+                "redraw_answer",
+            ],
+            outputs: &["svg", "png", "redraw_context", "work_run", "redraw_report"],
+            entry: [
+                Some("document_svg::redraw::lines / rectify / context / judge"),
+                None,
+                None,
+                None,
+                Some("docsvg redraw lines|context|judge|schema"),
+                None,
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "whether a line is on the paper is read from the photograph's colors along it, which light, a pale pen and lines close to each other make uncertain; pictures and text of the source are left out, no model is called and no machine is moved",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some("only from the docsvg redraw command; `docsvg mcp` has no tool for it"),
+            ],
+        },
     ]
 }
 
