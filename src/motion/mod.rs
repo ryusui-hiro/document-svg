@@ -31,6 +31,7 @@
 
 pub mod adapter;
 mod asset;
+pub mod fit;
 mod lottie;
 mod smil;
 pub mod video;

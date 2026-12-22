@@ -160,6 +160,7 @@ let read = source.read(&request, &VideoLimits::default(), &Cancel::new())?;
 
 ## 相关页面 {#related}
 
+- [让动效贴近参考视频](motion-fit.md)：把模型提出的关键帧与视频比较并修正。
 - [SVG 素材动效](motion.md)：动效文档、状态和 `docsvg motion frames`。
 - [用于 AI 提示词的 SVG](ai.md#code-media)：以代码形式带动画和声音的 SVG，以及 `play_media`。
 - [从 OpenAI Responses API 使用 docsvg 的工具](responses-api.md)：桥接、离开电脑的内容和调用日志。

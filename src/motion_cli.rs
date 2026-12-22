@@ -1,6 +1,7 @@
 //! `docsvg motion`: validate, sample, draw and export editable motion for a
 //! still SVG asset.
 
+mod fit;
 mod read;
 mod review;
 
@@ -165,6 +166,13 @@ enum Command {
         /// Add the annotations to this sidecar of the same revision.
         #[arg(long, value_name = "SIDECAR")]
         into: Option<PathBuf>,
+    },
+    /// Bring the motion closer to a reference video with a model's keyframes,
+    /// round by round: draw the asset at the seconds of the video's frames,
+    /// measure how far the two are apart and give the worst seconds back.
+    Fit {
+        #[command(subcommand)]
+        command: fit::FitCommand,
     },
     /// Write one state as an animated SVG (SMIL) or as Lottie JSON.
     Export {
@@ -370,6 +378,7 @@ pub fn run(cli: MotionCli) -> anyhow::Result<()> {
             output.as_deref(),
             into.as_deref(),
         ),
+        Command::Fit { command } => fit::run(command),
         Command::Schema { frame_index } => {
             print!(
                 "{}",

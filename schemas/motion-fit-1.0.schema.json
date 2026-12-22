@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/motion-fit-1.0.schema.json",
+  "title": "One round of fitting a motion to a reference video",
+  "description": "fit.json of docsvg motion fit round. Of the video it holds times, hashes and numbers, no picture.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "round",
+    "reference",
+    "asset_sha256",
+    "motion_sha256",
+    "state",
+    "origin",
+    "by",
+    "error",
+    "within",
+    "worst",
+    "times",
+    "observations",
+    "history",
+    "best_round",
+    "stop",
+    "notes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/motion-fit"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "0 for the motion before any answer."
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "video_id",
+        "revision",
+        "view",
+        "frames_outside"
+      ],
+      "properties": {
+        "video_id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start_seconds",
+            "crop"
+          ],
+          "properties": {
+            "start_seconds": {
+              "type": "number",
+              "description": "The second of the video at which the motion starts."
+            },
+            "crop": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number"
+              },
+              "description": "The part of the frame that shows the asset: x, y, width, height as fractions."
+            }
+          }
+        },
+        "frames_outside": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Frames before the start or after the end of the motion."
+        }
+      }
+    },
+    "asset_sha256": {
+      "type": "string"
+    },
+    "motion_sha256": {
+      "type": "string",
+      "description": "Of the motion.json of this round."
+    },
+    "state": {
+      "type": "string"
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "prompt_version": {
+          "type": "string"
+        }
+      }
+    },
+    "by": {
+      "enum": [
+        "picture",
+        "position"
+      ],
+      "description": "picture: one minus the structural similarity. position: the mean distance of the elements from where they were seen, in diagonals of the asset."
+    },
+    "error": {
+      "type": "number",
+      "description": "The mean of the times' errors."
+    },
+    "within": {
+      "type": "number",
+      "description": "The error that is good enough."
+    },
+    "worst": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "Seconds of the video, the furthest apart first, at most 5."
+    },
+    "times": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seconds",
+          "motion_seconds",
+          "frame_sha256",
+          "structure",
+          "offsets",
+          "error"
+        ],
+        "properties": {
+          "seconds": {
+            "type": "number",
+            "description": "Of the video."
+          },
+          "motion_seconds": {
+            "type": "number"
+          },
+          "frame_sha256": {
+            "type": "string"
+          },
+          "structure": {
+            "type": "number",
+            "description": "Structural similarity, 1 when the pictures are the same."
+          },
+          "offsets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "element_id",
+                "observed",
+                "drawn",
+                "distance"
+              ],
+              "properties": {
+                "element_id": {
+                  "type": "string"
+                },
+                "observed": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "User units of the asset."
+                },
+                "drawn": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "null when the asset draws nothing of it then."
+                },
+                "distance": {
+                  "type": "number",
+                  "description": "In diagonals of the asset."
+                }
+              }
+            }
+          },
+          "error": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "null when nothing says how far apart they are."
+          }
+        }
+      }
+    },
+    "observations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "element_id",
+          "seconds",
+          "center"
+        ],
+        "properties": {
+          "element_id": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Of the video: the seconds of a reference frame."
+          },
+          "center": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            },
+            "description": "The element's centre as fractions of the reference frame from its top left corner, 0 to 1."
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "round",
+          "motion_sha256",
+          "error"
+        ],
+        "properties": {
+          "round": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "motion_sha256": {
+            "type": "string"
+          },
+          "error": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "best_round": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stop": {
+      "enum": [
+        "within",
+        "max_rounds",
+        "no_improvement",
+        null
+      ]
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

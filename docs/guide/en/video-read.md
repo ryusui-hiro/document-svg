@@ -160,6 +160,7 @@ This was built from the published description of `video_read` and checked with r
 
 ## Related pages {#related}
 
+- [Fit a motion to a reference video](motion-fit.md): keyframes proposed by a model and measured against a video.
 - [Motion for SVG assets](motion.md): the motion document, states and `docsvg motion frames`.
 - [SVG for AI prompts](ai.md#code-media): SVG that moves and speaks as code, and `play_media`.
 - [The docsvg tools from the OpenAI Responses API](responses-api.md): the bridge, what leaves your computer and the call log.

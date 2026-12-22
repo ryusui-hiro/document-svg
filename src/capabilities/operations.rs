@@ -1372,6 +1372,37 @@ fn operation_specs() -> Vec<OperationSpec> {
                 Some("only from the docsvg scout command; `docsvg mcp` has no tool for it"),
             ],
         },
+        OperationSpec {
+            id: "motion_fit",
+            inputs: &["svg", "motion", "png", "motion_fit_answer"],
+            outputs: &[
+                "motion_fit_context",
+                "motion",
+                "motion_fit_record",
+                "png",
+                "annotations",
+            ],
+            entry: [
+                Some("document_svg::motion::fit::fit / context (Setting, FitAnswer, Fit)"),
+                None,
+                None,
+                None,
+                Some("docsvg motion fit context|round|schema"),
+                None,
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "the keyframes are a model's proposal; pictures are compared by structural similarity, which means little when the video looks different from the asset, and places in the video are as the model saw them; frames have to be taken out of the video first, and no model is called",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some("only from the docsvg motion fit command; `docsvg mcp` has no tool for it"),
+            ],
+        },
     ]
 }
 

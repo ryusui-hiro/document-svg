@@ -444,6 +444,7 @@ mod tests {
             "failure_hypotheses",
             "demonstration_drafts",
             "defect_scouting",
+            "motion_fit",
             "map_update",
             "convert_path",
         ] {
