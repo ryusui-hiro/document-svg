@@ -823,6 +823,39 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "map_update",
+            inputs: &["path", "spatial_spec", "spatial_manifest", "annotations"],
+            outputs: &[
+                "map_update",
+                "spatial_spec",
+                "svg",
+                "nav2_map",
+                "keepout_mask",
+            ],
+            entry: [
+                Some("document_svg::spatial::update::propose"),
+                None,
+                None,
+                None,
+                Some(
+                    "docsvg spatial update <map-directory> --drawing <svg-or-dxf> --spec <spec.json> --annotations <session-or-sidecar> --output <directory>",
+                ),
+                None,
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "a proposal beside the present map from deviations a person accepted; a DXF and elements other parts refer to are not edited but listed for a person; keepout zones carry an expiry Nav2 does not know; nothing is sent to a robot",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                Some("only from the docsvg spatial command; `docsvg mcp` has no tool for it"),
+            ],
+        },
+        OperationSpec {
             id: "work_cards",
             inputs: &[
                 "work_card_spec",
@@ -1186,6 +1219,7 @@ fn operation_specs() -> Vec<OperationSpec> {
                 "mcap",
                 "video_read_request",
                 "robotlog_findings",
+                "robotlog_deviations",
                 "nav2_map",
                 "spatial_manifest",
                 "path",
@@ -1198,12 +1232,12 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
             entry: [
                 Some(
-                    "document_svg::robotlog::RobotLog::open / metadata / read, topics, annotate_findings",
+                    "document_svg::robotlog::RobotLog::open / metadata / read, topics, annotate_findings, locate_deviations",
                 ),
                 None,
                 None,
                 None,
-                Some("docsvg robotlog topics|read|findings|schema"),
+                Some("docsvg robotlog topics|read|findings|deviations|schema"),
                 None,
             ],
             temporary_files: [false; 6],

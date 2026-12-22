@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ryusui-hiro/document-svg/schemas/spatial-1.0.schema.json",
   "title": "document-svg spatial documents",
-  "description": "The documents of `docsvg spatial`: the specification a person writes (calibration, rules, map settings, robot), the manifest spatial.json and zones.json it writes beside a Nav2 map, and a planner path brought back for drawing. Map coordinates are metres in a ROS REP 103 frame (x forward, y left, z up); drawing coordinates are SVG user units (y down) or DXF drawing units (y up).",
+  "description": "The documents of `docsvg spatial`: the specification a person writes (calibration, rules, map settings, robot), the manifest spatial.json and zones.json it writes beside a Nav2 map, a planner path brought back for drawing, and update.json, a proposal for a new map. Map coordinates are metres in a ROS REP 103 frame (x forward, y left, z up); drawing coordinates are SVG user units (y down) or DXF drawing units (y up).",
   "oneOf": [
     {
       "$ref": "#/$defs/spec"
@@ -15,6 +15,9 @@
     },
     {
       "$ref": "#/$defs/path"
+    },
+    {
+      "$ref": "#/$defs/update"
     }
   ],
   "$defs": {
@@ -36,7 +39,7 @@
       "maxItems": 6
     },
     "source_ref": {
-      "description": "The drawing element: SVG path (in document order, with its id and the ids of the groups around it) or DXF entity or chain of entities joined end to end on one layer.",
+      "description": "The drawing element: SVG path (in document order, with its id and the ids of the groups around it) or DXF entity or chain of entities joined end to end on one layer. `spec-zone` is a temporary keepout of the specification, by its place in `temporary_keepouts`.",
       "type": "object",
       "required": [
         "kind",
@@ -50,7 +53,8 @@
             "svg-element",
             "dxf-entity",
             "dxf-chain",
-            "outline"
+            "outline",
+            "spec-zone"
           ]
         },
         "index": {
@@ -352,6 +356,12 @@
               "$ref": "#/$defs/robot"
             }
           ]
+        },
+        "temporary_keepouts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/temporary_keepout"
+          }
         }
       }
     },
@@ -1479,6 +1489,289 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    "temporary_keepout": {
+      "description": "A keepout zone that holds for a time and is not on the drawing. docsvg does not watch the clock: build again with `--as-of` to leave out what has expired.",
+      "type": "object",
+      "required": [
+        "id",
+        "polygon",
+        "expires"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "polygon": {
+          "description": "Corners in metres in the map frame.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 3
+        },
+        "expires": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "map_revision": {
+      "type": "object",
+      "required": [
+        "drawing_sha256",
+        "spec_sha256",
+        "geometry_revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "drawing_sha256": {
+          "type": "string"
+        },
+        "spec_sha256": {
+          "type": "string"
+        },
+        "geometry_revision": {
+          "type": "string"
+        }
+      }
+    },
+    "cell_change": {
+      "type": "object",
+      "required": [
+        "layer",
+        "from",
+        "to",
+        "cells",
+        "runs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "layer": {
+          "enum": [
+            "map",
+            "keepout_mask"
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "cells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runs": {
+          "description": "[row, first column, last column], rows from the top of the new map's image.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      }
+    },
+    "map_change": {
+      "type": "object",
+      "required": [
+        "annotation",
+        "kind",
+        "persistence",
+        "action",
+        "element",
+        "polygon",
+        "applied",
+        "comment",
+        "evidence",
+        "place",
+        "changed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "annotation": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "obstacle",
+            "closed_door",
+            "missing"
+          ]
+        },
+        "persistence": {
+          "enum": [
+            "temporary",
+            "permanent"
+          ]
+        },
+        "action": {
+          "enum": [
+            "temporary_keepout",
+            "add_element",
+            "remove_element"
+          ]
+        },
+        "element": {
+          "description": "The zone or element added, or the element taken off.",
+          "type": "string"
+        },
+        "polygon": {
+          "description": "In metres in the map frame.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 3
+        },
+        "applied": {
+          "description": "False when the drawing has to be changed by hand first: the new map does not have it.",
+          "type": "boolean"
+        },
+        "by_hand": {
+          "description": "Why docsvg does not make the change.",
+          "type": "string"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidence": {
+          "description": "The annotation's evidence: the recording and the frame.",
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "place": {
+          "description": "What the annotation recorded with its place, the laser scan among it.",
+          "type": "object"
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cell_change"
+          }
+        }
+      }
+    },
+    "update": {
+      "description": "`update.json`: a proposal for a new map from the deviations people accepted. The present map is not touched.",
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "status",
+        "base",
+        "proposed",
+        "drawing",
+        "changes",
+        "not_used",
+        "changed_cells",
+        "unchanged_regions",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "document-svg/spatial-update"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "status": {
+          "enum": [
+            "proposed",
+            "nothing-to-apply"
+          ]
+        },
+        "base": {
+          "$ref": "#/$defs/map_revision"
+        },
+        "proposed": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/map_revision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "drawing": {
+          "description": "The proposed drawing, when it differs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/map_change"
+          }
+        },
+        "not_used": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "annotation",
+              "reason",
+              "message"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "annotation": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "not-decided",
+                  "rejected",
+                  "not-a-deviation",
+                  "other-map",
+                  "no-area",
+                  "no-region",
+                  "undecided-persistence",
+                  "nothing-to-change",
+                  "already-there"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "changed_cells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unchanged_regions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       }

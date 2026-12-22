@@ -8,7 +8,8 @@ use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use document_svg::motion::video::{FrameRequest, ReadRequest, VideoLimits, parse_crop, parse_size};
 use document_svg::robotlog::{
-    self, FINDINGS_JSON_SCHEMA, Findings, Options, RECORD_SCHEMA, ReadRecord, RobotLog, TimeSource,
+    self, DEVIATIONS_JSON_SCHEMA, Deviations, FINDINGS_JSON_SCHEMA, Findings, Options,
+    RECORD_SCHEMA, ReadRecord, RobotLog, TimeSource,
 };
 use document_svg::sdk::{self, IndexOptions};
 use serde_json::{Value, json};
@@ -19,7 +20,7 @@ const RECORD: &str = "read.json";
 #[command(
     name = "docsvg robotlog",
     about = "Read a ROS 2 recording (MCAP, as rosbag2 writes it) without ROS: the robot's camera as a video for a model that asks for intervals, with where the robot was in every frame, and the model's findings put on the calibrated floor plan",
-    after_help = "Examples:\n  docsvg robotlog topics run.mcap\n  docsvg robotlog read run.mcap --camera /camera/image_raw/compressed --pose /amcl_pose --metadata\n  docsvg robotlog read run.mcap --camera /camera/image_raw/compressed --pose /amcl_pose --start 12 --end 16 --fps 2 --output reads/1\n  docsvg robotlog findings run.mcap --camera /camera/image_raw/compressed --pose /amcl_pose \\\n      --findings findings.json --read reads/1 --map maps/floor1 --drawing floor.svg --output notes.json\n  docsvg robotlog schema > robotlog-findings-1.0.schema.json\n\nRead are sensor_msgs CompressedImage (JPEG, PNG), Image (rgb8, bgr8, mono8) and\nLaserScan, geometry_msgs PoseWithCovarianceStamped and tf2_msgs TFMessage.\nEach second asked for gets the recorded frame nearest to it, with the difference;\nno frame is made up. The recording is only read: docsvg sends nothing anywhere,\ncalls no model and commands no robot.\n\nExit status 0 when everything asked for was returned or placed, 1 when a frame is\nmissing, a finding has no place, or the log or request was refused."
+    after_help = "Examples:\n  docsvg robotlog topics run.mcap\n  docsvg robotlog read run.mcap --camera /camera/image_raw/compressed --pose /amcl_pose --metadata\n  docsvg robotlog read run.mcap --camera /camera/image_raw/compressed --pose /amcl_pose --start 12 --end 16 --fps 2 --output reads/1\n  docsvg robotlog findings run.mcap --camera /camera/image_raw/compressed --pose /amcl_pose \\\n      --findings findings.json --read reads/1 --map maps/floor1 --drawing floor.svg --output notes.json\n  docsvg robotlog deviations run.mcap --camera /camera/image_raw/compressed --pose /amcl_pose --laser /scan --camera-fov 70 \\\n      --deviations deviations.json --read reads/1 --map maps/floor1 --drawing floor.svg --output changes.json\n  docsvg robotlog schema > robotlog-findings-1.0.schema.json\n\nRead are sensor_msgs CompressedImage (JPEG, PNG), Image (rgb8, bgr8, mono8) and\nLaserScan, geometry_msgs PoseWithCovarianceStamped and tf2_msgs TFMessage.\nEach second asked for gets the recorded frame nearest to it, with the difference;\nno frame is made up. The recording is only read: docsvg sends nothing anywhere,\ncalls no model and commands no robot.\n\nExit status 0 when everything asked for was returned or placed, 1 when a frame is\nmissing, a finding or deviation has no place, or the log or request was refused."
 )]
 pub struct RobotLogCli {
     #[command(subcommand)]
@@ -170,8 +171,56 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Find where the differences a model saw between the surroundings and the drawing are. The laser has to confirm each; what it does not is reported unlocated.
+    Deviations {
+        #[command(flatten)]
+        log: LogArgs,
+        /// The differences (docsvg robotlog schema --deviations).
+        #[arg(long, value_name = "FILE")]
+        deviations: PathBuf,
+        /// A folder of docsvg robotlog read, or its read.json. Repeatable.
+        #[arg(long, value_name = "DIR", required = true)]
+        read: Vec<PathBuf>,
+        /// The folder docsvg spatial map wrote.
+        #[arg(long, value_name = "DIR")]
+        map: PathBuf,
+        /// The drawing that map was made from.
+        #[arg(long, value_name = "FILE")]
+        drawing: PathBuf,
+        /// The LaserScan topic.
+        #[arg(long, value_name = "TOPIC")]
+        laser: String,
+        /// How wide the camera sees.
+        #[arg(long, value_name = "DEGREES")]
+        camera_fov: f64,
+        /// Where the camera is on the robot, in metres and degrees from its own frame. Default: from the log's transforms.
+        #[arg(
+            long,
+            value_name = "X,Y,YAW",
+            value_delimiter = ',',
+            allow_hyphen_values = true
+        )]
+        camera_mount: Vec<f64>,
+        /// New annotation sidecar.
+        #[arg(short, long, value_name = "FILE")]
+        output: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     /// Print the JSON Schema of findings, for Structured Outputs.
-    Schema,
+    Schema {
+        /// Of deviations instead.
+        #[arg(long)]
+        deviations: bool,
+    },
+}
+
+fn parse_mount(values: &[f64]) -> anyhow::Result<Option<[f64; 3]>> {
+    match values {
+        [] => Ok(None),
+        [x, y, yaw] => Ok(Some([*x, *y, *yaw])),
+        _ => bail!("--camera-mount is X,Y in metres and YAW in degrees"),
+    }
 }
 
 fn read_limited(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
@@ -215,7 +264,79 @@ fn read_record(path: &Path) -> anyhow::Result<ReadRecord> {
 
 pub fn run(cli: RobotLogCli) -> anyhow::Result<()> {
     match cli.command {
-        Command::Schema => print!("{FINDINGS_JSON_SCHEMA}"),
+        Command::Schema { deviations: false } => print!("{FINDINGS_JSON_SCHEMA}"),
+        Command::Schema { deviations: true } => print!("{DEVIATIONS_JSON_SCHEMA}"),
+        Command::Deviations {
+            log,
+            deviations,
+            read,
+            map,
+            drawing,
+            laser,
+            camera_fov,
+            camera_mount,
+            output,
+            json,
+        } => {
+            let options = Options {
+                laser: Some(laser),
+                camera_fov: Some(camera_fov),
+                camera_mount: parse_mount(&camera_mount)?,
+                ..log.options()
+            };
+            let given: Deviations =
+                serde_json::from_slice(&read_limited(&deviations, 4 * 1024 * 1024)?).with_context(
+                    || {
+                        format!(
+                            "{} is not {} (docsvg robotlog schema --deviations prints the schema)",
+                            deviations.display(),
+                            robotlog::DEVIATIONS_SCHEMA
+                        )
+                    },
+                )?;
+            let reads = read
+                .iter()
+                .map(|path| read_record(path))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            let document = sdk::index_path(&drawing, &Default::default(), IndexOptions::default())
+                .with_context(|| format!("failed to read {}", drawing.display()))?;
+            let mut opened = log.open(&options)?;
+            let report =
+                robotlog::locate_deviations(&mut opened, &map, &document.manifest, &given, &reads)?;
+            write_new(&output, &pretty(&report.annotations)?)?;
+            if json {
+                crate::write_json_report(&report)?;
+            } else {
+                for annotation in &report.annotations.annotations {
+                    let value = annotation.body.value.clone().unwrap_or_default();
+                    println!(
+                        "located {} ({}): {} laser return(s) {} m from the camera{}",
+                        annotation.id,
+                        annotation.body.label.as_deref().unwrap_or_default(),
+                        value["laser"]["returns"],
+                        value["laser"]["distance_m"],
+                        value["deviation"]["region"]
+                            .as_str()
+                            .map(|region| format!(", {region}"))
+                            .unwrap_or_default()
+                    );
+                }
+                for left in &report.unlocated {
+                    println!(
+                        "unlocated {} ({}): {}",
+                        left.deviation.id, left.reason, left.message
+                    );
+                }
+                println!(
+                    "{} located, {} not. A person accepts or rejects each; docsvg spatial update makes a map proposal from the accepted ones.",
+                    report.located.len(),
+                    report.unlocated.len()
+                );
+            }
+            if !report.unlocated.is_empty() {
+                std::process::exit(1);
+            }
+        }
         Command::Topics { log, json } => {
             let topics = robotlog::topics(&log)
                 .with_context(|| format!("failed to read {}", log.display()))?;
@@ -391,11 +512,7 @@ pub fn run(cli: RobotLogCli) -> anyhow::Result<()> {
             let options = Options {
                 laser,
                 camera_fov,
-                camera_mount: match camera_mount.as_slice() {
-                    [] => None,
-                    [x, y, yaw] => Some([*x, *y, *yaw]),
-                    _ => bail!("--camera-mount is X,Y in metres and YAW in degrees"),
-                },
+                camera_mount: parse_mount(&camera_mount)?,
                 ..log.options()
             };
             let given: Findings =

@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/robotlog-deviations-1.0.schema.json",
+  "title": "Where a robot's surroundings differ from the drawing",
+  "description": "What a model reports after comparing the frames docsvg robotlog read returned with the floor plan: what differs, when, how long it seems to last and how wide it is in the frame. It gives no place: docsvg robotlog deviations takes that from the log's poses and laser. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "video_id",
+    "revision",
+    "origin",
+    "deviations"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/robotlog-deviations"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "video_id": {
+      "type": "string",
+      "description": "The video_id the reads returned."
+    },
+    "revision": {
+      "type": "string",
+      "description": "The revision (SHA-256) the reads returned."
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "model",
+        "run_id",
+        "prompt_version"
+      ],
+      "properties": {
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "deviations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "persistence",
+          "start_seconds",
+          "end_seconds",
+          "frame_seconds",
+          "text",
+          "image_left",
+          "image_right",
+          "confidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "obstacle",
+              "closed_door",
+              "missing"
+            ],
+            "description": "obstacle: something stands where the drawing has free floor. closed_door: an opening of the drawing is closed. missing: an obstacle of the drawing, such as a shelf or a column, is gone."
+          },
+          "persistence": {
+            "enum": [
+              "temporary",
+              "permanent",
+              "unclear"
+            ],
+            "description": "temporary: likely gone by the next round, such as a pallet. permanent: built or fixed. unclear when the frames do not show it."
+          },
+          "start_seconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end_seconds": {
+            "type": "number",
+            "description": "Exclusive; above start_seconds."
+          },
+          "frame_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The timestamp_seconds of the returned frame that shows it best."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "image_left": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Where it starts across that frame: 0 is the left edge, 1 the right. For something missing, where it should be."
+          },
+          "image_right": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Where it ends across that frame."
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "As the model gives it; not a probability."
+          }
+        }
+      }
+    }
+  }
+}

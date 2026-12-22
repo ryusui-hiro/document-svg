@@ -441,6 +441,7 @@ mod tests {
             "meeting_remarks",
             "compose_deck",
             "robotlog",
+            "map_update",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

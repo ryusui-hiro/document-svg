@@ -110,6 +110,8 @@ A rule picks elements by `ids`, `id_prefixes`, `groups` (SVG group ids around th
 
 `map` sets the resolution (metres per cell, default 0.05), the padding around the regions (default 0.5 m), what lies outside every region (`outside`: `unknown` or `free`), the map_server thresholds (default `occupied_thresh` 0.65 and `free_thresh` 0.196) and `negate`; `origin` with `size_m` fixes the map's bounds instead.
 
+`temporary_keepouts` adds keepout zones that are not on the drawing, each with an `id`, a `polygon` in metres in the map frame and the time it `expires`. They are in the mask and in `zones.json` until you build with `--as-of TIME` after that; [map updates](map-updates.md) write them.
+
 ## Calibration and units {#calibration}
 
 Drawing coordinates are SVG user units (the root's `viewBox` units, y down) or DXF drawing units (y up), after every SVG transform. Map coordinates are metres in a ROS REP 103 frame: x forward, y to the left, z up. Nothing is taken as metres by default: an SVG in px, pt or unitless lengths has no physical size, and is measured only through control points.
@@ -235,6 +237,7 @@ Nothing but `spatial.json` is written, and the reasons are listed, when:
 | `open-region`, `thickness-required`, `degenerate-region` | An area that does not close; an open wall or obstacle without `thickness_m`; an outline with no area |
 | `unsupported-geometry` | An element a rule selects that cannot be read (DXF splines, blocks, SOLID fills; SVG images) |
 | `rule-invalid`, `spec-invalid`, `nothing-to-map` | A rule that selects nothing or misuses a field; an inconsistent specification; nothing selected |
+| `temporary-keepout` | A temporary keepout without an id of its own, an area or a readable `expires` |
 
 Warnings (`calibration-unverified`, `calibration-unbound` when `source_sha256` is not given, `control-point-outside-drawing`, `implausible-size`, `opening-not-convex`, `region-outside-map`, `pose-blocked`, `footprint-blocked`, `rule-overlap`, `rule-unmatched`) do not stop the map. Text, and elements no rule selects, are listed as not used.
 
@@ -254,6 +257,7 @@ Warnings (`calibration-unverified`, `calibration-unbound` when `source_sha256` i
 
 ## Related pages {#related}
 
+- [Map updates from a robot's round](map-updates.md): differences the laser confirms, and a proposal for a new map.
 - [Fabrication](fabrication.md): Outlines in real units to plates, with the same SVG and DXF reading.
 - [CAD, PCB and 3D](cad.md): Viewing DXF, DWG and other CAD files as SVG.
 - [SVG for AI prompts](ai.md#assistants): The `docsvg mcp` tools, including `spatial_map`.

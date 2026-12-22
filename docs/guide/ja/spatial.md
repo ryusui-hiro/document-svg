@@ -110,6 +110,8 @@ assert!(verify(Path::new("maps/floor1"))?.passed);
 
 `map` では解像度（1 セルあたりのメートル、既定 0.05）、領域のまわりの余白（既定 0.5 m）、どの領域にも入らない場所の扱い（`outside`：`unknown` または `free`）、map_server のしきい値（既定は `occupied_thresh` 0.65、`free_thresh` 0.196）、`negate` を決めます。`origin` と `size_m` を指定すると、地図の範囲をそれに固定します。
 
+`temporary_keepouts` は、図面にない進入禁止ゾーンを加えます。それぞれに `id`、地図座標（メートル）の `polygon`、終わる時刻 `expires` を書きます。その時刻を過ぎてから `--as-of TIME` を付けて作り直すまで、マスクと `zones.json` に入ります。[地図の更新案](map-updates.md)が書き込む欄です。
+
 ## 校正と単位 {#calibration}
 
 図面座標は、SVG のすべての変形を適用したあとのユーザー単位（ルートの `viewBox` の単位、y は下向き）、または DXF の図面単位（y は上向き）です。地図座標は ROS REP 103 の座標系のメートルで、x が前、y が左、z が上です。既定でメートルとみなすものはありません。px、pt、単位なしの長さで描いた SVG には物理的な大きさがないので、基準点を通してだけ測ります。
@@ -235,6 +237,7 @@ global_costmap:
 | `open-region`、`thickness-required`、`degenerate-region` | 閉じていない領域。`thickness_m` のない開いた壁や障害物。面積のない輪郭 |
 | `unsupported-geometry` | ルールが選んだが読めない要素（DXF のスプライン、ブロック、SOLID 塗り、SVG の画像） |
 | `rule-invalid`、`spec-invalid`、`nothing-to-map` | 何も選ばないルールや項目の誤用、矛盾する指定、何も選ばれていない |
+| `temporary-keepout` | 一時的な進入禁止に、固有の ID、面積、読める `expires` のどれかがない |
 
 警告（`calibration-unverified`、`source_sha256` がないときの `calibration-unbound`、`control-point-outside-drawing`、`implausible-size`、`opening-not-convex`、`region-outside-map`、`pose-blocked`、`footprint-blocked`、`rule-overlap`、`rule-unmatched`）では地図の作成は止まりません。文字と、どのルールにも選ばれなかった要素は「使っていないもの」として並べます。
 
@@ -254,6 +257,7 @@ global_costmap:
 
 ## 関連ページ {#related}
 
+- [巡回の記録から地図の更新案を作る](map-updates.md): レーザーで確かめた違いと、新しい地図の案。
 - [製作](fabrication.md): 同じ SVG と DXF の読み取りで、実寸の輪郭から板を作る。
 - [CAD、PCB、3D](cad.md): DXF、DWG などの CAD ファイルを SVG で見る。
 - [AI プロンプト向けの SVG](ai.md#assistants): `spatial_map` を含む `docsvg mcp` のツール。
