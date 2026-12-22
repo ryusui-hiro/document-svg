@@ -30,11 +30,10 @@ docsvg transform out/page-0001.svg --output examples/order-fulfillment.svg \
 
 ## Where the answer came from
 
-The answer was written by Claude (model `claude-opus-5-5`) in a Claude Code
-session, replying to `prompt.md`. It chose the layout and wrote the markup
-with a short helper script that repeats the element patterns of the two
-examples; one connector that crossed a label was moved by hand afterwards. It
-was not converted from a BPMN file. Its hash and this note are recorded in
+The answer was written by Claude in a Claude Code session, replying to
+`prompt.md`. It chose the layout and wrote the markup with a short helper
+script that repeats the element patterns of the two examples, then rendered it
+to look at it. It was not converted from a BPMN file. Its hash and this note are recorded in
 [`../provenance.json`](../provenance.json).
 
 A model's SVG can be wrong in ways that are hard to see in the markup, so
