@@ -150,6 +150,11 @@ The plugin provides the `document-svg` skill, eight commands and an MCP server:
 | `/document-svg:library` | Keep conversions in the local library, and find, link, export or remove them |
 | `/document-svg:prompt` | Read a document into the conversation as positioned text, and as compact SVG for the pages that need it, within a token budget |
 | `/document-svg:check` | Check SVG the agent wrote, draw it as PNG, and fix what the picture confirms |
+| `/document-svg:deck` | Write approval slides whose numbers are bound to data, check each page, and produce PPTX and PDF |
+| `/document-svg:remarks` | Place a model's remarks from a meeting recording on a deck, for a person to accept or reject |
+| `/document-svg:revise` | Apply accepted remarks to a finished deck, only to the elements they are about, with a change record |
+| `/document-svg:verify-answer` | Check statements about a document against the cited pages, words and numbers |
+| `/document-svg:goal` | Score a change against an improvement goal a person wrote |
 | `/document-svg:setup` | Check the docsvg installation and show install options |
 
 `plugins/document-svg/.mcp.json` starts `docsvg mcp` through `run-docsvg.sh`, so the server is resolved like every other wrapper and nothing is installed. It offers tools only (`convert_document`, `read_pages`, `check_svg`, `render_svg`, `play_media`, `fabricate_profile`, `spatial_map`, `library_search`, `capabilities`), the one capability Claude Code, Codex and GitHub Copilot all support, and refuses paths outside its start folder, `--root` and the library, because agents call tools without asking each time.

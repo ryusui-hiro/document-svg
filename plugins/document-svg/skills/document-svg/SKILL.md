@@ -173,16 +173,11 @@ pull request draft holding `goal table`. Details:
 ## Approval slides
 
 When the user wants approval (稟議) slides whose numbers must match their data,
-write a deck file (`scripts/run-docsvg.sh compose deck --schema`) with the
-pages and data fields, write each page as a visual spec whose every number is a
-`{{field}}` binding, and check it with `scripts/run-docsvg.sh compose deck
-deck.json --data data.json --page ID --check page.json --png page.png`; fix
-what it sends back (numbers typed into text, overflow, overlap, margins,
-alignment, glyphs no font draws) and look at the PNG. Save the passing answers
-as `{"pages": {"ID": [spec, ...]}}` and run with `--answers FILE --output DIR`
-for `deck.pptx`, `deck.pdf` and `deck.report.json`. Report what the report says
-stayed editable and became a picture, and its `known_limits` (PPTX connectors
-are not glued). Details: `docs/guide/en/approval-decks.md`.
+or has remarks to apply to such a deck, read
+[references/approval-decks.md](references/approval-decks.md) first. Every
+number is a `{{field}}` binding, checked with `scripts/run-docsvg.sh compose
+deck`. Do not compose a finished deck again after a review: `--revise` changes
+only the elements an accepted remark is about. Accepting is the user's.
 
 ## Agents over MCP
 

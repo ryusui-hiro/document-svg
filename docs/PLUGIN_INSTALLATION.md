@@ -34,6 +34,11 @@ Claude Code also has commands. Arguments are separated by spaces; quote a path t
 | `/document-svg:library add FILE`, `list`, `find FILE`, `path ID` | Keep conversions in a local library, find them again and link their pages; the same file is not converted twice |
 | `/document-svg:prompt FILE [--pages P] [--mode text\|both] [--max-tokens N]` | Read a document into the conversation as text with positions, adding the drawing only for pages that need it |
 | `/document-svg:check SVG [--png PREVIEW.png]` | Check SVG you or a model wrote, look at it drawn as PNG, and fix what is wrong |
+| `/document-svg:deck DECK DATA [OUTPUT_DIR]` | Write approval slides whose numbers are bound to data, check each page, and produce PPTX and PDF |
+| `/document-svg:remarks REMARKS FRAMES DECK_FILE` | Place a model's remarks from a meeting recording on the pages of a deck, for a person to accept or reject |
+| `/document-svg:revise ANNOTATIONS DECK DATA FINISHED_DIR [NEW_DIR]` | Apply the accepted remarks to a finished deck, only to the elements they are about, with a change record |
+| `/document-svg:verify-answer ANSWER DOCUMENT` | Check statements about a document against the cited pages, words and numbers |
+| `/document-svg:goal GOAL [BASELINE]` | Score a change to conversion fidelity or a kernel against a goal a person wrote |
 | `/document-svg:setup` | Check for `docsvg` and show the ways to install it |
 
 The Claude Code plugin also starts `docsvg mcp`, an MCP server with the tools `convert_document`, `read_pages`, `check_svg`, `render_svg`, `play_media`, `fabricate_profile`, `spatial_map`, `library_search` and `capabilities`. It needs docsvg 2.2 or later and uses only the folder Claude Code runs in and the library. For Codex, run `codex mcp add docsvg -- docsvg mcp` to get the same tools; GitHub Copilot setups are in [Installation](guide/en/installation.md#mcp).
