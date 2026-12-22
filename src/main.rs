@@ -21,6 +21,7 @@ mod layered_cli;
 mod mcp_cli;
 mod motion_cli;
 mod recipe_cli;
+mod redraw_cli;
 mod remarks_cli;
 mod robotlog_cli;
 mod scout_cli;
@@ -1196,6 +1197,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg demonstration".into();
         return demonstration_cli::run(demonstration_cli::DemonstrationCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "redraw") {
+        arguments.remove(1);
+        arguments[0] = "docsvg redraw".into();
+        return redraw_cli::run(redraw_cli::RedrawCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "labelled") {
         arguments.remove(1);
         arguments[0] = "docsvg labelled".into();

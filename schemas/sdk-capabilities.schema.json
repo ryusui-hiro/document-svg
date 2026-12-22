@@ -126,7 +126,8 @@
             "demonstration_drafts",
             "defect_scouting",
             "motion_fit",
-            "labelled_images"
+            "labelled_images",
+            "redraw_missing_lines"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

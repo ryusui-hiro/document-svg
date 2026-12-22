@@ -161,6 +161,7 @@ A tool without the lines it needs is refused rather than given made-up ones.
 
 ## Related pages {#related}
 
+- [Draw only the missing lines again](redraw.md): a photograph of the sheet compared with the plan.
 - [Inspection recipes](inspection-recipes.md): The recipe contract this plan is the physical-work payload of.
 - [Anchors and annotations](annotations.md): The element ids and overlays the plan refers to.
 - [Fabrication](fabrication.md): Plates with through holes from SVG outlines, in real units.
