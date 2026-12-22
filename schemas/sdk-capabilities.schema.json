@@ -110,6 +110,7 @@
             "observation_binding",
             "simtest",
             "spatial_map",
+            "map_update",
             "work_cards",
             "work_plan",
             "counterexample",
@@ -120,8 +121,7 @@
             "annotation_compare",
             "meeting_remarks",
             "compose_deck",
-            "robotlog",
-            "map_update"
+            "robotlog"
           ]
         },
         "status": { "$ref": "#/$defs/support" },
