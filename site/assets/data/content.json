@@ -282,7 +282,7 @@
       "useCases": {
         "meta": {
           "title": "What you can do: document previews, CAD checks and AI assistants — document-svg",
-          "description": "Seven ways people use document-svg: document review, in-app previews, diagrams, CAD checks, reports, AI assistants and exporting back to Office."
+          "description": "Eight ways people use document-svg: document review, in-app previews, diagrams, CAD checks, reports, AI assistants and exporting back to Office."
         },
         "title": "What you can do",
         "description": "Each example starts from a problem people actually run into, then shows what changes and how to begin.",
@@ -305,6 +305,20 @@
             "link": {
               "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/GITHUB_INTEGRATION.md",
               "label": "GitHub setup steps"
+            }
+          },
+          {
+            "id": "received",
+            "icon": "📂",
+            "title": "Look at the files others send you",
+            "summary": "Slides, process diagrams, data models and building models open in a browser, whatever they were made in.",
+            "who": "People who receive documents from agencies, clients and suppliers and have to check what is in them.",
+            "problem": "Every file wants its own software: PowerPoint for slides, a modelling tool for business processes, CAD for a building. Online converters are out of the question for files that must not leave the company.",
+            "after": "Each file becomes pages a browser shows, made on your own machine. We tried it on 20 published files, 52 government slides among them, and wrote down what came out and what did not.",
+            "start": "Read the results for the kind of file you have, then run the same command on your own.",
+            "link": {
+              "href": "guide-real-documents.html",
+              "label": "Results on real documents"
             }
           },
           {
@@ -2158,7 +2172,7 @@
       "useCases": {
         "meta": {
           "title": "できること：文書のプレビュー、CAD図面の確認、AIでの利用 — document-svg",
-          "description": "文書のレビュー、アプリ内プレビュー、構成図、CAD図面の確認、レポート、AIアシスタント、Officeへの書き戻し。document-svg の7つの使い方。"
+          "description": "文書のレビュー、アプリ内プレビュー、構成図、CAD図面の確認、レポート、AIアシスタント、Officeへの書き戻し。document-svg の8つの使い方。"
         },
         "title": "できること",
         "description": "どの例も、実際によくある困りごとから始めて、何が変わるか、どう始めるかまでを書いています。",
@@ -2181,6 +2195,20 @@
             "link": {
               "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/GITHUB_INTEGRATION.md",
               "label": "GitHub での設定手順"
+            }
+          },
+          {
+            "id": "received",
+            "icon": "📂",
+            "title": "届いた資料の中身を確かめる",
+            "summary": "スライド、業務フロー図、データ設計書、建物のモデルを、作ったソフトがなくてもブラウザで見られます。",
+            "who": "役所や取引先から届いた資料の中身を確かめる人。",
+            "problem": "ファイルごとに別のソフトが要ります。スライドには PowerPoint、業務フロー図にはモデリングツール、建物には CAD。社外に出せないファイルは、オンラインの変換サービスにも渡せません。",
+            "after": "どのファイルも、手元のPCの中でブラウザで見られるページになります。政府の説明資料52枚など、公開されている20点で試し、できたことと、できなかったことを書いています。",
+            "start": "お手元のファイルに近い例の結果を見てから、同じコマンドを自分の資料で試してください。",
+            "link": {
+              "href": "guide-real-documents.html",
+              "label": "実際の資料で試した結果"
             }
           },
           {
@@ -4034,7 +4062,7 @@
       "useCases": {
         "meta": {
           "title": "能做什么：文档预览、CAD 图纸检查、AI 助手 — document-svg",
-          "description": "文档审查、应用内预览、架构图、CAD 图纸检查、报告、AI 助手、写回 Office：document-svg 的七种用法。"
+          "description": "文档审查、应用内预览、架构图、CAD 图纸检查、报告、AI 助手、写回 Office：document-svg 的八种用法。"
         },
         "title": "能做什么",
         "description": "每个例子都从真实常见的困扰说起，再讲清楚会有什么改变、怎么开始。",
@@ -4057,6 +4085,20 @@
             "link": {
               "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/GITHUB_INTEGRATION.md",
               "label": "GitHub 配置步骤"
+            }
+          },
+          {
+            "id": "received",
+            "icon": "📂",
+            "title": "查看别人发来的文件",
+            "summary": "幻灯片、业务流程图、数据模型和建筑模型，不管用什么软件制作，都能在浏览器里查看。",
+            "who": "需要确认政府机构、客户或供应商发来的资料内容的人。",
+            "problem": "每种文件都需要各自的软件：幻灯片要 PowerPoint，业务流程图要建模工具，建筑要 CAD。不能外发的文件，也不能交给在线转换服务。",
+            "after": "每个文件都在你自己的电脑上变成浏览器可以显示的页面。我们用 20 个公开文件试过，其中包括 52 页政府说明资料，并记录了哪些做得到、哪些做不到。",
+            "start": "先看与你的文件相近的例子，再用同样的命令试自己的文件。",
+            "link": {
+              "href": "guide-real-documents.html",
+              "label": "真实文档的转换结果"
             }
           },
           {

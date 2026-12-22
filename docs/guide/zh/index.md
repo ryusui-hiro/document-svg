@@ -32,6 +32,7 @@ document-svg 在你自己的机器上把文档、图表、绘图和图像转换�
 | 把图片、扫描件或 AI 生成的图像转换为平滑的轮廓 | [图像转 SVG](images.md) |
 | 把文档和图表以 AI 模型可读、可模仿的文本形式提供给它 | [用于 AI 提示词的 SVG](ai.md) |
 | 在实际应用中加入上传预览、任务队列或文档构建 | [集成示例](recipes.md) |
+| 了解用真实的公开文件试用后，哪些做得到、哪些做不到 | [真实文档的转换结果](real-documents.md) |
 | 了解 PDF、Word、Excel 或 PowerPoint 文件转换后的样子 | [PDF 与 Office 文档](office.md) |
 | 发布 draw.io、BPMN 或 Mermaid 图表，并保持其可编辑 | [图表](diagrams.md) |
 | 无需 CAD 软件即可显示 DXF 图纸、STEP 零件、IFC 建筑或电路板 | [CAD、PCB 与 3D](cad.md) |

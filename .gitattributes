@@ -32,3 +32,5 @@ tests/fixtures/meeting-remarks/** -text
 # The improvement goal fixture's kernel plan names the SHA-256 of its case, and
 # scorecards record the SHA-256 of every corpus file and reference picture.
 tests/fixtures/goal/** -text
+# Unchanged copies of published files, checked by SHA-256 in scripts/make_samples.py.
+samples/real/source/* -text

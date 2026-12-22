@@ -3061,6 +3061,45 @@ def build_few_shot(binary: str) -> bool:
     return True
 
 
+# --------------------------------------------------------------------------
+# real documents: published files other people made
+# --------------------------------------------------------------------------
+#
+# samples/real/ holds unchanged copies of two published files; its README says
+# where they are from and under which licence. They are not written here, only
+# checked and converted.
+
+REAL = SAMPLES / "real"
+REAL_SOURCES = {
+    "estimate-model.mmd": "4baa6adf0d0776c4282cf8ca0b37d3c349de272f963973ac2676bea77c9628a7",
+    "invoice-receipt.bpmn": "b05ff7b0734a7926a1bc49348ff332c05fea773ce2c2bd31e6a857eb732f252b",
+}
+
+
+def build_real(binary: str) -> bool:
+    """Convert the published files after checking that they are unchanged."""
+    import tempfile
+
+    (REAL / "svg").mkdir(parents=True, exist_ok=True)
+    for name, digest in REAL_SOURCES.items():
+        source = REAL / "source" / name
+        if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+            print(f"FAILED samples/real/source/{name}: not the published file", file=sys.stderr)
+            return False
+        with tempfile.TemporaryDirectory() as scratch:
+            pages = Path(scratch) / "pages"
+            result = subprocess.run(
+                [binary, str(source), "--output", str(pages), "--no-metadata"],
+                capture_output=True, text=True)
+            if result.returncode != 0:
+                print(f"FAILED samples/real/source/{name}: {result.stderr.strip()}", file=sys.stderr)
+                return False
+            target = REAL / "svg" / f"{Path(name).stem}.svg"
+            shutil.copyfile(pages / "page-0001.svg", target)
+        print(f"converted {name} -> samples/real/svg/{target.name}")
+    return True
+
+
 def find_docsvg(explicit: str | None) -> str:
     if explicit:
         return explicit
@@ -3190,6 +3229,8 @@ def main() -> int:
             print(f"converted {name} -> samples/svg/{sample_key}/")
 
     if not build_few_shot(binary):
+        failed = True
+    if not build_real(binary):
         failed = True
 
     return 1 if failed else 0

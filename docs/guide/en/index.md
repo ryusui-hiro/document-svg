@@ -31,6 +31,7 @@ document-svg turns documents, diagrams, drawings and images into SVG, one file p
 | Preview the documents changed by a pull request | [CI and GitHub Actions](ci.md) |
 | Turn a picture, a scan or an AI-generated image into smooth outlines | [Images to SVG](images.md) |
 | Give an AI model documents and diagrams as text it can read and imitate | [SVG for AI prompts](ai.md) |
+| See what worked and what did not on real published files | [Results on real documents](real-documents.md) |
 | Know what a PDF, Word, Excel or PowerPoint file will look like | [PDF and Office documents](office.md) |
 | Publish draw.io, BPMN or Mermaid diagrams and keep them editable | [Diagrams](diagrams.md) |
 | Show DXF drawings, STEP parts, IFC buildings or circuit boards without CAD software | [CAD, PCB and 3D](cad.md) |

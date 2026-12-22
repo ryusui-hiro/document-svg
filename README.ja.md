@@ -119,7 +119,7 @@ docsvg samples/source/sample.dxf --output out/dxf --json
 - **CADがなくても図面や3Dモデルを確認する。** 間取り図、プリント基板、加工パス、3DモデルをWebページで見られます。
 - **AIアシスタントに文書を読ませる。** スクリーンショットのかわりに、確実な手順をひとつ渡せます。AIが描いたスライドや図も、人が編集できる PowerPoint や draw.io のファイルにできます。
 
-それぞれの詳しい説明は[プロジェクトサイト](https://ryusui-hiro.github.io/document-svg/ja/use-cases.html)にあります。
+それぞれの詳しい説明は[プロジェクトサイト](https://ryusui-hiro.github.io/document-svg/ja/use-cases.html)にあります。政府の説明資料、論文、業務フロー図など公開されている 20 点で、できたことと、できなかったことは、[実際の資料で試した結果](https://ryusui-hiro.github.io/document-svg/ja/guide-real-documents.html)にまとめています。
 
 ## インストール
 
