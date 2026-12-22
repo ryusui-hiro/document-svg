@@ -1030,8 +1030,9 @@ fn page_size(svg: &str) -> (f64, f64) {
 /// Converter-labeled glyph paths contribute their original text when present.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
     let mut lines = join_fragments(extract_positioned_text(svg, precision, true)?);
-    strike_through(&mut lines, &horizontal_strokes(svg)?);
-    Ok(order_columns(lines)
+    let strokes = horizontal_strokes(svg)?;
+    strike_through(&mut lines, &strokes);
+    Ok(order_columns(lines, &strokes)
         .into_iter()
         .map(|positioned| {
             let mut line = positioned.line;
@@ -1913,7 +1914,8 @@ fn mark_struck(text: &str, struck: &[bool]) -> String {
     marked
 }
 
-/// Columns of running text read one column at a time.
+/// Columns of running text read one column at a time, and the cells of a
+/// ruled table one cell at a time.
 ///
 /// Lines are first read row by row, left to right. On a two-column page
 /// that interleaves the columns: the first line of the left column, then the
@@ -1922,7 +1924,13 @@ fn mark_struck(text: &str, struck: &[bool]) -> String {
 /// reads as prose (several lines of several words), each column is read top
 /// to bottom before the next. Tables, forms and chart labels keep their rows:
 /// their cells are short, and a label belongs next to its value.
-fn order_columns(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
+///
+/// A table whose cells wrap their text has the same problem inside each row:
+/// read row by row, the second line of one cell comes between the first and
+/// second lines of the next, and read column by column a cell loses its row.
+/// Where rules drawn across the gaps divide the run into rows, each row is
+/// read cell by cell, every line of a cell before the next cell.
+fn order_columns(lines: Vec<PositionedTextLine>, rules: &[Stroke]) -> Vec<PositionedTextLine> {
     let mut rows: Vec<Vec<PositionedTextLine>> = Vec::new();
     for line in lines {
         if let Some(row) = rows.last_mut()
@@ -1938,21 +1946,35 @@ fn order_columns(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
     let mut ordered = Vec::new();
     let mut index = 0;
     while index < rows.len() {
-        match column_band(&rows[index..]) {
-            Some((count, gutters)) => {
-                let mut columns: Vec<Vec<PositionedTextLine>> =
-                    (0..=gutters.len()).map(|_| Vec::new()).collect();
+        let run = column_run(&rows[index..]);
+        let bands = run
+            .as_ref()
+            .and_then(|(count, gutters)| table_rows(&rows[index..index + count], gutters, rules));
+        let order = match (run, bands) {
+            (Some((count, gutters)), Some(bands)) => Some((count, gutters, bands)),
+            (Some((count, gutters)), None) if prose(&rows[index..index + count], &gutters) => {
+                Some((count, gutters, Vec::new()))
+            }
+            _ => None,
+        };
+        match order {
+            Some((count, gutters, bands)) => {
+                // One group per table row (or one for the whole run), each
+                // holding one list of lines per column.
+                let mut groups: Vec<Vec<Vec<PositionedTextLine>>> = (0..=bands.len())
+                    .map(|_| (0..=gutters.len()).map(|_| Vec::new()).collect())
+                    .collect();
                 for row in rows.drain(index..index + count) {
                     for line in row {
+                        let group = bands.iter().take_while(|&&rule| rule < line.line.y).count();
                         let column = gutters
                             .iter()
                             .take_while(|gap| line.line.x >= (gap.0 + gap.1) / 2.0)
                             .count();
-                        columns[column].push(line);
+                        groups[group][column].push(line);
                     }
                 }
-                let inserted: Vec<PositionedTextLine> = columns.into_iter().flatten().collect();
-                ordered.extend(inserted);
+                ordered.extend(groups.into_iter().flatten().flatten());
             }
             None => {
                 ordered.append(&mut rows[index]);
@@ -1966,7 +1988,7 @@ fn order_columns(lines: Vec<PositionedTextLine>) -> Vec<PositionedTextLine> {
 /// The rows at the start of `rows` that are set in columns, with the gaps
 /// between the columns, or `None` when the first row does not start such a
 /// run.
-fn column_band(rows: &[Vec<PositionedTextLine>]) -> Option<(usize, Vec<(f64, f64)>)> {
+fn column_run(rows: &[Vec<PositionedTextLine>]) -> Option<(usize, Vec<(f64, f64)>)> {
     let mut first: Vec<&PositionedTextLine> = rows.first()?.iter().collect();
     first.sort_by(|a, b| a.line.x.total_cmp(&b.line.x));
     let size = first.iter().map(|line| line.line.size).fold(0.0, f64::max);
@@ -1990,16 +2012,17 @@ fn column_band(rows: &[Vec<PositionedTextLine>]) -> Option<(usize, Vec<(f64, f64
             break;
         }
         // A gutter narrows to what this row leaves free, and goes when a
-        // line crosses its middle or it becomes too narrow.
+        // line spans it or it becomes too narrow. A line from the left may
+        // reach into it, as the longer lines under a short heading do, and
+        // a line to the right may start inside it.
         let kept: Vec<(f64, f64)> = gutters
             .iter()
             .filter_map(|&(start, end)| {
-                let middle = (start + end) / 2.0;
                 let (mut start, mut end) = (start, end);
                 for line in row {
-                    if line.end_x <= middle {
+                    if line.line.x < start && line.end_x <= end {
                         start = start.max(line.end_x);
-                    } else if line.line.x >= middle {
+                    } else if line.line.x >= start && line.end_x > end {
                         end = end.min(line.line.x);
                     } else {
                         return None;
@@ -2015,10 +2038,14 @@ fn column_band(rows: &[Vec<PositionedTextLine>]) -> Option<(usize, Vec<(f64, f64
         count += 1;
         last_y = y;
     }
-    // Each column must hold running text: at least three lines, averaging
-    // three words and fifteen characters.
+    (count > 1).then_some((count, gutters))
+}
+
+/// Whether each column of the run holds running text: at least three lines,
+/// averaging three words and fifteen characters.
+fn prose(rows: &[Vec<PositionedTextLine>], gutters: &[(f64, f64)]) -> bool {
     let mut columns: Vec<(usize, usize, usize)> = vec![(0, 0, 0); gutters.len() + 1];
-    for line in rows[..count].iter().flatten() {
+    for line in rows.iter().flatten() {
         let column = gutters
             .iter()
             .take_while(|gap| line.line.x >= (gap.0 + gap.1) / 2.0)
@@ -2028,10 +2055,115 @@ fn column_band(rows: &[Vec<PositionedTextLine>]) -> Option<(usize, Vec<(f64, f64
         entry.1 += line.line.text.split_whitespace().count();
         entry.2 += line.line.text.chars().count();
     }
-    let prose = columns.iter().all(|&(lines, words, characters)| {
+    columns.iter().all(|&(lines, words, characters)| {
         lines >= 3 && words >= lines * 3 && characters >= lines * 15
+    })
+}
+
+/// Where the rules of a ruled table divide the run into rows: the heights of
+/// the horizontal rules that reach across every gap between its columns,
+/// between its first and last lines. A rule drawn one cell at a time, as a
+/// word processor draws borders, is joined at its height first. `None` when
+/// the rules do not divide the run into rows whose cells are each one block
+/// of lines, or when no row has cells wrapped to different numbers of lines,
+/// so that reading row by row is right.
+fn table_rows(
+    rows: &[Vec<PositionedTextLine>],
+    gutters: &[(f64, f64)],
+    rules: &[Stroke],
+) -> Option<Vec<f64>> {
+    let first = rows.first()?.first()?;
+    let top = first.line.y;
+    let bottom = rows.last()?.first()?.line.y;
+    let size = first.line.size;
+    // Rules between the first and last lines, joined where they meet at one
+    // height, as (height, start, end).
+    let mut spans: Vec<(f64, f64, f64)> = rules
+        .iter()
+        .filter(|rule| rule.y > top && rule.y < bottom)
+        .map(|rule| (rule.y, rule.start, rule.end))
+        .collect();
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut joined: Vec<(f64, f64, f64)> = Vec::new();
+    for (y, start, end) in spans {
+        if let Some(last) = joined.last_mut()
+            && (y - last.0).abs() < 1.0
+            && start <= last.2 + size
+        {
+            last.2 = last.2.max(end);
+            continue;
+        }
+        joined.push((y, start, end));
+    }
+    // A rule reaches across a gap when it covers the gap's middle half, as a
+    // cell's border does where the cell ends in the gap; an underline under
+    // a cell's text stops where the text stops.
+    let mut heights: Vec<f64> = joined
+        .into_iter()
+        .filter(|&(_, start, end)| {
+            gutters.iter().all(|&(left, right)| {
+                let quarter = (right - left) / 4.0;
+                start <= left + quarter && end >= right - quarter
+            })
+        })
+        .map(|(y, _, _)| y)
+        .collect();
+    heights.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+    if heights.is_empty() {
+        return None;
+    }
+    let column = |line: &PositionedTextLine| {
+        gutters
+            .iter()
+            .take_while(|gap| line.line.x >= (gap.0 + gap.1) / 2.0)
+            .count()
+    };
+    let band = |y: f64| heights.iter().take_while(|&&rule| rule < y).count();
+    // The baselines of each cell: one row's band and one column.
+    let mut cells: std::collections::BTreeMap<(usize, usize), Vec<(f64, f64)>> =
+        std::collections::BTreeMap::new();
+    // Words in each cell, to tell wrapped text from labels stacked in a
+    // chart between its grid lines.
+    let mut words: std::collections::BTreeMap<(usize, usize), usize> =
+        std::collections::BTreeMap::new();
+    for line in rows.iter().flatten() {
+        let cell = (band(line.line.y), column(line));
+        cells
+            .entry(cell)
+            .or_default()
+            .push((line.line.y, line.line.size));
+        *words.entry(cell).or_default() += line.line.text.split_whitespace().count();
+    }
+    for baselines in cells.values_mut() {
+        baselines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Lines of one cell follow each other at the line spacing; a wider
+        // gap means the rules missed the border between two rows.
+        if baselines
+            .windows(2)
+            .any(|pair| pair[1].0 - pair[0].0 > pair[0].1.min(pair[1].1) * 1.8)
+        {
+            return None;
+        }
+    }
+    // A row whose cells wrap text to different numbers of lines. Where
+    // every cell of a band has the same number of lines, the lines are as
+    // likely to be rows the rules do not separate, as under a header's rule;
+    // a cell of single words on several lines is a stack of labels.
+    let mut lines_per_cell: std::collections::BTreeMap<usize, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (&(band, column), baselines) in &cells {
+        let text = words.get(&(band, column)).copied().unwrap_or(0) >= baselines.len() * 2;
+        lines_per_cell
+            .entry(band)
+            .or_default()
+            .push(if text { baselines.len() } else { 1 });
+    }
+    let wrapped = lines_per_cell.values().any(|counts| {
+        let most = counts.iter().max().copied().unwrap_or(0);
+        let fewest = counts.iter().min().copied().unwrap_or(0);
+        most > 1 && most != fewest
     });
-    prose.then_some((count, gutters))
+    wrapped.then_some(heights)
 }
 
 /// The narrowest gap, in ems, between two columns of text.
@@ -2290,6 +2422,62 @@ mod tests {
 <text x="10" y="20">2026</text><text x="34.7" y="20">年度の</text><text x="64.7" y="20">売上</text>
 </svg>"#;
         assert_eq!(texts(svg), ["2026年度の売上"]);
+    }
+
+    #[test]
+    fn wrapped_cells_of_a_ruled_table_are_read_whole() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 300" font-size="10">
+<text x="76" y="20">Risk</text><text x="204" y="20">Impact</text><text x="364" y="20">Mitigation</text>
+<path d="M72 26H520M72 66H520M72 106H520" stroke="#000" stroke-width="0.5"/>
+<text x="76" y="40">Supplier delay</text>
+<text x="204" y="40">Shipments to the northern</text><text x="204" y="52">region could slip by weeks.</text>
+<text x="364" y="40">Keep a second supplier</text><text x="364" y="52">on standby all winter.</text><text x="364" y="64">Order fuel early.</text>
+<text x="76" y="80">Currency swings</text>
+<text x="204" y="80">A fall in the yen would</text><text x="204" y="92">raise import costs.</text>
+<text x="364" y="80">Hedge half of the exposure.</text>
+</svg>"##;
+        assert_eq!(
+            texts(svg),
+            [
+                "Risk",
+                "Impact",
+                "Mitigation",
+                "Supplier delay",
+                "Shipments to the northern",
+                "region could slip by weeks.",
+                "Keep a second supplier",
+                "on standby all winter.",
+                "Order fuel early.",
+                "Currency swings",
+                "A fall in the yen would",
+                "raise import costs.",
+                "Hedge half of the exposure.",
+            ]
+        );
+    }
+
+    #[test]
+    fn rows_under_one_rule_and_stacked_labels_keep_their_rows() {
+        // Rows of one line each under a header's rule, and chart labels of
+        // one word between grid lines: rows, not cells of several lines.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 300" font-size="10">
+<text x="76" y="20">Region</text><text x="204" y="20">Revenue</text><text x="364" y="20">Share</text>
+<path d="M72 24H520" stroke="#000"/>
+<text x="76" y="36">North</text><text x="204" y="36">15,075</text><text x="364" y="36">35.6%</text>
+<text x="76" y="50">South</text><text x="204" y="50">13,587</text><text x="364" y="50">32.0%</text>
+<path d="M72 54H520" stroke="#000"/>
+<text x="76" y="70">Q1</text><text x="204" y="70">105</text>
+<text x="76" y="82">Q2</text><text x="204" y="82">140</text><text x="364" y="82">35%</text>
+<path d="M72 90H520" stroke="#000"/>
+<text x="76" y="100">Q3</text><text x="204" y="100">120</text><text x="364" y="100">31%</text>
+</svg>"##;
+        assert_eq!(
+            texts(svg),
+            [
+                "Region", "Revenue", "Share", "North", "15,075", "35.6%", "South", "13,587",
+                "32.0%", "Q1", "105", "Q2", "140", "35%", "Q3", "120", "31%",
+            ]
+        );
     }
 
     #[test]
