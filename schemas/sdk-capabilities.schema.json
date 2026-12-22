@@ -124,7 +124,8 @@
             "robotlog",
             "failure_hypotheses",
             "demonstration_drafts",
-            "defect_scouting"
+            "defect_scouting",
+            "motion_fit"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

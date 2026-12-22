@@ -227,6 +227,7 @@ To let a model look at the motion itself, choosing the seconds, frame rate, size
 
 ## Related pages {#related}
 
+- [Fit a motion to a reference video](motion-fit.md): keyframes proposed by a model and measured against a video.
 - [Show a model SVG motion as video](video-read.md): a state read as video by a model, without encoding one.
 - [SVG for AI prompts](ai.md#code-media): Playing back SVG that already moves, with `docsvg media` and `check --at`.
 - [Command line](cli.md#ai): Every command for agents.

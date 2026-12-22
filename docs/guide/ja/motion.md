@@ -227,6 +227,7 @@ MCP では `animate_svg` ツールが `action`（`validate`、`sample`、`frames
 
 ## 関連ページ {#related}
 
+- [参考動画に SVG の動きを合わせる](motion-fit.md): モデルが提案したキーフレームを動画と比べて直す。
 - [SVG のモーションを動画としてモデルに見せる](video-read.md): 状態をエンコードせずに動画としてモデルに読ませる。
 - [AI プロンプト向けの SVG](ai.md#code-media): すでに動く SVG を `docsvg media` と `check --at` で再生する。
 - [コマンドライン](cli.md#ai): エージェント向けのコマンド一覧。

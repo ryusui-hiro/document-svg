@@ -227,6 +227,7 @@ motion::render_frames(&motion, &asset, &FrameOptions::default(), &Limits::defaul
 
 ## 相关页面 {#related}
 
+- [让动效贴近参考视频](motion-fit.md)：把模型提出的关键帧与视频比较并修正。
 - [把 SVG 动效作为视频给模型看](video-read.md)：不编码视频，把状态作为视频让模型读取。
 - [面向 AI 提示词的 SVG](ai.md#code-media)：用 `docsvg media` 和 `check --at` 回放已经会动的 SVG。
 - [命令行](cli.md#ai)：面向智能体的全部命令。

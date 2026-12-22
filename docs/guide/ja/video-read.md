@@ -160,6 +160,7 @@ let read = source.read(&request, &VideoLimits::default(), &Cancel::new())?;
 
 ## 関連ページ {#related}
 
+- [参考動画に SVG の動きを合わせる](motion-fit.md): モデルが提案したキーフレームを動画と比べて直す。
 - [SVG 素材のモーション](motion.md): モーション文書、状態、`docsvg motion frames`。
 - [AI プロンプト向けの SVG](ai.md#code-media): 動きと音をコードで持つ SVG と `play_media`。
 - [OpenAI Responses API から docsvg のツールを使う](responses-api.md): 橋渡し、手元を離れるもの、呼び出しログ。
