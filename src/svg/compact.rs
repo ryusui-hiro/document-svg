@@ -168,18 +168,50 @@ fn write_digits(slot: &mut [u8], mut value: u64) {
 /// The spelling is assembled in place and appended in one piece: a `push`
 /// per character, and a division per digit, were most of the cost of
 /// writing a page of glyph outlines.
-fn spell_steps(steps: i64, mut precision: usize, compact: bool) -> ([u8; 36], usize) {
-    let mut magnitude = steps.unsigned_abs();
-    while precision > 0 && magnitude.is_multiple_of(10) {
-        magnitude /= 10;
-        precision -= 1;
+fn spell_steps(steps: i64, precision: usize, compact: bool) -> ([u8; 36], usize) {
+    let trimmed = Trimmed::of(steps, precision);
+    spell_trimmed(trimmed, compact)
+}
+
+/// A count of steps with the zeroes it ends in taken off: `magnitude` steps
+/// of `10^-decimals`, `digits` long.
+#[derive(Clone, Copy)]
+struct Trimmed {
+    negative: bool,
+    magnitude: u64,
+    decimals: usize,
+    digits: usize,
+}
+
+impl Trimmed {
+    #[inline]
+    fn of(steps: i64, mut precision: usize) -> Self {
+        let mut magnitude = steps.unsigned_abs();
+        while precision > 0 && magnitude.is_multiple_of(10) {
+            magnitude /= 10;
+            precision -= 1;
+        }
+        Self {
+            negative: steps < 0,
+            magnitude,
+            decimals: precision,
+            digits: decimal_digits(magnitude),
+        }
     }
-    let length = decimal_digits(magnitude);
+}
+
+fn spell_trimmed(trimmed: Trimmed, compact: bool) -> ([u8; 36], usize) {
+    let Trimmed {
+        negative,
+        magnitude,
+        decimals: precision,
+        digits: length,
+    } = trimmed;
     // At most a sign, `0.`, 12 zeroes and 20 digits. The zeroes a spelling
     // pads with are already there.
     let mut spelled = [b'0'; 36];
     let mut used = 0;
-    if steps < 0 {
+    if negative {
         spelled[0] = b'-';
         used = 1;
     }
@@ -648,6 +680,8 @@ impl PathWriter {
 /// [`write`]: Spelling::write
 struct Spelling {
     values: [f64; 7],
+    /// Each value as measured, which is also how it is written.
+    shapes: [NumberShape; 7],
     count: usize,
     precision: usize,
     arc: bool,
@@ -662,6 +696,7 @@ impl Spelling {
     fn new() -> Self {
         Self {
             values: [0.0; 7],
+            shapes: [NumberShape::ZERO; 7],
             count: 0,
             precision: 0,
             arc: false,
@@ -685,14 +720,17 @@ impl Spelling {
         let mut previous_point = false;
         for (index, value) in values.iter().enumerate() {
             let shape = if self.is_flag(index) {
+                let flag = if *value != 0.0 { b'1' } else { b'0' };
                 NumberShape {
                     length: 1,
-                    first: if *value != 0.0 { b'1' } else { b'0' },
+                    first: flag,
                     has_point: false,
+                    spelled: Spelled::Flag(flag),
                 }
             } else {
                 number_shape(*value, precision)
             };
+            self.shapes[index] = shape;
             if index == 0 {
                 self.first = shape.first;
             } else if !(shape.first == b'-' || (shape.first == b'.' && previous_point)) {
@@ -708,19 +746,24 @@ impl Spelling {
     /// Append the spelling that [`Spelling::spell`] measured.
     fn write(&self, out: &mut Vec<u8>) {
         let mut previous_point = false;
-        for (index, value) in self.values[..self.count].iter().enumerate() {
-            if self.is_flag(index) {
-                // A flag is never first and is a digit, so it is separated.
-                out.push(b' ');
-                out.push(if *value != 0.0 { b'1' } else { b'0' });
-                previous_point = false;
-                continue;
-            }
-            let shape = number_shape(*value, self.precision);
+        for (index, (value, shape)) in self.values[..self.count]
+            .iter()
+            .zip(&self.shapes)
+            .enumerate()
+        {
+            // A flag is never first and is a digit, so it is separated.
             if index > 0 && !(shape.first == b'-' || (shape.first == b'.' && previous_point)) {
                 out.push(b' ');
             }
-            push_number_bytes(out, *value, self.precision, true);
+            match shape.spelled {
+                Spelled::Zero => out.push(b'0'),
+                Spelled::Flag(flag) => out.push(flag),
+                Spelled::Steps(trimmed) => {
+                    let (spelled, used) = spell_trimmed(trimmed, true);
+                    out.extend_from_slice(&spelled[..used]);
+                }
+                Spelled::Large => push_number_bytes(out, *value, self.precision, true),
+            }
             previous_point = shape.has_point;
         }
     }
@@ -728,49 +771,69 @@ impl Spelling {
 
 /// What [`push_number`] would append in its compact spelling: how many
 /// characters, the first of them, and whether there is a decimal point.
+#[derive(Clone, Copy)]
 struct NumberShape {
     length: usize,
     first: u8,
     has_point: bool,
+    /// What writes it, so that the number is not rounded and measured again.
+    spelled: Spelled,
+}
+
+#[derive(Clone, Copy)]
+enum Spelled {
+    /// `0`, also for NaN and infinity.
+    Zero,
+    /// An arc flag, `0` or `1`.
+    Flag(u8),
+    Steps(Trimmed),
+    /// Too large for whole steps; [`push_number_bytes`] spells it.
+    Large,
+}
+
+impl NumberShape {
+    const ZERO: Self = Self {
+        length: 1,
+        first: b'0',
+        has_point: false,
+        spelled: Spelled::Zero,
+    };
 }
 
 fn number_shape(value: f64, precision: usize) -> NumberShape {
     let precision = precision.min(12);
-    let zero = NumberShape {
-        length: 1,
-        first: b'0',
-        has_point: false,
-    };
     if !value.is_finite() {
-        return zero;
+        return NumberShape::ZERO;
     }
     match scaled(value, precision) {
-        Some(0) => zero,
+        Some(0) => NumberShape::ZERO,
         Some(steps) => {
-            let mut magnitude = steps.unsigned_abs();
-            let mut decimals = precision;
-            while decimals > 0 && magnitude.is_multiple_of(10) {
-                magnitude /= 10;
-                decimals -= 1;
-            }
-            let digits = decimal_digits(magnitude);
-            let leading = magnitude / POW10_U64[digits - 1];
-            let sign = usize::from(steps < 0);
+            let trimmed = Trimmed::of(steps, precision);
+            let Trimmed {
+                negative,
+                magnitude,
+                decimals,
+                digits,
+            } = trimmed;
+            let sign = usize::from(negative);
+            let spelled = Spelled::Steps(trimmed);
             if digits <= decimals {
                 NumberShape {
                     length: sign + 1 + decimals,
-                    first: if sign == 1 { b'-' } else { b'.' },
+                    first: if negative { b'-' } else { b'.' },
                     has_point: true,
+                    spelled,
                 }
             } else {
                 NumberShape {
                     length: sign + digits + usize::from(decimals > 0),
-                    first: if sign == 1 {
+                    first: if negative {
                         b'-'
                     } else {
-                        b'0' + leading as u8
+                        b'0' + (magnitude / POW10_U64[digits - 1]) as u8
                     },
                     has_point: decimals > 0,
+                    spelled,
                 }
             }
         }
@@ -781,6 +844,7 @@ fn number_shape(value: f64, precision: usize) -> NumberShape {
                 length: spelled.len(),
                 first: spelled.as_bytes().first().copied().unwrap_or(b'0'),
                 has_point: spelled.contains('.'),
+                spelled: Spelled::Large,
             }
         }
     }
