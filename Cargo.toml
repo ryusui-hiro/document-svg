@@ -141,6 +141,39 @@ strip = "symbols"
 
 # macOS dyld rejects the stripped arm64 extension with a misaligned LINKEDIT
 # string pool. Keep the CLI stripped while leaving this cdylib loadable.
+# Debug and test builds optimize the dependencies that decode, rasterize and
+# shape: unoptimized, they were most of the time of the rendering tests.
+# Only these crates are built with optimizations; document-svg itself stays
+# a quick unoptimized build.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.zlib-rs]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.bytemuck]
+opt-level = 3
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.resvg]
+opt-level = 3
+[profile.dev.package.usvg]
+opt-level = 3
+[profile.dev.package.read-fonts]
+opt-level = 3
+[profile.dev.package.skrifa]
+opt-level = 3
+[profile.dev.package.harfrust]
+opt-level = 3
+
 [profile.release.package.document-svg-python]
 strip = "none"
 
