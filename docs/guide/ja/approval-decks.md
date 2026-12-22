@@ -140,6 +140,73 @@ assert!(report.complete);
 
 デッキのファイルは全ページが通ったときだけ書きます。通ったページとレポートは必ず書きます。レポートのパスは相対で、時刻は入れないので、同じデッキ・データ・答えからはレポートも含めて同じファイルができます。`known_limits` には毎回、PowerPoint のコネクタが図形に貼り付かないこと、PDF が絵であること、テーマがスライドマスターではないこと、数値の検査が見つけないもの、検査はレイアウトを測るだけで中身の正しさは判断しないことを書きます。
 
+## 完成したデッキを直す {#revise}
+
+レビューのあとにデッキを作り直すと、だれも触れていないページまで変わります。`--revise` は、受け入れた指摘だけを完成したデッキに反映します。変わるのは指摘が名指しした要素だけで、ほかが変わっていないことも確かめます（Issue [#502](https://github.com/ryusui-hiro/document-svg/issues/502)）。
+
+```bash
+docsvg compose deck deck.json --data data.json \
+  --revise requests.json --from out --answers changes.json --output out-2
+```
+
+```json
+{
+  "revision_version": "1.0",
+  "deck": "press-line-renewal",
+  "requests": [
+    {
+      "id": "r-cost-note",
+      "page": "cost",
+      "elements": ["note"],
+      "remark": "Say what the comparison means before the amounts.",
+      "accepted_by": "Finance lead",
+      "source": {"start_seconds": 61, "end_seconds": 68}
+    }
+  ]
+}
+```
+
+| キー | 内容 |
+|---|---|
+| `page`、`elements` | ページの ID と、変えてよい要素の ID（`pages/NN-ID.model.json` にあるもの）。グループは中の要素すべてを指します。 |
+| `remark` | 何を変えるか（文章） |
+| `accepted_by` | 受け入れた人。名前のない依頼は断ります。名前が本物かどうかは確かめません。 |
+| `allow_field_changes` | `true` にすると、今と違うデータ項目を文字に出せます。既定は `false` です。 |
+| `source` | 任意。指摘の出どころ。モデルに渡し、記録にも写します。 |
+
+スキーマは `docsvg compose deck --revision-schema` で出せます（`schemas/deck-revision-1.0.schema.json`）。モデルが返すのはページ全体ではなく、変更のリストです。
+
+```json
+{"changes": [{"op": "set_text", "id": "note", "text": "The lowest total wins. Over {{period}} that is {{recommended}}: {{b_total}}, against {{a_total}} and {{c_total}}."}]}
+```
+
+`op` は `set_text`、`set_style`、`set_placement` のどれかです。`--answers` には、このリストをページごとに、試行の順に入れます。自分でモデルを呼ぶアプリは、`--revise` と `--from` に `--page ID` を付けて依頼を出し、`--check FILE` で答えを 1 つずつ検査できます。
+
+[ページの検査](#checks)はすべて行い、次の場合も差し戻します。
+
+| コード | 差し戻す場合 |
+|---|---|
+| `outside-request` | そのページの依頼にない要素を変えた、または要素の追加・削除やテーマの変更をした |
+| `changed-value` | 文字に出るデータ項目が変わる、または減る |
+| `unanswered-request` | 依頼に対して何も変わっていない |
+| `changed-other` | ほかの要素が動いた、または描き方が変わった（グリッドの隣など） |
+| `covers-other` | 依頼にない要素の上に移した |
+| `protected-change`、`protection-unverified` | 変えた要素の外で画素が変わった、または比べられなかった |
+
+`--output` には、デッキの入っていないフォルダを指定します。前の版はそのまま残ります。出力はデッキの全ファイルと、変更記録です。
+
+| ファイル | 内容 |
+|---|---|
+| `deck.revision.json` | 依頼ごとの、受け入れた人と変更前後の値。差し戻した答えとその理由。ページごとの前後の図の SHA-256 と画素の比較 |
+| `deck.revision.md` | 同じ内容を人が読む形にしたもの |
+
+依頼のないページは、前のファイルと 1 バイトも変わりません。最後まで通らないページがあれば記録に残し、デッキのファイルは書きません。
+
+> [!NOTE]
+> docsvg はモデルに頼む前に完成したデッキを描き直し、違うページがあれば `base-changed` で止まります。データ、デッキファイル、画像、docsvg の版のどれかが変わった場合です。先にデッキを作り直してください。
+
+要素の追加や削除が要る指摘は扱いません。実際のモデルでは試していないので、モデルが指定した要素だけを変える割合はわかっていません。
+
 ## Structured Outputs と未確認の点 {#unverified}
 
 visual spec のスキーマは `oneOf`、`if` つきの `allOf`、`propertyNames`、id をキーにした対応表（`placement`・`assets`・テーマの `colors`）、省略できるプロパティを使います。文書化されている Structured Outputs の strict のサブセットはどれも受け付けません。strict 用のスキーマにするには、対応表をすべて配列に、省略できるプロパティをすべて null を許す必須に変える必要があり、別の形式を並べて保つことになります。そこで docsvg は `strict` なしで spec を求め、自分で検証してやり直させます。スキーマからこれらの構造がなくなるとテストが失敗し、この判断を見直すきっかけになります。実際のモデルや API では次の点を確かめていません。

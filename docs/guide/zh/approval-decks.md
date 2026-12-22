@@ -140,6 +140,73 @@ assert!(report.complete);
 
 只有所有页面都通过时才写出整套幻灯片的文件；通过的页面和报告总会写出。报告中的路径是相对路径，也不记录时间，因此同样的 deck、数据和回答会得到同样的文件，报告也一样。`known_limits` 每次都会说明：PowerPoint 的连接线不粘在形状上，PDF 是图片，主题不是幻灯片母版，数字检查找不到什么，以及检查只测量布局、不判断内容是否正确。
 
+## 修订已完成的文稿 {#revise}
+
+评审之后重新生成整套文稿，会连没人提到的页面也改掉。`--revise` 只把已接受的意见应用到完成的文稿上：只有意见点名的元素会改变，docsvg 还会确认其他内容没有变化（Issue [#502](https://github.com/ryusui-hiro/document-svg/issues/502)）。
+
+```bash
+docsvg compose deck deck.json --data data.json \
+  --revise requests.json --from out --answers changes.json --output out-2
+```
+
+```json
+{
+  "revision_version": "1.0",
+  "deck": "press-line-renewal",
+  "requests": [
+    {
+      "id": "r-cost-note",
+      "page": "cost",
+      "elements": ["note"],
+      "remark": "Say what the comparison means before the amounts.",
+      "accepted_by": "Finance lead",
+      "source": {"start_seconds": 61, "end_seconds": 68}
+    }
+  ]
+}
+```
+
+| 键 | 内容 |
+|---|---|
+| `page`、`elements` | 页面的 ID，以及意见可以修改的元素 ID（见 `pages/NN-ID.model.json`）。分组代表其中的所有元素。 |
+| `remark` | 要改什么（文字说明） |
+| `accepted_by` | 由谁接受。没有名字的请求会被拒绝；docsvg 不核实这个名字。 |
+| `allow_field_changes` | 设为 `true` 时，文字可以显示与现在不同的数据字段。默认为 `false`。 |
+| `source` | 可选：意见的来源。会交给模型，并写入记录。 |
+
+`docsvg compose deck --revision-schema` 会输出 schema（`schemas/deck-revision-1.0.schema.json`）。模型返回的是修改列表，而不是整个页面：
+
+```json
+{"changes": [{"op": "set_text", "id": "note", "text": "The lowest total wins. Over {{period}} that is {{recommended}}: {{b_total}}, against {{a_total}} and {{c_total}}."}]}
+```
+
+`op` 为 `set_text`、`set_style` 或 `set_placement`。`--answers` 按页面存放这些列表，每次尝试一个。自行调用模型的应用可以在 `--revise` 和 `--from` 之外加上 `--page ID` 输出请求，再用 `--check FILE` 逐个检查回答。
+
+[页面的所有检查](#checks)都会执行，以下情况也会退回：
+
+| 代码 | 退回的情况 |
+|---|---|
+| `outside-request` | 修改了该页请求中没有的元素，或增删元素、修改主题 |
+| `changed-value` | 文字显示的数据字段发生变化或减少 |
+| `unanswered-request` | 某个请求没有带来任何变化 |
+| `changed-other` | 其他元素移动了或画法变了，例如网格中的相邻元素 |
+| `covers-other` | 元素被移到请求之外的元素上 |
+| `protected-change`、`protection-unverified` | 被修改元素之外的像素有变化，或无法比较 |
+
+`--output` 必须是没有文稿的文件夹，因此旧版本会保留。其中会写入文稿的全部文件和修改记录：
+
+| 文件 | 内容 |
+|---|---|
+| `deck.revision.json` | 每个请求由谁接受、修改前后的值；每个被退回的回答及原因；每页前后两幅图的 SHA-256 和像素比较 |
+| `deck.revision.md` | 供人阅读的同样内容 |
+
+没有请求的页面与原文件逐字节相同。如果某页始终未通过，记录会写明，并且不写出文稿文件。
+
+> [!NOTE]
+> docsvg 在询问模型之前会重新绘制已完成的文稿，若有页面不同就以 `base-changed` 停止。数据、文稿文件、图片或 docsvg 版本在此期间改变时会出现这种情况。请先重新生成文稿。
+
+需要增加或删除元素的意见不属于修订。没有用真实模型运行过：模型有多大比例只改指定的元素尚不清楚。
+
 ## Structured Outputs 与未验证的内容 {#unverified}
 
 visual spec 的 schema 使用 `oneOf`、带 `if` 的 `allOf`、`propertyNames`、以 id 为键的映射（`placement`、`assets`、主题的 `colors`）以及可省略的属性，而文档所述的 Structured Outputs strict 子集都不接受。要做成 strict schema，就得把每个映射改成数组，把每个可省略的属性改成可为 null 的必填项，等于要同步维护第二种格式。因此 docsvg 不使用 `strict` 请求 spec，由自己验证并重试；当 schema 中这些结构消失时会有测试失败，提醒重新考虑这个决定。以下内容没有用真实的模型或 API 验证：

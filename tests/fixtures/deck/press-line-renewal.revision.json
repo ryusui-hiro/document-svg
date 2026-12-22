@@ -1,0 +1,22 @@
+{
+  "$schema": "../../../schemas/deck-revision-1.0.schema.json",
+  "revision_version": "1.0",
+  "deck": "press-line-renewal",
+  "requests": [
+    {
+      "id": "r-cost-note",
+      "page": "cost",
+      "elements": ["note"],
+      "remark": "Say what the comparison means before the amounts.",
+      "accepted_by": "Finance lead",
+      "source": {"annotation": "remark-r-cost-note", "start_seconds": 61, "end_seconds": 68}
+    },
+    {
+      "id": "r-saving-first",
+      "page": "effect",
+      "elements": ["after"],
+      "remark": "Put the saving first; it is what the board asks about.",
+      "accepted_by": "Finance lead"
+    }
+  ]
+}

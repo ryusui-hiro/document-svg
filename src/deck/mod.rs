@@ -34,6 +34,11 @@
 //! [`extract_style`] reads colours and fonts out of a company slide
 //! converted to SVG, so only those values need to leave.
 //!
+//! [`revise_deck`] applies accepted remarks to a finished deck: the model
+//! answers with changes to the elements a remark names, every other element
+//! and page is shown to be as it was, and a change record ties each remark
+//! to its change and to who accepted it.
+//!
 //! The core never calls a model and runs offline: the same deck, data and
 //! answers give the same files, report included.
 
@@ -41,6 +46,7 @@ mod check;
 mod kinds;
 mod literals;
 mod model;
+mod revise;
 mod run;
 mod style;
 
@@ -50,6 +56,11 @@ pub use literals::number_literals;
 pub use model::{
     BUILT_IN_FIELDS, DECK_VERSION, DEFAULT_ALIGN_TOLERANCE, DEFAULT_CANVAS, DEFAULT_MARGIN, Deck,
     DeckPage, PageKind, RecordedAnswers,
+};
+pub use revise::{
+    ElementChange, MAX_REVISION_REQUESTS, PageRevision, REVISION_FILE, REVISION_FORMAT,
+    REVISION_LIMITS, REVISION_SCHEMA, REVISION_TEXT_FILE, REVISION_VERSION, RequestOutcome,
+    Revision, RevisionReport, RevisionRequest, check_revision, revise_deck, revision_request,
 };
 pub use run::{
     Attempt, DeckOptions, DeckOutput, DeckReport, Drawing, EditableParts, KNOWN_LIMITS, PageCheck,

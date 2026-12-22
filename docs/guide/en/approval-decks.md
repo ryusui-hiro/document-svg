@@ -140,6 +140,73 @@ Each page goes through the same retry loop as `visual_spec::generate`, at most `
 
 The deck files are written only when every page passed; the pages that passed and the report always are. Paths in the report are relative and no time is recorded, so the same deck, data and answers give the same files, report included. `known_limits` always says that PowerPoint connectors are not glued to their shapes, that the PDF is pictures, that the theme is not a slide master, what the number check does not find, and that the checks measure the layout, not whether a statement is true.
 
+## Revise a finished deck {#revise}
+
+Composing the deck again after a review changes pages nobody spoke about. `--revise` applies accepted remarks to a finished deck instead: the elements a remark names change, and docsvg shows that nothing else did (issue [#502](https://github.com/ryusui-hiro/document-svg/issues/502)).
+
+```bash
+docsvg compose deck deck.json --data data.json \
+  --revise requests.json --from out --answers changes.json --output out-2
+```
+
+```json
+{
+  "revision_version": "1.0",
+  "deck": "press-line-renewal",
+  "requests": [
+    {
+      "id": "r-cost-note",
+      "page": "cost",
+      "elements": ["note"],
+      "remark": "Say what the comparison means before the amounts.",
+      "accepted_by": "Finance lead",
+      "source": {"start_seconds": 61, "end_seconds": 68}
+    }
+  ]
+}
+```
+
+| Key | What it holds |
+|---|---|
+| `page`, `elements` | The page's id, and the ids of the elements the remark may change, as in `pages/NN-ID.model.json`. A group stands for everything in it. |
+| `remark` | What to change, in words |
+| `accepted_by` | Who accepted it. docsvg refuses a request without a name, and does not check the name. |
+| `allow_field_changes` | `true` lets a text show other data fields than it shows now. Default `false`. |
+| `source` | Optional: where the remark comes from. Given to the model and copied to the record. |
+
+`docsvg compose deck --revision-schema` prints the schema (`schemas/deck-revision-1.0.schema.json`). The model returns changes, not the page:
+
+```json
+{"changes": [{"op": "set_text", "id": "note", "text": "The lowest total wins. Over {{period}} that is {{recommended}}: {{b_total}}, against {{a_total}} and {{c_total}}."}]}
+```
+
+`op` is `set_text`, `set_style` or `set_placement`. `--answers` holds these lists by page, one per attempt. For an app that calls its model itself, `--page ID` with `--revise` and `--from` prints the request, and `--check FILE` checks one answer.
+
+Every [check of a page](#checks) applies, and these send an answer back too:
+
+| Code | Sent back when |
+|---|---|
+| `outside-request` | A change names an element no request on the page is about, or adds or removes one, or changes the theme |
+| `changed-value` | A text would show other data fields than before, or no longer show one |
+| `unanswered-request` | Nothing changes for a request |
+| `changed-other` | Another element moves or is drawn differently, such as a neighbour in a grid |
+| `covers-other` | An element is moved onto one that is not in the requests |
+| `protected-change`, `protection-unverified` | A pixel outside the changed elements differs, or that could not be compared |
+
+`--output` must be a folder without a deck, so the earlier version stays. It receives every file of a deck, and the change record:
+
+| File | What it is |
+|---|---|
+| `deck.revision.json` | Each request with who accepted it and what changed, before and after; every answer sent back and why; for each page the SHA-256 of both drawings and the pixel comparison |
+| `deck.revision.md` | The same for people |
+
+Pages without a request are the earlier files, byte for byte. When a page is refused to the end, the record says so and no deck file is written.
+
+> [!NOTE]
+> Before it asks the model, docsvg draws the finished deck again and stops with `base-changed` when a page differs. That happens when the data, the deck file, a picture or the docsvg version changed since. Compose the deck again first.
+
+A remark that needs an element added or removed is not a revision. No real model was run: how often one keeps to the elements it was given is not known.
+
 ## Structured Outputs and what is not verified {#unverified}
 
 The visual spec schema uses `oneOf`, `allOf` with `if`, `propertyNames`, maps of ids (`placement`, `assets`, theme `colors`) and optional properties, none of which the documented strict subset of Structured Outputs takes. A strict schema would have to turn every map into a list and every optional property into a required nullable one, a second format to keep in step. docsvg therefore asks for the spec without `strict` and validates and retries itself; a test fails when the schema loses those constructs, so the decision is revisited. Not verified against a real model or API:
