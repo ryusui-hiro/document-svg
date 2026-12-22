@@ -101,7 +101,7 @@
 | | `.gexf` | **A** | - | GEXF 1.3 graph exchange。static node/edge、directed/undirected、label、namespace付きlabelをboundedな図として描画。dynamic spell、attribute、layout、plugin、compound構造、外部resourceは省略またはwarning。DTDは拒否。 |
 | | `.xgmml` | **A** | - | XGMML/Cytoscape graph XML。graph/node/edge、label、directed flag、`att`/graphicsの診断をbounded layered rendererで描画。attribute column、座標、nested subgraph、外部resourceは省略またはwarning。DTDは拒否。 |
 | | `.gml` (Graph Modeling Language) | **A** | - | `graph [ ... ]`形式のGML graph。node/edge、label、comment、directed flagを表示し、地理GML XMLとはcontent sniffで区別。任意attribute、graphics座標、非UTF-8 encodingは省略または拒否。 |
-| | `.bpmn`, `.bpmn2` | **A** | - | BPMN 2.0 process diagramをBPMN DIのshape/waypoint geometryから描画。event、task、gateway、pool/lane、sequence flowに対応。DI geometryが必須。message flow、data object、event-definition icon、process実行は省略・warning。上限: 32 MiB input、500,000 XML event、200,000 XML element/rendered node、深さ80、100 diagram/page、座標±10,000,000。出典: [OMG BPMN 2.0.2](https://www.omg.org/spec/BPMN/2.0.2/PDF)。 |
+| | `.bpmn`, `.bpmn2` | **A** | - | BPMN 2.0 process diagramをBPMN DIのshape/waypoint geometryから描画。event（待つ・送るものの記号つき）、task、gateway、pool/lane、data object/store、注釈、group、sequence flow、message flow、associationに対応。DI geometryが必須で、図形のない要素と、対応する要素のない図形はwarningを出して省略。ページは図そのものの大きさ。taskの種類の記号、ループ・多重の印、choreographyは描かず、processは実行しません。上限: 32 MiB input、500,000 XML event、200,000 XML element/rendered node、深さ80、100 diagram/page、座標±10,000,000。出典: [OMG BPMN 2.0.2](https://www.omg.org/spec/BPMN/2.0.2/PDF)。 |
 | | `.excalidraw`, `.excalidraw.json` | **A** | - | Excalidraw手描きホワイトボードシーン（四角形・楕円・ダイヤ・矢印・フリーハンド線・テキスト）。 |
 | | `.puml`, `.plantuml` | **A** | - | PlantUMLテキストダイアグラム（シーケンス図・参加者・メッセージ・ライフライン・一般グラフ）。 |
 | | `.d2` | **A** | - | D2宣言型アーキテクチャ図（シェイプ宣言・方向付きエッジ・ラベル・グリッド配置）。 |
