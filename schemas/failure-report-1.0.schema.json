@@ -1,0 +1,848 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/failure-report-1.0.schema.json",
+  "title": "Hypotheses about a failed run, tried in simulation",
+  "description": "report.json, which docsvg failure test writes. $defs holds frames.json (frames), which it reads, and the record docsvg failure differences writes (gaps).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "meaning",
+    "spec_id",
+    "spec_sha256",
+    "drawing_sha256",
+    "contract_sha256",
+    "adapter",
+    "recording",
+    "origin",
+    "failure",
+    "expectations_from",
+    "base",
+    "hypotheses",
+    "files"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/failure-report"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "meaning": {
+      "type": "string"
+    },
+    "spec_id": {
+      "type": "string"
+    },
+    "spec_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "drawing_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "contract_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "adapter": {
+      "type": "string"
+    },
+    "recording": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "video_id",
+        "revision",
+        "kind",
+        "frames",
+        "reads_ignored"
+      ],
+      "properties": {
+        "video_id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "robotlog",
+            "frames"
+          ]
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reads_ignored": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "trace_run_id": {
+      "type": "string"
+    },
+    "origin": {
+      "$ref": "#/$defs/origin"
+    },
+    "failure": {
+      "$ref": "#/$defs/failure"
+    },
+    "expectations_from": {
+      "enum": [
+        "model",
+        "person"
+      ]
+    },
+    "base": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectation",
+          "type",
+          "verdict",
+          "observed_to_fail"
+        ],
+        "properties": {
+          "expectation": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ]
+          },
+          "observed_to_fail": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "hypotheses": {
+      "minItems": 1,
+      "maxItems": 32,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/tested"
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256",
+          "bytes"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "prompt_version": {
+          "type": "string"
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at_seconds",
+        "expectations",
+        "text"
+      ],
+      "properties": {
+        "at_seconds": {
+          "type": "number"
+        },
+        "expectations": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame_seconds",
+        "trace_id",
+        "text",
+        "status"
+      ],
+      "properties": {
+        "frame_seconds": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "trace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "found",
+            "not_shown",
+            "not_in_trace",
+            "no_trace",
+            "empty"
+          ]
+        },
+        "frame": {
+          "type": "string",
+          "description": "Its copy in this folder."
+        }
+      }
+    },
+    "alignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "basis",
+        "offset_seconds",
+        "simulated_failure_seconds"
+      ],
+      "properties": {
+        "basis": {
+          "enum": [
+            "start",
+            "failure"
+          ],
+          "description": "start: a person gave the second the run starts. failure: the two failures are laid on each other, so a difference in timing does not show."
+        },
+        "offset_seconds": {
+          "type": "number",
+          "description": "The second of the recording that is second 0 of the simulation."
+        },
+        "simulated_failure_seconds": {
+          "type": "number"
+        },
+        "failure_difference_seconds": {
+          "type": "number",
+          "description": "Recorded less simulated; only with basis start."
+        }
+      }
+    },
+    "pose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame_id",
+        "x",
+        "y",
+        "yaw",
+        "source",
+        "interpolated",
+        "sample_offset_seconds",
+        "covariance"
+      ],
+      "properties": {
+        "frame_id": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "yaw": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "interpolated": {
+          "type": "boolean"
+        },
+        "sample_offset_seconds": {
+          "type": "number"
+        },
+        "covariance": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recorded",
+        "simulated"
+      ],
+      "properties": {
+        "recorded": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seconds",
+            "frame",
+            "sha256"
+          ],
+          "properties": {
+            "seconds": {
+              "type": "number"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "pose": {
+              "$ref": "#/$defs/pose"
+            },
+            "position": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "simulated": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seconds",
+            "frame",
+            "sha256",
+            "position",
+            "state"
+          ],
+          "properties": {
+            "seconds": {
+              "type": "number"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "position": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "state": {
+              "type": "string"
+            }
+          }
+        },
+        "distance": {
+          "type": "number",
+          "description": "Between the positions, in the comparison's unit."
+        },
+        "distance_missing": {
+          "type": "string"
+        }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alignment",
+        "scene",
+        "motion",
+        "video_id",
+        "sheet",
+        "unit",
+        "pairs",
+        "outside_run",
+        "left_out"
+      ],
+      "properties": {
+        "alignment": {
+          "$ref": "#/$defs/alignment"
+        },
+        "scene": {
+          "type": "string"
+        },
+        "motion": {
+          "type": "string"
+        },
+        "video_id": {
+          "type": "string"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "pairs": {
+          "minItems": 1,
+          "maxItems": 24,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pair"
+          }
+        },
+        "outside_run": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "left_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "tested": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "text",
+        "outcome",
+        "reason",
+        "message",
+        "evidence",
+        "evidence_found",
+        "cases"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "reproduced",
+            "not_reproduced",
+            "inexpressible",
+            "untested"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "failure_reproduced",
+            "failure_absent",
+            "failure_partly",
+            "no_variable",
+            "unknown_variable",
+            "outside_range",
+            "not_integer",
+            "base_value",
+            "no_case_judged"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "named": {
+          "type": "string",
+          "description": "The variable as given."
+        },
+        "variable": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "kind",
+            "unit",
+            "base",
+            "range"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "base": {
+              "type": "number"
+            },
+            "range": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "value": {
+          "type": "number"
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "evidence_found": {
+          "type": "boolean"
+        },
+        "cases": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total",
+            "reproducing",
+            "other",
+            "not_judged"
+          ],
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reproducing": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "other": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "not_judged": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "case": {
+          "type": "string"
+        },
+        "case_value": {
+          "type": "number"
+        },
+        "at_value": {
+          "type": "boolean"
+        },
+        "thresholds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "expectation",
+              "fails_at",
+              "holds_at",
+              "unit"
+            ],
+            "properties": {
+              "expectation": {
+                "type": "string"
+              },
+              "fails_at": {
+                "type": "number"
+              },
+              "holds_at": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "dataset": {
+          "type": "string"
+        },
+        "comparison": {
+          "$ref": "#/$defs/comparison"
+        },
+        "comparison_missing": {
+          "type": "string"
+        }
+      }
+    },
+    "difference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "hypothesis",
+        "recorded_seconds",
+        "kind",
+        "text",
+        "confidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "hypothesis": {
+          "type": "string"
+        },
+        "recorded_seconds": {
+          "type": "number"
+        },
+        "kind": {
+          "enum": [
+            "position",
+            "timing",
+            "motion",
+            "surroundings",
+            "other"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "gaps": {
+      "description": "What docsvg failure differences writes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "schema_version",
+        "report_sha256",
+        "spec_id",
+        "spec_sha256",
+        "contract_sha256",
+        "adapter",
+        "video_id",
+        "origin",
+        "gaps",
+        "dropped"
+      ],
+      "properties": {
+        "schema": {
+          "const": "document-svg/failure-gaps"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "report_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "spec_id": {
+          "type": "string"
+        },
+        "spec_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "contract_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "adapter": {
+          "type": "string"
+        },
+        "video_id": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "difference",
+              "simulated_seconds",
+              "recorded_frame",
+              "simulated_frame",
+              "alignment",
+              "distance",
+              "unit",
+              "review"
+            ],
+            "properties": {
+              "difference": {
+                "$ref": "#/$defs/difference"
+              },
+              "simulated_seconds": {
+                "type": "number"
+              },
+              "recorded_frame": {
+                "type": "string"
+              },
+              "simulated_frame": {
+                "type": "string"
+              },
+              "alignment": {
+                "$ref": "#/$defs/alignment"
+              },
+              "distance": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unit": {
+                "type": "string"
+              },
+              "review": {
+                "const": "needs_review"
+              }
+            }
+          }
+        },
+        "dropped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reason",
+              "message",
+              "difference"
+            ],
+            "properties": {
+              "reason": {
+                "enum": [
+                  "invalid",
+                  "duplicate_id",
+                  "not_compared",
+                  "no_pair"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "difference": {
+                "$ref": "#/$defs/difference"
+              }
+            }
+          }
+        }
+      }
+    },
+    "frames": {
+      "description": "frames.json: frames taken out of an ordinary video with another tool.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "schema_version",
+        "recording_sha256",
+        "frames"
+      ],
+      "properties": {
+        "schema": {
+          "const": "document-svg/failure-frames"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "recording_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Of the video file."
+        },
+        "frames": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "timestamp_seconds",
+              "file"
+            ],
+            "properties": {
+              "timestamp_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "file": {
+                "type": "string",
+                "description": "A PNG file name in the same folder."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

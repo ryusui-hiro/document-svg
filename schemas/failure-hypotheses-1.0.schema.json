@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/failure-hypotheses-1.0.schema.json",
+  "title": "Why a robot's run failed, as hypotheses",
+  "description": "What a model answers after watching the recording of a failed run: when it failed, which expectations of the simtest contract it did not meet, and conditions that would explain it, each as one variable of a docsvg counterexample specification. docsvg failure context prints this schema with the variables and expectations of one specification. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "spec_id",
+    "spec_sha256",
+    "video_id",
+    "revision",
+    "origin",
+    "failure",
+    "hypotheses"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/failure-hypotheses"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "spec_id": {
+      "type": "string",
+      "description": "The id of the counterexample specification."
+    },
+    "spec_sha256": {
+      "type": "string",
+      "description": "SHA-256 of its file, as the context gives it."
+    },
+    "video_id": {
+      "type": "string",
+      "description": "The video_id the reads returned."
+    },
+    "revision": {
+      "type": "string",
+      "description": "The revision the reads returned."
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "model",
+        "run_id",
+        "prompt_version"
+      ],
+      "properties": {
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at_seconds",
+        "expectations",
+        "text"
+      ],
+      "properties": {
+        "at_seconds": {
+          "type": "number",
+          "description": "The second of the recording at which the failure shows."
+        },
+        "expectations": {
+          "description": "The ids of the expectations the run did not meet. At least one.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string",
+          "description": "What is seen to go wrong."
+        }
+      }
+    },
+    "hypotheses": {
+      "description": "1 to 32, the most likely first.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "text",
+          "variable",
+          "value",
+          "evidence",
+          "confidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique in this answer: 1 to 48 letters, digits, '-', '_' or '.'."
+          },
+          "text": {
+            "type": "string",
+            "description": "The condition thought to explain the failure, in words."
+          },
+          "variable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the variable it is. null when the specification has none for this condition; never the nearest one instead."
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The value it would have had, in the variable's unit. null when it cannot be told: the specification's own levels are tried."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "frame_seconds",
+                "trace_id",
+                "text"
+              ],
+              "properties": {
+                "frame_seconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "The timestamp_seconds of a returned frame."
+                },
+                "trace_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The id of an operation or span of the firmware trace index."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What it shows."
+                }
+              }
+            }
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "0 to 1, or null."
+          }
+        }
+      }
+    }
+  }
+}

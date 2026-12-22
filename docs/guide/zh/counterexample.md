@@ -134,6 +134,7 @@ falsified never-stops: 2 case(s) varying x-dropout; minimal case-0020: x-dropout
 
 ## 相关页面 {#related}
 
+- [试验失败假设](failure-hypotheses.md)：用这些变量试验模型对录制失败的猜测。
 - [由图纸生成仿真测试](simtest.md)：判定每个用例所用的契约、适配器和期望。
 - [从平面图到机器人地图](spatial.md)：标定的图纸、坐标系和单位。
 - [用于 AI 提示词的 SVG](ai.md)：MCP 服务器的只读 `counterexample` 工具。

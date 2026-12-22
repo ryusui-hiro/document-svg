@@ -134,6 +134,7 @@ After the sweep, the first failing case of each falsified expectation is shrunk 
 
 ## Related pages {#related}
 
+- [Failure hypotheses](failure-hypotheses.md): a model's guesses about a recorded failure, tried with these variables.
 - [Simulation tests](simtest.md): the contract, the adapter and the expectations every case is judged by.
 - [Floor plans to robot maps](spatial.md): calibrated drawings, frames and units.
 - [SVG for AI prompts](ai.md): the read-only `counterexample` tool of the MCP server.

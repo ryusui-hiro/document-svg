@@ -10,6 +10,7 @@ mod binding_cli;
 mod compare_cli;
 mod counterexample_cli;
 mod deck_cli;
+mod failure_cli;
 mod fwtrace_cli;
 mod goal_cli;
 mod grounding_cli;
@@ -1188,6 +1189,10 @@ fn main() -> anyhow::Result<()> {
         return counterexample_cli::run(counterexample_cli::CounterexampleCli::parse_from(
             arguments,
         ));
+    } else if arguments.get(1).is_some_and(|arg| arg == "failure") {
+        arguments.remove(1);
+        arguments[0] = "docsvg failure".into();
+        return failure_cli::run(failure_cli::FailureCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "goal") {
         arguments.remove(1);
         arguments[0] = "docsvg goal".into();

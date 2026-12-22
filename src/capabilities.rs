@@ -441,6 +441,7 @@ mod tests {
             "meeting_remarks",
             "compose_deck",
             "robotlog",
+            "failure_hypotheses",
             "map_update",
             "convert_path",
         ] {

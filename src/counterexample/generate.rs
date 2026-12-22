@@ -894,6 +894,29 @@ fn shrink(
     (current, reset, boundaries, trials, exhausted)
 }
 
+/// Where `expectation` begins to fail between the base of the only
+/// parameter of `prepared` and `failing`, by the same bisection as the search.
+pub(crate) fn boundary(
+    prepared: &Prepared,
+    adapter: &dyn SimAdapter,
+    failing: f64,
+    expectation: &str,
+) -> Option<Boundary> {
+    let search = prepared.spec.search.clone().unwrap_or_default();
+    let mut budget = search.max_trials.unwrap_or(DEFAULT_MAX_TRIALS);
+    let steps = search.max_steps.unwrap_or(DEFAULT_MAX_STEPS);
+    shrink(
+        prepared,
+        adapter,
+        &[failing],
+        expectation,
+        &mut budget,
+        steps,
+    )
+    .2
+    .pop()
+}
+
 /// Checks the specification, generates and runs every case, shrinks the
 /// failures and returns the dataset with every file to write.
 ///

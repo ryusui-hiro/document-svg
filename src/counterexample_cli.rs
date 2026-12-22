@@ -66,14 +66,14 @@ enum Command {
 }
 
 #[derive(Debug, clap::Args)]
-struct AdapterArgs {
+pub struct AdapterArgs {
     /// The calibration the kinematic model is set up with, as ID@VERSION.
     #[arg(long, value_name = "ID@VERSION")]
     calibration: Option<String>,
 }
 
 impl AdapterArgs {
-    fn adapter(&self) -> anyhow::Result<KinematicAdapter> {
+    pub fn adapter(&self) -> anyhow::Result<KinematicAdapter> {
         let Some(text) = &self.calibration else {
             return Ok(KinematicAdapter::new());
         };
@@ -88,7 +88,7 @@ impl AdapterArgs {
     }
 }
 
-fn read_limited(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
+pub fn read_limited(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
     let metadata =
         std::fs::metadata(path).with_context(|| format!("failed to read {}", path.display()))?;
     if metadata.len() > limit {
@@ -108,7 +108,7 @@ fn beside(spec: &Path, relative: &str) -> PathBuf {
 
 /// Reads the specification and the files it names. A missing asset is
 /// left out of the inputs, so the check refuses it by name.
-fn load(path: &Path) -> anyhow::Result<(Spec, Inputs)> {
+pub fn load(path: &Path) -> anyhow::Result<(Spec, Inputs)> {
     let text = String::from_utf8(read_limited(path, MAX_SPEC_BYTES as u64)?)
         .with_context(|| format!("{} is not UTF-8", path.display()))?;
     let spec = parse_spec(&text).map_err(|refusal| {
@@ -139,7 +139,7 @@ fn load(path: &Path) -> anyhow::Result<(Spec, Inputs)> {
     ))
 }
 
-fn refused(refusals: &[Refusal]) -> ! {
+pub fn refused(refusals: &[Refusal]) -> ! {
     let report = serde_json::json!({"ok": false, "refusals": refusals});
     println!(
         "{}",
@@ -149,7 +149,7 @@ fn refused(refusals: &[Refusal]) -> ! {
 }
 
 /// A relative path of the dataset that stays inside it.
-fn inside(root: &Path, relative: &str) -> Option<PathBuf> {
+pub fn inside(root: &Path, relative: &str) -> Option<PathBuf> {
     let path = Path::new(relative);
     if path
         .components()

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/failure-differences-1.0.schema.json",
+  "title": "What differs between a recorded run and a simulated one",
+  "description": "What a model reports after comparing the pairs of frames docsvg failure test wrote. It gives no distance: docsvg failure differences adds what was measured. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "report_sha256",
+    "origin",
+    "differences"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/failure-differences"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "report_sha256": {
+      "type": "string",
+      "description": "SHA-256 of report.json."
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "model",
+        "run_id",
+        "prompt_version"
+      ],
+      "properties": {
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "differences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "hypothesis",
+          "recorded_seconds",
+          "kind",
+          "text",
+          "confidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique in this answer."
+          },
+          "hypothesis": {
+            "type": "string",
+            "description": "The id of the reproduced hypothesis whose comparison it is about."
+          },
+          "recorded_seconds": {
+            "type": "number",
+            "description": "The second of the pair's recorded frame."
+          },
+          "kind": {
+            "enum": [
+              "position",
+              "timing",
+              "motion",
+              "surroundings",
+              "other"
+            ],
+            "description": "position: where the robot is; timing: when something happens; motion: how it moves; surroundings: what stands around it."
+          },
+          "text": {
+            "type": "string",
+            "description": "What differs, not that a drawing looks unlike a photograph."
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "0 to 1, or null."
+          }
+        }
+      }
+    }
+  }
+}
