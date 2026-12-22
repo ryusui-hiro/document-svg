@@ -218,6 +218,7 @@ let review = layered::review(&edited, layered::DEFAULT_REVIEW_THRESHOLD);
 
 ## 相关页面 {#related}
 
+- [只重画漏掉的线](redraw.md)：把成品照片与计划比较。
 - [SVG 素材动效](motion.md)：按图层 ID 让部件动起来。
 - [图像转 SVG](images.md)：用位图描摹器把图片转成 SVG。
 - [PDF 与 Office 文档](office.md)：`reverse --editable` 在 PPTX、DOCX 和 XLSX 中重建的内容。
