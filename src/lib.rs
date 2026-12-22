@@ -84,6 +84,8 @@ mod reverse;
 pub mod review;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod robotlog;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod scout;
 pub mod sdk;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod similarity;

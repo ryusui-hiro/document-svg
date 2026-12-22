@@ -123,7 +123,8 @@
             "compose_deck",
             "robotlog",
             "failure_hypotheses",
-            "demonstration_drafts"
+            "demonstration_drafts",
+            "defect_scouting"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

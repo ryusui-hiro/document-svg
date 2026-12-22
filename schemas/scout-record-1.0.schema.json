@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/scout-record-1.0.schema.json",
+  "title": "What docsvg scout tried",
+  "description": "Holds no words of the public files.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "corpus_sha256",
+    "converter",
+    "limits",
+    "totals",
+    "stopped",
+    "files",
+    "untried"
+  ],
+  "properties": {
+    "schema": {
+      "const": "document-svg/scout-record"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "corpus_sha256": {
+      "type": "string",
+      "description": "SHA-256 of the corpus file."
+    },
+    "converter": {
+      "type": "string",
+      "description": "The docsvg that converted them."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_files",
+        "max_seconds",
+        "file_seconds",
+        "many_warnings",
+        "min_structure"
+      ],
+      "properties": {
+        "max_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_seconds": {
+          "type": "number"
+        },
+        "file_seconds": {
+          "type": "number"
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "many_warnings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "min_structure": {
+          "type": "number"
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "seconds",
+        "tokens"
+      ],
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "As the caller reported them; docsvg counts none."
+        }
+      }
+    },
+    "stopped": {
+      "enum": [
+        "all_tried",
+        "max_files",
+        "max_seconds",
+        "max_tokens"
+      ]
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "format",
+          "status",
+          "seconds"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "quiet",
+              "suspicious",
+              "missing",
+              "other_bytes"
+            ],
+            "description": "quiet: nothing looked wrong, which does not make the pages right. other_bytes: the cache holds something else under its name."
+          },
+          "seconds": {
+            "type": "number"
+          },
+          "pages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "code"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "FILE.N"
+                },
+                "code": {
+                  "enum": [
+                    "crashed",
+                    "timed_out",
+                    "convert_failed",
+                    "many_warnings",
+                    "no_text",
+                    "blank_page",
+                    "unlike_reference"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "docsvg's message with every name and number masked."
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "description": "The first pages it is on."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "untried": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "In the order they would be tried next."
+    }
+  }
+}

@@ -151,6 +151,7 @@ A scorecard of another goal file is refused.
 
 ## Related pages {#related}
 
+- [Look for defects in public files](scout.md): finding what a goal should fix.
 - [Kernel quality and cost](kernel-eval.md): the plans and the quality-first comparison a `kernel_eval` item reuses.
 - [The docsvg tools from the OpenAI Responses API](responses-api.md): running docsvg from your own app, and the call log.
 - [Reading conversion reports](reports.md): what `conversion.json` and its warnings mean.
