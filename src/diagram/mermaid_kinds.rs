@@ -2,8 +2,8 @@
 //!
 //! A Mermaid file names its diagram type on the first meaningful line, after
 //! optional YAML front matter (`---` … `---`) and `%%` comments. This module
-//! finds that keyword, draws pie charts, turns class, state and ER diagrams
-//! into the shared node-and-edge graph, and rejects the types docsvg cannot
+//! finds that keyword, draws pie charts, reads class and ER diagrams, splits
+//! the start and end of state diagrams, and rejects the types docsvg cannot
 //! draw instead of laying them out as a meaningless flowchart.
 
 use std::collections::HashMap;
@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 
-use super::{DiagramEdge, DiagramGraph, DiagramNode, NodeShape};
+use super::class_diagram::{ClassGraph, End, MemberBox, Relation};
+use super::{DiagramGraph, DiagramNode, NodeShape, shorten_label, shortened_labels_warning};
 
 /// The diagram keyword and the parts of the file around it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -422,11 +423,85 @@ pub(crate) fn render_pie(chart: &PieChart, raw_source: &str) -> Page {
     page
 }
 
-/// Class diagram relationship arrows, longest first so `<|--` wins over `--`.
-const CLASS_ARROWS: &[&str] = &[
-    "<|--", "--|>", "<|..", "..|>", "*--", "--*", "o--", "--o", "<--", "-->", "<..", "..>", "--",
-    "..",
-];
+/// A class diagram relationship found in a line: where it starts and ends,
+/// what its ends are, and whether the line is dashed.
+struct ClassArrow {
+    start: usize,
+    end: usize,
+    left: End,
+    right: End,
+    dashed: bool,
+}
+
+/// Finds `<|--`, `*--`, `..>`, `--` and the like, with a marker on either
+/// side. Quoted multiplicities such as `"0..*"` are not looked into.
+fn find_class_arrow(line: &str) -> Option<ClassArrow> {
+    let masked = mask_quoted(line);
+    let bytes = masked.as_bytes();
+    let core = masked
+        .find("--")
+        .into_iter()
+        .chain(masked.find(".."))
+        .min()?;
+    let before = &masked[..core];
+    let after = &masked[core + 2..];
+    // `o` is also a letter: it is a marker only when it stands apart from
+    // the class name.
+    let apart = |byte: Option<&u8>| byte.is_none_or(|b| b.is_ascii_whitespace() || *b == b'"');
+    let (left, left_length) = if before.ends_with("<|") {
+        (End::Triangle, 2)
+    } else if before.ends_with("()") {
+        (End::Circle, 2)
+    } else if before.ends_with('*') {
+        (End::Diamond, 1)
+    } else if before.ends_with('<') {
+        (End::Arrow, 1)
+    } else if before.ends_with('o') && apart(before.as_bytes().iter().rev().nth(1)) {
+        (End::HollowDiamond, 1)
+    } else {
+        (End::None, 0)
+    };
+    let (right, right_length) = if after.starts_with("|>") {
+        (End::Triangle, 2)
+    } else if after.starts_with("()") {
+        (End::Circle, 2)
+    } else if after.starts_with('*') {
+        (End::Diamond, 1)
+    } else if after.starts_with('>') {
+        (End::Arrow, 1)
+    } else if after.starts_with('o') && apart(after.as_bytes().get(1)) {
+        (End::HollowDiamond, 1)
+    } else {
+        (End::None, 0)
+    };
+    Some(ClassArrow {
+        start: core - left_length,
+        end: core + 2 + right_length,
+        left,
+        right,
+        dashed: bytes[core] == b'.',
+    })
+}
+
+/// `line` with everything between double quotes replaced by spaces, byte for
+/// byte, so that positions stay the same.
+fn mask_quoted(line: &str) -> String {
+    let mut quoted = false;
+    let masked = line
+        .bytes()
+        .map(|byte| {
+            if byte == b'"' {
+                quoted = !quoted;
+                byte
+            } else if quoted {
+                b' '
+            } else {
+                byte
+            }
+        })
+        .collect::<Vec<_>>();
+    String::from_utf8(masked).unwrap_or_else(|_| line.to_owned())
+}
 
 /// ER diagram relationship cores; cardinality markers sit on both sides.
 fn find_er_relationship(line: &str) -> Option<(usize, usize)> {
@@ -449,24 +524,209 @@ fn find_er_relationship(line: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// Removes quoted cardinality labels such as `"1"` or `"many"` around a class name.
-fn strip_cardinality(token: &str) -> String {
-    let mut out = String::new();
+/// Splits a class name from the quoted multiplicity beside it, such as
+/// `"1"` or `"0..*"`.
+fn split_multiplicity(token: &str) -> (String, Option<String>) {
+    let mut name = String::new();
+    let mut note = String::new();
     let mut in_quote = false;
     for c in token.chars() {
         if c == '"' {
             in_quote = !in_quote;
-        } else if !in_quote {
-            out.push(c);
+        } else if in_quote {
+            note.push(c);
+        } else {
+            name.push(c);
         }
     }
-    out.trim().to_string()
+    let note = decode_entities(note.trim());
+    (
+        clean_name(&name),
+        Some(note).filter(|note| !note.is_empty()),
+    )
 }
 
-/// A diagram turned into the shared graph, with notes on what was left out.
-pub(crate) struct ParsedGraph {
-    pub graph: DiagramGraph,
-    pub warnings: Vec<String>,
+/// Replaces the character codes Mermaid takes in text: `#58;` and `#quot;`,
+/// and HTML's `&#58;` and `&quot;`, which browsers also read without the
+/// semicolon when they are numbers.
+fn decode_entities(text: &str) -> String {
+    if !text.contains(['#', '&']) {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(position) = rest.find(['#', '&']) {
+        out.push_str(&rest[..position]);
+        rest = &rest[position..];
+        let code = rest.trim_start_matches('&');
+        let html = code.len() < rest.len();
+        let code = code.strip_prefix('#').unwrap_or(code);
+        let length = code
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(code.len());
+        let (name, tail) = code.split_at(length);
+        let closed = tail.starts_with(';');
+        let digits = name.bytes().take_while(u8::is_ascii_digit).count();
+        let (decoded, tail) = if digits > 0 && (closed && digits == length || html) {
+            let decoded = name[..digits].parse().ok().and_then(char::from_u32);
+            let tail = &code[digits..];
+            (decoded, tail.strip_prefix(';').unwrap_or(tail))
+        } else {
+            let decoded = match name {
+                "quot" => Some('"'),
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "nbsp" => Some(' '),
+                "colon" => Some(':'),
+                _ => None,
+            };
+            (
+                decoded.filter(|_| closed),
+                tail.strip_prefix(';').unwrap_or(tail),
+            )
+        };
+        match decoded {
+            Some(c) => {
+                out.push(c);
+                rest = tail;
+            }
+            None => {
+                let mut chars = rest.chars();
+                out.extend(chars.next());
+                rest = chars.as_str();
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A class or ER diagram with what was left out of it.
+pub(crate) struct ParsedClassGraph {
+    graph: ClassGraph,
+    title: Option<String>,
+    source: String,
+    warnings: Vec<String>,
+}
+
+impl ParsedClassGraph {
+    pub(crate) fn render(self) -> Page {
+        let mut page = super::class_diagram::render(&self.graph, &self.source);
+        if let Some(title) = self.title {
+            page.title = title;
+        }
+        page.warnings = self.warnings;
+        page
+    }
+}
+
+/// The boxes of a class or ER diagram, in the order they first appear.
+#[derive(Default)]
+struct BoxList {
+    boxes: Vec<MemberBox>,
+    index: HashMap<String, usize>,
+    shortened: usize,
+}
+
+impl BoxList {
+    fn get(&mut self, id: &str) -> &mut MemberBox {
+        let next = self.boxes.len();
+        let position = *self.index.entry(id.to_owned()).or_insert(next);
+        if position == next {
+            let mut name = id.to_owned();
+            self.shortened += usize::from(shorten_label(&mut name));
+            self.boxes.push(MemberBox {
+                id: id.to_owned(),
+                name,
+                ..MemberBox::default()
+            });
+        }
+        &mut self.boxes[position]
+    }
+
+    fn rename(&mut self, id: &str, name: &str) {
+        let mut name = decode_entities(name);
+        self.shortened += usize::from(shorten_label(&mut name));
+        self.get(id).name = name;
+    }
+
+    /// Adds a line from the body of a class: a stereotype, a method when it
+    /// has brackets, an attribute otherwise.
+    fn add_member(&mut self, id: &str, line: &str) {
+        if let Some(stereotype) = stereotype(line) {
+            self.get(id).stereotype = Some(stereotype.to_owned());
+            return;
+        }
+        let mut member = decode_entities(&clean_name(line));
+        self.shortened += usize::from(shorten_label(&mut member));
+        let member_box = self.get(id);
+        if member.contains('(') {
+            member_box.methods.push(member);
+        } else {
+            member_box.attributes.push(member);
+        }
+    }
+
+    fn finish(
+        mut self,
+        mut relations: Vec<Relation>,
+        source: &str,
+        header: &MermaidHeader,
+        mut warnings: Vec<String>,
+    ) -> ParsedClassGraph {
+        for label in relations
+            .iter_mut()
+            .flat_map(|relation| {
+                [
+                    &mut relation.label,
+                    &mut relation.left_note,
+                    &mut relation.right_note,
+                ]
+            })
+            .flatten()
+        {
+            self.shortened += usize::from(shorten_label(label));
+        }
+        if self.shortened > 0 {
+            warnings.push(shortened_labels_warning(self.shortened));
+        }
+        ParsedClassGraph {
+            graph: ClassGraph {
+                boxes: self.boxes,
+                relations,
+            },
+            title: header.title.clone(),
+            source: source.to_owned(),
+            warnings,
+        }
+    }
+}
+
+/// The word in `<<interface>>`, when that is all the line holds.
+fn stereotype(line: &str) -> Option<&str> {
+    line.trim()
+        .strip_prefix("<<")?
+        .strip_suffix(">>")
+        .map(str::trim)
+}
+
+/// Splits `Name["Shown name"]` into the id and the shown name.
+fn split_shown_name(token: &str) -> (String, Option<String>) {
+    match token.split_once('[') {
+        Some((id, shown)) => (
+            clean_name(id),
+            Some(
+                shown
+                    .trim_end()
+                    .trim_end_matches(']')
+                    .trim()
+                    .trim_matches('"')
+                    .to_owned(),
+            ),
+        ),
+        None => (clean_name(token), None),
+    }
 }
 
 fn graph_node(id: &str, label: &str, shape: NodeShape) -> DiagramNode {
@@ -478,47 +738,6 @@ fn graph_node(id: &str, label: &str, shape: NodeShape) -> DiagramNode {
         y: 0.0,
         width: 120.0,
         height: 44.0,
-    }
-}
-
-fn finish_graph(
-    raw_source: &str,
-    title: Option<String>,
-    order: Vec<String>,
-    labels: HashMap<String, (String, NodeShape)>,
-    edges: Vec<DiagramEdge>,
-) -> DiagramGraph {
-    let nodes = order
-        .iter()
-        .map(|id| {
-            let (label, shape) = labels
-                .get(id)
-                .cloned()
-                .unwrap_or_else(|| (id.clone(), NodeShape::Box));
-            graph_node(id, &label, shape)
-        })
-        .collect();
-    DiagramGraph {
-        title,
-        is_directed: true,
-        nodes,
-        edges,
-        raw_source: raw_source.to_string(),
-    }
-}
-
-fn remember(
-    order: &mut Vec<String>,
-    labels: &mut HashMap<String, (String, NodeShape)>,
-    id: &str,
-    shape: NodeShape,
-) {
-    if id.is_empty() {
-        return;
-    }
-    if !labels.contains_key(id) {
-        order.push(id.to_string());
-        labels.insert(id.to_string(), (id.to_string(), shape));
     }
 }
 
@@ -538,25 +757,28 @@ fn clean_name(raw: &str) -> String {
     out
 }
 
-/// Parses a `classDiagram` into classes and relationships.
-pub(crate) fn parse_class_diagram(source: &str, header: &MermaidHeader) -> ParsedGraph {
-    let mut order = Vec::new();
-    let mut labels: HashMap<String, (String, NodeShape)> = HashMap::new();
-    let mut edges = Vec::new();
-    let mut members = 0usize;
+/// Parses a `classDiagram` into classes, their members and relationships.
+pub(crate) fn parse_class_diagram(source: &str, header: &MermaidHeader) -> ParsedClassGraph {
+    let mut classes = BoxList::default();
+    let mut relations = Vec::new();
     let mut notes = 0usize;
-    let mut in_body = 0usize;
+    let mut body_of = None::<String>;
 
     for line in body_lines(source) {
-        if in_body > 0 {
-            if line.contains('}') {
-                in_body -= 1;
+        if let Some(id) = &body_of {
+            if let Some(last) = line.strip_suffix('}') {
+                if !last.trim().is_empty() {
+                    classes.add_member(id, last);
+                }
+                body_of = None;
             } else {
-                members += 1;
+                classes.add_member(id, line);
             }
             continue;
         }
-        if line.starts_with("direction ")
+        if line == "}"
+            || line.starts_with("namespace ")
+            || line.starts_with("direction ")
             || line.starts_with("style ")
             || line.starts_with("classDef ")
             || line.starts_with("cssClass ")
@@ -566,121 +788,102 @@ pub(crate) fn parse_class_diagram(source: &str, header: &MermaidHeader) -> Parse
         {
             continue;
         }
-        if line.starts_with("note") {
+        if line.starts_with("note ") {
             notes += 1;
             continue;
         }
+        if line.starts_with("<<")
+            && let Some((kind, name)) = line[2..].split_once(">>")
+            && !name.trim().is_empty()
+        {
+            classes.get(&clean_name(name)).stereotype = Some(kind.trim().to_owned());
+            continue;
+        }
         if let Some(rest) = line.strip_prefix("class ") {
-            let rest = rest.trim();
-            let (name_part, opens_body) = match rest.find('{') {
-                Some(pos) => (&rest[..pos], !rest[pos..].contains('}')),
-                None => (rest, false),
+            let (name, body) = match mask_quoted(rest).find('{') {
+                Some(open) => (&rest[..open], Some(&rest[open + 1..])),
+                None => (rest, None),
             };
-            let name_part = name_part.trim();
-            let (id, label) = match name_part.find('[') {
-                Some(open) => {
-                    let id = clean_name(&name_part[..open]);
-                    let label = name_part[open + 1..]
-                        .trim_end_matches(']')
-                        .trim()
-                        .trim_matches('"')
-                        .to_string();
-                    (id, label)
-                }
-                None => {
-                    let id = clean_name(name_part.split_whitespace().next().unwrap_or(""));
-                    (id.clone(), id)
-                }
-            };
-            remember(&mut order, &mut labels, &id, NodeShape::Box);
-            if let Some(entry) = labels.get_mut(&id) {
-                entry.0 = label;
+            // `Name:::style` names a style, which is not drawn.
+            let name = name.split(":::").next().unwrap_or(name);
+            let (id, shown) = split_shown_name(name);
+            if id.is_empty() {
+                continue;
             }
-            if opens_body {
-                in_body += 1;
+            classes.get(&id);
+            if let Some(shown) = shown {
+                classes.rename(&id, &shown);
+            }
+            if let Some(body) = body {
+                match body.split_once('}') {
+                    Some((member, _)) if !member.trim().is_empty() => {
+                        classes.add_member(&id, member);
+                    }
+                    Some(_) => {}
+                    None => body_of = Some(id),
+                }
             }
             continue;
         }
-
-        // `ClassName : +member` adds a member to an existing class.
-        let relationship = CLASS_ARROWS
-            .iter()
-            .filter_map(|arrow| line.find(arrow).map(|pos| (pos, *arrow)))
-            .min_by_key(|(pos, arrow)| (*pos, std::cmp::Reverse(arrow.len())));
-        let Some((pos, arrow)) = relationship else {
-            if let Some((name, _)) = line.split_once(':') {
+        let Some(arrow) = find_class_arrow(line) else {
+            // `ClassName : +member` adds a member to a class.
+            if let Some((name, member)) = line.split_once(':') {
                 let id = clean_name(name);
-                if !id.contains(char::is_whitespace) {
-                    remember(&mut order, &mut labels, &id, NodeShape::Box);
-                    members += 1;
+                if !id.is_empty() && !id.contains(char::is_whitespace) {
+                    classes.add_member(&id, member);
                 }
-            } else if !line.contains(char::is_whitespace) && line != "}" {
-                remember(&mut order, &mut labels, &clean_name(line), NodeShape::Box);
+            } else if !line.contains(char::is_whitespace) {
+                classes.get(&clean_name(line));
             }
             continue;
         };
-
-        let left = &line[..pos];
-        let after = &line[pos + arrow.len()..];
-        let (right, label) = match after.split_once(':') {
-            Some((right, label)) => (
-                right,
-                Some(label.trim().to_string()).filter(|l| !l.is_empty()),
-            ),
-            None => (after, None),
+        let after = &line[arrow.end..];
+        let (right, label) = match mask_quoted(after).find(':') {
+            Some(colon) => (&after[..colon], after[colon + 1..].trim()),
+            None => (after, ""),
         };
-        let left_id = clean_name(&strip_cardinality(left));
-        let right_id = clean_name(&strip_cardinality(right));
+        let (left_id, left_note) = split_multiplicity(&line[..arrow.start]);
+        let (right_id, right_note) = split_multiplicity(right);
         if left_id.is_empty() || right_id.is_empty() {
             continue;
         }
-        remember(&mut order, &mut labels, &left_id, NodeShape::Box);
-        remember(&mut order, &mut labels, &right_id, NodeShape::Box);
-        // Draw the arrow from the specialised class to the general one, as
-        // UML does: `Animal <|-- Duck` points from Duck to Animal.
-        let points_left =
-            arrow.starts_with('<') || arrow.starts_with('*') || arrow.starts_with('o');
-        let (from, to) = if points_left {
-            (right_id, left_id)
-        } else {
-            (left_id, right_id)
-        };
-        edges.push(DiagramEdge { from, to, label });
+        classes.get(&left_id);
+        classes.get(&right_id);
+        relations.push(Relation {
+            left: left_id,
+            right: right_id,
+            left_end: arrow.left,
+            right_end: arrow.right,
+            dashed: arrow.dashed,
+            label: Some(decode_entities(label)).filter(|label| !label.is_empty()),
+            left_note,
+            right_note,
+        });
     }
 
     let mut warnings = Vec::new();
-    if members > 0 {
-        warnings.push(format!(
-            "{members} class member line(s) are not drawn; classes are shown by name with their relationships"
-        ));
-    }
     if notes > 0 {
         warnings.push(format!("{notes} class diagram note(s) are not drawn"));
     }
-    warnings.push(
-        "class diagram relationship kinds (inheritance, composition, aggregation, dependency) are all drawn as plain arrows"
-            .to_string(),
-    );
-    ParsedGraph {
-        graph: finish_graph(source, header.title.clone(), order, labels, edges),
-        warnings,
-    }
+    classes.finish(relations, source, header, warnings)
 }
 
-/// Parses an `erDiagram` into entities and relationships.
-pub(crate) fn parse_er_diagram(source: &str, header: &MermaidHeader) -> ParsedGraph {
-    let mut order = Vec::new();
-    let mut labels: HashMap<String, (String, NodeShape)> = HashMap::new();
-    let mut edges = Vec::new();
-    let mut attributes = 0usize;
-    let mut in_body = false;
+/// Parses an `erDiagram` into entities, their attributes and relationships.
+pub(crate) fn parse_er_diagram(source: &str, header: &MermaidHeader) -> ParsedClassGraph {
+    let mut entities = BoxList::default();
+    let mut relations = Vec::new();
+    let mut body_of = None::<String>;
 
     for line in body_lines(source) {
-        if in_body {
-            if line.contains('}') {
-                in_body = false;
-            } else {
-                attributes += 1;
+        if let Some(id) = &body_of {
+            let attribute = line.trim_end_matches('}').trim();
+            if !attribute.is_empty() {
+                let mut attribute = decode_entities(attribute);
+                entities.shortened += usize::from(shorten_label(&mut attribute));
+                entities.get(id).attributes.push(attribute);
+            }
+            if line.ends_with('}') {
+                body_of = None;
             }
             continue;
         }
@@ -691,71 +894,54 @@ pub(crate) fn parse_er_diagram(source: &str, header: &MermaidHeader) -> ParsedGr
             continue;
         }
         if let Some((start, end)) = find_er_relationship(line) {
-            let left = clean_name(&line[..start]);
-            let after = &line[end..];
-            let (right, label) = match after.split_once(':') {
-                Some((right, label)) => (
-                    right,
-                    Some(label.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()),
-                ),
-                None => (after, None),
+            let (right, label) = match line[end..].split_once(':') {
+                Some((right, label)) => (right, label.trim().trim_matches('"')),
+                None => (&line[end..], ""),
             };
-            let right = clean_name(right);
+            let (left, right) = (clean_name(&line[..start]), clean_name(right));
             if left.is_empty() || right.is_empty() {
                 continue;
             }
-            remember(&mut order, &mut labels, &left, NodeShape::Box);
-            remember(&mut order, &mut labels, &right, NodeShape::Box);
-            let cardinality = line[start..end].to_string();
-            let label = Some(match label {
-                Some(label) => format!("{label} ({cardinality})"),
-                None => cardinality,
-            });
-            edges.push(DiagramEdge {
-                from: left,
-                to: right,
-                label,
+            entities.get(&left);
+            entities.get(&right);
+            let marks = &line[start..end];
+            let core = marks.find("--").or(marks.find("..")).unwrap_or(0);
+            relations.push(Relation {
+                left,
+                right,
+                left_end: crow_end(&marks[..core]),
+                right_end: crow_end(&marks[core + 2..]),
+                dashed: marks.contains(".."),
+                label: Some(decode_entities(label)).filter(|label| !label.is_empty()),
+                ..Relation::default()
             });
             continue;
         }
-        if let Some(pos) = line.find('{') {
-            let name = line[..pos].trim();
-            let (id, label) = match name.find('[') {
-                Some(open) => (
-                    clean_name(&name[..open]),
-                    name[open + 1..]
-                        .trim_end_matches(']')
-                        .trim()
-                        .trim_matches('"')
-                        .to_string(),
-                ),
-                None => (clean_name(name), clean_name(name)),
-            };
-            remember(&mut order, &mut labels, &id, NodeShape::Box);
-            if let Some(entry) = labels.get_mut(&id) {
-                entry.0 = label;
-            }
-            in_body = !line[pos..].contains('}');
+        let (name, opens) = match mask_quoted(line).find('{') {
+            Some(open) => (&line[..open], !line[open..].contains('}')),
+            None if line.contains(char::is_whitespace) && !line.contains('[') => continue,
+            None => (line, false),
+        };
+        let (id, shown) = split_shown_name(name);
+        if id.is_empty() {
             continue;
         }
-        if !line.contains(char::is_whitespace) {
-            remember(&mut order, &mut labels, &clean_name(line), NodeShape::Box);
+        entities.get(&id);
+        if let Some(shown) = shown {
+            entities.rename(&id, &shown);
+        }
+        if opens {
+            body_of = Some(id);
         }
     }
+    entities.finish(relations, source, header, Vec::new())
+}
 
-    let mut warnings = Vec::new();
-    if attributes > 0 {
-        warnings.push(format!(
-            "{attributes} entity attribute line(s) are not drawn; entities are shown by name"
-        ));
-    }
-    warnings.push(
-        "ER cardinality is written on each relationship label instead of crow's-foot markers"
-            .to_string(),
-    );
-    ParsedGraph {
-        graph: finish_graph(source, header.title.clone(), order, labels, edges),
-        warnings,
+/// The end `||`, `|o`, `}|` or `}o` stands for, whichever way round.
+fn crow_end(marks: &str) -> End {
+    End::Crow {
+        at_least_one: !marks.contains('o'),
+        many: marks.contains(['{', '}']),
     }
 }
 
@@ -860,40 +1046,70 @@ mod tests {
 
     #[test]
     fn class_diagram_relationships_and_members() {
-        let source = "classDiagram\n  Animal <|-- Duck\n  Animal \"1\" *-- \"many\" Leg : has\n  class Duck {\n    +swim()\n    +quack()\n  }\n  Animal : +int age\n  note for Duck \"can fly\"\n";
+        let source = "classDiagram\n  Animal <|-- Duck\n  Animal \"1\" *-- \"0..*\" Leg : has\n  class Duck[\"A #quot;duck#quot;\"] {\n    <<bird>>\n    +swim()\n    +quack()\n  }\n  Animal : +List~int~ ages\n  note for Duck \"can fly\"\n  Foo--Bar\n  Foo ..|> Animal : 名&#58称\n";
         let parsed = parse_class_diagram(source, &read_header(source));
-        let ids: Vec<_> = parsed.graph.nodes.iter().map(|n| n.id.as_str()).collect();
-        assert_eq!(ids, ["Animal", "Duck", "Leg"]);
-        assert_eq!(parsed.graph.edges.len(), 2);
-        assert_eq!(parsed.graph.edges[0].from, "Duck");
-        assert_eq!(parsed.graph.edges[0].to, "Animal");
-        assert_eq!(parsed.graph.edges[1].label.as_deref(), Some("has"));
-        assert!(
-            parsed
-                .warnings
-                .iter()
-                .any(|w| w.starts_with("3 class member")),
-            "{:?}",
-            parsed.warnings
-        );
-        assert!(parsed.warnings.iter().any(|w| w.contains("note")));
+        let ids: Vec<_> = parsed.graph.boxes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["Animal", "Duck", "Leg", "Foo", "Bar"]);
+        let duck = &parsed.graph.boxes[1];
+        assert_eq!(duck.name, "A \"duck\"");
+        assert_eq!(duck.stereotype.as_deref(), Some("bird"));
+        assert_eq!(duck.methods, ["+swim()", "+quack()"]);
+        assert_eq!(parsed.graph.boxes[0].attributes, ["+List<int> ages"]);
+        let relations = &parsed.graph.relations;
+        assert_eq!(relations[0].left_end, End::Triangle);
+        assert_eq!(relations[0].right_end, End::None);
+        assert_eq!(relations[1].left_end, End::Diamond);
+        assert_eq!(relations[1].left_note.as_deref(), Some("1"));
+        assert_eq!(relations[1].right_note.as_deref(), Some("0..*"));
+        assert_eq!(relations[1].label.as_deref(), Some("has"));
+        // The `o` of `Foo` is not an aggregation mark.
+        assert_eq!(relations[2].left, "Foo");
+        assert_eq!(relations[2].left_end, End::None);
+        assert!(relations[3].dashed);
+        assert_eq!(relations[3].right_end, End::Triangle);
+        assert_eq!(relations[3].label.as_deref(), Some("名:称"));
+        assert_eq!(parsed.warnings, ["1 class diagram note(s) are not drawn"]);
     }
 
     #[test]
     fn er_diagram_relationships_and_attributes() {
-        let source = "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE-ITEM : contains\n  CUSTOMER {\n    string name\n    string email\n  }\n";
+        let source = "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||..|{ LINE-ITEM : contains\n  CUSTOMER {\n    string name PK\n    string email\n  }\n";
         let parsed = parse_er_diagram(source, &read_header(source));
-        let ids: Vec<_> = parsed.graph.nodes.iter().map(|n| n.id.as_str()).collect();
+        let ids: Vec<_> = parsed.graph.boxes.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(ids, ["CUSTOMER", "ORDER", "LINE-ITEM"]);
         assert_eq!(
-            parsed.graph.edges[0].label.as_deref(),
-            Some("places (||--o{)")
+            parsed.graph.boxes[0].attributes,
+            ["string name PK", "string email"]
         );
+        let first = &parsed.graph.relations[0];
+        assert_eq!(first.label.as_deref(), Some("places"));
+        assert_eq!(
+            first.left_end,
+            End::Crow {
+                at_least_one: true,
+                many: false
+            }
+        );
+        assert_eq!(
+            first.right_end,
+            End::Crow {
+                at_least_one: false,
+                many: true
+            }
+        );
+        assert!(parsed.graph.relations[1].dashed);
+        assert!(parsed.warnings.is_empty());
+    }
+
+    #[test]
+    fn a_cycle_of_classes_is_laid_out() {
+        let source = "classDiagram\n  A --> B\n  B --> C\n  C --> A\n  A --> A : self\n  class D\n";
+        let page = parse_class_diagram(source, &read_header(source)).render();
+        assert!(page.width > 0.0 && page.height > 200.0);
         assert!(
-            parsed
-                .warnings
+            page.nodes
                 .iter()
-                .any(|w| w.starts_with("2 entity attribute"))
+                .any(|node| matches!(node, Node::Text { runs, .. } if runs[0].text == "self"))
         );
     }
 

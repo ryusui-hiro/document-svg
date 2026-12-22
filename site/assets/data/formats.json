@@ -794,9 +794,9 @@
           "reverse": "A / C",
           "sample": "mermaid",
           "note": {
-            "en": "Flowcharts and sequence diagrams. Reverse: metadata restore (A) or heuristic extraction (C).",
-            "ja": "フローチャートとシーケンス図に対応。逆変換: メタデータ復元（A）、またはヒューリスティック抽出（C）。",
-            "zh": "流程图与时序图。反向：元数据还原（A），或启发式提取（C）。"
+            "en": "Flowcharts, sequence, class, state and ER diagrams, and pie charts; classes and entities show their members, relationships their UML ends or crow's feet. Reverse: metadata restore (A) or heuristic extraction (C).",
+            "ja": "フローチャート、シーケンス図、クラス図、状態遷移図、ER図、円グラフに対応。クラスとエンティティはメンバー、関係は端の記号とカラスの足も描きます。逆変換: メタデータ復元（A）、またはヒューリスティック抽出（C）。",
+            "zh": "流程图、时序图、类图、状态图、ER 图和饼图；类和实体显示成员，关系显示 UML 端点符号或鸦脚。反向：元数据还原（A），或启发式提取（C）。"
           }
         },
         {

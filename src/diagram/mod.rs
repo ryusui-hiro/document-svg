@@ -1,5 +1,6 @@
 //! Diagram parsing (Graphviz DOT and Mermaid), hierarchical layout, and reverse extraction.
 
+mod class_diagram;
 pub mod d2;
 mod dot;
 pub mod excalidraw;
@@ -97,17 +98,9 @@ pub(crate) fn convert(
             mermaid_kinds::render_pie(&chart, &source)
         }
         "classDiagram" | "classDiagram-v2" => {
-            let parsed = mermaid_kinds::parse_class_diagram(&source, &header);
-            let mut page = layout_and_render_graph(&parsed.graph, options)?;
-            page.warnings.extend(parsed.warnings);
-            page
+            mermaid_kinds::parse_class_diagram(&source, &header).render()
         }
-        "erDiagram" => {
-            let parsed = mermaid_kinds::parse_er_diagram(&source, &header);
-            let mut page = layout_and_render_graph(&parsed.graph, options)?;
-            page.warnings.extend(parsed.warnings);
-            page
-        }
+        "erDiagram" => mermaid_kinds::parse_er_diagram(&source, &header).render(),
         "stateDiagram" | "stateDiagram-v2" => {
             let mut graph = parse_mermaid(body)?;
             graph.raw_source.clone_from(&source);
@@ -217,10 +210,14 @@ fn shorten_sequence_labels(seq: &mut SequenceDiagram) -> usize {
 
 fn warn_shortened_labels(page: &mut Page, shortened: usize) {
     if shortened > 0 {
-        page.warn(format!(
-            "{shortened} diagram label(s) longer than {MAX_DIAGRAM_LABEL_CHARS} characters were shortened to that length"
-        ));
+        page.warn(shortened_labels_warning(shortened));
     }
+}
+
+fn shortened_labels_warning(shortened: usize) -> String {
+    format!(
+        "{shortened} diagram label(s) longer than {MAX_DIAGRAM_LABEL_CHARS} characters were shortened to that length"
+    )
 }
 
 /// Parses Mermaid flowchart syntax subset
