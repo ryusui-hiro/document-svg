@@ -98,6 +98,11 @@ Every visible sheet is converted, in workbook order, each with its own paper siz
 
 Paragraphs are laid out onto pages using the document's page size, margins, styles, lists, tables, images, headers and footers. Fields such as page numbers show their values.
 
+- **Headings and lists** take their numbers from the document's numbering, also where a heading style carries the number, in the forms Japanese documents use (①, ア, 一, full-width figures) as well as letters and Roman numerals.
+- **Paragraphs** have the shading and borders of their style, first-line and hanging indents, given in points or in characters, and blank lines. Lines stand on the page's line grid where the document has one, as most Japanese ones do. A heading that is kept with its text moves to the next page with it.
+- **Japanese and Chinese lines** do not start with `。`, `）` or a small kana, nor end with an opening bracket.
+- **Not drawn**: shapes without text, such as a brace or a line, each kind named in a warning. Text does not flow around a picture; it goes on behind or in front of it.
+
 Line breaks are computed by docsvg rather than by Word, so a line can break at a different word and a page can end a line earlier or later. Check the report for anything else that was approximated.
 
 ## Older formats {#legacy}

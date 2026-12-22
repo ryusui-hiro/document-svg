@@ -4,18 +4,21 @@
 
 use std::collections::HashMap;
 
-use super::styles::{Frame, Numbering, ParagraphStyle, TabKind, TabLeader, TabStop};
+use super::styles::{
+    Frame, Numbering, NumberingCounters, ParagraphStyle, TabKind, TabLeader, TabStop,
+};
 use super::{
     Block, BorderLine, CELL_BORDER, CELL_MARGIN, CellAlign, DocumentModel, FloatingTextBox,
     InlineImage, LineSpacing, NOTE_FIELD_END, NOTE_FIELD_START, PAGE_BREAK_MARKER,
     PAGE_FIELD_MARKER, PageSetup, Paragraph, StoryReferences, Table, TableBorders, TableCell,
-    TableRow, TextFlow, VerticalMerge, deduplicate, fmt, line_font, line_metrics,
+    TableRow, TextFlow, VerticalMerge, deduplicate, fmt, grid_metrics, line_font, line_metrics,
 };
 use crate::convert::PageConsumer;
 use crate::error::{Error, Result};
 use crate::ir::{
     IDENTITY, LineCap, Matrix, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
 };
+use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::text_advance_factor;
 use crate::ooxml::vertical_text::{
     HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical, turn_node,
@@ -50,7 +53,7 @@ struct Layout<'a> {
     y: f64,
     warnings: Vec<String>,
     node_counter: usize,
-    numbering_counters: HashMap<(String, usize), usize>,
+    numbering_counters: NumberingCounters,
     pending_notes: Vec<NoteReference>,
     default_tab: f64,
     pages_emitted: usize,
@@ -89,7 +92,7 @@ pub(super) fn render_document(
         y: document.page.flow().margin_top,
         warnings: document.warnings,
         node_counter: 0,
-        numbering_counters: HashMap::new(),
+        numbering_counters: NumberingCounters::default(),
         pending_notes: Vec::new(),
         default_tab,
         pages_emitted: 0,
@@ -105,7 +108,12 @@ pub(super) fn render_document(
             .end_block
             .min(document.blocks.len())
             .max(block_start);
-        for block in &document.blocks[block_start..block_end] {
+        for (index, block) in document.blocks[..block_end]
+            .iter()
+            .enumerate()
+            .skip(block_start)
+        {
+            layout.keep_with_next(&document.blocks[index..block_end])?;
             match block {
                 Block::Paragraph(paragraph) => layout.paragraph(paragraph)?,
                 Block::Table(table) => layout.table(table)?,
@@ -254,7 +262,7 @@ impl Layout<'_> {
             match block {
                 Block::Paragraph(paragraph) => {
                     let materialized = materialize_page_fields(&paragraph.runs, self.page.number);
-                    let lines = wrap_runs(&materialized, available);
+                    let lines = wrap_runs(&materialized, &LineRoom::even(available));
                     for runs in lines {
                         let font_size = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
                         y += font_size;
@@ -365,6 +373,7 @@ impl Layout<'_> {
             vertical_section: false,
             longest_column: (self.setup.height - self.setup.margin_top - self.setup.margin_bottom)
                 .max(12.0),
+            default_tab: self.default_tab,
         };
         for (row_index, row) in table.rows.iter().enumerate() {
             let row_height = table_row_height(row, &widths, room);
@@ -449,7 +458,10 @@ impl Layout<'_> {
                         .line_spacing
                         .unwrap_or(LineSpacing::Multiple(1.0));
                     cell_y += paragraph.style.space_before.unwrap_or(0.0);
-                    for runs in wrap_runs(&materialized, (frame_width - 2.0 * inset_x).max(6.0)) {
+                    for runs in wrap_runs(
+                        &materialized,
+                        &LineRoom::even((frame_width - 2.0 * inset_x).max(6.0)),
+                    ) {
                         if runs.is_empty() {
                             continue;
                         }
@@ -629,6 +641,79 @@ impl Layout<'_> {
         }
     }
 
+    /// Starts a new page where a heading would otherwise stand alone at the
+    /// foot of this one: `<w:keepNext>` paragraphs go with the first line of
+    /// what follows them.
+    fn keep_with_next(&mut self, blocks: &[Block]) -> Result<()> {
+        let kept = blocks
+            .iter()
+            .take_while(|block| {
+                matches!(block, Block::Paragraph(paragraph)
+                    if paragraph.style.keep_next == Some(true)
+                        && paragraph.style.frame.is_none()
+                        && !paragraph.page_break_before)
+            })
+            .take(8)
+            .count();
+        if kept == 0 || kept == blocks.len() || self.page.nodes.is_empty() {
+            return Ok(());
+        }
+        let mut height = 0.0;
+        for (index, block) in blocks[..=kept].iter().enumerate() {
+            let Block::Paragraph(paragraph) = block else {
+                // The first row of a table: a line of it is enough.
+                height += 14.0;
+                continue;
+            };
+            if paragraph.page_break_before {
+                return Ok(());
+            }
+            let lines = self.line_heights(paragraph);
+            height += paragraph.style.space_before.unwrap_or(0.0);
+            if index == kept {
+                height += lines.first().copied().unwrap_or(0.0);
+            } else {
+                height += lines.iter().sum::<f64>() + paragraph.style.space_after.unwrap_or(8.0);
+            }
+        }
+        if self.y + height > self.bottom() && height < self.bottom() - self.setup.margin_top {
+            self.flush_page(true)?;
+        }
+        Ok(())
+    }
+
+    /// How tall a paragraph's lines will be, without its number.
+    fn line_heights(&self, paragraph: &Paragraph) -> Vec<f64> {
+        let style = &paragraph.style;
+        let grid = self
+            .setup
+            .line_grid
+            .filter(|_| style.snap_to_grid != Some(false));
+        if paragraph.is_blank_line() {
+            return vec![blank_line_height(paragraph, grid)];
+        }
+        let indents = style.left_indent.unwrap_or(0.0) + style.right_indent.unwrap_or(0.0);
+        let width = self.setup.width - self.setup.margin_left - self.setup.margin_right - indents;
+        let room = LineRoom::of(style, width.max(12.0), self.default_tab);
+        let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
+        let images = paragraph
+            .images
+            .iter()
+            .filter(|image| !image.floating)
+            .map(|image| image.height);
+        images
+            .chain(
+                wrap_runs(&paragraph.runs, &room)
+                    .iter()
+                    .filter(|runs| !runs.is_empty())
+                    .map(|runs| {
+                        let (size, family) = line_font(runs);
+                        grid_metrics(spacing, size.max(1.0), family, grid).0
+                    }),
+            )
+            .collect()
+    }
+
     fn paragraph(&mut self, paragraph: &Paragraph) -> Result<()> {
         let Some(frame) = paragraph
             .style
@@ -760,21 +845,49 @@ impl Layout<'_> {
             return Ok(());
         }
         let first_text_node = self.page.nodes.len();
+        let mut band = Band {
+            style,
+            // A framed paragraph is left without its shading and borders.
+            joined: paragraph.joined,
+            first: true,
+            node: first_text_node,
+        };
+        let mut band_top = if band.joined.0 {
+            self.y - style.space_before.unwrap_or(0.0)
+        } else {
+            self.y
+        };
+        if frame.is_none() {
+            self.y += band.room(0);
+        }
         let line_spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
+        let grid = self
+            .setup
+            .line_grid
+            .filter(|_| frame.is_none() && style.snap_to_grid != Some(false));
         let page_segments = split_runs_on_page_breaks(&numbered_runs);
         let mut paragraph_line_index = 0usize;
         for (segment_index, segment) in page_segments.iter().enumerate() {
             let materialized = self.materialize_fields(segment);
-            for runs in wrap_runs(&materialized, available) {
+            let room = if segment_index == 0 {
+                LineRoom::of(style, available, self.default_tab)
+            } else {
+                LineRoom::even(available)
+            };
+            for runs in wrap_runs(&materialized, &room) {
                 if runs.is_empty() {
                     continue;
                 }
                 let (font_size, family) = line_font(&runs);
                 // How tall the line is, and how far below its top the
                 // baseline sits.
-                let (line_height, ascent) = line_metrics(line_spacing, font_size.max(1.0), family);
+                let (line_height, ascent) =
+                    grid_metrics(line_spacing, font_size.max(1.0), family, grid);
                 if frame.is_none() && self.y + line_height > self.bottom() {
+                    self.decorate(&band, (band_top, self.y), false);
                     self.flush_page(true)?;
+                    band_top = self.y;
+                    band.start(self.page.nodes.len());
                 }
                 let baseline = self.y + ascent;
                 let anchor = style.anchor();
@@ -821,7 +934,10 @@ impl Layout<'_> {
                 paragraph_line_index += 1;
             }
             if segment_index + 1 < page_segments.len() {
+                self.decorate(&band, (band_top, self.y), false);
                 self.flush_page(true)?;
+                band_top = self.y;
+                band.start(self.page.nodes.len());
             }
         }
         if frame.is_some() {
@@ -830,8 +946,69 @@ impl Layout<'_> {
             self.y = flow_y;
             return Ok(());
         }
+        if paragraph.is_blank_line() && page_segments.len() == 1 && paragraph_line_index == 0 {
+            // An empty paragraph is a blank line, of its mark's size. One at
+            // the end of a page is not carried onto the next.
+            let height = blank_line_height(paragraph, grid);
+            self.y = (self.y + height).min(self.bottom().max(self.y));
+        }
+        self.y += band.room(2);
+        let text_end = self.y;
         self.y += style.space_after.unwrap_or(8.0);
+        let band_end = if band.joined.1 { self.y } else { text_end };
+        self.decorate(&band, (band_top, band_end), true);
         Ok(())
+    }
+
+    /// Draws a paragraph's shading and borders behind its text, from `top`
+    /// to `bottom` on this page. `last` says the paragraph ends here.
+    fn decorate(&mut self, band: &Band<'_>, (top, bottom): (f64, f64), last: bool) {
+        if !band.style.decorated() || bottom <= top {
+            return;
+        }
+        let sides = band.style.borders.sides();
+        let space = |side: usize| sides[side].map_or(0.0, |(_, space)| space);
+        let (left, right) = band.style.decorated_indents();
+        let x = self.setup.margin_left + left - space(1);
+        let end = self.setup.width - self.setup.margin_right - right + space(3);
+        let (width, height) = ((end - x).max(1.0), bottom - top);
+        let start = self.page.nodes.len();
+        if let Some(Some(fill)) = &band.style.shading {
+            self.node_counter += 1;
+            self.page.nodes.push(Node::Path {
+                id: format!("docx-paragraph-shading-{}", self.node_counter),
+                d: format!(
+                    "M {} {} H {} V {} H {} Z",
+                    fmt(x),
+                    fmt(top),
+                    fmt(x + width),
+                    fmt(bottom),
+                    fmt(x)
+                ),
+                fill_rule: "nonzero".into(),
+                fill: Paint::solid(fill),
+                stroke: Stroke::default(),
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "paragraph-shading".into(),
+                    semantic_role: "decoration".into(),
+                    ..SourceMeta::default()
+                },
+            });
+        }
+        let line = |side: usize| sides[side].map(|(line, _)| line.clone());
+        let edges = [
+            line(0).filter(|_| band.first && !band.joined.0),
+            line(3),
+            line(2).filter(|_| last && !band.joined.1),
+            line(1),
+        ];
+        self.push_cell_borders(edges, x, top, width, height, "paragraph-border", "");
+        // Behind the text that is already laid out.
+        let drawn = self.page.nodes.split_off(start);
+        let at = band.node.min(start);
+        self.page.nodes.splice(at..at, drawn);
     }
 
     fn place_image(&mut self, image: &InlineImage, left: f64, available: f64) -> Result<()> {
@@ -924,7 +1101,7 @@ impl Layout<'_> {
     ) {
         let longest =
             (self.setup.height - self.setup.margin_top - self.setup.margin_bottom).max(12.0);
-        let natural = wrap_runs(runs, f64::INFINITY)
+        let natural = wrap_runs(runs, &LineRoom::even(f64::INFINITY))
             .iter()
             .map(|line| runs_width(line))
             .fold(0.0, f64::max)
@@ -937,7 +1114,7 @@ impl Layout<'_> {
         }
         .max(6.0);
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
-        let lines: Vec<_> = wrap_runs(runs, along)
+        let lines: Vec<_> = wrap_runs(runs, &LineRoom::even(along))
             .into_iter()
             .filter(|line| !line.is_empty())
             .map(|line| {
@@ -1100,7 +1277,10 @@ impl Layout<'_> {
             let numbered = self.numbered_runs(paragraph);
             let materialized = self.materialize_fields(&numbered);
             let spacing = paragraph.style.line_spacing;
-            for runs in wrap_runs(&materialized, (width - inset_left - inset_right).max(6.0)) {
+            for runs in wrap_runs(
+                &materialized,
+                &LineRoom::even((width - inset_left - inset_right).max(6.0)),
+            ) {
                 // A paragraph that names its line spacing is laid out as in
                 // the body; otherwise one line per font size, as before.
                 let advance = match spacing {
@@ -1237,6 +1417,7 @@ impl Layout<'_> {
             vertical_section: self.physical.vertical(),
             longest_column: (self.setup.height - self.setup.margin_top - self.setup.margin_bottom)
                 .max(12.0),
+            default_tab: self.default_tab,
         };
         if room.vertical_section
             && let Some(direction) = table
@@ -1442,7 +1623,11 @@ impl Layout<'_> {
                     )
                 };
             let first_node = self.page.nodes.len();
-            let stack = cell_stack_height(cell, (frame_width - 2.0 * inset_x).max(6.0));
+            let stack = cell_stack_height(
+                cell,
+                (frame_width - 2.0 * inset_x).max(6.0),
+                self.default_tab,
+            );
             let free = (frame_height - stack - 2.0 * inset_y).max(0.0);
             let mut cell_y = origin_y
                 + inset_y
@@ -1462,12 +1647,19 @@ impl Layout<'_> {
                 let left_indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
                 let lines = wrap_runs(
                     &materialized,
-                    (frame_width - 2.0 * inset_x - left_indent).max(6.0),
+                    &cell_line_room(
+                        &paragraph.style,
+                        frame_width - 2.0 * inset_x,
+                        self.default_tab,
+                    ),
                 );
                 // `w:jc` on a cell paragraph aligns it within the cell.
                 let anchor = paragraph.style.anchor();
                 for (line_index, runs) in lines.into_iter().enumerate() {
                     if runs.is_empty() {
+                        if line_index == 0 && paragraph.is_blank_line() {
+                            cell_y += blank_line_height(paragraph, None);
+                        }
                         continue;
                     }
                     let first_indent = if line_index == 0 {
@@ -1593,7 +1785,7 @@ impl Layout<'_> {
                     marker.baseline_shift = 2.0;
                     runs.insert(0, marker);
                 }
-                let wrapped = wrap_runs(&runs, available);
+                let wrapped = wrap_runs(&runs, &LineRoom::even(available));
                 total_height += wrapped.len().max(1) as f64 * 10.5;
                 lines.extend(wrapped);
             }
@@ -2109,7 +2301,9 @@ fn split_runs_on_page_breaks(runs: &[TextRun]) -> Vec<Vec<TextRun>> {
     segments
 }
 
-fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
+/// Breaks runs into lines: at spaces, and between Japanese or Chinese
+/// characters where a line may end.
+fn wrap_runs(runs: &[TextRun], room: &LineRoom<'_>) -> Vec<Vec<TextRun>> {
     if runs.is_empty() {
         return vec![Vec::new()];
     }
@@ -2153,6 +2347,9 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
                         width: 0.0,
                     },
                 );
+                if lines.len() == 1 {
+                    line_width += room.tab(line_width).unwrap_or(0.0);
+                }
                 continue;
             }
             line_opening = false;
@@ -2164,7 +2361,7 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
                     &mut pending_space_width,
                     &mut word,
                     &mut word_width,
-                    width,
+                    room,
                 );
                 pending_space.clear();
                 pending_space_width = 0.0;
@@ -2186,11 +2383,30 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
                     &mut pending_space_width,
                     &mut word,
                     &mut word_width,
-                    width,
+                    room,
                 );
-                pending_space_width += styled.width;
+                pending_space_width += if character == '\t' && lines.len() == 1 {
+                    room.tab(line_width + pending_space_width)
+                        .unwrap_or(styled.width)
+                } else {
+                    styled.width
+                };
                 pending_space.push(styled);
             } else {
+                if word
+                    .last()
+                    .is_some_and(|last| breaks_between(last.character, character))
+                {
+                    place_docx_word(
+                        &mut lines,
+                        &mut line_width,
+                        &mut pending_space,
+                        &mut pending_space_width,
+                        &mut word,
+                        &mut word_width,
+                        room,
+                    );
+                }
                 word_width += styled.width;
                 word.push(styled);
             }
@@ -2203,7 +2419,7 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
         &mut pending_space_width,
         &mut word,
         &mut word_width,
-        width,
+        room,
     );
     lines
 }
@@ -2222,13 +2438,25 @@ fn place_docx_word(
     pending_space_width: &mut f64,
     word: &mut Vec<DocxStyledCharacter>,
     word_width: &mut f64,
-    width: f64,
+    room: &LineRoom<'_>,
 ) {
     if word.is_empty() {
         return;
     }
-    if *word_width <= width {
-        if *line_width > 0.0 && *line_width + *pending_space_width + *word_width > width {
+    let mut width = if lines.len() == 1 {
+        room.first
+    } else {
+        room.rest
+    };
+    // A full stop or comma may stand past the end of a full line.
+    let hanging = word
+        .last()
+        .filter(|last| hangs(last.character))
+        .map_or(0.0, |last| last.width);
+    // Rounding must not break a line that holds exactly its characters.
+    let slack = hanging + 0.01;
+    if *word_width <= width.max(room.rest) + slack {
+        if *line_width > 0.0 && *line_width + *pending_space_width + *word_width > width + slack {
             lines.push(Vec::new());
             *line_width = 0.0;
         }
@@ -2246,12 +2474,14 @@ fn place_docx_word(
         if *line_width > 0.0 {
             lines.push(Vec::new());
             *line_width = 0.0;
+            width = room.rest;
         }
         pending_space.clear();
         for character in word.drain(..) {
             if *line_width > 0.0 && *line_width + character.width > width {
                 lines.push(Vec::new());
                 *line_width = 0.0;
+                width = room.rest;
             }
             *line_width += character.width;
             append_docx_character(lines, character);
@@ -2337,6 +2567,114 @@ fn line_baseline(
     }
 }
 
+/// A paragraph's shading and borders while its lines are laid out.
+struct Band<'a> {
+    style: &'a ParagraphStyle,
+    /// See [`Paragraph::joined`].
+    joined: (bool, bool),
+    /// Whether the paragraph starts on this page.
+    first: bool,
+    /// Where the page's nodes stood before the text.
+    node: usize,
+}
+
+impl Band<'_> {
+    /// Goes on at the top of the next page.
+    fn start(&mut self, node: usize) {
+        self.first = false;
+        self.node = node;
+    }
+
+    /// What the top (0) or bottom (2) border takes from the flow.
+    fn room(&self, side: usize) -> f64 {
+        let joined = if side == 0 {
+            self.joined.0
+        } else {
+            self.joined.1
+        };
+        self.style.borders.sides()[side]
+            .filter(|_| !joined)
+            .map_or(0.0, |(line, space)| line.width + space)
+    }
+}
+
+/// How long a paragraph's lines may be, and where its tabs stop.
+struct LineRoom<'a> {
+    /// The first line, which an indent narrows or a hanging one widens.
+    first: f64,
+    rest: f64,
+    /// Where the first line starts, from where tab stops are measured.
+    start: f64,
+    /// The tab stops, the one of a hanging indent and the default step.
+    /// `None` counts a tab as the width of a space.
+    tabs: Option<(&'a [TabStop], Option<f64>, f64)>,
+}
+
+impl<'a> LineRoom<'a> {
+    fn even(width: f64) -> Self {
+        Self {
+            first: width,
+            rest: width,
+            start: 0.0,
+            tabs: None,
+        }
+    }
+
+    /// Lines of `width` between the paragraph's indents.
+    fn of(style: &'a ParagraphStyle, width: f64, default_tab: f64) -> Self {
+        let left = style.left_indent.unwrap_or(0.0);
+        let indent = style.first_line_indent.unwrap_or(0.0);
+        let started = style.anchor() == TextAnchor::Start;
+        Self {
+            first: if started {
+                (width - indent).max(6.0)
+            } else {
+                width
+            },
+            rest: width,
+            start: left + indent,
+            tabs: started.then_some((
+                style.tabs.as_slice(),
+                (indent < 0.0).then_some(left),
+                default_tab,
+            )),
+        }
+    }
+
+    /// How wide a tab is after `width` points of the first line.
+    fn tab(&self, width: f64) -> Option<f64> {
+        let (stops, hanging, step) = self.tabs?;
+        let cursor = self.start + width;
+        let (stop, kind, _) = next_tab_stop(cursor, 0.0, stops, hanging, step);
+        (kind == TabKind::Left && stop < self.start + self.first).then_some(stop - cursor)
+    }
+}
+
+impl Paragraph {
+    /// Whether the paragraph holds nothing but its mark, or what is anchored
+    /// to it, and so reads as a blank line.
+    fn is_blank_line(&self) -> bool {
+        self.runs.iter().all(|run| run.text.is_empty())
+            && self.images.iter().all(|image| image.floating)
+            && self.text_boxes.iter().all(|text_box| text_box.floating)
+            && self.style.hidden != Some(true)
+    }
+}
+
+/// How tall an empty paragraph's line is.
+fn blank_line_height(paragraph: &Paragraph, grid: Option<f64>) -> f64 {
+    let style = &paragraph.style;
+    let size = style.mark_size.or(style.font_size).unwrap_or(11.0).max(1.0);
+    let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
+    grid_metrics(
+        spacing,
+        size,
+        style.font_family.as_deref().unwrap_or_default(),
+        grid,
+    )
+    .0
+}
+
 /// What a table's cells are laid out against.
 #[derive(Clone, Copy, Debug)]
 struct CellRoom {
@@ -2345,6 +2683,7 @@ struct CellRoom {
     /// The longest a column of vertical cell text grows before it wraps:
     /// the height of the page's text area.
     longest_column: f64,
+    default_tab: f64,
 }
 
 impl TableCell {
@@ -2364,14 +2703,15 @@ impl TableCell {
 /// Word grows the row for it, up to the height of the page.
 fn cell_content_height(cell: &TableCell, width: f64, room: CellRoom) -> f64 {
     if !cell.flow(room).turned() {
-        return cell_stack_height(cell, (width - 2.0 * CELL_MARGIN).max(6.0)) + CELL_BORDER;
+        return cell_stack_height(cell, (width - 2.0 * CELL_MARGIN).max(6.0), room.default_tab)
+            + CELL_BORDER;
     }
     let longest = cell
         .paragraphs
         .iter()
         .map(|paragraph| {
             let indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
-            let line = wrap_runs(&paragraph.runs, f64::INFINITY)
+            let line = wrap_runs(&paragraph.runs, &LineRoom::even(f64::INFINITY))
                 .iter()
                 .map(|runs| runs_width(runs))
                 .fold(0.0, f64::max);
@@ -2383,9 +2723,16 @@ fn cell_content_height(cell: &TableCell, width: f64, room: CellRoom) -> f64 {
     longest.min(room.longest_column) + CELL_BORDER + 0.01
 }
 
+/// The room of a cell paragraph's lines, inside its indents.
+fn cell_line_room(style: &ParagraphStyle, line_length: f64, default_tab: f64) -> LineRoom<'_> {
+    let indents =
+        style.left_indent.unwrap_or(0.0).max(0.0) + style.right_indent.unwrap_or(0.0).max(0.0);
+    LineRoom::of(style, (line_length - indents).max(6.0), default_tab)
+}
+
 /// How far a cell's lines and paragraph spacing reach across its lines,
 /// each line `line_length` long.
-fn cell_stack_height(cell: &TableCell, line_length: f64) -> f64 {
+fn cell_stack_height(cell: &TableCell, line_length: f64, default_tab: f64) -> f64 {
     cell.paragraphs
         .iter()
         .map(|paragraph| {
@@ -2393,9 +2740,13 @@ fn cell_stack_height(cell: &TableCell, line_length: f64) -> f64 {
                 .style
                 .line_spacing
                 .unwrap_or(LineSpacing::Multiple(1.0));
-            // Body cells wrap inside the paragraph's left indent.
-            let indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
-            let lines = wrap_runs(&paragraph.runs, (line_length - indent).max(6.0))
+            let mut room = cell_line_room(&paragraph.style, line_length, default_tab);
+            if !paragraph.numbering_id.is_empty() && room.first > room.rest {
+                // The hanging indent holds the number, which is not in the
+                // runs yet.
+                room.first = room.rest;
+            }
+            let lines = wrap_runs(&paragraph.runs, &room)
                 .into_iter()
                 .filter(|runs| !runs.is_empty())
                 .map(|runs| {
@@ -2403,8 +2754,14 @@ fn cell_stack_height(cell: &TableCell, line_length: f64) -> f64 {
                     line_metrics(spacing, font.max(1.0), family).0
                 })
                 .sum::<f64>();
+            let blank = if lines == 0.0 && paragraph.is_blank_line() {
+                blank_line_height(paragraph, None)
+            } else {
+                0.0
+            };
             paragraph.style.space_before.unwrap_or(0.0)
                 + lines
+                + blank
                 + paragraph.style.space_after.unwrap_or(0.0)
         })
         .sum::<f64>()

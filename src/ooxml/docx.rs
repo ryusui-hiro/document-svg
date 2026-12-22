@@ -19,7 +19,7 @@ use crate::ooxml::{
     parse_f64, parse_i64, qualified_attribute, sniff_image_mime,
 };
 use layout::render_document;
-use styles::{Numbering, ParagraphStyle, Styles, apply_style_property};
+use styles::{Numbering, ParagraphStyle, Styles, apply_style_property, shading_fill};
 
 const TWIPS_PER_POINT: f64 = 20.0;
 const EMU_PER_POINT: f64 = 12_700.0;
@@ -408,6 +408,9 @@ struct PageSetup {
     /// vertical writing, set in columns read top to bottom and right to left;
     /// `lrTbV` is horizontal with East Asian characters turned.
     flow: TextFlow,
+    /// `w:linePitch` of a `<w:docGrid>` that has lines, in points: the lines
+    /// of the body stand on that grid, as Japanese documents have it.
+    line_grid: Option<f64>,
 }
 
 /// Word stops at 22 inches a side; this leaves room for any real page while
@@ -455,6 +458,7 @@ impl Default for PageSetup {
             margin_bottom: 72.0,
             margin_left: 72.0,
             flow: TextFlow::Horizontal,
+            line_grid: None,
         }
     }
 }
@@ -474,6 +478,7 @@ impl PageSetup {
             margin_bottom: self.margin_left,
             margin_left: self.margin_top,
             flow: self.flow,
+            line_grid: self.line_grid,
         }
     }
 
@@ -539,6 +544,23 @@ fn line_metrics(spacing: LineSpacing, size: f64, family: &str) -> (f64, f64) {
     }
 }
 
+/// Sets a line of [`line_metrics`] on the section's line grid: it takes as
+/// many grid lines as it needs, times its spacing, with the text in the
+/// middle. An exact height stays as it is.
+fn grid_metrics(spacing: LineSpacing, size: f64, family: &str, grid: Option<f64>) -> (f64, f64) {
+    let (height, ascent) = line_metrics(spacing, size, family);
+    let (Some(pitch), LineSpacing::Multiple(_) | LineSpacing::AtLeast(_)) = (grid, spacing) else {
+        return (height, ascent);
+    };
+    let multiple = match spacing {
+        LineSpacing::Multiple(multiple) => multiple,
+        _ => 1.0,
+    };
+    let single = height / multiple;
+    let lines = ((single - 0.01) / pitch).ceil().max(1.0) * pitch;
+    (lines * multiple, ascent + (lines - single) / 2.0)
+}
+
 /// The size and face a line's height comes from: its largest run.
 fn line_font(runs: &[TextRun]) -> (f64, &str) {
     runs.iter().fold((0.0f64, ""), |(size, family), run| {
@@ -571,6 +593,9 @@ struct Paragraph {
     numbering_id: String,
     numbering_level: usize,
     text_boxes: Vec<FloatingTextBox>,
+    /// Whether the paragraph above, and the one below, share this one's
+    /// shading and borders, which then run on without a gap.
+    joined: (bool, bool),
 }
 
 #[derive(Clone, Debug)]
@@ -985,6 +1010,8 @@ fn parse_document(
     let mut page_field_pending = false;
     let mut text_box = None::<FloatingTextBox>;
     let mut text_box_has_content = false;
+    // The preset of the shape being read, to name one that is left out.
+    let mut shape_preset = None::<String>;
     let mut paragraph_context_stack =
         Vec::<(Option<Paragraph>, Option<TextRun>, ParagraphStyle, String)>::new();
     let mut alternate_choices = Vec::<bool>::new();
@@ -1123,6 +1150,10 @@ fn parse_document(
                     }
                     "wsp" => {
                         text_box.get_or_insert_with(FloatingTextBox::default);
+                        shape_preset = None;
+                    }
+                    "prstGeom" if stack.iter().any(|item| item == "wsp") => {
+                        shape_preset = attribute(&start, b"prst");
                     }
                     "bodyPr" if stack.iter().any(|item| item == "wsp") => {
                         apply_text_box_insets(&start, text_box.as_mut(), paragraph.as_mut());
@@ -1311,7 +1342,37 @@ fn parse_document(
                     buffer.clear();
                     continue;
                 }
+                // A blank line may be written `<w:p/>`.
+                if name == "p"
+                    && paragraph.is_none()
+                    && stack.last().is_some_and(|parent| {
+                        matches!(
+                            parent.as_str(),
+                            "body" | "tc" | "txbxContent" | "sdtContent" | "hdr" | "ftr"
+                        )
+                    })
+                {
+                    let mut blank = Paragraph {
+                        style: styles.resolve(""),
+                        ..Paragraph::default()
+                    };
+                    blank.style.settle_indents();
+                    if !paragraph_context_stack.is_empty() {
+                        if let Some(text_box) = text_box.as_mut() {
+                            text_box.paragraphs.push(blank);
+                        }
+                    } else if let Some(cell) = cell.as_mut() {
+                        cell.paragraphs.push(blank);
+                    } else {
+                        blocks.push(Block::Paragraph(Box::new(blank)));
+                    }
+                    buffer.clear();
+                    continue;
+                }
                 match name.as_str() {
+                    "prstGeom" if stack.iter().any(|item| item == "wsp") => {
+                        shape_preset = attribute(&start, b"prst");
+                    }
                     "bodyPr" if stack.iter().any(|item| item == "wsp") => {
                         apply_text_box_insets(&start, text_box.as_mut(), paragraph.as_mut());
                     }
@@ -1531,6 +1592,14 @@ fn parse_document(
                         }
                         simple_page_field = false;
                     }
+                    // A shape's text box is taken where its text ends, so
+                    // one still here held no text.
+                    b"wsp" if text_box.is_some() && !text_box_has_content => {
+                        warnings.push(format!(
+                            "a shape without text ({}) is not drawn",
+                            shape_preset.as_deref().unwrap_or("custom outline")
+                        ));
+                    }
                     b"txbxContent" => {
                         if let Some((saved_paragraph, saved_run, saved_style, saved_style_id)) =
                             paragraph_context_stack.pop()
@@ -1692,17 +1761,38 @@ fn parse_document(
                             }
                             let mut resolved = styles.resolve(&style_id);
                             resolved.merge(&direct_paragraph_style);
+                            resolved.settle_indents();
+                            // Word puts a list's indents between the style's
+                            // and the paragraph's own, unless the list came
+                            // from the style.
+                            let mut own = direct_paragraph_style.clone();
+                            own.font_size = resolved.font_size;
+                            own.settle_indents();
+                            if finished.numbering_id.is_empty()
+                                && let Some(number_id) = resolved.numbering_id.clone()
+                            {
+                                finished.numbering_level = resolved
+                                    .numbering_level
+                                    .or_else(|| numbering.style_level(&number_id, &style_id))
+                                    .unwrap_or(0);
+                                finished.numbering_id = number_id;
+                                own.left_indent = resolved.left_indent;
+                                own.first_line_indent = resolved.first_line_indent;
+                            }
                             if let Some(level) =
                                 numbering.level(&finished.numbering_id, finished.numbering_level)
                             {
-                                if resolved.left_indent.is_none() {
+                                if own.left_indent.is_none() && level.left_indent.is_some() {
                                     resolved.left_indent = level.left_indent;
                                 }
-                                if resolved.first_line_indent.is_none() {
-                                    resolved.first_line_indent =
-                                        level.hanging_indent.map(|value| -value);
+                                if own.first_line_indent.is_none()
+                                    && level.first_line_indent.is_some()
+                                {
+                                    resolved.first_line_indent = level.first_line_indent;
                                 }
                             }
+                            finished.page_break_before =
+                                resolved.page_break_before.unwrap_or(false);
                             finished.style = resolved;
                             if !paragraph_context_stack.is_empty() {
                                 if let Some(text_box) = text_box.as_mut() {
@@ -1844,6 +1934,7 @@ fn parse_document(
         .first()
         .map(|section| section.setup.clone())
         .unwrap_or_else(|| page.clone());
+    join_paragraphs(&mut blocks);
     Ok(DocumentModel {
         page: initial_page,
         blocks,
@@ -1851,6 +1942,32 @@ fn parse_document(
         stories: HashMap::new(),
         warnings,
     })
+}
+
+/// Marks the paragraphs next to one another that share their shading,
+/// borders and indents: Word draws them as one block.
+fn join_paragraphs(blocks: &mut [Block]) {
+    let paragraph = |block: &Block| match block {
+        Block::Paragraph(paragraph) if paragraph.style.decorated() => Some(paragraph.style.clone()),
+        _ => None,
+    };
+    for index in 1..blocks.len() {
+        let (Some(above), Some(below)) = (paragraph(&blocks[index - 1]), paragraph(&blocks[index]))
+        else {
+            continue;
+        };
+        if above.same_decoration(&below) {
+            for (at, side) in [(index - 1, 1), (index, 0)] {
+                if let Block::Paragraph(paragraph) = &mut blocks[at] {
+                    if side == 0 {
+                        paragraph.joined.0 = true;
+                    } else {
+                        paragraph.joined.1 = true;
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn push_section_range(
@@ -1975,6 +2092,14 @@ fn apply_document_property(
                 parse_i64(attribute(start, b"bottom"), 1_440) as f64 / TWIPS_PER_POINT;
             page.margin_left = parse_i64(attribute(start, b"left"), 1_440) as f64 / TWIPS_PER_POINT;
         }
+        "docGrid" => {
+            page.line_grid = matches!(
+                attribute(start, b"type").as_deref(),
+                Some("lines" | "linesAndChars" | "snapToChars")
+            )
+            .then(|| parse_f64(attribute(start, b"linePitch"), 0.0) / TWIPS_PER_POINT)
+            .filter(|pitch| pitch.is_finite() && (1.0..=200.0).contains(pitch));
+        }
         "pStyle" => *style_id = attribute(start, b"val").unwrap_or_default(),
         "numId" if stack.iter().any(|item| item == "numPr") => {
             if let Some(paragraph) = paragraph.as_mut() {
@@ -1986,19 +2111,17 @@ fn apply_document_property(
                 paragraph.numbering_level = parse_i64(attribute(start, b"val"), 0).max(0) as usize;
             }
         }
-        "pageBreakBefore" => {
-            if let Some(paragraph) = paragraph.as_mut() {
-                paragraph.page_break_before = toggle_value(start);
-            }
-        }
         "rFonts" => {
             if let Some(run) = run.as_mut() {
                 apply_docx_run_fonts(run, start);
             }
         }
         "sz" if stack.iter().any(|item| item == "rPr") => {
+            let size = parse_i64(attribute(start, b"val"), 22) as f64 / 2.0;
             if let Some(run) = run.as_mut() {
-                run.font_size = parse_i64(attribute(start, b"val"), 22) as f64 / 2.0;
+                run.font_size = size;
+            } else if in_paragraph_mark(stack) {
+                paragraph_style.mark_size = Some(size);
             }
         }
         "b" if stack.iter().any(|item| item == "rPr") => {
@@ -2044,7 +2167,12 @@ fn apply_document_property(
             });
         }
         "spacing" => apply_style_property(start, name, stack, paragraph_style),
-        "ind" | "framePr" | "bidi" => apply_style_property(start, name, stack, paragraph_style),
+        _ if stack.last().is_some_and(|item| item == "pBdr") => {
+            apply_style_property(start, name, stack, paragraph_style);
+        }
+        "ind" | "framePr" | "bidi" | "snapToGrid" | "keepNext" | "pageBreakBefore" => {
+            apply_style_property(start, name, stack, paragraph_style)
+        }
         "tab" if stack.iter().any(|item| item == "tabs") => {
             apply_style_property(start, name, stack, paragraph_style);
         }
@@ -2115,12 +2243,13 @@ fn apply_document_property(
                 };
             }
         }
-        "shd" => {
-            if let (Some(cell), Some(fill)) = (cell.as_mut(), attribute(start, b"fill"))
-                && fill != "auto"
-            {
-                cell.fill = Some(color_from_hex(&fill, "#FFFFFF"));
+        "shd" if stack.last().is_some_and(|item| item == "tcPr") => {
+            if let (Some(cell), Some(fill)) = (cell.as_mut(), shading_fill(start)) {
+                cell.fill = Some(fill);
             }
+        }
+        "shd" if stack.last().is_some_and(|item| item == "pPr") => {
+            apply_style_property(start, name, stack, paragraph_style);
         }
         // An SVG picture's vector original (`asvg:svgBlip`, inside the
         // blip) wins over its PNG stand-in, as in Word.
