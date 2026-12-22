@@ -28,7 +28,7 @@ docsvg transform out/page-0001.svg --output examples/order-fulfillment.svg \
 
 ## 答えの出どころ
 
-答えは Claude（モデル `claude-opus-5-5`）が Claude Code のセッションで `prompt.md` に答えて書いたものです。レイアウトは Claude が決め、2つの手本の要素の書き方をくり返す短い補助スクリプトでマークアップを書きました。ラベルに重なった矢印を1本だけ後から動かしています。BPMN ファイルから変換したものではありません。ハッシュとこの説明は [`../provenance.json`](../provenance.json) に記録しています。
+答えは Claude が Claude Code のセッションで `prompt.md` に答えて書いたものです。レイアウトは Claude が決め、2つの手本の要素の書き方をくり返す短い補助スクリプトでマークアップを書きました。書いたあと、描画して確かめています。BPMN ファイルから変換したものではありません。ハッシュとこの説明は [`../provenance.json`](../provenance.json) に記録しています。
 
 AIが書いた SVG は、マークアップを読んでも分からない崩れ方をすることがあります。使う前に描画して確かめてください。サンプルのスクリプトもこの答えを同じ方法で確かめています。
 
