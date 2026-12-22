@@ -46,6 +46,7 @@ mod check;
 mod kinds;
 mod literals;
 mod model;
+mod remarks;
 mod revise;
 mod run;
 mod style;
@@ -56,6 +57,9 @@ pub use literals::number_literals;
 pub use model::{
     BUILT_IN_FIELDS, DECK_VERSION, DEFAULT_ALIGN_TOLERANCE, DEFAULT_CANVAS, DEFAULT_MARGIN, Deck,
     DeckPage, PageKind, RecordedAnswers,
+};
+pub use remarks::{
+    AnnotationRequests, LeftAnnotation, applied_annotations, requests_from_annotations,
 };
 pub use revise::{
     ElementChange, MAX_REVISION_REQUESTS, PageRevision, REVISION_FILE, REVISION_FORMAT,

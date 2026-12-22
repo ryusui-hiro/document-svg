@@ -118,7 +118,7 @@ total-note Ambiguous by text
   text matches 2 places
   candidate on page-0001: pdf-text-1-7
   candidate on page-0001: pdf-text-1-8</code></pre></div>
-<p>每条标注按最可靠的线索依次查找：指向单个对象的源 ID、来自源文件且文字或大小相同的元素 ID、文字，最后是区域内容完全没有变化时的位置。找到的标注会按新版本改写，并记录 <code>reanchored</code>；<code>orphaned</code> 和 <code>ambiguous</code> 的标注保持原样，留给人来重新放置。</p>
+<p>每条标注按最可靠的线索依次查找：指向单个对象的源 ID、来自源文件且文字或大小相同的元素 ID、文字，最后是区域内容完全没有变化时的位置。找到的标注会按新版本改写，并记录 <code>reanchored</code>；<code>orphaned</code> 和 <code>ambiguous</code> 的标注保持原样，留给人来重新放置。 文稿<a href="guide-approval-decks.html#revise-annotations">修订</a>之后，加上 <code>--revised DIR</code> 会略去该次修订已应用的标注。</p>
 <p><code>docsvg annotate merge notes.json --candidates run-2.json --output merged.json</code> 加入模型重新运行的结果，但不会覆盖人创建或已经决定的内容：不同的提议会带上 <code>conflictsWith</code> 并列添加。</p>
 <h2 id="ids">编号指向什么</h2>
 <div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>格式</th><th>源引用</th></tr></thead><tbody><tr><td data-label="格式">PDF</td><td data-label="源引用">页面，以及绘制所用的字体、图像或渐变。它们指向资源而不是具体的标记，所以不用于迁移。</td></tr><tr><td data-label="格式">PowerPoint</td><td data-label="源引用">形状名称和表格单元格。</td></tr><tr><td data-label="格式">Excel</td><td data-label="源引用">单元格（<code>Sheet1!B3</code>）、区域和对象名称。</td></tr><tr><td data-label="格式">Word</td><td data-label="源引用">仅表格单元格。</td></tr><tr><td data-label="格式">draw.io、Visio</td><td data-label="源引用">单元格和形状 ID。</td></tr><tr><td data-label="格式">DXF</td><td data-label="源引用">图层。</td></tr><tr><td data-label="格式">SVG 输入</td><td data-label="源引用">无：按位置定位。</td></tr></tbody></table></div>

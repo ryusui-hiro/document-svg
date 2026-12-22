@@ -207,6 +207,46 @@ docsvg compose deck deck.json --data data.json \
 
 需要增加或删除元素的意见不属于修订。没有用真实模型运行过：模型有多大比例只改指定的元素尚不清楚。
 
+### 从评审标注生成请求 {#revise-annotations}
+
+请求可以来自文稿文件上的[标注](annotations.md)，例如从[会议录像](meeting-remarks.md)导入、并由人在[会话](sessions.md)中批准的意见：
+
+```bash
+# Index the reviewed file, then turn what people accepted into requests
+docsvg manifest out/deck.pptx --output anchors/v1
+docsvg annotate revision-requests notes.json --manifest anchors/v1/manifest.json \
+  --deck out --output requests.json
+
+docsvg compose deck deck.json --data data.json \
+  --revise requests.json --from out --answers changes.json --output out-2
+
+# Carry over the annotations that were not applied
+docsvg manifest out-2/deck.pptx --output anchors/v2
+docsvg annotate reanchor notes.json --from anchors/v1/manifest.json \
+  --to anchors/v2/manifest.json --revised out-2 --output notes-v2.json
+```
+
+状态为 `accepted` 或 `corrected`、评审记录写明由谁决定、有评论，并且位置落在页面元素上的标注会成为请求。docsvg 自己不接受任何意见。应用之前请先阅读 `requests.json`：可以缩小 `elements` 的范围，或设置 `allow_field_changes`。没有成为请求的标注会连同原因一起列出：
+
+| 原因 | 情况 |
+|---|---|
+| `not-decided`、`rejected` | 还没有人决定，或已被拒绝 |
+| `no-name`、`no-remark` | 评审记录没有姓名，或没有评论 |
+| `not-found`、`no-element` | 在文件中找不到该位置，或该处没有元素 |
+| `whole-page` | 覆盖了页面的所有元素：请自行指定要修改的元素 |
+
+有已接受的标注未成为请求时，退出码为 1。交给模型的内容不包含人名。在 `deck.pptx` 中按形状名称查找元素；在 `deck.pdf` 以及单页的 SVG 或 PNG 中按位置查找。文件必须是 docsvg 写出的原文件：用 PowerPoint 重新保存后哈希会改变，因此会被拒绝。
+
+加上 `--revised` 后，已应用的标注不会进入新的标注文件；它们仍保留在旧文件和修改记录中。其他标注会保留评审状态一并转移。
+
+要用来源文档核对修订后文稿中的说法，请让模型以[有依据的回答](grounded-answers.md)的形式列出这些说法，然后运行：
+
+```bash
+docsvg annotate verify-answer claims.json --manifest anchors/source/manifest.json
+```
+
+docsvg 不会自行生成这份说法列表。
+
 ## Structured Outputs 与未验证的内容 {#unverified}
 
 visual spec 的 schema 使用 `oneOf`、带 `if` 的 `allOf`、`propertyNames`、以 id 为键的映射（`placement`、`assets`、主题的 `colors`）以及可省略的属性，而文档所述的 Structured Outputs strict 子集都不接受。要做成 strict schema，就得把每个映射改成数组，把每个可省略的属性改成可为 null 的必填项，等于要同步维护第二种格式。因此 docsvg 不使用 `strict` 请求 spec，由自己验证并重试；当 schema 中这些结构消失时会有测试失败，提醒重新考虑这个决定。以下内容没有用真实的模型或 API 验证：

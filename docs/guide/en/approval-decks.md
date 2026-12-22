@@ -207,6 +207,46 @@ Pages without a request are the earlier files, byte for byte. When a page is ref
 
 A remark that needs an element added or removed is not a revision. No real model was run: how often one keeps to the elements it was given is not known.
 
+### From review annotations {#revise-annotations}
+
+The requests can come from [annotations](annotations.md) on a file of the deck, such as the remarks of a [meeting recording](meeting-remarks.md) that a person approved in a [session](sessions.md):
+
+```bash
+# Index the reviewed file, then turn what people accepted into requests
+docsvg manifest out/deck.pptx --output anchors/v1
+docsvg annotate revision-requests notes.json --manifest anchors/v1/manifest.json \
+  --deck out --output requests.json
+
+docsvg compose deck deck.json --data data.json \
+  --revise requests.json --from out --answers changes.json --output out-2
+
+# Carry over the annotations that were not applied
+docsvg manifest out-2/deck.pptx --output anchors/v2
+docsvg annotate reanchor notes.json --from anchors/v1/manifest.json \
+  --to anchors/v2/manifest.json --revised out-2 --output notes-v2.json
+```
+
+An annotation becomes a request when its status is `accepted` or `corrected`, its review says by whom, it has a comment, and its place is on elements of the page. docsvg accepts nothing itself. Read `requests.json` before you apply it: you can narrow `elements` or set `allow_field_changes`. What makes no request is listed:
+
+| Reason | When |
+|---|---|
+| `not-decided`, `rejected` | No person decided yet, or a person rejected it |
+| `no-name`, `no-remark` | The review names nobody, or there is no comment |
+| `not-found`, `no-element` | Its place is not on the file, or no element is there |
+| `whole-page` | It covers every element of the page: name those to change yourself |
+
+The exit status is 1 when an accepted annotation is left. The names of people are not put in what the model receives. In `deck.pptx` the place is found by the names of the shapes; in `deck.pdf`, and in the SVG or PNG of one page, by the box. The file must be the one docsvg wrote: after PowerPoint saves it again, its hash differs and it is refused.
+
+`--revised` leaves the applied annotations out of the new sidecar; they stay in the old one and in the change record. The others keep their review.
+
+To check statements of the revised deck against a source document, have your model give them as a [grounded answer](grounded-answers.md) and run:
+
+```bash
+docsvg annotate verify-answer claims.json --manifest anchors/source/manifest.json
+```
+
+docsvg does not make that list of statements itself.
+
 ## Structured Outputs and what is not verified {#unverified}
 
 The visual spec schema uses `oneOf`, `allOf` with `if`, `propertyNames`, maps of ids (`placement`, `assets`, theme `colors`) and optional properties, none of which the documented strict subset of Structured Outputs takes. A strict schema would have to turn every map into a list and every optional property into a required nullable one, a second format to keep in step. docsvg therefore asks for the spec without `strict` and validates and retries itself; a test fails when the schema loses those constructs, so the decision is revisited. Not verified against a real model or API:

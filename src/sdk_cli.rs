@@ -86,7 +86,7 @@ pub fn manifest(cli: ManifestCli) -> anyhow::Result<()> {
 #[command(
     name = "docsvg annotate",
     about = "Check, resolve, draw and export annotations made on a document's manifest, without any model",
-    after_help = "Examples:\n  docsvg annotate validate notes.json --manifest anchors/report/manifest.json\n  docsvg annotate resolve notes.json --manifest anchors/report/manifest.json --json\n  docsvg annotate hit-test --manifest anchors/report/manifest.json --page page-0001 --x 120 --y 80\n  docsvg annotate overlay notes.json --manifest anchors/report/manifest.json --page page-0001 --output overlay.svg\n  docsvg annotate reanchor notes.json --from old/manifest.json --to new/manifest.json --output moved.json\n  docsvg annotate export notes.json --manifest anchors/report/manifest.json --format w3c --output notes.w3c.json\n  docsvg annotate verify-answer answer.json --manifest anchors/report/manifest.json --kept kept.json\n  docsvg annotate import-remarks remarks.json --frames frames.json --manifest anchors/deck/manifest.json --output remarks-annotations.json\n\nThe element indexes are read from beside the manifest (docsvg manifest --output).\nExit status 0 means valid or everything resolved, 1 means errors or unresolved\nannotations, 2 means a file could not be read."
+    after_help = "Examples:\n  docsvg annotate validate notes.json --manifest anchors/report/manifest.json\n  docsvg annotate resolve notes.json --manifest anchors/report/manifest.json --json\n  docsvg annotate hit-test --manifest anchors/report/manifest.json --page page-0001 --x 120 --y 80\n  docsvg annotate overlay notes.json --manifest anchors/report/manifest.json --page page-0001 --output overlay.svg\n  docsvg annotate reanchor notes.json --from old/manifest.json --to new/manifest.json --output moved.json\n  docsvg annotate revision-requests notes.json --manifest anchors/deck/manifest.json --deck out --output requests.json\n  docsvg annotate export notes.json --manifest anchors/report/manifest.json --format w3c --output notes.w3c.json\n  docsvg annotate verify-answer answer.json --manifest anchors/report/manifest.json --kept kept.json\n  docsvg annotate import-remarks remarks.json --frames frames.json --manifest anchors/deck/manifest.json --output remarks-annotations.json\n\nThe element indexes are read from beside the manifest (docsvg manifest --output).\nExit status 0 means valid or everything resolved, 1 means errors or unresolved\nannotations, 2 means a file could not be read."
 )]
 pub struct AnnotateCli {
     #[command(subcommand)]
@@ -164,6 +164,25 @@ enum AnnotateCommand {
         /// the others kept as they were for a person to place).
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// The folder of a revised approval deck that --to describes: the annotations its change record applied are left out.
+        #[arg(long, value_name = "DIR")]
+        revised: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Turn the annotations people accepted on a finished approval deck into the requests docsvg compose deck --revise takes. Nothing is accepted here; what makes no request is listed with the reason.
+    RevisionRequests {
+        sidecar: PathBuf,
+        /// Manifest of the annotated file of the deck (deck.pptx, deck.pdf or one page).
+        #[arg(long)]
+        manifest: PathBuf,
+        /// The folder docsvg compose deck wrote.
+        #[arg(long, value_name = "DIR")]
+        deck: PathBuf,
+        /// Write the requests here, for a person to read before they are applied.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Print the requests and what is left as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -221,6 +240,15 @@ enum AnnotateCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+fn refused(folder: &Path, rejected: &document_svg::visual_spec::Rejected) -> anyhow::Error {
+    let problems: Vec<String> = rejected
+        .diagnostics
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    anyhow::anyhow!("{}: {}", folder.display(), problems.join("; "))
 }
 
 pub fn annotate(cli: AnnotateCli) -> anyhow::Result<()> {
@@ -429,11 +457,23 @@ pub fn annotate(cli: AnnotateCli) -> anyhow::Result<()> {
             from,
             to,
             output,
+            revised,
             json,
         } => {
-            let set = read_set(&sidecar)?;
+            let mut set = read_set(&sidecar)?;
             let (old_manifest, old_indexes) = read_manifest(&from)?;
             let (new_manifest, new_indexes) = read_manifest(&to)?;
+            if let Some(revised) = &revised {
+                let applied = document_svg::deck::applied_annotations(revised, &new_manifest)
+                    .map_err(|rejected| refused(revised, &rejected))?;
+                set.annotations.retain(|annotation| {
+                    let done = applied.contains(&annotation.id);
+                    if done {
+                        eprintln!("{} applied in {}", annotation.id, revised.display());
+                    }
+                    !done
+                });
+            }
             let results = sdk::reanchor_all(
                 &set,
                 (&old_manifest, &old_indexes),
@@ -476,6 +516,52 @@ pub fn annotate(cli: AnnotateCli) -> anyhow::Result<()> {
             if results
                 .iter()
                 .any(|result| result.status != ResolutionStatus::Resolved)
+            {
+                std::process::exit(1);
+            }
+        }
+        AnnotateCommand::RevisionRequests {
+            sidecar,
+            manifest,
+            deck,
+            output,
+            json,
+        } => {
+            let set = read_set(&sidecar)?;
+            let (manifest, indexes) = read_manifest(&manifest)?;
+            let made =
+                document_svg::deck::requests_from_annotations(&deck, &set, &manifest, &indexes)
+                    .map_err(|rejected| refused(&deck, &rejected))?;
+            let requests = &made.revision.requests;
+            if !requests.is_empty() {
+                write_json(&output, &made.revision)?;
+            }
+            if json {
+                print_json(&made)?;
+            } else {
+                for request in requests {
+                    println!(
+                        "request {} on page {} for {} (accepted by {})",
+                        request.id,
+                        request.page,
+                        request.elements.join(", "),
+                        request.accepted_by
+                    );
+                }
+                for annotation in &made.left {
+                    println!(
+                        "left {} ({}): {}",
+                        annotation.id, annotation.reason, annotation.message
+                    );
+                }
+            }
+            if requests.is_empty() {
+                bail!("no accepted annotation makes a request; nothing was written");
+            }
+            if made
+                .left
+                .iter()
+                .any(document_svg::deck::LeftAnnotation::accepted)
             {
                 std::process::exit(1);
             }

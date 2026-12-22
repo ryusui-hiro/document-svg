@@ -118,7 +118,7 @@ total-note Ambiguous by text
   text matches 2 places
   candidate on page-0001: pdf-text-1-7
   candidate on page-0001: pdf-text-1-8</code></pre></div>
-<p>各注釈は、確かな手がかりから順に探します。1 つの対象を指す元文書 ID、元文書由来で文字列や大きさが同じ要素 ID、文字列、最後に領域内が何も変わっていない場合の位置です。見つかった注釈は新しい版向けに書き換えて <code>reanchored</code> を記録します。<code>orphaned</code> と <code>ambiguous</code> の注釈は、人が置き直せるように元のまま残します。</p>
+<p>各注釈は、確かな手がかりから順に探します。1 つの対象を指す元文書 ID、元文書由来で文字列や大きさが同じ要素 ID、文字列、最後に領域内が何も変わっていない場合の位置です。見つかった注釈は新しい版向けに書き換えて <code>reanchored</code> を記録します。<code>orphaned</code> と <code>ambiguous</code> の注釈は、人が置き直せるように元のまま残します。 デッキを<a href="guide-approval-decks.html#revise-annotations">改訂</a>したあとは、<code>--revised DIR</code> を付けると、反映済みの注釈を除いて移せます。</p>
 <p><code>docsvg annotate merge notes.json --candidates run-2.json --output merged.json</code> は、人が作った注釈や判断を上書きせずにモデルの再実行結果を加えます。内容が異なる提案は <code>conflictsWith</code> を付けて隣に追加します。</p>
 <h2 id="ids">ID が指すもの</h2>
 <div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>形式</th><th>元文書への参照</th></tr></thead><tbody><tr><td data-label="形式">PDF</td><td data-label="元文書への参照">ページと、描画に使ったフォント・画像・シェーディング。対象そのものではなく資源を指すので、引き継ぎには使いません。</td></tr><tr><td data-label="形式">PowerPoint</td><td data-label="元文書への参照">図形名と表のセル。</td></tr><tr><td data-label="形式">Excel</td><td data-label="元文書への参照">セル（<code>Sheet1!B3</code>）、範囲、オブジェクト名。</td></tr><tr><td data-label="形式">Word</td><td data-label="元文書への参照">表のセルのみ。</td></tr><tr><td data-label="形式">draw.io、Visio</td><td data-label="元文書への参照">セルと図形の ID。</td></tr><tr><td data-label="形式">DXF</td><td data-label="元文書への参照">レイヤー。</td></tr><tr><td data-label="形式">SVG 入力</td><td data-label="元文書への参照">なし。位置で特定します。</td></tr></tbody></table></div>

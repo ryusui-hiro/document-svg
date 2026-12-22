@@ -168,7 +168,7 @@ total-note Ambiguous by text
   candidate on page-0001: pdf-text-1-8
 ```
 
-Each annotation is looked for by the most reliable evidence first: source ids that name one object, element ids that are the source's own with the same text or size, the text, and last the geometry when nothing in the region changed. Resolved annotations are rewritten for the new revision with a `reanchored` record; orphaned and ambiguous ones are kept as they were for a person to place.
+Each annotation is looked for by the most reliable evidence first: source ids that name one object, element ids that are the source's own with the same text or size, the text, and last the geometry when nothing in the region changed. Resolved annotations are rewritten for the new revision with a `reanchored` record; orphaned and ambiguous ones are kept as they were for a person to place. After a deck was [revised](approval-decks.md#revise-annotations), `--revised DIR` leaves out the annotations that revision applied.
 
 `docsvg annotate merge notes.json --candidates run-2.json --output merged.json` adds a model's re-run without overwriting what a person made or decided: a differing proposal is added beside it with `conflictsWith`.
 

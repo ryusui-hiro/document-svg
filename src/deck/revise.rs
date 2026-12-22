@@ -173,18 +173,15 @@ struct Base {
     report_sha256: String,
 }
 
-fn read_base_file(path: &Path) -> Result<Vec<u8>, Rejected> {
+pub(super) fn read_base_file(path: &Path) -> Result<Vec<u8>, Rejected> {
     crate::convert::read_limited_file(path, MAX_BASE_FILE_BYTES, "file of the finished deck")
         .map_err(|problem| failure("invalid-base", format!("{}: {problem}", path.display())))
 }
 
-/// Reads the finished deck in `folder` and draws it again. Every page must
-/// come out as it is there: with other data, another deck file or another
-/// docsvg, pages nobody asked to change would change too.
-fn read_base(deck: &Deck, base: &Path, data: &DataSet, folder: &Path) -> Result<Base, Rejected> {
-    let prepared = prepare(deck, base, data)?;
-    let report_bytes = read_base_file(&folder.join(REPORT_FILE))?;
-    let report: Value = serde_json::from_slice(&report_bytes).map_err(|problem| {
+/// The report of the finished deck in `folder`, and its bytes.
+pub(super) fn read_report(folder: &Path) -> Result<(Value, Vec<u8>), Rejected> {
+    let bytes = read_base_file(&folder.join(REPORT_FILE))?;
+    let report: Value = serde_json::from_slice(&bytes).map_err(|problem| {
         failure(
             "invalid-base",
             format!("{REPORT_FILE} of the finished deck is not JSON: {problem}"),
@@ -199,6 +196,15 @@ fn read_base(deck: &Deck, base: &Path, data: &DataSet, folder: &Path) -> Result<
             ),
         ));
     }
+    Ok((report, bytes))
+}
+
+/// Reads the finished deck in `folder` and draws it again. Every page must
+/// come out as it is there: with other data, another deck file or another
+/// docsvg, pages nobody asked to change would change too.
+fn read_base(deck: &Deck, base: &Path, data: &DataSet, folder: &Path) -> Result<Base, Rejected> {
+    let prepared = prepare(deck, base, data)?;
+    let (report, report_bytes) = read_report(folder)?;
     let listed: Vec<&str> = report["pages"]
         .as_array()
         .into_iter()
