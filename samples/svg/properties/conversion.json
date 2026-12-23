@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "source": "samples/source/sample.properties",
   "source_format": "properties",
   "output_directory": "samples/svg/properties",

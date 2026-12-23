@@ -632,7 +632,7 @@ dependencies = [
 
 [[package]]
 name = "document-svg"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "document-svg-node"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "document-svg",
  "napi",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "document-svg-python"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "document-svg",
  "pyo3",
@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "document-svg-wasm"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "console_error_panic_hook",
  "document-svg",
