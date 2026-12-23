@@ -445,7 +445,8 @@ the [cloud architecture guide](docs/CLOUD_ARCHITECTURE.md) and the
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full checks, and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the converter is put
-together. Release steps are in [docs/PUBLISHING.md](docs/PUBLISHING.md) and
+together. Trying the GPT-6.3 Astra flows on the real API is in
+[docs/LIVE_CONFORMANCE.md](docs/LIVE_CONFORMANCE.md). Release steps are in [docs/PUBLISHING.md](docs/PUBLISHING.md) and
 changes in the [changelog](CHANGELOG.md).
 
 ## License

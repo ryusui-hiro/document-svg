@@ -756,11 +756,19 @@ fn fake_video_read_calls_become_findings_that_a_new_revision_refuses() {
     assert_eq!(outputs.len(), 2);
     for (output, frames) in outputs.iter().zip([4, 5]) {
         assert_eq!(output["type"], "video_read_call_output");
-        let parts = output["output"].as_array().unwrap();
-        assert_eq!(parts[0]["type"], "input_text");
-        assert_eq!(parts.len(), 1 + frames, "{}", parts[0]["text"]);
-        assert!(parts[1..].iter().all(|part| part["type"] == "input_image"));
+        assert_eq!(output["execution"], "client");
+        assert_eq!(output["status"], "completed");
+        let shown = output["output"]["frames"].as_array().unwrap();
+        assert_eq!(shown.len(), frames);
+        assert!(shown.iter().all(|frame| {
+            frame["image_url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        }));
+        assert!(output["output"].get("audio").is_none());
     }
+    assert_eq!(answer["report"][0]["images_sent"], 4);
     let records: Vec<Value> = answer["video_records"]
         .as_array()
         .unwrap()
@@ -777,6 +785,19 @@ fn fake_video_read_calls_become_findings_that_a_new_revision_refuses() {
             .collect::<Vec<_>>(),
         [0.5, 0.6, 0.7, 0.8, 0.9]
     );
+    // Each frame is sent with the second its record has.
+    for (output, record) in outputs.iter().zip(&records) {
+        let seconds = |frames: &Value| -> Vec<f64> {
+            let frames = frames.as_array().unwrap().iter();
+            frames
+                .map(|frame| frame["timestamp_seconds"].as_f64().unwrap())
+                .collect()
+        };
+        assert_eq!(
+            seconds(&output["output"]["frames"]),
+            seconds(&record["frames"])
+        );
+    }
     // The same call sent again is answered from the log, not run again.
     let again = bridge.ask(&json!({"op": "call", "items": [calls[0]]}));
     assert_eq!(again["report"][0]["status"], "replayed");
@@ -907,4 +928,65 @@ fn fake_video_read_calls_become_findings_that_a_new_revision_refuses() {
     );
     let answer: Value = serde_json::from_str(&ok(&output)).unwrap();
     assert_eq!(answer["merged"]["updated"], json!(["fade"]));
+}
+
+#[test]
+fn a_bridge_answers_metadata_modalities_and_reads_it_cannot_give() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = folder.path();
+    let scene = "tests/fixtures/code-media-lighthouse.svg";
+    std::fs::copy(repository().join(scene), work.join("beep.svg")).unwrap();
+    let mut bridge = Bridge::start(work, &["--send-images", "--send-audio"]);
+    let video = bridge.ask(&json!({"op": "video", "path": "beep.svg"}))["video"].clone();
+    assert_eq!(video["has_audio"], true, "{video}");
+    let id = &video["video_id"];
+    let read = |call_id: &str, end: f64, modalities: Value| {
+        json!({"type": "video_read_call", "call_id": call_id, "execution": "client", "video_id": id,
+               "start_seconds": 0.25, "end_seconds": end, "modalities": modalities,
+               "frames": {"fps": 4, "size": {"width": 64, "height": 64}}, "compression": 0.05})
+    };
+    let answer = bridge.ask(&json!({"op": "call", "items": [
+        {"type": "video_metadata_call", "call_id": "meta", "execution": "client", "video_id": id},
+        read("both", 0.75, json!(["frames", "audio"])),
+        read("sound", 0.75, json!(["audio"])),
+        read("late", 1e6, json!(["frames"])),
+    ]}));
+    let input = answer["input"].as_array().unwrap();
+    assert_eq!(input[0]["type"], "video_metadata_call_output");
+    assert_eq!(
+        input[0]["output"],
+        json!({"duration_seconds": video["duration_seconds"], "width": video["width"],
+               "height": video["height"], "source_fps": video["source_fps"], "has_audio": true})
+    );
+    let both = &input[1]["output"];
+    assert_eq!(both["frames"].as_array().unwrap().len(), 2);
+    assert_eq!(both["audio"]["start_seconds"], 0.25);
+    assert!(
+        both["audio"]["audio_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:audio/wav;base64,")
+    );
+    assert_eq!(answer["report"][1]["audio_sent"], 1);
+    assert!(input[2]["output"].get("frames").is_none());
+    assert!(input[2]["output"]["audio"].is_object());
+    // A read that cannot be answered is still completed, with the reason.
+    assert_eq!(input[3]["status"], "completed");
+    assert!(
+        input[3]["output"]
+            .as_str()
+            .unwrap()
+            .starts_with("docsvg tool error: ")
+    );
+    bridge.stop();
+
+    let mut quiet = Bridge::start(work, &[]);
+    quiet.ask(&json!({"op": "video", "path": "beep.svg"}));
+    let kept = quiet
+        .ask(&json!({"op": "call", "items": [read("both", 0.75, json!(["frames", "audio"]))]}));
+    let said = kept["input"][0]["output"].as_str().unwrap();
+    assert!(said.contains("--send-images"), "{said}");
+    assert_eq!(kept["report"][0]["kept_back"], 3);
+    assert!(kept["video_records"][0]["record"]["frames"].is_array());
+    quiet.stop();
 }

@@ -59,7 +59,7 @@ print(response.output_text)
 | 提供的工具 | 只有只读工具（`read_pages`、`check_svg`、`render_svg`、`library_search` 以及其他标为只读的工具） | 会写入的工具用 `--allow-tool NAME` |
 | 结果中的文字 | 发送；除非模型要求其他 `max_tokens`，`read_pages` 在估计 20,000 个 token 处停止 | `--max-output-tokens N`（默认 100,000）：更大的输出会被替换为请求减少内容的说明 |
 | 图片（`render_svg`、`play_media` 的帧） | 留在本机；模型读到一行写明类型和大小的说明 | `--send-images` 以 `input_image` 发送 |
-| 声音（`read_motion_video` 的 WAV） | 留在本机 | `--send-audio` 以 `input_audio` 发送 WAV |
+| 声音（`read_motion_video` 的 WAV） | 留在本机 | `--send-audio` 发送 WAV：在 `video_read_call_output` 中为 `output.audio`，在函数输出中为 `input_audio` |
 | 每个输出的大小 | 在 `report` 中：`estimated_tokens`（字符数 / 3）、`characters`、`pages`、`images_sent`、`image_bytes_sent`、`audio_sent`、`audio_bytes_sent`、`kept_back`、`kept_back_bytes` | |
 
 默认值远低于 GPT-6.3 Astra 请求按更高费率计费的 272K 输入 token，但计算的是整个对话：请留意总量。
@@ -126,13 +126,14 @@ docsvg mcp: Streamable HTTP at http://127.0.0.1:8765/mcp
 
 ## 尚未验证的内容 {#unverified}
 
-以下内容根据公开的说明编写，并在不使用 API 密钥和网络的情况下，用录制的对话和本机 HTTP 客户端做了检查：
+以下内容根据公开的说明编写，并在不使用 API 密钥和网络的情况下，用录制的对话和本机 HTTP 客户端做了检查。仓库中有一套工具，可用你自己的密钥在真实 API 上试验（[运行方法](https://github.com/ryusui-hiro/document-svg/blob/main/docs/LIVE_CONFORMANCE.md)）；目前还没有用密钥运行的记录：
 
 - Responses API 是否会把 MCP 工具结果中的图片（`render_svg`）交给模型，还是只交文字。
 - Secure MCP Tunnel 的提供情况、价格、数据保留，以及它发送的 `Host` 和 `Origin`。
 - Agents API 是否接受相同的函数工具定义，以及函数工具数量和大小的上限。
 - `function_call_output` 中的 `input_image`（`--send-images`）是根据 API 参考编写的，没有发送给 API。
-- `video_read_call`、`video_read_call_output` 项和 `input_audio` 部分（`--send-audio`）的形状；参见[把 SVG 动效作为视频给模型看](video-read.md#unverified)。
+- `function_call_output` 中的 `input_audio`（`--send-audio`）：API 参考在此只列出文字、图片和文件，没有声音。
+- API 是否按其指南所示的形状发送和接受视频项；参见[把 SVG 动效作为视频给模型看](video-read.md#unverified)。
 
 ## 注意事项 {#pitfalls}
 

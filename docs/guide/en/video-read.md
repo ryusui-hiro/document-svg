@@ -112,11 +112,13 @@ The [function-tool bridge](responses-api.md) answers `video_read_call` items:
 video = ask({"op": "video", "path": "logo.svg", "motion_path": "logo.motion.json"})["video"]
 # Give video["video_id"] and the metadata to the model; then, for each answer:
 answer = ask({"op": "call", "items": output})
-conversation += answer["input"]          # video_read_call_output items
+conversation += answer["input"]          # video_read_call_output and video_metadata_call_output items
 records += answer.get("video_records", [])
 ```
 
-Start it with `docsvg mcp --transport responses --send-images` so the frames go as `input_image` parts, and `--send-audio` for the WAV as an `input_audio` part; without them they stay behind, as for every tool. A `video_read_call` that names a `video_id` the bridge did not register is listed in `ignored` and left to your app. With `--call-log`, a call resent after a timeout is answered from the log, not drawn again. `video_records` holds each read's record, for `docsvg motion findings`.
+Start it with `docsvg mcp --transport responses --send-images` so the frames are sent, and `--send-audio` for the sound; without them they stay behind, as for every tool, and the output is a line saying so.
+
+The answer has the shape of OpenAI's guide: `output.frames` lists `timestamp_seconds` and `image_url` (a PNG data URL), and `output.audio` holds `start_seconds` and `audio_url` (a WAV data URL). `modalities` in the call decides which of the two are returned. A read that cannot be answered is still `completed`, with the reason as a string. A `video_metadata_call` is answered with the length, size, frame rate and whether there is sound. A `video_read_call` that names a `video_id` the bridge did not register is listed in `ignored` and left to your app. With `--call-log`, a call resent after a timeout is answered from the log, not drawn again. `video_records` holds each read's record, for `docsvg motion findings`.
 
 ## From Rust and over MCP {#api}
 
@@ -136,13 +138,13 @@ let read = source.read(&request, &VideoLimits::default(), &Cancel::new())?;
 
 ## What is not verified {#unverified}
 
-This was built from the published description of `video_read` and checked with recorded fake calls, without an API key or a network:
+This was built from the published description of `video_read` and checked with fake calls written in its shape, without an API key or a network. The repository has a kit that tries it on the real API with your own key ([how to run it](https://github.com/ryusui-hiro/document-svg/blob/main/docs/LIVE_CONFORMANCE.md)); no run with a key has been recorded yet:
 
-- The exact JSON of a client-executed `video_read_call` and of its output item (here `video_read_call` with `call_id`, `video_id`, `start_seconds`, `end_seconds` and `frames` on the item or in `arguments`, answered by `video_read_call_output`), the image format and largest size it takes, and how many frames one output may hold.
+- That the API sends and takes the items as its guide shows them. The guide gives no example of `frames.crop` (docsvg reads `{x, y, width, height}` and `[x, y, width, height]`) or of the `video_metadata_call` item (docsvg expects `call_id` and `video_id`).
+- How many frames one output may hold.
 - The highest frame rate and shortest interval the reader asks for, and whether frames at uneven intervals are accepted.
 - Whether a `video_id` with no video file behind it, described by metadata alone, is accepted.
 - How precisely the model's times in its findings match frame times.
-- `input_audio` parts with WAV in a tool output (`--send-audio`).
 
 ## Pitfalls {#pitfalls}
 

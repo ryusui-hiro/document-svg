@@ -112,11 +112,13 @@ docsvg motion findings logo.svg logo.motion.json --findings findings.json \
 video = ask({"op": "video", "path": "logo.svg", "motion_path": "logo.motion.json"})["video"]
 # video["video_id"] とメタデータをモデルに渡し、応答ごとに:
 answer = ask({"op": "call", "items": output})
-conversation += answer["input"]          # video_read_call_output 項目
+conversation += answer["input"]          # video_read_call_output と video_metadata_call_output の項目
 records += answer.get("video_records", [])
 ```
 
-フレームを `input_image` として送るには `docsvg mcp --transport responses --send-images`、WAV を `input_audio` として送るには `--send-audio` で起動します。付けなければ、ほかのツールと同じく手元に残ります。橋渡しが登録していない `video_id` の `video_read_call` は `ignored` に入れ、アプリに任せます。`--call-log` があれば、タイムアウト後に送り直された呼び出しはログから答え、描き直しません。`video_records` には各読み取りの記録が入り、`docsvg motion findings` に渡せます。
+フレームを送るには `docsvg mcp --transport responses --send-images`、音声を送るには `--send-audio` で起動します。付けなければ、ほかのツールと同じく手元に残り、その旨を書いた 1 行を返します。
+
+答えは OpenAI のガイドの形です。`output.frames` に `timestamp_seconds` と `image_url`（PNG のデータ URL）、`output.audio` に `start_seconds` と `audio_url`（WAV のデータ URL）が入ります。どちらを返すかは、呼び出しの `modalities` で決まります。読めないときも `completed` とし、理由を文字列で返します。`video_metadata_call` には、長さ・大きさ・fps・音声の有無を返します。橋渡しが登録していない `video_id` の `video_read_call` は `ignored` に入れ、アプリに任せます。`--call-log` があれば、タイムアウト後に送り直された呼び出しはログから答え、描き直しません。`video_records` には各読み取りの記録が入り、`docsvg motion findings` に渡せます。
 
 ## Rust と MCP から {#api}
 
@@ -136,13 +138,13 @@ let read = source.read(&request, &VideoLimits::default(), &Cancel::new())?;
 
 ## 確かめていないこと {#unverified}
 
-`video_read` の公開説明から作り、記録したフェイクの呼び出しで確かめました。API キーもネットワークも使っていません。
+`video_read` の公開説明から作り、その形で書いたフェイクの呼び出しで確かめました。API キーもネットワークも使っていません。自分のキーで実 API を試すキットがリポジトリにあります（[実行方法](https://github.com/ryusui-hiro/document-svg/blob/main/docs/LIVE_CONFORMANCE.md)）。キーを使った実行の記録はまだありません。
 
-- client 実行の `video_read_call` とその出力項目の正確な JSON（ここでは `call_id`・`video_id`・`start_seconds`・`end_seconds`・`frames` を項目そのものか `arguments` に持つ `video_read_call` に、`video_read_call_output` で答える形）、受け付ける画像形式と最大サイズ、1 回の出力に入れられるフレーム数。
+- API がガイドのとおりの項目を送り、受け取るか。ガイドには `frames.crop` の例（docsvg は `{x, y, width, height}` と `[x, y, width, height]` を読みます）と、`video_metadata_call` の例（docsvg は `call_id` と `video_id` を読みます）がありません。
+- 1 回の出力に入れられるフレーム数。
 - 読み手が求める最大 fps と最小区間、フレーム間隔が一定でない返し方を受け付けるか。
 - 実体の動画ファイルがなく、メタデータだけで表す `video_id` を受け付けるか。
 - 指摘に付く時刻がフレーム時刻とどれだけ合うか。
-- ツール出力の WAV の `input_audio`（`--send-audio`）。
 
 ## つまずきやすい点 {#pitfalls}
 
