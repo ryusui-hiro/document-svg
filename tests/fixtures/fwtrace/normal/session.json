@@ -16,7 +16,7 @@
   "source": {
     "path": "plot.svg",
     "sha256": "0368f9ec22ae4ae88be14ef2b66ab331229b4c11bd63566d414727565f226eaf",
-    "rendition": "rend-af91299e29c6b6cd"
+    "rendition": "rend-10cd81373eda4cfe"
   },
   "geometry": {
     "frame_id": "plotter",
