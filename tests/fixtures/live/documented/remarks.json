@@ -1,0 +1,665 @@
+{
+ "format": "document-svg/live-cassette",
+ "version": "1.0",
+ "origin": "documented",
+ "about": "Written by hand from OpenAI's published guides on 2026-12-23. No API was called: this shows that docsvg reads the documented items, not that the API sends them.",
+ "date": "2026-12-23",
+ "model": "gpt-6.3-astra",
+ "docsvg": null,
+ "flow": "remarks",
+ "score": {
+  "right": 5,
+  "total": 5
+ },
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "include": [
+      "reasoning.encrypted_content"
+     ],
+     "max_output_tokens": 16000,
+     "tools": [
+      {
+       "type": "video_read",
+       "execution": "client"
+      }
+     ],
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "meeting_remarks",
+       "strict": true,
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/meeting-remarks.schema.json",
+        "title": "docsvg meeting remark candidates",
+        "description": "What a model that watched and listened to a meeting recording proposes about a document shown in it: each remark with its stretch of the recording, a summary, the words it points at and the pages the model thinks were on screen. docsvg annotate import-remarks decides the page from the recording's frames and the place from the quote; the model's page numbers are only compared with them. Every field is required and optional ones are null, with no pattern or length keywords, so the schema can serve Structured Outputs in strict mode; whether a given model accepts it has not been verified. document, recording and origin are filled in by the caller, not the model.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "schema",
+         "schemaVersion",
+         "document",
+         "recording",
+         "origin",
+         "remarks"
+        ],
+        "properties": {
+         "schema": {
+          "type": "string",
+          "enum": [
+           "document-svg/meeting-remarks"
+          ]
+         },
+         "schemaVersion": {
+          "type": "string",
+          "enum": [
+           "1.0"
+          ]
+         },
+         "document": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "documentId",
+           "revision"
+          ],
+          "properties": {
+           "documentId": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "description": "The manifest's documentId; null for the document given."
+           },
+           "revision": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "description": "The sourceSha256 of the revision shown in the meeting."
+           }
+          }
+         },
+         "recording": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "sha256",
+           "durationSeconds"
+          ],
+          "properties": {
+           "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the recording file, 64 hex digits. The recording itself is never read into a sidecar."
+           },
+           "durationSeconds": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          }
+         },
+         "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "provider",
+           "model",
+           "runId",
+           "promptVersion"
+          ],
+          "properties": {
+           "provider": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "model": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "runId": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "promptVersion": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         },
+         "remarks": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "id",
+            "startSeconds",
+            "endSeconds",
+            "summary",
+            "quote",
+            "pages",
+            "observation",
+            "revision",
+            "confidence"
+           ],
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "startSeconds": {
+             "type": "number",
+             "description": "Seconds from the start of the recording."
+            },
+            "endSeconds": {
+             "type": "number",
+             "description": "Not before startSeconds."
+            },
+            "summary": {
+             "type": "string",
+             "description": "What was said, in a sentence. Not a transcript."
+            },
+            "quote": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "The words on the page the remark is about, exactly as shown; null when it points at no words."
+            },
+            "pages": {
+             "type": "array",
+             "items": {
+              "type": "integer"
+             },
+             "description": "Physical page numbers from 1 the model thinks were on screen. Only compared with what the frames show."
+            },
+            "observation": {
+             "type": "string",
+             "enum": [
+              "observed",
+              "inferred"
+             ],
+             "description": "observed: heard and seen in the recording; inferred: concluded from it."
+            },
+            "revision": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "The sourceSha256 this remark is about when it differs from document.revision (an earlier version shown or discussed)."
+            },
+            "confidence": {
+             "type": [
+              "number",
+              "null"
+             ],
+             "description": "As the model gives it; not a probability."
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "input": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "input_video_reference",
+         "execution": "client",
+         "video_id": "video_0001"
+        },
+        {
+         "type": "input_text",
+         "text": "This is a 20.0 s recording of a review of a three-page deck. There is no sound; what people say is in the captions below the page. Watch it with video_read and list every remark: when its caption is shown, what was said in one sentence, the exact words on the page it points at, copied, and the page number. observation is 'observed'. Leave document, recording and origin with empty strings and nulls where allowed; the app fills them in."
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0004",
+     "object": "response",
+     "created_at": 0,
+     "status": "completed",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [
+      {
+       "type": "reasoning",
+       "id": "rs_0001",
+       "summary": [],
+       "encrypted_content": "[removed]"
+      },
+      {
+       "type": "video_read_call",
+       "id": "vrc_0002",
+       "call_id": "call_0003",
+       "execution": "client",
+       "status": "completed",
+       "video_id": "video_0001",
+       "start_seconds": 0,
+       "end_seconds": 20,
+       "modalities": [
+        "frames"
+       ],
+       "frames": {
+        "fps": 1,
+        "size": {
+         "width": 768,
+         "height": 512
+        }
+       },
+       "compression": 0.05
+      }
+     ],
+     "usage": {
+      "input_tokens": 2000,
+      "output_tokens": 300,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 2300
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "include": [
+      "reasoning.encrypted_content"
+     ],
+     "max_output_tokens": 16000,
+     "tools": [
+      {
+       "type": "video_read",
+       "execution": "client"
+      }
+     ],
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "meeting_remarks",
+       "strict": true,
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/meeting-remarks.schema.json",
+        "title": "docsvg meeting remark candidates",
+        "description": "What a model that watched and listened to a meeting recording proposes about a document shown in it: each remark with its stretch of the recording, a summary, the words it points at and the pages the model thinks were on screen. docsvg annotate import-remarks decides the page from the recording's frames and the place from the quote; the model's page numbers are only compared with them. Every field is required and optional ones are null, with no pattern or length keywords, so the schema can serve Structured Outputs in strict mode; whether a given model accepts it has not been verified. document, recording and origin are filled in by the caller, not the model.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "schema",
+         "schemaVersion",
+         "document",
+         "recording",
+         "origin",
+         "remarks"
+        ],
+        "properties": {
+         "schema": {
+          "type": "string",
+          "enum": [
+           "document-svg/meeting-remarks"
+          ]
+         },
+         "schemaVersion": {
+          "type": "string",
+          "enum": [
+           "1.0"
+          ]
+         },
+         "document": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "documentId",
+           "revision"
+          ],
+          "properties": {
+           "documentId": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "description": "The manifest's documentId; null for the document given."
+           },
+           "revision": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "description": "The sourceSha256 of the revision shown in the meeting."
+           }
+          }
+         },
+         "recording": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "sha256",
+           "durationSeconds"
+          ],
+          "properties": {
+           "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the recording file, 64 hex digits. The recording itself is never read into a sidecar."
+           },
+           "durationSeconds": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          }
+         },
+         "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "provider",
+           "model",
+           "runId",
+           "promptVersion"
+          ],
+          "properties": {
+           "provider": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "model": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "runId": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "promptVersion": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         },
+         "remarks": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "id",
+            "startSeconds",
+            "endSeconds",
+            "summary",
+            "quote",
+            "pages",
+            "observation",
+            "revision",
+            "confidence"
+           ],
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "startSeconds": {
+             "type": "number",
+             "description": "Seconds from the start of the recording."
+            },
+            "endSeconds": {
+             "type": "number",
+             "description": "Not before startSeconds."
+            },
+            "summary": {
+             "type": "string",
+             "description": "What was said, in a sentence. Not a transcript."
+            },
+            "quote": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "The words on the page the remark is about, exactly as shown; null when it points at no words."
+            },
+            "pages": {
+             "type": "array",
+             "items": {
+              "type": "integer"
+             },
+             "description": "Physical page numbers from 1 the model thinks were on screen. Only compared with what the frames show."
+            },
+            "observation": {
+             "type": "string",
+             "enum": [
+              "observed",
+              "inferred"
+             ],
+             "description": "observed: heard and seen in the recording; inferred: concluded from it."
+            },
+            "revision": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "The sourceSha256 this remark is about when it differs from document.revision (an earlier version shown or discussed)."
+            },
+            "confidence": {
+             "type": [
+              "number",
+              "null"
+             ],
+             "description": "As the model gives it; not a probability."
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "input": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "input_video_reference",
+         "execution": "client",
+         "video_id": "video_0001"
+        },
+        {
+         "type": "input_text",
+         "text": "This is a 20.0 s recording of a review of a three-page deck. There is no sound; what people say is in the captions below the page. Watch it with video_read and list every remark: when its caption is shown, what was said in one sentence, the exact words on the page it points at, copied, and the page number. observation is 'observed'. Leave document, recording and origin with empty strings and nulls where allowed; the app fills them in."
+        }
+       ]
+      },
+      {
+       "type": "reasoning",
+       "id": "rs_0001",
+       "summary": [],
+       "encrypted_content": "[removed]"
+      },
+      {
+       "type": "video_read_call",
+       "id": "vrc_0001",
+       "call_id": "call_0001",
+       "execution": "client",
+       "status": "completed",
+       "video_id": "video_0001",
+       "start_seconds": 0,
+       "end_seconds": 20,
+       "modalities": [
+        "frames"
+       ],
+       "frames": {
+        "fps": 1,
+        "size": {
+         "width": 768,
+         "height": 512
+        }
+       },
+       "compression": 0.05
+      },
+      {
+       "call_id": "call_0001",
+       "execution": "client",
+       "output": {
+        "frames": [
+         {
+          "image_url": "[media image/png, 17274 bytes, sha256 87e2bf19ea88e128]",
+          "timestamp_seconds": 0.0
+         },
+         {
+          "image_url": "[media image/png, 17274 bytes, sha256 87e2bf19ea88e128]",
+          "timestamp_seconds": 1.0
+         },
+         {
+          "image_url": "[media image/png, 17274 bytes, sha256 87e2bf19ea88e128]",
+          "timestamp_seconds": 2.0
+         },
+         {
+          "image_url": "[media image/png, 17274 bytes, sha256 87e2bf19ea88e128]",
+          "timestamp_seconds": 3.0
+         },
+         {
+          "image_url": "[media image/png, 17274 bytes, sha256 87e2bf19ea88e128]",
+          "timestamp_seconds": 4.0
+         },
+         {
+          "image_url": "[media image/png, 14802 bytes, sha256 4a00388c05ebdec3]",
+          "timestamp_seconds": 5.0
+         },
+         {
+          "image_url": "[media image/png, 14802 bytes, sha256 4a00388c05ebdec3]",
+          "timestamp_seconds": 6.0
+         },
+         {
+          "image_url": "[media image/png, 14802 bytes, sha256 4a00388c05ebdec3]",
+          "timestamp_seconds": 7.0
+         },
+         {
+          "image_url": "[media image/png, 14802 bytes, sha256 4a00388c05ebdec3]",
+          "timestamp_seconds": 8.0
+         },
+         {
+          "image_url": "[media image/png, 14802 bytes, sha256 4a00388c05ebdec3]",
+          "timestamp_seconds": 9.0
+         },
+         {
+          "image_url": "[media image/png, 11889 bytes, sha256 527d0816cc26c8eb]",
+          "timestamp_seconds": 10.0
+         },
+         {
+          "image_url": "[media image/png, 11889 bytes, sha256 527d0816cc26c8eb]",
+          "timestamp_seconds": 11.0
+         },
+         {
+          "image_url": "[media image/png, 11889 bytes, sha256 527d0816cc26c8eb]",
+          "timestamp_seconds": 12.0
+         },
+         {
+          "image_url": "[media image/png, 11889 bytes, sha256 527d0816cc26c8eb]",
+          "timestamp_seconds": 13.0
+         },
+         {
+          "image_url": "[media image/png, 11889 bytes, sha256 527d0816cc26c8eb]",
+          "timestamp_seconds": 14.0
+         },
+         {
+          "image_url": "[media image/png, 14928 bytes, sha256 bb18db57e7e91aa0]",
+          "timestamp_seconds": 15.0
+         },
+         {
+          "image_url": "[media image/png, 14928 bytes, sha256 bb18db57e7e91aa0]",
+          "timestamp_seconds": 16.0
+         },
+         {
+          "image_url": "[media image/png, 14928 bytes, sha256 bb18db57e7e91aa0]",
+          "timestamp_seconds": 17.0
+         },
+         {
+          "image_url": "[media image/png, 14928 bytes, sha256 bb18db57e7e91aa0]",
+          "timestamp_seconds": 18.0
+         },
+         {
+          "image_url": "[media image/png, 14928 bytes, sha256 bb18db57e7e91aa0]",
+          "timestamp_seconds": 19.0
+         }
+        ]
+       },
+       "status": "completed",
+       "type": "video_read_call_output"
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0006",
+     "object": "response",
+     "created_at": 0,
+     "status": "completed",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [
+      {
+       "type": "message",
+       "id": "msg_0005",
+       "role": "assistant",
+       "status": "completed",
+       "content": [
+        {
+         "type": "output_text",
+         "text": "{\"schema\": \"document-svg/meeting-remarks\", \"schemaVersion\": \"1.0\", \"document\": {\"documentId\": null, \"revision\": null}, \"recording\": {\"sha256\": \"\", \"durationSeconds\": null}, \"origin\": null, \"remarks\": [{\"id\": \"total\", \"startSeconds\": 5, \"endSeconds\": 10, \"summary\": \"total\", \"quote\": \"3,448,000 円\", \"pages\": [2], \"observation\": \"observed\", \"revision\": null, \"confidence\": null}, {\"id\": \"wiring\", \"startSeconds\": 15, \"endSeconds\": 20, \"summary\": \"wiring\", \"quote\": \"配線工事\", \"pages\": [2], \"observation\": \"observed\", \"revision\": null, \"confidence\": null}]}",
+         "annotations": []
+        }
+       ]
+      }
+     ],
+     "usage": {
+      "input_tokens": 2000,
+      "output_tokens": 300,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 2300
+     }
+    }
+   }
+  }
+ ]
+}

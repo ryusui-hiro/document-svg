@@ -59,7 +59,7 @@ The tools run here. What reaches OpenAI is what your app puts in its next reques
 | Tools offered | Only the read-only ones (`read_pages`, `check_svg`, `render_svg`, `library_search`, and the others marked read-only) | `--allow-tool NAME` for a tool that writes |
 | Text of a result | Sent; `read_pages` stops at 20,000 estimated tokens unless the model asks for another `max_tokens` | `--max-output-tokens N` (default 100,000) replaces a larger output with a note asking for less |
 | Pictures (`render_svg`, `play_media` frames) | Kept back; the model reads a line naming the type and size | `--send-images` sends them as `input_image` parts |
-| Sound (`read_motion_video`'s WAV) | Kept back | `--send-audio` sends a WAV as an `input_audio` part |
+| Sound (`read_motion_video`'s WAV) | Kept back | `--send-audio` sends a WAV: as `output.audio` of a `video_read_call_output`, as an `input_audio` part of a function's output |
 | Size of each output | In `report`: `estimated_tokens` (characters / 3), `characters`, `pages`, `images_sent`, `image_bytes_sent`, `audio_sent`, `audio_bytes_sent`, `kept_back`, `kept_back_bytes` | |
 
 The default stays well under the 272K input tokens above which a GPT-6.3 Astra request is charged at a higher rate, but the whole conversation counts: keep an eye on the sum.
@@ -126,13 +126,14 @@ A tool that is not offered is not listed and, if called anyway, answered with an
 
 ## What is not verified {#unverified}
 
-These were written from the published descriptions and checked with a recorded conversation and a local HTTP client, without an API key or a network:
+These were written from the published descriptions and checked with a recorded conversation and a local HTTP client, without an API key or a network. The repository has a kit that tries them on the real API with your own key ([how to run it](https://github.com/ryusui-hiro/document-svg/blob/main/docs/LIVE_CONFORMANCE.md)); no run with a key has been recorded yet:
 
 - Whether the Responses API passes the pictures of an MCP tool result (`render_svg`) to the model, or only text.
 - The availability, price and data retention of the Secure MCP Tunnel, and which `Host` and `Origin` it sends.
 - Whether the Agents API takes the same function tool definitions, and the limits on the number and size of function tools.
 - `input_image` parts in a `function_call_output` (`--send-images`) were written from the API reference, not sent to the API.
-- The shapes of `video_read_call` and `video_read_call_output` items and of `input_audio` parts (`--send-audio`); see [Show a model SVG motion as video](video-read.md#unverified).
+- `input_audio` parts in a `function_call_output` (`--send-audio`): the API reference lists text, pictures and files there, not sound.
+- That the API sends and takes the video items in the shape its guide shows; see [Show a model SVG motion as video](video-read.md#unverified).
 
 ## Pitfalls {#pitfalls}
 

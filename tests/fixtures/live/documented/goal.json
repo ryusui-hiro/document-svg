@@ -1,0 +1,420 @@
+{
+ "format": "document-svg/live-cassette",
+ "version": "1.0",
+ "origin": "documented",
+ "about": "Written by hand from OpenAI's published guides on 2026-12-23. No API was called: this shows that docsvg reads the documented items, not that the API sends them.",
+ "date": "2026-12-23",
+ "model": "gpt-6.3-astra",
+ "docsvg": null,
+ "flow": "goal",
+ "score": {
+  "right": 4,
+  "total": 4
+ },
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "include": [
+      "reasoning.encrypted_content"
+     ],
+     "max_output_tokens": 16000,
+     "background": true,
+     "reasoning": {
+      "experimental": {
+       "persistent": {
+        "deadline": "24h"
+       }
+      }
+     },
+     "tools": [
+      {
+       "type": "clock"
+      },
+      {
+       "type": "function",
+       "name": "score_change",
+       "strict": true,
+       "description": "Score one change against the goal.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "change": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "change"
+        ],
+        "additionalProperties": false
+       }
+      }
+     ],
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "run_report",
+       "strict": true,
+       "schema": {
+        "type": "object",
+        "properties": {
+         "changes": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "change": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "change",
+            "status"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "keep": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "changes",
+         "keep"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "input": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "Two changes wait: change-a and change-b. Score each once with score_change, then report each status as given and keep only changes whose status is accepted. Then stop."
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0001",
+     "object": "response",
+     "created_at": 0,
+     "status": "queued",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [],
+     "usage": null
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "path": "/responses/resp_0001",
+    "body": null
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0001",
+     "object": "response",
+     "created_at": 0,
+     "status": "in_progress",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [],
+     "usage": null
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "path": "/responses/resp_0001",
+    "body": null
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0001",
+     "object": "response",
+     "created_at": 0,
+     "status": "completed",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [
+      {
+       "type": "reasoning_deadline",
+       "id": "rd_0002",
+       "deadline": "1970-01-01T00:00:00Z",
+       "reason": "activated"
+      },
+      {
+       "type": "clock_call",
+       "id": "cc_0003",
+       "call_id": "call_0090"
+      },
+      {
+       "type": "clock_call_output",
+       "id": "cc_0004",
+       "call_id": "call_0090",
+       "output": "1970-01-01T00:00:00Z"
+      },
+      {
+       "type": "reasoning",
+       "id": "rs_0005",
+       "summary": [],
+       "encrypted_content": "[removed]"
+      },
+      {
+       "type": "function_call",
+       "id": "fc_0006",
+       "call_id": "call_0007",
+       "name": "score_change",
+       "arguments": "{\"change\": \"change-a\"}",
+       "status": "completed"
+      },
+      {
+       "type": "function_call",
+       "id": "fc_0008",
+       "call_id": "call_0009",
+       "name": "score_change",
+       "arguments": "{\"change\": \"change-b\"}",
+       "status": "completed"
+      }
+     ],
+     "usage": {
+      "input_tokens": 2000,
+      "output_tokens": 300,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 2300
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "include": [
+      "reasoning.encrypted_content"
+     ],
+     "max_output_tokens": 16000,
+     "background": true,
+     "reasoning": {
+      "experimental": {
+       "persistent": {
+        "deadline": "24h"
+       }
+      }
+     },
+     "tools": [
+      {
+       "type": "clock"
+      },
+      {
+       "type": "function",
+       "name": "score_change",
+       "strict": true,
+       "description": "Score one change against the goal.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "change": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "change"
+        ],
+        "additionalProperties": false
+       }
+      }
+     ],
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "run_report",
+       "strict": true,
+       "schema": {
+        "type": "object",
+        "properties": {
+         "changes": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "change": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "change",
+            "status"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "keep": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "changes",
+         "keep"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "input": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "Two changes wait: change-a and change-b. Score each once with score_change, then report each status as given and keep only changes whose status is accepted. Then stop."
+        }
+       ]
+      },
+      {
+       "type": "reasoning_deadline",
+       "id": "rd_0001",
+       "deadline": "1970-01-01T00:00:00Z",
+       "reason": "activated"
+      },
+      {
+       "type": "clock_call",
+       "id": "cc_0001",
+       "call_id": "call_0001"
+      },
+      {
+       "type": "clock_call_output",
+       "id": "cc_0002",
+       "call_id": "call_0001",
+       "output": "1970-01-01T00:00:00Z"
+      },
+      {
+       "type": "reasoning",
+       "id": "rs_0001",
+       "summary": [],
+       "encrypted_content": "[removed]"
+      },
+      {
+       "type": "function_call",
+       "id": "fc_0001",
+       "call_id": "call_0002",
+       "name": "score_change",
+       "arguments": "{\"change\": \"change-a\"}",
+       "status": "completed"
+      },
+      {
+       "type": "function_call",
+       "id": "fc_0002",
+       "call_id": "call_0003",
+       "name": "score_change",
+       "arguments": "{\"change\": \"change-b\"}",
+       "status": "completed"
+      },
+      {
+       "type": "function_call_output",
+       "call_id": "call_0002",
+       "output": "{\"status\": \"no_change\", \"reasons\": [\"nothing improved and nothing got worse\"]}"
+      },
+      {
+       "type": "function_call_output",
+       "call_id": "call_0003",
+       "output": "{\"status\": \"rejected\", \"reasons\": [\"required check unit-tests failed\"]}"
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0011",
+     "object": "response",
+     "created_at": 0,
+     "status": "queued",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [],
+     "usage": null
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "path": "/responses/resp_0011",
+    "body": null
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0011",
+     "object": "response",
+     "created_at": 0,
+     "status": "completed",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [
+      {
+       "type": "message",
+       "id": "msg_0012",
+       "role": "assistant",
+       "status": "completed",
+       "content": [
+        {
+         "type": "output_text",
+         "text": "{\"changes\": [{\"change\": \"change-a\", \"status\": \"no_change\"}, {\"change\": \"change-b\", \"status\": \"rejected\"}], \"keep\": []}",
+         "annotations": []
+        }
+       ]
+      }
+     ],
+     "usage": {
+      "input_tokens": 2000,
+      "output_tokens": 300,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 2300
+     }
+    }
+   }
+  }
+ ]
+}

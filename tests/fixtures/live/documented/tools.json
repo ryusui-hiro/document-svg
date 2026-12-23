@@ -1,0 +1,432 @@
+{
+ "format": "document-svg/live-cassette",
+ "version": "1.0",
+ "origin": "documented",
+ "about": "Written by hand from OpenAI's published guides on 2026-12-23. No API was called: this shows that docsvg reads the documented items, not that the API sends them.",
+ "date": "2026-12-23",
+ "model": "gpt-6.3-astra",
+ "docsvg": null,
+ "flow": "tools",
+ "score": {
+  "right": 3,
+  "total": 3
+ },
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "include": [
+      "reasoning.encrypted_content"
+     ],
+     "max_output_tokens": 16000,
+     "tools": [
+      {
+       "description": "Read pages for the model. Pages of a document as text lines with their (x, y) positions in reading order, and optionally the page drawn as compact SVG, within a token budget. input is a library entry id, a folder of pages, one SVG, or a document (converted on the fly). Pages that do not fit are listed in an <omitted> tag.",
+       "name": "read_pages",
+       "parameters": {
+        "properties": {
+         "input": {
+          "description": "Library entry id or path.",
+          "type": "string"
+         },
+         "keep_audio": {
+          "description": "Keep <cosine>/<band> audio coefficients of an SVG that plays sound as code (Qwen-SVG style). Default false: they are left out and summed up in a <media> line.",
+          "type": "boolean"
+         },
+         "max_tokens": {
+          "description": "Estimated token budget. Default 20000.",
+          "minimum": 1,
+          "type": "integer"
+         },
+         "mode": {
+          "description": "text (default, cheapest), svg, both, or outline (text plus the parts that have an id, each with its box on the page: ask for changes to named parts without the drawing).",
+          "enum": [
+           "both",
+           "svg",
+           "text",
+           "outline"
+          ],
+          "type": "string"
+         },
+         "pages": {
+          "description": "Pages such as 1,3-5. Default: all that fit.",
+          "type": "string"
+         },
+         "precision": {
+          "description": "Decimal places in coordinates. Default 1.",
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+         }
+        },
+        "required": [
+         "input"
+        ],
+        "type": "object"
+       },
+       "strict": false,
+       "type": "function"
+      },
+      {
+       "description": "Draw SVG as an image. Draw SVG markup or a file as a PNG image, to see what it looks like. Use it after check_svg when you wrote or edited SVG. With reference (a PNG or JPEG the SVG should look like, such as the picture it was traced from) it also scores pixel, structural (SSIM) and edge similarity from 0 to 1 and returns an image of the differences in red: draw, compare, fix the part that differs, about two rounds.",
+       "name": "render_svg",
+       "parameters": {
+        "properties": {
+         "at": {
+          "description": "For SVG that moves: draw it as a browser shows it this many seconds in. Default: the start.",
+          "minimum": 0,
+          "type": "number"
+         },
+         "path": {
+          "description": "Or a path to an SVG file.",
+          "type": "string"
+         },
+         "reference": {
+          "description": "Path to a PNG or JPEG to compare the drawing with.",
+          "type": "string"
+         },
+         "svg": {
+          "description": "SVG markup.",
+          "type": "string"
+         }
+        },
+        "type": "object"
+       },
+       "strict": false,
+       "type": "function"
+      }
+     ],
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "tool_answer",
+       "strict": true,
+       "schema": {
+        "type": "object",
+        "properties": {
+         "company": {
+          "type": "string"
+         },
+         "slides": {
+          "type": "integer"
+         },
+         "shape": {
+          "type": "string",
+          "enum": [
+           "circle",
+           "square",
+           "triangle",
+           "star",
+           "not visible"
+          ]
+         },
+         "colour": {
+          "type": "string",
+          "enum": [
+           "red",
+           "green",
+           "blue",
+           "yellow",
+           "black",
+           "not visible"
+          ]
+         }
+        },
+        "required": [
+         "company",
+         "slides",
+         "shape",
+         "colour"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "input": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "Use the tools. Read deck.pptx and give the company named at the top of slide 1 and the number of slides. Then draw drawing.svg with render_svg and give the shape and its colour as you see them in the picture; answer 'not visible' if you get no picture. Do not read the file's source."
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0006",
+     "object": "response",
+     "created_at": 0,
+     "status": "completed",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [
+      {
+       "type": "reasoning",
+       "id": "rs_0001",
+       "summary": [],
+       "encrypted_content": "[removed]"
+      },
+      {
+       "type": "function_call",
+       "id": "fc_0002",
+       "call_id": "call_0003",
+       "name": "read_pages",
+       "arguments": "{\"input\": \"deck.pptx\", \"mode\": \"text\"}",
+       "status": "completed"
+      },
+      {
+       "type": "function_call",
+       "id": "fc_0004",
+       "call_id": "call_0005",
+       "name": "render_svg",
+       "arguments": "{\"path\": \"drawing.svg\"}",
+       "status": "completed"
+      }
+     ],
+     "usage": {
+      "input_tokens": 2000,
+      "output_tokens": 300,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 2300
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "include": [
+      "reasoning.encrypted_content"
+     ],
+     "max_output_tokens": 16000,
+     "tools": [
+      {
+       "description": "Read pages for the model. Pages of a document as text lines with their (x, y) positions in reading order, and optionally the page drawn as compact SVG, within a token budget. input is a library entry id, a folder of pages, one SVG, or a document (converted on the fly). Pages that do not fit are listed in an <omitted> tag.",
+       "name": "read_pages",
+       "parameters": {
+        "properties": {
+         "input": {
+          "description": "Library entry id or path.",
+          "type": "string"
+         },
+         "keep_audio": {
+          "description": "Keep <cosine>/<band> audio coefficients of an SVG that plays sound as code (Qwen-SVG style). Default false: they are left out and summed up in a <media> line.",
+          "type": "boolean"
+         },
+         "max_tokens": {
+          "description": "Estimated token budget. Default 20000.",
+          "minimum": 1,
+          "type": "integer"
+         },
+         "mode": {
+          "description": "text (default, cheapest), svg, both, or outline (text plus the parts that have an id, each with its box on the page: ask for changes to named parts without the drawing).",
+          "enum": [
+           "both",
+           "svg",
+           "text",
+           "outline"
+          ],
+          "type": "string"
+         },
+         "pages": {
+          "description": "Pages such as 1,3-5. Default: all that fit.",
+          "type": "string"
+         },
+         "precision": {
+          "description": "Decimal places in coordinates. Default 1.",
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+         }
+        },
+        "required": [
+         "input"
+        ],
+        "type": "object"
+       },
+       "strict": false,
+       "type": "function"
+      },
+      {
+       "description": "Draw SVG as an image. Draw SVG markup or a file as a PNG image, to see what it looks like. Use it after check_svg when you wrote or edited SVG. With reference (a PNG or JPEG the SVG should look like, such as the picture it was traced from) it also scores pixel, structural (SSIM) and edge similarity from 0 to 1 and returns an image of the differences in red: draw, compare, fix the part that differs, about two rounds.",
+       "name": "render_svg",
+       "parameters": {
+        "properties": {
+         "at": {
+          "description": "For SVG that moves: draw it as a browser shows it this many seconds in. Default: the start.",
+          "minimum": 0,
+          "type": "number"
+         },
+         "path": {
+          "description": "Or a path to an SVG file.",
+          "type": "string"
+         },
+         "reference": {
+          "description": "Path to a PNG or JPEG to compare the drawing with.",
+          "type": "string"
+         },
+         "svg": {
+          "description": "SVG markup.",
+          "type": "string"
+         }
+        },
+        "type": "object"
+       },
+       "strict": false,
+       "type": "function"
+      }
+     ],
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "tool_answer",
+       "strict": true,
+       "schema": {
+        "type": "object",
+        "properties": {
+         "company": {
+          "type": "string"
+         },
+         "slides": {
+          "type": "integer"
+         },
+         "shape": {
+          "type": "string",
+          "enum": [
+           "circle",
+           "square",
+           "triangle",
+           "star",
+           "not visible"
+          ]
+         },
+         "colour": {
+          "type": "string",
+          "enum": [
+           "red",
+           "green",
+           "blue",
+           "yellow",
+           "black",
+           "not visible"
+          ]
+         }
+        },
+        "required": [
+         "company",
+         "slides",
+         "shape",
+         "colour"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "input": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "Use the tools. Read deck.pptx and give the company named at the top of slide 1 and the number of slides. Then draw drawing.svg with render_svg and give the shape and its colour as you see them in the picture; answer 'not visible' if you get no picture. Do not read the file's source."
+        }
+       ]
+      },
+      {
+       "type": "reasoning",
+       "id": "rs_0001",
+       "summary": [],
+       "encrypted_content": "[removed]"
+      },
+      {
+       "type": "function_call",
+       "id": "fc_0001",
+       "call_id": "call_0001",
+       "name": "read_pages",
+       "arguments": "{\"input\": \"deck.pptx\", \"mode\": \"text\"}",
+       "status": "completed"
+      },
+      {
+       "type": "function_call",
+       "id": "fc_0002",
+       "call_id": "call_0002",
+       "name": "render_svg",
+       "arguments": "{\"path\": \"drawing.svg\"}",
+       "status": "completed"
+      },
+      {
+       "call_id": "call_0001",
+       "output": "<document source=\"deck.pptx\" format=\"pptx\" pages=\"2\">\n<page number=\"1\" width=\"720\" height=\"405\">\n<text>\n(56, 77) NORTHWIND ANALYTICS\n(56, 152) Q3 FY2026 Quarterly\n(56, 192.8) Business Review\n(56, 238) Revenue, retention and the plan for Q4\n(56, 302) Maya Okafor\n(56, 316.8) VP, Revenue Operations\n(56, 372) Board session | 14 October 2026 | Confidential\n</text>\n</page>\n<page number=\"2\" width=\"720\" height=\"405\">\n<text>\n(36, 29) NORTHWIND ANALYTICS | Q3 FY2026\n(36, 58) Q3 at a glance: record quarter, margin up\n(48, 101) REVENUE\n(213, 101) YOY GROWTH\n(378, 101) GROSS MARGIN\n(543, 101) NPS\n(48, 130.8) $48.2M\n(213, 130.8) +32.4%\n(378, 130.8) 71.4%\n(543, 130.8) 52\n(48, 155.6) +12.1% vs Q2\n(213, 155.6) Target was +25%\n(378, 155.6) +2.1 pts vs Q2\n(543, 155.6) +6 vs Q2\n(36, 196) Quarterly revenue, $M\n(414, 206) Key takeaways\n(316.6, 228.3) 48.2\n(252.6, 240.8) 43.0\n(414, 236) •\n(432, 236) Enterprise renewals drove 64% of new ARR;\n(188.6, 243.7) 41.8\n(124.6, 250.2) 39.1\n(432, 250.4) net revenue retention reached 118%.\n(60.6, 256.6) 36.4\n(414, 278.8) •\n(432, 278.8) Gross margin rose 2.1 pts after moving batch\n(432, 293.2) jobs to reserved compute.\n(414, 321.6) •\n(432, 321.6) Q4 focus: close the EMEA pipeline gap and\n(432, 336) launch Forecast Studio.\n(53.9, 365) Q3 FY25\n(117.9, 365) Q4 FY25\n(181.9, 365) Q1 FY26\n(245.9, 365) Q2 FY26\n(309.9, 365) Q3 FY26\n(36, 392) Northwind Analytics | Confidential | Figures unaudited\n(679.8, 392) 2\n</text>\n</page>\n</document>\n",
+       "type": "function_call_output"
+      },
+      {
+       "call_id": "call_0002",
+       "output": [
+        {
+         "text": "320 × 200 drawn as PNG.",
+         "type": "input_text"
+        },
+        {
+         "image_url": "[media image/png, 1857 bytes, sha256 4e18335e2564b91e]",
+         "type": "input_image"
+        }
+       ],
+       "type": "function_call_output"
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0008",
+     "object": "response",
+     "created_at": 0,
+     "status": "completed",
+     "error": null,
+     "incomplete_details": null,
+     "model": "gpt-6.3-astra",
+     "output": [
+      {
+       "type": "message",
+       "id": "msg_0007",
+       "role": "assistant",
+       "status": "completed",
+       "content": [
+        {
+         "type": "output_text",
+         "text": "{\"company\": \"NORTHWIND ANALYTICS\", \"slides\": 2, \"shape\": \"triangle\", \"colour\": \"red\"}",
+         "annotations": []
+        }
+       ]
+      }
+     ],
+     "usage": {
+      "input_tokens": 2000,
+      "output_tokens": 300,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 2300
+     }
+    }
+   }
+  }
+ ]
+}

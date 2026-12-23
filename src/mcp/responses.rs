@@ -36,11 +36,14 @@
 //! moves: `{"op": "video", "path": ..., "motion_path": ..., "state": ...}`
 //! registers one and answers its metadata, whose `video_id` the app gives the
 //! model; a `video_read_call` naming it runs `read_motion_video` with the
-//! call's `start_seconds`, `end_seconds` and `frames` and answers a
-//! `video_read_call_output` item with the frames as `input_image` parts (with
-//! `send_images`) and the interval's WAV as an `input_audio` part (with
-//! `send_audio`); the answer's `video_records` holds each read's record for
-//! the app to keep. The exact item shapes are not verified against the API;
+//! call's `start_seconds`, `end_seconds`, `frames` and `modalities` and
+//! answers a `video_read_call_output` item whose `output` holds `frames`
+//! (`timestamp_seconds` and a data URL each, with `send_images`) and `audio`
+//! (`start_seconds` and a WAV data URL, with `send_audio`), or a string that
+//! says why there are none; a `video_metadata_call` is answered with the
+//! length, size, rate and whether there is sound. The answer's
+//! `video_records` holds each read's record for the app to keep. The items
+//! follow OpenAI's published guide and are not yet checked against the API;
 //! a `video_id` the bridge did not register is left to the app.
 //!
 //! With a call log every call is written to it (call id, tool, arguments
@@ -96,6 +99,8 @@ struct Record {
     arguments: String,
     output: Value,
     report: Value,
+    /// The record of a video read, which the model is not sent.
+    video: Option<Value>,
 }
 
 /// Runs `function_call` items against the docsvg tools.
@@ -164,6 +169,7 @@ impl Bridge {
                                     .to_owned(),
                                 output: entry["output"].clone(),
                                 report: entry["report"].clone(),
+                                video: entry.get("video_record").cloned(),
                             },
                         );
                     }
@@ -241,7 +247,19 @@ impl Bridge {
                 arguments[key] = fields[key].clone();
             }
         }
-        arguments["action"] = json!(if fields["start_seconds"].is_null() {
+        // `modalities` says which of the two to return; without it, both.
+        if let Some(asked) = fields["modalities"].as_array() {
+            let wants = |name: &str| asked.iter().any(|kind| kind == name);
+            if !wants("frames")
+                && let Some(arguments) = arguments.as_object_mut()
+            {
+                arguments.remove("frames");
+            }
+            arguments["audio"] = json!(wants("audio"));
+        }
+        arguments["action"] = json!(if item["type"] == "video_metadata_call"
+            || fields["start_seconds"].is_null()
+        {
             "metadata"
         } else {
             "read"
@@ -288,7 +306,7 @@ impl Bridge {
         let mut ignored = Vec::new();
         let mut records = Vec::new();
         for item in items {
-            if item["type"] == "video_read_call" {
+            if item["type"] == "video_read_call" || item["type"] == "video_metadata_call" {
                 let call_id = item["call_id"]
                     .as_str()
                     .or_else(|| item["id"].as_str())
@@ -299,17 +317,41 @@ impl Bridge {
                     continue;
                 };
                 if call_id.is_empty() {
-                    return Err(crate::Error::InvalidInput(
-                        "a video_read_call has no call_id".into(),
-                    ));
+                    return Err(crate::Error::InvalidInput(format!(
+                        "a {} has no call_id",
+                        item["type"].as_str().unwrap_or("video call")
+                    )));
                 }
-                let (output, entry) = self.call(&call_id, "read_motion_video", &arguments)?;
-                if let Some(record) = video_record(&output) {
+                let kind = if arguments["action"] == "metadata" {
+                    Kind::VideoMetadata
+                } else {
+                    Kind::VideoRead
+                };
+                let (output, entry) = self.call(&call_id, "read_motion_video", &arguments, kind)?;
+                if let Some(record) = self
+                    .answered
+                    .get(&call_id)
+                    .filter(|_| entry["status"] != "refused")
+                    .and_then(|answered| answered.video.clone())
+                {
                     records.push(json!({"call_id": call_id, "record": record}));
                 }
-                input.push(
-                    json!({"type": "video_read_call_output", "call_id": call_id, "output": output}),
-                );
+                let mut answer = json!({
+                    "type": if item["type"] == "video_metadata_call" {
+                        "video_metadata_call_output"
+                    } else {
+                        "video_read_call_output"
+                    },
+                    "call_id": call_id,
+                    "execution": "client",
+                    "output": output,
+                });
+                if item["type"] == "video_read_call" {
+                    // A read that cannot be answered is completed too, with
+                    // the reason as its output.
+                    answer["status"] = json!("completed");
+                }
+                input.push(answer);
                 report.push(entry);
                 continue;
             }
@@ -327,7 +369,7 @@ impl Bridge {
                     "a function_call for {name} has no call_id"
                 )));
             }
-            let (output, entry) = self.call(&call_id, name, &item["arguments"])?;
+            let (output, entry) = self.call(&call_id, name, &item["arguments"], Kind::Function)?;
             input.push(
                 json!({"type": "function_call_output", "call_id": call_id, "output": output}),
             );
@@ -347,6 +389,7 @@ impl Bridge {
         call_id: &str,
         name: &str,
         arguments: &Value,
+        kind: Kind,
     ) -> crate::Result<(Value, Value)> {
         // The Responses API gives arguments as JSON text.
         let parsed = match arguments {
@@ -376,6 +419,7 @@ impl Bridge {
             return Ok((record.output.clone(), report));
         }
         let tool = find(&super::tools(), name).cloned().unwrap_or(Value::Null);
+        let mut video = None;
         let (output, report) = match parsed {
             Err(problem) => {
                 let text =
@@ -393,23 +437,36 @@ impl Bridge {
             Ok(arguments) => {
                 let params = json!({"name": name, "arguments": arguments});
                 let result = self.policy.call(&params, |params| self.server.call(params));
-                self.output(call_id, name, &result)
+                match kind {
+                    Kind::Function => self.output(call_id, name, &result),
+                    Kind::VideoRead | Kind::VideoMetadata => {
+                        let (output, report, record) =
+                            self.video_output(call_id, name, &result, kind);
+                        video = record;
+                        (output, report)
+                    }
+                }
             }
         };
         let record = Record {
             arguments: digest,
             output: output.clone(),
             report: report.clone(),
+            video,
         };
         if let Some(log) = &mut self.log {
-            let mut line = serde_json::to_string(&json!({
+            let mut entry = json!({
                 "call_id": call_id,
                 "name": name,
                 "writes": writes(&tool),
                 "arguments_sha256": record.arguments,
                 "output": record.output,
                 "report": record.report,
-            }))?;
+            });
+            if let Some(video) = &record.video {
+                entry["video_record"] = video.clone();
+            }
+            let mut line = serde_json::to_string(&entry)?;
             line.push('\n');
             log.write_all(line.as_bytes())?;
             // Durable before the output goes back, so a resend after a
@@ -498,6 +555,112 @@ impl Bridge {
         (output, report)
     }
 
+    /// The `output` of a `video_read_call_output` or
+    /// `video_metadata_call_output`, its report and the read's record. The
+    /// output is an object of what was read, or a string saying why not.
+    fn video_output(
+        &self,
+        call_id: &str,
+        name: &str,
+        result: &Value,
+        kind: Kind,
+    ) -> (Value, Value, Option<Value>) {
+        let parts = result["content"].as_array().cloned().unwrap_or_default();
+        let text = parts
+            .iter()
+            .filter(|part| part["type"] == "text")
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let told = |text: String, status: &str, kept: usize, bytes: usize| {
+            let output = Value::String(text);
+            let report = self.report(call_id, name, status, &output, kept, bytes);
+            (output, report)
+        };
+        if result["isError"] == true {
+            let (output, report) = told(format!("docsvg tool error: {text}"), "error", 0, 0);
+            return (output, report, None);
+        }
+        let body = text
+            .split_once('\n')
+            .and_then(|(_, body)| serde_json::from_str::<Value>(body).ok());
+        if kind == Kind::VideoMetadata {
+            let Some(metadata) = body else {
+                let (output, report) = told("docsvg gave no metadata".into(), "error", 0, 0);
+                return (output, report, None);
+            };
+            let mut output = json!({});
+            for key in [
+                "duration_seconds",
+                "width",
+                "height",
+                "source_fps",
+                "has_audio",
+            ] {
+                output[key] = metadata[key].clone();
+            }
+            let report = self.report(call_id, name, "ran", &output, 0, 0);
+            return (output, report, None);
+        }
+        let record = video_record(&text);
+        let seconds = record
+            .as_ref()
+            .and_then(|record| record["frames"].as_array().cloned())
+            .unwrap_or_default();
+        let (mut frames, mut audio) = (Vec::new(), None);
+        let (mut kept_back, mut kept_back_bytes, mut pictures) = (0usize, 0usize, 0usize);
+        for part in &parts {
+            let mime = part["mimeType"].as_str().unwrap_or("");
+            let url = || format!("data:{mime};base64,{}", part["data"].as_str().unwrap_or(""));
+            let sent = match part["type"].as_str() {
+                Some("image") => {
+                    let at = seconds
+                        .get(pictures)
+                        .map_or(Value::Null, |frame| frame["timestamp_seconds"].clone());
+                    pictures += 1;
+                    if self.options.send_images {
+                        frames.push(json!({"timestamp_seconds": at, "image_url": url()}));
+                    }
+                    self.options.send_images
+                }
+                Some("audio") => {
+                    if self.options.send_audio {
+                        let start = record.as_ref().map_or(Value::Null, |record| {
+                            record["audio"]["start_seconds"].clone()
+                        });
+                        audio = Some(json!({"start_seconds": start, "audio_url": url()}));
+                    }
+                    self.options.send_audio
+                }
+                _ => continue,
+            };
+            if !sent {
+                kept_back += 1;
+                kept_back_bytes += super::policy::decoded_len(&part["data"]);
+            }
+        }
+        if frames.is_empty() && audio.is_none() {
+            let why = if kept_back > 0 {
+                format!(
+                    "docsvg kept back {kept_back} frame(s) or sound clip(s) ({kept_back_bytes} bytes) from the model; the app sends frames only when the bridge runs with --send-images, and sound only with --send-audio"
+                )
+            } else {
+                "docsvg has no frames or sound for this read".to_owned()
+            };
+            let (output, report) = told(why, "ran", kept_back, kept_back_bytes);
+            return (output, report, record);
+        }
+        let mut output = json!({});
+        if !frames.is_empty() {
+            output["frames"] = Value::Array(frames);
+        }
+        if let Some(audio) = audio {
+            output["audio"] = audio;
+        }
+        let report = self.report(call_id, name, "ran", &output, kept_back, kept_back_bytes);
+        (output, report, record)
+    }
+
     /// What an output gives the model.
     fn report(
         &self,
@@ -524,6 +687,21 @@ impl Bridge {
                     }
                 })
                 .collect(),
+            Value::Object(read) if read.contains_key("frames") || read.contains_key("audio") => {
+                let data = |url: &Value| {
+                    let url = url.as_str().unwrap_or("");
+                    url.split_once(',').map_or("", |(_, data)| data).to_owned()
+                };
+                let frames = output["frames"].as_array().into_iter().flatten();
+                let mut parts: Vec<Value> = frames
+                    .map(|frame| json!({"type": "image", "data": data(&frame["image_url"])}))
+                    .collect();
+                if let Some(audio) = read.get("audio") {
+                    parts.push(json!({"type": "audio", "data": data(&audio["audio_url"])}));
+                }
+                parts
+            }
+            Value::Object(_) => vec![json!({"type": "text", "text": output.to_string()})],
             _ => Vec::new(),
         };
         let size = sent(&Value::Array(content));
@@ -545,13 +723,16 @@ impl Bridge {
     }
 }
 
-/// The read record a `read_motion_video` output carries, if any.
-fn video_record(output: &Value) -> Option<Value> {
-    let text = match output {
-        Value::String(text) => text.as_str(),
-        Value::Array(parts) => parts.first()?["text"].as_str()?,
-        _ => return None,
-    };
+/// What the item being answered expects back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Function,
+    VideoRead,
+    VideoMetadata,
+}
+
+/// The read record a `read_motion_video` text carries, if any.
+fn video_record(text: &str) -> Option<Value> {
     text.split("\n\n")
         .filter(|part| part.starts_with('{'))
         .filter_map(|part| serde_json::from_str::<Value>(part).ok())

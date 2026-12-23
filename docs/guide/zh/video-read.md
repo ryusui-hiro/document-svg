@@ -112,11 +112,13 @@ docsvg motion findings logo.svg logo.motion.json --findings findings.json \
 video = ask({"op": "video", "path": "logo.svg", "motion_path": "logo.motion.json"})["video"]
 # 把 video["video_id"] 和元数据交给模型；然后对每个回答：
 answer = ask({"op": "call", "items": output})
-conversation += answer["input"]          # video_read_call_output 项
+conversation += answer["input"]          # video_read_call_output 和 video_metadata_call_output 项
 records += answer.get("video_records", [])
 ```
 
-用 `docsvg mcp --transport responses --send-images` 启动，帧才会作为 `input_image` 发送；加 `--send-audio`，WAV 才会作为 `input_audio` 发送。不加时它们和其他工具一样留在本地。指向桥接未登记的 `video_id` 的 `video_read_call` 会列在 `ignored` 中，交给你的应用处理。使用 `--call-log` 时，超时后重发的调用从日志回答，不会重新绘制。`video_records` 保存每次读取的记录，供 `docsvg motion findings` 使用。
+用 `docsvg mcp --transport responses --send-images` 启动，才会发送帧；加 `--send-audio`，才会发送声音。不加时它们和其他工具一样留在本地，输出是一行说明。
+
+回答采用 OpenAI 指南中的形状：`output.frames` 列出 `timestamp_seconds` 和 `image_url`（PNG 数据 URL），`output.audio` 含 `start_seconds` 和 `audio_url`（WAV 数据 URL）。调用中的 `modalities` 决定返回哪一种。无法读取时仍为 `completed`，以字符串给出原因。对 `video_metadata_call`，返回时长、大小、帧率以及是否有声音。指向桥接未登记的 `video_id` 的 `video_read_call` 会列在 `ignored` 中，交给你的应用处理。使用 `--call-log` 时，超时后重发的调用从日志回答，不会重新绘制。`video_records` 保存每次读取的记录，供 `docsvg motion findings` 使用。
 
 ## 从 Rust 和 MCP 使用 {#api}
 
@@ -136,13 +138,13 @@ let read = source.read(&request, &VideoLimits::default(), &Cancel::new())?;
 
 ## 尚未验证的内容 {#unverified}
 
-本功能依据 `video_read` 的公开说明编写，并用录制的假调用验证，没有使用 API 密钥或网络：
+本功能依据 `video_read` 的公开说明编写，并用按其形状编写的假调用验证，没有使用 API 密钥或网络。仓库中有一套工具，可用你自己的密钥在真实 API 上试验（[运行方法](https://github.com/ryusui-hiro/document-svg/blob/main/docs/LIVE_CONFORMANCE.md)）；目前还没有用密钥运行的记录：
 
-- client 执行的 `video_read_call` 及其输出项的确切 JSON（这里假定为在项本身或 `arguments` 中带有 `call_id`、`video_id`、`start_seconds`、`end_seconds` 和 `frames` 的 `video_read_call`，用 `video_read_call_output` 回答）、接受的图像格式和最大尺寸，以及一次输出可包含的帧数。
+- API 是否按指南所示发送和接受这些项。指南没有给出 `frames.crop` 的示例（docsvg 读取 `{x, y, width, height}` 和 `[x, y, width, height]`），也没有 `video_metadata_call` 项的示例（docsvg 读取 `call_id` 和 `video_id`）。
+- 一次输出可包含的帧数。
 - 读取方请求的最高帧率和最短区间，以及是否接受间隔不均匀的帧。
 - 没有实际视频文件、只靠元数据描述的 `video_id` 是否被接受。
 - 模型在发现中给出的时间与帧时间吻合到什么程度。
-- 工具输出中携带 WAV 的 `input_audio` 部分（`--send-audio`）。
 
 ## 注意事项 {#pitfalls}
 

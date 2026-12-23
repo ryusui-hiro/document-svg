@@ -1,0 +1,445 @@
+{
+ "about": "The fields of the API's answers docsvg's adapters and the kit were written for. Fields come from OpenAI's published guides and reference until a real recording is accepted with `live.py shapes --accept`.",
+ "objects": {
+  "file": {
+   "bytes": {
+    "types": [
+     "number"
+    ],
+    "required": false
+   },
+   "created_at": {
+    "types": [
+     "number"
+    ],
+    "required": false
+   },
+   "deleted": {
+    "types": [
+     "boolean"
+    ],
+    "required": false
+   },
+   "expires_at": {
+    "types": [
+     "number"
+    ],
+    "required": false
+   },
+   "filename": {
+    "types": [
+     "string"
+    ],
+    "required": false
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "object": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "purpose": {
+    "types": [
+     "string"
+    ],
+    "required": false
+   },
+   "status": {
+    "types": [
+     "string"
+    ],
+    "required": false
+   }
+  },
+  "item clock_call": {
+   "call_id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "type": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   }
+  },
+  "item clock_call_output": {
+   "call_id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "output": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "type": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   }
+  },
+  "item function_call": {
+   "arguments": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "call_id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "name": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "status": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "type": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   }
+  },
+  "item message": {
+   "content": {
+    "types": [
+     "array"
+    ],
+    "required": true
+   },
+   "content[output_text]": {
+    "types": [
+     "object"
+    ],
+    "required": true
+   },
+   "content[output_text].annotations": {
+    "types": [
+     "array"
+    ],
+    "required": true
+   },
+   "content[output_text].text": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "content[output_text].type": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "role": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "status": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "type": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   }
+  },
+  "item reasoning": {
+   "encrypted_content": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "summary": {
+    "types": [
+     "array"
+    ],
+    "required": true
+   },
+   "type": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   }
+  },
+  "item reasoning_deadline": {
+   "deadline": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "reason": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "type": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   }
+  },
+  "item video_read_call": {
+   "call_id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "compression": {
+    "types": [
+     "number"
+    ],
+    "required": true
+   },
+   "end_seconds": {
+    "types": [
+     "number"
+    ],
+    "required": true
+   },
+   "execution": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "frames": {
+    "types": [
+     "object"
+    ],
+    "required": true
+   },
+   "frames.fps": {
+    "types": [
+     "number"
+    ],
+    "required": true
+   },
+   "frames.size": {
+    "types": [
+     "object"
+    ],
+    "required": true
+   },
+   "frames.size.height": {
+    "types": [
+     "number"
+    ],
+    "required": true
+   },
+   "frames.size.width": {
+    "types": [
+     "number"
+    ],
+    "required": true
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "modalities": {
+    "types": [
+     "array"
+    ],
+    "required": true
+   },
+   "modalities[]": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "start_seconds": {
+    "types": [
+     "number"
+    ],
+    "required": true
+   },
+   "status": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "type": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "video_id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   }
+  },
+  "response": {
+   "created_at": {
+    "types": [
+     "number"
+    ],
+    "required": true
+   },
+   "error": {
+    "types": [
+     "null"
+    ],
+    "required": true
+   },
+   "id": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "incomplete_details": {
+    "types": [
+     "null",
+     "object"
+    ],
+    "required": true
+   },
+   "incomplete_details.reason": {
+    "types": [
+     "string"
+    ],
+    "required": false
+   },
+   "model": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "object": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "output": {
+    "types": [
+     "array"
+    ],
+    "required": true
+   },
+   "status": {
+    "types": [
+     "string"
+    ],
+    "required": true
+   },
+   "usage": {
+    "types": [
+     "null",
+     "object"
+    ],
+    "required": true
+   },
+   "usage.input_tokens": {
+    "types": [
+     "number"
+    ],
+    "required": false
+   },
+   "usage.output_tokens": {
+    "types": [
+     "number"
+    ],
+    "required": false
+   },
+   "usage.output_tokens_details": {
+    "types": [
+     "object"
+    ],
+    "required": false
+   },
+   "usage.output_tokens_details.reasoning_tokens": {
+    "types": [
+     "number"
+    ],
+    "required": true
+   },
+   "usage.total_tokens": {
+    "types": [
+     "number"
+    ],
+    "required": false
+   }
+  }
+ }
+}

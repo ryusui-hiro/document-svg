@@ -1,0 +1,990 @@
+{
+ "format": "document-svg/live-cassette",
+ "version": "1.0",
+ "origin": "documented",
+ "about": "Written by hand from OpenAI's published guides on 2026-12-23. No API was called: this shows that docsvg reads the documented items, not that the API sends them.",
+ "date": "2026-12-23",
+ "model": "gpt-6.3-astra",
+ "docsvg": null,
+ "flow": "strict",
+ "score": {
+  "right": 4,
+  "total": 4
+ },
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "max_output_tokens": 64,
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "motion_findings",
+       "strict": true,
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://ryusui-hiro.github.io/document-svg/schemas/motion-video-findings-1.0.schema.json",
+        "title": "Timed findings about an SVG read as a video",
+        "description": "What a model reports after reading an SVG that moves through docsvg motion read or the read_motion_video tool: each finding with its own [start_seconds, end_seconds) in the video's seconds. docsvg motion findings keeps a finding as an annotation (TimeRangeSelector, origin ai, needs_review) only when a returned frame or sound falls in its interval, and applies none when video_id or revision is not the source's current one. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "schema",
+         "schema_version",
+         "video_id",
+         "revision",
+         "origin",
+         "findings"
+        ],
+        "properties": {
+         "schema": {
+          "const": "document-svg/motion-video-findings"
+         },
+         "schema_version": {
+          "const": "1.0"
+         },
+         "video_id": {
+          "type": "string",
+          "description": "The video_id the reads returned."
+         },
+         "revision": {
+          "type": "string",
+          "description": "The revision (SHA-256) the reads returned."
+         },
+         "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "provider",
+           "model",
+           "run_id",
+           "prompt_version"
+          ],
+          "properties": {
+           "provider": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "model": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "run_id": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "prompt_version": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         },
+         "findings": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "id",
+            "start_seconds",
+            "end_seconds",
+            "text",
+            "label",
+            "element_id",
+            "confidence"
+           ],
+           "properties": {
+            "id": {
+             "type": "string",
+             "minLength": 1
+            },
+            "start_seconds": {
+             "type": "number",
+             "minimum": 0
+            },
+            "end_seconds": {
+             "type": "number",
+             "description": "Exclusive; above start_seconds."
+            },
+            "text": {
+             "type": "string",
+             "minLength": 1
+            },
+            "label": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "element_id": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "An id of the SVG the finding is about."
+            },
+            "confidence": {
+             "type": [
+              "number",
+              "null"
+             ],
+             "description": "As the model gives it; not a probability."
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "input": "Give the shortest valid answer."
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0001",
+     "object": "response",
+     "created_at": 0,
+     "status": "incomplete",
+     "error": null,
+     "incomplete_details": {
+      "reason": "max_output_tokens"
+     },
+     "model": "gpt-6.3-astra",
+     "output": [],
+     "usage": {
+      "input_tokens": 900,
+      "output_tokens": 64,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 964
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "max_output_tokens": 64,
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "meeting_remarks",
+       "strict": true,
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/meeting-remarks.schema.json",
+        "title": "docsvg meeting remark candidates",
+        "description": "What a model that watched and listened to a meeting recording proposes about a document shown in it: each remark with its stretch of the recording, a summary, the words it points at and the pages the model thinks were on screen. docsvg annotate import-remarks decides the page from the recording's frames and the place from the quote; the model's page numbers are only compared with them. Every field is required and optional ones are null, with no pattern or length keywords, so the schema can serve Structured Outputs in strict mode; whether a given model accepts it has not been verified. document, recording and origin are filled in by the caller, not the model.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "schema",
+         "schemaVersion",
+         "document",
+         "recording",
+         "origin",
+         "remarks"
+        ],
+        "properties": {
+         "schema": {
+          "type": "string",
+          "enum": [
+           "document-svg/meeting-remarks"
+          ]
+         },
+         "schemaVersion": {
+          "type": "string",
+          "enum": [
+           "1.0"
+          ]
+         },
+         "document": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "documentId",
+           "revision"
+          ],
+          "properties": {
+           "documentId": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "description": "The manifest's documentId; null for the document given."
+           },
+           "revision": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "description": "The sourceSha256 of the revision shown in the meeting."
+           }
+          }
+         },
+         "recording": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "sha256",
+           "durationSeconds"
+          ],
+          "properties": {
+           "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the recording file, 64 hex digits. The recording itself is never read into a sidecar."
+           },
+           "durationSeconds": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          }
+         },
+         "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "provider",
+           "model",
+           "runId",
+           "promptVersion"
+          ],
+          "properties": {
+           "provider": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "model": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "runId": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "promptVersion": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         },
+         "remarks": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "id",
+            "startSeconds",
+            "endSeconds",
+            "summary",
+            "quote",
+            "pages",
+            "observation",
+            "revision",
+            "confidence"
+           ],
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "startSeconds": {
+             "type": "number",
+             "description": "Seconds from the start of the recording."
+            },
+            "endSeconds": {
+             "type": "number",
+             "description": "Not before startSeconds."
+            },
+            "summary": {
+             "type": "string",
+             "description": "What was said, in a sentence. Not a transcript."
+            },
+            "quote": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "The words on the page the remark is about, exactly as shown; null when it points at no words."
+            },
+            "pages": {
+             "type": "array",
+             "items": {
+              "type": "integer"
+             },
+             "description": "Physical page numbers from 1 the model thinks were on screen. Only compared with what the frames show."
+            },
+            "observation": {
+             "type": "string",
+             "enum": [
+              "observed",
+              "inferred"
+             ],
+             "description": "observed: heard and seen in the recording; inferred: concluded from it."
+            },
+            "revision": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "The sourceSha256 this remark is about when it differs from document.revision (an earlier version shown or discussed)."
+            },
+            "confidence": {
+             "type": [
+              "number",
+              "null"
+             ],
+             "description": "As the model gives it; not a probability."
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "input": "Give the shortest valid answer."
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0002",
+     "object": "response",
+     "created_at": 0,
+     "status": "incomplete",
+     "error": null,
+     "incomplete_details": {
+      "reason": "max_output_tokens"
+     },
+     "model": "gpt-6.3-astra",
+     "output": [],
+     "usage": {
+      "input_tokens": 900,
+      "output_tokens": 64,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 964
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "max_output_tokens": 64,
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "inspection_readings",
+       "strict": true,
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://ryusui-hiro.github.io/document-svg/schemas/inspection-video-readings-1.0.schema.json",
+        "title": "Instrument readings from an inspection video",
+        "description": "What a model reports after reading the instruments of an equipment drawing in a recording of an inspection round, for the question docsvg binding video-question writes. docsvg binding import-video turns each reading into an observation with provenance inferred and evidence of kind video (the recording's SHA-256 and the seconds), never the video itself. A reading of a point the binding does not have, outside the recording or only heard is not made an observation; a value with a status other than ok is dropped; sounds are kept as notes, never as values. Every field is required and optional ones are null, so the schema can be used for structured outputs in strict mode.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "schema",
+         "schema_version",
+         "recording_sha256",
+         "readings",
+         "audio_cues"
+        ],
+        "properties": {
+         "schema": {
+          "const": "document-svg/inspection-video-readings"
+         },
+         "schema_version": {
+          "const": "1.0"
+         },
+         "recording_sha256": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "description": "The recording the question named, as given there; another one is refused."
+         },
+         "readings": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "point_id",
+            "value",
+            "unit",
+            "status",
+            "confidence",
+            "perceived",
+            "evidence",
+            "note"
+           ],
+           "properties": {
+            "point_id": {
+             "type": "string",
+             "description": "The point_id or tag the question listed."
+            },
+            "value": {
+             "type": [
+              "number",
+              "string",
+              "null"
+             ],
+             "description": "As shown: a number, or a state for a state point. null unless status is ok."
+            },
+            "unit": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "As printed on the dial or display."
+            },
+            "status": {
+             "enum": [
+              "ok",
+              "unreadable",
+              "no_image",
+              "glare",
+              "occluded",
+              "target_not_found",
+              "unit_unknown"
+             ],
+             "description": "Anything but ok carries no value."
+            },
+            "confidence": {
+             "type": [
+              "number",
+              "null"
+             ],
+             "description": "As the model gives it; not a probability."
+            },
+            "perceived": {
+             "enum": [
+              "seen",
+              "heard"
+             ],
+             "description": "heard: only heard (someone reading it aloud); kept as a note, never as a value."
+            },
+            "evidence": {
+             "type": "object",
+             "additionalProperties": false,
+             "required": [
+              "start_seconds",
+              "end_seconds"
+             ],
+             "properties": {
+              "start_seconds": {
+               "type": "number",
+               "minimum": 0,
+               "description": "Seconds from the start of the recording."
+              },
+              "end_seconds": {
+               "type": "number",
+               "minimum": 0,
+               "description": "Seconds from the start of the recording, not before start_seconds."
+              }
+             }
+            },
+            "note": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "What made the reading hard, kept as a note."
+            }
+           }
+          }
+         },
+         "audio_cues": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "point_id",
+            "start_seconds",
+            "end_seconds",
+            "note"
+           ],
+           "properties": {
+            "point_id": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "The point the sound is about, if any."
+            },
+            "start_seconds": {
+             "type": "number",
+             "minimum": 0
+            },
+            "end_seconds": {
+             "type": "number",
+             "minimum": 0
+            },
+            "note": {
+             "type": "string",
+             "description": "An alarm, an unusual noise or words heard; never a value."
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "input": "Give the shortest valid answer."
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0003",
+     "object": "response",
+     "created_at": 0,
+     "status": "incomplete",
+     "error": null,
+     "incomplete_details": {
+      "reason": "max_output_tokens"
+     },
+     "model": "gpt-6.3-astra",
+     "output": [],
+     "usage": {
+      "input_tokens": 900,
+      "output_tokens": 64,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 964
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "path": "/responses",
+    "body": {
+     "model": "gpt-6.3-astra",
+     "store": false,
+     "max_output_tokens": 64,
+     "text": {
+      "format": {
+       "type": "json_schema",
+       "name": "grounded_answer",
+       "strict": true,
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/grounded-answer.strict.schema.json",
+        "title": "docsvg grounded answer (strict, for Structured Outputs)",
+        "description": "grounded-answer.schema.json narrowed for strict Structured Outputs: every field required, optional ones null, citations without the selector union, no pattern or length keywords. docsvg annotate verify-answer reads both. Whether a given model accepts this schema in strict mode has not been verified.",
+        "type": "object",
+        "required": [
+         "schemaVersion",
+         "question",
+         "answerStatus",
+         "answer",
+         "document",
+         "claims"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "schemaVersion": {
+          "description": "1.0",
+          "type": "string",
+          "enum": [
+           "1.0"
+          ]
+         },
+         "question": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "answerStatus": {
+          "description": "answered, or not_in_document when the document does not say (then claims is []).",
+          "type": "string",
+          "enum": [
+           "answered",
+           "not_in_document"
+          ]
+         },
+         "answer": {
+          "description": "The answer as prose. Not verified: the claims are.",
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "document": {
+          "$ref": "#/$defs/document"
+         },
+         "claims": {
+          "type": "array",
+          "items": {
+           "$ref": "#/$defs/claim"
+          }
+         }
+        },
+        "$defs": {
+         "document": {
+          "type": "object",
+          "required": [
+           "documentId",
+           "revision"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "documentId": {
+            "description": "The manifest's documentId.",
+            "type": "string"
+           },
+           "revision": {
+            "description": "The manifest's sourceSha256, or null.",
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         },
+         "claim": {
+          "type": "object",
+          "required": [
+           "id",
+           "text",
+           "kind",
+           "citations",
+           "values",
+           "computation"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "text": {
+            "type": "string"
+           },
+           "kind": {
+            "description": "quoted: says what the cited text says. computed: a number calculated from quoted numbers. inferred: the model's own conclusion.",
+            "type": "string",
+            "enum": [
+             "quoted",
+             "computed",
+             "inferred"
+            ]
+           },
+           "citations": {
+            "type": "array",
+            "items": {
+             "$ref": "#/$defs/citation"
+            }
+           },
+           "values": {
+            "description": "The numbers the claim states, with their units; [] when none. A number drawn struck through (between ~~ in docsvg prompt text) has been crossed out and is not current: do not state it. A symbol such as X, - or … , or a blank cell, is not a number: state no value for it.",
+            "type": "array",
+            "items": {
+             "$ref": "#/$defs/value"
+            }
+           },
+           "computation": {
+            "$ref": "#/$defs/computation"
+           }
+          }
+         },
+         "citation": {
+          "type": "object",
+          "description": "Where the evidence is: a page (pageId or page, the other null) and a quote, elementIds or bbox.",
+          "required": [
+           "documentId",
+           "revision",
+           "pageId",
+           "page",
+           "quote",
+           "elementIds",
+           "bbox"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "documentId": {
+            "description": "null: the answer's document.",
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "revision": {
+            "description": "null: the answer's revision (source SHA-256).",
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "pageId": {
+            "description": "page-0001 for page 1, or null when page is given.",
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "page": {
+            "description": "The physical page number from 1, as docsvg prompt numbers pages; not a number printed on the page. Null when pageId is given.",
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "quote": {
+            "$ref": "#/$defs/quote"
+           },
+           "elementIds": {
+            "description": "Element ids the evidence is inside, such as a table cell; [] when none.",
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "bbox": {
+            "$ref": "#/$defs/rect"
+           }
+          }
+         },
+         "quote": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "description": "The words quoted, copied from the page text; prefix and suffix tell repeated words apart (null when not needed).",
+          "required": [
+           "exact",
+           "prefix",
+           "suffix"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "exact": {
+            "type": "string"
+           },
+           "prefix": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "suffix": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         },
+         "rect": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "description": "Page points from the top-left corner, y down; null when no box is given.",
+          "required": [
+           "x",
+           "y",
+           "width",
+           "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "x": {
+            "type": "number"
+           },
+           "y": {
+            "type": "number"
+           },
+           "width": {
+            "type": "number"
+           },
+           "height": {
+            "type": "number"
+           }
+          }
+         },
+         "value": {
+          "type": "object",
+          "required": [
+           "value",
+           "unit",
+           "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "value": {
+            "type": "number"
+           },
+           "unit": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "text": {
+            "description": "As written in the claim.",
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         },
+         "computation": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "description": "Required (not null) for computed claims, null otherwise.",
+          "required": [
+           "formula",
+           "inputs",
+           "result"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "formula": {
+            "description": "Input names, numbers, + - * / and brackets.",
+            "type": "string"
+           },
+           "inputs": {
+            "type": "array",
+            "items": {
+             "$ref": "#/$defs/input"
+            }
+           },
+           "result": {
+            "$ref": "#/$defs/result"
+           }
+          }
+         },
+         "input": {
+          "type": "object",
+          "required": [
+           "name",
+           "value",
+           "unit",
+           "citation"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "name": {
+            "description": "A name the formula uses: letters, digits and _.",
+            "type": "string"
+           },
+           "value": {
+            "type": "number"
+           },
+           "unit": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "citation": {
+            "$ref": "#/$defs/citation"
+           }
+          }
+         },
+         "result": {
+          "type": "object",
+          "required": [
+           "value",
+           "unit",
+           "decimals"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "value": {
+            "type": "number"
+           },
+           "unit": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "decimals": {
+            "description": "Decimal places the result was rounded to, or null.",
+            "type": [
+             "integer",
+             "null"
+            ]
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "input": "Give the shortest valid answer."
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "resp_0004",
+     "object": "response",
+     "created_at": 0,
+     "status": "incomplete",
+     "error": null,
+     "incomplete_details": {
+      "reason": "max_output_tokens"
+     },
+     "model": "gpt-6.3-astra",
+     "output": [],
+     "usage": {
+      "input_tokens": 900,
+      "output_tokens": 64,
+      "output_tokens_details": {
+       "reasoning_tokens": 100
+      },
+      "total_tokens": 964
+     }
+    }
+   }
+  }
+ ]
+}
