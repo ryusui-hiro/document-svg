@@ -8,92 +8,161 @@ use lopdf::{Document, Stream};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, MetadataProvider, Tag};
 
+/// Bound on the entries of one ToUnicode map.
+const MAX_TO_UNICODE_ENTRIES: usize = 200_000;
+
 pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> HashMap<Vec<u8>, String> {
     let text = String::from_utf8_lossy(bytes);
     let mut result = HashMap::new();
-    let mut mode = "";
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.ends_with("beginbfchar") {
-            mode = "bfchar";
-            continue;
-        }
-        if trimmed.ends_with("endbfchar") {
-            mode = "";
-            continue;
-        }
-        if trimmed.ends_with("beginbfrange") {
-            mode = "bfrange";
-            continue;
-        }
-        if trimmed.ends_with("endbfrange") {
-            mode = "";
-            continue;
-        }
-        let tokens = hex_tokens(trimmed);
-        if mode == "bfchar" && tokens.len() >= 2 {
-            if let (Some(source), Some(target)) =
-                (hex_bytes(&tokens[0]), unicode_from_hex(&tokens[1]))
-            {
-                result.insert(source, target);
-            }
-        } else if mode == "bfrange" && tokens.len() >= 3 {
-            let (Some(start), Some(end)) = (hex_bytes(&tokens[0]), hex_bytes(&tokens[1])) else {
-                continue;
-            };
-            if start.len() != end.len() || start.len() > 4 {
-                continue;
-            }
-            let start_value = bytes_to_u32(&start);
-            let end_value = bytes_to_u32(&end);
-            if end_value < start_value || end_value - start_value > 65_536 {
-                continue;
-            }
-            if tokens.len() == 3 {
-                if let Some(target_bytes) = hex_bytes(&tokens[2]) {
-                    let target_value = bytes_to_u32(&target_bytes);
-                    for offset in 0..=end_value - start_value {
-                        let source = u32_to_bytes(start_value + offset, start.len());
-                        let target = u32_to_bytes(target_value + offset, target_bytes.len());
-                        if let Some(unicode) = unicode_from_bytes(&target) {
-                            result.insert(source, unicode);
-                        }
+    // By token, not by line: some generators write the whole map, or
+    // several entries of it, on one line.
+    let mut entries = Vec::<BfToken>::new();
+    for token in bf_tokens(&text) {
+        match token {
+            BfToken::Word("beginbfchar" | "beginbfrange") => entries.clear(),
+            BfToken::Word("endbfchar") => {
+                for pair in entries.chunks_exact(2) {
+                    if let [BfToken::Hex(source), BfToken::Hex(target)] = pair
+                        && let Some(source) = hex_bytes(source)
+                    {
+                        insert_text(&mut result, source, unicode_from_hex(target));
                     }
                 }
-            } else {
-                for (offset, token) in tokens.iter().skip(2).enumerate() {
-                    if start_value + offset as u32 > end_value {
-                        break;
-                    }
-                    if let Some(unicode) = unicode_from_hex(token) {
-                        result.insert(
-                            u32_to_bytes(start_value + offset as u32, start.len()),
-                            unicode,
-                        );
-                    }
-                }
+                entries.clear();
             }
+            BfToken::Word("endbfrange") => {
+                insert_ranges(&mut result, &entries);
+                entries.clear();
+            }
+            BfToken::Word(_) => {}
+            token => entries.push(token),
+        }
+        if result.len() > MAX_TO_UNICODE_ENTRIES {
+            break;
         }
     }
     result
 }
 
-fn hex_tokens(line: &str) -> Vec<String> {
-    let mut result = Vec::new();
-    let mut start = None;
-    for (index, character) in line.char_indices() {
-        if character == '<' {
-            start = Some(index + 1);
-        } else if character == '>'
-            && let Some(begin) = start.take()
-        {
-            result.push(line[begin..index].to_owned());
+/// Adds an entry unless its text says that there is none: some generators
+/// map a character they know nothing about to U+0000 or U+FFFD.
+fn insert_text(result: &mut HashMap<Vec<u8>, String>, source: Vec<u8>, text: Option<String>) {
+    if let Some(text) = text
+        && text
+            .chars()
+            .any(|character| character != '\0' && character != '\u{fffd}')
+    {
+        result.insert(source, text);
+    }
+}
+
+fn insert_ranges(result: &mut HashMap<Vec<u8>, String>, entries: &[BfToken<'_>]) {
+    let mut entries = entries.iter();
+    while let (Some(BfToken::Hex(start)), Some(BfToken::Hex(end)), Some(target)) =
+        (entries.next(), entries.next(), entries.next())
+    {
+        // Without its brackets an array would shift every entry after it.
+        let mut texts = Vec::new();
+        if matches!(target, BfToken::Open) {
+            for entry in entries.by_ref() {
+                match entry {
+                    BfToken::Hex(text) => texts.push(*text),
+                    _ => break,
+                }
+            }
+        }
+        let (Some(start), Some(end)) = (hex_bytes(start), hex_bytes(end)) else {
+            continue;
+        };
+        if start.len() != end.len() || start.len() > 4 {
+            continue;
+        }
+        let start_value = bytes_to_u32(&start);
+        let end_value = bytes_to_u32(&end);
+        if end_value < start_value || end_value - start_value > 65_536 {
+            continue;
+        }
+        if let BfToken::Hex(target) = target {
+            let Some(target) = hex_bytes(target) else {
+                continue;
+            };
+            // Only the last UTF-16 unit counts up; those before it, as in a
+            // ligature, stay.
+            let (fixed, last) = target.split_at(target.len().saturating_sub(4));
+            let last_value = bytes_to_u32(last);
+            for offset in 0..=end_value - start_value {
+                let source = u32_to_bytes(start_value + offset, start.len());
+                let mut text = fixed.to_vec();
+                text.extend(u32_to_bytes(last_value.wrapping_add(offset), last.len()));
+                insert_text(result, source, unicode_from_bytes(&text));
+                if result.len() > MAX_TO_UNICODE_ENTRIES {
+                    return;
+                }
+            }
+        } else {
+            for (source, text) in (start_value..=end_value).zip(texts) {
+                let source = u32_to_bytes(source, start.len());
+                insert_text(result, source, unicode_from_hex(text));
+            }
         }
     }
-    result
+}
+
+#[derive(Clone, Copy)]
+enum BfToken<'a> {
+    Word(&'a str),
+    Hex(&'a str),
+    Open,
+    Close,
+}
+
+fn bf_tokens(text: &str) -> impl Iterator<Item = BfToken<'_>> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        loop {
+            rest = rest.trim_start_matches(|character: char| {
+                character.is_whitespace() || matches!(character, '\0' | '>')
+            });
+            let first = rest.chars().next()?;
+            match first {
+                '%' => {
+                    let length = rest.find(['\r', '\n']).unwrap_or(rest.len());
+                    rest = rest.split_at(length).1;
+                }
+                '[' | ']' => {
+                    rest = rest.split_at(1).1;
+                    return Some(if first == '[' {
+                        BfToken::Open
+                    } else {
+                        BfToken::Close
+                    });
+                }
+                '<' if !rest.starts_with("<<") => {
+                    let length = rest.find('>').unwrap_or(rest.len());
+                    let (hex, after) = rest.split_at(length);
+                    rest = after;
+                    return Some(BfToken::Hex(&hex[1..]));
+                }
+                _ => {
+                    let skip = first.len_utf8();
+                    let length = rest[skip..]
+                        .find(|character: char| {
+                            character.is_whitespace() || "[]<>%".contains(character)
+                        })
+                        .map_or(rest.len(), |length| skip + length);
+                    let (word, after) = rest.split_at(length);
+                    rest = after;
+                    return Some(BfToken::Word(word));
+                }
+            }
+        }
+    })
 }
 
 fn hex_bytes(value: &str) -> Option<Vec<u8>> {
+    if value.contains(char::is_whitespace) {
+        return hex_bytes(&value.split_whitespace().collect::<String>());
+    }
     if !value.len().is_multiple_of(2) || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }

@@ -738,6 +738,163 @@ fn decodes_text_in_legacy_cjk_cmaps() {
     );
 }
 
+/// A CJK font that the PDF only names, with these extra entries.
+fn named_cjk_font(
+    pdf: &mut PdfBuilder,
+    base_font: &str,
+    encoding: &str,
+    descendant_extra: &str,
+    extra: &str,
+) -> usize {
+    let descriptor = pdf.add(
+        "<< /Type /FontDescriptor /FontName /X /Flags 6 /FontBBox [0 -141 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -141 /CapHeight 709 /StemV 80 >>",
+    );
+    let descendant = pdf.add(format!(
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont {base_font} /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /FontDescriptor {descriptor} 0 R /DW 1000 {descendant_extra} >>"
+    ));
+    pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont {base_font} /Encoding /{encoding} /DescendantFonts [{descendant} 0 R] {extra} >>"
+    ))
+}
+
+/// Printers' PDFs name Ryumin or GothicBBB, show CIDs through Identity-H and
+/// leave both the font and a ToUnicode map out. The CIDs were read as
+/// UTF-16: 官報 came out as unrelated Greek and Latin letters.
+#[test]
+fn reads_the_cids_of_a_japanese_font_that_is_only_named() {
+    let mut pdf = PdfBuilder::new();
+    let font = named_cjk_font(&mut pdf, "/Ryumin-Light-Identity-H", "Identity-H", "", "");
+    // 日本語、葛 and the half-width A and ｱ.
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 20 100 Td <0CD40E8A07A0027A05C901080157> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let svg = &converted.svg;
+    assert!(svg.contains(">日本語、葛Aｱ</tspan>"), "{svg}");
+    // With a Japanese font of its kind where Ryumin is not installed.
+    assert!(
+        svg.contains("&apos;Ryumin Light&apos;, &apos;Hiragino Mincho ProN&apos;"),
+        "{svg}"
+    );
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+}
+
+/// Vertical text in a named font: a browser has only the horizontal form of
+/// `、`, `「` and `ー`, so they are moved and turned to where they belong.
+#[test]
+fn puts_vertical_punctuation_in_its_place() {
+    let mut pdf = PdfBuilder::new();
+    let font = named_cjk_font(&mut pdf, "/GothicBBB-Medium-V", "V", "", "");
+    // 日、「 as row and cell bytes of the CMap V.
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 100 180 Td <467C21222156> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let svg = &converted.svg;
+    let transform = |text: &str| {
+        let end = svg
+            .find(&format!(">{text}</tspan>"))
+            .unwrap_or_else(|| panic!("{text}: {svg}"));
+        let start = svg[..end].rfind("transform=\"").unwrap() + 11;
+        svg[start..].split('"').next().unwrap().to_owned()
+    };
+    // Half an em to the left of the line and 0.88 em down from its top.
+    assert_eq!(transform("日"), "translate(90 37.6)");
+    // 0.6 em to the right and up, from one em further down.
+    assert_eq!(transform("、"), "translate(102 45.6)");
+    assert_eq!(transform("「"), "matrix(0 1 -1 0 92.4 60)");
+}
+
+/// Shift_JIS font names, and Latin letters as wide as the font's `/W` says.
+#[test]
+fn reads_shift_jis_font_names_and_proportional_widths() {
+    let mut pdf = PdfBuilder::new();
+    // ＭＳ 明朝
+    let font = named_cjk_font(
+        &mut pdf,
+        "/#82l#82r#20#96#BE#92#A9",
+        "UniJIS-UCS2-H",
+        "/W [1 [300 300] 34 [700 600]]",
+        "",
+    );
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 20 100 Td <0041004265E5> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    assert!(svg.contains("&apos;ＭＳ 明朝&apos;"), "{svg}");
+    assert!(svg.contains(r#"x="0 14 26""#), "{svg}");
+}
+
+/// ToUnicode maps written on one line, with a hole, and with an entry that
+/// says nothing: the last two are filled from the character collection.
+#[test]
+fn reads_to_unicode_maps_whatever_their_line_breaks() {
+    let mut pdf = PdfBuilder::new();
+    let map = pdf.stream(
+        "",
+        b"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 3 beginbfchar <0001> <0041> <0002><00420043> <0CD4> <0000> endbfchar 2 beginbfrange <0010> <0011> <0061> <0020> <0021> [<0078> <0079>] endbfrange endcmap",
+    );
+    let font = named_cjk_font(
+        &mut pdf,
+        "/MS-Mincho",
+        "Identity-H",
+        "",
+        &format!("/ToUnicode {map} 0 R"),
+    );
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 20 100 Td <00010002001000110020002104650CD4> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    assert!(svg.contains(">ABCabxy亜日</tspan>"), "{svg}");
+}
+
+/// An embedded TrueType font behind a predefined CMap: the CMap gives the
+/// CID, and `/CIDToGIDMap` its glyph. docsvg looked the character up in the
+/// program's cmap, which such a subset need not have.
+#[test]
+fn draws_embedded_fonts_behind_predefined_cmaps() {
+    let mut pdf = PdfBuilder::new();
+    let file = pdf.stream("", &font_test_data::font_without_cmap());
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /ABCDEF+X /Flags 4 /FontBBox [0 0 600 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 {file} 0 R >>"
+    ));
+    // CID 3284 is 日; its glyph is the box.
+    let mut glyphs = vec![0u8; 2 * 3285];
+    glyphs[2 * 3284 + 1] = 1;
+    let glyphs = pdf.stream("", &glyphs);
+    let descendant = pdf.add(format!(
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ABCDEF+X /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /FontDescriptor {descriptor} 0 R /DW 1000 /CIDToGIDMap {glyphs} 0 R >>"
+    ));
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+X /Encoding /90ms-RKSJ-H /DescendantFonts [{descendant} 0 R] >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 20 100 Td <93FA> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let outline = converted
+        .svg
+        .split("id=\"pdf-text-outline-")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no outline: {}", converted.svg));
+    assert!(outline.contains("aria-label=\"日\""), "{outline}");
+}
+
 /// FreeText annotations without an appearance stream were drawn upside
 /// down: the text node took the page's y flip and nothing flipped it back.
 #[test]
@@ -2786,7 +2943,10 @@ fn bare_japan1_cff_labels_use_cids_not_gids_or_utf16() {
         (926, 'ア'),
         (3981, '療'),
         (4090, '弌'),
-        (7887, '\u{fffd}'),
+        // The vertical form of a character reads as the character; a rare
+        // variant that no encoding names has no text.
+        (7887, '、'),
+        (8720, '\u{fffd}'),
     ] {
         let result = sample("V", cid, "Japan1", "none");
         assert!(

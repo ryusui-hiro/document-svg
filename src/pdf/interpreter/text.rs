@@ -62,23 +62,14 @@ impl Interpreter<'_, '_> {
             return;
         }
         self.budget.text_bytes.set(shown + bytes.len());
-        let translated = self
-            .fonts
-            .get(&self.text.font_name)
-            .and_then(|decoder| decoder.cid_cmap.as_ref())
-            .map(|cmap| cmap.translate(bytes));
+        let translated = self.fonts.get(&self.text.font_name).and_then(|decoder| {
+            match (&decoder.cid_cmap, &decoder.predefined_cmap) {
+                (Some(cmap), _) => Some(cmap.translate(bytes)),
+                (None, Some(cmap)) => Some(cmap.translate(bytes)),
+                (None, None) => None,
+            }
+        });
         let bytes = translated.as_deref().unwrap_or(bytes);
-        let transcoded = self
-            .fonts
-            .get(&self.text.font_name)
-            .and_then(|decoder| decoder.byte_charset)
-            .map(|charset| {
-                let (text, _) = charset.decode_without_bom_handling(bytes);
-                text.encode_utf16()
-                    .flat_map(u16::to_be_bytes)
-                    .collect::<Vec<u8>>()
-            });
-        let bytes = transcoded.as_deref().unwrap_or(bytes);
         let Some((vertical, code_length, widths, default_width)) =
             self.fonts.get(&self.text.font_name).and_then(|decoder| {
                 decoder.vertical.clone().map(|vertical| {
@@ -119,6 +110,9 @@ impl Interpreter<'_, '_> {
                     -vy / 1_000.0 * font_size,
                 ],
             );
+            if let Some(turn) = self.vertical_form(code, horizontal_width) {
+                self.text.text_matrix = compose(self.text.text_matrix, turn);
+            }
             self.show_text_run(code);
             let word_spacing = if code == b" " {
                 self.text.word_spacing
@@ -127,6 +121,45 @@ impl Interpreter<'_, '_> {
             };
             let advance = w1 / 1_000.0 * font_size + self.text.character_spacing + word_spacing;
             self.text.text_matrix = compose(origin, [1.0, 0.0, 0.0, 1.0, 0.0, advance]);
+        }
+    }
+
+    /// Where the glyph a browser has for a character of vertical text has to
+    /// go. The font in the file has forms of its own for these (`、` in the
+    /// upper right of its square, `「` and `ー` turned), but text drawn in
+    /// another font gets the horizontal ones.
+    fn vertical_form(&self, code: &[u8], width: f64) -> Option<Matrix> {
+        let decoder = self.fonts.get(&self.text.font_name)?;
+        if should_outline_pdf_text(
+            decoder.requires_outline,
+            decoder.font_data.is_some(),
+            self.outline_embedded_pdf_text,
+        ) || !decoder.may_be_vertical_form(bytes_to_u32(code))
+        {
+            return None;
+        }
+        let (text, _) = decoder.decode(code);
+        let mut characters = text.chars();
+        let (Some(character), None) = (characters.next(), characters.next()) else {
+            return None;
+        };
+        let size = self.text.font_size;
+        let shift = |by: f64| Some([1.0, 0.0, 0.0, 1.0, by * size, by * size]);
+        match character {
+            '、' | '。' | '，' | '．' => shift(0.6),
+            'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ' | 'っ' | 'ゃ' | 'ゅ' | 'ょ' | 'ゎ' | 'ゕ' | 'ゖ'
+            | 'ァ' | 'ィ' | 'ゥ' | 'ェ' | 'ォ' | 'ッ' | 'ャ' | 'ュ' | 'ョ' | 'ヮ' | 'ヵ' | 'ヶ' => {
+                shift(0.1)
+            }
+            'ー' | '―' | '—' | '–' | '‐' | '〜' | '～' | '－' | '−' | '…' | '‥' | '：' | '＝'
+            | '｜' | '（' | '）' | '〔' | '〕' | '［' | '］' | '｛' | '｝' | '〈' | '〉' | '《'
+            | '》' | '「' | '」' | '『' | '』' | '【' | '】' | '〖' | '〗' => {
+                // A quarter turn clockwise about the middle of the square.
+                let x = width / 2_000.0 * size * self.text.horizontal_scale;
+                let y = 0.38 * size;
+                Some([0.0, -1.0, 1.0, 0.0, x - y, y + x])
+            }
+            _ => None,
         }
     }
 

@@ -208,6 +208,11 @@ def main():
     afm_notice = normalize_license_text(afm_notice)
     texts[hashlib.sha256(afm_notice.encode()).hexdigest()] = dict(
         text=afm_notice, packages=['Adobe Core 14 AFM-derived widths — src/pdf_base14.rs'])
+    # scripts/build-cid-tables.py --check compares the tables with their source.
+    cmap_notice = normalize_license_text(
+        (ROOT / 'licenses/Adobe-CMap-Resources.txt').read_text(encoding='utf-8'))
+    texts[hashlib.sha256(cmap_notice.encode()).hexdigest()] = dict(
+        text=cmap_notice, packages=['Adobe CMap Resources-derived tables — src/pdf/cid_tables'])
 
     node_lock = json.loads((ROOT / 'bindings/node/package-lock.json').read_text())
     node = []
