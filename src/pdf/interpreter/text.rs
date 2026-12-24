@@ -206,8 +206,10 @@ impl Interpreter<'_, '_> {
         } else {
             decoder
                 .filter(|decoder| {
+                    // Where the file does not say which character a code is,
+                    // the embedded glyph is all there is to show.
                     should_outline_pdf_text(
-                        decoder.requires_outline,
+                        decoder.requires_outline || (replacement && decoder.font_data.is_some()),
                         decoder.font_data.is_some(),
                         self.outline_embedded_pdf_text,
                     ) && stable_symbol.is_none()
@@ -289,7 +291,7 @@ impl Interpreter<'_, '_> {
                 fill,
                 stroke: Stroke {
                     paint: stroke_paint,
-                    width: self.state.line_width / glyph_space_scale,
+                    width: self.stroke_width() / glyph_space_scale,
                     line_cap: self.state.line_cap,
                     line_join: self.state.line_join,
                     miter_limit: self.state.miter_limit,
@@ -422,7 +424,7 @@ impl Interpreter<'_, '_> {
             opacity: 1.0,
             stroke: Stroke {
                 paint: text_stroke,
-                width: self.state.line_width / text_space_scale,
+                width: self.stroke_width() / text_space_scale,
                 line_cap: self.state.line_cap,
                 line_join: self.state.line_join,
                 miter_limit: self.state.miter_limit,

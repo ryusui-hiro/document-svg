@@ -2822,3 +2822,145 @@ fn sizes_fractional_crop_extents_in_points_before_rotation() {
     assert_eq!(size("2 3 2.5 5", "1", 0), ("1pt".into(), "2pt".into()));
     assert_eq!(size("2 3 2 5", "24", 0), ("4800pt".into(), "4800pt".into()));
 }
+
+/// `0 w` is the thinnest line a device can draw (PDF32000 8.4.3.2). SVG draws
+/// nothing for a width of 0, which lost the rules of tables and charts.
+#[test]
+fn draws_lines_of_width_zero_as_hairlines() {
+    for (scale, content) in [
+        (1.0, "0 w 20 20 m 180 20 l S"),
+        (10.0, "10 0 0 10 0 0 cm 0 w 2 2 m 18 2 l S"),
+    ] {
+        let svg = convert(&PdfBuilder::new().finish_page(content, "", "", "")).svg;
+        let path = svg.split("id=\"pdf-path-").nth(1).unwrap();
+        let width = path
+            .split("stroke-width=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+            .parse::<f64>()
+            .unwrap();
+        assert!((width * scale - 0.25).abs() < 1e-6, "{width} at {scale}");
+    }
+}
+
+/// A form has a stack of saved states of its own. One that ends with a `q`
+/// open left it for the page's next `Q`, so the rest of the page was drawn
+/// where and how the form had last drawn, or not at all.
+#[test]
+fn a_form_leaves_the_saved_states_of_the_page_alone() {
+    let draw = |form: &str| {
+        let mut pdf = PdfBuilder::new();
+        let form = pdf.stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 200 200]",
+            form.as_bytes(),
+        );
+        let font = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        let svg = convert(&pdf.finish_page(
+            "0 0 1 rg /F1 20 Tf q 1 0 0 1 50 60 cm q /Fm1 Do Q 0 0 20 10 re f Q BT 10 10 Td (after) Tj ET",
+            &format!("/XObject << /Fm1 {form} 0 R >> /Font << /F1 {font} 0 R /F2 {font} 0 R >>"),
+            "",
+            "",
+        ))
+        .svg;
+        let rectangle = svg
+            .split("id=\"pdf-path-")
+            .last()
+            .unwrap()
+            .split("/>")
+            .next()
+            .unwrap()
+            .to_owned();
+        let text = svg.split("id=\"pdf-text-").last().unwrap().to_owned();
+        (rectangle, text)
+    };
+    // The numbers in the ids count what the form drew.
+    let shape = |(rectangle, text): (String, String)| {
+        let rest = |value: String| value.split_once('"').unwrap().1.to_owned();
+        (rest(rectangle), rest(text))
+    };
+    let tidy = shape(draw("1 0 0 rg 0 0 5 5 re f"));
+    assert!(tidy.0.contains("fill=\"#0000FF\""), "{}", tidy.0);
+    assert!(tidy.1.contains("font-size=\"20\""), "{}", tidy.1);
+    for form in [
+        // Two states left open, one of them clipped to nothing.
+        "q 1 0 0 rg 3 0 0 3 0 0 cm q 0 0 1 1 re W n 0 0 5 5 re f",
+        // More `Q` than `q`.
+        "1 0 0 rg 0 0 5 5 re f Q Q Q",
+        // A font of its own.
+        "/F2 7 Tf 1 0 0 rg 0 0 5 5 re f",
+    ] {
+        assert_eq!(shape(draw(form)), tidy, "{form}");
+    }
+}
+
+/// An embedded font without a /ToUnicode map, whose encoding names its glyphs
+/// as nothing standard does, says nothing about its characters. Its glyphs were
+/// drawn as `�`; they are drawn as the outlines in the file now, and a code
+/// the font has no glyph for shows nothing, as in PDF viewers.
+#[test]
+fn draws_embedded_glyphs_whose_characters_are_unknown() {
+    let page = |text: &str| {
+        let mut pdf = PdfBuilder::new();
+        let file = pdf.stream("/Subtype /Type1C", &hex_program(NAME_KEYED_SQUARE_CFF));
+        let descriptor = pdf.add(format!(
+            "<< /Type /FontDescriptor /FontName /ABCDEF+Square /Flags 4 /FontBBox [0 0 600 600] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 600 /StemV 80 /FontFile3 {file} 0 R >>"
+        ));
+        let font = pdf.add(format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Square /FirstChar 1 /LastChar 2 /Widths [600 300] /Encoding << /Type /Encoding /Differences [1 /square /g02] >> /FontDescriptor {descriptor} 0 R >>"
+        ));
+        convert(&pdf.finish_page(
+            &format!("BT /F1 50 Tf 20 80 Td {text} Tj ET"),
+            &format!("/Font << /F1 {font} 0 R >>"),
+            "",
+            "",
+        ))
+    };
+    let shown = page("<010201>");
+    assert_eq!(outlined_squares(&shown.svg), 2, "{}", shown.svg);
+    assert!(!shown.svg.contains(">\u{fffd}"), "{}", shown.svg);
+    assert!(
+        shown
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("required replacement glyphs")),
+        "{:?}",
+        shown.warnings
+    );
+    // Only codes without a glyph: nothing is drawn, not boxes.
+    let blank = page("<0202>");
+    assert!(!blank.svg.contains(">\u{fffd}"), "{}", blank.svg);
+}
+
+/// The weight and slant of a font that is not embedded are in its name:
+/// `Arial-BoldMT` was cleaned to `Arial` first and drawn regular.
+#[test]
+fn reads_weight_and_slant_from_the_font_name() {
+    for (name, bold, italic) in [
+        ("Arial-BoldMT", true, false),
+        ("Arial,Bold", true, false),
+        ("TimesNewRomanPS-BoldItalicMT", true, true),
+        ("CourierNewPS-ItalicMT", false, true),
+        ("ArialMT", false, false),
+    ] {
+        let mut pdf = PdfBuilder::new();
+        let font = pdf.add(format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /{name} /Encoding /WinAnsiEncoding >>"
+        ));
+        let svg = convert(&pdf.finish_page(
+            "BT /F1 20 Tf 20 80 Td (Total) Tj ET",
+            &format!("/Font << /F1 {font} 0 R >>"),
+            "",
+            "",
+        ))
+        .svg;
+        assert_eq!(svg.contains("font-weight=\"700\""), bold, "{name}: {svg}");
+        assert_eq!(
+            svg.contains("font-style=\"italic\""),
+            italic,
+            "{name}: {svg}"
+        );
+    }
+}

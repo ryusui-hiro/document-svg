@@ -927,6 +927,10 @@ impl Interpreter<'_, '_> {
                 Vec::new()
             }
         };
+        // The page may have left states saved, and the appearance may leave
+        // some of its own.
+        self.stack.clear();
+        self.unsaved_states = 0;
         let interpret_result = self.interpret_content(&content, 0);
         if pushed_resources {
             self.resources.pop();

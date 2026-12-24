@@ -414,9 +414,10 @@ impl FontDecoder {
                 // CID font commonly ships without, or with one that has no
                 // usable Unicode coverage at all. A ToUnicode gap
                 // (`replacement`) is irrelevant here: it affects only
-                // text extraction, never this lookup.
+                // text extraction, never this lookup. A code whose text is
+                // unknown and whose glyph is empty is a space.
                 has_visible_character |=
-                    replacement || decoded.chars().any(|character| !character.is_whitespace());
+                    !replacement && decoded.chars().any(|character| !character.is_whitespace());
                 let cid = bytes_to_u32(code);
                 let gid = if let Some(cid_to_gid) = cff_cid_to_gid.as_ref() {
                     cid_to_gid
@@ -432,15 +433,19 @@ impl FontDecoder {
                             .unwrap_or(0)
                     })
                 };
-                let glyph = outlines
-                    .get(skrifa::GlyphId::new(gid))
-                    .ok_or("embedded font glyph outline is unavailable")?;
-                glyph
-                    .draw(
-                        DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
-                        &mut builder,
-                    )
-                    .map_err(|_| "embedded font glyph outline could not be decoded")?;
+                match outlines.get(skrifa::GlyphId::new(gid)) {
+                    Some(glyph) => {
+                        glyph
+                            .draw(
+                                DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
+                                &mut builder,
+                            )
+                            .map_err(|_| "embedded font glyph outline could not be decoded")?;
+                    }
+                    // Neither a glyph nor a character: nothing to show.
+                    None if replacement => {}
+                    None => return Err("embedded font glyph outline is unavailable"),
+                }
             } else {
                 // A ToUnicode gap (`replacement`) or the total absence of a
                 // /ToUnicode map only affects text extraction, not glyph
@@ -453,7 +458,7 @@ impl FontDecoder {
                 // whose code had no ToUnicode entry, even when the font's
                 // own encoding could resolve it directly.
                 for character in decoded.chars() {
-                    has_visible_character |= !character.is_whitespace();
+                    has_visible_character |= !replacement && !character.is_whitespace();
                     // A font with no /Encoding is symbolic by the PDF spec's
                     // own default (9.6.6.4), and a symbolic simple font
                     // selects glyphs by raw character code through the
@@ -494,11 +499,15 @@ impl FontDecoder {
                     .or_else(|| {
                         cmap.is_none()
                             .then(|| skrifa::GlyphId::new(bytes_to_u32(code)))
-                    })
-                    .ok_or("Unicode character has no glyph in the embedded font")?;
-                    let glyph = outlines
-                        .get(glyph_id)
-                        .ok_or("embedded font glyph outline is unavailable")?;
+                    });
+                    let glyph = match glyph_id.map(|glyph_id| outlines.get(glyph_id)) {
+                        Some(Some(glyph)) => glyph,
+                        _ if replacement => continue,
+                        Some(None) => return Err("embedded font glyph outline is unavailable"),
+                        None => {
+                            return Err("Unicode character has no glyph in the embedded font");
+                        }
+                    };
                     glyph
                         .draw(
                             DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
@@ -569,8 +578,9 @@ impl FontDecoder {
             // glyph selection is attempted via the font's own encoding
             // below regardless, and only reported as unresolvable if that
             // also fails.
-            let (decoded, _replacement) = self.decode(code);
-            has_visible_character |= decoded.chars().any(|character| !character.is_whitespace());
+            let (decoded, replacement) = self.decode(code);
+            has_visible_character |=
+                !replacement && decoded.chars().any(|character| !character.is_whitespace());
             let glyph_name = if self.identity_cid {
                 // No CID-keyed charset exists in a Type1 program at all;
                 // the only workable interpretation of a Type1 font pressed
@@ -599,7 +609,7 @@ impl FontDecoder {
                 )
                 .map_err(|_| "Type1 glyph outline could not be decoded")?;
                 append_stet_path(&mut path, &outline.path, font.font_matrix, x_offset);
-            } else if !decoded.chars().all(char::is_whitespace) {
+            } else if !replacement && !decoded.chars().all(char::is_whitespace) {
                 return Err("Type1 glyph name is absent from CharStrings");
             }
             let word_spacing = if decoded == " " { word_spacing_em } else { 0.0 };
@@ -644,8 +654,9 @@ impl FontDecoder {
             // with no sensible Unicode equivalent. Glyph selection below
             // uses the font's own charset/encoding first regardless, and
             // this is only reported as unresolvable if that also fails.
-            let (decoded, _replacement) = self.decode(code);
-            has_visible_character |= decoded.chars().any(|character| !character.is_whitespace());
+            let (decoded, replacement) = self.decode(code);
+            has_visible_character |=
+                !replacement && decoded.chars().any(|character| !character.is_whitespace());
             let glyph_id = if self.identity_cid {
                 // Identity-H/V: the code already is the CID (PDF32000
                 // 9.7.5.2). A CID-keyed CFF's own charset maps GID -> CID,
@@ -776,7 +787,7 @@ impl FontDecoder {
                 } else {
                     append_stet_path(&mut path, &outline.path, font_matrix, x_offset);
                 }
-            } else if !decoded.chars().all(char::is_whitespace) {
+            } else if !replacement && !decoded.chars().all(char::is_whitespace) {
                 return Err("CFF character code has no glyph");
             }
             let word_spacing = if decoded == " " { word_spacing_em } else { 0.0 };
@@ -1004,9 +1015,11 @@ fn build_font_decoder(
         .and_then(Object::as_name)
         .map(clean_font_name)
         .unwrap_or_else(|_| "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into());
-    let lowercase_family = family.to_ascii_lowercase();
-    let bold = lowercase_family.contains("bold") || lowercase_family.contains("black");
-    let italic = lowercase_family.contains("italic") || lowercase_family.contains("oblique");
+    // From the name in the file: the cleaned family above has lost the
+    // `-BoldMT` or `,Bold` that says so.
+    let lowercase_base = base_font.to_ascii_lowercase();
+    let bold = lowercase_base.contains("bold") || lowercase_base.contains("black");
+    let italic = lowercase_base.contains("italic") || lowercase_base.contains("oblique");
     let subtype = dictionary
         .get(b"Subtype")
         .and_then(Object::as_name)
