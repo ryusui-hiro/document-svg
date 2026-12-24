@@ -308,3 +308,21 @@ fn dashes_are_as_long_as_their_preset_says() {
     ));
     assert!(svg.contains("stroke-dasharray=\"6 2\""), "{svg}");
 }
+
+#[test]
+fn distributed_text_stays_on_its_line() {
+    let svg = slide(&shape(
+        [50.0, 100.0, 200.0, 40.0],
+        "",
+        &format!(
+            r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/><a:p><a:pPr algn="dist"/>{}</a:p>"#,
+            run(20, "氏名")
+        ),
+    ));
+    let start = svg.find("<text").unwrap();
+    let text = &svg[start..start + svg[start..].find("</text>").unwrap()];
+    assert!(text.contains(r#" y="120""#), "{text}");
+    // One character at each end, both on the line of the text.
+    assert!(text.contains(r#"x="50 230""#), "{text}");
+    assert!(!text.contains(r#"y="0""#), "{text}");
+}

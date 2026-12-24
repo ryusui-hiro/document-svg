@@ -299,7 +299,8 @@ fn applies_the_default_shape_style_excel_writes() {
     let summary = page("Summary");
     let shape = element(summary, "Default shape");
     assert_eq!(attribute(shape, "fill"), "#4472C4");
-    assert_eq!(attribute(shape, "stroke"), "#223962");
+    // `<a:shade val="50000"/>` of the first accent, as Excel draws it.
+    assert_eq!(attribute(shape, "stroke"), "#2F528F");
     let label = summary.find(">Default</tspan>").unwrap();
     let text = &summary[summary[..label].rfind("<text").unwrap()..label];
     assert!(text.contains("fill=\"#FFFFFF\""), "{text}");
