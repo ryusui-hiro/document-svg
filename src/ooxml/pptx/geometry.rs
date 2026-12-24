@@ -203,7 +203,7 @@ fn ellipse_parameter(degrees: f64, width_radius: f64, height_radius: f64) -> f64
     direction + (parameter + PI).rem_euclid(2.0 * PI) - PI
 }
 
-fn custom_geometry_value(
+pub(super) fn custom_geometry_value(
     token: &str,
     width: f64,
     height: f64,
@@ -344,7 +344,9 @@ pub(super) fn preset_path(shape: &Shape) -> (String, bool) {
             )
         }
         "roundRect" => {
-            let radius = width.min(height) * 0.1;
+            let adjust = shape.preset_adjustments.get("adj").copied();
+            let radius =
+                width.min(height) * adjust.unwrap_or(16_667.0).clamp(0.0, 50_000.0) / 100_000.0;
             format!(
                 "M {} {} H {} A {} {} 0 0 1 {} {} V {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} V {} A {} {} 0 0 1 {} {} Z",
                 fmt(x + radius),
@@ -387,29 +389,7 @@ pub(super) fn preset_path(shape: &Shape) -> (String, bool) {
             fmt(x + width),
             fmt(y + height)
         ),
-        "curvedConnector2" => curved_connector_path(shape, None),
-        "curvedConnector3" | "curvedConnector4" | "curvedConnector5" => curved_connector_path(
-            shape,
-            Some(
-                shape
-                    .preset_adjustments
-                    .get("adj1")
-                    .copied()
-                    .unwrap_or(50_000.0),
-            ),
-        ),
-        "bentConnector2" => bent_connector_path(shape, 50_000.0),
-        "bentConnector3" => bent_connector_path(
-            shape,
-            shape
-                .preset_adjustments
-                .get("adj1")
-                .copied()
-                .unwrap_or(50_000.0),
-        ),
         "arc" => arc_preset_path(shape),
-        "rightBrace" => brace_path(shape, false),
-        "leftBrace" => brace_path(shape, true),
         "rtTriangle" => polygon_path(&[(x, y), (x + width, y + height), (x, y + height)]),
         "diamond" => polygon_path(&[
             (x + width / 2.0, y),
@@ -447,92 +427,31 @@ pub(super) fn preset_path(shape: &Shape) -> (String, bool) {
             fmt(x + width)
         ),
         "flowChartDelay" => flow_chart_delay_path(shape),
-        "can" => can_path(shape),
-        "cube" => cube_path(shape),
         "moon" => moon_path(shape),
         "pentagon" => regular_polygon_path(x, y, width, height, 5, -90.0),
         "octagon" => regular_polygon_path(x, y, width, height, 8, 22.5),
-        "leftRightArrow" => left_right_arrow_path(shape),
-        "bentArrow" => bent_arrow_path(shape),
-        "bentUpArrow" => bent_up_arrow_path(shape),
-        "uturnArrow" => uturn_arrow_path(shape),
         "curvedRightArrow" | "curvedLeftArrow" | "curvedUpArrow" | "curvedDownArrow" => {
             curved_arrow_path(shape)
         }
         "circularArrow" => circular_arrow_path(shape),
-        "upDownArrow" => up_down_arrow_path(shape),
-        "leftBracket" => left_bracket_path(shape),
-        "rightBracket" => right_bracket_path(shape),
-        "bracketPair" => bracket_pair_path(shape),
-        "wave" => wave_path(shape),
         "actionButtonForwardNext" => action_button_forward_path(shape),
         "irregularSeal1" => irregular_seal_path(shape, false),
         "irregularSeal2" => irregular_seal_path(shape, true),
-        "star5" => star_path(x, y, width, height, 5),
+        "star5" => star_path(shape, 5, 19_098.0, 1.051_46, 1.105_57),
+        "star6" => star_path(shape, 6, 28_868.0, 1.154_7, 1.0),
+        "star7" => star_path(shape, 7, 34_601.0, 1.025_72, 1.052_1),
+        "star8" => star_path(shape, 8, 37_500.0, 1.0, 1.0),
+        "star10" => star_path(shape, 10, 42_533.0, 1.051_46, 1.0),
+        "star12" => star_path(shape, 12, 37_500.0, 1.0, 1.0),
+        "star16" => star_path(shape, 16, 37_500.0, 1.0, 1.0),
+        "star24" => star_path(shape, 24, 37_500.0, 1.0, 1.0),
+        "star32" => star_path(shape, 32, 37_500.0, 1.0, 1.0),
         "wedgeRectCallout" => wedge_rect_callout_path(shape),
         "wedgeRoundRectCallout" => wedge_round_rect_callout_path(shape),
         "wedgeEllipseCallout" => wedge_ellipse_callout_path(shape),
-        "borderCallout1" | "borderCallout2" => border_callout_path(shape),
         _ => return (rectangle_path(x, y, width, height), false),
     };
     (result, true)
-}
-
-/// A curved connector between opposite corners of the shape's box.
-///
-/// Without this the preset falls through to the bounding box, which draws a
-/// stroked rectangle where a line should curve from one shape to another.
-/// `adjustment` is `adj1` in sixty-thousandths of a percent, naming where the
-/// S-curve turns; `None` is the single quarter turn of `curvedConnector2`.
-fn curved_connector_path(shape: &Shape, adjustment: Option<f64>) -> String {
-    let start_x = shape.x;
-    let start_y = shape.y;
-    let end_x = shape.x + shape.width;
-    let end_y = shape.y + shape.height;
-    match adjustment {
-        // One bend: leave the start horizontally and arrive vertically.
-        None => format!(
-            "M {} {} C {} {} {} {} {} {}",
-            fmt(start_x),
-            fmt(start_y),
-            fmt(start_x + shape.width / 2.0),
-            fmt(start_y),
-            fmt(end_x),
-            fmt(start_y + shape.height / 2.0),
-            fmt(end_x),
-            fmt(end_y)
-        ),
-        // Two bends: an S through a turning point along the primary axis.
-        Some(adjustment) => {
-            let bend_x = shape.x + shape.width * adjustment.clamp(0.0, 100_000.0) / 100_000.0;
-            format!(
-                "M {} {} C {} {} {} {} {} {}",
-                fmt(start_x),
-                fmt(start_y),
-                fmt(bend_x),
-                fmt(start_y),
-                fmt(bend_x),
-                fmt(end_y),
-                fmt(end_x),
-                fmt(end_y)
-            )
-        }
-    }
-}
-
-fn bent_connector_path(shape: &Shape, adjustment: f64) -> String {
-    let bend_x = shape.x + shape.width * adjustment.clamp(0.0, 100_000.0) / 100_000.0;
-    format!(
-        "M {} {} L {} {} L {} {} L {} {}",
-        fmt(shape.x),
-        fmt(shape.y),
-        fmt(bend_x),
-        fmt(shape.y),
-        fmt(bend_x),
-        fmt(shape.y + shape.height),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + shape.height)
-    )
 }
 
 fn arc_preset_path(shape: &Shape) -> String {
@@ -559,115 +478,6 @@ fn arc_preset_path(shape: &Shape) -> String {
         usize::from(sweep > 180.0),
         fmt(center_x + radius_x * end.cos()),
         fmt(center_y + radius_y * end.sin())
-    )
-}
-
-fn brace_path(shape: &Shape, left: bool) -> String {
-    let adjustment = shape
-        .preset_adjustments
-        .get("adj1")
-        .copied()
-        .unwrap_or(8_333.0)
-        .clamp(0.0, 100_000.0);
-    let center_ratio = shape
-        .preset_adjustments
-        .get("adj2")
-        .copied()
-        .unwrap_or(50_000.0)
-        .clamp(10_000.0, 90_000.0)
-        / 100_000.0;
-    let shoulder_ratio = (0.56 - 0.30 * ((adjustment - 8_333.0) / 91_667.0)).clamp(0.20, 0.78);
-    let endpoint_x = if left { shape.x + shape.width } else { shape.x };
-    let outer_x = if left {
-        shape.x + shape.width * 0.04
-    } else {
-        shape.x + shape.width * 0.96
-    };
-    let shoulder_x = if left {
-        shape.x + shape.width * (1.0 - shoulder_ratio)
-    } else {
-        shape.x + shape.width * shoulder_ratio
-    };
-    let center_y = shape.y + shape.height * center_ratio;
-    let upper_y = shape.y + (center_y - shape.y) * 0.68;
-    let lower_y = center_y + (shape.y + shape.height - center_y) * 0.32;
-    let upper_control = shape.y + (upper_y - shape.y) * 0.53;
-    let lower_control = lower_y + (shape.y + shape.height - lower_y) * 0.47;
-    let cusp_gap = shape.height * 0.035;
-    format!(
-        "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} C {} {} {} {} {} {}",
-        fmt(endpoint_x),
-        fmt(shape.y),
-        fmt(outer_x),
-        fmt(shape.y),
-        fmt(outer_x),
-        fmt(upper_control),
-        fmt(shoulder_x),
-        fmt(upper_y),
-        fmt(endpoint_x),
-        fmt(upper_y + cusp_gap),
-        fmt(endpoint_x),
-        fmt(center_y - cusp_gap),
-        fmt(shoulder_x),
-        fmt(center_y),
-        fmt(endpoint_x),
-        fmt(center_y + cusp_gap),
-        fmt(endpoint_x),
-        fmt(lower_y - cusp_gap),
-        fmt(shoulder_x),
-        fmt(lower_y),
-        fmt(outer_x),
-        fmt(lower_control),
-        fmt(outer_x),
-        fmt(shape.y + shape.height),
-        fmt(endpoint_x),
-        fmt(shape.y + shape.height)
-    )
-}
-
-fn can_path(shape: &Shape) -> String {
-    let adjustment = shape
-        .preset_adjustments
-        .get("adj")
-        .copied()
-        .unwrap_or(25_000.0)
-        .clamp(0.0, 50_000.0);
-    let radius_y = (shape.height * adjustment / 200_000.0).max(shape.height * 0.02);
-    let radius_x = shape.width / 2.0;
-    let top_y = shape.y + radius_y;
-    let bottom_y = shape.y + shape.height - radius_y;
-    format!(
-        "M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} L {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {}",
-        fmt(shape.x),
-        fmt(top_y),
-        fmt(radius_x),
-        fmt(radius_y),
-        fmt(shape.x + shape.width),
-        fmt(top_y),
-        fmt(radius_x),
-        fmt(radius_y),
-        fmt(shape.x),
-        fmt(top_y),
-        fmt(shape.x),
-        fmt(bottom_y),
-        fmt(radius_x),
-        fmt(radius_y),
-        fmt(shape.x + shape.width),
-        fmt(bottom_y),
-        fmt(radius_x),
-        fmt(radius_y),
-        fmt(shape.x),
-        fmt(bottom_y),
-        fmt(shape.x),
-        fmt(top_y),
-        fmt(radius_x),
-        fmt(radius_y),
-        fmt(shape.x + shape.width),
-        fmt(top_y),
-        fmt(radius_x),
-        fmt(radius_y),
-        fmt(shape.x),
-        fmt(top_y)
     )
 }
 
@@ -707,37 +517,6 @@ fn moon_path(shape: &Shape) -> String {
         fmt(shape.height * 0.53),
         fmt(start_x),
         fmt(shape.y)
-    )
-}
-
-fn cube_path(shape: &Shape) -> String {
-    let adjustment = shape
-        .preset_adjustments
-        .get("adj")
-        .copied()
-        .unwrap_or(33_333.0)
-        .clamp(0.0, 100_000.0)
-        / 100_000.0;
-    let depth = shape.width.min(shape.height) * (0.12 + adjustment * 0.16);
-    format!(
-        "M {} {} L {} {} H {} V {} L {} {} H {} Z M {} {} H {} L {} {} M {} {} V {}",
-        fmt(shape.x),
-        fmt(shape.y + depth),
-        fmt(shape.x + depth),
-        fmt(shape.y),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + shape.height - depth),
-        fmt(shape.x + shape.width - depth),
-        fmt(shape.y + shape.height),
-        fmt(shape.x),
-        fmt(shape.x),
-        fmt(shape.y + depth),
-        fmt(shape.x + shape.width - depth),
-        fmt(shape.x + shape.width),
-        fmt(shape.y),
-        fmt(shape.x + shape.width - depth),
-        fmt(shape.y + depth),
-        fmt(shape.y + shape.height)
     )
 }
 
@@ -793,165 +572,6 @@ fn corner_path(shape: &Shape) -> String {
         (shape.x + shape.width, shape.y + shape.height - arm_y),
         (shape.x + shape.width, shape.y + shape.height),
         (shape.x, shape.y + shape.height),
-    ])
-}
-
-fn left_bracket_path(shape: &Shape) -> String {
-    format!(
-        "M {} {} H {} V {} H {}",
-        fmt(shape.x + shape.width),
-        fmt(shape.y),
-        fmt(shape.x),
-        fmt(shape.y + shape.height),
-        fmt(shape.x + shape.width)
-    )
-}
-
-fn right_bracket_path(shape: &Shape) -> String {
-    format!(
-        "M {} {} H {} V {} H {}",
-        fmt(shape.x),
-        fmt(shape.y),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + shape.height),
-        fmt(shape.x)
-    )
-}
-
-fn bracket_pair_path(shape: &Shape) -> String {
-    let inset = shape.width
-        * shape
-            .preset_adjustments
-            .get("adj")
-            .copied()
-            .unwrap_or(16_667.0)
-            .clamp(0.0, 50_000.0)
-        / 100_000.0;
-    format!(
-        "M {} {} H {} V {} H {} M {} {} H {} V {} H {}",
-        fmt(shape.x + inset),
-        fmt(shape.y),
-        fmt(shape.x),
-        fmt(shape.y + shape.height),
-        fmt(shape.x + inset),
-        fmt(shape.x + shape.width - inset),
-        fmt(shape.y),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + shape.height),
-        fmt(shape.x + shape.width - inset)
-    )
-}
-
-fn left_right_arrow_path(shape: &Shape) -> String {
-    let head_width = shape.width * 0.32;
-    let shaft = shape.height * 0.24;
-    let middle = shape.y + shape.height / 2.0;
-    polygon_path(&[
-        (shape.x, middle),
-        (shape.x + head_width, shape.y),
-        (shape.x + head_width, shape.y + shaft),
-        (shape.x + shape.width - head_width, shape.y + shaft),
-        (shape.x + shape.width - head_width, shape.y),
-        (shape.x + shape.width, middle),
-        (shape.x + shape.width - head_width, shape.y + shape.height),
-        (
-            shape.x + shape.width - head_width,
-            shape.y + shape.height - shaft,
-        ),
-        (shape.x + head_width, shape.y + shape.height - shaft),
-        (shape.x + head_width, shape.y + shape.height),
-    ])
-}
-
-fn bent_arrow_path(shape: &Shape) -> String {
-    let thickness = shape.width.min(shape.height) * 0.22;
-    let turn_x = shape.x + shape.width * 0.62;
-    let head = (shape.width * 0.38).min(shape.height * 0.38);
-    polygon_path(&[
-        (shape.x, shape.y + shape.height),
-        (shape.x, shape.y + shape.height - thickness),
-        (turn_x - thickness, shape.y + shape.height - thickness),
-        (turn_x - thickness, shape.y + head),
-        (turn_x - head, shape.y + head),
-        (turn_x, shape.y),
-        (turn_x + head, shape.y + head),
-        (turn_x + thickness, shape.y + head),
-        (turn_x + thickness, shape.y + shape.height),
-    ])
-}
-
-fn bent_up_arrow_path(shape: &Shape) -> String {
-    let thickness = shape.width.min(shape.height) * 0.22;
-    let turn_y = shape.y + shape.height * 0.62;
-    let head = (shape.width * 0.38).min(shape.height * 0.38);
-    polygon_path(&[
-        (shape.x, turn_y - thickness),
-        (shape.x + shape.width - head, turn_y - thickness),
-        (shape.x + shape.width - head, turn_y - head),
-        (shape.x + shape.width, turn_y),
-        (shape.x + shape.width - head, turn_y + head),
-        (shape.x + shape.width - head, turn_y + thickness),
-        (shape.x + thickness, turn_y + thickness),
-        (shape.x + thickness, shape.y + shape.height),
-        (shape.x, shape.y + shape.height),
-    ])
-}
-
-fn uturn_arrow_path(shape: &Shape) -> String {
-    let thickness = shape.width.min(shape.height) * 0.18;
-    let radius = (shape.width * 0.36).min(shape.height * 0.36);
-    let head = (shape.width * 0.22).min(shape.height * 0.22);
-    let inner = (radius - thickness).max(0.01);
-    format!(
-        "M {} {} V {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} V {} H {} L {} {} L {} {} H {} V {} A {} {} 0 0 0 {} {} H {} A {} {} 0 0 0 {} {} V {} Z",
-        fmt(shape.x),
-        fmt(shape.y + shape.height),
-        fmt(shape.y + radius),
-        fmt(radius),
-        fmt(radius),
-        fmt(shape.x + radius),
-        fmt(shape.y),
-        fmt(shape.x + shape.width - radius),
-        fmt(radius),
-        fmt(radius),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + radius),
-        fmt(shape.y + shape.height - head),
-        fmt(shape.x + shape.width - head),
-        fmt(shape.x + shape.width - head / 2.0),
-        fmt(shape.y + shape.height),
-        fmt(shape.x + shape.width - head * 2.0),
-        fmt(shape.y + shape.height - head),
-        fmt(shape.x + shape.width - thickness),
-        fmt(shape.y + radius),
-        fmt(inner),
-        fmt(inner),
-        fmt(shape.x + shape.width - radius),
-        fmt(shape.y + thickness),
-        fmt(shape.x + radius),
-        fmt(inner),
-        fmt(inner),
-        fmt(shape.x + thickness),
-        fmt(shape.y + radius),
-        fmt(shape.y + shape.height)
-    )
-}
-
-fn up_down_arrow_path(shape: &Shape) -> String {
-    let left = shape.x + shape.width * 0.36;
-    let right = shape.x + shape.width * 0.64;
-    let head = shape.height * 0.3;
-    polygon_path(&[
-        (shape.x + shape.width / 2.0, shape.y),
-        (shape.x + shape.width, shape.y + head),
-        (right, shape.y + head),
-        (right, shape.y + shape.height - head),
-        (shape.x + shape.width, shape.y + shape.height - head),
-        (shape.x + shape.width / 2.0, shape.y + shape.height),
-        (shape.x, shape.y + shape.height - head),
-        (left, shape.y + shape.height - head),
-        (left, shape.y + head),
-        (shape.x, shape.y + head),
     ])
 }
 
@@ -1086,48 +706,6 @@ fn irregular_seal_path(shape: &Shape, alternate: bool) -> String {
         ));
     }
     polygon_path(&points)
-}
-
-fn wave_path(shape: &Shape) -> String {
-    let adjustment = shape
-        .preset_adjustments
-        .get("adj1")
-        .copied()
-        .unwrap_or(6_000.0)
-        .clamp(0.0, 25_000.0)
-        / 100_000.0;
-    let amplitude = shape.height * (0.12 + adjustment);
-    format!(
-        "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} L {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} Z",
-        fmt(shape.x),
-        fmt(shape.y + amplitude),
-        fmt(shape.x + shape.width * 0.25),
-        fmt(shape.y - amplitude),
-        fmt(shape.x + shape.width * 0.25),
-        fmt(shape.y + amplitude * 2.0),
-        fmt(shape.x + shape.width * 0.5),
-        fmt(shape.y + amplitude),
-        fmt(shape.x + shape.width * 0.75),
-        fmt(shape.y - amplitude),
-        fmt(shape.x + shape.width * 0.75),
-        fmt(shape.y + amplitude * 2.0),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + amplitude),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + shape.height - amplitude),
-        fmt(shape.x + shape.width * 0.75),
-        fmt(shape.y + shape.height + amplitude),
-        fmt(shape.x + shape.width * 0.75),
-        fmt(shape.y + shape.height - amplitude * 2.0),
-        fmt(shape.x + shape.width * 0.5),
-        fmt(shape.y + shape.height - amplitude),
-        fmt(shape.x + shape.width * 0.25),
-        fmt(shape.y + shape.height + amplitude),
-        fmt(shape.x + shape.width * 0.25),
-        fmt(shape.y + shape.height - amplitude * 2.0),
-        fmt(shape.x),
-        fmt(shape.y + shape.height - amplitude)
-    )
 }
 
 fn action_button_forward_path(shape: &Shape) -> String {
@@ -1363,37 +941,6 @@ fn wedge_ellipse_callout_path(shape: &Shape) -> String {
     )
 }
 
-fn border_callout_path(shape: &Shape) -> String {
-    let start_x = shape.x
-        + shape.width * shape.preset_adjustments.get("adj1").copied().unwrap_or(0.0) / 100_000.0;
-    let start_y = shape.y
-        + shape.height * shape.preset_adjustments.get("adj2").copied().unwrap_or(0.0) / 100_000.0;
-    let end_x = shape.x
-        + shape.width
-            * shape
-                .preset_adjustments
-                .get("adj3")
-                .copied()
-                .unwrap_or(112_500.0)
-            / 100_000.0;
-    let end_y = shape.y
-        + shape.height
-            * shape
-                .preset_adjustments
-                .get("adj4")
-                .copied()
-                .unwrap_or(-38_333.0)
-            / 100_000.0;
-    format!(
-        "{} M {} {} L {} {}",
-        rectangle_path(shape.x, shape.y, shape.width, shape.height),
-        fmt(start_x),
-        fmt(start_y),
-        fmt(end_x),
-        fmt(end_y)
-    )
-}
-
 fn wedge_rect_callout_path(shape: &Shape) -> String {
     let width = shape.width;
     let height = shape.height;
@@ -1611,16 +1158,40 @@ fn regular_polygon_path(
     polygon_path(&points)
 }
 
-fn star_path(x: f64, y: f64, width: f64, height: f64, points: usize) -> String {
-    let center_x = x + width / 2.0;
-    let center_y = y + height / 2.0;
+/// A star on an ellipse `stretch_x` and `stretch_y` times the size of the
+/// shape, so that its points reach the sides of it. `adj` gives the inner
+/// corners their distance from the middle.
+fn star_path(
+    shape: &Shape,
+    points: u32,
+    default_adjustment: f64,
+    stretch_x: f64,
+    stretch_y: f64,
+) -> String {
+    let inner = shape
+        .preset_adjustments
+        .get("adj")
+        .copied()
+        .unwrap_or(default_adjustment)
+        .clamp(0.0, 50_000.0)
+        / 50_000.0;
+    let radius_x = shape.width / 2.0 * stretch_x;
+    let radius_y = shape.height / 2.0 * stretch_y;
+    let center_x = shape.x + shape.width / 2.0;
+    // An odd star stands on two points, not on the ellipse.
+    let center_y = shape.y
+        + if points.is_multiple_of(2) {
+            shape.height / 2.0
+        } else {
+            radius_y
+        };
     let vertices = (0..points * 2)
         .map(|index| {
-            let radius = if index % 2 == 0 { 1.0 } else { 0.4 };
-            let angle = (-90.0 + index as f64 * 180.0 / points as f64) * PI / 180.0;
+            let radius = if index % 2 == 0 { 1.0 } else { inner };
+            let angle = (f64::from(index) / f64::from(points) - 0.5) * PI;
             (
-                center_x + angle.cos() * width / 2.0 * radius,
-                center_y + angle.sin() * height / 2.0 * radius,
+                center_x + angle.cos() * radius_x * radius,
+                center_y + angle.sin() * radius_y * radius,
             )
         })
         .collect::<Vec<_>>();

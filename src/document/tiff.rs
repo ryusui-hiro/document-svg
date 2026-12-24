@@ -189,6 +189,35 @@ pub(crate) fn convert(
     Ok(Vec::new())
 }
 
+/// The first image of a TIFF inside another document as a PNG, which a
+/// browser can show. `None` for one that this decoder cannot read or that
+/// has to be turned first.
+pub(crate) fn first_image_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut limits = Limits::default();
+    limits.decoding_buffer_size = MAX_TIFF_DECODED_BYTES;
+    limits.intermediate_buffer_size = MAX_TIFF_DECODED_BYTES;
+    let mut decoder = Decoder::new(std::io::Cursor::new(bytes))
+        .ok()?
+        .with_limits(limits);
+    let (width, height) = decoder.dimensions().ok()?;
+    let pixels = u64::from(width).checked_mul(u64::from(height))?;
+    let orientation = decoder
+        .find_tag_unsigned::<u16>(Tag::Orientation)
+        .ok()
+        .flatten()
+        .unwrap_or(1);
+    if pixels == 0 || pixels > MAX_TIFF_PIXELS || orientation != 1 {
+        return None;
+    }
+    let color_type = decoder.colortype().ok()?;
+    let mut decoded = DecodingResult::U8(Vec::new());
+    let layout = decoder.read_image_to_buffer(&mut decoded).ok()?;
+    if decoded_buffer_len(&decoded) < layout.complete_len {
+        return None;
+    }
+    encode_page_png(width, height, color_type, &layout, &decoded).ok()
+}
+
 fn encode_page_png(
     width: u32,
     height: u32,

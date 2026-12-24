@@ -1,5 +1,6 @@
 pub(crate) mod chart;
 pub(crate) mod docx;
+pub(crate) mod font_metrics;
 mod line_break;
 mod line_end;
 mod package;
@@ -67,6 +68,9 @@ pub(crate) fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
         return Some("image/webp");
     }
+    if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
+        return Some("image/tiff");
+    }
     if bytes.starts_with(&[0x01, 0x00, 0x00, 0x00]) {
         return Some("image/x-emf");
     }
@@ -100,6 +104,10 @@ pub(crate) fn text_advance_factor(character: char) -> f64 {
             | 0xfe20..=0xfe2f
     ) {
         return 0.0;
+    }
+    // The full-width space of Japanese and Chinese text.
+    if character == '\u{3000}' {
+        return 1.0;
     }
     if character.is_whitespace() {
         return 0.28;

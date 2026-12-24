@@ -2961,7 +2961,7 @@ fn inherits_pptx_master_layout_and_placeholder_geometry() {
     assert!(svg.contains("#112233"));
     assert!(svg.contains("#445566"));
     assert!(svg.contains("Inherited title"));
-    assert!(svg.contains("x=\"149\""));
+    assert!(svg.contains("x=\"151.2\""));
     assert!(!svg.contains("MASTER SAMPLE"));
     assert!(!svg.contains("LAYOUT SAMPLE"));
 }
@@ -3423,14 +3423,14 @@ fn converts_pptx_src_rect_crop_with_rotation_group_and_negative_edges() {
         "d=\"{}\"",
         common::path("M 10 20 H 110 V 100 H 10 Z")
     )));
-    assert!(svg.contains("x=\"45\" y=\"30\" width=\"100\" height=\"50\""));
+    assert!(svg.contains("x=\"90\" y=\"30\" width=\"200\" height=\"50\""));
     assert!(svg.contains(&format!(
         "d=\"{}\"",
-        common::path("M 20 30 H 120 V 80 H 20 Z")
+        common::path("M 40 30 H 240 V 80 H 40 Z")
     )));
     assert!(svg.contains("x=\"300\" y=\"20\" width=\"100\" height=\"80\""));
     assert_eq!(svg.matches("<clipPath id=\"pptx-picture-crop-").count(), 2);
-    assert!(svg.contains("transform=\"scale(2 1)\""));
+    assert!(!svg.contains("transform=\"scale("));
 }
 
 #[test]
@@ -3545,13 +3545,13 @@ fn converts_pptx_density_hatch_and_diamond_pattern_fills() {
         8
     );
     assert_eq!(svg.matches("fill=\"url(#pptx-pattern-slide-1-").count(), 8);
-    assert!(svg.contains("fill=\"#FF8080\" fill-opacity=\"0.5\""));
+    assert!(svg.contains("fill=\"#FFBCBC\" fill-opacity=\"0.5\""));
     assert!(svg.contains("fill=\"#00AA00\""));
     assert!(svg.contains("data-content-kind=\"drawingml-pattern-cell\""));
     assert!(svg.contains("data-content-kind=\"drawingml-pattern-line\""));
     assert!(svg.contains("stroke-width=\"3\""));
     assert!(svg.contains(&common::path("M 0 6 L 6 0 L 12 6 L 6 12 Z")));
-    assert!(svg.contains("transform=\"scale(2 1)\""));
+    assert!(!svg.contains("transform=\"scale("));
 }
 
 #[test]
@@ -3590,7 +3590,7 @@ fn converts_high_frequency_pptx_preset_geometries() {
     assert!(svg.contains("data-source-id=\"Cylinder\""));
     assert!(svg.contains(&common::path("M 620 10 L 660 50 L 620 90 L 580 50 Z")));
     assert!(svg.contains(&common::path("M 60 150 L 110 230 L 10 230 Z")));
-    assert!(svg.contains("transform=\"scale(2 1)\""));
+    assert!(!svg.contains("transform=\"scale("));
 }
 
 #[test]
@@ -3804,7 +3804,7 @@ fn converts_pptx_cached_smartart_drawing() {
             ),
             (
                 "ppt/diagrams/drawing1.xml",
-                r#"<dsp:drawing xmlns:dsp="dsp" xmlns:a="a"><dsp:spTree><dsp:sp><dsp:nvSpPr><dsp:cNvPr id="1" name="Node"/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="508000" cy="508000"/></a:xfrm><a:prstGeom prst="ellipse"/><a:solidFill><a:schemeClr val="accent4"><a:alpha val="50000"/></a:schemeClr></a:solidFill><a:ln><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></dsp:spPr><dsp:txBody><a:bodyPr anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="1100"/><a:t>Smart node</a:t></a:r></a:p></dsp:txBody><dsp:txXfrm><a:off x="190500" y="279400"/><a:ext cx="381000" cy="127000"/></dsp:txXfrm></dsp:sp></dsp:spTree></dsp:drawing>"#,
+                r#"<dsp:drawing xmlns:dsp="dsp" xmlns:a="a"><dsp:spTree><dsp:sp><dsp:nvSpPr><dsp:cNvPr id="1" name="Node"/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="508000" cy="508000"/></a:xfrm><a:prstGeom prst="ellipse"/><a:solidFill><a:schemeClr val="accent4"><a:alpha val="50000"/></a:schemeClr></a:solidFill><a:ln><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></dsp:spPr><dsp:txBody><a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="1100"/><a:t>Smart node</a:t></a:r></a:p></dsp:txBody><dsp:txXfrm><a:off x="190500" y="279400"/><a:ext cx="381000" cy="127000"/></dsp:txXfrm></dsp:sp></dsp:spTree></dsp:drawing>"#,
             ),
         ],
     );
@@ -3941,9 +3941,9 @@ fn applies_pptx_group_coordinate_transform() {
     assert!(svg.contains("data-source-id=\"Grouped rectangle\""));
     assert!(svg.contains(&format!(
         "d=\"{}\"",
-        common::path("M 10 10 H 30 V 30 H 10 Z")
+        common::path("M 30 30 H 70 V 50 H 30 Z")
     )));
-    assert!(svg.contains("transform=\"matrix(2 0 0 1 10 20)\""));
+    assert!(!svg.contains("transform="), "{svg}");
 }
 
 #[test]

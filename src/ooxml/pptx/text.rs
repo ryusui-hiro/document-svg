@@ -1,0 +1,992 @@
+//! The text of a shape or a table cell: what each run looks like once its
+//! styles are applied, where lines break, bullets and numbers, and where
+//! every line stands.
+
+use std::ops::{Deref, DerefMut};
+
+use super::{
+    BulletSize, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_ASCENT, PPTX_LINE_HEIGHT, PptxTextStyle,
+    PresentationTextStyles, Shape, TextSpacing, Theme, rectangle_path,
+};
+use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
+use crate::ooxml::docx::format_list_number;
+use crate::ooxml::font_metrics::FontMetrics;
+use crate::ooxml::line_break::{breaks_between, hangs};
+use crate::ooxml::symbol_font::symbol_font_bullet;
+use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
+
+/// The distance of the tab stops a paragraph does not set itself.
+const DEFAULT_TAB: f64 = 72.0;
+
+/// A run as the slide writes it. A size of 0, no paint and `None` stand for
+/// what the paragraph's level, placeholder and theme give.
+#[derive(Clone, Debug)]
+pub(super) struct Run {
+    text: TextRun,
+    /// `<a:latin>` and `<a:ea>`.
+    pub(super) latin: Option<String>,
+    pub(super) east_asian: Option<String>,
+    pub(super) bold: Option<bool>,
+    pub(super) italic: Option<bool>,
+    /// `cap`: `all` or `small`.
+    pub(super) capitals: Option<String>,
+    /// `baseline`: how far the run is raised, as a share of its size.
+    pub(super) raised: f64,
+    pub(super) highlight: Option<Paint>,
+}
+
+impl Default for Run {
+    fn default() -> Self {
+        Self {
+            text: TextRun {
+                font_family: String::new(),
+                font_size: 0.0,
+                fill: Paint::None,
+                ..TextRun::default()
+            },
+            latin: None,
+            east_asian: None,
+            bold: None,
+            italic: None,
+            capitals: None,
+            raised: 0.0,
+            highlight: None,
+        }
+    }
+}
+
+impl Deref for Run {
+    type Target = TextRun;
+
+    fn deref(&self) -> &TextRun {
+        &self.text
+    }
+}
+
+impl DerefMut for Run {
+    fn deref_mut(&mut self) -> &mut TextRun {
+        &mut self.text
+    }
+}
+
+/// The bullet of a paragraph or of a list level.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) enum Bullet {
+    #[default]
+    None,
+    Character(String),
+    /// `<a:buAutoNum type startAt>`.
+    Number {
+        scheme: String,
+        start: usize,
+    },
+}
+
+/// What a table style says of the text of a cell.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct CellText {
+    pub(super) fill: Option<Paint>,
+    pub(super) bold: Option<bool>,
+    pub(super) italic: Option<bool>,
+}
+
+/// One line: its text from tab to tab, each part with its distance from the
+/// start of the line.
+struct Line {
+    parts: Vec<(f64, Vec<StyledRun>)>,
+    width: f64,
+    /// The size of its largest text, or of the break that ends it empty.
+    size: f64,
+    baseline: f64,
+}
+
+#[derive(Clone, Debug)]
+struct StyledRun {
+    run: TextRun,
+    highlight: Option<Paint>,
+    width: f64,
+}
+
+struct LaidOutParagraph {
+    index: usize,
+    anchor: TextAnchor,
+    distributed: bool,
+    margin_left: f64,
+    /// Where the first line starts, from `margin_left`.
+    first_offset: f64,
+    indent: f64,
+    bullet: String,
+    bullet_fill: Paint,
+    bullet_size: Option<BulletSize>,
+    bullet_scale: f64,
+    style: PptxTextStyle,
+    lines: Vec<Line>,
+}
+
+/// Text laid out from the top of its box, which is not placed yet.
+pub(super) struct LaidOutText {
+    paragraphs: Vec<LaidOutParagraph>,
+    pub(super) height: f64,
+    /// A paragraph wrapped past `MAX_PPTX_PARAGRAPH_LINES`.
+    pub(super) truncated: bool,
+    width: f64,
+}
+
+impl LaidOutText {
+    /// Makes the box as narrow as its longest line and returns how much
+    /// narrower that is.
+    pub(super) fn gather(&mut self) -> f64 {
+        let used = self
+            .paragraphs
+            .iter()
+            .flat_map(|paragraph| {
+                paragraph
+                    .lines
+                    .iter()
+                    .map(|line| paragraph.margin_left + line.width)
+            })
+            .fold(0.0, f64::max);
+        let spare = (self.width - used).max(0.0);
+        self.width -= spare;
+        spare
+    }
+}
+
+/// The box a text is drawn into, inside its insets.
+pub(super) struct TextFrame {
+    pub(super) id: String,
+    pub(super) left: f64,
+    pub(super) top: f64,
+    pub(super) transform: Matrix,
+    pub(super) clip_id: Option<String>,
+    /// The `kind` of the text nodes.
+    pub(super) kind: &'static str,
+    pub(super) upright: bool,
+    /// Number of columns, the room between them and their height.
+    pub(super) columns: Option<(usize, f64, f64)>,
+}
+
+/// Lays out the paragraphs of `shape` in lines of `width` points.
+pub(super) fn lay_out_text(
+    shape: &Shape,
+    theme: &Theme,
+    text_styles: &PresentationTextStyles,
+    width: f64,
+) -> LaidOutText {
+    let mut result = LaidOutText {
+        paragraphs: Vec::new(),
+        height: 0.0,
+        truncated: false,
+        width,
+    };
+    let mut numbers = Numbers::default();
+    let text_scale = shape.text_scale.unwrap_or(1.0);
+    for (index, paragraph) in shape.paragraphs.iter().enumerate() {
+        let mut style = text_styles.style(&shape.placeholder_type, paragraph.level);
+        if let Some(paint) = shape.style.text_paint() {
+            style.fill = Some(paint);
+        }
+        if let Some(cell) = &shape.cell_text {
+            if cell.fill.is_some() {
+                style.fill.clone_from(&cell.fill);
+            }
+            style.bold = cell.bold.unwrap_or(style.bold);
+            style.italic = cell.italic.unwrap_or(style.italic);
+        }
+        if let Some(level) = shape.list_style.get(paragraph.level) {
+            level.apply_to(&mut style);
+        }
+        if style.font_size <= 0.0 {
+            style.font_size = 18.0;
+        }
+        let paragraph_spacing = paragraph.spacing.or(style.spacing);
+        let reduction = shape.line_spacing_reduction;
+        let line_spacing = match paragraph_spacing.line {
+            line if reduction <= 0.0 => line,
+            Some(TextSpacing::Percent(share)) => {
+                Some(TextSpacing::Percent((share - reduction).max(0.1)))
+            }
+            Some(points) => Some(points),
+            None => Some(TextSpacing::Percent(1.0 - reduction)),
+        };
+        let spacing = |value: Option<TextSpacing>, size: f64| {
+            value.map_or(0.0, |spacing| spacing.line_height(size))
+        };
+        let line_height = |size: f64| {
+            line_spacing.map_or(size * PPTX_LINE_HEIGHT, |spacing| spacing.line_height(size))
+        };
+        if paragraph.runs.is_empty() {
+            let size = (paragraph.end_font_size.unwrap_or(style.font_size) * text_scale).max(1.0);
+            if index > 0 {
+                result.height += spacing(paragraph_spacing.before, size);
+            }
+            result.height += line_height(size) + spacing(paragraph_spacing.after, size);
+            continue;
+        }
+        let runs = paragraph
+            .runs
+            .iter()
+            .flat_map(|run| style_run(run, &style, theme, text_scale))
+            .collect::<Vec<_>>();
+        let source = paragraph.bullet.as_ref().unwrap_or(&style.bullet);
+        let bullet = match source {
+            _ if runs.iter().all(|run| run.run.text.trim().is_empty()) => String::new(),
+            Bullet::Number { scheme, start } => numbers.next(paragraph.level, scheme, *start),
+            other => {
+                numbers.interrupt(paragraph.level);
+                match other {
+                    // A Wingdings or Symbol bullet as the character it draws:
+                    // Wingdings `§` is a small square, not a section sign.
+                    Bullet::Character(character) => symbol_font_bullet(
+                        paragraph
+                            .bullet_font
+                            .as_deref()
+                            .or(style.bullet_font.as_deref()),
+                        character,
+                    ),
+                    _ => String::new(),
+                }
+            }
+        };
+        // Wingdings draws these smaller than a text font does.
+        let bullet_scale = match source {
+            Bullet::Character(character)
+                if *character != bullet && matches!(bullet.as_str(), "●" | "■" | "◆") =>
+            {
+                0.75
+            }
+            _ => 1.0,
+        };
+        let anchor = paragraph
+            .alignment
+            .or(style.alignment)
+            .unwrap_or(TextAnchor::Start);
+        let margin_left = paragraph.margin_left.unwrap_or(style.margin_left);
+        let indent = paragraph.indent.unwrap_or(style.indent);
+        // A bullet hangs in the indent; without one the first line does.
+        let first_offset = if bullet.is_empty() && anchor == TextAnchor::Start {
+            indent.max(-margin_left)
+        } else {
+            0.0
+        };
+        let available = (width - margin_left).max(6.0);
+        let mut lines = Wrapper::new(&runs, available, first_offset, margin_left, &paragraph.tabs)
+            .wrap(shape.no_wrap);
+        if lines.len() > MAX_PPTX_PARAGRAPH_LINES {
+            lines.truncate(MAX_PPTX_PARAGRAPH_LINES);
+            result.truncated = true;
+        }
+        for (line_index, line) in lines.iter_mut().enumerate() {
+            // Space before the first paragraph would push the text off its
+            // inset, which PowerPoint does not do either.
+            if line_index == 0 && index > 0 {
+                result.height += spacing(paragraph_spacing.before, line.size);
+            }
+            let height = line_height(line.size);
+            // The room a line spacing adds or takes away comes off the top
+            // of the line; the descent below the baseline stays.
+            line.baseline =
+                result.height + height - line.size * (PPTX_LINE_HEIGHT - PPTX_LINE_ASCENT);
+            result.height += height;
+        }
+        let last_size = lines.last().map_or(style.font_size, |line| line.size);
+        result.height += spacing(paragraph_spacing.after, last_size);
+        let bullet_fill = paragraph
+            .bullet_color
+            .clone()
+            .or_else(|| style.bullet_color.clone())
+            .or_else(|| runs.first().map(|run| run.run.fill.clone()))
+            .unwrap_or_else(|| Paint::solid("#000000"));
+        result.paragraphs.push(LaidOutParagraph {
+            index,
+            anchor,
+            distributed: paragraph.distributed,
+            margin_left,
+            first_offset,
+            indent,
+            bullet,
+            bullet_fill,
+            bullet_size: paragraph.bullet_size.or(style.bullet_size),
+            bullet_scale,
+            style,
+            lines,
+        });
+    }
+    result
+}
+
+/// Applies the styles a run inherits. Small capitals become two sizes.
+fn style_run(
+    source: &Run,
+    style: &PptxTextStyle,
+    theme: &Theme,
+    text_scale: f64,
+) -> Vec<StyledRun> {
+    let mut run = source.text.clone();
+    if run.font_size <= 0.0 {
+        run.font_size = style.font_size;
+    }
+    run.font_size *= text_scale;
+    let latin = source.latin.as_ref().or(style.latin.as_ref());
+    let east_asian = source.east_asian.as_ref().or(style.east_asian.as_ref());
+    run.font_family = font_stack(
+        latin.unwrap_or(&theme.minor_font),
+        east_asian.unwrap_or(&theme.minor_east_asian_font),
+    );
+    if matches!(run.fill, Paint::None) {
+        run.fill = style
+            .fill
+            .clone()
+            .unwrap_or_else(|| Paint::solid("#000000"));
+    }
+    run.bold = source.bold.unwrap_or(style.bold);
+    run.italic = source.italic.unwrap_or(style.italic);
+    if source.raised != 0.0 {
+        run.baseline_shift = run.font_size * source.raised;
+        run.font_size *= 2.0 / 3.0;
+    }
+    let styled = |run: TextRun| StyledRun {
+        run,
+        highlight: source.highlight.clone(),
+        width: 0.0,
+    };
+    match source.capitals.as_deref() {
+        Some("all") => {
+            run.text = run.text.to_uppercase();
+            vec![styled(run)]
+        }
+        Some("small") => {
+            let mut parts = Vec::<(bool, String)>::new();
+            for character in run.text.chars() {
+                let small = character.is_lowercase();
+                match parts.last_mut() {
+                    Some((last, text)) if *last == small => text.push(character),
+                    _ => parts.push((small, character.into())),
+                }
+            }
+            parts
+                .into_iter()
+                .map(|(small, text)| {
+                    let mut run = run.clone();
+                    run.text = text.to_uppercase();
+                    if small {
+                        run.font_size *= 0.8;
+                    }
+                    styled(run)
+                })
+                .collect()
+        }
+        _ => vec![styled(run)],
+    }
+}
+
+/// Latin letters in the first font and Japanese in the second: a browser
+/// takes each character from the first font that has it.
+fn font_stack(latin: &str, east_asian: &str) -> String {
+    if east_asian.is_empty() || latin == east_asian {
+        latin.to_owned()
+    } else if latin.is_empty() {
+        east_asian.to_owned()
+    } else {
+        // The generic name that ends the Latin stack would stop the search.
+        let latin = latin
+            .trim_end_matches(", sans-serif")
+            .trim_end_matches(", serif");
+        format!("{latin}, {east_asian}")
+    }
+}
+
+/// Counts the numbered paragraphs of each level.
+#[derive(Default)]
+struct Numbers {
+    levels: Vec<Option<(String, usize)>>,
+}
+
+impl Numbers {
+    fn next(&mut self, level: usize, scheme: &str, start: usize) -> String {
+        self.levels.truncate(level + 1);
+        self.levels.resize(level + 1, None);
+        let slot = &mut self.levels[level];
+        let value = match slot {
+            Some((current, value)) if current == scheme => *value + 1,
+            _ => start,
+        };
+        *slot = Some((scheme.to_owned(), value));
+        numbered(scheme, value)
+    }
+
+    /// A paragraph without a number starts the ones after it over.
+    fn interrupt(&mut self, level: usize) {
+        self.levels.truncate(level);
+    }
+}
+
+/// One of DrawingML's numbering schemes, such as `alphaLcParenR`.
+fn numbered(scheme: &str, value: usize) -> String {
+    let (kind, form) = ["ParenBoth", "ParenR", "Period", "Plain", "Minus"]
+        .into_iter()
+        .find_map(|form| Some((scheme.strip_suffix(form)?, form)))
+        .unwrap_or((scheme, "Period"));
+    let number = match kind {
+        "alphaLc" => format_list_number(value, "lowerLetter"),
+        "alphaUc" => format_list_number(value, "upperLetter"),
+        "romanLc" => format_list_number(value, "lowerRoman"),
+        "romanUc" => format_list_number(value, "upperRoman"),
+        "circleNumDb" | "circleNumWdWhite" => format_list_number(value, "decimalEnclosedCircle"),
+        "arabicDb" => format_list_number(value, "decimalFullWidth"),
+        kind if kind.starts_with("ea1") => format_list_number(value, "japaneseCounting"),
+        _ => value.to_string(),
+    };
+    match form {
+        "ParenBoth" => format!("({number})"),
+        "ParenR" => format!("{number})"),
+        "Period" if kind == "ea1JpnChsDb" || kind == "arabicDb" => format!("{number}．"),
+        "Period" => format!("{number}."),
+        "Minus" => format!("- {number} -"),
+        _ => number,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Glyph {
+    character: char,
+    /// Index into the paragraph's runs.
+    run: usize,
+    width: f64,
+}
+
+/// Breaks a paragraph into lines. Japanese and Chinese text breaks where
+/// those scripts allow it; a word of any other script stays whole unless it
+/// is wider than the line.
+struct Wrapper<'a> {
+    runs: &'a [StyledRun],
+    metrics: Vec<FontMetrics>,
+    width: f64,
+    margin_left: f64,
+    tabs: &'a [f64],
+    lines: Vec<Vec<(f64, Vec<Glyph>)>>,
+    sizes: Vec<f64>,
+    /// Where the next glyph goes, from the paragraph's margin.
+    position: f64,
+    /// The line starts the paragraph or follows a line break, so the spaces
+    /// it starts with are drawn.
+    hard_start: bool,
+    spaces: Vec<Glyph>,
+}
+
+impl<'a> Wrapper<'a> {
+    fn new(
+        runs: &'a [StyledRun],
+        width: f64,
+        first_offset: f64,
+        margin_left: f64,
+        tabs: &'a [f64],
+    ) -> Self {
+        Self {
+            runs,
+            metrics: runs
+                .iter()
+                .map(|run| FontMetrics::of(&run.run.font_family))
+                .collect(),
+            width,
+            margin_left,
+            tabs,
+            lines: vec![vec![(0.0, Vec::new())]],
+            sizes: vec![0.0],
+            position: first_offset,
+            hard_start: true,
+            spaces: Vec::new(),
+        }
+    }
+
+    fn wrap(mut self, no_wrap: bool) -> Vec<Line> {
+        if no_wrap {
+            self.width = f64::INFINITY;
+        }
+        let first_offset = self.position;
+        let runs = self.runs;
+        let mut word = Vec::new();
+        'runs: for (run, source) in runs.iter().enumerate() {
+            for character in source.run.text.chars() {
+                // Past the cap the caller drops the rest; wrapping it is waste.
+                if self.lines.len() > MAX_PPTX_PARAGRAPH_LINES {
+                    word.clear();
+                    break 'runs;
+                }
+                match character {
+                    '\n' | '\u{b}' => {
+                        self.place_word(&mut word);
+                        self.place_spaces();
+                        if let Some(size) = self.sizes.last_mut() {
+                            *size = size.max(source.run.font_size);
+                        }
+                        self.new_line();
+                        self.hard_start = true;
+                    }
+                    '\t' => {
+                        self.place_word(&mut word);
+                        self.place_spaces();
+                        self.place_tab();
+                    }
+                    _ => {
+                        let glyph = Glyph {
+                            character,
+                            run,
+                            width: source.run.font_size * self.metrics[run].advance(character),
+                        };
+                        if character.is_whitespace() && character != '\u{3000}' {
+                            self.place_word(&mut word);
+                            self.spaces.push(glyph);
+                        } else {
+                            word.push(glyph);
+                        }
+                    }
+                }
+            }
+        }
+        self.place_word(&mut word);
+        self.finish(first_offset)
+    }
+
+    fn new_line(&mut self) {
+        self.lines.push(vec![(0.0, Vec::new())]);
+        self.sizes.push(0.0);
+        self.position = 0.0;
+        self.hard_start = false;
+        self.spaces.clear();
+    }
+
+    fn line_is_empty(&self) -> bool {
+        self.lines
+            .last()
+            .is_none_or(|line| line.len() == 1 && line[0].1.is_empty())
+    }
+
+    fn push(&mut self, glyph: Glyph) {
+        if let Some((_, glyphs)) = self.lines.last_mut().and_then(|line| line.last_mut()) {
+            glyphs.push(glyph);
+        }
+        if let Some(size) = self.sizes.last_mut() {
+            *size = size.max(self.runs[glyph.run].run.font_size);
+        }
+        self.position += glyph.width;
+    }
+
+    fn place_spaces(&mut self) {
+        let spaces = std::mem::take(&mut self.spaces);
+        if self.hard_start || !self.line_is_empty() {
+            for space in spaces {
+                self.push(space);
+            }
+        }
+    }
+
+    fn place_tab(&mut self) {
+        // Stops are measured from the edge of the text, not of the paragraph.
+        let from = self.position + self.margin_left;
+        let stop = self
+            .tabs
+            .iter()
+            .copied()
+            .filter(|stop| *stop > from + 0.5)
+            .fold(None, |nearest: Option<f64>, stop| {
+                Some(nearest.map_or(stop, |nearest| nearest.min(stop)))
+            })
+            .unwrap_or_else(|| ((from + 0.5) / DEFAULT_TAB).floor() * DEFAULT_TAB + DEFAULT_TAB);
+        self.position = stop - self.margin_left;
+        let start = self.position;
+        if let Some(line) = self.lines.last_mut() {
+            line.push((start, Vec::new()));
+        }
+    }
+
+    fn place_word(&mut self, word: &mut Vec<Glyph>) {
+        let mut glyphs = word.drain(..).peekable();
+        let mut part = Vec::new();
+        while let Some(glyph) = glyphs.next() {
+            part.push(glyph);
+            if glyphs
+                .peek()
+                .is_none_or(|next| breaks_between(glyph.character, next.character))
+            {
+                self.place_part(&mut part);
+            }
+        }
+    }
+
+    fn place_part(&mut self, part: &mut Vec<Glyph>) {
+        let width = part.iter().map(|glyph| glyph.width).sum::<f64>();
+        // A closing 。 or 、 may hang past the end of the line.
+        let needed = match part.last() {
+            Some(last) if hangs(last.character) => width - last.width,
+            _ => width,
+        };
+        let spaces = self.spaces.iter().map(|space| space.width).sum::<f64>();
+        // Widths are added up in the order of the text: allow for rounding.
+        let limit = self.width + 0.01;
+        if needed <= limit {
+            if self.position + spaces + needed > limit && !self.line_is_empty() {
+                self.new_line();
+            }
+            self.place_spaces();
+            for glyph in part.drain(..) {
+                self.push(glyph);
+            }
+        } else {
+            if !self.line_is_empty() {
+                self.new_line();
+            }
+            self.place_spaces();
+            for glyph in part.drain(..) {
+                if !self.line_is_empty() && self.position + glyph.width > limit {
+                    if self.lines.len() > MAX_PPTX_PARAGRAPH_LINES {
+                        break;
+                    }
+                    self.new_line();
+                }
+                self.push(glyph);
+            }
+        }
+        self.spaces.clear();
+    }
+
+    fn finish(self, first_offset: f64) -> Vec<Line> {
+        let fallback = self.runs.last().map_or(1.0, |run| run.run.font_size);
+        let mut lines = Vec::with_capacity(self.lines.len());
+        for (index, (parts, size)) in self.lines.into_iter().zip(self.sizes).enumerate() {
+            let origin = if index == 0 { first_offset } else { 0.0 };
+            let mut end = 0.0f64;
+            let parts = parts
+                .into_iter()
+                .enumerate()
+                .map(|(part, (start, glyphs))| {
+                    let start = if part == 0 { 0.0 } else { start - origin };
+                    let mut runs = Vec::<(usize, StyledRun)>::new();
+                    let mut width = 0.0;
+                    for glyph in glyphs {
+                        width += glyph.width;
+                        match runs.last_mut() {
+                            Some((source, last)) if *source == glyph.run => {
+                                last.run.text.push(glyph.character);
+                                last.width += glyph.width;
+                            }
+                            _ => {
+                                let mut run = self.runs[glyph.run].clone();
+                                run.run.text = glyph.character.into();
+                                run.width = glyph.width;
+                                runs.push((glyph.run, run));
+                            }
+                        }
+                    }
+                    for (source, run) in &mut runs {
+                        // Without the font, the text keeps the room it takes
+                        // with it.
+                        if self.metrics[*source].is_proportional() && !run.run.text.is_ascii() {
+                            run.run.target_advance = Some(run.width);
+                        }
+                    }
+                    end = start + width;
+                    (
+                        start,
+                        merge_runs(runs.into_iter().map(|(_, run)| run).collect()),
+                    )
+                })
+                .collect();
+            lines.push(Line {
+                parts,
+                width: end,
+                size: if size > 0.0 { size } else { fallback.max(1.0) },
+                baseline: 0.0,
+            });
+        }
+        lines
+    }
+}
+
+/// Joins neighbours that look the same: slides often split a word into runs.
+fn merge_runs(runs: Vec<StyledRun>) -> Vec<StyledRun> {
+    let mut merged = Vec::<StyledRun>::new();
+    for next in runs {
+        if let Some(last) = merged.last_mut()
+            && last.highlight == next.highlight
+            && last.run.font_family == next.run.font_family
+            && (last.run.font_size - next.run.font_size).abs() < 1e-9
+            && last.run.bold == next.run.bold
+            && last.run.italic == next.run.italic
+            && last.run.underline == next.run.underline
+            && last.run.line_through == next.run.line_through
+            && last.run.fill == next.run.fill
+            && (last.run.baseline_shift - next.run.baseline_shift).abs() < 1e-9
+        {
+            last.run.text.push_str(&next.run.text);
+            last.width += next.width;
+            if last.run.target_advance.is_some() || next.run.target_advance.is_some() {
+                last.run.target_advance = Some(last.width);
+            }
+        } else {
+            merged.push(next);
+        }
+    }
+    merged
+}
+
+/// Draws `text` in `frame`.
+pub(super) fn draw_text(
+    text: LaidOutText,
+    frame: &TextFrame,
+    meta: &SourceMeta,
+    nodes: &mut Vec<Node>,
+) {
+    let mut counter = 0usize;
+    // How far the current column moves its lines.
+    let (mut shift_x, mut shift_y) = (0.0, 0.0);
+    let mut column = 1usize;
+    for paragraph in text.paragraphs {
+        let left = frame.left + paragraph.margin_left;
+        for (line_index, line) in paragraph.lines.into_iter().enumerate() {
+            if let Some((columns, gap, height)) = frame.columns
+                && column < columns
+                && line.baseline + shift_y > height
+            {
+                column += 1;
+                shift_x += text.width + gap;
+                shift_y = line.size * PPTX_LINE_ASCENT - line.baseline;
+            }
+            let y = frame.top + line.baseline + shift_y;
+            let node = |id: String, x: f64, runs: Vec<TextRun>, anchor: TextAnchor, kind: &str| {
+                Node::Text {
+                    id,
+                    x: x + shift_x,
+                    y,
+                    runs,
+                    anchor,
+                    transform: frame.transform,
+                    opacity: 1.0,
+                    stroke: Stroke::default(),
+                    clip_id: frame.clip_id.clone(),
+                    meta: SourceMeta {
+                        kind: kind.into(),
+                        ..meta.clone()
+                    },
+                }
+            };
+            let first = line_index == 0;
+            let mut line_left = left + if first { paragraph.first_offset } else { 0.0 };
+            let mut bullet = None;
+            if first && !paragraph.bullet.is_empty() {
+                let size = paragraph
+                    .bullet_size
+                    .map_or(line.size, |size| size.points(line.size));
+                let scale = paragraph.bullet_scale;
+                let run = TextRun {
+                    text: paragraph.bullet.clone(),
+                    font_family: line
+                        .parts
+                        .iter()
+                        .find_map(|(_, runs)| runs.first())
+                        .map_or_else(String::new, |run| run.run.font_family.clone()),
+                    font_size: size * scale,
+                    // On the middle of the line all the same.
+                    baseline_shift: size * (1.0 - scale) * 0.38,
+                    bold: paragraph.style.bold,
+                    italic: paragraph.style.italic,
+                    fill: paragraph.bullet_fill.clone(),
+                    ..TextRun::default()
+                };
+                let metrics = FontMetrics::of(&run.font_family);
+                let width = run.font_size
+                    * paragraph
+                        .bullet
+                        .chars()
+                        .map(|character| metrics.advance(character))
+                        .sum::<f64>();
+                if paragraph.anchor == TextAnchor::Start {
+                    let x = frame.left + (paragraph.margin_left + paragraph.indent).max(0.0);
+                    // A number wider than its indent pushes the text on.
+                    line_left = line_left.max(x + width + line.size * 0.1);
+                    bullet = Some((x, run));
+                } else {
+                    let x = match paragraph.anchor {
+                        TextAnchor::Middle => {
+                            left + (text.width - paragraph.margin_left - line.width) / 2.0
+                        }
+                        _ => frame.left + text.width - line.width,
+                    };
+                    bullet = Some((x - width - line.size * 0.3, run));
+                }
+            }
+            if let Some((x, run)) = bullet {
+                counter += 1;
+                let id = format!("{}-bullet-{}-{counter}", frame.id, paragraph.index + 1);
+                nodes.push(node(id, x, vec![run], TextAnchor::Start, "bullet"));
+            }
+            let (x, start) = match paragraph.anchor {
+                TextAnchor::Start => (line_left, line_left),
+                TextAnchor::Middle => {
+                    let x = left + (text.width - paragraph.margin_left) / 2.0;
+                    (x, x - line.width / 2.0)
+                }
+                TextAnchor::End => {
+                    let x = frame.left + text.width;
+                    (x, x - line.width)
+                }
+            };
+            for highlight in highlights(&line.parts, start + shift_x, y, frame, meta) {
+                counter += 1;
+                nodes.push(highlight.with_id(&frame.id, counter));
+            }
+            let tabbed = line.parts.len() > 1;
+            for (offset, runs) in line.parts {
+                // An empty line keeps its place among the text of the shape;
+                // an empty part beside a tab has nothing to draw.
+                if runs.is_empty() && tabbed {
+                    continue;
+                }
+                let mut runs = runs.into_iter().map(|run| run.run).collect::<Vec<_>>();
+                if frame.upright {
+                    for run in &mut runs {
+                        run.target_advance = None;
+                    }
+                }
+                let (x, anchor) = if tabbed {
+                    (start + offset, TextAnchor::Start)
+                } else if paragraph.distributed {
+                    let left = left + if first { paragraph.first_offset } else { 0.0 };
+                    let right = frame.left + text.width;
+                    distribute(&mut runs, left + shift_x, right + shift_x);
+                    (left, TextAnchor::Start)
+                } else {
+                    (x, paragraph.anchor)
+                };
+                counter += 1;
+                let id = format!("{}-text-{}-{counter}", frame.id, paragraph.index + 1);
+                let node = node(id, x, runs, anchor, frame.kind);
+                if frame.upright {
+                    nodes.extend(stand_east_asian_characters_upright(node));
+                } else {
+                    nodes.push(node);
+                }
+            }
+        }
+    }
+}
+
+/// `algn="dist"`: spreads the characters of a line over its whole width, as
+/// Japanese forms do with names in a column.
+fn distribute(runs: &mut [TextRun], left: f64, right: f64) {
+    let advances = runs
+        .iter()
+        .map(|run| {
+            let metrics = FontMetrics::of(&run.font_family);
+            run.text
+                .chars()
+                .map(|character| run.font_size * metrics.advance(character))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let count = advances.iter().map(Vec::len).sum::<usize>();
+    let natural = advances.iter().flatten().sum::<f64>();
+    if count < 2 || natural >= right - left {
+        return;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let gap = (right - left - natural) / (count - 1) as f64;
+    let mut x = left;
+    for (run, advances) in runs.iter_mut().zip(advances) {
+        run.target_advance = None;
+        run.glyph_x_offsets = advances
+            .into_iter()
+            .map(|advance| {
+                let origin = x;
+                x += advance + gap;
+                origin
+            })
+            .collect();
+    }
+}
+
+struct Highlight {
+    d: String,
+    fill: Paint,
+    transform: Matrix,
+    clip_id: Option<String>,
+    meta: SourceMeta,
+}
+
+impl Highlight {
+    fn with_id(self, frame: &str, counter: usize) -> Node {
+        Node::Path {
+            id: format!("{frame}-highlight-{counter}"),
+            d: self.d,
+            fill_rule: "nonzero".into(),
+            fill: self.fill,
+            stroke: Stroke::default(),
+            transform: self.transform,
+            clip_id: self.clip_id,
+            meta: self.meta,
+        }
+    }
+}
+
+/// `<a:highlight>`: the marker behind a run, as high as its line of text.
+fn highlights(
+    parts: &[(f64, Vec<StyledRun>)],
+    start: f64,
+    baseline: f64,
+    frame: &TextFrame,
+    meta: &SourceMeta,
+) -> Vec<Highlight> {
+    let mut result = Vec::new();
+    for (offset, runs) in parts {
+        let mut x = start + offset;
+        for run in runs {
+            if let Some(fill) = &run.highlight {
+                let size = run.run.font_size;
+                result.push(Highlight {
+                    d: rectangle_path(x, baseline - size * 0.9, run.width, size * 1.15),
+                    fill: fill.clone(),
+                    transform: frame.transform,
+                    clip_id: frame.clip_id.clone(),
+                    meta: SourceMeta {
+                        kind: "text-highlight".into(),
+                        ..meta.clone()
+                    },
+                });
+            }
+            x += run.width;
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Numbers, numbered};
+
+    #[test]
+    fn numbers_take_the_form_of_their_scheme() {
+        for (scheme, value, expected) in [
+            ("arabicPeriod", 3, "3."),
+            ("arabicParenBoth", 12, "(12)"),
+            ("alphaLcParenR", 27, "aa)"),
+            ("romanUcPeriod", 4, "IV."),
+            ("circleNumDbPlain", 2, "②"),
+            ("ea1JpnChsDbPeriod", 3, "三．"),
+            ("arabicDbPlain", 5, "５"),
+        ] {
+            assert_eq!(numbered(scheme, value), expected, "{scheme}");
+        }
+    }
+
+    #[test]
+    fn a_paragraph_without_a_number_starts_the_list_over() {
+        let mut numbers = Numbers::default();
+        assert_eq!(numbers.next(0, "arabicPeriod", 1), "1.");
+        assert_eq!(numbers.next(1, "alphaLcPeriod", 1), "a.");
+        assert_eq!(numbers.next(1, "alphaLcPeriod", 1), "b.");
+        assert_eq!(numbers.next(0, "arabicPeriod", 1), "2.");
+        assert_eq!(numbers.next(1, "alphaLcPeriod", 1), "a.");
+        numbers.interrupt(0);
+        assert_eq!(numbers.next(0, "arabicPeriod", 5), "5.");
+    }
+}

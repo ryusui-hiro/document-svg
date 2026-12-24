@@ -9,6 +9,8 @@ use base64::Engine;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
+pub(crate) use styles::format_list_number;
+
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Matrix, Paint, Stroke, TextAnchor, TextRun};

@@ -755,7 +755,7 @@ impl Numbering {
     }
 }
 
-fn format_list_number(value: usize, format: &str) -> String {
+pub(crate) fn format_list_number(value: usize, format: &str) -> String {
     match format {
         "lowerLetter" => alphabetic_number(value, false),
         "upperLetter" => alphabetic_number(value, true),

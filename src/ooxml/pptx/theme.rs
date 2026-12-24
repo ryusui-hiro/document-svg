@@ -7,10 +7,12 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::style::FormatScheme;
+use super::text::Bullet;
 use super::{
-    EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow, apply_glow_color_transform,
-    apply_paint_event, drawingml_glow, drawingml_outer_shadow, office_font_stack, run_typeface,
-    text_level, transformed_alpha, transformed_drawingml_color,
+    BulletSize, EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow,
+    apply_glow_color_transform, apply_paint_event, auto_number, drawingml_glow,
+    drawingml_outer_shadow, office_font_stack, run_typeface, text_level, transformed_alpha,
+    transformed_drawingml_color,
 };
 use crate::error::{Error, Result};
 use crate::ir::{GlowEffect, TextAnchor};
@@ -25,6 +27,12 @@ pub(super) struct Theme {
     pub(super) format: FormatScheme,
     pub(super) major_font: String,
     pub(super) minor_font: String,
+    /// The font of Japanese and Chinese text, or `""` to let the browser
+    /// find one.
+    pub(super) major_east_asian_font: String,
+    pub(super) minor_east_asian_font: String,
+    /// The major and minor font of `<a:font script="Jpan">`.
+    japanese_fonts: [String; 2],
     effect_styles: Vec<ThemeEffectStyle>,
 }
 
@@ -56,6 +64,9 @@ impl Default for Theme {
             format: FormatScheme::default(),
             major_font: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
             minor_font: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
+            major_east_asian_font: String::new(),
+            minor_east_asian_font: String::new(),
+            japanese_fonts: Default::default(),
             effect_styles: Vec::new(),
         }
     }
@@ -120,13 +131,8 @@ impl Theme {
                                     .insert(parent.clone(), color_from_hex(&value, "#000000"));
                             }
                         }
-                    } else if name == "latin" {
-                        let font = attribute(&start, b"typeface").unwrap_or_default();
-                        if !font.is_empty() && stack.iter().any(|item| item == "majorFont") {
-                            theme.major_font = office_font_stack(&font);
-                        } else if !font.is_empty() && stack.iter().any(|item| item == "minorFont") {
-                            theme.minor_font = office_font_stack(&font);
-                        }
+                    } else {
+                        theme.read_font(&start, &name, &stack);
                     }
                     stack.push(name);
                 }
@@ -157,13 +163,8 @@ impl Theme {
                                     .insert(parent.clone(), color_from_hex(&value, "#000000"));
                             }
                         }
-                    } else if name == "latin" {
-                        let font = attribute(&start, b"typeface").unwrap_or_default();
-                        if !font.is_empty() && stack.iter().any(|item| item == "majorFont") {
-                            theme.major_font = office_font_stack(&font);
-                        } else if !font.is_empty() && stack.iter().any(|item| item == "minorFont") {
-                            theme.minor_font = office_font_stack(&font);
-                        }
+                    } else {
+                        theme.read_font(&start, &name, &stack);
                     }
                 }
                 Event::End(end) => {
@@ -180,6 +181,48 @@ impl Theme {
             buffer.clear();
         }
         Ok(theme)
+    }
+
+    /// `<a:latin>`, `<a:ea>` and the `<a:font script="Jpan">` a theme names
+    /// for Japanese when its `<a:ea>` is empty.
+    fn read_font(
+        &mut self,
+        start: &quick_xml::events::BytesStart<'_>,
+        name: &str,
+        stack: &[String],
+    ) {
+        let font = attribute(start, b"typeface").unwrap_or_default();
+        let major = match stack.last().map(String::as_str) {
+            Some("majorFont") => true,
+            Some("minorFont") => false,
+            _ => return,
+        };
+        if font.is_empty() {
+            return;
+        }
+        let slot = match (name, major) {
+            ("latin", true) => &mut self.major_font,
+            ("latin", false) => &mut self.minor_font,
+            ("ea", true) => &mut self.major_east_asian_font,
+            ("ea", false) => &mut self.minor_east_asian_font,
+            ("font", _) if attribute(start, b"script").as_deref() == Some("Jpan") => {
+                &mut self.japanese_fonts[usize::from(!major)]
+            }
+            _ => return,
+        };
+        *slot = office_font_stack(&font);
+    }
+
+    /// Takes the theme's own choice of Japanese fonts where it names no
+    /// East Asian font, as Office does in a Japanese presentation.
+    pub(super) fn use_japanese_fonts(&mut self) {
+        let [major, minor] = self.japanese_fonts.clone();
+        if self.major_east_asian_font.is_empty() {
+            self.major_east_asian_font = major;
+        }
+        if self.minor_east_asian_font.is_empty() {
+            self.minor_east_asian_font = minor;
+        }
     }
 
     pub(super) fn color(&self, name: &str) -> String {
@@ -424,15 +467,16 @@ fn apply_master_text_style_event(
             style.italic =
                 attribute(start, b"i").is_some_and(|value| value == "1" || value == "true");
         }
-        "latin" | "ea" | "cs" => {
-            if let Some(font_family) = run_typeface(name, start, theme) {
-                style.font_family = font_family;
-            }
-        }
+        "latin" => style.latin = run_typeface(name, start, theme).or(style.latin.take()),
+        "ea" => style.east_asian = run_typeface(name, start, theme).or(style.east_asian.take()),
         "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),
-        "buChar" => style.bullet = attribute(start, b"char").unwrap_or_default(),
+        "buChar" => {
+            style.bullet = attribute(start, b"char").map_or(Bullet::None, Bullet::Character);
+        }
+        "buAutoNum" => style.bullet = auto_number(start),
         "buFont" => style.bullet_font = attribute(start, b"typeface"),
-        "buNone" => style.bullet.clear(),
+        "buSzPct" | "buSzPts" => style.bullet_size = BulletSize::read(start, name),
+        "buNone" => style.bullet = Bullet::None,
         // A bullet colour must not become the level's text colour.
         _ if stack.iter().any(|item| item == "buClr") => {
             apply_paint_event(&mut style.bullet_color, start, name, theme);
