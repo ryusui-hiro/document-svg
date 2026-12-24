@@ -357,15 +357,15 @@ impl Layout<'_> {
         // Word grows a merged block's last row to fit its text, unless that
         // row's height is exact.
         for index in 0..rows.len() {
-            for cell in 0..rows[index].cells.len() {
+            for (cell, length) in lengths[index].iter().enumerate() {
                 let covered = rows[index].cells[cell].rows;
                 if covered < 2 {
                     continue;
                 }
                 let last = (index + covered - 1).min(rows.len() - 1);
                 let have = rows[index..=last].iter().map(|row| row.height).sum::<f64>();
-                if lengths[index][cell] > have && !rows[last].is_exact() {
-                    rows[last].height += lengths[index][cell] - have;
+                if *length > have && !rows[last].is_exact() {
+                    rows[last].height += *length - have;
                 }
             }
         }

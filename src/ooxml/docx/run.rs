@@ -28,7 +28,7 @@ impl Fonts {
     pub(super) fn read(start: &BytesStart<'_>) -> Self {
         let named = |theme: &[u8], name: &[u8]| {
             attribute(start, theme)
-                .and_then(|place| {
+                .map(|place| {
                     let part = if place.starts_with("major") {
                         "+mj"
                     } else {
@@ -39,7 +39,7 @@ impl Fonts {
                     } else {
                         "lt"
                     };
-                    Some(format!("{part}-{script}"))
+                    format!("{part}-{script}")
                 })
                 .or_else(|| attribute(start, name))
                 .filter(|name| !name.trim().is_empty())
