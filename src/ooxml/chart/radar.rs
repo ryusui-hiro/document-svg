@@ -191,7 +191,7 @@ pub(super) fn render_radar(
             center_x + (radius + 5.0) * dx,
             center_y + (radius + 5.0) * dy + 3.0 + 3.0 * dy,
             name.clone(),
-            8.0,
+            TICK_FONT,
             if dx.abs() < 0.1 {
                 TextAnchor::Middle
             } else if dx > 0.0 {

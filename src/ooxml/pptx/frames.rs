@@ -84,7 +84,9 @@ pub(super) fn parse_pptx_chart_frames(
                         relationships.target(&frame.relationship_id, slide_part)
                     {
                         if let Some(chart_xml) = package.read_optional(&chart_part)? {
-                            let chart = parse_chart(&chart_xml, theme.colors(), max_events)?;
+                            let mut chart = parse_chart(&chart_xml, theme.colors(), max_events)?;
+                            // Text with no size of its own is that of a text box.
+                            chart.text.all.get_or_insert(18.0);
                             warnings.extend(chart.warning());
                             nodes.push((
                                 ordinal - 1,

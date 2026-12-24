@@ -9,6 +9,7 @@ use crate::ooxml::pptx::transformed_drawingml_color;
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
 mod axes;
+mod labels;
 mod radar;
 
 const MAX_CHART_CACHE_SLOTS: usize = 1_000_000;
@@ -32,6 +33,8 @@ pub(crate) enum ChartKind {
 pub(crate) struct ChartSeries {
     pub name: String,
     pub categories: Vec<Option<String>>,
+    /// The number format of categories that are numbers, most often dates.
+    pub category_format: Option<String>,
     pub x_values: Vec<Option<f64>>,
     pub values: Vec<Option<f64>>,
     /// `c:bubbleSize` of a bubble chart.
@@ -101,6 +104,8 @@ pub(crate) struct ChartAxis {
     pub gridlines: bool,
     pub title: String,
     pub format: Option<String>,
+    /// `<c:numFmt sourceLinked="1"/>`: the cells' own format is used.
+    pub source_linked: bool,
     pub minimum: Option<f64>,
     pub maximum: Option<f64>,
     /// `<c:orientation val="maxMin"/>`.
@@ -110,6 +115,7 @@ pub(crate) struct ChartAxis {
     pub on_edges: Option<bool>,
     /// `<c:tickLblPos val="none"/>` hides the tick labels.
     pub tick_labels: bool,
+    pub text_size: Option<f64>,
 }
 
 /// Formulas such as `'Q3 sales'!$B$2:$B$9`, one per part of a series.
@@ -171,8 +177,22 @@ pub(crate) struct ChartData {
     /// chart built in code, which then has the one group its fields describe.
     pub groups: Vec<ChartGroup>,
     pub axes: Vec<ChartAxis>,
+    pub text: ChartTextSizes,
     /// Settings a combination chart passes to the renderer of each group.
     pub(crate) hints: RenderHints,
+}
+
+/// The sizes of a chart's text in points, where the file gives them.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ChartTextSizes {
+    /// `c:txPr` of the whole chart. What an application takes when there is
+    /// none is up to it: 10 points in Word and Excel, 18 in PowerPoint.
+    pub all: Option<f64>,
+    pub title: Option<f64>,
+    /// A title is bold unless it says otherwise.
+    pub title_plain: bool,
+    /// The first axis that is shown and gives a size.
+    pub axis: Option<f64>,
 }
 
 /// How one group of a chart is drawn inside the shared plot area.
@@ -245,6 +265,7 @@ pub(crate) fn parse_chart(
     let mut cache_slots = 0usize;
     let mut text = String::new();
     let mut events = 0usize;
+    let mut date_1904 = false;
     loop {
         events += 1;
         if events > max_events {
@@ -252,7 +273,14 @@ pub(crate) fn parse_chart(
                 "chart XML exceeds {max_events} events"
             )));
         }
-        match reader.read_event_into(&mut buffer)? {
+        let event = reader.read_event_into(&mut buffer)?;
+        if let Event::Start(start) | Event::Empty(start) = &event {
+            read_text_size(&mut chart.text, axis.as_mut(), start, &stack);
+            if local_name(start.name().as_ref()) == b"date1904" {
+                date_1904 = attribute(start, b"val").as_deref().is_none_or(xml_true);
+            }
+        }
+        match event {
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 match name.as_str() {
@@ -321,6 +349,14 @@ pub(crate) fn parse_chart(
                         if attribute(&start, b"val").as_deref().is_some_and(xml_true) {
                             chart.legend_visible = false;
                         }
+                    }
+                    "formatCode"
+                        if series.is_some()
+                            && stack.iter().any(|item| item == "cat")
+                            && stack.last().is_some_and(|parent| parent == "numCache") =>
+                    {
+                        capture = Some((Capture::CategoryFormat, None));
+                        text.clear();
                     }
                     "v" | "t" => {
                         capture = capture_target(&stack, series.is_some())
@@ -553,10 +589,13 @@ pub(crate) fn parse_chart(
                             Capture::Category => series.references.categories = reference,
                             Capture::XValue => series.references.x_values = reference,
                             Capture::Value => series.references.values = reference,
-                            Capture::Title | Capture::AxisTitle | Capture::Size => {}
+                            Capture::Title
+                            | Capture::AxisTitle
+                            | Capture::Size
+                            | Capture::CategoryFormat => {}
                         }
                     }
-                } else if matches!(name, b"v" | b"t") {
+                } else if matches!(name, b"v" | b"t" | b"formatCode") {
                     if let Some((target, index)) = capture.take() {
                         apply_capture(
                             &mut chart,
@@ -585,6 +624,9 @@ pub(crate) fn parse_chart(
                 } else if matches!(name, b"catAx" | b"dateAx" | b"serAx" | b"valAx")
                     && let Some(axis) = axis.take()
                 {
+                    if chart.text.axis.is_none() && !axis.deleted {
+                        chart.text.axis = axis.text_size;
+                    }
                     chart.axes.push(axis);
                 }
                 stack.pop();
@@ -594,7 +636,75 @@ pub(crate) fn parse_chart(
         }
         buffer.clear();
     }
+    show_numbered_categories(&mut chart, date_1904);
     Ok(chart)
+}
+
+/// Categories that are numbers are written as their axis or their cells
+/// format them, so that a date is not its serial number.
+fn show_numbered_categories(chart: &mut ChartData, date_1904: bool) {
+    let own_format = |group: usize| {
+        let ids = &chart.groups.get(group)?.axis_ids;
+        let axis = chart
+            .axes
+            .iter()
+            .find(|axis| ids.first() == Some(&axis.id))?;
+        axis.format.clone().filter(|_| !axis.source_linked)
+    };
+    let formats = chart
+        .series
+        .iter()
+        .map(|series| {
+            let source = series.category_format.as_ref()?;
+            Some(own_format(series.group).unwrap_or_else(|| source.clone()))
+        })
+        .collect::<Vec<_>>();
+    for (series, format) in chart.series.iter_mut().zip(formats) {
+        let Some(format) = format.filter(|format| !format.eq_ignore_ascii_case("general")) else {
+            continue;
+        };
+        for name in series.categories.iter_mut().flatten() {
+            if let Ok(value) = name.trim().parse::<f64>()
+                && value.is_finite()
+            {
+                *name = super::xlsx::format_number_as(value, &format, date_1904);
+            }
+        }
+    }
+}
+
+fn read_text_size(
+    sizes: &mut ChartTextSizes,
+    axis: Option<&mut ChartAxis>,
+    start: &quick_xml::events::BytesStart<'_>,
+    stack: &[String],
+) {
+    if !matches!(local_name(start.name().as_ref()), b"defRPr" | b"rPr") {
+        return;
+    }
+    let within = |name: &str| stack.iter().any(|item| item == name);
+    if axis.is_none()
+        && within("title")
+        && attribute(start, b"b").is_some_and(|value| !xml_true(&value))
+    {
+        sizes.title_plain = true;
+    }
+    let Some(size) = attribute(start, b"sz")
+        .and_then(|value| value.parse::<f64>().ok())
+        .map(|value| value / 100.0)
+        .filter(|size| (1.0..=400.0).contains(size))
+    else {
+        return;
+    };
+    if let Some(axis) = axis {
+        if within("txPr") && !within("title") {
+            axis.text_size.get_or_insert(size);
+        }
+    } else if within("title") {
+        sizes.title.get_or_insert(size);
+    } else if stack.get(1).is_some_and(|item| item == "txPr") {
+        sizes.all.get_or_insert(size);
+    }
 }
 
 impl ChartData {
@@ -685,6 +795,9 @@ fn read_axis_setting(axis: &mut ChartAxis, start: &quick_xml::events::BytesStart
         b"max" => axis.maximum = number(),
         b"numFmt" => {
             axis.format = attribute(start, b"formatCode").filter(|code| !code.is_empty());
+            axis.source_linked = attribute(start, b"sourceLinked")
+                .as_deref()
+                .is_some_and(xml_true);
         }
         b"crossBetween" => axis.on_edges = Some(value.as_deref() == Some("midCat")),
         b"tickLblPos" => axis.tick_labels = value.as_deref() != Some("none"),
@@ -757,6 +870,7 @@ enum Capture {
     AxisTitle,
     SeriesName,
     Category,
+    CategoryFormat,
     XValue,
     Value,
 }
@@ -835,6 +949,11 @@ fn apply_capture(
                 )?;
             }
         }
+        Capture::CategoryFormat => {
+            if let Some(series) = series {
+                series.category_format = Some(text.into());
+            }
+        }
         Capture::XValue => {
             if let Some(series) = series {
                 let value = text.parse::<f64>().ok().filter(|value| value.is_finite());
@@ -899,7 +1018,9 @@ fn ensure_capture_length(
         Capture::XValue => ensure_slots(&mut series.x_values, count, cache_slots),
         Capture::Size => ensure_slots(&mut series.sizes, count, cache_slots),
         Capture::Value => ensure_slots(&mut series.values, count, cache_slots),
-        Capture::Title | Capture::AxisTitle | Capture::SeriesName => Ok(()),
+        Capture::CategoryFormat | Capture::Title | Capture::AxisTitle | Capture::SeriesName => {
+            Ok(())
+        }
     }
 }
 
@@ -922,6 +1043,9 @@ fn ensure_slots<T>(
     Ok(())
 }
 
+/// The text of a chart whose file and application give no size.
+const DEFAULT_TEXT_SIZE: f64 = 10.0;
+
 pub(crate) fn render_chart(
     chart: &ChartData,
     x: f64,
@@ -930,18 +1054,85 @@ pub(crate) fn render_chart(
     height: f64,
     id_prefix: &str,
 ) -> Vec<Node> {
+    // A chart is laid out for labels of `TICK_FONT` and enlarged to the size
+    // its labels have. In a small box the text gives way before the plot.
+    let all = chart.text.all.unwrap_or(DEFAULT_TEXT_SIZE);
+    let size = chart.text.axis.unwrap_or(all);
+    let scale = (size / axes::TICK_FONT)
+        .min(width / 110.0)
+        .min(height / 80.0)
+        .max(0.25);
+    let title_size = chart.text.title.unwrap_or(all * 1.2);
+    let mut nodes = lay_out_chart(
+        chart,
+        [x / scale, y / scale, width / scale, height / scale],
+        title_size / size * axes::TICK_FONT,
+        id_prefix,
+    );
+    for node in &mut nodes {
+        enlarge(node, scale);
+    }
+    nodes
+}
+
+fn enlarge(node: &mut Node, scale: f64) {
+    match node {
+        Node::Path {
+            transform, stroke, ..
+        } => {
+            // Lines keep the width they were given.
+            for value in transform.iter_mut() {
+                *value *= scale;
+            }
+            stroke.width /= scale;
+        }
+        Node::Text {
+            x,
+            y,
+            runs,
+            transform,
+            ..
+        } => {
+            *x *= scale;
+            *y *= scale;
+            transform[4] *= scale;
+            transform[5] *= scale;
+            for run in runs {
+                run.font_size *= scale;
+            }
+        }
+        Node::Image { .. } | Node::Group { .. } => {}
+    }
+}
+
+fn lay_out_chart(
+    chart: &ChartData,
+    [x, y, width, height]: [f64; 4],
+    title_size: f64,
+    id_prefix: &str,
+) -> Vec<Node> {
     let mut nodes = Vec::new();
-    let title_height = if chart.title.is_empty() { 8.0 } else { 24.0 };
+    let mut title_height = 8.0;
     if !chart.title.is_empty() {
+        let widest = axes::text_width(&chart.title, title_size);
+        let title_size = title_size
+            .min(title_size * (width - 8.0) / widest.max(1.0))
+            .max(title_size / 2.0);
+        title_height = title_size * 2.0;
         nodes.push(text_node(
             format!("{id_prefix}-title"),
             x + width / 2.0,
-            y + 16.0,
+            y + title_size * 4.0 / 3.0,
             chart.title.clone(),
-            12.0,
+            title_size,
             TextAnchor::Middle,
             "chart-title",
         ));
+        if let Some(Node::Text { runs, .. }) = nodes.last_mut()
+            && !chart.text.title_plain
+        {
+            runs[0].bold = true;
+        }
     }
     let show_legend = chart.legend_visible && chart.kind != ChartKind::Unsupported;
     let position = chart.legend_position;
@@ -975,9 +1166,7 @@ pub(crate) fn render_chart(
     }
     inner[2] -= legend_width;
     inner[3] -= legend_height;
-    let plot_x = inner[0] + 36.0;
     let plot_y = inner[1];
-    let plot_width = (inner[2] - 48.0).max(12.0);
     let plot_height = (inner[3] - 28.0).max(12.0);
     if !rows.is_empty() {
         let row_y = if position == LegendPosition::Top {
@@ -995,10 +1184,10 @@ pub(crate) fn render_chart(
     if matches!(chart.kind, ChartKind::Pie | ChartKind::Doughnut) {
         render_pie(
             chart,
-            plot_x,
-            plot_y,
-            plot_width,
-            plot_height,
+            inner[0] + 4.0,
+            inner[1],
+            (inner[2] - 8.0).max(12.0),
+            (inner[3] - 6.0).max(12.0),
             id_prefix,
             &mut nodes,
         );
@@ -1008,7 +1197,7 @@ pub(crate) fn render_chart(
                 if position == LegendPosition::Left {
                     legend_x
                 } else {
-                    plot_x + plot_width + 8.0
+                    inner[0] + inner[2] + 4.0
                 },
                 plot_y + 8.0,
                 id_prefix,
@@ -1143,7 +1332,13 @@ fn legend_labels(chart: &ChartData) -> Vec<(String, String)> {
 
 /// A legend entry's width in a row: the swatch, the gap and the label.
 fn legend_entry_width(label: &str) -> f64 {
-    11.0 + label.chars().count().min(MAX_LEGEND_LABEL_CHARS) as f64 * 3.9
+    11.0 + axes::text_width(
+        &label
+            .chars()
+            .take(MAX_LEGEND_LABEL_CHARS)
+            .collect::<String>(),
+        axes::TICK_FONT,
+    )
 }
 
 /// Split the entries into rows no wider than `width`, at most
@@ -1465,12 +1660,6 @@ fn render_category_labels(
     else {
         return;
     };
-    // Past this many slots the names overlap into an unreadable band, and a
-    // chart with that many points is read from its shape, not its labels.
-    const MAX_LABELLED_CATEGORIES: usize = 24;
-    if categories > MAX_LABELLED_CATEGORIES {
-        return;
-    }
     let span = if chart.horizontal_bars { height } else { width };
     // Bars occupy a slot and are labelled at its centre; a line's points sit on
     // the plot edges, so its labels belong under the points themselves.
@@ -1481,7 +1670,17 @@ fn render_category_labels(
         );
     let category_span = span / categories as f64;
     let last = categories.saturating_sub(1).max(1) as f64;
-    for (index, name) in names.iter().take(categories).enumerate() {
+    let labels = if chart.horizontal_bars {
+        labels::CategoryLabels::down_the_side(category_span)
+    } else {
+        labels::CategoryLabels::along(chart, names, category_span)
+    };
+    for (index, name) in names
+        .iter()
+        .enumerate()
+        .take(categories)
+        .step_by(labels.step)
+    {
         let Some(name) = name else { continue };
         if name.trim().is_empty() {
             continue;
@@ -1492,20 +1691,20 @@ fn render_category_labels(
         } else {
             slot as f64 * category_span + category_span / 2.0
         };
-        let (label_x, label_y, anchor) = if chart.horizontal_bars {
-            (x - 4.0, y + middle + 3.0, TextAnchor::End)
+        let id = format!("{id_prefix}-category-{index}");
+        if chart.horizontal_bars {
+            nodes.push(text_node(
+                id,
+                x - 4.0,
+                y + middle + axes::TICK_FONT * 0.35,
+                name.clone(),
+                axes::TICK_FONT,
+                TextAnchor::End,
+                "chart-category-label",
+            ));
         } else {
-            (x + middle, y + height + 11.0, TextAnchor::Middle)
-        };
-        nodes.push(text_node(
-            format!("{id_prefix}-category-{index}"),
-            label_x,
-            label_y,
-            name.clone(),
-            8.0,
-            anchor,
-            "chart-category-label",
-        ));
+            labels.push(name, id, x + middle, y + height, nodes);
+        }
     }
 }
 
@@ -2011,7 +2210,12 @@ fn render_area(
             path,
             Paint::Solid {
                 color: series_color(series, series_index),
-                opacity: 0.28,
+                // Areas that stand on one another hide nothing.
+                opacity: if chart.grouping == BarGrouping::Clustered {
+                    0.28
+                } else {
+                    1.0
+                },
             },
             Stroke {
                 paint: Paint::solid(series_color(series, series_index)),
@@ -2229,7 +2433,7 @@ mod tests {
         );
         assert_eq!(chart.series[0].values, [Some(4.0), None, Some(8.0), None]);
 
-        let nodes = render_chart(&chart, 0.0, 0.0, 200.0, 120.0, "scatter");
+        let nodes = render_chart(&chart, 0.0, 0.0, 286.0, 172.0, "scatter");
         assert_eq!(nodes.iter().filter(|node| matches!(node, Node::Path { meta, .. } if meta.kind == "chart-scatter-point")).count(), 2);
         let point_paths = nodes
             .iter()
@@ -2255,6 +2459,31 @@ mod tests {
         let share = |value: f64| (value - left) / (right - left);
         assert!((share(centre(point_paths[0])) - 2.0 / 12.0).abs() < 1e-3);
         assert!((share(centre(point_paths[1])) - 10.0 / 12.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn dates_and_text_sizes_are_those_of_the_file() {
+        let xml = br#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:title><c:tx><c:rich><a:p><a:pPr><a:defRPr sz="1400" b="0"/></a:pPr><a:r><a:t>T</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:lineChart><c:ser><c:cat><c:numRef><c:numCache><c:formatCode>yyyy/m/d</c:formatCode><c:ptCount val="2"/><c:pt idx="0"><c:v>45292</c:v></c:pt><c:pt idx="1"><c:v>45323</c:v></c:pt></c:numCache></c:numRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>General</c:formatCode><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/><c:numFmt formatCode="General" sourceLinked="1"/><c:txPr><a:p><a:pPr><a:defRPr sz="900"/></a:pPr></a:p></c:txPr></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea></c:chart><c:txPr><a:p><a:pPr><a:defRPr sz="1200"/></a:pPr></a:p></c:txPr></c:chartSpace>"#;
+        let chart = parse_chart(xml, &HashMap::new(), 10_000).unwrap();
+        assert_eq!(
+            chart.series[0].categories,
+            [Some("2024/1/1".to_owned()), Some("2024/2/1".to_owned())]
+        );
+        assert_eq!(chart.text.all, Some(12.0));
+        let nodes = render_chart(&chart, 10.0, 20.0, 400.0, 300.0, "c");
+        let run = |wanted: &str| {
+            nodes
+                .iter()
+                .find_map(|node| match node {
+                    Node::Text { runs, meta, .. } if meta.kind == wanted => Some(&runs[0]),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let title = run("chart-title");
+        assert!((title.font_size - 14.0).abs() < 1e-9 && !title.bold);
+        assert!((run("chart-category-label").font_size - 9.0).abs() < 1e-9);
+        assert!((run("chart-value-label").font_size - 9.0).abs() < 1e-9);
     }
 
     #[test]

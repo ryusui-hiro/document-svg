@@ -2,6 +2,7 @@
 //! gridlines, tick labels and axis titles, and the groups of a combination
 //! chart drawn over one another on a primary and a secondary value axis.
 
+use super::labels::CategoryLabels;
 use super::{
     BarGrouping, ChartAxis, ChartData, ChartGroup, ChartKind, ChartSeries, DataLabels, RenderHints,
     category_value_domain, number, palette_color, path_node, radar, render_area, render_bars,
@@ -192,8 +193,13 @@ pub(super) fn label_text(
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-fn text_width(text: &str, size: f64) -> f64 {
-    text.chars().count() as f64 * size * 0.55
+pub(super) fn text_width(text: &str, size: f64) -> f64 {
+    text.chars()
+        .map(|character| {
+            let wide = matches!(character, '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{ff60}' | '\u{ffe0}'..='\u{ffe6}');
+            if wide { size } else { size * 0.55 }
+        })
+        .sum()
 }
 
 /// The groups a chart is drawn from. A chart built in code has none listed
@@ -412,7 +418,13 @@ pub(super) fn render_cartesian(
     let widened = |(low, high): (f64, f64)| {
         if bubbles && low.is_finite() {
             let more = ((high - low) * 0.15).max(high.abs() * 0.05);
-            (low - more, high + more)
+            // Below zero only when a value is.
+            let bottom = if low >= 0.0 {
+                (low - more).max(0.0)
+            } else {
+                low - more
+            };
+            (bottom, high + more)
         } else {
             (low, high)
         }
@@ -444,7 +456,7 @@ pub(super) fn render_cartesian(
     // Measure the margins with a first guess at the scale, then settle the
     // scale on the plot length that is left.
     let value_length = if horizontal { width } else { height };
-    let spacing = if horizontal { 30.0 } else { 22.0 };
+    let spacing = if horizontal { 30.0 } else { 16.0 };
     let guess = scale_for(
         primary_raw.0,
         primary_raw.1,
@@ -477,9 +489,9 @@ pub(super) fn render_cartesian(
         names
             .iter()
             .flatten()
-            .map(|name| text_width(name, 8.0))
+            .map(|name| text_width(name, TICK_FONT))
             .fold(0.0, f64::max)
-            .min(width * 0.35)
+            .min(width * 0.5)
     });
     let title_space = |axis: Option<&ChartAxis>| {
         if title_of(axis).is_empty() {
@@ -516,7 +528,16 @@ pub(super) fn render_cartesian(
             category_names.is_some() && tick_labels_shown(category_axis)
         };
         if shows_categories {
-            bottom -= TICK_FONT + 7.0;
+            bottom -= match category_names {
+                Some(names) if !scatter => {
+                    let slot = (right - left).max(12.0) / names.len().max(1) as f64;
+                    let labels = CategoryLabels::along(chart, names, slot);
+                    // The first name may reach out to the left of the axis.
+                    left = left.max(x + 2.0 + labels.reach - slot / 2.0);
+                    labels.height.min(height * 0.4)
+                }
+                _ => TICK_FONT + 7.0,
+            };
         }
         bottom -= title_space(category_axis);
     }
