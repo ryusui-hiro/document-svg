@@ -33,6 +33,7 @@ struct PptxChartFrame {
 pub(super) fn parse_pptx_chart_frames(
     xml: &[u8],
     page_number: usize,
+    theme: &Theme,
     relationships: &Relationships,
     slide_part: &str,
     package: &mut ZipPackage<impl Read + Seek>,
@@ -83,10 +84,12 @@ pub(super) fn parse_pptx_chart_frames(
                         relationships.target(&frame.relationship_id, slide_part)
                     {
                         if let Some(chart_xml) = package.read_optional(&chart_part)? {
+                            let chart = parse_chart(&chart_xml, theme.colors(), max_events)?;
+                            warnings.extend(chart.warning());
                             nodes.push((
                                 ordinal - 1,
                                 render_chart(
-                                    &parse_chart(&chart_xml, max_events)?,
+                                    &chart,
                                     frame.x,
                                     frame.y,
                                     frame.width,

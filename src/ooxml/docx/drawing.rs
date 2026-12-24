@@ -212,8 +212,13 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("chart part {part} is missing"));
             return Ok(None);
         };
-        match crate::ooxml::chart::parse_chart(&xml, self.max_events) {
-            Ok(chart) => Ok(Some(Content::Chart(Box::new(chart)))),
+        match crate::ooxml::chart::parse_chart(&xml, self.theme.colors(), self.max_events) {
+            Ok(chart) => {
+                if let Some(warning) = chart.warning() {
+                    self.warn(warning);
+                }
+                Ok(Some(Content::Chart(Box::new(chart))))
+            }
             Err(error) => {
                 self.warn(format!("chart part {part} is not rendered: {error}"));
                 Ok(None)

@@ -281,6 +281,7 @@ fn convert_package<R: Read + Seek>(
         let (chart_nodes, chart_warnings) = parse_pptx_chart_frames(
             &slide_xml,
             index + 1,
+            &slide_theme,
             &relationships,
             &slide_part,
             &mut package,
