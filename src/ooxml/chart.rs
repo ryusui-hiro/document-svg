@@ -1077,15 +1077,8 @@ pub(crate) fn render_chart(
 
 fn enlarge(node: &mut Node, scale: f64) {
     match node {
-        Node::Path {
-            transform, stroke, ..
-        } => {
-            // Lines keep the width they were given.
-            for value in transform.iter_mut() {
-                *value *= scale;
-            }
-            stroke.width /= scale;
-        }
+        // Lines keep the width they were given.
+        Node::Path { d, .. } => *d = enlarged_path(d, scale),
         Node::Text {
             x,
             y,
@@ -1103,6 +1096,28 @@ fn enlarge(node: &mut Node, scale: f64) {
         }
         Node::Image { .. } | Node::Group { .. } => {}
     }
+}
+
+/// Path data of absolute commands, as this module writes it, at `scale`.
+fn enlarged_path(d: &str, scale: f64) -> String {
+    let mut command = "";
+    let mut place = 0;
+    d.split_ascii_whitespace()
+        .map(|part| {
+            let Ok(value) = part.parse::<f64>() else {
+                command = part;
+                place = 0;
+                return part.to_owned();
+            };
+            place += 1;
+            // The angle and the two flags of an arc are no lengths.
+            if command == "A" && matches!((place - 1) % 7, 2..=4) {
+                return part.to_owned();
+            }
+            number(value * scale)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn lay_out_chart(
@@ -1141,7 +1156,13 @@ fn lay_out_chart(
         LegendPosition::Right | LegendPosition::TopRight | LegendPosition::Left
     );
     let legend_width = if show_legend && beside {
-        (width * 0.28).clamp(48.0, 100.0)
+        // As wide as its widest name, up to about half of the chart.
+        let widest = legend_labels(chart)
+            .iter()
+            .take(MAX_LEGEND_ITEMS)
+            .map(|(_, label)| axes::text_width(label, axes::TICK_FONT))
+            .fold(0.0, f64::max);
+        (widest + LEGEND_MARGINS).min(width * 0.55)
     } else {
         0.0
     };
@@ -1202,7 +1223,7 @@ fn lay_out_chart(
                 plot_y + 8.0,
                 id_prefix,
                 legend_item_limit(plot_height),
-                legend_label_limit(legend_width),
+                legend_width - LEGEND_MARGINS,
                 &mut nodes,
             );
         }
@@ -1233,7 +1254,7 @@ fn lay_out_chart(
             plot[1] + 8.0,
             id_prefix,
             legend_item_limit(plot[3]),
-            legend_label_limit(legend_width),
+            legend_width - LEGEND_MARGINS,
             &mut nodes,
         );
     }
@@ -1243,6 +1264,8 @@ fn lay_out_chart(
 const CHART_COLORS: [&str; 8] = [
     "#4472C4", "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47", "#264478", "#9E480E",
 ];
+/// Beside the plot: a gap, the swatch with its gap, and a gap after the name.
+const LEGEND_MARGINS: f64 = 17.0;
 const MAX_LEGEND_ITEMS: usize = 16;
 const MAX_LEGEND_LABEL_CHARS: usize = 40;
 
@@ -1414,7 +1437,7 @@ fn render_legend_items(
     y: f64,
     id_prefix: &str,
     max_items: usize,
-    max_label_chars: usize,
+    label_room: f64,
     nodes: &mut Vec<Node>,
 ) {
     for (row_index, (color, label)) in labels.iter().take(max_items).enumerate() {
@@ -1426,10 +1449,7 @@ fn render_legend_items(
             Stroke::default(),
             "chart-legend-swatch",
         ));
-        let mut text = label.chars().take(max_label_chars).collect::<String>();
-        if label.chars().nth(max_label_chars).is_some() {
-            text.push('…');
-        }
+        let text = legend_label(label, label_room);
         nodes.push(text_node(
             format!("{id_prefix}-legend-label-{row_index}"),
             x + 11.0,
@@ -1460,11 +1480,21 @@ fn legend_item_limit(plot_height: f64) -> usize {
         .min(MAX_LEGEND_ITEMS as f64) as usize
 }
 
-fn legend_label_limit(legend_width: f64) -> usize {
-    ((legend_width - 18.0) / 4.0)
-        .floor()
-        .max(4.0)
-        .min(MAX_LEGEND_LABEL_CHARS as f64) as usize
+/// The label, cut to `room` with an ellipsis where it is wider.
+fn legend_label(label: &str, room: f64) -> String {
+    if axes::text_width(label, axes::TICK_FONT) <= room + 0.5 {
+        return label.to_owned();
+    }
+    let mut text = String::new();
+    for character in label.chars() {
+        text.push(character);
+        if axes::text_width(&text, axes::TICK_FONT) + 4.0 > room && text.chars().count() > 4 {
+            text.pop();
+            break;
+        }
+    }
+    text.push('…');
+    text
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2455,7 +2485,8 @@ mod tests {
             |d: &str| -> Vec<f64> { d.split(' ').filter_map(|part| part.parse().ok()).collect() };
         let axis = numbers(&axes);
         let (left, right) = (axis[0], axis[3]);
-        let centre = |d: &str| numbers(d)[0] + 2.0;
+        // The markers are 2 units wide each way in a chart enlarged from 7 to 10.
+        let centre = |d: &str| numbers(d)[0] + 2.0 * 10.0 / 7.0;
         let share = |value: f64| (value - left) / (right - left);
         assert!((share(centre(point_paths[0])) - 2.0 / 12.0).abs() < 1e-3);
         assert!((share(centre(point_paths[1])) - 10.0 / 12.0).abs() < 1e-3);
@@ -2669,7 +2700,7 @@ mod tests {
         // An area runs edge to edge and closes along the zero line.
         let corners = numbers(&outline);
         assert!((corners[0] - axis[0]).abs() < 1e-3 && (corners[2] - axis[5]).abs() < 1e-3);
-        assert!(outline.ends_with("Z "), "{outline}");
+        assert!(outline.trim_end().ends_with('Z'), "{outline}");
     }
 
     fn kinds(nodes: &[Node], wanted: &str) -> Vec<(String, String)> {
