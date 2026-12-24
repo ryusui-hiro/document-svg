@@ -172,7 +172,7 @@ fn channels(hex: &str) -> [f64; 3] {
     })
 }
 
-fn mix(under: &str, over: &str, share: f64) -> String {
+pub(super) fn mix(under: &str, over: &str, share: f64) -> String {
     let (under, over) = (channels(under), channels(over));
     let channel =
         |index: usize| (under[index] + (over[index] - under[index]) * share).round() as u8;

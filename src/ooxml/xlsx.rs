@@ -12,7 +12,9 @@ use crate::ir::{
     TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, ChartSeries};
+use crate::ooxml::line_break::breaks_between;
 use crate::ooxml::pptx::theme_colors;
+use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill};
 use crate::ooxml::xlsx_color::{DEFAULT_PALETTE, Palette, pattern_color};
 use crate::ooxml::xlsx_comments::{CommentPaper, comment_pages, parse_comments};
 use crate::ooxml::xlsx_drawing::{
@@ -20,6 +22,7 @@ use crate::ooxml::xlsx_drawing::{
     parse_cell_images, parse_drawing, render_object,
 };
 use crate::ooxml::xlsx_icons::{icon_count, icon_nodes};
+use crate::ooxml::xlsx_number::{Numerals, format_section, format_text};
 use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
@@ -487,44 +490,35 @@ fn convert_package<R: Read + Seek>(
 }
 
 /// Break cell text into the lines Excel shows when the cell wraps: at the
-/// line breaks in the text, then between words wherever the next word would
-/// run past `width`. A word longer than the whole width is broken between
-/// characters.
+/// line breaks in the text, then where the next character would run past
+/// `width`: after a space or between Japanese characters, but not before a
+/// closing mark such as 。 or 」. A word longer than the whole width is broken
+/// between characters.
 fn wrap_cell_text(text: &str, font_size: f64, width: f64) -> Vec<String> {
-    let advance = |text: &str| -> f64 {
-        text.chars()
-            .map(|character| font_size * text_advance_factor(character))
-            .sum()
-    };
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split(' ') {
-            let candidate = if line.is_empty() {
-                word.to_string()
-            } else {
-                format!("{line} {word}")
-            };
-            if advance(&candidate) <= width || line.is_empty() && advance(word) <= width {
-                line = candidate;
-                continue;
-            }
-            if !line.is_empty() {
-                lines.push(std::mem::take(&mut line));
-            }
-            // The word alone may still be too long: split it.
-            for character in word.chars() {
-                let mut next = line.clone();
-                next.push(character);
-                if !line.is_empty() && advance(&next) > width {
-                    lines.push(std::mem::take(&mut line));
-                    line.push(character);
-                } else {
-                    line = next;
+        let characters = paragraph.chars().collect::<Vec<_>>();
+        let advance = |character: char| font_size * text_advance_factor(character);
+        let line = |range: std::ops::Range<usize>| characters[range].iter().collect::<String>();
+        let (mut start, mut used) = (0usize, 0.0f64);
+        let mut chance = None;
+        for (index, &character) in characters.iter().enumerate() {
+            if index > start {
+                let before = characters[index - 1];
+                if character != ' ' && (before == ' ' || breaks_between(before, character)) {
+                    chance = Some(index);
                 }
             }
+            // Spaces at the end of a line may stand past its edge.
+            while character != ' ' && index > start && used + advance(character) > width {
+                let end = chance.take().unwrap_or(index);
+                lines.push(line(start..end).trim_end_matches(' ').to_owned());
+                start = end;
+                used = characters[start..index].iter().copied().map(advance).sum();
+            }
+            used += advance(character);
         }
-        lines.push(line);
+        lines.push(line(start..characters.len()));
     }
     lines
 }
@@ -1448,7 +1442,7 @@ fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
                 b"t" => in_text = false,
                 b"rPh" => in_phonetic = false,
                 b"si" => {
-                    result.push(std::mem::take(&mut current));
+                    result.push(shown_text(&std::mem::take(&mut current)));
                     in_item = false;
                 }
                 _ => {}
@@ -1490,15 +1484,8 @@ impl Default for FontStyle {
 }
 
 #[derive(Clone, Debug, Default)]
-struct BorderStyle {
-    left: Option<(String, f64)>,
-    right: Option<(String, f64)>,
-    top: Option<(String, f64)>,
-    bottom: Option<(String, f64)>,
-}
-
-#[derive(Clone, Debug, Default)]
 struct DifferentialStyle {
+    border: Option<CellBorder>,
     font_color: Option<String>,
     fill: Option<String>,
     bold: Option<bool>,
@@ -1513,9 +1500,22 @@ struct PatternFill {
     pattern: Option<String>,
     foreground: Option<String>,
     background: Option<String>,
+    gradient: Option<GradientFill>,
 }
 
 impl PatternFill {
+    /// A gradient or a hatch, where the fill is one.
+    fn uneven(&self) -> Option<CellFill> {
+        match &self.gradient {
+            Some(gradient) => CellFill::gradient(gradient.clone()),
+            None => CellFill::hatch(
+                self.pattern.as_deref(),
+                self.foreground.as_deref(),
+                self.background.as_deref(),
+            ),
+        }
+    }
+
     /// The colour a cell style's fill gives the cell. A file that names a
     /// colour but no pattern is taken as solid.
     fn color(&self) -> Option<String> {
@@ -1595,7 +1595,9 @@ impl Default for CellStyle {
 struct Styles {
     fonts: Vec<FontStyle>,
     fills: Vec<Option<String>>,
-    borders: Vec<BorderStyle>,
+    /// The fills that are not an even colour, by their place in `fills`.
+    uneven_fills: HashMap<usize, CellFill>,
+    borders: Vec<CellBorder>,
     cell_styles: Vec<CellStyle>,
     custom_number_formats: HashMap<u32, String>,
     date_1904: bool,
@@ -1608,7 +1610,8 @@ impl Default for Styles {
         Self {
             fonts: vec![FontStyle::default()],
             fills: vec![None],
-            borders: vec![BorderStyle::default()],
+            uneven_fills: HashMap::new(),
+            borders: vec![CellBorder::default()],
             cell_styles: vec![CellStyle::default()],
             custom_number_formats: HashMap::new(),
             date_1904: false,
@@ -1634,7 +1637,7 @@ impl Styles {
         let mut stack = Vec::<String>::new();
         let mut font = None::<FontStyle>;
         let mut fill = None::<PatternFill>;
-        let mut border = None::<BorderStyle>;
+        let mut border = None::<CellBorder>;
         let mut border_side = None::<String>;
         let mut cell_style = None::<CellStyle>;
         let mut events = 0usize;
@@ -1681,7 +1684,7 @@ impl Styles {
                             styles.fonts.push(font.take().unwrap_or_default());
                         }
                         "fill" if stack.iter().any(|item| item == "fills") => {
-                            styles.fills.push(fill.take().and_then(|fill| fill.color()));
+                            styles.push_fill(fill.take());
                         }
                         "border" if stack.iter().any(|item| item == "borders") => {
                             styles.borders.push(border.take().unwrap_or_default());
@@ -1697,9 +1700,12 @@ impl Styles {
                 Event::End(end) => {
                     match local_name(end.name().as_ref()) {
                         b"font" => styles.fonts.push(font.take().unwrap_or_default()),
-                        b"fill" => styles.fills.push(fill.take().and_then(|fill| fill.color())),
+                        b"fill" => styles.push_fill(fill.take()),
                         b"border" => styles.borders.push(border.take().unwrap_or_default()),
-                        b"left" | b"right" | b"top" | b"bottom" => border_side = None,
+                        b"left" | b"right" | b"start" | b"end" | b"top" | b"bottom"
+                        | b"diagonal" => {
+                            border_side = None;
+                        }
                         b"xf" if stack.iter().any(|item| item == "cellXfs") => {
                             styles
                                 .cell_styles
@@ -1721,7 +1727,7 @@ impl Styles {
             styles.fills.push(None);
         }
         if styles.borders.is_empty() {
-            styles.borders.push(BorderStyle::default());
+            styles.borders.push(CellBorder::default());
         }
         if styles.cell_styles.is_empty() {
             styles.cell_styles.push(CellStyle::default());
@@ -1767,11 +1773,23 @@ impl Styles {
         self.fonts.get(id).unwrap_or_else(|| &self.fonts[0])
     }
 
+    fn push_fill(&mut self, fill: Option<PatternFill>) {
+        let fill = fill.unwrap_or_default();
+        if let Some(uneven) = fill.uneven() {
+            self.uneven_fills.insert(self.fills.len(), uneven);
+        }
+        self.fills.push(if fill.gradient.is_some() {
+            None
+        } else {
+            fill.color()
+        });
+    }
+
     fn fill(&self, id: usize) -> Option<&str> {
         self.fills.get(id).and_then(Option::as_deref)
     }
 
-    fn border(&self, id: usize) -> &BorderStyle {
+    fn border(&self, id: usize) -> &CellBorder {
         self.borders.get(id).unwrap_or_else(|| &self.borders[0])
     }
 
@@ -1787,11 +1805,19 @@ impl Styles {
         let Some(format_code) = format_code else {
             return general_number(value, GENERAL_CHARACTERS).unwrap_or_else(|| raw.to_owned());
         };
-        let format_code = conditional_date_section(value, format_code).unwrap_or(format_code);
+        let format_code = conditional_section(value, format_code).unwrap_or(format_code);
         if is_excel_datetime_format(format_code) {
             return format_excel_datetime(value, format_code, self.date_1904);
         }
         format_number(value, format_code)
+    }
+
+    /// A text as the format of its cell shows it: 山田 is 山田様 in `@"様"`.
+    fn format_text(&self, text: &str, style: &CellStyle) -> String {
+        self.custom_number_formats
+            .get(&style.number_format_id)
+            .and_then(|code| format_text(text, &number_format_sections(code)))
+            .unwrap_or_else(|| text.to_owned())
     }
 
     /// Whether Japanese Excel made the workbook: its normal font is a
@@ -1860,7 +1886,7 @@ impl Styles {
             .get(&style.number_format_id)
             .map(String::as_str)
             .or_else(|| self.builtin_format(style.number_format_id))?;
-        if let Some(section) = conditional_date_section(value, format_code) {
+        if let Some(section) = conditional_section(value, format_code) {
             return format_section_color(section);
         }
         let sections = number_format_sections(format_code);
@@ -1930,12 +1956,12 @@ fn number_format_sections(format_code: &str) -> Vec<&str> {
     sections
 }
 
-/// Custom dates such as Excel's 元年 workaround compare the stored serial
-/// (before rounding or applying the workbook epoch). Only handle an explicit
-/// leading test, optional second test and fallback. Never select the text slot.
-fn conditional_date_section(value: f64, format_code: &str) -> Option<&str> {
+/// The section whose test, such as `[<=999]`, the value meets: postal codes
+/// and telephone numbers are written `[<=999]000;[<=9999]000-00;000-0000`,
+/// and 元年 with a test on the stored serial. `None` when no section has a
+/// test. Never the section for text.
+fn conditional_section(value: f64, format_code: &str) -> Option<&str> {
     if !value.is_finite()
-        || value < 0.0
         || !format_code.starts_with('[')
         || !format_code.contains(['<', '>', '='])
         || !format_code.contains(';')
@@ -1943,9 +1969,7 @@ fn conditional_date_section(value: f64, format_code: &str) -> Option<&str> {
         return None;
     }
     let sections = number_format_sections(format_code);
-    if !(2..=4).contains(&sections.len())
-        || !sections.iter().take(3).any(|s| is_excel_datetime_format(s))
-    {
+    if !(2..=4).contains(&sections.len()) {
         return None;
     }
     for (index, &section) in sections.iter().take(3).enumerate() {
@@ -1977,20 +2001,14 @@ fn conditional_date_section(value: f64, format_code: &str) -> Option<&str> {
         match matched {
             Some(true) => return Some(section),
             Some(false) => continue,
-            None => return (index > 0).then_some(section),
+            None if index == 0 => return None,
+            // Between a test and the last section stands the one for negative
+            // numbers.
+            None if index == 1 && sections.len() > 2 && value >= 0.0 => continue,
+            None => return Some(section),
         }
     }
     None
-}
-
-/// One piece of a number-format section.
-enum FormatToken {
-    Literal(String),
-    /// The digit pattern: every `0`, `#`, `?`, `,` and `.` run, joined.
-    Number,
-    /// `General`, or `G/標準` as Japanese Excel writes it, inside a format
-    /// such as `G/標準"個"`: the value as General would show it.
-    General,
 }
 
 /// Formats `value` with an Excel number format such as
@@ -1999,7 +2017,11 @@ enum FormatToken {
 /// one section the minus sign goes in front of everything, as in `-$1,200`.
 fn format_number(value: f64, format_code: &str) -> String {
     let sections = number_format_sections(format_code);
-    let (section, value, sign) = if value < 0.0 && sections.len() >= 2 {
+    let (section, value, sign) = if let Some(section) = conditional_section(value, format_code) {
+        // A section for negative numbers by its test shows no sign of its own.
+        let negative = value < 0.0 && !section.trim_start_matches('[').starts_with(['<', '=']);
+        (section, value.abs(), if negative { "-" } else { "" })
+    } else if value < 0.0 && sections.len() >= 2 {
         (sections[1], -value, "")
     } else if value == 0.0 && sections.len() >= 3 {
         (sections[2], 0.0, "")
@@ -2008,10 +2030,6 @@ fn format_number(value: f64, format_code: &str) -> String {
     } else {
         (sections[0], value, "")
     };
-    if section.trim().eq_ignore_ascii_case("general") {
-        let text = general_number(value, GENERAL_CHARACTERS).unwrap_or_else(|| value.to_string());
-        return format!("{sign}{text}");
-    }
     let upper = section.to_ascii_uppercase();
     if upper.contains("E+") || upper.contains("E-") {
         return format!("{sign}{}", format_scientific(value, section));
@@ -2019,130 +2037,12 @@ fn format_number(value: f64, format_code: &str) -> String {
     if let Some(fraction) = format_fraction(value, section) {
         return format!("{sign}{fraction}");
     }
-    let mut tokens = Vec::new();
-    let mut pattern = String::new();
-    let mut literal = String::new();
-    let mut percent = false;
-    let mut characters = section.chars().peekable();
-    let push_literal = |tokens: &mut Vec<FormatToken>, literal: &mut String| {
-        if !literal.is_empty() {
-            tokens.push(FormatToken::Literal(std::mem::take(literal)));
-        }
-    };
-    while let Some(character) = characters.next() {
-        if matches!(character, 'G' | 'g') {
-            let ahead = characters.clone().take(6).collect::<String>();
-            let length = if ahead.starts_with("/標準") {
-                3
-            } else if ahead.eq_ignore_ascii_case("eneral") {
-                6
-            } else {
-                0
-            };
-            if length > 0 {
-                characters.nth(length - 1);
-                push_literal(&mut tokens, &mut literal);
-                tokens.push(FormatToken::General);
-                continue;
-            }
-        }
-        match character {
-            '"' => {
-                for quoted in characters.by_ref() {
-                    if quoted == '"' {
-                        break;
-                    }
-                    literal.push(quoted);
-                }
-            }
-            '\\' => literal.extend(characters.next()),
-            // `_x` leaves the width of `x` blank; `*x` repeats `x` to fill
-            // the cell. Neither has a fixed width here, so both become a space
-            // and nothing respectively.
-            '_' => {
-                characters.next();
-                literal.push(' ');
-            }
-            '*' => {
-                characters.next();
-            }
-            '[' => {
-                let mut bracket = String::new();
-                for inner in characters.by_ref() {
-                    if inner == ']' {
-                        break;
-                    }
-                    bracket.push(inner);
-                }
-                // `[$€-407]` is a currency symbol and locale; colours and
-                // conditions such as `[Red]` or `[<1000]` print nothing.
-                if let Some(currency) = bracket.strip_prefix('$') {
-                    literal.push_str(currency.split('-').next().unwrap_or_default());
-                }
-            }
-            '0' | '#' | '?' | ',' | '.' => {
-                // A comma only belongs to the digit pattern once it has begun.
-                if character == ',' && pattern.is_empty() {
-                    literal.push(character);
-                    continue;
-                }
-                if pattern.is_empty() || !literal.is_empty() {
-                    push_literal(&mut tokens, &mut literal);
-                    if !tokens
-                        .iter()
-                        .any(|token| matches!(token, FormatToken::Number))
-                    {
-                        tokens.push(FormatToken::Number);
-                    }
-                }
-                pattern.push(character);
-            }
-            '%' => {
-                percent = true;
-                literal.push('%');
-            }
-            '@' => {}
-            _ => literal.push(character),
-        }
-    }
-    push_literal(&mut tokens, &mut literal);
-    let mut scaled = if percent { value * 100.0 } else { value }.abs();
-    let digits = if pattern.is_empty() {
-        String::new()
-    } else {
-        // Commas after the last digit placeholder divide by a thousand each.
-        let trailing_commas = pattern.len() - pattern.trim_end_matches(',').len();
-        let pattern = pattern.trim_end_matches(',');
-        scaled /= 1000f64.powi(trailing_commas as i32);
-        let integer_part = pattern.split('.').next().unwrap_or_default();
-        let grouping = integer_part.contains(',');
-        let minimum_integer_digits = integer_part.chars().filter(|&c| c == '0').count();
-        let mut digits = format_decimal_number(scaled, number_format_decimals(pattern), grouping);
-        if minimum_integer_digits == 0 {
-            if let Some(rest) = digits.strip_prefix("0.") {
-                digits = format!(".{rest}");
-            } else if digits == "0" {
-                digits.clear();
-            }
-        } else {
-            let integer_length = digits.find('.').unwrap_or(digits.len());
-            let padding = minimum_integer_digits.saturating_sub(integer_length);
-            digits.insert_str(0, &"0".repeat(padding));
-        }
-        digits
-    };
-    let mut formatted = String::from(sign);
-    for token in tokens {
-        match token {
-            FormatToken::Literal(text) => formatted.push_str(&text),
-            FormatToken::Number => formatted.push_str(&digits),
-            FormatToken::General => formatted.push_str(
-                &general_number(value, GENERAL_CHARACTERS).unwrap_or_else(|| value.to_string()),
-            ),
-        }
-    }
+    let mut formatted = format!("{sign}{}", format_section(value, section));
     // A lone `-0` from rounding a tiny negative value reads as zero in Excel.
-    if sign == "-" && !formatted.chars().any(|c| c.is_ascii_digit() && c != '0') {
+    if sign == "-"
+        && Numerals::of(section).is_none()
+        && !formatted.chars().any(|c| c.is_ascii_digit() && c != '0')
+    {
         formatted.remove(0);
     }
     formatted
@@ -2271,6 +2171,16 @@ fn apply_differential_style_event(
         }
     } else if stack.iter().any(|item| item == "fill") {
         pattern_fill_event(start, name, palette, fill);
+    } else if name == "border" {
+        style.border = Some(CellBorder::new(start));
+    } else if let Some(border) = &mut style.border {
+        if name == "color" {
+            if let (Some(side), Some(color)) = (stack.last(), palette.color(start)) {
+                border.set_color(side, color);
+            }
+        } else {
+            border.set_side(name, start);
+        }
     }
 }
 
@@ -2285,7 +2195,12 @@ fn pattern_fill_event(
     palette: &Palette,
     fill: &mut PatternFill,
 ) {
+    if let Some(gradient) = &mut fill.gradient {
+        gradient.read(start, name, palette);
+        return;
+    }
     match name {
+        "gradientFill" => fill.gradient = Some(GradientFill::new(start)),
         "patternFill" => fill.pattern = attribute(start, b"patternType"),
         "fgColor" => fill.foreground = palette.color(start),
         "bgColor" => fill.background = palette.color(start),
@@ -2494,13 +2409,13 @@ fn number_format_decimals(format_code: &str) -> usize {
 
 /// The most characters General gives a number, its decimal point included
 /// and its minus sign not.
-const GENERAL_CHARACTERS: usize = 11;
+pub(super) const GENERAL_CHARACTERS: usize = 11;
 
 /// `value` as the General format shows it in a column with room for
 /// `characters`: decimals are rounded away until it fits, and a number too
 /// large or too small for that takes the form `1.23E+15`. `None` when not
 /// even that fits.
-fn general_number(value: f64, characters: usize) -> Option<String> {
+pub(super) fn general_number(value: f64, characters: usize) -> Option<String> {
     if !value.is_finite() {
         return None;
     }
@@ -2584,7 +2499,7 @@ fn fit_number(
 /// `value`, not negative, with `decimals` places as Excel rounds: on the 15
 /// significant digits it keeps, and halves away from zero. 1.005 is 1.01 in
 /// `0.00` though the nearest binary number is a little below it.
-fn round_half_up(value: f64, decimals: usize) -> String {
+pub(super) fn round_half_up(value: f64, decimals: usize) -> String {
     let scientific = format!("{value:.14e}");
     let Some((mantissa, exponent)) = scientific.split_once('e') else {
         return format!("{value:.decimals$}");
@@ -2671,7 +2586,9 @@ fn is_excel_datetime_format(format_code: &str) -> bool {
     probe
         .chars()
         .any(|character| matches!(character, 'y' | 'd' | 'h' | 's'))
-        || format_code.to_ascii_lowercase().contains("[h]")
+        || probe.contains("aaa")
+        || is_month_format(&probe)
+        || elapsed_unit(format_code).is_some()
         // A form may keep the month and day in separate cells. Recognize
         // a complete era/year pattern (including ggg with a literal 元年),
         // not individual letters in General,
@@ -2680,6 +2597,21 @@ fn is_excel_datetime_format(format_code: &str) -> bool {
             probe.split(';').next(),
             Some("ge" | "gee" | "gge" | "ggee" | "ggg" | "ggge" | "gggee")
         )
+}
+
+/// `m` and `mm` alone, for a month in a cell of its own.
+fn is_month_format(probe: &str) -> bool {
+    let section = probe.split(';').next().unwrap_or_default().trim();
+    !section.is_empty() && section.len() <= 5 && section.bytes().all(|character| character == b'm')
+}
+
+/// The unit that `[h]`, `[mm]` or `[ss]` counts past a day, an hour or a
+/// minute.
+fn elapsed_unit(format_code: &str) -> Option<char> {
+    let lower = format_code.to_ascii_lowercase();
+    ['h', 'm', 's'].into_iter().find(|unit| {
+        lower.contains(&format!("[{unit}]")) || lower.contains(&format!("[{unit}{unit}]"))
+    })
 }
 
 fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> String {
@@ -2693,14 +2625,20 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
     // Round to the precision the format shows, as Excel does, before taking
     // the value apart. Flooring 13:05 (0.545138...) gave 13:04, because the
     // serial is stored a hair below the exact minute.
-    let tenths = format_code.contains(".0");
-    let ticks_per_second: i64 = if tenths { 10 } else { 1 };
+    let fraction_digits = format_code.split_once(".0").map_or(0, |(_, rest)| {
+        1 + rest
+            .bytes()
+            .take_while(|digit| *digit == b'0')
+            .count()
+            .min(2)
+    });
+    let ticks_per_second = 10i64.pow(fraction_digits as u32);
     let ticks_per_day = 86_400 * ticks_per_second;
     let ticks = (value * ticks_per_day as f64).round() as i64;
     let serial_day = ticks.div_euclid(ticks_per_day);
     let day_ticks = ticks.rem_euclid(ticks_per_day);
     let total_seconds = day_ticks / ticks_per_second;
-    let fractional_second_digit = day_ticks % ticks_per_second;
+    let second_fraction = day_ticks % ticks_per_second;
     let hour = total_seconds.div_euclid(3_600).rem_euclid(24) as u32;
     let minute = total_seconds.div_euclid(60).rem_euclid(60) as u32;
     let second = total_seconds.rem_euclid(60) as u32;
@@ -2719,7 +2657,23 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
     let months = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
-    let has_ampm = format_code.to_ascii_lowercase().contains("am/pm");
+    let has_ampm = ["am/pm", "a/p"]
+        .iter()
+        .any(|name| format_code.to_ascii_lowercase().contains(name));
+    // 平成三十年 and 二〇一八年: only the four digits of a year stand alone.
+    let numerals = Numerals::of(format_code);
+    let number = |value: u32, width: usize| {
+        numerals.map_or_else(
+            || format!("{value:0width$}"),
+            |numerals| {
+                if numerals == Numerals::FullWidth {
+                    numerals.digits(&format!("{value:0width$}"))
+                } else {
+                    numerals.number(&value.to_string())
+                }
+            },
+        )
+    };
     let mut output = String::new();
     let characters = format_code.chars().collect::<Vec<_>>();
     let mut index = 0usize;
@@ -2756,9 +2710,16 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
                 .map(|offset| index + offset);
             if let Some(end) = end {
                 let content = characters[index + 1..end].iter().collect::<String>();
-                if content.eq_ignore_ascii_case("h") {
-                    output.push_str(&format!("{}", ticks.div_euclid(3_600 * ticks_per_second)));
-                    previous_token = 'h';
+                let unit = match content.to_ascii_lowercase().as_str() {
+                    "h" | "hh" => Some(('h', 3_600)),
+                    "m" | "mm" => Some(('m', 60)),
+                    "s" | "ss" => Some(('s', 1)),
+                    _ => None,
+                };
+                if let Some((unit, seconds)) = unit {
+                    let count = ticks.div_euclid(seconds * ticks_per_second);
+                    output.push_str(&format!("{count:0width$}", width = content.len()));
+                    previous_token = unit;
                 }
                 index = end + 1;
                 continue;
@@ -2770,7 +2731,27 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
             index += 5;
             continue;
         }
+        if remaining.to_ascii_lowercase().starts_with("a/p") {
+            output.push(if hour < 12 { 'A' } else { 'P' });
+            index += 3;
+            continue;
+        }
         let lower = character.to_ascii_lowercase();
+        if lower == 'a' {
+            let count = characters[index..]
+                .iter()
+                .take_while(|character| character.eq_ignore_ascii_case(&'a'))
+                .count();
+            if count >= 3 {
+                let weekday = (unix_day + 4).rem_euclid(7) as usize;
+                output.push(['日', '月', '火', '水', '木', '金', '土'][weekday]);
+                if count > 3 {
+                    output.push_str("曜日");
+                }
+                index += count;
+                continue;
+            }
+        }
         if matches!(lower, 'g' | 'e') {
             let mut end = index + 1;
             while end < characters.len() && characters[end].to_ascii_lowercase() == lower {
@@ -2781,9 +2762,9 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
             match (lower, era) {
                 ('g', Some((names, _))) => output.push_str(names[(count - 1).min(2)]),
                 ('e', Some((_, era_year))) if count == 1 => {
-                    output.push_str(&era_year.to_string());
+                    output.push_str(&number(era_year.unsigned_abs(), 1));
                 }
-                ('e', Some((_, era_year))) => output.push_str(&format!("{era_year:02}")),
+                ('e', Some((_, era_year))) => output.push_str(&number(era_year.unsigned_abs(), 2)),
                 // Before the Meiji era Excel shows the Western year.
                 ('e', None) => output.push_str(&year.to_string()),
                 _ => {}
@@ -2804,12 +2785,22 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
                     || previous_character == Some(&':')
                     || next_character == Some(&':'));
             match lower {
-                'y' if count <= 2 => output.push_str(&format!("{:02}", year.rem_euclid(100))),
-                'y' => output.push_str(&format!("{year:04}")),
-                'm' if minute_token && count == 1 => output.push_str(&minute.to_string()),
-                'm' if minute_token => output.push_str(&format!("{minute:02}")),
-                'm' if count == 1 => output.push_str(&month.to_string()),
-                'm' if count == 2 => output.push_str(&format!("{month:02}")),
+                'y' => {
+                    let digits = if count <= 2 {
+                        format!("{:02}", year.rem_euclid(100))
+                    } else {
+                        format!("{year:04}")
+                    };
+                    output.push_str(
+                        &numerals
+                            .map_or_else(|| digits.clone(), |numerals| numerals.digits(&digits)),
+                    );
+                }
+                'm' if minute_token => output.push_str(&number(minute, count.min(2))),
+                'm' if count <= 2 => output.push_str(&number(month, count)),
+                'm' if count == 5 => {
+                    output.push_str(&months[(month - 1) as usize][..1]);
+                }
                 'm' if count == 3 => output.push_str(months[(month - 1) as usize]),
                 'm' => {
                     const FULL: [&str; 12] = [
@@ -2828,8 +2819,7 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
                     ];
                     output.push_str(FULL[(month - 1) as usize]);
                 }
-                'd' if count == 1 => output.push_str(&day.to_string()),
-                'd' if count == 2 => output.push_str(&format!("{day:02}")),
+                'd' if count <= 2 => output.push_str(&number(day, count)),
                 'd' if count == 3 => {
                     output.push_str(weekdays[(unix_day + 4).rem_euclid(7) as usize]);
                 }
@@ -2847,14 +2837,9 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
                 }
                 'h' => {
                     let display_hour = if has_ampm { (hour + 11) % 12 + 1 } else { hour };
-                    if count == 1 {
-                        output.push_str(&display_hour.to_string());
-                    } else {
-                        output.push_str(&format!("{display_hour:02}"));
-                    }
+                    output.push_str(&number(display_hour, count.min(2)));
                 }
-                's' if count == 1 => output.push_str(&second.to_string()),
-                's' => output.push_str(&format!("{second:02}")),
+                's' => output.push_str(&number(second, count.min(2))),
                 _ => {}
             }
             previous_token = if minute_token { 'm' } else { lower };
@@ -2866,8 +2851,8 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
                 .get(index + 1)
                 .is_some_and(|character| *character == '0')
         {
-            output.push_str(&format!(".{fractional_second_digit}"));
-            index += 2;
+            output.push_str(&format!(".{second_fraction:0fraction_digits$}"));
+            index += 1 + fraction_digits;
             continue;
         }
         if character != '@' {
@@ -2921,7 +2906,7 @@ fn style_event(
     stack: &[String],
     font: &mut Option<FontStyle>,
     fill: &mut Option<PatternFill>,
-    border: &mut Option<BorderStyle>,
+    border: &mut Option<CellBorder>,
     border_side: &mut Option<String>,
     cell_style: &mut Option<CellStyle>,
     styles: &mut Styles,
@@ -2976,28 +2961,23 @@ fn style_event(
             }
         }
         "fill" if in_fills => *fill = Some(PatternFill::default()),
-        "patternFill" | "fgColor" | "bgColor" if in_fills => {
+        "patternFill" | "fgColor" | "bgColor" | "gradientFill" | "stop" | "color" if in_fills => {
             if let Some(fill) = fill.as_mut() {
                 pattern_fill_event(start, name, &styles.palette, fill);
             }
         }
-        "border" if in_borders => *border = Some(BorderStyle::default()),
-        "left" | "right" | "top" | "bottom" if in_borders => {
+        "border" if in_borders => *border = Some(CellBorder::new(start)),
+        "left" | "right" | "start" | "end" | "top" | "bottom" | "diagonal" if in_borders => {
             *border_side = Some(name.to_owned());
-            let width = border_width(attribute(start, b"style").as_deref());
-            if let Some(width) = width {
-                set_border_side(border, name, "#000000".into(), width);
+            if let Some(border) = border {
+                border.set_side(name, start);
             }
         }
         "color" if in_borders => {
-            // A side without a style has no line, whatever colour it names.
-            if let (Some(side), Some(color)) = (border_side.as_deref(), styles.palette.color(start))
-                && let Some(width) = border
-                    .as_ref()
-                    .and_then(|border| get_border_side(border, side))
-                    .map(|(_, width)| *width)
+            if let (Some(border), Some(side), Some(color)) =
+                (border, border_side.as_deref(), styles.palette.color(start))
             {
-                set_border_side(border, side, color, width);
+                border.set_color(side, color);
             }
         }
         "numFmt" => {
@@ -3046,38 +3026,6 @@ fn style_event(
             }
         }
         _ => {}
-    }
-}
-
-fn set_border_side(border: &mut Option<BorderStyle>, side: &str, color: String, width: f64) {
-    let border = border.get_or_insert_with(BorderStyle::default);
-    let value = Some((color, width));
-    match side {
-        "left" => border.left = value,
-        "right" => border.right = value,
-        "top" => border.top = value,
-        "bottom" => border.bottom = value,
-        _ => {}
-    }
-}
-
-fn get_border_side<'a>(border: &'a BorderStyle, side: &str) -> Option<&'a (String, f64)> {
-    match side {
-        "left" => border.left.as_ref(),
-        "right" => border.right.as_ref(),
-        "top" => border.top.as_ref(),
-        "bottom" => border.bottom.as_ref(),
-        _ => None,
-    }
-}
-
-fn border_width(style: Option<&str>) -> Option<f64> {
-    match style {
-        None | Some("none") => None,
-        Some("thin" | "hair") => Some(0.5),
-        Some("medium" | "mediumDashed" | "mediumDashDot" | "mediumDashDotDot") => Some(1.5),
-        Some("thick" | "double") => Some(2.25),
-        Some(_) => Some(0.75),
     }
 }
 
@@ -3220,6 +3168,7 @@ struct ConditionalThreshold {
 
 #[derive(Clone, Debug, Default)]
 struct AppliedConditionalStyle {
+    border: Option<CellBorder>,
     fill: Option<String>,
     font_color: Option<String>,
     bold: Option<bool>,
@@ -3410,6 +3359,7 @@ fn parse_sheet(
     let mut in_phonetic = false;
     let mut text = String::new();
     let mut inline_text = String::new();
+    let mut text_bytes = 0usize;
     let mut events = 0usize;
     loop {
         events += 1;
@@ -3539,7 +3489,17 @@ fn parse_sheet(
                 b"c" => {
                     if let Some(mut cell) = current_cell.take() {
                         if cell.value.is_empty() && !inline_text.is_empty() {
-                            cell.value = std::mem::take(&mut inline_text);
+                            let text = shown_text(&std::mem::take(&mut inline_text));
+                            cell.value =
+                                styles.format_text(&text, styles.cell_style(cell.style_id));
+                        }
+                        // Many cells may share one long string.
+                        text_bytes += cell.value.len();
+                        if text_bytes > MAX_SHEET_TEXT_BYTES {
+                            return Err(Error::LimitExceeded(format!(
+                                "worksheet {name} holds more than {} MiB of text",
+                                MAX_SHEET_TEXT_BYTES >> 20
+                            )));
                         }
                         sheet.max_row = sheet.max_row.max(cell.row);
                         sheet.max_column = sheet.max_column.max(cell.column);
@@ -6185,15 +6145,15 @@ fn resolve_cell_value(
     shared_strings: &[String],
     styles: &Styles,
 ) -> String {
+    let text = |text: &str| styles.format_text(text, styles.cell_style(style_id));
     match data_type {
         // A cached formula string can be an ID, not a formatted number.
-        "str" => raw.into(),
+        "str" | "inlineStr" => text(&shown_text(raw)),
         "s" => raw
             .parse::<usize>()
             .ok()
             .and_then(|index| shared_strings.get(index))
-            .cloned()
-            .unwrap_or_else(|| raw.to_owned()),
+            .map_or_else(|| raw.to_owned(), |shared| text(shared)),
         "b" => match raw {
             "1" => "TRUE".into(),
             "0" => "FALSE".into(),
@@ -6434,6 +6394,9 @@ fn apply_conditional_differential_style(
     // first one wins.
     if applied.fill.is_none() {
         applied.fill.clone_from(&style.fill);
+    }
+    if applied.border.is_none() {
+        applied.border.clone_from(&style.border);
     }
     if applied.font_color.is_none() {
         applied.font_color.clone_from(&style.font_color);
@@ -7128,7 +7091,29 @@ impl Sheet {
                 .fill
                 .as_deref()
                 .or_else(|| styles.fill(style.fill_id));
-            if let Some(fill) = cell_fill {
+            let uneven = styles
+                .uneven_fills
+                .get(&style.fill_id)
+                .filter(|_| conditional.fill.is_none());
+            if let Some(fill) = uneven {
+                let parts = fill.paint(&mut page, [x, y, cell_width, cell_height]);
+                for (part, ([x, y, width, height], paint)) in parts.into_iter().enumerate() {
+                    page.nodes.push(rect_node(
+                        if part == 0 {
+                            format!("cell-fill-{row}-{column}")
+                        } else {
+                            format!("cell-fill-{row}-{column}-{part}")
+                        },
+                        x,
+                        y,
+                        width,
+                        height,
+                        paint,
+                        Stroke::default(),
+                        "cell",
+                    ));
+                }
+            } else if let Some(fill) = cell_fill {
                 page.nodes.push(rect_node(
                     format!("cell-fill-{row}-{column}"),
                     x,
@@ -7210,16 +7195,12 @@ impl Sheet {
                     });
                 }
             }
-            append_borders(
-                &mut page,
-                styles.border(style.border_id),
-                *row,
-                *column,
-                x,
-                y,
-                cell_width,
-                cell_height,
-            );
+            let place = [x, y, cell_width, cell_height];
+            let border = styles.border(style.border_id);
+            border.draw(&mut page, (*row, *column), place);
+            if let Some(border) = &conditional.border {
+                border.draw(&mut page, (*row, *column), place);
+            }
             if let Some((picture, alt_text)) = self.cell_pictures.get(&(*row, *column)) {
                 // "Place in cell" fits the picture inside the cell, keeping
                 // its proportions, and centres it.
@@ -8105,60 +8086,6 @@ fn chart_sheet_frame(rectangles: impl Iterator<Item = [f64; 4]>) -> Option<[f64;
         .filter(|b| b[2] > 0.0 && b[3] > 0.0)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn append_borders(
-    page: &mut Page,
-    border: &BorderStyle,
-    row: usize,
-    column: usize,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-) {
-    let sides = [
-        (
-            &border.left,
-            format!("M {} {} V {}", fmt(x), fmt(y), fmt(y + height)),
-        ),
-        (
-            &border.right,
-            format!("M {} {} V {}", fmt(x + width), fmt(y), fmt(y + height)),
-        ),
-        (
-            &border.top,
-            format!("M {} {} H {}", fmt(x), fmt(y), fmt(x + width)),
-        ),
-        (
-            &border.bottom,
-            format!("M {} {} H {}", fmt(x), fmt(y + height), fmt(x + width)),
-        ),
-    ];
-    for (index, (side, d)) in sides.into_iter().enumerate() {
-        if let Some((color, line_width)) = side {
-            page.nodes.push(Node::Path {
-                id: format!("cell-border-{row}-{column}-{index}"),
-                d,
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                stroke: Stroke {
-                    paint: Paint::solid(color),
-                    width: *line_width,
-                    miter_limit: 10.0,
-                    ..Stroke::default()
-                },
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: "cell-border".into(),
-                    source_id: cell_reference(row, column),
-                    ..SourceMeta::default()
-                },
-            });
-        }
-    }
-}
-
 fn drawing_clip(page: &mut Page, id: &str, left: f64, top: f64, right: f64, bottom: f64) {
     page.clips.push(crate::ir::ClipPath {
         id: id.into(),
@@ -8467,7 +8394,7 @@ fn cell_range_reference(range: MergeRange) -> String {
     )
 }
 
-fn cell_reference(row: usize, mut column: usize) -> String {
+pub(super) fn cell_reference(row: usize, mut column: usize) -> String {
     let mut letters = Vec::new();
     while column > 0 {
         column -= 1;
@@ -8491,6 +8418,49 @@ fn default_column_points(digit_width: f64) -> f64 {
     ((8.0 * digit_width + 5.0) / 8.0).ceil() * 8.0 * 0.75
 }
 
+/// The most text the cells of a sheet may hold together.
+const MAX_SHEET_TEXT_BYTES: usize = 256 << 20;
+
+/// The most characters Excel keeps in a cell.
+const MAX_CELL_CHARACTERS: usize = 32_767;
+
+/// The text a stored string stands for. Excel writes characters XML cannot
+/// hold, and carriage returns, as `_x000D_`, and `_x005F_` for an underscore
+/// that would read as the start of one. It shows no carriage return, and
+/// nothing past 32,767 characters.
+pub(super) fn shown_text(stored: &str) -> String {
+    let mut output = String::with_capacity(stored.len().min(MAX_CELL_CHARACTERS * 3));
+    let mut rest = stored;
+    while let Some(at) = rest.find("_x") {
+        let code = rest
+            .get(at + 2..at + 6)
+            .filter(|code| code.bytes().all(|digit| digit.is_ascii_hexdigit()))
+            .filter(|_| rest.as_bytes().get(at + 6) == Some(&b'_'))
+            .and_then(|code| u32::from_str_radix(code, 16).ok())
+            .and_then(char::from_u32);
+        let Some(character) = code else {
+            output.push_str(&rest[..at + 2]);
+            rest = &rest[at + 2..];
+            continue;
+        };
+        output.push_str(&rest[..at]);
+        if !character.is_control() || matches!(character, '\n' | '\t') {
+            output.push(character);
+        }
+        rest = &rest[at + 7..];
+    }
+    output.push_str(rest);
+    if output.contains('\r') {
+        output = output.replace("\r\n", "\n").replace('\r', "\n");
+    }
+    if output.len() > MAX_CELL_CHARACTERS
+        && let Some((end, _)) = output.char_indices().nth(MAX_CELL_CHARACTERS)
+    {
+        output.truncate(end);
+    }
+    output
+}
+
 fn decode_xlsx_text(text: &quick_xml::events::BytesText<'_>, context: &str) -> Result<String> {
     let decoded = text
         .decode()
@@ -8507,7 +8477,7 @@ fn decode_xlsx_reference(
     decode_xml_reference(reference, context)
 }
 
-fn fmt(value: f64) -> String {
+pub(super) fn fmt(value: f64) -> String {
     crate::svg::number(value, 4)
 }
 
@@ -8630,7 +8600,7 @@ mod tests {
     }
 
     #[test]
-    fn selects_conditional_date_sections_on_raw_serials() {
+    fn selects_conditional_sections_on_raw_serials() {
         let style = CellStyle {
             number_format_id: 200,
             ..CellStyle::default()
@@ -8688,10 +8658,12 @@ mod tests {
             .insert(200, "[=43585.5]0.00;yyyy-mm-dd".into());
         assert_eq!(styles.format_value("43585.5", &style), "43585.50");
         assert_eq!(styles.format_value("43586", &style), "2019-05-01");
-        assert_eq!(conditional_date_section(1.0, "[<>1]yyyy;0"), Some("0"));
-        for code in ["[<bad]yyyy;0", "[>NaN]yyyy;0", "[Red]0;yyyy", "[>2]0;0.00"] {
-            assert_eq!(conditional_date_section(1.0, code), None);
+        assert_eq!(conditional_section(1.0, "[<>1]yyyy;0"), Some("0"));
+        for code in ["[<bad]yyyy;0", "[>NaN]yyyy;0", "[Red]0;yyyy"] {
+            assert_eq!(conditional_section(1.0, code), None);
         }
+        // Numbers choose their section the same way.
+        assert_eq!(conditional_section(1.0, "[>2]0;0.00"), Some("0.00"));
     }
 
     #[test]
@@ -8728,10 +8700,55 @@ mod tests {
         styles
             .custom_number_formats
             .insert(204, "General\" pcs\"".into());
-        assert_eq!(styles.format_value("123", &style(202)), "123");
+        assert_eq!(styles.format_value("123", &style(202)), "百二十三");
         assert_eq!(styles.format_value("5", &style(203)), "5個");
         assert_eq!(styles.format_value("-2.5", &style(203)), "-2.5個");
         assert_eq!(styles.format_value("3", &style(204)), "3 pcs");
+    }
+
+    #[test]
+    fn formats_what_japanese_forms_use() {
+        let mut styles = Styles::default();
+        let style = CellStyle {
+            number_format_id: 200,
+            ..CellStyle::default()
+        };
+        let postal = "[<=999]000;[<=9999]000-00;000-0000";
+        for (code, raw, expected) in [
+            ("m\"月\"d\"日\"(aaa)", "45651", "12月25日(水)"),
+            ("aaaa", "45651", "水曜日"),
+            (
+                "[$-411]ggge\"年\"m\"月\"d\"日\"\\(aaa\\);@",
+                "45651",
+                "令和6年12月25日(水)",
+            ),
+            (postal, "1000001", "100-0001"),
+            (postal, "123", "123"),
+            (postal, "12345", "001-2345"),
+            (
+                "[<43586]ggge\"年\";[<43831]\"令和元年\";ggge\"年\"",
+                "43600",
+                "令和元年",
+            ),
+            (
+                "[DBNum1][$-411]ggge\"年\"m\"月\"d\"日\"",
+                "43459",
+                "平成三十年十二月二十五日",
+            ),
+            ("[DBNum1]yyyy\"年\"", "45651", "二〇二四年"),
+            ("[DBNum3]yyyy/mm/dd", "45651", "２０２４/１２/２５"),
+            ("[m]:ss", "0.0625", "90:00"),
+            ("[hh]\"時間\"mm\"分\"", "1.25", "30時間00分"),
+            ("h:mm:ss.000", "0.5000014", "12:00:00.121"),
+            ("m", "45651", "12"),
+            ("mmmmm", "45651", "D"),
+            ("0.##", "2.5", "2.5"),
+        ] {
+            styles.custom_number_formats.insert(200, code.into());
+            assert_eq!(styles.format_value(raw, &style), expected, "{code}");
+        }
+        styles.custom_number_formats.insert(200, "@\"様\"".into());
+        assert_eq!(styles.format_text("山田", &style), "山田様");
     }
 
     #[test]
