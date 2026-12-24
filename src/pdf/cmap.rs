@@ -2,6 +2,7 @@
 //! codes to text, and embedded CID CMaps from character codes to CIDs,
 //! with the `usecmap` chain followed to a fixed depth and a cap on entries.
 
+use crate::pdf::content::decoded_content;
 use std::collections::HashMap;
 
 use lopdf::{Document, Stream};
@@ -327,7 +328,7 @@ pub(super) fn parse_cid_cmap_stream(
         .and_then(|object| object.as_stream().ok())
         .and_then(|base| parse_cid_cmap_stream(document, base, content_limit, depth + 1))
         .unwrap_or_default();
-    let data = stream.decompressed_content_with_limit(content_limit).ok()?;
+    let data = decoded_content(stream, content_limit).ok()?;
     parse_cid_cmap(&data, &mut cmap);
     (!cmap.codespaces.is_empty() || !cmap.mappings.is_empty()).then_some(cmap)
 }

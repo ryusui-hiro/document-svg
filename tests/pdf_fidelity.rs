@@ -3124,3 +3124,262 @@ fn reads_weight_and_slant_from_the_font_name() {
         );
     }
 }
+
+#[test]
+fn printing_inks_look_as_they_do_on_paper() {
+    // Cyan, magenta, yellow, all three, then black ink alone.
+    let content = "1 0 0 0 k 0 0 20 20 re f 0 1 0 0 k 20 0 20 20 re f \
+                   0 0 1 0 k 40 0 20 20 re f 1 0 1 0 k 60 0 20 20 re f \
+                   0 0 0 1 k 80 0 20 20 re f 0 0 0 0.4 k 100 0 20 20 re f \
+                   0 0 0 0 k 120 0 20 20 re f";
+    let converted = convert(&PdfBuilder::new().finish_page(content, "", "", ""));
+    for color in [
+        "#00ADEF", "#EC008C", "#FFF200", "#00A650", "#000000", "#999999", "#FFFFFF",
+    ] {
+        assert!(
+            converted.svg.contains(&format!("fill=\"{color}\"")),
+            "{color}: {}",
+            converted.svg
+        );
+    }
+}
+
+#[test]
+fn a_shading_with_a_long_program_is_sampled_in_one_reading() {
+    // Every sample ran the whole program from its compressed bytes. This one
+    // took over a minute; its colour is the plain ramp under the padding.
+    let program = format!("{{ {} pop 0 0 }}", "1 add 1 sub ".repeat(2000));
+    let mut pdf = PdfBuilder::new();
+    let function = pdf.stream(
+        "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]",
+        program.as_bytes(),
+    );
+    let shading = pdf.add(format!(
+        "<< /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [200 0 0 200 0 0] /Function {function} 0 R >>"
+    ));
+    let converted =
+        convert(&pdf.finish_page("/S sh", &format!("/Shading << /S {shading} 0 R >>"), "", ""));
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    assert!(converted.svg.contains("<path"), "{}", converted.svg);
+}
+
+#[test]
+fn a_mesh_of_many_triangles_is_drawn_whole() {
+    // A strip of 3,500 free-standing triangles; only 3,000 used to come out.
+    let mut data = Vec::new();
+    for index in 0..3_500_u16 {
+        for (x, y) in [(0, 0), (10, 0), (0, 200)] {
+            data.push(0);
+            data.extend_from_slice(&(index * 10 + x).to_be_bytes());
+            data.extend_from_slice(&u16::to_be_bytes(y));
+            data.push((index / 14) as u8);
+        }
+    }
+    let mut pdf = PdfBuilder::new();
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 16 /BitsPerComponent 8 \
+         /BitsPerFlag 8 /Decode [0 65535 0 65535 0 1]",
+        &data,
+    );
+    let converted =
+        convert(&pdf.finish_page("/S sh", &format!("/Shading << /S {shading} 0 R >>"), "", ""));
+    assert_eq!(converted.svg.matches("id=\"pdf-mesh-").count(), 3_500);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+}
+
+#[test]
+fn cuts_pictures_with_a_fax_compressed_mask() {
+    // Group 4 rows of 16 columns: "V0" codes repeat the white row before, so
+    // four of them are four white rows, and a white sample is masked out.
+    for (decode, opaque) in [("", false), ("/Decode [1 0]", true)] {
+        let mut pdf = PdfBuilder::new();
+        let mask = pdf.stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /ImageMask true /Width 16 /Height 4 \
+                 /BitsPerComponent 1 {decode} /Filter /CCITTFaxDecode \
+                 /DecodeParms << /K -1 /Columns 16 /Rows 4 /EndOfBlock false >>"
+            ),
+            &[0b1111_0000],
+        );
+        let image = pdf.stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 \
+                 /ColorSpace /DeviceRGB /Mask {mask} 0 R"
+            ),
+            &[255, 0, 0],
+        );
+        let converted = convert(&pdf.finish_page(
+            "q 100 0 0 50 0 0 cm /I Do Q",
+            &format!("/XObject << /I {image} 0 R >>"),
+            "",
+            "",
+        ));
+        assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+        let picture = first_png(&converted.svg).to_rgba8();
+        assert_eq!(picture.dimensions(), (16, 4));
+        let alpha = if opaque { 255 } else { 0 };
+        assert!(picture.pixels().all(|pixel| pixel.0[3] == alpha));
+    }
+}
+
+#[test]
+fn undoes_tiff_differences_and_follows_references_to_filters() {
+    use std::io::Write;
+    // Two rows of three samples, each less the one before it.
+    let picture = |bits: usize, colors: usize, width: usize, rows: &[u8], space: &str| {
+        let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), Default::default());
+        packed.write_all(rows).unwrap();
+        let mut pdf = PdfBuilder::new();
+        let filter = pdf.add("[/FlateDecode]");
+        let parameters = pdf.add(format!(
+            "<< /Predictor 2 /Colors {colors} /BitsPerComponent {bits} /Columns {width} >>"
+        ));
+        let image = pdf.stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width {width} /Height 2 /BitsPerComponent {bits} \
+                 /ColorSpace /{space} /Filter {filter} 0 R /DecodeParms [{parameters} 0 R]"
+            ),
+            &packed.finish().unwrap(),
+        );
+        let converted = convert(&pdf.finish_page(
+            "q 100 0 0 50 0 0 cm /I Do Q",
+            &format!("/XObject << /I {image} 0 R >>"),
+            "",
+            "",
+        ));
+        assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+        first_png(&converted.svg).to_rgb8()
+    };
+    let gray = picture(8, 1, 3, &[10, 20, 30, 200, 100, 0], "DeviceGray");
+    let row = |image: &image::RgbImage, y| (0..3).map(|x| image.get_pixel(x, y).0[0]).collect();
+    let rows: [Vec<u8>; 2] = [row(&gray, 0), row(&gray, 1)];
+    assert_eq!(rows, [vec![10, 30, 60], vec![200, 44, 44]]);
+    let color = picture(
+        8,
+        3,
+        2,
+        &[1, 2, 3, 10, 20, 30, 0, 0, 0, 255, 0, 1],
+        "DeviceRGB",
+    );
+    assert_eq!(color.get_pixel(1, 0).0, [11, 22, 33]);
+    assert_eq!(color.get_pixel(1, 1).0, [255, 0, 1]);
+    // Four bits a sample: 5, 5 + 5, 10 + 10 - 16; then 15, 15, 15.
+    let small = picture(4, 1, 3, &[0x55, 0xA0, 0xF0, 0x00], "DeviceGray");
+    let rows: [Vec<u8>; 2] = [row(&small, 0), row(&small, 1)];
+    assert_eq!(rows, [vec![85, 170, 68], vec![255, 255, 255]]);
+}
+
+#[test]
+fn reads_hexadecimal_pictures() {
+    let mut pdf = PdfBuilder::new();
+    let image = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 \
+         /ColorSpace /DeviceRGB /Filter [/ASCIIHexDecode]",
+        b"ff0000 00ff\r\n00>",
+    );
+    let converted = convert(&pdf.finish_page(
+        "q 100 0 0 50 0 0 cm /I Do Q",
+        &format!("/XObject << /I {image} 0 R >>"),
+        "",
+        "",
+    ));
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let picture = first_png(&converted.svg).to_rgb8();
+    assert_eq!(picture.get_pixel(0, 0).0, [255, 0, 0]);
+    assert_eq!(picture.get_pixel(1, 0).0, [0, 255, 0]);
+}
+
+#[test]
+fn a_page_that_the_object_table_misplaces_is_not_lost() {
+    // Two pages; the table gives the first one the offset of nothing. An
+    // earlier catalog that names no pages is still in the file.
+    let mut pdf = PdfBuilder::new();
+    let first = pdf.add("<< /Type /Page /Parent 3 0 R /MediaBox [0 0 100 100] >>");
+    let second = pdf.add("<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 200] >>");
+    pdf.add(format!(
+        "<< /Type /Pages /Kids [{first} 0 R {second} 0 R] /Count 2 >>"
+    ));
+    pdf.add("<< /Type /Catalog /Pages 3 0 R >>");
+    let mut bytes = b"%PDF-1.7\n4 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+    let mut table = String::from("xref\n0 5\n0000000000 65535 f \n");
+    for (index, object) in pdf.objects.iter().enumerate() {
+        let offset = if index == 0 { 3 } else { bytes.len() };
+        table.push_str(&format!("{offset:010} 00000 n \n"));
+        bytes.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        bytes.extend_from_slice(object);
+        bytes.extend_from_slice(b"\nendobj\n");
+    }
+    let start = bytes.len();
+    bytes.extend_from_slice(table.as_bytes());
+    bytes.extend_from_slice(
+        format!("trailer\n<< /Size 5 /Root 4 0 R >>\nstartxref\n{start}\n%%EOF\n").as_bytes(),
+    );
+
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("input.pdf");
+    fs::write(&input, bytes).unwrap();
+    let report = convert_path(
+        &input,
+        temporary.path().join("out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(report.page_count, 2);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("rebuilt")),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[test]
+fn gradients_keep_their_hard_edges() {
+    // Red up to 0.4 of the way, blue from there on.
+    let mut pdf = PdfBuilder::new();
+    let red = pdf.add("<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >>");
+    let blue = pdf.add("<< /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [0 0 1] /N 1 >>");
+    let stripes = pdf.add(format!(
+        "<< /FunctionType 3 /Domain [0 1] /Functions [{red} 0 R {blue} 0 R] /Bounds [0.4] /Encode [0 1 0 1] >>"
+    ));
+    let converted = convert(&pdf.finish_page(
+        "/S sh",
+        &format!(
+            "/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function {stripes} 0 R >> >>"
+        ),
+        "",
+        "",
+    ));
+    let offsets = |color: &str| {
+        converted
+            .svg
+            .split("<stop ")
+            .filter(|stop| stop.contains(color))
+            .filter_map(|stop| stop.split('"').nth(1)?.parse::<f64>().ok())
+            .collect::<Vec<_>>()
+    };
+    let last_red = offsets("#FF0000").into_iter().fold(0.0, f64::max);
+    let first_blue = offsets("#0000FF").into_iter().fold(1.0, f64::min);
+    assert!((last_red - 0.4).abs() < 1e-3, "{last_red}");
+    assert!((first_blue - 0.4).abs() < 1e-3, "{first_blue}");
+}
+
+#[test]
+fn a_wave_is_not_taken_for_a_plain_colour() {
+    let mut pdf = PdfBuilder::new();
+    let wave = pdf.stream(
+        "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]",
+        b"{ 720 mul sin exch 720 mul sin mul 0.5 mul 0.5 add }",
+    );
+    let converted = convert(&pdf.finish_page(
+        "200 0 0 200 0 0 cm /S sh",
+        &format!(
+            "/Shading << /S << /ShadingType 1 /ColorSpace /DeviceGray /Function {wave} 0 R >> >>"
+        ),
+        "",
+        "",
+    ));
+    assert!(converted.svg.matches("pdf-function-cell").count() > 100);
+}

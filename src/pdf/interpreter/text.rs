@@ -2,6 +2,7 @@
 //! showing strings (`Tj`, `TJ`) with their glyph advances, Type3 glyph
 //! programs, and the text clip that `ET` installs for clipping render modes.
 
+use crate::pdf::content::decoded_content;
 use std::rc::Rc;
 
 use lopdf::Object;
@@ -549,7 +550,7 @@ impl Interpreter<'_, '_> {
                 self.content_limit,
                 &mut glyph_page,
             ));
-            let content = match stream.decompressed_content_with_limit(self.content_limit) {
+            let content = match decoded_content(stream, self.content_limit) {
                 Ok(content) => content,
                 Err(error) => {
                     self.page.warn(format!(
