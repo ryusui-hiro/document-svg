@@ -7,7 +7,7 @@
   "elapsed_ms": 0,
   "input_bytes": 14426,
   "page_count": 5,
-  "largest_page_ir_bytes": 803330,
+  "largest_page_ir_bytes": 803542,
   "pages": [
     {
       "number": 1,
@@ -27,7 +27,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 490426
+      "estimated_ir_bytes": 501806
     },
     {
       "number": 3,
@@ -37,7 +37,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 803330
+      "estimated_ir_bytes": 803542
     },
     {
       "number": 4,
@@ -47,7 +47,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 622769
+      "estimated_ir_bytes": 606233
     },
     {
       "number": 5,

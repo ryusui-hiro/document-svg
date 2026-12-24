@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="595.28pt" height="841.89pt" viewBox="0 0 595.28 841.89" data-source-format="xlsx" data-source-page="2" font-family="Arial" font-size="10">
   <title>Q3 sales (1/3)</title>
-  <desc>Worksheet Q3 sales region A1:H47 rendered as an SVG grid</desc>
+  <desc>Worksheet Q3 sales region A1:H48 rendered as an SVG grid</desc>
   <metadata id="docsvg-metadata">{"page":2,"nodes":1,"warnings":[]}</metadata>
   <rect width="595.28" height="841.89" fill="#FFFFFF" data-role="page-background"/>
   <defs>
@@ -26,7 +26,7 @@
     <clipPath id="cell-clip-6-1"><path d="M0 89h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-6-2"><path d="M73.5 89h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-6-3"><path d="M149.25 89H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-6-4"><path d="M228 89h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-6-4"><path d="M227.25 89h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-6-5"><path d="M275.25 89H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-6-6"><path d="M312 89h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-6-7"><path d="M364.5 89h63v15h-63Z"/></clipPath>
@@ -34,7 +34,7 @@
     <clipPath id="cell-clip-7-1"><path d="M0 104h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-7-2"><path d="M73.5 104h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-7-3"><path d="M149.25 104H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-7-4"><path d="M228 104h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-7-4"><path d="M227.25 104h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-7-5"><path d="M275.25 104H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-7-6"><path d="M312 104h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-7-7"><path d="M364.5 104h63v15h-63Z"/></clipPath>
@@ -50,7 +50,7 @@
     <clipPath id="cell-clip-9-1"><path d="M0 134h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-9-2"><path d="M73.5 134h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-9-3"><path d="M149.25 134H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-9-4"><path d="M228 134h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-9-4"><path d="M227.25 134h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-9-5"><path d="M275.25 134H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-9-6"><path d="M312 134h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-9-7"><path d="M364.5 134h63v15h-63Z"/></clipPath>
@@ -58,7 +58,7 @@
     <clipPath id="cell-clip-10-1"><path d="M0 149h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-10-2"><path d="M73.5 149h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-10-3"><path d="M149.25 149H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-10-4"><path d="M228 149h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-10-4"><path d="M227.25 149h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-10-5"><path d="M275.25 149H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-10-6"><path d="M312 149h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-10-7"><path d="M364.5 149h63v15h-63Z"/></clipPath>
@@ -74,7 +74,7 @@
     <clipPath id="cell-clip-12-1"><path d="M0 179h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-12-2"><path d="M73.5 179h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-12-3"><path d="M149.25 179H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-12-4"><path d="M228 179h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-12-4"><path d="M227.25 179h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-12-5"><path d="M275.25 179H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-12-6"><path d="M312 179h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-12-7"><path d="M364.5 179h63v15h-63Z"/></clipPath>
@@ -82,7 +82,7 @@
     <clipPath id="cell-clip-13-1"><path d="M0 194h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-13-2"><path d="M73.5 194h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-13-3"><path d="M149.25 194H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-13-4"><path d="M228 194h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-13-4"><path d="M227.25 194h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-13-5"><path d="M275.25 194H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-13-6"><path d="M312 194h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-13-7"><path d="M364.5 194h63v15h-63Z"/></clipPath>
@@ -98,7 +98,7 @@
     <clipPath id="cell-clip-15-1"><path d="M0 224h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-15-2"><path d="M73.5 224h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-15-3"><path d="M149.25 224H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-15-4"><path d="M228 224h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-15-4"><path d="M227.25 224h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-15-5"><path d="M275.25 224H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-15-6"><path d="M312 224h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-15-7"><path d="M364.5 224h63v15h-63Z"/></clipPath>
@@ -106,7 +106,7 @@
     <clipPath id="cell-clip-16-1"><path d="M0 239h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-16-2"><path d="M73.5 239h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-16-3"><path d="M149.25 239H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-16-4"><path d="M228 239h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-16-4"><path d="M227.25 239h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-16-5"><path d="M275.25 239H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-16-6"><path d="M312 239h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-16-7"><path d="M364.5 239h63v15h-63Z"/></clipPath>
@@ -122,7 +122,7 @@
     <clipPath id="cell-clip-18-1"><path d="M0 269h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-18-2"><path d="M73.5 269h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-18-3"><path d="M149.25 269H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-18-4"><path d="M228 269h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-18-4"><path d="M227.25 269h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-18-5"><path d="M275.25 269H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-18-6"><path d="M312 269h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-18-7"><path d="M364.5 269h63v15h-63Z"/></clipPath>
@@ -130,7 +130,7 @@
     <clipPath id="cell-clip-19-1"><path d="M0 284h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-19-2"><path d="M73.5 284h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-19-3"><path d="M149.25 284H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-19-4"><path d="M228 284h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-19-4"><path d="M227.25 284h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-19-5"><path d="M275.25 284H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-19-6"><path d="M312 284h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-19-7"><path d="M364.5 284h63v15h-63Z"/></clipPath>
@@ -146,7 +146,7 @@
     <clipPath id="cell-clip-21-1"><path d="M0 314h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-21-2"><path d="M73.5 314h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-21-3"><path d="M149.25 314H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-21-4"><path d="M228 314h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-21-4"><path d="M227.25 314h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-21-5"><path d="M275.25 314H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-21-6"><path d="M312 314h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-21-7"><path d="M364.5 314h63v15h-63Z"/></clipPath>
@@ -154,7 +154,7 @@
     <clipPath id="cell-clip-22-1"><path d="M0 329h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-22-2"><path d="M73.5 329h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-22-3"><path d="M149.25 329H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-22-4"><path d="M228 329h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-22-4"><path d="M227.25 329h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-22-5"><path d="M275.25 329H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-22-6"><path d="M312 329h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-22-7"><path d="M364.5 329h63v15h-63Z"/></clipPath>
@@ -170,7 +170,7 @@
     <clipPath id="cell-clip-24-1"><path d="M0 359h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-24-2"><path d="M73.5 359h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-24-3"><path d="M149.25 359H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-24-4"><path d="M228 359h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-24-4"><path d="M227.25 359h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-24-5"><path d="M275.25 359H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-24-6"><path d="M312 359h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-24-7"><path d="M364.5 359h63v15h-63Z"/></clipPath>
@@ -178,7 +178,7 @@
     <clipPath id="cell-clip-25-1"><path d="M0 374h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-25-2"><path d="M73.5 374h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-25-3"><path d="M149.25 374H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-25-4"><path d="M228 374h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-25-4"><path d="M227.25 374h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-25-5"><path d="M275.25 374H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-25-6"><path d="M312 374h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-25-7"><path d="M364.5 374h63v15h-63Z"/></clipPath>
@@ -194,7 +194,7 @@
     <clipPath id="cell-clip-27-1"><path d="M0 404h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-27-2"><path d="M73.5 404h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-27-3"><path d="M149.25 404H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-27-4"><path d="M228 404h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-27-4"><path d="M227.25 404h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-27-5"><path d="M275.25 404H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-27-6"><path d="M312 404h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-27-7"><path d="M364.5 404h63v15h-63Z"/></clipPath>
@@ -202,13 +202,13 @@
     <clipPath id="cell-clip-28-1"><path d="M0 419h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-28-2"><path d="M73.5 419h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-28-3"><path d="M149.25 419H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-28-4"><path d="M228 419h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-28-4"><path d="M227.25 419h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-28-5"><path d="M275.25 419H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-28-6"><path d="M312 419h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-28-7"><path d="M364.5 419h63v15h-63Z"/></clipPath>
     <clipPath id="cell-clip-28-8"><path d="M427.5 419h42v15h-42Z"/></clipPath>
     <clipPath id="cell-clip-29-1"><path d="M0 434h149.25v15H0Z"/></clipPath>
-    <clipPath id="cell-clip-29-5"><path d="M275.25 434H312v15h-36.75Z"/></clipPath>
+    <clipPath id="cell-clip-29-5"><path d="M275.2 434H312v15h-36.8Z"/></clipPath>
     <clipPath id="cell-clip-29-7"><path d="M364.5 434h63v15h-63Z"/></clipPath>
     <clipPath id="cell-clip-29-8"><path d="M427.5 434h42v15h-42Z"/></clipPath>
     <clipPath id="cell-clip-31-1"><path d="M0 464h73.5v15H0Z"/></clipPath>
@@ -222,7 +222,7 @@
     <clipPath id="cell-clip-32-1"><path d="M0 479h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-32-2"><path d="M73.5 479h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-32-3"><path d="M149.25 479H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-32-4"><path d="M228 479h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-32-4"><path d="M227.25 479h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-32-5"><path d="M275.25 479H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-32-6"><path d="M312 479h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-32-7"><path d="M364.5 479h63v15h-63Z"/></clipPath>
@@ -230,7 +230,7 @@
     <clipPath id="cell-clip-33-1"><path d="M0 494h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-33-2"><path d="M73.5 494h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-33-3"><path d="M149.25 494H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-33-4"><path d="M228 494h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-33-4"><path d="M227.25 494h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-33-5"><path d="M275.25 494H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-33-6"><path d="M312 494h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-33-7"><path d="M364.5 494h63v15h-63Z"/></clipPath>
@@ -246,7 +246,7 @@
     <clipPath id="cell-clip-35-1"><path d="M0 524h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-35-2"><path d="M73.5 524h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-35-3"><path d="M149.25 524H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-35-4"><path d="M228 524h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-35-4"><path d="M227.25 524h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-35-5"><path d="M275.25 524H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-35-6"><path d="M312 524h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-35-7"><path d="M364.5 524h63v15h-63Z"/></clipPath>
@@ -254,7 +254,7 @@
     <clipPath id="cell-clip-36-1"><path d="M0 539h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-36-2"><path d="M73.5 539h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-36-3"><path d="M149.25 539H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-36-4"><path d="M228 539h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-36-4"><path d="M227.25 539h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-36-5"><path d="M275.25 539H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-36-6"><path d="M312 539h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-36-7"><path d="M364.5 539h63v15h-63Z"/></clipPath>
@@ -270,7 +270,7 @@
     <clipPath id="cell-clip-38-1"><path d="M0 569h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-38-2"><path d="M73.5 569h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-38-3"><path d="M149.25 569H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-38-4"><path d="M228 569h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-38-4"><path d="M227.25 569h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-38-5"><path d="M275.25 569H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-38-6"><path d="M312 569h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-38-7"><path d="M364.5 569h63v15h-63Z"/></clipPath>
@@ -278,7 +278,7 @@
     <clipPath id="cell-clip-39-1"><path d="M0 584h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-39-2"><path d="M73.5 584h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-39-3"><path d="M149.25 584H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-39-4"><path d="M228 584h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-39-4"><path d="M227.25 584h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-39-5"><path d="M275.25 584H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-39-6"><path d="M312 584h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-39-7"><path d="M364.5 584h63v15h-63Z"/></clipPath>
@@ -294,7 +294,7 @@
     <clipPath id="cell-clip-41-1"><path d="M0 614h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-41-2"><path d="M73.5 614h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-41-3"><path d="M149.25 614H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-41-4"><path d="M228 614h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-41-4"><path d="M227.25 614h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-41-5"><path d="M275.25 614H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-41-6"><path d="M312 614h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-41-7"><path d="M364.5 614h63v15h-63Z"/></clipPath>
@@ -302,7 +302,7 @@
     <clipPath id="cell-clip-42-1"><path d="M0 629h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-42-2"><path d="M73.5 629h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-42-3"><path d="M149.25 629H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-42-4"><path d="M228 629h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-42-4"><path d="M227.25 629h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-42-5"><path d="M275.25 629H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-42-6"><path d="M312 629h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-42-7"><path d="M364.5 629h63v15h-63Z"/></clipPath>
@@ -318,7 +318,7 @@
     <clipPath id="cell-clip-44-1"><path d="M0 659h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-44-2"><path d="M73.5 659h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-44-3"><path d="M149.25 659H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-44-4"><path d="M228 659h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-44-4"><path d="M227.25 659h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-44-5"><path d="M275.25 659H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-44-6"><path d="M312 659h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-44-7"><path d="M364.5 659h63v15h-63Z"/></clipPath>
@@ -326,7 +326,7 @@
     <clipPath id="cell-clip-45-1"><path d="M0 674h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-45-2"><path d="M73.5 674h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-45-3"><path d="M149.25 674H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-45-4"><path d="M228 674h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-45-4"><path d="M227.25 674h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-45-5"><path d="M275.25 674H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-45-6"><path d="M312 674h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-45-7"><path d="M364.5 674h63v15h-63Z"/></clipPath>
@@ -342,14 +342,22 @@
     <clipPath id="cell-clip-47-1"><path d="M0 704h73.5v15H0Z"/></clipPath>
     <clipPath id="cell-clip-47-2"><path d="M73.5 704h75.75v15H73.5Z"/></clipPath>
     <clipPath id="cell-clip-47-3"><path d="M149.25 704H228v15h-78.75Z"/></clipPath>
-    <clipPath id="cell-clip-47-4"><path d="M228 704h47.25v15H228Z"/></clipPath>
+    <clipPath id="cell-clip-47-4"><path d="M227.25 704h48v15h-48Z"/></clipPath>
     <clipPath id="cell-clip-47-5"><path d="M275.25 704H312v15h-36.75Z"/></clipPath>
     <clipPath id="cell-clip-47-6"><path d="M312 704h52.5v15H312Z"/></clipPath>
     <clipPath id="cell-clip-47-7"><path d="M364.5 704h63v15h-63Z"/></clipPath>
     <clipPath id="cell-clip-47-8"><path d="M427.5 704h42v15h-42Z"/></clipPath>
+    <clipPath id="cell-clip-48-1"><path d="M0 719h73.5v15H0Z"/></clipPath>
+    <clipPath id="cell-clip-48-2"><path d="M73.5 719h75.75v15H73.5Z"/></clipPath>
+    <clipPath id="cell-clip-48-3"><path d="M149.25 719H228v15h-78.75Z"/></clipPath>
+    <clipPath id="cell-clip-48-4"><path d="M227.25 719h48v15h-48Z"/></clipPath>
+    <clipPath id="cell-clip-48-5"><path d="M275.25 719H312v15h-36.75Z"/></clipPath>
+    <clipPath id="cell-clip-48-6"><path d="M312 719h52.5v15H312Z"/></clipPath>
+    <clipPath id="cell-clip-48-7"><path d="M364.5 719h63v15h-63Z"/></clipPath>
+    <clipPath id="cell-clip-48-8"><path d="M427.5 719h42v15h-42Z"/></clipPath>
   </defs>
-  <g id="sheet-region-2" transform="translate(36 50.4)" data-content-kind="worksheet-region" data-source-id="Q3 sales!A1:H47">
-    <path id="sheet-grid-2" d="M0 0v719M73.5 0v719M149.25 0v719M228 0v719M275.25 0v719M312 0v719M364.5 0v719m63-719v719m42-719v719M0 0h469.5M0 24h469.5M0 39h469.5M0 54h469.5M0 74h469.5M0 89h469.5M0 104h469.5M0 119h469.5M0 134h469.5M0 149h469.5M0 164h469.5M0 179h469.5M0 194h469.5M0 209h469.5M0 224h469.5M0 239h469.5M0 254h469.5M0 269h469.5M0 284h469.5M0 299h469.5M0 314h469.5M0 329h469.5M0 344h469.5M0 359h469.5M0 374h469.5M0 389h469.5M0 404h469.5M0 419h469.5M0 434h469.5M0 449h469.5M0 464h469.5M0 479h469.5M0 494h469.5M0 509h469.5M0 524h469.5M0 539h469.5M0 554h469.5M0 569h469.5M0 584h469.5M0 599h469.5M0 614h469.5M0 629h469.5M0 644h469.5M0 659h469.5M0 674h469.5M0 689h469.5M0 704h469.5M0 719h469.5" fill="none" data-content-kind="hidden-grid" data-source-id="Q3 sales"/>
+  <g id="sheet-region-2" transform="translate(36 50.4)" data-content-kind="worksheet-region" data-source-id="Q3 sales!A1:H48">
+    <path id="sheet-grid-2" d="M0 0v734M73.5 0v734M149.25 0v734M228 0v734M275.25 0v734M312 0v734M364.5 0v734m63-734v734m42-734v734M0 0h469.5M0 24h469.5M0 39h469.5M0 54h469.5M0 74h469.5M0 89h469.5M0 104h469.5M0 119h469.5M0 134h469.5M0 149h469.5M0 164h469.5M0 179h469.5M0 194h469.5M0 209h469.5M0 224h469.5M0 239h469.5M0 254h469.5M0 269h469.5M0 284h469.5M0 299h469.5M0 314h469.5M0 329h469.5M0 344h469.5M0 359h469.5M0 374h469.5M0 389h469.5M0 404h469.5M0 419h469.5M0 434h469.5M0 449h469.5M0 464h469.5M0 479h469.5M0 494h469.5M0 509h469.5M0 524h469.5M0 539h469.5M0 554h469.5M0 569h469.5M0 584h469.5M0 599h469.5M0 614h469.5M0 629h469.5M0 644h469.5M0 659h469.5M0 674h469.5M0 689h469.5M0 704h469.5M0 719h469.5M0 734h469.5" fill="none" data-content-kind="hidden-grid" data-source-id="Q3 sales"/>
     <path id="cell-fill-4-1" d="M0 54h73.5v20H0Z" fill="#0B2545" data-content-kind="cell"/>
     <path id="cell-fill-4-2" d="M73.5 54h75.75v20H73.5Z" fill="#0B2545" data-content-kind="cell"/>
     <path id="cell-fill-4-3" d="M149.25 54H228v20h-78.75Z" fill="#0B2545" data-content-kind="cell"/>
@@ -710,6 +718,14 @@
     <path id="cell-border-47-6-3" d="M312 719h52.5" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F47"/>
     <path id="cell-border-47-7-3" d="M364.5 719h63" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G47"/>
     <path id="cell-border-47-8-3" d="M427.5 719h42" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H47"/>
+    <path id="cell-border-48-1-3" d="M0 734h73.5" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A48"/>
+    <path id="cell-border-48-2-3" d="M73.5 734h75.75" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B48"/>
+    <path id="cell-border-48-3-3" d="M149.25 734H228" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C48"/>
+    <path id="cell-border-48-4-3" d="M228 734h47.25" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D48"/>
+    <path id="cell-border-48-5-3" d="M275.25 734H312" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E48"/>
+    <path id="cell-border-48-6-3" d="M312 734h52.5" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F48"/>
+    <path id="cell-border-48-7-3" d="M364.5 734h63" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G48"/>
+    <path id="cell-border-48-8-3" d="M427.5 734h42" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H48"/>
     <text id="cell-text-1-1" x="3" y="19.65" clip-path="url(#cell-clip-1-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A1" data-semantic-role="cell"><tspan font-size="15" font-weight="700" fill="#0B2545">Q3 FY2026 sales by region, country and product</tspan></text>
     <text id="cell-text-2-1" x="3" y="36.39" clip-path="url(#cell-clip-2-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A2" data-semantic-role="cell"><tspan xml:space="preserve" font-size="9" font-style="italic" fill="#5B6B7B">Northwind Analytics  |  USD  |  Subscription revenue, July to September 2026</tspan></text>
     <text id="cell-text-4-1" x="3" y="71.1" clip-path="url(#cell-clip-4-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Region</tspan></text>
@@ -1052,5 +1068,13 @@
     <text id="cell-text-47-6" x="361.5" y="716.1" text-anchor="end" clip-path="url(#cell-clip-47-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F47" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
     <text id="cell-text-47-7" x="424.5" y="716.1" text-anchor="end" clip-path="url(#cell-clip-47-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G47" data-semantic-role="cell"><tspan fill="#1F2933">$374,400</tspan></text>
     <text id="cell-text-47-8" x="466.5" y="716.1" text-anchor="end" clip-path="url(#cell-clip-47-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H47" data-semantic-role="cell"><tspan fill="#1F2933">75.0%</tspan></text>
+    <text id="cell-text-48-1" x="3" y="731.1" clip-path="url(#cell-clip-48-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A48" data-semantic-role="cell"><tspan fill="#1F2933">EMEA</tspan></text>
+    <text id="cell-text-48-2" x="76.5" y="731.1" clip-path="url(#cell-clip-48-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B48" data-semantic-role="cell"><tspan fill="#1F2933">Germany</tspan></text>
+    <text id="cell-text-48-3" x="152.25" y="731.1" clip-path="url(#cell-clip-48-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C48" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
+    <text id="cell-text-48-4" x="272.25" y="731.1" text-anchor="end" clip-path="url(#cell-clip-48-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D48" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+    <text id="cell-text-48-5" x="309" y="731.1" text-anchor="end" clip-path="url(#cell-clip-48-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E48" data-semantic-role="cell"><tspan fill="#1F2933">487</tspan></text>
+    <text id="cell-text-48-6" x="361.5" y="731.1" text-anchor="end" clip-path="url(#cell-clip-48-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F48" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
+    <text id="cell-text-48-7" x="424.5" y="731.1" text-anchor="end" clip-path="url(#cell-clip-48-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G48" data-semantic-role="cell"><tspan fill="#1F2933">$467,520</tspan></text>
+    <text id="cell-text-48-8" x="466.5" y="731.1" text-anchor="end" clip-path="url(#cell-clip-48-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H48" data-semantic-role="cell"><tspan fill="#1F2933">74.5%</tspan></text>
   </g>
 </svg>
