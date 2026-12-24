@@ -19,18 +19,18 @@ use crate::ir::{GlowEffect, TextAnchor};
 use crate::ooxml::{attribute, color_from_hex, local_name, parse_i64};
 
 #[derive(Clone, Debug)]
-pub(super) struct Theme {
+pub(crate) struct Theme {
     colors: HashMap<String, String>,
     /// The master's `<p:clrMap>`: which theme colour `bg1`, `tx1` and the
     /// rest stand for. Empty means the usual light background, dark text.
     color_map: HashMap<String, String>,
     pub(super) format: FormatScheme,
-    pub(super) major_font: String,
-    pub(super) minor_font: String,
+    pub(crate) major_font: String,
+    pub(crate) minor_font: String,
     /// The font of Japanese and Chinese text, or `""` to let the browser
     /// find one.
-    pub(super) major_east_asian_font: String,
-    pub(super) minor_east_asian_font: String,
+    pub(crate) major_east_asian_font: String,
+    pub(crate) minor_east_asian_font: String,
     /// The major and minor font of `<a:font script="Jpan">`.
     japanese_fonts: [String; 2],
     effect_styles: Vec<ThemeEffectStyle>,
@@ -85,7 +85,7 @@ pub(crate) fn theme_colors(
 }
 
 impl Theme {
-    pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
+    pub(crate) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut theme = Self {
             format: FormatScheme::parse(xml, max_events)?,
             ..Self::default()
@@ -215,7 +215,7 @@ impl Theme {
 
     /// Takes the theme's own choice of Japanese fonts where it names no
     /// East Asian font, as Office does in a Japanese presentation.
-    pub(super) fn use_japanese_fonts(&mut self) {
+    pub(crate) fn use_japanese_fonts(&mut self) {
         let [major, minor] = self.japanese_fonts.clone();
         if self.major_east_asian_font.is_empty() {
             self.major_east_asian_font = major;
@@ -225,7 +225,7 @@ impl Theme {
         }
     }
 
-    pub(super) fn color(&self, name: &str) -> String {
+    pub(crate) fn color(&self, name: &str) -> String {
         let mapped = self.color_map.get(name).map_or(name, String::as_str);
         let resolved = match mapped {
             "tx1" => "dk1",

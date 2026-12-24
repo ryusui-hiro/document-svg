@@ -220,25 +220,26 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 
 | 項目 | 状態 |
 |---|---|
-| multi-section page size / orientation / margins | sectPr block境界でpageを確定し、sectionごとのPageSetupへ切替 |
+| multi-section page size / orientation / margins / columns / page borders | sectionごとのPageSetupへ切替。`continuous`はページを変えずに続け、段組（`w:cols`、幅の異なる段、仕切り線、最後の段の高さ合わせ）と`w:pgBorders`に対応。sectionの設定だけを持つ段落は行を取らない（Wordと同じ） |
+| document grid (`w:docGrid`) | `lines`は行の高さを`linePitch`の倍数にし、`linesAndChars`は漢字と全角文字に`charSpace`の全量、欧文とproportionalなかなにその半分を足す（Wordが書き出したPDFで確認）。`w:snapToGrid`で外れる |
 | paragraph / run / basic style | docDefaults→bounded basedOn chain→paragraph direct rPr→run direct rPrの順で継承 |
-| underline / strikethrough | `w:u`（`none`以外の線種はすべて1本の下線）と`w:strike`・`w:dstrike`（二重線も1本）を、style・character style（Hyperlinkなど）・runの順に継承し、SVGの`text-decoration`として出す |
-| mixed Japanese/Latin wrapping | 空白区切りwordを保持し、幅を超える長語だけ文字分割。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
+| underline / strikethrough / highlight / emphasis marks / borders | `w:u`（`none`以外の線種はすべて1本の下線）と`w:strike`・`w:dstrike`（二重線も1本）、`w:highlight`、`w:em`（傍点）、文字の`w:bdr`と`w:shd`、`w:spacing`（字間）、`w:w`（文字幅）を、style・character style・runの順に継承する。目次の中では、Wordと同じくHyperlink styleの色と下線を出さない |
+| mixed Japanese/Latin wrapping | 日本語はkinsokuに従って折り返し、両端揃えの行では句読点を行末の外へ下げる。空白区切りwordは保持し、幅を超える長語だけ文字分割。ＭＳ Ｐゴシック、ＭＳ Ｐ明朝、メイリオなどは、それぞれの字幅で折り返す。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
 | superscript / subscript | font縮小とbaseline shiftとして対応 |
 | right-to-left paragraph (`w:bidi`) | アラビア語・ヘブライ語の段落を右から組む。`w:jc`の`left`/`start`は右端、`right`/`end`は左端として扱い、1行目の字下げも右から取る。各行を右から左への埋め込み（U+202B〜U+202C）で囲み、句読点や括弧、混在する欧文を正しい側に置く。右から左へ並ぶtab stopと左右の`w:ind`の入れ替えは未対応 |
-| explicit and automatic page breaks | `pageBreakBefore`、段落途中の`w:br type="page"`、flow overflowに対応。break後のPAGE fieldも新page番号で評価 |
-| paragraph line spacing / tab stops | `w:spacing`の`lineRule`（`auto`/`exact`/`atLeast`）と`w:tabs`（left/center/right/decimal、既定は36 pt間隔）に対応。1行の高さはArial・Times系で1.15 em（Calibriは1.22 em）、`auto`の倍率分は文字の下、`exact`/`atLeast`の増分は上に入れる（LibreOfficeの配置で確認）。tab stopの定義自体はtextに`\t`を加えない |
+| explicit and automatic page breaks | `pageBreakBefore`、段落途中の`w:br type="page"`、`keepNext`、`keepLines`、`widowControl`、flow overflowに対応。段落を閉じる改ページは、次のページに空の行を残さない。break後のPAGE fieldも新page番号で評価。表のセルの中の改ページは行の折り返しとして扱い、警告する |
+| paragraph line spacing / tab stops | `w:spacing`の`lineRule`（`auto`/`exact`/`atLeast`）と`w:tabs`（left/center/right/decimal、既定の間隔は文書の設定から取る。leaderの点線にも対応）に対応。1行の高さはfontごとに決め（日本語のMS系は1.3 em、Arial・Times系は1.15 em、Calibriは1.22 em）、tabは高さに含めない。画像だけの行は画像と`effectExtent`の高さになる、`auto`の倍率分は文字の下、`exact`/`atLeast`の増分は上に入れる（LibreOfficeの配置で確認）。tab stopの定義自体はtextに`\t`を加えない |
 | table grid / cell fill / cell text | 対応。Wordの既定セル余白（左右108 twip、上下0）とcell段落の行間・段落前後の間隔から行の高さを決め、表の後に余分な間隔を入れない。sample文書の1ページ目はLibreOfficeの配置と1 pt以内で一致 |
-| inline image | 対応 |
-| table row height / vertical merge / cell vertical alignment | `w:trHeight`（`atLeast`は最小、`exact`は固定の高さ）、`w:vMerge`（結合したセルの間に線を引かず、続きのセルの文字は表示しない。結合したブロックの文字が収まらなければ最後の行を伸ばす）、`w:vAlign`（上・中央・下）に対応。ページをまたぐ結合ブロックでは、文字は最初の行の中で配置。ヘッダー・フッター内の表は行の高さだけ対応 |
+| inline image | 対応。表のセルの中も描く。EMF、WMF、TIFF、BMPは、browserが表示できる形に変換する |
+| table row height / vertical merge / cell vertical alignment | `w:trHeight`（`atLeast`は最小、`exact`は固定の高さで、はみ出す文字は切る。上の罫線の太さは最小の高さに加わる）、`w:vMerge`（結合したセルの間に線を引かず、続きのセルの文字は表示しない。結合したブロックの文字が収まらなければ最後の行を伸ばす）、`w:vAlign`（上・中央・下）に対応。ページに収まらない行は、`cantSplit`でなければ行の途中で分けて次のページへ続ける。セルの中の表、斜めの罫線、位置を指定した表（`w:tblpPr`。横に本文が回り込む）にも対応。ヘッダー・フッター内の表は行の高さだけ対応 |
 | table header rows (`w:tblHeader`) | 表の先頭から続く`w:tblHeader`の行（`w:val="0"`/`"false"`は対象外）を、表が自動改ページで続くページごとに先頭へ同じ列幅・罫線・塗り・文字書式で繰り返す。データ行は重複も欠落もせず、繰り返した見出しの下から続く。先頭以外の行に付いた指定と、1ページに収まらない見出し行は繰り返さない（Wordと同じ） |
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
 | PAGE field | 生成ページ番号をmaterialize |
-| floating image（page/margin/paragraph offset） | 対応。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
-| numbering.xml list | multi-level decimal、letter、Roman、bullet、lvlText、indentに対応。SymbolとWingdingsのbullet（Wordの既定の`U+F0B7`、Wingdingsの`§`・`Ø`・`ü`など）と`<w:sym>`は、そのfontが描く文字（`•`、`▪`、`➢`、`✓`）に置き換える |
-| DrawingML / VML text box | anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。fill/stroke、clipped text、box内imageに対応。`bodyPr`の`lIns`/`tIns`/`rIns`と段落の行間を反映し、`behindDoc`の画像はテキストボックスより先（背面）に描く |
+| floating image（page/margin/column/paragraph offset、`wp:align`） | 対応。`wrapSquare`・`wrapTight`・`wrapThrough`・`wrapTopAndBottom`は本文を避けさせる（輪郭ではなく外枠で避ける）。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
+| numbering.xml list | multi-level decimal、letter、Roman、丸数字、漢数字、甲乙、壱弐、bullet、lvlText、indentに対応。SymbolとWingdingsのbullet（Wordの既定の`U+F0B7`、Wingdingsの`§`・`Ø`・`ü`など）と`<w:sym>`は、そのfontが描く文字（`•`、`▪`、`➢`、`✓`）に置き換える |
+| DrawingML / VML shape and text box | `wps:wsp`、`wpg:wgp`、`wpc:wpc`を、PPTXの図形と同じ形・塗り・線・影で描き、中の文字は図形のtext rectangleに組む（`wrap="none"`、`anchor`、縦書きを含む）。VMLは`path`・`shapetype`・`line`・`rect`・`oval`などに対応。anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。`behindDoc`のものは本文より先（背面）に、前面のものはページの最後に描く |
 | framed paragraph (`w:framePr`) | frameの`x`/`y`/`w`とpage/margin基準で、本文の流れとは別に配置 |
-| arbitrary floating shape / wrap polygon | 未対応 |
+| wrap polygon | 未対応。外枠で避ける |
 | chart | `wp:inline`／`wp:anchor`の`c:chart`を、PPTXと同じ簡易native SVG previewとしてchart partの保存済み値から`wp:extent`の大きさで描き、inlineは本文の流れに高さを取る。Office 2016のchartex（滝グラフ等）は警告して描かない |
 | footnote / endnote | text referenceをsuperscript化し、本文領域を予約してseparator付きページ下部noteとして対応。note内Drawingは未対応 |
 | comment | commentReferenceをsuperscript化し、comments.xml textをページnoteとして対応 |

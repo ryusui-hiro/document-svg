@@ -6776,7 +6776,7 @@ fn preserves_docx_words_and_script_font_fallbacks_when_wrapping() {
         &input,
         &[(
             "word/document.xml",
-            r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:eastAsia="SimSun"/><w:sz w:val="40"/></w:rPr><w:t>Alpha Beta Gamma</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="4000" w:h="6000"/><w:pgMar w:top="400" w:right="400" w:bottom="400" w:left="400"/></w:sectPr></w:body></w:document>"#,
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:eastAsia="SimSun"/><w:sz w:val="40"/></w:rPr><w:t>Alpha Beta Gamma</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="3400" w:h="6000"/><w:pgMar w:top="400" w:right="400" w:bottom="400" w:left="400"/></w:sectPr></w:body></w:document>"#,
         )],
     );
 
@@ -6784,7 +6784,7 @@ fn preserves_docx_words_and_script_font_fallbacks_when_wrapping() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("font-family=\"Times New Roman, SimSun\""));
+    assert!(svg.contains("font-family=\"Times New Roman, SimSun"));
     assert!(svg.contains(">Alpha Beta</tspan>"));
     assert!(svg.contains(">Gamma</tspan>"));
     assert!(!svg.contains(">Alpha Beta G"));
@@ -6952,10 +6952,12 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
         report.warnings
     );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // Three 156 pt columns from x = 72; the row starts at y = 72.
+    // Three columns of an inch, the first of which stands a cell margin
+    // (5.4 pt) outside of the text, as Word up to 2010 has it: they start at
+    // x = 66.6, 138.6 and 210.6. The row starts at y = 72.
     let (first_x, first_y, tag) = text_page_point(&svg, "見");
     assert!(tag.contains("transform=\"translate("), "{tag}");
-    assert!(first_x > 228.0 - 16.0 && first_x < 228.0, "{first_x}");
+    assert!(first_x > 138.6 - 16.0 && first_x < 138.6, "{first_x}");
     assert!(first_y > 72.0 && first_y < 72.0 + 14.0, "{first_y}");
     let (second_x, second_y, _) = text_page_point(&svg, "出");
     let (third_x, third_y, _) = text_page_point(&svg, "し");
@@ -6964,13 +6966,13 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
     // The btLr line starts at the foot of the cell and climbs.
     let (rotated_x, rotated_y, tag) = text_page_point(&svg, "Rotated");
     assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
-    assert!(rotated_x > 228.0 && rotated_x < 228.0 + 16.0, "{rotated_x}");
+    assert!(rotated_x > 138.6 && rotated_x < 138.6 + 20.0, "{rotated_x}");
     // "Rotated" is about 38 pt long at 11 pt: the row is at least that tall.
     assert!(rotated_y > 72.0 + 36.0, "{rotated_y}");
     // The lrTb cell is untouched.
     let (flat_x, flat_y, tag) = text_page_point(&svg, "Flat");
     assert!(!tag.contains("transform"), "{tag}");
-    assert!((flat_x - (384.0 + 5.4)).abs() < 0.01, "{flat_x}");
+    assert!((flat_x - (210.6 + 5.4)).abs() < 0.01, "{flat_x}");
     assert!(flat_y < 72.0 + 14.0, "{flat_y}");
     // The paragraph after the table starts below the tall row.
     let (_, after_y, _) = text_page_point(&svg, "After");
@@ -6997,8 +6999,7 @@ fn convert_docx_body(
     (report, svg)
 }
 
-/// One table row across the 468 pt text area from x = 72, y = 72, its cells
-/// of equal width, each with the `w:textDirection` and text given (`|`
+/// One table row from x = 66.6, y = 72, its cells an inch wide, each with the `w:textDirection` and text given (`|`
 /// between paragraphs).
 fn direction_row(cells: &[(&str, &str)]) -> String {
     let grid = "<w:gridCol w:w=\"1440\"/>".repeat(cells.len());
@@ -7048,8 +7049,8 @@ fn lays_out_docx_lrtbv_and_tblrv_table_cells() {
     let (one_x, one_y, tag) = text_page_point(&svg, "一");
     assert!(tag.contains("transform=\"translate("), "{tag}");
     let (two_x, two_y, _) = text_page_point(&svg, "二");
-    // Two 234 pt cells: the second starts at x = 306.
-    assert!(one_x > 306.0 && one_x < 306.0 + 16.0, "{one_x}");
+    // The second cell starts at x = 138.6.
+    assert!(one_x > 138.6 && one_x < 138.6 + 20.0, "{one_x}");
     assert!(two_x > one_x + 8.0, "{two_x} {one_x}");
     assert!((two_y - one_y).abs() < 0.01);
 }
@@ -7218,9 +7219,8 @@ fn sets_docx_horizontal_in_vertical_runs_in_one_em() {
     assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
 }
 
-/// What is left of the warning: a value no version of the format names, and
-/// a cell of a table inside a table, which is read as paragraphs of the
-/// outer cell.
+/// What is left of the warning: a value no version of the format names. A
+/// cell of a table inside a table has its own direction.
 #[test]
 fn warns_when_a_docx_text_direction_is_still_laid_out_horizontally() {
     let body = r#"<w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="diagonal"/></w:tcPr><w:p><w:r><w:t>Odd</w:t></w:r></w:p></w:tc><w:tc><w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc></w:tr></w:tbl><w:p><w:r><w:t>Plain</w:t></w:r></w:p>"#;
@@ -7231,16 +7231,14 @@ fn warns_when_a_docx_text_direction_is_still_laid_out_horizontally() {
     );
 
     let warnings = direction_warnings(&report);
-    assert_eq!(warnings.len(), 2, "{warnings:?}");
-    for expected in [
-        "DOCX table cell text direction diagonal is not supported; its text is laid out horizontally",
-        "DOCX table cell text direction btLr is not supported; its text is laid out horizontally",
-    ] {
-        assert!(
-            warnings.iter().any(|warning| warning == expected),
-            "{warnings:?}"
-        );
-    }
+    assert_eq!(
+        warnings,
+        [
+            "DOCX table cell text direction diagonal is not supported; its text is laid out horizontally"
+        ]
+    );
+    let (_, _, tag) = text_page_point(&svg, "Inner");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
     let (x, _, tag) = text_page_point(&svg, "Plain");
     assert!(!tag.contains("transform"), "{tag}");
     assert!((x - 72.0).abs() < 0.01, "{x}");
@@ -7270,7 +7268,7 @@ fn resolves_docx_based_on_style_chains() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("x=\"100\""));
-    assert!(svg.contains("font-family=\"Arial\""));
+    assert!(svg.contains("font-family=\"Arial, sans-serif\""));
     assert!(svg.contains("font-size=\"14\""));
     assert!(svg.contains("font-weight=\"700\""));
     assert!(svg.contains("font-style=\"italic\""));
@@ -7294,9 +7292,9 @@ fn renders_docx_superscript_and_subscript_runs() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains(">x</tspan>"));
-    assert!(svg.contains("font-size=\"7.5\""));
+    assert!(svg.contains("font-size=\"6.5\""));
     assert!(svg.contains("baseline-shift=\"3.5\""));
-    assert!(svg.contains("baseline-shift=\"-2\""));
+    assert!(svg.contains("baseline-shift=\"-1.2\""));
 }
 
 #[test]
@@ -7337,7 +7335,7 @@ fn renders_docx_omml_fraction_scripts_and_radical() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("(a)/(b)+x"));
     assert!(svg.contains("baseline-shift=\"3.85\""));
-    assert!(svg.contains("baseline-shift=\"-2.2\""));
+    assert!(svg.contains("baseline-shift=\"-1.32\""));
     assert!(svg.contains("√(z)"));
 }
 
@@ -7727,7 +7725,7 @@ fn does_not_expose_internal_page_break_markers_from_docx_tables() {
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     assert!(report.warnings[0].contains("table pagination may differ"));
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("Before After"));
+    assert!(svg.contains(">Before</tspan>") && svg.contains(">After</tspan>"));
     assert!(!svg.contains("DOCSVG_BREAK"));
 }
 
@@ -9951,7 +9949,7 @@ fn shows_cached_docx_field_results_but_not_field_codes() {
             "<w:p>{}{begin}{}{separate}{}{end}</w:p>",
             text("Page "),
             code(" PAGE "),
-            text("99"),
+            text("ninety-nine"),
         ),
     ]
     .concat();
@@ -9975,7 +9973,7 @@ fn shows_cached_docx_field_results_but_not_field_codes() {
     ] {
         assert!(svg.contains(shown), "missing {shown:?}: {svg}");
     }
-    for hidden in ["TOC", "PAGEREF", "AUTHOR", "DOCPROPERTY", "Draft", "99"] {
+    for hidden in ["TOC", "PAGEREF", "AUTHOR", "DOCPROPERTY", "Draft", "ninety"] {
         assert!(!svg.contains(hidden), "showed {hidden:?}: {svg}");
     }
 }

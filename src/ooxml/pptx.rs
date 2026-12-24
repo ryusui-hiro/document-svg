@@ -1,4 +1,5 @@
 mod color;
+pub(super) mod embedded;
 mod frames;
 mod geometry;
 mod presets;
@@ -47,8 +48,8 @@ use table::parse_pptx_table_frames;
 use table_style::TableStyles;
 use text::{Bullet, CellText, Run, TextFrame, draw_text, lay_out_text};
 use text_rect::text_rectangle;
-pub(crate) use theme::theme_colors;
-use theme::{Theme, parse_master_text_styles};
+use theme::parse_master_text_styles;
+pub(crate) use theme::{Theme, theme_colors};
 
 const EMU_PER_POINT: f64 = 12_700.0;
 const DEFAULT_SLIDE_WIDTH: f64 = 720.0;
@@ -703,6 +704,9 @@ struct Shape {
     no_wrap: bool,
     /// `numCol` and `spcCol` of `<a:bodyPr>`.
     text_columns: Option<(usize, f64)>,
+    /// The text box of a Word document that this shape holds, laid out by the
+    /// Word reader: see [`embedded`].
+    text_box: Option<usize>,
     /// What a table's style gives the text of the cell this stands for.
     cell_text: Option<CellText>,
     image_crop: Option<ImageCrop>,
@@ -1219,7 +1223,7 @@ fn parse_slide(
         }
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) => {
-                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                let name = embedded::element_name(local_name(start.name().as_ref()));
                 if name == "graphicFrame" {
                     frame_slots.push(page.nodes.len());
                 }
@@ -1373,7 +1377,11 @@ fn parse_slide(
                     apply_group_transform_event(&start, &name, &stack, group);
                 }
                 note_background_style(&start, &name, &stack, &mut background_style, theme);
-                if name == "br" {
+                if name == embedded::TEXT_BOX_ELEMENT {
+                    if let Some(shape) = shape.as_mut() {
+                        shape.text_box = embedded::text_box_index(&start);
+                    }
+                } else if name == "br" {
                     push_line_break(current_run.as_mut(), current_paragraph.as_mut());
                 } else {
                     apply_start(
@@ -1407,7 +1415,7 @@ fn parse_slide(
                 }
             }
             Event::End(end) => {
-                let name = String::from_utf8_lossy(local_name(end.name().as_ref())).into_owned();
+                let name = embedded::element_name(local_name(end.name().as_ref()));
                 if name == "AlternateContent" {
                     alternate_content.pop();
                     stack.pop();
@@ -3967,6 +3975,7 @@ fn append_shape(
     if matches!(shape.fill, Paint::None)
         && matches!(shape.stroke.paint, Paint::None)
         && shape.paragraphs.is_empty()
+        && shape.text_box.is_none()
     {
         return Ok(());
     }
@@ -4067,6 +4076,16 @@ fn append_shape(
     } else {
         (left_inset, top_inset, right_inset, bottom_inset)
     };
+    if let Some(index) = shape.text_box {
+        page.nodes.push(embedded::text_box_place(
+            &shape,
+            index,
+            [text_x, text_y, text_width, text_height],
+            [left_inset, top_inset, right_inset, bottom_inset],
+            text_transform,
+        ));
+        return Ok(());
+    }
     let mut width = (text_width - left_inset - right_inset).max(6.0);
     let columns = shape.text_columns.map(|(columns, gap)| {
         #[allow(clippy::cast_precision_loss)]

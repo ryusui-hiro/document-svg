@@ -1,0 +1,526 @@
+//! Pictures, charts and shapes in the text of a Word document
+//! (`w:drawing`, `w:pict`, `w:object`).
+
+use std::borrow::Cow;
+use std::io::{Read, Seek};
+use std::ops::Range;
+
+use quick_xml::Reader;
+use quick_xml::events::Event;
+
+use super::EMU_PER_POINT;
+use super::element::Element;
+use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, TextBox, Wrap};
+use super::parse::Parser;
+use crate::error::Result;
+use crate::ir::{Matrix, Node, compose};
+use crate::ooxml::local_name;
+use crate::ooxml::pptx::embedded::{TEXT_BOX_ELEMENT, draw_shapes};
+use crate::ooxml::xlsx_drawing::picture_from_bytes;
+
+/// Text boxes hold paragraphs that may hold text boxes; Word nests none.
+pub(super) const MAX_TEXT_BOX_DEPTH: usize = 4;
+
+/// Where in the paragraph a drawing goes.
+enum Place {
+    InText,
+    Floating(Box<Anchor>),
+}
+
+impl<R: Read + Seek> Parser<'_, R> {
+    /// Reads a `w:drawing`, `w:pict` or `w:object` into the paragraph.
+    /// Returns how many of its objects stand in the text.
+    pub(super) fn drawing(&mut self, xml: &[u8], paragraph: &mut Paragraph) -> Result<usize> {
+        let (xml, boxes) = self.take_text_boxes(xml)?;
+        let tree = Element::parse(&xml, self.max_events)?;
+        let mut boxes = boxes;
+        let mut in_text = 0usize;
+        for element in &tree.children {
+            match element.name.as_str() {
+                "drawing" => {
+                    for frame in &element.children {
+                        let place = match frame.name.as_str() {
+                            "inline" => Place::InText,
+                            "anchor" => Place::Floating(Box::new(anchor(frame))),
+                            _ => continue,
+                        };
+                        if let Some(object) = self.frame(frame, &xml, &mut boxes)? {
+                            in_text += put(paragraph, place, object);
+                        }
+                    }
+                }
+                "pict" | "object" => {
+                    for drawing in self.shape_types.read(element) {
+                        let size = (drawing.width, drawing.height);
+                        let Some(content) =
+                            self.shapes(drawing.xml.as_bytes(), size, (0.0, 0.0), &mut boxes)?
+                        else {
+                            continue;
+                        };
+                        let object = Object {
+                            content,
+                            width: drawing.width.max(1.0),
+                            height: drawing.height.max(1.0),
+                            effects: [0.0; 2],
+                            alt_text: drawing.alt_text,
+                        };
+                        let place = match drawing.anchor {
+                            Some(anchor) => Place::Floating(Box::new(anchor)),
+                            None => Place::InText,
+                        };
+                        in_text += put(paragraph, place, object);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(in_text)
+    }
+
+    /// Takes the text of each text box out of `xml`, reads it, and leaves an
+    /// element with its number in its place.
+    fn take_text_boxes(&mut self, xml: &[u8]) -> Result<(Vec<u8>, Vec<Option<TextBox>>)> {
+        let mut spans = Vec::<Range<usize>>::new();
+        let mut reader = Reader::from_reader(xml);
+        reader.config_mut().trim_text(false);
+        reader.config_mut().check_end_names = false;
+        let mut buffer = Vec::new();
+        for _ in 0..self.max_events {
+            match reader.read_event_into(&mut buffer)? {
+                Event::Start(start) if local_name(start.name().as_ref()) == b"txbxContent" => {
+                    let from = usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX);
+                    let end = start.to_end().into_owned();
+                    let mut skipped = Vec::new();
+                    let span = reader.read_to_end_into(end.name(), &mut skipped)?;
+                    let to = usize::try_from(span.end).unwrap_or(usize::MAX);
+                    spans.push(from.min(xml.len())..to.min(xml.len()));
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+            buffer.clear();
+        }
+        if spans.is_empty() {
+            return Ok((xml.to_vec(), Vec::new()));
+        }
+        let mut rest = Vec::with_capacity(xml.len());
+        let mut boxes = Vec::with_capacity(spans.len());
+        let mut at = 0usize;
+        for (index, span) in spans.into_iter().enumerate() {
+            rest.extend_from_slice(&xml[at..span.start]);
+            rest.extend_from_slice(format!("<{TEXT_BOX_ELEMENT} n=\"{index}\"/>").as_bytes());
+            at = span.end;
+            if self.text_box_depth >= MAX_TEXT_BOX_DEPTH {
+                self.warn("DOCX text box inside other text boxes is left out");
+                boxes.push(None);
+                continue;
+            }
+            self.text_box_depth += 1;
+            let blocks = self.blocks(&xml[span]);
+            self.text_box_depth -= 1;
+            boxes.push(Some(TextBox { blocks: blocks? }));
+        }
+        rest.extend_from_slice(&xml[at..]);
+        Ok((rest, boxes))
+    }
+
+    /// Reads a `wp:inline` or `wp:anchor`.
+    fn frame(
+        &mut self,
+        frame: &Element,
+        xml: &[u8],
+        boxes: &mut [Option<TextBox>],
+    ) -> Result<Option<Object>> {
+        let size = frame.child("extent").map_or((0.0, 0.0), |extent| {
+            (
+                extent.number("cx").unwrap_or(0.0).max(0.0) / EMU_PER_POINT,
+                extent.number("cy").unwrap_or(0.0).max(0.0) / EMU_PER_POINT,
+            )
+        });
+        let effects = frame.child("effectExtent").map_or([0.0, 0.0], |extent| {
+            ["t", "b"].map(|side| {
+                (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(0.0, size.1.max(1.0))
+            })
+        });
+        let Some(data) = frame
+            .child("graphic")
+            .and_then(|graphic| graphic.child("graphicData"))
+        else {
+            return Ok(None);
+        };
+        let content = if let Some(chart) = data.child("chart") {
+            if data
+                .attribute("uri")
+                .is_some_and(|uri| uri.ends_with("/chartex"))
+            {
+                self.warn(
+                    "a chart uses an Office 2016 chart type (chartex), which is not rendered",
+                );
+                None
+            } else {
+                self.chart(chart.attribute("id").unwrap_or_default())?
+            }
+        } else if let Some(diagram) = data.child("relIds") {
+            self.diagram(diagram, size, boxes)?
+        } else if let Some(picture) = data.child("pic").filter(|picture| is_plain(picture)) {
+            self.picture(picture)?
+        } else if data
+            .children
+            .iter()
+            .any(|child| matches!(child.name.as_str(), "pic" | "wsp" | "wgp" | "wpc"))
+        {
+            let origin = if data.child("wpc").is_some() {
+                (0.0, 0.0)
+            } else {
+                data.find("off").map_or((0.0, 0.0), |offset| {
+                    (
+                        offset.number("x").unwrap_or(0.0) / EMU_PER_POINT,
+                        offset.number("y").unwrap_or(0.0) / EMU_PER_POINT,
+                    )
+                })
+            };
+            self.shapes(xml, size, origin, boxes)?
+        } else if data.find("blip").is_some() {
+            self.picture(data)?
+        } else {
+            None
+        };
+        let properties = frame.child("docPr");
+        Ok(content.map(|content| Object {
+            content,
+            width: size.0.max(1.0),
+            height: size.1.max(1.0),
+            effects,
+            alt_text: properties
+                .and_then(|properties| {
+                    properties
+                        .attribute("descr")
+                        .filter(|text| !text.is_empty())
+                        .or_else(|| properties.attribute("name"))
+                })
+                .unwrap_or_default()
+                .to_owned(),
+        }))
+    }
+
+    fn chart(&mut self, id: &str) -> Result<Option<Content>> {
+        let Some(part) = self.relationships.target(id, self.part) else {
+            self.warn(format!("chart relationship {id} is missing"));
+            return Ok(None);
+        };
+        let Some(xml) = self.package.read_optional(&part)? else {
+            self.warn(format!("chart part {part} is missing"));
+            return Ok(None);
+        };
+        match crate::ooxml::chart::parse_chart(&xml, self.max_events) {
+            Ok(chart) => Ok(Some(Content::Chart(Box::new(chart)))),
+            Err(error) => {
+                self.warn(format!("chart part {part} is not rendered: {error}"));
+                Ok(None)
+            }
+        }
+    }
+
+    fn picture(&mut self, picture: &Element) -> Result<Option<Content>> {
+        // An SVG picture's vector original (`asvg:svgBlip`, inside the blip)
+        // wins over its PNG stand-in, as in Word.
+        let blip = picture.find("blip");
+        let id = blip
+            .and_then(|blip| blip.find("svgBlip"))
+            .and_then(|vector| vector.attribute("embed"))
+            .or_else(|| blip.and_then(|blip| blip.attribute("embed")))
+            .unwrap_or_default()
+            .to_owned();
+        if id.is_empty() {
+            return Ok(None);
+        }
+        let Some(part) = self.relationships.target(&id, self.part) else {
+            self.warn(format!("image relationship {id} is missing"));
+            return Ok(None);
+        };
+        let Some(bytes) = self.package.read_optional(&part)? else {
+            self.warn(format!("image part {part} is missing"));
+            return Ok(None);
+        };
+        match picture_from_bytes(&part, bytes) {
+            Ok(picture) => Ok(Some(Content::Picture(picture.href))),
+            Err(warning) => {
+                self.warn(warning.replace("; a placeholder was drawn", ""));
+                Ok(None)
+            }
+        }
+    }
+
+    /// SmartArt, from the drawing Word keeps of it.
+    fn diagram(
+        &mut self,
+        diagram: &Element,
+        size: (f64, f64),
+        boxes: &mut [Option<TextBox>],
+    ) -> Result<Option<Content>> {
+        let data = diagram.attribute("dm").unwrap_or_default();
+        let drawing = self
+            .relationships
+            .target(data, self.part)
+            .map(|part| self.package.read_optional(&part))
+            .transpose()?
+            .flatten()
+            .and_then(|xml| Element::parse(&xml, self.max_events).ok())
+            .and_then(|tree| {
+                let id = tree.find("dataModelExt")?.attribute("relId")?;
+                self.relationships.target(id, self.part)
+            });
+        let Some(part) = drawing else {
+            self.warn("SmartArt without a cached drawing is not rendered");
+            return Ok(None);
+        };
+        let Some(xml) = self.package.read_optional(&part)? else {
+            self.warn(format!("SmartArt cached drawing {part} is missing"));
+            return Ok(None);
+        };
+        self.shapes(&xml, size, (0.0, 0.0), boxes)
+    }
+
+    /// Draws DrawingML shapes, moving `origin` to (0, 0).
+    fn shapes(
+        &mut self,
+        xml: &[u8],
+        size: (f64, f64),
+        origin: (f64, f64),
+        boxes: &mut [Option<TextBox>],
+    ) -> Result<Option<Content>> {
+        *self.drawing_counter += 1;
+        let page = draw_shapes(
+            &with_frame(xml, size),
+            (size.0.max(1.0), size.1.max(1.0)),
+            self.theme,
+            self.relationships,
+            self.part,
+            self.package,
+            self.max_events,
+            &format!("drawing-{}", self.drawing_counter),
+        )?;
+        for warning in page.warnings {
+            self.warn(warning);
+        }
+        let mut drawing = Drawing {
+            nodes: page
+                .nodes
+                .into_iter()
+                .filter(
+                    |node| !matches!(node, Node::Path { meta, .. } if meta.kind == "background"),
+                )
+                .collect(),
+            clips: page.clips,
+            masks: page.masks,
+            patterns: page.patterns,
+            boxes: boxes
+                .iter_mut()
+                .map(|text| text.take().unwrap_or_default())
+                .collect(),
+        };
+        if origin != (0.0, 0.0) {
+            drawing.shift(-origin.0, -origin.1);
+        }
+        Ok((!drawing.nodes.is_empty()).then(|| Content::Drawing(Box::new(drawing))))
+    }
+}
+
+/// The drawing with a place for its shape where it names none: the whole of
+/// the frame, which Word fills with it.
+fn with_frame(xml: &[u8], (width, height): (f64, f64)) -> Cow<'_, [u8]> {
+    let find = |needle: &[u8], from: usize| {
+        xml.get(from..)?
+            .windows(needle.len())
+            .position(|window| window == needle)
+            .map(|at| at + from)
+    };
+    let place = |properties: usize| {
+        let end = find(b">", properties)?;
+        (xml.get(end - 1) != Some(&b'/')).then_some(end + 1)
+    };
+    if find(b"xfrm", 0).is_some() {
+        return Cow::Borrowed(xml);
+    }
+    let Some(at) = find(b":spPr", 0).and_then(place) else {
+        return Cow::Borrowed(xml);
+    };
+    let mut framed = xml[..at].to_vec();
+    framed.extend_from_slice(
+        format!(
+            "<xfrm><off x=\"0\" y=\"0\"/><ext cx=\"{:.0}\" cy=\"{:.0}\"/></xfrm>",
+            width * EMU_PER_POINT,
+            height * EMU_PER_POINT
+        )
+        .as_bytes(),
+    );
+    framed.extend_from_slice(&xml[at..]);
+    Cow::Owned(framed)
+}
+
+fn put(paragraph: &mut Paragraph, place: Place, object: Object) -> usize {
+    match place {
+        Place::InText => {
+            paragraph.objects.push(object);
+            1
+        }
+        Place::Floating(anchor) => {
+            paragraph.floating.push((*anchor, object));
+            0
+        }
+    }
+}
+
+/// Whether a picture is shown whole and upright in a plain frame, so that it
+/// needs no drawing of its own.
+fn is_plain(picture: &Element) -> bool {
+    let cropped = picture.find("srcRect").is_some_and(|crop| {
+        ["l", "t", "r", "b"]
+            .iter()
+            .any(|side| crop.number(side).unwrap_or(0.0) != 0.0)
+    });
+    let Some(shape) = picture.child("spPr") else {
+        return !cropped;
+    };
+    let turned = shape.child("xfrm").is_some_and(|transform| {
+        transform.number("rot").unwrap_or(0.0) != 0.0
+            || ["flipH", "flipV"].iter().any(|flip| {
+                transform
+                    .attribute(flip)
+                    .is_some_and(|value| matches!(value, "1" | "true"))
+            })
+    });
+    let outlined = shape.child("ln").is_some_and(|line| {
+        line.children
+            .iter()
+            .any(|child| matches!(child.name.as_str(), "solidFill" | "gradFill" | "pattFill"))
+    });
+    let shaped = shape.child("custGeom").is_some()
+        || shape
+            .child("prstGeom")
+            .and_then(|geometry| geometry.attribute("prst"))
+            .is_some_and(|preset| preset != "rect");
+    let effects = shape
+        .child("effectLst")
+        .is_some_and(|effects| !effects.children.is_empty())
+        || picture.find("blip").is_some_and(|blip| {
+            blip.children
+                .iter()
+                .any(|child| !matches!(child.name.as_str(), "extLst"))
+        });
+    !(cropped || turned || outlined || shaped || effects)
+}
+
+/// Reads the place of a `wp:anchor`.
+fn anchor(frame: &Element) -> Anchor {
+    let position = |name: &str| {
+        let Some(position) = frame.child(name) else {
+            return Position::default();
+        };
+        let text = |name: &str| {
+            position
+                .find(name)
+                .map(|child| child.text.trim().to_owned())
+        };
+        Position {
+            relative: position
+                .attribute("relativeFrom")
+                .unwrap_or_default()
+                .to_owned(),
+            offset: text("posOffset")
+                .and_then(|offset| offset.parse::<f64>().ok())
+                .map_or(0.0, |offset| offset / EMU_PER_POINT),
+            align: text("align").filter(|align| !align.is_empty()),
+            share: text("pctPosHOffset")
+                .or_else(|| text("pctPosVOffset"))
+                .and_then(|share| share.parse::<f64>().ok())
+                .map(|share| share / 100_000.0),
+        }
+    };
+    let is_on = |name: &str| {
+        frame
+            .attribute(name)
+            .is_some_and(|value| matches!(value, "1" | "true"))
+    };
+    let (mut horizontal, mut vertical) = (position("positionH"), position("positionV"));
+    if is_on("simplePos")
+        && let Some(place) = frame.child("simplePos")
+    {
+        for (position, axis) in [(&mut horizontal, "x"), (&mut vertical, "y")] {
+            *position = Position {
+                relative: "page".into(),
+                offset: place.number(axis).unwrap_or(0.0) / EMU_PER_POINT,
+                ..Position::default()
+            };
+        }
+    }
+    let distance = |name: &str| frame.number(name).unwrap_or(0.0).max(0.0) / EMU_PER_POINT;
+    Anchor {
+        horizontal,
+        vertical,
+        behind: is_on("behindDoc"),
+        wrap: if frame.child("wrapTopAndBottom").is_some() {
+            Wrap::TopAndBottom
+        } else if ["wrapSquare", "wrapTight", "wrapThrough"]
+            .iter()
+            .any(|name| frame.child(name).is_some())
+        {
+            Wrap::Square
+        } else {
+            Wrap::None
+        },
+        distance: [
+            distance("distT"),
+            distance("distL"),
+            distance("distB"),
+            distance("distR"),
+        ],
+    }
+}
+
+impl Drawing {
+    pub(super) fn shift(&mut self, x: f64, y: f64) {
+        for node in &mut self.nodes {
+            shift_node(node, x, y);
+        }
+        for clip in &mut self.clips {
+            clip.transform = compose([1.0, 0.0, 0.0, 1.0, x, y], clip.transform);
+        }
+    }
+}
+
+/// Moves a node on its page.
+pub(super) fn shift_node(node: &mut Node, x: f64, y: f64) {
+    let moved = |transform: &mut Matrix| {
+        *transform = compose([1.0, 0.0, 0.0, 1.0, x, y], *transform);
+    };
+    let still = |transform: &Matrix| *transform == crate::ir::IDENTITY;
+    match node {
+        Node::Text {
+            x: left,
+            y: top,
+            transform,
+            runs,
+            ..
+        } if still(transform) => {
+            *left += x;
+            *top += y;
+            for offset in runs.iter_mut().flat_map(|run| &mut run.glyph_x_offsets) {
+                *offset += x;
+            }
+        }
+        Node::Image {
+            x: left,
+            y: top,
+            transform,
+            ..
+        } if still(transform) => {
+            *left += x;
+            *top += y;
+        }
+        Node::Path { transform, .. }
+        | Node::Text { transform, .. }
+        | Node::Image { transform, .. }
+        | Node::Group { transform, .. } => moved(transform),
+    }
+}
