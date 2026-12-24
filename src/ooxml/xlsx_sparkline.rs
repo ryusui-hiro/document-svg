@@ -1,13 +1,12 @@
 //! Excel 2010 sparklines: the small line, column and win/loss charts drawn
 //! inside a cell, stored in a worksheet's `x14:sparklineGroups` extension.
 
-use std::collections::HashMap;
-
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, LineCap, LineJoin, Node, Paint, SourceMeta, Stroke};
+use crate::ooxml::xlsx_color::Palette;
 use crate::ooxml::{attribute, local_name};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,80 +119,6 @@ fn flag(start: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> bool {
     attribute(start, name).is_some_and(|value| value == "1" || value == "true")
 }
 
-/// A colour element (`x14:colorSeries rgb="FF376092"` or `theme="4"
-/// tint="-0.5"`) as `#RRGGBB`.
-fn color(
-    start: &quick_xml::events::BytesStart<'_>,
-    theme: &HashMap<String, String>,
-) -> Option<String> {
-    if let Some(rgb) = attribute(start, b"rgb") {
-        let hex = rgb.trim();
-        let hex = if hex.len() == 8 { &hex[2..] } else { hex };
-        return (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
-            .then(|| format!("#{}", hex.to_ascii_uppercase()));
-    }
-    let index = attribute(start, b"theme")?.parse::<usize>().ok()?;
-    // SpreadsheetML numbers the theme colours with the light and dark pairs
-    // swapped relative to the theme part.
-    let name = [
-        "lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5",
-        "accent6", "hlink", "folHlink",
-    ]
-    .get(index)?;
-    let base = theme.get(*name)?;
-    let tint = attribute(start, b"tint")
-        .and_then(|value| value.parse::<f64>().ok())
-        .unwrap_or(0.0);
-    Some(apply_tint(base, tint))
-}
-
-/// Excel's tint: towards black for a negative value, towards white for a
-/// positive one, in lightness.
-fn apply_tint(hex: &str, tint: f64) -> String {
-    let channel = |index: usize| {
-        u8::from_str_radix(hex.get(1 + index * 2..3 + index * 2).unwrap_or("00"), 16).unwrap_or(0)
-            as f64
-            / 255.0
-    };
-    let (r, g, b) = (channel(0), channel(1), channel(2));
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let mut lightness = (max + min) / 2.0;
-    let delta = max - min;
-    let saturation = if delta == 0.0 {
-        0.0
-    } else {
-        delta / (1.0 - (2.0 * lightness - 1.0).abs())
-    };
-    let hue = if delta == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * (((g - b) / delta).rem_euclid(6.0))
-    } else if max == g {
-        60.0 * ((b - r) / delta + 2.0)
-    } else {
-        60.0 * ((r - g) / delta + 4.0)
-    };
-    lightness = if tint < 0.0 {
-        lightness * (1.0 + tint)
-    } else {
-        lightness * (1.0 - tint) + tint
-    }
-    .clamp(0.0, 1.0);
-    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
-    let x = chroma * (1.0 - ((hue / 60.0).rem_euclid(2.0) - 1.0).abs());
-    let m = lightness - chroma / 2.0;
-    let (r, g, b) = match hue as u32 / 60 {
-        0 => (chroma, x, 0.0),
-        1 => (x, chroma, 0.0),
-        2 => (0.0, chroma, x),
-        3 => (0.0, x, chroma),
-        4 => (x, 0.0, chroma),
-        _ => (chroma, 0.0, x),
-    };
-    let byte = |value: f64| ((value + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    format!("#{:02X}{:02X}{:02X}", byte(r), byte(g), byte(b))
-}
-
 fn axis_bound(start: &quick_xml::events::BytesStart<'_>, kind: &[u8], manual: &[u8]) -> AxisBound {
     match attribute(start, kind).as_deref() {
         Some("group") => AxisBound::Group,
@@ -207,7 +132,7 @@ fn axis_bound(start: &quick_xml::events::BytesStart<'_>, kind: &[u8], manual: &[
 /// Every sparkline group of a worksheet.
 pub(super) fn parse_sparkline_groups(
     xml: &[u8],
-    theme: &HashMap<String, String>,
+    palette: &Palette,
     max_events: usize,
 ) -> Result<Vec<SparklineGroup>> {
     let mut reader = Reader::from_reader(xml);
@@ -276,7 +201,7 @@ pub(super) fn parse_sparkline_groups(
                 name @ (b"colorSeries" | b"colorNegative" | b"colorAxis" | b"colorMarkers"
                 | b"colorFirst" | b"colorLast" | b"colorHigh" | b"colorLow") => {
                     if let Some(group) = group.as_mut()
-                        && let Some(value) = color(&start, theme)
+                        && let Some(value) = palette.color(&start)
                     {
                         let slot = match name {
                             b"colorSeries" => &mut group.series,
@@ -666,6 +591,8 @@ fn fmt(value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     const SHEET: &str = r#"<worksheet><sheetData><row r="1"><c r="A1"><f>1+1</f><v>2</v></c></row></sheetData><extLst><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="x14"><x14:sparklineGroups xmlns:xm="xm"><x14:sparklineGroup type="column" negative="1" minAxisType="group"><x14:colorSeries theme="4" tint="-0.5"/><x14:colorNegative rgb="FFFF0000"/><x14:sparklines><x14:sparkline><xm:f>Data!B2:E2</xm:f><xm:sqref>F2</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup><x14:sparklineGroup markers="1"><x14:sparklines><x14:sparkline><xm:f>B3:E3</xm:f><xm:sqref>F3</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext></extLst></worksheet>"#;
@@ -673,7 +600,8 @@ mod tests {
     #[test]
     fn reads_groups_their_colours_and_sparklines_but_not_cell_formulas() {
         let theme = HashMap::from([("accent1".to_string(), "#4472C4".to_string())]);
-        let groups = parse_sparkline_groups(SHEET.as_bytes(), &theme, 10_000).unwrap();
+        let palette = Palette::new(theme, None, 10_000).unwrap();
+        let groups = parse_sparkline_groups(SHEET.as_bytes(), &palette, 10_000).unwrap();
         assert_eq!(groups.len(), 2);
         let columns = &groups[0];
         assert_eq!(columns.kind, SparklineKind::Column);

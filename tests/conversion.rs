@@ -5779,7 +5779,7 @@ fn formats_xlsx_dates_currency_and_percent_values() {
             ),
             (
                 "xl/worksheets/sheet1.xml",
-                r#"<worksheet><sheetData><row r="1"><c r="A1" s="0"><v>0</v></c><c r="B1" s="1"><v>12345.6</v></c><c r="C1" s="2"><v>0.125</v></c></row></sheetData></worksheet>"#,
+                r#"<worksheet><cols><col min="1" max="3" width="14"/></cols><sheetData><row r="1"><c r="A1" s="0"><v>0</v></c><c r="B1" s="1"><v>12345.6</v></c><c r="C1" s="2"><v>0.125</v></c></row></sheetData></worksheet>"#,
             ),
         ],
     );
@@ -27436,7 +27436,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
             ),
             (
                 "xl/worksheets/sheet1.xml",
-                r#"<worksheet xmlns:r="r"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"/></row><row r="2"><c r="B2" s="2"><v>42</v></c></row></sheetData><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="1" paperWidth="10.5pt" paperHeight="30pt" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>"#,
+                r#"<worksheet xmlns:r="r"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"/></row><row r="2"><c r="B2" s="2"><v>4</v></c></row></sheetData><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="1" paperWidth="10.5pt" paperHeight="30pt" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>"#,
             ),
             (
                 "xl/worksheets/_rels/sheet1.xml.rels",
@@ -27461,7 +27461,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
         "{svg}"
     );
     // A number aligned left on purpose stays on the left.
-    let (x, _, tag) = text_origin(&svg, "42");
+    let (x, _, tag) = text_origin(&svg, "4");
     assert!((x - (5.25 + 3.0)).abs() < 0.01, "{x}");
     // Start is SVG's default anchor, which the writer leaves out.
     assert!(!tag.contains("text-anchor"), "{tag}");

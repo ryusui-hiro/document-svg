@@ -8,6 +8,7 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
 use crate::ooxml::xlsx::CellCursor;
+use crate::ooxml::xlsx_color::Palette;
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
 /// One run of a rich-text cell. A property left `None` is the cell font's.
@@ -35,7 +36,7 @@ struct RunCollector {
 }
 
 impl RunCollector {
-    fn start(&mut self, name: &[u8], start: &BytesStart<'_>) {
+    fn start(&mut self, name: &[u8], start: &BytesStart<'_>, palette: &Palette) {
         match name {
             b"r" => self.current = Some(RichRun::default()),
             b"rPh" => self.in_phonetic = true,
@@ -43,7 +44,7 @@ impl RunCollector {
             b"t" if !self.in_phonetic => self.in_text = true,
             _ if self.in_properties => {
                 if let Some(run) = self.current.as_mut() {
-                    apply_property(run, name, start);
+                    apply_property(run, name, start, palette);
                 }
             }
             _ => {}
@@ -92,7 +93,7 @@ impl RunCollector {
     }
 }
 
-fn apply_property(run: &mut RichRun, name: &[u8], start: &BytesStart<'_>) {
+fn apply_property(run: &mut RichRun, name: &[u8], start: &BytesStart<'_>, palette: &Palette) {
     let on = || attribute(start, b"val").is_none_or(|value| value != "0" && value != "false");
     match name {
         b"b" => run.bold = Some(on()),
@@ -102,13 +103,7 @@ fn apply_property(run: &mut RichRun, name: &[u8], start: &BytesStart<'_>) {
         b"strike" => run.strike = Some(on()),
         b"sz" => run.size = attribute(start, b"val").and_then(|value| value.parse().ok()),
         b"rFont" => run.family = attribute(start, b"val"),
-        b"color" => {
-            run.color = attribute(start, b"rgb").map(|rgb| {
-                let hex = rgb.trim_start_matches('#');
-                let hex = if hex.len() == 8 { &hex[2..] } else { hex };
-                format!("#{}", hex.to_ascii_uppercase())
-            });
-        }
+        b"color" => run.color = palette.color(start),
         _ => {}
     }
 }
@@ -128,6 +123,7 @@ fn decode_text(event: &Event<'_>) -> Result<Option<String>> {
 /// The runs of every rich shared string, by its index in `sharedStrings.xml`.
 pub(super) fn parse_shared_rich_runs(
     xml: &[u8],
+    palette: &Palette,
     max_events: usize,
 ) -> Result<HashMap<usize, Vec<RichRun>>> {
     let mut reader = Reader::from_reader(xml);
@@ -147,7 +143,7 @@ pub(super) fn parse_shared_rich_runs(
         let event = reader.read_event_into(&mut buffer)?;
         match &event {
             Event::Start(start) | Event::Empty(start) => {
-                collector.start(local_name(start.name().as_ref()), start)
+                collector.start(local_name(start.name().as_ref()), start, palette)
             }
             Event::End(end) => {
                 let qualified = end.name();
@@ -177,6 +173,7 @@ pub(super) fn parse_shared_rich_runs(
 pub(super) fn parse_rich_cells(
     xml: &[u8],
     shared: &HashMap<usize, Vec<RichRun>>,
+    palette: &Palette,
     max_events: usize,
 ) -> Result<HashMap<(usize, usize), Vec<RichRun>>> {
     let mut reader = Reader::from_reader(xml);
@@ -213,11 +210,11 @@ pub(super) fn parse_rich_cells(
                     in_value = true;
                     value.clear();
                 }
-                name if in_inline => collector.start(name, start),
+                name if in_inline => collector.start(name, start, palette),
                 _ => {}
             },
             Event::Empty(start) if in_inline => {
-                collector.start(local_name(start.name().as_ref()), start)
+                collector.start(local_name(start.name().as_ref()), start, palette)
             }
             Event::Empty(start) => match local_name(start.name().as_ref()) {
                 b"row" => {
@@ -274,7 +271,7 @@ mod tests {
     #[test]
     fn keeps_runs_that_change_the_font_and_skips_plain_strings() {
         let xml = br#"<sst><si><t>Plain</t></si><si><r><t xml:space="preserve">Status: </t></r><r><rPr><b/><color rgb="FF00B050"/><sz val="12"/></rPr><t>paid</t></r><rPh><t>x</t></rPh></si></sst>"#;
-        let runs = parse_shared_rich_runs(xml, 1_000).unwrap();
+        let runs = parse_shared_rich_runs(xml, &Palette::default(), 1_000).unwrap();
         assert_eq!(runs.len(), 1);
         let rich = &runs[&1];
         assert_eq!(rich.len(), 2);

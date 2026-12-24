@@ -9,6 +9,7 @@ pub(crate) mod vertical_text;
 pub(crate) mod xls;
 pub(crate) mod xlsb;
 pub(crate) mod xlsx;
+mod xlsx_color;
 mod xlsx_comments;
 mod xlsx_drawing;
 mod xlsx_icons;
