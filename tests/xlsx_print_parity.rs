@@ -562,11 +562,7 @@ fn a_print_area_that_misses_one_page_by_a_little_is_shrunk_onto_it() {
 fn fitting_to_one_page_overrides_manual_breaks() {
     let breaks = r#"<rowBreaks count="1"><brk id="3" max="16383" man="1"/></rowBreaks>"#;
     let sheet = |fit: &str| {
-        listing(
-            6,
-            &format!("<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>"),
-        )
-        .replace(
+        listing(6, "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>").replace(
             r#"orientation="landscape"/>"#,
             &format!(r#"orientation="landscape"{fit}/>{breaks}"#),
         )
