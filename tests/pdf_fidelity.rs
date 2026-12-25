@@ -738,6 +738,163 @@ fn decodes_text_in_legacy_cjk_cmaps() {
     );
 }
 
+/// A CJK font that the PDF only names, with these extra entries.
+fn named_cjk_font(
+    pdf: &mut PdfBuilder,
+    base_font: &str,
+    encoding: &str,
+    descendant_extra: &str,
+    extra: &str,
+) -> usize {
+    let descriptor = pdf.add(
+        "<< /Type /FontDescriptor /FontName /X /Flags 6 /FontBBox [0 -141 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -141 /CapHeight 709 /StemV 80 >>",
+    );
+    let descendant = pdf.add(format!(
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont {base_font} /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /FontDescriptor {descriptor} 0 R /DW 1000 {descendant_extra} >>"
+    ));
+    pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont {base_font} /Encoding /{encoding} /DescendantFonts [{descendant} 0 R] {extra} >>"
+    ))
+}
+
+/// Printers' PDFs name Ryumin or GothicBBB, show CIDs through Identity-H and
+/// leave both the font and a ToUnicode map out. The CIDs were read as
+/// UTF-16: 官報 came out as unrelated Greek and Latin letters.
+#[test]
+fn reads_the_cids_of_a_japanese_font_that_is_only_named() {
+    let mut pdf = PdfBuilder::new();
+    let font = named_cjk_font(&mut pdf, "/Ryumin-Light-Identity-H", "Identity-H", "", "");
+    // 日本語、葛 and the half-width A and ｱ.
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 20 100 Td <0CD40E8A07A0027A05C901080157> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let svg = &converted.svg;
+    assert!(svg.contains(">日本語、葛Aｱ</tspan>"), "{svg}");
+    // With a Japanese font of its kind where Ryumin is not installed.
+    assert!(
+        svg.contains("&apos;Ryumin Light&apos;, &apos;Hiragino Mincho ProN&apos;"),
+        "{svg}"
+    );
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+}
+
+/// Vertical text in a named font: a browser has only the horizontal form of
+/// `、`, `「` and `ー`, so they are moved and turned to where they belong.
+#[test]
+fn puts_vertical_punctuation_in_its_place() {
+    let mut pdf = PdfBuilder::new();
+    let font = named_cjk_font(&mut pdf, "/GothicBBB-Medium-V", "V", "", "");
+    // 日、「 as row and cell bytes of the CMap V.
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 100 180 Td <467C21222156> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let svg = &converted.svg;
+    let transform = |text: &str| {
+        let end = svg
+            .find(&format!(">{text}</tspan>"))
+            .unwrap_or_else(|| panic!("{text}: {svg}"));
+        let start = svg[..end].rfind("transform=\"").unwrap() + 11;
+        svg[start..].split('"').next().unwrap().to_owned()
+    };
+    // Half an em to the left of the line and 0.88 em down from its top.
+    assert_eq!(transform("日"), "translate(90 37.6)");
+    // 0.6 em to the right and up, from one em further down.
+    assert_eq!(transform("、"), "translate(102 45.6)");
+    assert_eq!(transform("「"), "matrix(0 1 -1 0 92.4 60)");
+}
+
+/// Shift_JIS font names, and Latin letters as wide as the font's `/W` says.
+#[test]
+fn reads_shift_jis_font_names_and_proportional_widths() {
+    let mut pdf = PdfBuilder::new();
+    // ＭＳ 明朝
+    let font = named_cjk_font(
+        &mut pdf,
+        "/#82l#82r#20#96#BE#92#A9",
+        "UniJIS-UCS2-H",
+        "/W [1 [300 300] 34 [700 600]]",
+        "",
+    );
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 20 100 Td <0041004265E5> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    assert!(svg.contains("&apos;ＭＳ 明朝&apos;"), "{svg}");
+    assert!(svg.contains(r#"x="0 14 26""#), "{svg}");
+}
+
+/// ToUnicode maps written on one line, with a hole, and with an entry that
+/// says nothing: the last two are filled from the character collection.
+#[test]
+fn reads_to_unicode_maps_whatever_their_line_breaks() {
+    let mut pdf = PdfBuilder::new();
+    let map = pdf.stream(
+        "",
+        b"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 3 beginbfchar <0001> <0041> <0002><00420043> <0CD4> <0000> endbfchar 2 beginbfrange <0010> <0011> <0061> <0020> <0021> [<0078> <0079>] endbfrange endcmap",
+    );
+    let font = named_cjk_font(
+        &mut pdf,
+        "/MS-Mincho",
+        "Identity-H",
+        "",
+        &format!("/ToUnicode {map} 0 R"),
+    );
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 20 100 Td <00010002001000110020002104650CD4> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    assert!(svg.contains(">ABCabxy亜日</tspan>"), "{svg}");
+}
+
+/// An embedded TrueType font behind a predefined CMap: the CMap gives the
+/// CID, and `/CIDToGIDMap` its glyph. docsvg looked the character up in the
+/// program's cmap, which such a subset need not have.
+#[test]
+fn draws_embedded_fonts_behind_predefined_cmaps() {
+    let mut pdf = PdfBuilder::new();
+    let file = pdf.stream("", &font_test_data::font_without_cmap());
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /ABCDEF+X /Flags 4 /FontBBox [0 0 600 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 {file} 0 R >>"
+    ));
+    // CID 3284 is 日; its glyph is the box.
+    let mut glyphs = vec![0u8; 2 * 3285];
+    glyphs[2 * 3284 + 1] = 1;
+    let glyphs = pdf.stream("", &glyphs);
+    let descendant = pdf.add(format!(
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ABCDEF+X /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /FontDescriptor {descriptor} 0 R /DW 1000 /CIDToGIDMap {glyphs} 0 R >>"
+    ));
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+X /Encoding /90ms-RKSJ-H /DescendantFonts [{descendant} 0 R] >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /J 20 Tf 20 100 Td <93FA> Tj ET",
+        &format!("/Font << /J {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let outline = converted
+        .svg
+        .split("id=\"pdf-text-outline-")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no outline: {}", converted.svg));
+    assert!(outline.contains("aria-label=\"日\""), "{outline}");
+}
+
 /// FreeText annotations without an appearance stream were drawn upside
 /// down: the text node took the page's y flip and nothing flipped it back.
 #[test]
@@ -2786,7 +2943,10 @@ fn bare_japan1_cff_labels_use_cids_not_gids_or_utf16() {
         (926, 'ア'),
         (3981, '療'),
         (4090, '弌'),
-        (7887, '\u{fffd}'),
+        // The vertical form of a character reads as the character; a rare
+        // variant that no encoding names has no text.
+        (7887, '、'),
+        (8720, '\u{fffd}'),
     ] {
         let result = sample("V", cid, "Japan1", "none");
         assert!(
@@ -2963,4 +3123,263 @@ fn reads_weight_and_slant_from_the_font_name() {
             "{name}: {svg}"
         );
     }
+}
+
+#[test]
+fn printing_inks_look_as_they_do_on_paper() {
+    // Cyan, magenta, yellow, all three, then black ink alone.
+    let content = "1 0 0 0 k 0 0 20 20 re f 0 1 0 0 k 20 0 20 20 re f \
+                   0 0 1 0 k 40 0 20 20 re f 1 0 1 0 k 60 0 20 20 re f \
+                   0 0 0 1 k 80 0 20 20 re f 0 0 0 0.4 k 100 0 20 20 re f \
+                   0 0 0 0 k 120 0 20 20 re f";
+    let converted = convert(&PdfBuilder::new().finish_page(content, "", "", ""));
+    for color in [
+        "#00ADEF", "#EC008C", "#FFF200", "#00A650", "#000000", "#999999", "#FFFFFF",
+    ] {
+        assert!(
+            converted.svg.contains(&format!("fill=\"{color}\"")),
+            "{color}: {}",
+            converted.svg
+        );
+    }
+}
+
+#[test]
+fn a_shading_with_a_long_program_is_sampled_in_one_reading() {
+    // Every sample ran the whole program from its compressed bytes. This one
+    // took over a minute; its colour is the plain ramp under the padding.
+    let program = format!("{{ {} pop 0 0 }}", "1 add 1 sub ".repeat(2000));
+    let mut pdf = PdfBuilder::new();
+    let function = pdf.stream(
+        "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]",
+        program.as_bytes(),
+    );
+    let shading = pdf.add(format!(
+        "<< /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [200 0 0 200 0 0] /Function {function} 0 R >>"
+    ));
+    let converted =
+        convert(&pdf.finish_page("/S sh", &format!("/Shading << /S {shading} 0 R >>"), "", ""));
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    assert!(converted.svg.contains("<path"), "{}", converted.svg);
+}
+
+#[test]
+fn a_mesh_of_many_triangles_is_drawn_whole() {
+    // A strip of 3,500 free-standing triangles; only 3,000 used to come out.
+    let mut data = Vec::new();
+    for index in 0..3_500_u16 {
+        for (x, y) in [(0, 0), (10, 0), (0, 200)] {
+            data.push(0);
+            data.extend_from_slice(&(index * 10 + x).to_be_bytes());
+            data.extend_from_slice(&u16::to_be_bytes(y));
+            data.push((index / 14) as u8);
+        }
+    }
+    let mut pdf = PdfBuilder::new();
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 16 /BitsPerComponent 8 \
+         /BitsPerFlag 8 /Decode [0 65535 0 65535 0 1]",
+        &data,
+    );
+    let converted =
+        convert(&pdf.finish_page("/S sh", &format!("/Shading << /S {shading} 0 R >>"), "", ""));
+    assert_eq!(converted.svg.matches("id=\"pdf-mesh-").count(), 3_500);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+}
+
+#[test]
+fn cuts_pictures_with_a_fax_compressed_mask() {
+    // Group 4 rows of 16 columns: "V0" codes repeat the white row before, so
+    // four of them are four white rows, and a white sample is masked out.
+    for (decode, opaque) in [("", false), ("/Decode [1 0]", true)] {
+        let mut pdf = PdfBuilder::new();
+        let mask = pdf.stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /ImageMask true /Width 16 /Height 4 \
+                 /BitsPerComponent 1 {decode} /Filter /CCITTFaxDecode \
+                 /DecodeParms << /K -1 /Columns 16 /Rows 4 /EndOfBlock false >>"
+            ),
+            &[0b1111_0000],
+        );
+        let image = pdf.stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 \
+                 /ColorSpace /DeviceRGB /Mask {mask} 0 R"
+            ),
+            &[255, 0, 0],
+        );
+        let converted = convert(&pdf.finish_page(
+            "q 100 0 0 50 0 0 cm /I Do Q",
+            &format!("/XObject << /I {image} 0 R >>"),
+            "",
+            "",
+        ));
+        assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+        let picture = first_png(&converted.svg).to_rgba8();
+        assert_eq!(picture.dimensions(), (16, 4));
+        let alpha = if opaque { 255 } else { 0 };
+        assert!(picture.pixels().all(|pixel| pixel.0[3] == alpha));
+    }
+}
+
+#[test]
+fn undoes_tiff_differences_and_follows_references_to_filters() {
+    use std::io::Write;
+    // Two rows of three samples, each less the one before it.
+    let picture = |bits: usize, colors: usize, width: usize, rows: &[u8], space: &str| {
+        let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), Default::default());
+        packed.write_all(rows).unwrap();
+        let mut pdf = PdfBuilder::new();
+        let filter = pdf.add("[/FlateDecode]");
+        let parameters = pdf.add(format!(
+            "<< /Predictor 2 /Colors {colors} /BitsPerComponent {bits} /Columns {width} >>"
+        ));
+        let image = pdf.stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width {width} /Height 2 /BitsPerComponent {bits} \
+                 /ColorSpace /{space} /Filter {filter} 0 R /DecodeParms [{parameters} 0 R]"
+            ),
+            &packed.finish().unwrap(),
+        );
+        let converted = convert(&pdf.finish_page(
+            "q 100 0 0 50 0 0 cm /I Do Q",
+            &format!("/XObject << /I {image} 0 R >>"),
+            "",
+            "",
+        ));
+        assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+        first_png(&converted.svg).to_rgb8()
+    };
+    let gray = picture(8, 1, 3, &[10, 20, 30, 200, 100, 0], "DeviceGray");
+    let row = |image: &image::RgbImage, y| (0..3).map(|x| image.get_pixel(x, y).0[0]).collect();
+    let rows: [Vec<u8>; 2] = [row(&gray, 0), row(&gray, 1)];
+    assert_eq!(rows, [vec![10, 30, 60], vec![200, 44, 44]]);
+    let color = picture(
+        8,
+        3,
+        2,
+        &[1, 2, 3, 10, 20, 30, 0, 0, 0, 255, 0, 1],
+        "DeviceRGB",
+    );
+    assert_eq!(color.get_pixel(1, 0).0, [11, 22, 33]);
+    assert_eq!(color.get_pixel(1, 1).0, [255, 0, 1]);
+    // Four bits a sample: 5, 5 + 5, 10 + 10 - 16; then 15, 15, 15.
+    let small = picture(4, 1, 3, &[0x55, 0xA0, 0xF0, 0x00], "DeviceGray");
+    let rows: [Vec<u8>; 2] = [row(&small, 0), row(&small, 1)];
+    assert_eq!(rows, [vec![85, 170, 68], vec![255, 255, 255]]);
+}
+
+#[test]
+fn reads_hexadecimal_pictures() {
+    let mut pdf = PdfBuilder::new();
+    let image = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 \
+         /ColorSpace /DeviceRGB /Filter [/ASCIIHexDecode]",
+        b"ff0000 00ff\r\n00>",
+    );
+    let converted = convert(&pdf.finish_page(
+        "q 100 0 0 50 0 0 cm /I Do Q",
+        &format!("/XObject << /I {image} 0 R >>"),
+        "",
+        "",
+    ));
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let picture = first_png(&converted.svg).to_rgb8();
+    assert_eq!(picture.get_pixel(0, 0).0, [255, 0, 0]);
+    assert_eq!(picture.get_pixel(1, 0).0, [0, 255, 0]);
+}
+
+#[test]
+fn a_page_that_the_object_table_misplaces_is_not_lost() {
+    // Two pages; the table gives the first one the offset of nothing. An
+    // earlier catalog that names no pages is still in the file.
+    let mut pdf = PdfBuilder::new();
+    let first = pdf.add("<< /Type /Page /Parent 3 0 R /MediaBox [0 0 100 100] >>");
+    let second = pdf.add("<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 200] >>");
+    pdf.add(format!(
+        "<< /Type /Pages /Kids [{first} 0 R {second} 0 R] /Count 2 >>"
+    ));
+    pdf.add("<< /Type /Catalog /Pages 3 0 R >>");
+    let mut bytes = b"%PDF-1.7\n4 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+    let mut table = String::from("xref\n0 5\n0000000000 65535 f \n");
+    for (index, object) in pdf.objects.iter().enumerate() {
+        let offset = if index == 0 { 3 } else { bytes.len() };
+        table.push_str(&format!("{offset:010} 00000 n \n"));
+        bytes.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        bytes.extend_from_slice(object);
+        bytes.extend_from_slice(b"\nendobj\n");
+    }
+    let start = bytes.len();
+    bytes.extend_from_slice(table.as_bytes());
+    bytes.extend_from_slice(
+        format!("trailer\n<< /Size 5 /Root 4 0 R >>\nstartxref\n{start}\n%%EOF\n").as_bytes(),
+    );
+
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("input.pdf");
+    fs::write(&input, bytes).unwrap();
+    let report = convert_path(
+        &input,
+        temporary.path().join("out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(report.page_count, 2);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("rebuilt")),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[test]
+fn gradients_keep_their_hard_edges() {
+    // Red up to 0.4 of the way, blue from there on.
+    let mut pdf = PdfBuilder::new();
+    let red = pdf.add("<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >>");
+    let blue = pdf.add("<< /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [0 0 1] /N 1 >>");
+    let stripes = pdf.add(format!(
+        "<< /FunctionType 3 /Domain [0 1] /Functions [{red} 0 R {blue} 0 R] /Bounds [0.4] /Encode [0 1 0 1] >>"
+    ));
+    let converted = convert(&pdf.finish_page(
+        "/S sh",
+        &format!(
+            "/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function {stripes} 0 R >> >>"
+        ),
+        "",
+        "",
+    ));
+    let offsets = |color: &str| {
+        converted
+            .svg
+            .split("<stop ")
+            .filter(|stop| stop.contains(color))
+            .filter_map(|stop| stop.split('"').nth(1)?.parse::<f64>().ok())
+            .collect::<Vec<_>>()
+    };
+    let last_red = offsets("#FF0000").into_iter().fold(0.0, f64::max);
+    let first_blue = offsets("#0000FF").into_iter().fold(1.0, f64::min);
+    assert!((last_red - 0.4).abs() < 1e-3, "{last_red}");
+    assert!((first_blue - 0.4).abs() < 1e-3, "{first_blue}");
+}
+
+#[test]
+fn a_wave_is_not_taken_for_a_plain_colour() {
+    let mut pdf = PdfBuilder::new();
+    let wave = pdf.stream(
+        "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]",
+        b"{ 720 mul sin exch 720 mul sin mul 0.5 mul 0.5 add }",
+    );
+    let converted = convert(&pdf.finish_page(
+        "200 0 0 200 0 0 cm /S sh",
+        &format!(
+            "/Shading << /S << /ShadingType 1 /ColorSpace /DeviceGray /Function {wave} 0 R >> >>"
+        ),
+        "",
+        "",
+    ));
+    assert!(converted.svg.matches("pdf-function-cell").count() > 100);
 }

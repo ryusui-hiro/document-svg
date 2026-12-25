@@ -3,6 +3,7 @@
 //! inside its matrix, bounding box clip, group and soft mask. Image
 //! XObjects go on to `image.rs`.
 
+use crate::pdf::content::decoded_content;
 use lopdf::{Object, ObjectId, Stream};
 
 use crate::error::Result;
@@ -99,7 +100,7 @@ impl Interpreter<'_, '_> {
             // A form whose data cannot be decoded is left out with a warning,
             // as PDF viewers leave it out, rather than failing the page; the
             // resources and fonts pushed above are still restored below.
-            let content = match stream.decompressed_content_with_limit(self.content_limit) {
+            let content = match decoded_content(&stream, self.content_limit) {
                 Ok(content) => content,
                 Err(error) => {
                     self.page.warn(format!(

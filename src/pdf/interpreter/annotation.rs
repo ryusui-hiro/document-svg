@@ -4,6 +4,7 @@
 //! appearance (free text, text and choice fields, check boxes, radio and
 //! push buttons, variable text).
 
+use crate::pdf::content::decoded_content;
 use std::collections::HashSet;
 
 use lopdf::{Dictionary, Object, Stream};
@@ -406,7 +407,7 @@ impl Interpreter<'_, '_> {
                     value_array = pdf_string_array(self.document, array);
                     value_limit_exceeded = value_array.is_none();
                 } else if let Object::Stream(stream) = object {
-                    match stream.decompressed_content_with_limit(MAX_PDF_FORM_VALUE_BYTES) {
+                    match decoded_content(stream, MAX_PDF_FORM_VALUE_BYTES) {
                         Ok(bytes) => value = Some(bytes),
                         Err(_) => value_limit_exceeded = true,
                     }
@@ -918,7 +919,7 @@ impl Interpreter<'_, '_> {
             self.resources.push(resources.clone());
             pushed_resources = true;
         }
-        let content = match stream.decompressed_content_with_limit(self.content_limit) {
+        let content = match decoded_content(stream, self.content_limit) {
             Ok(content) => content,
             Err(error) => {
                 self.page.warn(format!(
