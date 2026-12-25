@@ -7,7 +7,7 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
-use crate::ooxml::xlsx::CellCursor;
+use crate::ooxml::xlsx::{CellCursor, shown_text};
 use crate::ooxml::xlsx_color::Palette;
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
@@ -55,11 +55,12 @@ impl RunCollector {
         if !self.in_text {
             return;
         }
+        let value = shown_text(value);
         match self.current.as_mut() {
-            Some(run) => run.text.push_str(value),
+            Some(run) => run.text.push_str(&value),
             // Text outside a run, as `<si><t>` has it, is a plain run.
             None => self.runs.push(RichRun {
-                text: value.to_string(),
+                text: value,
                 ..RichRun::default()
             }),
         }
