@@ -1625,7 +1625,9 @@ fn finish_object(
                 warnings.push(format!("chart part {chart_part} is missing"));
                 return Ok(());
             };
-            DrawingContent::Chart(Box::new(parse_chart(&chart_xml, context.max_events)?))
+            let chart = parse_chart(&chart_xml, context.theme, context.max_events)?;
+            warnings.extend(chart.warning());
+            DrawingContent::Chart(Box::new(chart))
         }
         ObjectKind::Shape | ObjectKind::Connector => {
             let fill = if finished.kind == ObjectKind::Connector {

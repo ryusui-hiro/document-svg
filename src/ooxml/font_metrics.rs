@@ -4,7 +4,9 @@
 //! and punctuation narrower than the full em that other Japanese fonts give
 //! them, by a sixth on average. Counted as full-width, their text wraps
 //! before Office wraps it. The widths are thousandths of the font size, as
-//! found in PDF files that Word, Excel and PowerPoint wrote.
+//! found in PDF files that Word, Excel and PowerPoint wrote. The Latin fonts
+//! Office documents name most often are measured too, and how tall a line of
+//! each font is.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -95,6 +97,72 @@ I403 J444 K661 L557 M831 N741 O762 P596 Q762 R683 S635 T636 U729 V683 X669 Y631 
 n618 o594 p608 q608 r413 s498 t379 u618 v566 w833 x556 y566 {600 |439 }600 »659 ×804
 ‘259 ≒804";
 
+/// Arial, from a space to `~`, in thousandths of the font size, as are the
+/// tables below. The four that Liberation, Carlito and Caladea copy have the
+/// widths of those fonts.
+const ARIAL: &str = "\
+    278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 \
+    556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 \
+    722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 \
+    556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 \
+    260 334 584";
+/// Arial Bold.
+const ARIAL_BOLD: &str = "\
+    278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 \
+    556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 \
+    722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 \
+    556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 \
+    280 389 584";
+/// Times New Roman.
+const TIMES: &str = "\
+    250 333 408 500 500 833 778 180 333 333 500 564 250 333 250 278 500 500 500 500 500 500 500 \
+    500 500 500 278 278 564 564 564 444 921 722 667 667 722 611 556 722 722 333 389 722 611 889 \
+    722 722 556 722 667 556 611 722 722 944 722 722 611 333 278 333 469 500 333 444 500 444 500 \
+    444 333 500 500 278 278 500 278 778 500 500 500 500 333 389 278 500 500 722 500 500 444 480 \
+    200 480 541";
+/// Times New Roman Bold.
+const TIMES_BOLD: &str = "\
+    250 333 555 500 500 1000 833 278 333 333 500 570 250 333 250 278 500 500 500 500 500 500 500 \
+    500 500 500 333 333 570 570 570 500 930 722 667 722 722 667 611 778 778 389 500 778 667 944 \
+    722 778 611 778 722 556 667 722 722 1000 722 722 667 333 278 333 581 500 333 500 556 444 556 \
+    444 333 500 556 278 333 556 278 833 556 500 556 556 444 389 333 556 500 722 500 500 444 394 \
+    220 394 520";
+/// Calibri.
+const CALIBRI: &str = "\
+    226 326 401 498 507 715 682 221 303 303 498 498 250 306 252 386 507 507 507 507 507 507 507 \
+    507 507 507 268 268 498 498 498 463 894 579 544 533 615 488 459 631 623 252 319 520 420 855 \
+    646 662 517 673 543 459 487 642 567 890 519 487 468 307 386 307 498 498 291 479 525 423 525 \
+    498 305 471 525 229 239 455 229 799 525 527 525 525 349 391 335 525 452 715 433 453 395 314 \
+    460 314 498";
+/// Calibri Bold.
+const CALIBRI_BOLD: &str = "\
+    226 326 438 498 507 729 705 233 312 312 498 498 258 306 267 430 507 507 507 507 507 507 507 \
+    507 507 507 276 276 498 498 498 463 898 606 561 529 630 488 459 637 631 267 331 547 423 874 \
+    659 676 532 686 563 473 495 653 591 906 551 520 478 325 430 325 498 498 300 494 537 418 537 \
+    503 316 474 537 246 255 480 246 813 537 538 537 537 355 399 347 537 473 745 459 474 397 344 \
+    475 344 498";
+/// Cambria.
+const CAMBRIA: &str = "\
+    220 286 393 619 506 890 687 237 382 382 427 554 205 329 206 490 517 362 472 461 492 475 470 \
+    470 485 478 264 264 554 554 554 422 885 599 579 519 625 540 509 539 696 343 304 630 501 888 \
+    693 599 533 599 613 453 557 687 598 889 571 557 507 350 490 350 554 371 151 470 520 421 520 \
+    441 313 459 554 277 255 525 271 813 558 480 520 501 396 392 325 546 470 720 483 482 428 387 \
+    316 387 712";
+/// Cambria Bold.
+const CAMBRIA_BOLD: &str = "\
+    220 335 422 618 543 976 740 251 408 408 453 592 232 311 230 505 533 458 507 508 553 520 538 \
+    494 556 534 280 280 592 592 592 452 921 653 634 551 664 559 534 586 719 358 340 680 541 845 \
+    686 647 593 647 640 473 587 695 632 959 616 587 554 368 505 368 592 371 184 525 568 450 570 \
+    513 335 508 600 308 297 589 311 891 604 530 573 559 454 444 365 609 519 779 525 521 464 393 \
+    320 393 592";
+/// Century.
+const CENTURY: &str = "\
+    278 296 389 556 556 833 815 204 333 333 500 606 278 333 278 278 556 556 556 556 556 556 556 \
+    556 556 556 278 278 606 606 606 444 737 722 722 722 778 722 667 778 833 407 556 778 667 944 \
+    815 778 667 778 722 630 667 815 722 981 704 704 611 333 606 333 606 500 204 556 556 444 574 \
+    500 333 537 611 315 296 593 315 889 611 500 574 556 444 463 389 611 537 778 537 537 481 333 \
+    606 333 606";
+
 /// A kana or full-width letter the tables above leave out.
 const OTHER_PROPORTIONAL: f64 = 0.85;
 
@@ -116,6 +184,28 @@ static P_MINCHO: LazyLock<Widths> = LazyLock::new(|| table(MS_P_MINCHO));
 static HGP: LazyLock<Widths> = LazyLock::new(|| table(HGP_GOTHIC));
 static MEIRYO_WIDTHS: LazyLock<Widths> = LazyLock::new(|| table(MEIRYO));
 
+/// The widths of a Latin font's letters, from a space to `~`.
+type Letters = [f64; 95];
+
+fn letters(source: &str) -> Letters {
+    let mut widths = [0.5; 95];
+    for (width, entry) in widths.iter_mut().zip(source.split_whitespace()) {
+        *width = entry.parse::<f64>().map_or(0.5, |value| value / 1_000.0);
+    }
+    widths
+}
+
+/// The regular and the bold face of each Latin font.
+static LATIN: LazyLock<[[Letters; 2]; 5]> = LazyLock::new(|| {
+    [
+        [letters(ARIAL), letters(ARIAL_BOLD)],
+        [letters(TIMES), letters(TIMES_BOLD)],
+        [letters(CALIBRI), letters(CALIBRI_BOLD)],
+        [letters(CAMBRIA), letters(CAMBRIA_BOLD)],
+        [letters(CENTURY), letters(CENTURY)],
+    ]
+});
+
 #[derive(Clone, Copy)]
 enum Metrics {
     Proportional(&'static Widths),
@@ -123,12 +213,98 @@ enum Metrics {
     Latin(&'static Widths),
     /// ＭＳ ゴシック and ＭＳ 明朝: every letter is half an em.
     Fixed,
+    /// A Latin font of [`LATIN`].
+    Letters(usize),
+    /// Courier New: every letter is as wide.
+    Typewriter,
+    /// Another Japanese font, whose letters are not known.
+    Japanese,
 }
 
-/// The metrics of one font name, if it is one of those known here.
-fn metrics(name: &str) -> Option<Metrics> {
-    let name = name
-        .trim()
+/// Symbols that a Japanese font sets a full em wide and a Latin one does not.
+fn is_wide_symbol(character: char) -> bool {
+    matches!(
+        character,
+        '×' | '÷' | '±' | '¶' | '§' | '°' | '´' | '¨' | '\u{0391}'..='\u{03c9}' | '\u{0401}'..='\u{0451}'
+        | '\u{2010}'..='\u{2026}' | '\u{2030}'..='\u{203b}' | '\u{2100}'..='\u{2bff}'
+    )
+}
+
+/// Whether Office sets a character in the font for East Asian text: kana,
+/// ideographs, full-width forms, and the symbols that are as wide.
+pub(crate) fn is_east_asian(character: char) -> bool {
+    matches!(u32::from(character),
+        0x1100..=0x11FF
+        | 0x2E80..=0x9FFF
+        | 0xA960..=0xA97F
+        | 0xAC00..=0xD7FF
+        | 0xE000..=0xFAFF
+        | 0xFE10..=0xFE6F
+        | 0xFF00..=0xFFEF
+        | 0x1F100..=0x1F2FF
+        | 0x20000..=0x3FFFF)
+        || (is_wide_symbol(character) && !matches!(character, '\u{2010}'..='\u{2015}'))
+}
+
+/// How tall a line of one font is, and how far below its top the baseline
+/// sits, as shares of the font size: the font's own ascent and descent, with
+/// the three tenths more that Word gives East Asian fonts.
+pub(crate) fn line_of(font_family: &str) -> (f64, f64) {
+    let name = plain_name(font_family.split(',').next().unwrap_or_default());
+    match name.as_str() {
+        "calibri" | "calibrilight" | "carlito" => (1.2207, 0.952),
+        "timesnewroman" | "times" | "liberationserif" => (1.149, 0.891),
+        "cambria" | "cambriamath" | "caladea" => (1.172, 0.95),
+        "century" | "centuryschoolbook" => (1.2, 0.986),
+        "couriernew" | "courier" | "liberationmono" => (1.133, 0.833),
+        "segoeui" => (1.33, 1.079),
+        _ if name.starts_with("meiryo") || name.starts_with("メイリオ") => (1.95, 1.285),
+        _ if name.starts_with('游') || name.starts_with("yu") => (1.7, 1.2),
+        _ if is_japanese(&name) => (1.3, 1.009),
+        _ => (1.15, 0.905),
+    }
+}
+
+/// Whether a font, by its [`plain_name`], is a Japanese one.
+fn is_japanese(name: &str) -> bool {
+    [
+        "明朝",
+        "ゴシック",
+        "mincho",
+        "gothic",
+        "メイリオ",
+        "meiryo",
+        "ヒラギノ",
+        "hiragino",
+        "教科書",
+        "楷書",
+        "行書",
+        "ポップ",
+        "角ゴ",
+        "丸ゴ",
+        "notosanscjk",
+        "notoserifcjk",
+        "sourcehan",
+        "源ノ",
+        "小塚",
+    ]
+    .iter()
+    .any(|part| name.contains(part))
+        && ![
+            "centurygothic",
+            "franklingothic",
+            "lettergothic",
+            "newsgothic",
+        ]
+        .iter()
+        .any(|part| name.contains(part))
+        || name.starts_with("hg")
+        || name.starts_with("biz")
+}
+
+/// A font name in lower case, without spaces, quotes and full-width letters.
+fn plain_name(name: &str) -> String {
+    name.trim()
         .trim_matches(['\'', '"'])
         .chars()
         .filter(|character| !character.is_whitespace())
@@ -140,15 +316,32 @@ fn metrics(name: &str) -> Option<Metrics> {
             _ => character,
         })
         .collect::<String>()
-        .to_lowercase();
+        .to_lowercase()
+        .replace("ｺﾞｼｯｸ", "ゴシック")
+}
+
+/// The metrics of one font name, if it is one of those known here.
+fn metrics(name: &str) -> Option<Metrics> {
+    let name = plain_name(name);
     Some(match name.as_str() {
-        "mspゴシック" | "mspgothic" | "ms-pgothic" => Metrics::Proportional(&P_GOTHIC),
+        "mspゴシック" | "mspgothic" | "ms-pgothic" | "msuigothic" => {
+            Metrics::Proportional(&P_GOTHIC)
+        }
         "msp明朝" | "mspmincho" | "ms-pmincho" => Metrics::Proportional(&P_MINCHO),
         "msゴシック" | "msgothic" | "ms-gothic" | "ms明朝" | "msmincho" | "ms-mincho" => {
             Metrics::Fixed
         }
         "meiryo" | "メイリオ" | "meiryoui" => Metrics::Latin(&MEIRYO_WIDTHS),
+        "arial" | "helvetica" | "liberationsans" => Metrics::Letters(0),
+        "timesnewroman" | "times" | "liberationserif" => Metrics::Letters(1),
+        "calibri" | "calibrilight" | "carlito" => Metrics::Letters(2),
+        "cambria" | "cambriamath" | "caladea" => Metrics::Letters(3),
+        "century" | "centuryschoolbook" => Metrics::Letters(4),
+        "couriernew" | "courier" | "liberationmono" => Metrics::Typewriter,
         _ if name.starts_with("hgp") => Metrics::Proportional(&HGP),
+        _ if name.starts_with('游') || name.starts_with("yu") || is_japanese(&name) => {
+            Metrics::Japanese
+        }
         _ => return None,
     })
 }
@@ -159,16 +352,26 @@ fn metrics(name: &str) -> Option<Metrics> {
 pub(crate) struct FontMetrics {
     latin: Option<Metrics>,
     japanese: Option<Metrics>,
+    bold: bool,
 }
 
 impl FontMetrics {
     pub(crate) fn of(font_family: &str) -> Self {
         let mut names = font_family.split(',').map(metrics);
         let latin = names.next().flatten();
+        let western = |font: &Metrics| matches!(font, Metrics::Letters(_) | Metrics::Typewriter);
         Self {
             latin,
-            japanese: latin.or_else(|| names.flatten().next()),
+            japanese: latin
+                .filter(|font| !western(font))
+                .or_else(|| names.flatten().find(|font| !western(font))),
+            bold: false,
         }
+    }
+
+    /// The widths of the bold face, where they differ.
+    pub(crate) fn bold(self, bold: bool) -> Self {
+        Self { bold, ..self }
     }
 
     /// The advance of `character` as a share of the font size.
@@ -180,6 +383,14 @@ impl FontMetrics {
         let ascii = character.is_ascii();
         match if ascii { self.latin } else { self.japanese } {
             Some(Metrics::Fixed) if ascii => 0.5,
+            Some(Metrics::Typewriter) if ascii => 0.6,
+            Some(Metrics::Letters(font)) if ascii => {
+                let index = (character as usize).saturating_sub(0x20);
+                LATIN[font][usize::from(self.bold)]
+                    .get(index)
+                    .copied()
+                    .unwrap_or(general)
+            }
             Some(Metrics::Proportional(widths) | Metrics::Latin(widths)) if ascii => {
                 let space = if character == ' ' { 0.32 } else { general };
                 widths.get(&character).copied().unwrap_or(space)
@@ -192,6 +403,7 @@ impl FontMetrics {
                     general
                 }
             }),
+            Some(_) if is_wide_symbol(character) => 1.0,
             _ => general,
         }
     }
