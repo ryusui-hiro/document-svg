@@ -85,6 +85,11 @@ pub(crate) fn theme_colors(
 }
 
 impl Theme {
+    /// The colours under their names in the theme, `accent1` and so on.
+    pub(crate) fn colors(&self) -> &HashMap<String, String> {
+        &self.colors
+    }
+
     pub(crate) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut theme = Self {
             format: FormatScheme::parse(xml, max_events)?,
