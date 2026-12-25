@@ -66,7 +66,7 @@ than its input shows up as a step that grows faster than the last.
 | content operatorのoperand数・型 | 固定数のoperandを取るoperatorは、多すぎれば後ろのoperandを使い、足りないか型が違えばそのoperatorだけを飛ばして警告（poppler・pdf.jsと同じ。popplerは足りない場合にstreamの残りも描かないが、docsvgはpdf.jsと同様に続ける） |
 | CTM、q/Q、Form XObject、Form BBox | 対応 |
 | nested clip intersection | 親clipから順にSVG groupへ適用 |
-| DeviceGray/RGB/CMYK、CalGray/CalRGB/Lab | 対応 |
+| DeviceGray/RGB/CMYK、CalGray/CalRGB/Lab | 対応。CMYKは、SWOPインクの実測色16色の間を補間してRGBにする（ICC変換はしない）。黒インクだけの色は無彩色のまま |
 | Indexed、ICCBased、Separation、DeviceNとtint transform | path、shading、画像で対応 |
 | 1/2/4/8/16-bit packed image、Decode、ImageMask stencil | row paddingを含め8-bit PNGへ正規化。Indexedの既定Decodeは`[0 2^bpc-1]`（sampleをそのままindexにする）。dataが寸法に足りなければpoppler同様に0xFFで埋めて、ある行を描き警告（埋めるのは16 MiBまで。それを超えれば従来どおり省略）。SMaskの`/Matte`（preblendされた色）は、mask側の色成分数が画像と同じならmatteを割り戻す。stencilは現在fill色のRGBAとして対応。画像の`/Mask`はexplicit stencil mask stream（1で切り抜き、寸法が違えばSMaskと同じく共通格子へresample）とcolor-key array（全成分が範囲内のpixelを透明化）をalphaとして適用。`/SMask`があれば`/Mask`は無視 |
 | JPEG、JPX、Flate画像 | 対応。JPEG圧縮SMaskはbounded grayscale alphaへdecode。JPXは非subsampled・符号なし・均一精度の1/3 channel grayscale/RGB/CalGray/CalRGB画像（1–16 bit）をdimension/precision検査後にPNG化。`/SMaskInData 1`の単一embedded alphaはPNG透明度へ保持し、`2`ではparent image dictionaryの`/Matte`を使うDeviceGray/DeviceRGB/CalGray/CalRGBのpreblended sampleをunblendします。未指定/`0`ではembedded alphaを無視。別streamの`/SMask`はDeviceGrayの単純な画像maskに限り、`Matte`なし・nested maskなし・size上限内ならdecodeし、異なるmask寸法は共通pixel格子へnearest-neighbor resample。`/Mask` explicit mask、未対応のMatte/color space、`SMaskInData`と外部`/SMask`の併用はwarning付きで元のJPEG 2000 dataを埋め込み、SVGではPDF-level maskが失われる場合があります。raw codestream fallbackは`image/j2c`、boxed JP2は`image/jp2`を指定。`/BitsPerComponent` dictionary値ではなくcodestream精度を使う。JPX decode上限: base/mask各20M pixels、128 MiB decoded sample planes、64 MiB normalized/PNG、mask込みの出力格子も制限。仕様: [ISO 32000-1:2008 §7.4.9, §8.9.5.2, §11.6.5.3](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf), [IANA image/j2c](https://www.iana.org/assignments/media-types/image/j2c) |
@@ -90,7 +90,7 @@ than its input shows up as a step that grows faster than the last.
 | Function Type 0/2/3/4 | sampled multilinear、exponential、stitching、calculator stack machineに対応。exponentialはDomainでclipした入力そのものに`x^N`を適用（Domainで0–1へ正規化しない） |
 | Function shading Type 1 | 2入力fieldを適応vector cellへ分割 |
 | axial/radial shading | containedはSVG gradient、noncontainedは逆変換scalar fieldの適応vector cell。始点と終点が同じaxial shadingは、Extendがあれば開始色で塗り、無ければ描かない（poppler/pdf.jsと同じ） |
-| free-form/lattice Gouraud mesh Type 4/5 | shared component Decode rangeを復元し、shadingごと最大3,000・page全体50,000の適応micro-triangle tessellation。`/Function`付きmesh（Type 4–7）は頂点ごとの媒介変数tを補間して関数で色にする。`sh`は`/BBox`でclipし、`/Background`は使わない |
+| free-form/lattice Gouraud mesh Type 4/5 | shared component Decode rangeを復元し、shadingごと3,000個を目安に細分する適応micro-triangle tessellation。それより多い三角形を持つmeshはそのまま描き、page全体で50,000を超えた分は描かずwarningを出す。`/Function`付きmesh（Type 4–7）は頂点ごとの媒介変数tを補間して関数で色にする。`sh`は`/BBox`でclipし、`/Background`は使わない |
 | Coons/tensor patch mesh Type 6/7 | patch reuse、bicubic評価、shadingごと最大3,000・page全体50,000の適応micro-triangle tessellation |
 | Shading PatternType 2 | Matrix、BBox、Background、Extend、page alphaを保つgradient paint。fill/stroke/textに対応 |
 | Tiling PatternType 1 | colored/uncolored、BBox、XStep/YStep、Matrix、pattern-local resource、CTM variantをSVG patternとして対応。SVG pattern tileは常に原点から置き、BBoxの角は`patternTransform`へ移す（tileの`x`/`y`に対する中身の位置はブラウザとlibrsvgで異なるため） |

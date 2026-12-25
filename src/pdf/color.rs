@@ -197,15 +197,41 @@ pub(super) fn default_rgb_components(components: &[f64]) -> [f64; 3] {
 }
 
 fn cmyk_components_to_rgb(components: &[f64]) -> [f64; 3] {
-    let cyan = components.first().copied().unwrap_or(0.0);
-    let magenta = components.get(1).copied().unwrap_or(0.0);
-    let yellow = components.get(2).copied().unwrap_or(0.0);
-    let black = components.get(3).copied().unwrap_or(0.0);
-    [
-        1.0 - (cyan + black).min(1.0),
-        1.0 - (magenta + black).min(1.0),
-        1.0 - (yellow + black).min(1.0),
-    ]
+    let ink = |index: usize| components.get(index).copied().unwrap_or(0.0);
+    ink_to_rgb([ink(0), ink(1), ink(2), ink(3)])
+}
+
+/// What the four printing inks look like together on a screen. Each corner
+/// is a full coat of some of them, by the measured colours of the SWOP inks
+/// that poppler uses too, and an ink between none and full mixes its corners.
+/// Adding the inks up instead gave a cyan of #00FFFF, which no press prints
+/// and no viewer shows (Acrobat: #00ADEF). Black and the greys made with
+/// black alone stay neutral, so that black text is #000000.
+pub(super) fn ink_to_rgb(inks: [f64; 4]) -> [f64; 3] {
+    // Red, green and blue of paper, yellow, magenta, red (magenta and
+    // yellow), cyan, green, blue and all three.
+    const COLORED: [[f64; 3]; 8] = [
+        [1.0, 1.0, 1.0],
+        [1.0, 0.949, 0.0],
+        [0.9255, 0.0, 0.549],
+        [0.9294, 0.1098, 0.1412],
+        [0.0, 0.6784, 0.9373],
+        [0.0, 0.651, 0.3137],
+        [0.1804, 0.1922, 0.5725],
+        [0.2118, 0.2119, 0.2235],
+    ];
+    let [cyan, magenta, yellow, black] = inks.map(|ink| ink.clamp(0.0, 1.0));
+    let mut rgb = [0.0; 3];
+    for (corner, color) in COLORED.iter().enumerate() {
+        let part = |ink: f64, on: bool| if on { ink } else { 1.0 - ink };
+        let weight = part(cyan, corner & 4 != 0)
+            * part(magenta, corner & 2 != 0)
+            * part(yellow, corner & 1 != 0);
+        for (channel, value) in rgb.iter_mut().zip(color) {
+            *channel += weight * value;
+        }
+    }
+    rgb.map(|channel| (channel * (1.0 - black)).clamp(0.0, 1.0))
 }
 
 /// A single-ink image has at most 256 distinct normalized samples. Reuse

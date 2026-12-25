@@ -3,6 +3,7 @@
 //! turning the glyphs of TrueType, OpenType, CFF, Type 1 and Type 3 fonts
 //! into SVG outlines.
 
+use crate::pdf::content::decoded_content;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -1108,7 +1109,7 @@ fn build_font_decoder(
                 .get_deref(key, document)
                 .and_then(Object::as_stream)
                 .ok()
-                .and_then(|stream| stream.decompressed_content_with_limit(content_limit).ok())
+                .and_then(|stream| decoded_content(stream, content_limit).ok())
         })
         .map(Arc::<[u8]>::from)
     });
@@ -1127,7 +1128,7 @@ fn build_font_decoder(
         .get_deref(b"ToUnicode", document)
         .and_then(Object::as_stream)
         .ok()
-        .and_then(|stream| stream.decompressed_content_with_limit(content_limit).ok())
+        .and_then(|stream| decoded_content(stream, content_limit).ok())
         .map(|bytes| parse_to_unicode_cmap(&bytes))
         .unwrap_or_default();
     if unicode_map.is_empty() && subtype != b"Type0" {
@@ -1244,7 +1245,7 @@ fn build_font_decoder(
                 .and_then(|object| object.as_dict().ok())
                 .and_then(|descendant| descendant.get_deref(b"CIDToGIDMap", document).ok())
                 .and_then(|object| Object::as_stream(object).ok())
-                .and_then(|stream| stream.decompressed_content_with_limit(content_limit).ok())
+                .and_then(|stream| decoded_content(stream, content_limit).ok())
                 .map(Arc::<[u8]>::from)
         })
         .flatten();

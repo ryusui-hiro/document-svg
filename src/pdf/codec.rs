@@ -3,6 +3,7 @@
 //! damaged Group 3 rows, JBIG2, JPEG content, colour-key masks and soft
 //! masks with their transfer functions.
 
+use crate::pdf::content::decoded_content;
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, Stream};
 
@@ -697,7 +698,7 @@ pub(super) fn decode_jbig2_image(
     let globals = stream_filter_parameters(document, stream, b"JBIG2Decode")
         .and_then(|parameters| parameters.get_deref(b"JBIG2Globals", document).ok())
         .and_then(|object| object.as_stream().ok())
-        .and_then(|globals| globals.decompressed_content_with_limit(content_limit).ok());
+        .and_then(|globals| decoded_content(globals, content_limit).ok());
     let image = hayro_jbig2::Image::new_embedded(&data, globals.as_deref()).ok()?;
     let (page_width, page_height) = (image.width() as usize, image.height() as usize);
     // hayro-jbig2 keeps the page as a packed bitmap and emits one byte per
@@ -751,7 +752,7 @@ pub(super) fn image_codec_content(stream: &Stream, content_limit: usize) -> Resu
                 .collect(),
         ),
     );
-    Ok(leading.decompressed_content_with_limit(content_limit)?)
+    Ok(decoded_content(&leading, content_limit)?)
 }
 
 pub(super) fn decode_pdf_jpeg_content(
@@ -881,6 +882,21 @@ pub(super) fn decode_soft_mask_content(
     content_limit: usize,
 ) -> Result<Vec<u8>> {
     let filters = mask.filters().unwrap_or_default();
+    if filters.iter().any(|filter| *filter == b"CCITTFaxDecode") {
+        return ccitt_spec_from_stream(mask, expected_width, expected_height)
+            .decode_ccitt(&image_codec_content(mask, content_limit)?)
+            .ok_or_else(|| Error::InvalidInput("cannot decode PDF CCITT mask".into()));
+    }
+    if filters.iter().any(|filter| *filter == b"JBIG2Decode") {
+        return decode_jbig2_image(
+            document,
+            mask,
+            expected_width,
+            expected_height,
+            content_limit,
+        )
+        .ok_or_else(|| Error::InvalidInput("cannot decode PDF JBIG2 mask".into()));
+    }
     if !filters.iter().any(|filter| *filter == b"DCTDecode") {
         return decode_predicted_content(document, mask, content_limit);
     }
