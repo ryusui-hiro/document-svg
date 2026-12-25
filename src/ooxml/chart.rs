@@ -11,6 +11,9 @@ use crate::ooxml::{attribute, decode_xml_reference, local_name};
 mod axes;
 mod labels;
 mod radar;
+mod solid;
+
+use solid::{BarShape, ChartView};
 
 const MAX_CHART_CACHE_SLOTS: usize = 1_000_000;
 
@@ -26,6 +29,7 @@ pub(crate) enum ChartKind {
     Bubble,
     Radar,
     Stock,
+    Surface,
     Unsupported,
 }
 
@@ -55,6 +59,12 @@ pub(crate) struct ChartSeries {
     /// than `none`.
     pub markers: bool,
     pub labels: DataLabels,
+    /// `c:shape` of a 3-D column, where the series has its own.
+    pub shape: Option<BarShape>,
+    /// `c:explosion`: how far the slices, or single ones, are pulled out, as
+    /// a share of the radius.
+    pub explosion: f64,
+    pub point_explosion: HashMap<usize, f64>,
 }
 
 /// Which parts of each point a data label shows (`c:dLbls`).
@@ -76,7 +86,7 @@ impl DataLabels {
 
 /// One plot type inside a chart's plot area. A combination chart has more
 /// than one, each with its own axes.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct ChartGroup {
     pub kind: ChartKind,
     pub horizontal_bars: bool,
@@ -90,6 +100,41 @@ pub(crate) struct ChartGroup {
     /// `c:axId` in order: the category (or X) axis, then the value axis.
     pub axis_ids: Vec<String>,
     pub labels: DataLabels,
+    /// The chart has depth: `bar3DChart` and the like.
+    pub solid: bool,
+    /// `<c:grouping val="standard"/>`: the series of a 3-D chart stand
+    /// behind one another.
+    pub in_rows: bool,
+    /// `c:gapWidth` and `c:gapDepth`, as shares of a column's own size.
+    pub gap_width: f64,
+    pub gap_depth: f64,
+    pub shape: BarShape,
+    /// `<c:wireframe val="1"/>` of a surface.
+    pub wireframe: bool,
+    /// The colours a surface sets for its bands (`c:bandFmt`).
+    pub bands: HashMap<usize, String>,
+}
+
+impl Default for ChartGroup {
+    fn default() -> Self {
+        Self {
+            kind: ChartKind::default(),
+            horizontal_bars: false,
+            grouping: BarGrouping::default(),
+            scatter_style: ScatterStyle::default(),
+            filled: false,
+            vary_colors: false,
+            axis_ids: Vec::new(),
+            labels: DataLabels::default(),
+            solid: false,
+            in_rows: false,
+            gap_width: 1.5,
+            gap_depth: 1.5,
+            shape: BarShape::default(),
+            wireframe: false,
+            bands: HashMap::new(),
+        }
+    }
 }
 
 /// A `c:catAx`, `c:dateAx` or `c:valAx`.
@@ -178,6 +223,8 @@ pub(crate) struct ChartData {
     pub groups: Vec<ChartGroup>,
     pub axes: Vec<ChartAxis>,
     pub text: ChartTextSizes,
+    /// `c:view3D`, for the plot types with depth.
+    pub view: ChartView,
     /// Settings a combination chart passes to the renderer of each group.
     pub(crate) hints: RenderHints,
 }
@@ -256,6 +303,7 @@ pub(crate) fn parse_chart(
     // The colour being read, with the number of open elements around it.
     let mut color = None::<(usize, String)>;
     let mut point = None::<usize>;
+    let mut band = None::<usize>;
     let mut formula = None::<Capture>;
     let mut axis = None::<ChartAxis>;
     let mut series = None::<ChartSeries>;
@@ -284,14 +332,7 @@ pub(crate) fn parse_chart(
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 match name.as_str() {
-                    other if chart_kind(other).is_some() => register_chart_group(
-                        &mut chart,
-                        chart_kind(other).unwrap_or(ChartKind::Unsupported),
-                    ),
-                    other if other.ends_with("Chart") => {
-                        chart.not_drawn = other.into();
-                        register_chart_group(&mut chart, ChartKind::Unsupported)
-                    }
+                    other if other.ends_with("Chart") => register_chart_group(&mut chart, other),
                     "catAx" | "dateAx" | "serAx" | "valAx" => {
                         axis = Some(ChartAxis {
                             tick_labels: true,
@@ -373,11 +414,7 @@ pub(crate) fn parse_chart(
             }
             Event::Empty(start) if local_name(start.name().as_ref()).ends_with(b"Chart") => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                let kind = chart_kind(&name).unwrap_or(ChartKind::Unsupported);
-                if kind == ChartKind::Unsupported {
-                    chart.not_drawn = name;
-                }
-                register_chart_group(&mut chart, kind);
+                register_chart_group(&mut chart, &name);
             }
             // `<c:barDir val="bar"/>` is self-closing, so it never arrives as a
             // start event.
@@ -401,6 +438,7 @@ pub(crate) fn parse_chart(
                 }
                 if let Some(group) = chart.groups.last_mut() {
                     group.grouping = grouping;
+                    group.in_rows = attribute(&start, b"val").as_deref() == Some("standard");
                 }
             }
             Event::Empty(start) if local_name(start.name().as_ref()) == b"scatterStyle" => {
@@ -461,6 +499,23 @@ pub(crate) fn parse_chart(
                 }
             }
             Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"idx"
+                    && stack.last().is_some_and(|parent| parent == "bandFmt") =>
+            {
+                band = attribute(&start, b"val")
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .filter(|index| *index < max_events);
+            }
+            Event::Empty(start)
+                if series.is_none()
+                    && band.is_some()
+                    && matches!(local_name(start.name().as_ref()), b"srgbClr" | b"schemeClr") =>
+            {
+                if let Some(color) = color_value(&start, theme) {
+                    apply_band_color(&mut chart, &stack, band, color);
+                }
+            }
+            Event::Empty(start)
                 if series.is_some()
                     && matches!(local_name(start.name().as_ref()), b"srgbClr" | b"schemeClr") =>
             {
@@ -485,6 +540,34 @@ pub(crate) fn parse_chart(
                 point = attribute(&start, b"val")
                     .and_then(|value| value.parse::<usize>().ok())
                     .filter(|index| *index < max_events);
+            }
+            Event::Empty(start) if local_name(start.name().as_ref()) == b"explosion" => {
+                let share = attribute(&start, b"val")
+                    .and_then(|value| value.parse::<f64>().ok())
+                    .filter(|value| value.is_finite())
+                    .map_or(0.0, |value| (value / 100.0).clamp(0.0, 4.0));
+                if let Some(series) = series.as_mut() {
+                    if stack.last().is_some_and(|parent| parent == "dPt") {
+                        if let Some(point) = point {
+                            series.point_explosion.insert(point, share);
+                        }
+                    } else {
+                        series.explosion = share;
+                    }
+                }
+            }
+            Event::Empty(start) if stack.last().is_some_and(|parent| parent == "view3D") => {
+                read_view(&mut chart.view, &start);
+            }
+            Event::Empty(start)
+                if matches!(
+                    local_name(start.name().as_ref()),
+                    b"gapWidth" | b"gapDepth" | b"shape" | b"wireframe"
+                ) && stack
+                    .last()
+                    .is_some_and(|parent| parent.ends_with("Chart") || parent == "ser") =>
+            {
+                read_solid_setting(chart.groups.last_mut(), series.as_mut(), &start);
             }
             Event::Empty(start) if local_name(start.name().as_ref()) == b"varyColors" => {
                 if let Some(group) = chart.groups.last_mut() {
@@ -611,11 +694,16 @@ pub(crate) fn parse_chart(
                     point_index = None;
                 } else if name == b"dPt" {
                     point = None;
+                } else if name == b"bandFmt" {
+                    band = None;
                 } else if let Some((_, color)) =
                     color.take_if(|(depth, _)| *depth + 1 == stack.len())
                 {
+                    let path = &stack[..stack.len() - 1];
                     if let Some(series) = series.as_mut() {
-                        apply_series_color(series, &stack[..stack.len() - 1], point, color);
+                        apply_series_color(series, path, point, color);
+                    } else {
+                        apply_band_color(&mut chart, path, band, color);
                     }
                 } else if name == b"ser"
                     && let Some(series) = series.take()
@@ -635,6 +723,10 @@ pub(crate) fn parse_chart(
             _ => {}
         }
         buffer.clear();
+    }
+    if chart.kind == ChartKind::Pie && chart.groups.iter().any(|group| group.solid) {
+        // A 3-D pie is turned by its view.
+        chart.first_slice_angle = chart.view.turn.unwrap_or(0.0);
     }
     show_numbered_categories(&mut chart, date_1904);
     Ok(chart)
@@ -732,6 +824,7 @@ fn chart_kind(name: &str) -> Option<ChartKind> {
         "bubbleChart" => Some(ChartKind::Bubble),
         "radarChart" => Some(ChartKind::Radar),
         "stockChart" => Some(ChartKind::Stock),
+        "surfaceChart" | "surface3DChart" => Some(ChartKind::Surface),
         _ => None,
     }
 }
@@ -740,9 +833,16 @@ fn xml_true(value: &str) -> bool {
     matches!(value, "1" | "true")
 }
 
-fn register_chart_group(chart: &mut ChartData, kind: ChartKind) {
+fn register_chart_group(chart: &mut ChartData, name: &str) {
+    let kind = chart_kind(name).unwrap_or(ChartKind::Unsupported);
+    if kind == ChartKind::Unsupported {
+        chart.not_drawn = name.into();
+    }
+    let solid = name.ends_with("3DChart");
     chart.groups.push(ChartGroup {
         kind,
+        solid,
+        in_rows: solid && kind != ChartKind::Bar,
         ..ChartGroup::default()
     });
     let first = chart.groups[0].kind;
@@ -833,6 +933,75 @@ fn apply_series_color(
             }
         }
         _ => {}
+    }
+}
+
+/// The colour of a surface's band: its fill, or its line in a net.
+fn apply_band_color(chart: &mut ChartData, stack: &[String], band: Option<usize>, color: String) {
+    let Some(position) = stack.iter().rposition(|item| item == "bandFmt") else {
+        return;
+    };
+    let path = stack[position + 1..]
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    let (Some(group), Some(band)) = (chart.groups.last_mut(), band) else {
+        return;
+    };
+    match path.as_slice() {
+        ["spPr", "solidFill"] => {
+            group.bands.insert(band, color);
+        }
+        ["spPr", "ln", "solidFill"] if group.wireframe => {
+            group.bands.entry(band).or_insert(color);
+        }
+        _ => {}
+    }
+}
+
+fn read_view(view: &mut ChartView, start: &quick_xml::events::BytesStart<'_>) {
+    let value = attribute(start, b"val");
+    let number = value
+        .as_deref()
+        .and_then(|value| value.trim_end_matches('%').parse::<f64>().ok())
+        .filter(|value| value.is_finite());
+    match (local_name(start.name().as_ref()), number) {
+        (b"rotX", Some(value)) => view.tip = Some(value.clamp(-90.0, 90.0)),
+        (b"rotY", Some(value)) => view.turn = Some(value.rem_euclid(360.0)),
+        (b"perspective", Some(value)) => view.angle = (value / 2.0).clamp(0.0, 120.0),
+        (b"hPercent", Some(value)) => view.height = Some((value / 100.0).clamp(0.05, 5.0)),
+        (b"depthPercent", Some(value)) => view.depth = (value / 100.0).clamp(0.2, 20.0),
+        (b"rAngAx", _) => view.right_angles = value.as_deref().is_none_or(xml_true),
+        _ => {}
+    }
+}
+
+/// The settings of a 3-D column chart or a surface.
+fn read_solid_setting(
+    group: Option<&mut ChartGroup>,
+    series: Option<&mut ChartSeries>,
+    start: &quick_xml::events::BytesStart<'_>,
+) {
+    let value = attribute(start, b"val");
+    let gap = value
+        .as_deref()
+        .and_then(|value| value.trim_end_matches('%').parse::<f64>().ok())
+        .filter(|value| (0.0..=500.0).contains(value))
+        .map_or(1.5, |value| value / 100.0);
+    let name = start.name();
+    let name = local_name(name.as_ref());
+    if let Some(series) = series {
+        if name == b"shape" {
+            series.shape = value.as_deref().map(BarShape::parse);
+        }
+    } else if let Some(group) = group {
+        match name {
+            b"gapWidth" => group.gap_width = gap,
+            b"gapDepth" => group.gap_depth = gap,
+            b"shape" => group.shape = BarShape::parse(value.as_deref().unwrap_or_default()),
+            b"wireframe" => group.wireframe = value.as_deref().is_none_or(xml_true),
+            _ => {}
+        }
     }
 }
 
@@ -1078,7 +1247,19 @@ pub(crate) fn render_chart(
 fn enlarge(node: &mut Node, scale: f64) {
     match node {
         // Lines keep the width they were given.
-        Node::Path { d, .. } => *d = enlarged_path(d, scale),
+        Node::Path { d, fill, .. } => {
+            *d = enlarged_path(d, scale);
+            if let Paint::LinearGradient(gradient) = fill {
+                for place in [
+                    &mut gradient.x1,
+                    &mut gradient.y1,
+                    &mut gradient.x2,
+                    &mut gradient.y2,
+                ] {
+                    *place *= scale;
+                }
+            }
+        }
         Node::Text {
             x,
             y,
@@ -1244,6 +1425,8 @@ fn lay_out_chart(
     let plot = if chart.kind == ChartKind::Radar {
         radar::render_radar(chart, inner, id_prefix, &mut nodes);
         inner
+    } else if solid::draws(chart) {
+        solid::render(chart, inner, id_prefix, &mut nodes)
     } else {
         axes::render_cartesian(chart, inner, id_prefix, &mut nodes)
     };
@@ -1331,6 +1514,17 @@ fn legend_labels(chart: &ChartData) -> Vec<(String, String)> {
                     .collect()
             })
             .unwrap_or_default();
+    }
+    if chart.kind == ChartKind::Surface {
+        let mut bands = solid::band_labels(chart);
+        // Down the side the highest band is on top.
+        if matches!(
+            chart.legend_position,
+            LegendPosition::Right | LegendPosition::TopRight | LegendPosition::Left
+        ) {
+            bands.reverse();
+        }
+        return bands;
     }
     chart
         .series
@@ -2272,21 +2466,47 @@ fn render_pie(
     let doughnut = chart.kind == ChartKind::Doughnut;
     // A doughnut has a ring for each series, the first one inside.
     let rings = if doughnut { chart.series.len() } else { 1 };
-    let (center_x, center_y) = (x + width / 2.0, y + height / 2.0);
-    let outer = width.min(height) * 0.45;
+    // A 3-D pie is a disc seen from the front: lower than it is wide, and
+    // with an edge below it.
+    let solid = !doughnut && chart.groups.first().is_some_and(|group| group.solid);
+    let (flat, edge) = if solid {
+        let (sin, cos) = chart
+            .view
+            .tip
+            .unwrap_or(30.0)
+            .clamp(10.0, 90.0)
+            .to_radians()
+            .sin_cos();
+        let height = chart.view.height.unwrap_or(1.0).min(2.0);
+        (sin, cos * 0.3 * height)
+    } else {
+        (1.0, 0.0)
+    };
+    let pulled = |series: &ChartSeries, index: usize| {
+        series
+            .point_explosion
+            .get(&index)
+            .copied()
+            .unwrap_or(series.explosion)
+    };
+    // The outermost slices still end inside the chart.
+    let reach = 1.0
+        + chart
+            .series
+            .iter()
+            .skip(rings.saturating_sub(1))
+            .take(1)
+            .flat_map(|series| (0..series.values.len()).map(|index| pulled(series, index)))
+            .fold(0.0, f64::max);
+    let outer = (width * 0.45).min(height * 0.9 / (2.0 * flat + edge)) / reach;
+    let edge = edge * outer;
+    let (middle_x, middle_y) = (x + width / 2.0, y + (height - edge) / 2.0);
     let hole = if doughnut {
         outer * f64::from(chart.doughnut_hole_percent.unwrap_or(75)) / 100.0
     } else {
         0.0
     };
     let ring_width = (outer - hole) / rings.max(1) as f64;
-    let at = |radius: f64, angle: f64| {
-        format!(
-            "{} {}",
-            number(center_x + radius * angle.cos()),
-            number(center_y + radius * angle.sin())
-        )
-    };
     let mut label_nodes = Vec::new();
     for (ring, series) in chart.series.iter().take(rings).enumerate() {
         let total = series
@@ -2315,18 +2535,46 @@ fn render_pie(
                 .unwrap_or_default()
         };
         let mut start_angle = chart.first_slice_angle.to_radians() - std::f64::consts::FRAC_PI_2;
+        let mut slices = Vec::new();
         for (index, value) in series.values.iter().enumerate() {
             let Some(value) = value else { continue };
             let sweep = value.max(0.0) / total * std::f64::consts::TAU;
-            let end_angle = start_angle + sweep;
-            let middle = start_angle + sweep / 2.0;
+            slices.push((index, value.max(0.0), start_angle, start_angle + sweep));
+            start_angle += sweep;
+        }
+        if solid {
+            // The slices behind are drawn before those in front of them.
+            slices.sort_by(|a, b| {
+                let down =
+                    |(_, _, start, end): &(usize, f64, f64, f64)| ((start + end) / 2.0).sin();
+                down(a).total_cmp(&down(b))
+            });
+        }
+        // Unless they are pulled apart, slices hide each other's cut sides.
+        let mut tops = Vec::new();
+        for (index, value, start_angle, end_angle) in slices {
+            let middle = (start_angle + end_angle) / 2.0;
+            let out = match ring + 1 == rings {
+                true => pulled(series, index) * outer,
+                false => 0.0,
+            };
+            let center_x = middle_x + out * middle.cos();
+            let center_y = middle_y + out * middle.sin() * flat;
+            let at_level = |radius: f64, angle: f64, down: f64| {
+                format!(
+                    "{} {}",
+                    number(center_x + radius * angle.cos()),
+                    number(center_y + radius * angle.sin() * flat + down)
+                )
+            };
+            let at = |radius: f64, angle: f64| at_level(radius, angle, 0.0);
             // Two arcs, since one cannot come back to where it starts, as
             // that of a slice of 100% does.
             let arc = |radius: f64, from: f64, middle: f64, to: f64| {
-                let radius_text = number(radius);
+                let radii = format!("{} {}", number(radius), number(radius * flat));
                 let sweep = usize::from(to >= from);
                 format!(
-                    "A {radius_text} {radius_text} 0 0 {sweep} {} A {radius_text} {radius_text} 0 0 {sweep} {}",
+                    "A {radii} 0 0 {sweep} {} A {radii} 0 0 {sweep} {}",
                     at(radius, middle),
                     at(radius, to)
                 )
@@ -2348,8 +2596,53 @@ fn render_pie(
                     arc(radius, start_angle, middle, end_angle)
                 )
             };
-            if let Some(text) =
-                axes::label_text(&labels, series, index, *value, Some(value.max(0.0) / total))
+            let color = point_color(chart, series, index);
+            if edge > 0.0 && end_angle > start_angle {
+                let dark = solid::darker(&color, 0.7);
+                let mut sides = Vec::new();
+                // The cut sides that look to the front.
+                if out > 0.0 {
+                    for (angle, seen) in [
+                        (start_angle, start_angle.cos() < 0.0),
+                        (end_angle, end_angle.cos() > 0.0),
+                    ] {
+                        if seen {
+                            sides.push(format!(
+                                "M {} L {} L {} L {} Z",
+                                at_level(0.0, angle, 0.0),
+                                at_level(radius, angle, 0.0),
+                                at_level(radius, angle, edge),
+                                at_level(0.0, angle, edge)
+                            ));
+                        }
+                    }
+                }
+                // The rim, where it is on the lower half of the disc.
+                for turn in [-1.0, 0.0, 1.0] {
+                    let from = start_angle.max(turn * std::f64::consts::TAU);
+                    let to = end_angle.min(turn * std::f64::consts::TAU + std::f64::consts::PI);
+                    if from < to {
+                        let radii = format!("{} {}", number(radius), number(radius * flat));
+                        sides.push(format!(
+                            "M {} A {radii} 0 0 1 {} L {} A {radii} 0 0 0 {} Z",
+                            at_level(radius, from, 0.0),
+                            at_level(radius, to, 0.0),
+                            at_level(radius, to, edge),
+                            at_level(radius, from, edge)
+                        ));
+                    }
+                }
+                if !sides.is_empty() {
+                    nodes.push(path_node(
+                        format!("{prefix}-slice-{index}-side"),
+                        sides.join(" "),
+                        Paint::solid(dark),
+                        Stroke::default(),
+                        "chart-slice-side",
+                    ));
+                }
+            }
+            if let Some(text) = axes::label_text(&labels, series, index, value, Some(value / total))
             {
                 // Inside the slice, two thirds of the way out, where Excel's
                 // best fit puts the label of a slice large enough to hold it,
@@ -2362,17 +2655,17 @@ fn render_pie(
                 label_nodes.push(text_node(
                     format!("{prefix}-slice-label-{index}"),
                     center_x + distance * middle.cos(),
-                    center_y + distance * middle.sin() + 2.5,
+                    center_y + distance * middle.sin() * flat + 2.5,
                     text,
                     7.0,
                     TextAnchor::Middle,
                     "chart-data-label",
                 ));
             }
-            nodes.push(path_node(
+            let top = path_node(
                 format!("{prefix}-slice-{index}"),
                 path,
-                Paint::solid(point_color(chart, series, index)),
+                Paint::solid(color),
                 Stroke {
                     paint: Paint::solid("#FFFFFF"),
                     width: 0.5,
@@ -2380,9 +2673,14 @@ fn render_pie(
                     ..Stroke::default()
                 },
                 "chart-slice",
-            ));
-            start_angle = end_angle;
+            );
+            if solid && out == 0.0 {
+                tops.push(top);
+            } else {
+                nodes.push(top);
+            }
         }
+        nodes.append(&mut tops);
     }
     nodes.append(&mut label_nodes);
 }
@@ -2824,7 +3122,7 @@ mod tests {
 
     #[test]
     fn a_chart_that_cannot_be_drawn_is_reported() {
-        let surface = chart("<c:surfaceChart/>", &HashMap::new());
-        assert!(surface.warning().unwrap().contains("surfaceChart"));
+        let unknown = chart("<c:laterChart/>", &HashMap::new());
+        assert!(unknown.warning().unwrap().contains("laterChart"));
     }
 }
