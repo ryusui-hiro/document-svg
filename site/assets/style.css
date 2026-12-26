@@ -11,6 +11,7 @@
   --tier-a: #1f8a4c;
   --tier-b: #b8860b;
   --tier-c: #b23b3b;
+  --tier-d: #5b6472;
   --code-bg: #0f1115;
   --code-fg: #e6e8ee;
   /* Callout colours: strong enough for the title text on the tinted box. */
@@ -38,6 +39,7 @@
     --tier-a: #4fd08a;
     --tier-b: #e0b23a;
     --tier-c: #ea7a7a;
+    --tier-d: #a3abba;
     --code-bg: #05070a;
     --code-fg: #e6e8ee;
     --note: #6ea8ff;
@@ -60,6 +62,7 @@
   --tier-a: #4fd08a;
   --tier-b: #e0b23a;
   --tier-c: #ea7a7a;
+  --tier-d: #a3abba;
   --code-bg: #05070a;
   --code-fg: #e6e8ee;
   --note: #6ea8ff;
@@ -150,7 +153,8 @@ a.plain { color: inherit; text-decoration: none; }
 
 /* --- hero --- */
 .hero {
-  padding: 3.5rem 0 2.5rem;
+  /* Block only: .wrap sets the side padding of the same element. */
+  padding-block: 3.5rem 2.5rem;
 }
 .eyebrow {
   display: inline-block;
@@ -296,6 +300,7 @@ section + section { border-top: 1px solid var(--border); }
 .tier-badge.A { background: var(--tier-a); }
 .tier-badge.B { background: var(--tier-b); }
 .tier-badge.C { background: var(--tier-c); }
+.tier-badge.D { background: var(--tier-d); }
 .tier-chip span { color: var(--fg-muted); }
 
 .table-scroll {
@@ -353,6 +358,7 @@ table.formats .cat-heading td {
 .tier-pill.A { background: var(--tier-a); }
 .tier-pill.B { background: var(--tier-b); }
 .tier-pill.C { background: var(--tier-c); }
+.tier-pill.D { background: var(--tier-d); }
 .tier-pill.none { background: transparent; color: var(--fg-muted); font-weight: 400; }
 .notes-cell { color: var(--fg-muted); max-width: 42ch; }
 

@@ -53,13 +53,13 @@ DOCX, XLSX, draw.io, DXF, G-code, STL, and several other native formats.
 2. One SVG per output page. A single `conversion.json` covers the whole job (all pages).
 3. Judge success from both the error result AND the warnings. No error does not mean "converted perfectly" — check `conversion.json` warnings (document-level) and each page's warnings (page-level). Present accordingly: `failed` / `needs_review` / `converted`.
 4. Only the crate root API is public: `convert_path`, `ConvertOptions`, `ConversionReport`/`PageReport`, `Error`/`Result`, plus the `ir` and `svg` modules for building custom SVG. Do not call internal `pdf`, `ooxml`, or `convert` modules directly.
-5. Do not raise the built-in safety limits (`max_input_bytes`, `max_zip_entry_bytes`, `max_pages`, `max_xml_events`) just to force a conversion to succeed on untrusted input — they bound memory and CPU use.
+5. Do not raise the built-in safety limits (`max_input_bytes`, `max_zip_entry_bytes`, `max_pages`, `max_xml_events`) just to force a conversion to succeed on untrusted input — they reduce memory and CPU use but do not cap memory, so also run untrusted input in a process with a memory limit.
 6. Use a fresh, empty output directory per conversion. The converter does not delete pre-existing or stale `page-*.svg` files in a directory you reuse.
 7. Reversing SVG into Office/CAD/draw.io preserves the visual result as an embedded vector image (or heuristic reconstruction), not the original semantic structure (paragraphs, cells, formulas) — unless the SVG carries embedded diagram source (draw.io's own "include a copy of my diagram", or this tool's `--embed-drawio-source`).
 
 ## Structured data for machines
 
-- https://ryusui-hiro.github.io/document-svg/assets/data/formats.json — every supported extension, forward/reverse support, fidelity tier (A/B/C), and a short note, in English/Japanese/Chinese.
+- https://ryusui-hiro.github.io/document-svg/assets/data/formats.json — every supported extension, forward/reverse support, fidelity tier (A/B/C/D; D is a summary of names and counts only), and a short note, in English/Japanese/Chinese.
 - https://ryusui-hiro.github.io/document-svg/assets/data/content.json — this site's own use-case descriptions and UI copy, in English/Japanese/Chinese, if you need the prose in a structured form instead of scraping HTML.
 
 ## Human documentation

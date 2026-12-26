@@ -1197,7 +1197,15 @@ impl Interpreter<'_, '_> {
                 .and_then(Object::as_i64)
                 .unwrap_or(height as i64)
                 .max(1) as usize;
-            let mask_bits = if stencil {
+            // The image codecs give a byte for each sample.
+            let mask_codec = mask.filters().is_ok_and(|filters| {
+                filters.iter().any(|filter| {
+                    matches!(*filter, b"DCTDecode" | b"CCITTFaxDecode" | b"JBIG2Decode")
+                })
+            });
+            let mask_bits = if mask_codec {
+                8
+            } else if stencil {
                 1
             } else {
                 mask.dict

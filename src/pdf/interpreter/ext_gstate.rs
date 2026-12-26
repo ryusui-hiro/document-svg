@@ -2,6 +2,7 @@
 //! entries of an ExtGState dictionary (line style, alpha, blend mode,
 //! transfer and font), and the soft mask an ExtGState installs.
 
+use crate::pdf::content::decoded_content;
 use std::rc::Rc;
 
 use lopdf::Object;
@@ -200,7 +201,7 @@ impl Interpreter<'_, '_> {
             .ok()
             .map(|values| numbers(values, 4))
             .filter(|values| values.len() == 4);
-        let content = match group_stream.decompressed_content_with_limit(self.content_limit) {
+        let content = match decoded_content(&group_stream, self.content_limit) {
             Ok(content) => content,
             Err(error) => {
                 self.page.warn(format!(
@@ -250,6 +251,7 @@ impl Interpreter<'_, '_> {
             hidden_ocgs: self.hidden_ocgs.clone(),
             marked_content_hidden: false,
             marked_content_stack: Vec::new(),
+            actual_text: None,
             content_limit: self.content_limit,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
             nesting: self.current_depth + 1,
