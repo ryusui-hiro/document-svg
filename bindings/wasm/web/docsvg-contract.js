@@ -3,7 +3,7 @@
 // tests/fixtures/sdk-capabilities/contract.json, which a test checks.
 
 /** Version of this browser package. The worker refuses a module of another version. */
-export const BROWSER_PACKAGE_VERSION = '2.4.0'
+export const BROWSER_PACKAGE_VERSION = '2.5.0'
 
 /** Formats `convert_document` reads from memory, as its report names them. */
 export const BROWSER_SOURCE_FORMATS = Object.freeze(['pdf', 'docx', 'xlsx', 'pptx', 'flat-opc'])
