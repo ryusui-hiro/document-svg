@@ -1631,6 +1631,20 @@
             ]
           },
           {
+            "id": "genuine",
+            "title": "Making sure a package is ours",
+            "paras": [
+              "Packages are built and published by GitHub Actions from the public repository, with no stored password, and npm, PyPI and crates.io keep a signed record of it. Before anything is published, the files are compared with what the build made, and searched for hidden programs. Installing a package runs nothing.",
+              "The installation guide has the commands that check this on your machine, and the exact package names."
+            ],
+            "links": [
+              {
+                "href": "installation.html#verify",
+                "label": "Check what you installed"
+              }
+            ]
+          },
+          {
             "id": "cannot",
             "title": "What it can't promise",
             "bullets": [
@@ -1638,7 +1652,8 @@
               "Writing back to Office or CAD keeps how the page looks, not its paragraphs, cells, formulas or charts.",
               "Some formats are shown as a summary of their contents, not the full drawing.",
               "Medical images and reports are not anonymized. Any personal information inside the file can still appear in the output.",
-              "Warnings are a signal to review, not a certificate of safety or accuracy."
+              "Warnings are a signal to review, not a certificate of safety or accuracy.",
+              "It is not a virus scanner. It does not run what a document holds, but a file can be harmful to other programs that open it, and pictures from a document are part of the output. Keep scanning files from strangers as you do now."
             ]
           },
           {
@@ -3521,6 +3536,20 @@
             ]
           },
           {
+            "id": "genuine",
+            "title": "パッケージが本物かを確かめる",
+            "paras": [
+              "パッケージは、公開リポジトリから GitHub Actions が作って公開します。パスワードは保存しません。その署名つきの記録が npm、PyPI、crates.io に残ります。公開の前には、ビルドで作ったものと同じかを比べ、隠れたプログラムがないかを調べます。インストール中に実行されるものはありません。",
+              "手元で確かめるコマンドと、正しいパッケージ名は、インストールのガイドにあります。"
+            ],
+            "links": [
+              {
+                "href": "installation.html#verify",
+                "label": "入手したものを確かめる"
+              }
+            ]
+          },
+          {
             "id": "cannot",
             "title": "約束できないこと",
             "bullets": [
@@ -3528,7 +3557,8 @@
               "Office や CAD に書き戻したとき残るのは見た目です。段落、セル、数式、グラフは戻りません。",
               "一部の形式は、図全体ではなく中身の概要を表示します。",
               "医療画像やレポートの匿名化はしません。ファイルに含まれる個人情報は、出力にもそのまま出ることがあります。",
-              "警告は「確認してください」という合図です。安全性や正確さの証明ではありません。"
+              "警告は「確認してください」という合図です。安全性や正確さの証明ではありません。",
+              "ウイルス対策ソフトではありません。文書の中身を実行することはありませんが、そのファイルをほかのソフトで開けば害があるかもしれず、文書の画像は出力にも入ります。知らない相手のファイルの検査は、これまでどおり続けてください。"
             ]
           },
           {
@@ -5411,6 +5441,20 @@
             ]
           },
           {
+            "id": "genuine",
+            "title": "确认包是本项目发布的",
+            "paras": [
+              "包由 GitHub Actions 从公开仓库构建并发布，不保存密码；npm、PyPI 和 crates.io 都留有带签名的记录。发布之前，会把文件与构建产物逐一比对，并检查是否藏有程序。安装过程不运行任何东西。",
+              "在自己机器上核实的命令和准确的包名见安装指南。"
+            ],
+            "links": [
+              {
+                "href": "installation.html#verify",
+                "label": "核实安装的内容"
+              }
+            ]
+          },
+          {
             "id": "cannot",
             "title": "无法保证的事",
             "bullets": [
@@ -5418,7 +5462,8 @@
               "写回 Office 或 CAD 时保留的是外观，段落、单元格、公式和图表不会恢复。",
               "有些格式显示的是内容概要，而不是完整图形。",
               "不会对医学影像和报告做匿名化处理。文件中的个人信息可能原样出现在输出中。",
-              "警告是“请检查”的信号，不是安全性或准确性的证明。"
+              "警告是“请检查”的信号，不是安全性或准确性的证明。",
+              "它不是杀毒软件。它不会执行文档里的内容，但用其他程序打开该文件仍可能有害，而且文档中的图片会成为输出的一部分。请照旧检查来自陌生人的文件。"
             ]
           },
           {

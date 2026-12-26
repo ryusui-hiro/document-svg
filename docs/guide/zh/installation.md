@@ -245,6 +245,29 @@ python -m pip install ./document_svg-2.1.0-cp310-abi3-manylinux_2_28_x86_64.whl
 npm install ./document-svg-2.1.0.tgz ./document-svg-linux-x64-gnu-2.1.0.tgz
 ```
 
+## 核实安装的内容 {#verify}
+
+每个版本都由 GitHub Actions 从本仓库构建，并从那里发布，不保存任何密码；各个注册表都留有带签名的记录。下面的命令会核对这份记录，因此也能发现别人用同一名称发布的包：
+
+```bash
+npm audit signatures                                             # 在你的项目里：npm 包
+gh api repos/ryusui-hiro/document-svg/releases/latest --jq .tag_name   # 应有的最新版本
+sha256sum --check --ignore-missing SHA256SUMS                    # 在 GitHub Releases 下载的文件旁边
+```
+
+| 来源 | 看什么 |
+|---|---|
+| npm | `npm audit signatures` 把该包计入“verified attestations”。npmjs.com 页面的 Provenance 中写着仓库 `ryusui-hiro/document-svg` 和工作流 `publish-npm.yml` |
+| PyPI | pypi.org 上文件的详细信息写明发布者是同一仓库的 `publish-pypi.yml` |
+| crates.io | 版本页面写明从同一仓库发布。校验和由 cargo 自行比对 |
+| GitHub Releases | `SHA256SUMS` 说明文件完整无损。它与文件放在一起，因此不能说明是谁制作的 |
+
+名称只有 `document-svg`，以及 npm 上对应各运行环境的八个包：`document-svg-linux-x64-gnu`、`document-svg-linux-arm64-gnu`、`document-svg-linux-x64-musl`、`document-svg-linux-arm64-musl`、`document-svg-darwin-x64`、`document-svg-darwin-arm64`、`document-svg-win32-x64-msvc` 和 `document-svg-win32-arm64-msvc`。后缀不在其中的包不是本项目的。
+
+这些包在安装过程中都不运行任何东西，所以可以完全禁止 npm 的安装脚本：`npm install --ignore-scripts document-svg`。在项目中请提交锁文件，并用 `npm ci`、`uv sync` 或 `cargo build --locked` 安装，这样只有你主动升级时才会引入新版本。
+
+这些能证明包的来源，不能证明其中没有错误。无法保证的事见[安全与局限](https://ryusui-hiro.github.io/document-svg/safety.html)。
+
 ## 升级 {#upgrade}
 
 | 包 | 升级 |
