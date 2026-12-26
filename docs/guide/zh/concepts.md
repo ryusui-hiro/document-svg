@@ -28,13 +28,14 @@ jq '{source_format, page_count, pages: [.pages[] | {number, warnings}]}' out/sow
 
 ## 结果有多忠实？ {#tiers}
 
-[格式页面](https://ryusui-hiro.github.io/document-svg/formats.html)用三个字母为各格式评级：
+[格式页面](https://ryusui-hiro.github.io/document-svg/formats.html)用四个字母为各格式评级：
 
 | 评级 | 含义 | 示例 |
 |---|---|---|
-| **A** 忠实 | 直接根据文件自身的内容绘制。不做任何猜测。 | PDF、PowerPoint、Excel、Word、draw.io、BPMN、DXF、Gerber、CSV，以及几乎所有格式 |
+| **A** 绘制 | 按文件本身的内容绘制，不做猜测。没有绘制的部分写在各格式的说明里。 | PDF、PowerPoint、Excel、Word、draw.io、BPMN、DXF、Gerber、CSV，以及大多数格式 |
 | **B** 描摹 | 轮廓根据像素描摹，因此形状接近但不精确。 | PNG、JPEG、BMP、GIF、WebP 和 PNM 图像 |
 | **C** 重建 | 表格或连接等结构根据图形推断。请检查结果。 | 旧的二进制 Word（`.doc`）和 PowerPoint（`.ppt`）；大多数根据 SVG 重建表格或代码的 `reverse` 输出 |
+| **D** 仅概要 | 只列出名称、数量或文件头信息，不显示图形、正文或数值。 | `.idml`、`.accdb`、`.3dm`、`.jt`，以及比 R12 新的 `.dwg` |
 
 `reverse` 也使用同样的字母评级：把 SVG 写入某种格式时，如果几何图形可以原样转移（PDF、DXF、PNG），评级为 **A**；如果 docsvg 必须推断结构，例如为 CSV 文件推断单元格，评级为 **C**。
 
@@ -68,7 +69,7 @@ jq '{source_format, page_count, pages: [.pages[] | {number, warnings}]}' out/sow
 
 - **仅在本地。** 没有网络访问、没有遥测、不检查更新。
 - **惰性输入。** 宏、脚本、外部关系、远程图像和 DTD 从不被执行、获取或展开。
-- **有限的工作量。** 每个读取器都在输入大小、解压后大小、页数和 XML 解析步数的上限下运行，因此恶意文件会快速失败，而不会耗尽内存。
+- **有限的工作量。** 每个读取器都在输入大小、解压后大小、页数和 XML 解析步数的上限下运行，达到上限就报错停止。但这不是内存上限，不可信的文件请在限制了内存的进程里转换。
 - **不覆盖文件。** 输出文件夹必须是新的或空的。
 - **干净的输出。** SVG 不含脚本、事件处理器或外部引用。尽管如此，来自他人的 SVG 仍应通过 `<img>` 显示，如[在网页中显示页面](web.md#safety)中所述。
 

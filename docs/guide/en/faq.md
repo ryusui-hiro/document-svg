@@ -34,7 +34,7 @@ Partly. `docsvg reverse` packages SVG pages into PowerPoint, Word, Excel, PDF an
 
 ## How faithful is a conversion? {#fidelity}
 
-Each format has a tier. Tier A formats are drawn from their own vector content. Tier B formats, such as raster images and scientific grids, are traced or rendered. Tier C formats are rebuilt from what the file describes, such as the text of an old `.doc`. The [format list](https://ryusui-hiro.github.io/document-svg/formats.html) shows the tier of every format, and [How faithful is the result?](concepts.md#tiers) explains them.
+Each format has a tier. Tier A formats are drawn from their own vector content. Tier B formats, such as raster images and scientific grids, are traced or rendered. Tier C formats are rebuilt from what the file describes, such as the text of an old `.doc`. Tier D formats give a summary only: names and counts, not the content itself. The [format list](https://ryusui-hiro.github.io/document-svg/formats.html) shows the tier of every format, and [How faithful is the result?](concepts.md#tiers) explains them.
 
 ## Why are some pages marked for review? {#warnings}
 

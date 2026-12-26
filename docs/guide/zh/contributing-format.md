@@ -63,7 +63,7 @@ pub(crate) fn convert(
    },
    ```
 
-3. **格式列表。** 在 `site/assets/data/formats.json` 中添加一个条目，写明扩展名、评级（`A`、`B` 或 `C`）、`reverse`，以及用英文、日文和中文说明上限的注释。`docsvg formats` 和[格式页面](https://ryusui-hiro.github.io/document-svg/formats.html)都由它生成。
+3. **格式列表。** 在 `site/assets/data/formats.json` 中添加一个条目，写明扩展名、评级（`A`、`B`、`C` 或 `D`）、`reverse`，以及用英文、日文和中文说明上限的注释。`docsvg formats` 和[格式页面](https://ryusui-hiro.github.io/document-svg/formats.html)都由它生成。
 4. **示例。** 在 `scripts/make_samples.py` 中添加一个写出小型合成文件的 `build_<name>` 函数，并登记到其中的表里：
 
    ```python scripts/make_samples.py

@@ -98,7 +98,7 @@ async def preview_upload(file: UploadFile):
 What each part does:
 
 - The upload is saved as `upload.pdf` (or `.docx`, …) in a fresh temporary folder. The name the client sent is never used as a path, and the folder is removed even when the conversion fails.
-- `preview()` is given the same byte limit as the upload, plus a page limit and a limit on the SVG it returns, so one request cannot use more memory than you planned for.
+- `preview()` is given the same byte limit as the upload, plus a page limit and a limit on the SVG it returns, which keeps ordinary requests small. They do not cap memory while a file is read, so set a memory limit on the process or container too.
 - `run_in_executor(pool, …)` hands the conversion to one of four threads and frees the event loop for other requests.
 - `http_error()` looks at the exception type and the start of the message, which are stable, rather than the rest of the message, which can change between versions.
 

@@ -1192,7 +1192,10 @@ impl Walker<'_> {
                 x, y, runs, anchor, ..
             } => {
                 entry.node_type = NodeType::Text;
-                let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+                let drawn: String = runs.iter().map(|run| run.text.as_str()).collect();
+                // A PDF may give the text to read in place of the drawn one.
+                let text = meta.actual_text.clone().unwrap_or_else(|| drawn.clone());
+                let as_drawn = text.chars().count() == drawn.chars().count();
                 let width: f64 = runs.iter().map(estimated_run_width).sum();
                 let font_size = runs
                     .iter()
@@ -1214,8 +1217,24 @@ impl Walker<'_> {
                 let (rect, quad) = local.transformed(matrix);
                 entry.quad = Some(quad);
                 entry.font_size = Some(font_size);
-                if text.is_empty() {
+                // Only a node whose id is its own can be told apart in the
+                // page's text sequences.
+                let sequence = (self.id_counts.get(svg_id.as_str()) == Some(&1))
+                    .then(|| self.sequences.get(svg_id.as_str()).copied())
+                    .flatten();
+                let continues = self.last_text.as_ref().is_some_and(|previous| {
+                    previous.continued_by(sequence, matrix, [left, *y], font_size)
+                });
+                if drawn.is_empty() {
                     entry.visible = false;
+                } else if text.is_empty() {
+                    // Drawn, but an earlier element's text stands for it. What
+                    // follows it still continues that element.
+                    if continues && let Some(last) = self.last_text.as_mut() {
+                        last.sequence = sequence;
+                        last.matrix = matrix;
+                        last.end = [left + width, *y];
+                    }
                 } else {
                     if !self.text.is_empty() {
                         self.text.push('\n');
@@ -1228,7 +1247,7 @@ impl Walker<'_> {
                     let mut offset = start;
                     for run in runs {
                         let count = run.text.chars().count();
-                        if run.line_through && count > 0 {
+                        if as_drawn && run.line_through && count > 0 {
                             push_struck(
                                 &mut entry.struck,
                                 [offset, offset + count],
@@ -1237,20 +1256,12 @@ impl Walker<'_> {
                         }
                         offset += count;
                     }
-                    if self.format == "pdf" {
+                    if as_drawn && self.format == "pdf" {
                         self.add_strike_text(
                             position, start, runs, left, *y, matrix, width, font_size,
                         );
                     }
-                    // Only a node whose id is its own can be told apart
-                    // in the page's text sequences.
-                    let sequence = (self.id_counts.get(svg_id.as_str()) == Some(&1))
-                        .then(|| self.sequences.get(svg_id.as_str()).copied())
-                        .flatten();
-                    entry.continues_previous_text =
-                        self.last_text.as_ref().is_some_and(|previous| {
-                            previous.continued_by(sequence, matrix, [left, *y], font_size)
-                        });
+                    entry.continues_previous_text = continues;
                     self.last_text = Some(TextEnd {
                         sequence,
                         matrix,

@@ -125,7 +125,7 @@ pool = <span class="hl-f">ThreadPoolExecutor</span>(max_workers=<span class="hl-
         ],
     }</code></pre></div>
 <p>各部分の役割は次のとおりです。</p>
-<ul class="bullets"><li>アップロードは、新しく作った一時フォルダに <code>upload.pdf</code>（または <code>.docx</code> など）として保存します。クライアントが送ってきた名前をパスとして使うことはなく、変換に失敗してもフォルダは削除されます。</li><li><code>preview()</code> には、アップロードと同じバイト数の上限に加えて、ページ数の上限と返す SVG の上限を渡します。これで、1 つのリクエストが想定以上のメモリを使うことはありません。</li><li><code>run_in_executor(pool, …)</code> は変換を 4 つのスレッドのどれかに渡し、イベントループをほかのリクエストのために空けます。</li><li><code>http_error()</code> は、例外の型とメッセージの先頭を調べます。これらは変わりませんが、メッセージの残りの部分はバージョンによって変わることがあるので使いません。</li></ul>
+<ul class="bullets"><li>アップロードは、新しく作った一時フォルダに <code>upload.pdf</code>（または <code>.docx</code> など）として保存します。クライアントが送ってきた名前をパスとして使うことはなく、変換に失敗してもフォルダは削除されます。</li><li><code>preview()</code> には、アップロードと同じバイト数の上限に加えて、ページ数の上限と返す SVG の上限を渡します。これで、ふつうのリクエストは小さく収まります。読み込み中のメモリの上限ではないので、プロセスやコンテナにもメモリの上限をかけてください。</li><li><code>run_in_executor(pool, …)</code> は変換を 4 つのスレッドのどれかに渡し、イベントループをほかのリクエストのために空けます。</li><li><code>http_error()</code> は、例外の型とメッセージの先頭を調べます。これらは変わりませんが、メッセージの残りの部分はバージョンによって変わることがあるので使いません。</li></ul>
 <h2 id="run">実行する</h2>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">uvicorn</span> app:app <span class="hl-o">--port</span> 8000
 <span class="hl-f">curl</span> <span class="hl-o">-F</span> file=@slides.pptx http://localhost:8000/preview</code></pre></div>

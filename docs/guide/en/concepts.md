@@ -28,13 +28,14 @@ The report (`conversion.json`, or the object `convert()` and `preview()` return)
 
 ## How faithful is the result? {#tiers}
 
-Formats are rated on the [formats page](https://ryusui-hiro.github.io/document-svg/formats.html) with three letters:
+Formats are rated on the [formats page](https://ryusui-hiro.github.io/document-svg/formats.html) with four letters:
 
 | Rating | Meaning | Examples |
 |---|---|---|
-| **A** faithful | Drawn straight from the file's own contents. Nothing is guessed. | PDF, PowerPoint, Excel, Word, draw.io, BPMN, DXF, Gerber, CSV, nearly every format |
+| **A** drawn | The file's own contents are drawn, without guessing. What is left out is in the format's description. | PDF, PowerPoint, Excel, Word, draw.io, BPMN, DXF, Gerber, CSV, most formats |
 | **B** traced | Outlines are traced from pixels, so shapes are close but not exact. | PNG, JPEG, BMP, GIF, WebP and PNM images |
 | **C** rebuilt | Structure such as tables or connections is inferred from the drawing. Check the result. | Old binary Word (`.doc`) and PowerPoint (`.ppt`); most `reverse` outputs that rebuild tables or code from SVG |
+| **D** summary | Names, counts or header details are listed. The drawing, text or values are not shown. | `.idml`, `.accdb`, `.3dm`, `.jt`, and `.dwg` newer than R12 |
 
 The same letters rate `reverse`: writing SVG into a format is **A** when the geometry carries over as it is (PDF, DXF, PNG), and **C** when docsvg has to infer structure, such as cells for a CSV file.
 
@@ -68,7 +69,7 @@ With `--editable`, PowerPoint, Word, Excel and draw.io output is rebuilt from wh
 
 - **Local only.** No network access, no telemetry, no update checks.
 - **Inert input.** Macros, scripts, external relationships, remote images and DTDs are never executed, fetched or expanded.
-- **Bounded work.** Every reader runs under limits on input size, expanded size, pages and XML parser steps, so a hostile file fails fast instead of exhausting memory.
+- **Bounded work.** Every reader runs under limits on input size, expanded size, pages and XML parser steps, and stops with an error at the limit. These limits do not cap memory, so run files you do not trust in a process with a memory limit.
 - **No overwrites.** The output folder must be new or empty.
 - **Clean output.** The SVG contains no scripts, event handlers or external references. Still, show SVG from others through `<img>`, as explained in [Showing pages in a web page](web.md#safety).
 

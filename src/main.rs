@@ -1660,7 +1660,9 @@ fn formats(cli: FormatsCli) -> anyhow::Result<()> {
     if count == 0 {
         anyhow::bail!("no supported formats match {query:?}");
     }
-    println!("{count} format(s) matched. A = faithful, B = traced, C = rebuilt; - = unavailable.");
+    println!(
+        "{count} format(s) matched. A = drawn, B = traced, C = rebuilt, D = summary only; - = unavailable."
+    );
     Ok(())
 }
 

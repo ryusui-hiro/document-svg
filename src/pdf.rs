@@ -81,6 +81,9 @@ const MAX_PDF_PAGE_TEXT_BYTES: usize = 2_000_000;
 struct PageBudget {
     operations: Cell<usize>,
     text_bytes: Cell<usize>,
+    /// Bytes of `/ActualText` read, counted each time a sequence uses it: a
+    /// small file can name one long string many times.
+    actual_text_bytes: Cell<usize>,
 }
 const MAX_PAGE_MESH_TRIANGLES: usize = 50_000;
 const MAX_PDF_ANNOTATIONS_PER_PAGE: usize = 10_000;
@@ -304,6 +307,7 @@ fn render_page(
         hidden_ocgs: hidden_optional_content_groups(document),
         marked_content_hidden: false,
         marked_content_stack: Vec::new(),
+        actual_text: None,
         content_limit,
         outline_embedded_pdf_text,
         nesting: 0,
@@ -726,6 +730,8 @@ struct Interpreter<'a, 'page> {
     hidden_ocgs: HashSet<ObjectId>,
     marked_content_hidden: bool,
     marked_content_stack: Vec<bool>,
+    /// The outermost marked-content sequence with an `/ActualText`.
+    actual_text: Option<ActualTextSequence>,
     content_limit: usize,
     outline_embedded_pdf_text: bool,
     /// Depth of the content stream that started this interpreter, so a
@@ -740,6 +746,15 @@ struct Interpreter<'a, 'page> {
     /// colour of the text, and its own colour operators are ignored
     /// (ISO 32000-1 9.6.5), as poppler ignores them.
     uncoloured_glyph: bool,
+}
+
+/// An open marked-content sequence whose `/ActualText` replaces its text.
+struct ActualTextSequence {
+    text: String,
+    /// The length of the marked-content stack outside the sequence.
+    depth: usize,
+    /// The number of page nodes when the sequence began.
+    first_node: usize,
 }
 
 fn inverse_matrix(matrix: Matrix) -> Option<Matrix> {

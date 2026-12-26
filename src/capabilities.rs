@@ -210,7 +210,7 @@ pub struct InputFormat {
     pub label: String,
     pub extensions: Vec<String>,
     pub category: String,
-    /// Fidelity tier from the format list: A faithful, B traced, C rebuilt.
+    /// Fidelity tier from the format list: A drawn, B traced, C rebuilt, D summary only.
     pub tier: Option<String>,
     pub routes: Routes,
     /// Whether this runtime turns it into SVG pages at all.

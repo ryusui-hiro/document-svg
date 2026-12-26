@@ -81,7 +81,7 @@
     extensions: &amp;[<span class="hl-s">&quot;properties&quot;</span>],
     convert: <span class="hl-k">crate</span>::document::properties::convert,
 },</code></pre></div></li></ol>
-<ol class="bullets" start="3"><li><b>フォーマットの一覧。</b> <code>site/assets/data/formats.json</code> にエントリを追加します。拡張子、評価（<code>A</code>、<code>B</code>、<code>C</code>）、<code>reverse</code>、上限を書いた英語・日本語・中国語の注記を持たせます。<code>docsvg formats</code> と<a href="formats.html">フォーマットのページ</a>はここから作られます。</li><li><p><b>サンプル。</b> <code>scripts/make_samples.py</code> に、小さな合成ファイルを書き出す <code>build_&lt;name&gt;</code> 関数を追加し、表に登録します。</p>
+<ol class="bullets" start="3"><li><b>フォーマットの一覧。</b> <code>site/assets/data/formats.json</code> にエントリを追加します。拡張子、評価（<code>A</code>、<code>B</code>、<code>C</code>、<code>D</code>）、<code>reverse</code>、上限を書いた英語・日本語・中国語の注記を持たせます。<code>docsvg formats</code> と<a href="formats.html">フォーマットのページ</a>はここから作られます。</li><li><p><b>サンプル。</b> <code>scripts/make_samples.py</code> に、小さな合成ファイルを書き出す <code>build_&lt;name&gt;</code> 関数を追加し、表に登録します。</p>
 <div class="code-block"><span class="lang-tag">python<a class="code-path" href="https://github.com/ryusui-hiro/document-svg/blob/main/scripts/make_samples.py" rel="noopener">scripts/make_samples.py</a></span><pre><code class="language-python"><span class="hl-s">&quot;sample.properties&quot;</span>: build_properties,</code></pre></div></li></ol>
 <ol class="bullets" start="5"><li><b>テスト</b>。<code>tests/</code> に追加します。内容は<a href="#test">テストする</a>で説明します。</li></ol>
 <h2 id="limits">どの読み込み処理も守る上限</h2>
