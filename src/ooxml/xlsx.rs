@@ -1619,6 +1619,9 @@ struct CellStyle {
     /// Whether the style names its horizontal alignment; under the general
     /// alignment numbers sit on the right.
     horizontal_set: bool,
+    /// `centerContinuous`: centred across the empty cells to the right that
+    /// carry the same alignment.
+    center_continuous: bool,
     wrap_text: bool,
     vertical: VerticalAlignment,
     /// `<alignment textRotation>`: 1 to 90 turn the text counter-clockwise,
@@ -1650,6 +1653,7 @@ impl Default for CellStyle {
             number_format_id: 0,
             horizontal: TextAnchor::Start,
             horizontal_set: false,
+            center_continuous: false,
             wrap_text: false,
             vertical: VerticalAlignment::Bottom,
             rotation: 0,
@@ -3082,6 +3086,7 @@ fn style_event(
                 style.horizontal_set = horizontal
                     .as_deref()
                     .is_some_and(|value| value != "general");
+                style.center_continuous = horizontal.as_deref() == Some("centerContinuous");
                 style.horizontal = match horizontal.as_deref() {
                     Some("center" | "centerContinuous") => TextAnchor::Middle,
                     Some("right") => TextAnchor::End,
@@ -7421,9 +7426,60 @@ impl Sheet {
                 let value_color = styles.value_color(&cell.raw_value, style);
                 let cell_font_size = font.size;
                 let indent = f64::from(style.indent) * indent_step;
-                if style.shrink_to_fit && !style.wrap_text && style.rotation == 0 {
-                    let available = cell_width - 6.0 - indent - icon_width;
-                    let needed = text_width(&cell.value, font.size);
+                let (first_column, last_column) = if column_in_title {
+                    repeated_columns.unwrap_or((*column, *column))
+                } else {
+                    (region.start_column, region.end_column)
+                };
+                // Each empty cell is visited only by the nearest value to its
+                // left, so this stays linear in the number of cells.
+                let mut run_end = *column;
+                if style.center_continuous && merge.is_none() && style.rotation == 0 {
+                    while run_end < last_column {
+                        let next = run_end + 1;
+                        let continues = !hidden_by_merge.contains(&(*row, next))
+                            && !index.merged(*row, next)
+                            && self.cells.get(&(*row, next)).is_some_and(|other| {
+                                other.value.is_empty()
+                                    && other.value_metadata == 0
+                                    && other.raw_value.is_empty()
+                                    && other.formula.is_empty()
+                                    && !other.cached_empty_string
+                                    && styles.cell_style(other.style_id).center_continuous
+                            });
+                        if !continues {
+                            break;
+                        }
+                        run_end = next;
+                    }
+                }
+                let spans_run = run_end > *column;
+                let text_box_width = if spans_run {
+                    column_positions[run_end + 1] - x
+                } else {
+                    cell_width
+                };
+                if (style.shrink_to_fit || spans_run) && !style.wrap_text && style.rotation == 0 {
+                    let available = text_box_width - 6.0 - indent - icon_width;
+                    let needed = if spans_run {
+                        // A rich heading may use larger type than its base cell.
+                        let width = |value: &str, size: f64| {
+                            value
+                                .chars()
+                                .map(|ch| if ch.is_ascii() { size * 0.62 } else { size })
+                                .sum::<f64>()
+                        };
+                        self.rich_text.get(&(*row, *column)).map_or_else(
+                            || width(&cell.value, font.size),
+                            |runs| {
+                                runs.iter()
+                                    .map(|run| width(&run.text, run.size.unwrap_or(font.size)))
+                                    .sum()
+                            },
+                        )
+                    } else {
+                        text_width(&cell.value, font.size)
+                    };
                     if needed > available && available > 0.0 {
                         font.size = (font.size * available / needed).max(1.0);
                     }
@@ -7442,7 +7498,7 @@ impl Sheet {
                             number,
                             styles.is_general(style),
                             &font,
-                            cell_width - indent - icon_width,
+                            text_box_width - indent - icon_width,
                         )
                     });
                 if let Some(shown) = &fitted
@@ -7468,7 +7524,7 @@ impl Sheet {
                     };
                 let text_x = match anchor {
                     TextAnchor::Start => x + 3.0 + indent + icon_width,
-                    TextAnchor::Middle => x + cell_width / 2.0,
+                    TextAnchor::Middle => x + text_box_width / 2.0,
                     TextAnchor::End => x + cell_width - 3.0 - indent,
                 };
                 let angle = text_angle(style.rotation);
@@ -7483,7 +7539,7 @@ impl Sheet {
                     wrap_cell_text(
                         &cell.value,
                         font.size,
-                        (cell_width - 6.0 - indent).max(font.size),
+                        (text_box_width - 6.0 - indent).max(font.size),
                     )
                 } else {
                     vec![shown.to_string()]
@@ -7509,7 +7565,9 @@ impl Sheet {
                 // Excel lets text run into empty neighbours: rightwards when it
                 // is left-aligned, leftwards when right-aligned, both ways when
                 // centred. Numbers, wrapped text and merged cells stay inside.
-                let (clip_left, clip_right) = if numeric
+                let (clip_left, clip_right) = if spans_run {
+                    (x, x + text_box_width)
+                } else if numeric
                     || style.wrap_text
                     || style.shrink_to_fit
                     || merge.is_some()
@@ -7535,11 +7593,6 @@ impl Sheet {
                             .chars()
                             .map(|character| font.size * text_advance_factor(character))
                             .sum::<f64>();
-                    let (first_column, last_column) = if column_in_title {
-                        repeated_columns.unwrap_or((*column, *column))
-                    } else {
-                        (region.start_column, region.end_column)
-                    };
                     let free = |neighbour: usize| {
                         !hidden_by_merge.contains(&(*row, neighbour))
                             && !index.merged(*row, neighbour)
