@@ -17,9 +17,9 @@ each registry before announcing it.
 Python wheels include musllinux. A plain musllinux build adds a standalone
 `libgcc_s` shared library, whose separate distribution requirements the
 dependency notice inventory does not cover. `scripts/musl-static-unwinder.sh`
-links LLVM's libunwind from the Rust toolchain instead, as the static CLI
-does, so nothing is bundled. Keep the unexpected-native-library rejection in
-place.
+takes GCC's own static unwinder into the module instead, which the GCC Runtime
+Library Exception allows under the module's licence, so no library is bundled.
+Keep the unexpected-native-library rejection in place.
 
 `scripts/release-targets.json` lists what each target may require (`requires`).
 `stage-target` reads the headers of every binary with
