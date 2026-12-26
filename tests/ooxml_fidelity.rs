@@ -637,12 +637,14 @@ fn docx_aligns_table_cell_paragraphs_with_jc() {
     let texts = texts(&svg);
     let amount = text(&texts, "$18,500");
     assert_eq!(amount.anchor, "end");
-    // The two equal grid columns share the 468 pt text width; Word insets
-    // cell text by its default 0.075 in (5.4 pt) cell margin.
-    assert!(close(amount.x, 72.0 + 234.0 - 5.4), "{}", amount.x);
+    // Two columns of 144 pt. Word insets cell text by its default 0.075 in
+    // (5.4 pt) cell margin, and up to Word 2010 the table starts that far
+    // outside of the text.
+    let left = 72.0 - 5.4;
+    assert!(close(amount.x, left + 144.0 - 5.4), "{}", amount.x);
     let quantity = text(&texts, "Qty");
     assert_eq!(quantity.anchor, "middle");
-    assert!(close(quantity.x, 72.0 + 234.0 + 117.0), "{}", quantity.x);
+    assert!(close(quantity.x, left + 144.0 + 72.0), "{}", quantity.x);
 }
 
 #[test]
@@ -810,7 +812,7 @@ fn docx_list_numbers_follow_their_format_and_their_list() {
 fn docx_japanese_lines_keep_punctuation_off_their_start() {
     // 39 characters of 12 points fill the 468 points between the margins.
     let svg = docx(
-        r#"<w:p><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九。次の行「引用」</w:t></w:r></w:p><w:p><w:pPr><w:ind w:firstLineChars="200"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七（八九十</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九。次の行「引用」</w:t></w:r></w:p><w:p><w:pPr><w:ind w:firstLineChars="200"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七（八九十</w:t></w:r></w:p>"#,
         &[],
     );
     let lines = texts(&svg);
@@ -864,13 +866,13 @@ fn docx_names_the_shapes_it_leaves_out() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("shape.docx");
     let document = format!(
-        r#"<w:document {W} xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body><w:p><w:r><w:drawing><wp:anchor><wp:extent cx="127000" cy="1270000"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="leftBrace"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>{SECTION}</w:body></w:document>"#
+        r#"<w:document {W} xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body><w:p><w:r><w:drawing><wp:anchor><wp:extent cx="127000" cy="1270000"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="noSuchShape"><a:avLst/></a:prstGeom><a:ln><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>{SECTION}</w:body></w:document>"#
     );
     make_zip(&input, &[("word/document.xml", &document)]);
     let output = temporary.path().join("out");
     let report = convert_path(&input, output, &ConvertOptions::default()).unwrap();
     let warnings = report.warnings.join("; ");
-    assert!(warnings.contains("leftBrace"), "{warnings}");
+    assert!(warnings.contains("noSuchShape"), "{warnings}");
 }
 
 #[test]

@@ -32,9 +32,9 @@ mod picture;
 mod render;
 
 pub(super) use cell_images::{CellImage, parse_cell_images};
-pub(super) use picture::{LoadedPicture, PictureCache};
+pub(super) use picture::{LoadedPicture, PictureCache, picture_from_bytes};
 #[cfg(test)]
-use picture::{picture_from_bytes, pixel_size, rgb_display_profile};
+use picture::{pixel_size, rgb_display_profile};
 #[cfg(test)]
 use render::about_centre;
 pub(super) use render::render_object;
@@ -1625,7 +1625,9 @@ fn finish_object(
                 warnings.push(format!("chart part {chart_part} is missing"));
                 return Ok(());
             };
-            DrawingContent::Chart(Box::new(parse_chart(&chart_xml, context.max_events)?))
+            let chart = parse_chart(&chart_xml, context.theme, context.max_events)?;
+            warnings.extend(chart.warning());
+            DrawingContent::Chart(Box::new(chart))
         }
         ObjectKind::Shape | ObjectKind::Connector => {
             let fill = if finished.kind == ObjectKind::Connector {

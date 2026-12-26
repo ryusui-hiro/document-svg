@@ -6,9 +6,10 @@ use std::collections::{HashMap, HashSet};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
+use super::run::{Fonts, Look};
 use super::{
     BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow,
-    docx_font_family, in_paragraph_mark, toggle_value, underline_value,
+    in_paragraph_mark, toggle_value, underline_value,
 };
 use crate::error::{Error, Result};
 use crate::ir::TextAnchor;
@@ -17,7 +18,7 @@ use crate::ooxml::{attribute, color_from_hex, local_name, parse_i64};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ParagraphStyle {
-    pub(super) font_family: Option<String>,
+    pub(super) fonts: Fonts,
     pub(super) font_size: Option<f64>,
     pub(super) bold: Option<bool>,
     pub(super) italic: Option<bool>,
@@ -25,8 +26,15 @@ pub(super) struct ParagraphStyle {
     pub(super) underline: Option<bool>,
     /// `<w:strike>` or `<w:dstrike>`.
     pub(super) strike: Option<bool>,
-    pub(super) color: Option<String>,
+    /// `Some(None)` for `auto`: black, or white on a dark ground.
+    pub(super) color: Option<Option<String>>,
+    /// `<w:vertAlign>`.
+    pub(super) vertical_alignment: Option<String>,
+    pub(super) look: Look,
     pub(super) alignment: Option<TextAnchor>,
+    /// `<w:jc w:val="both">` fills the lines but the last one of a
+    /// paragraph, `distribute` that one too.
+    pub(super) justified: Option<Justified>,
     pub(super) space_before: Option<f64>,
     pub(super) space_after: Option<f64>,
     pub(super) line_spacing: Option<LineSpacing>,
@@ -70,6 +78,20 @@ pub(super) struct ParagraphStyle {
     pub(super) keep_next: Option<bool>,
     /// `<w:pageBreakBefore>`.
     pub(super) page_break_before: Option<bool>,
+    /// `<w:keepLines>`: the paragraph is not split over two pages.
+    pub(super) keep_lines: Option<bool>,
+    /// `<w:widowControl>`: no single line of the paragraph is left alone at
+    /// the foot or the top of a page. On unless the file says otherwise.
+    pub(super) widow_control: Option<bool>,
+    /// `<w:contextualSpacing>`: no space between paragraphs of one style.
+    pub(super) contextual_spacing: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Justified {
+    No,
+    AllButLast,
+    All,
 }
 
 /// `<w:pBdr>`: the paragraph's rules, and how far each stands from the text
@@ -134,6 +156,15 @@ pub(super) struct Frame {
     pub(super) height: Option<(f64, bool)>,
     pub(super) horizontal: String,
     pub(super) vertical: String,
+    /// `w:xAlign` and `w:yAlign`, which win over `x` and `y`.
+    pub(super) horizontal_align: Option<String>,
+    pub(super) vertical_align: Option<String>,
+    /// How far the text around the frame stands from it, `w:hSpace` and
+    /// `w:vSpace`, or `None` where no text goes beside it.
+    pub(super) wrap: Option<(f64, f64)>,
+    /// `<w:framePr w:dropCap>`: the frame holds the first letter of the next
+    /// paragraph, this many lines tall.
+    pub(super) drop_cap: Option<f64>,
 }
 
 /// One `<w:tab>` inside `<w:tabs>`.
@@ -191,14 +222,17 @@ impl ParagraphStyle {
                 }
             };
         }
-        inherit!(font_family);
+        self.fonts.merge(&other.fonts);
+        self.look.merge(&other.look);
         inherit!(font_size);
         inherit!(bold);
         inherit!(italic);
         inherit!(underline);
         inherit!(strike);
         inherit!(color);
+        inherit!(vertical_alignment);
         inherit!(alignment);
+        inherit!(justified);
         inherit!(space_before);
         inherit!(space_after);
         inherit!(line_spacing);
@@ -214,6 +248,9 @@ impl ParagraphStyle {
         inherit!(snap_to_grid);
         inherit!(keep_next);
         inherit!(page_break_before);
+        inherit!(keep_lines);
+        inherit!(widow_control);
+        inherit!(contextual_spacing);
         self.borders.merge(&other.borders);
         // An indent in characters and one in points replace each other.
         for (points, characters, other_points, other_characters) in [
@@ -289,6 +326,11 @@ impl ParagraphStyle {
     }
 }
 
+/// `<w:sz>` in points.
+fn half_points(start: &quick_xml::events::BytesStart<'_>) -> f64 {
+    (parse_i64(attribute(start, b"val"), 22) as f64 / 2.0).clamp(0.5, 1_638.0)
+}
+
 fn toggle_attribute(value: Option<&str>) -> bool {
     matches!(value, Some("1" | "true" | "on"))
 }
@@ -326,31 +368,160 @@ pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<
 pub(super) struct Styles {
     pub(super) default: ParagraphStyle,
     by_id: HashMap<String, ParagraphStyle>,
+    /// The id of the "Hyperlink" character style.
+    hyperlink: Option<String>,
     /// The paragraph style marked `w:default`, usually Normal, which a
     /// paragraph without a `<w:pStyle>` has.
     default_paragraph: Option<String>,
     based_on: HashMap<String, String>,
-    /// `<w:tblBorders>` of each table style.
-    table_borders: HashMap<String, TableBorders>,
+    tables: HashMap<String, TableStyle>,
+    /// The table style marked `w:default`, usually Normal Table.
+    default_table: Option<String>,
+}
+
+/// What a `<w:style w:type="table">` gives a table, over what it says of
+/// text in general.
+#[derive(Clone, Debug, Default)]
+pub(super) struct TableStyle {
+    pub(super) borders: TableBorders,
+    /// `<w:tblCellMar>` in points: top, left, bottom, right.
+    pub(super) margins: [Option<f64>; 4],
+    pub(super) indent: Option<f64>,
+    pub(super) row_band: Option<usize>,
+    pub(super) column_band: Option<usize>,
+    pub(super) centered: Option<TextAnchor>,
+    whole: TablePart,
+    /// `<w:tblStylePr>` by its `w:type`, such as `firstRow` or `band1Horz`.
+    parts: HashMap<String, TablePart>,
+}
+
+/// How some of a table's cells look.
+#[derive(Clone, Debug, Default)]
+pub(super) struct TablePart {
+    pub(super) text: ParagraphStyle,
+    /// `<w:shd>` of the cells: `Some(None)` for none.
+    pub(super) fill: Option<Option<String>>,
+    pub(super) borders: TableBorders,
+}
+
+impl TablePart {
+    fn merge(&mut self, other: &Self) {
+        self.text.merge(&other.text);
+        if other.fill.is_some() {
+            self.fill.clone_from(&other.fill);
+        }
+        self.borders.merge(&other.borders);
+    }
+
+    fn apply(&mut self, start: &quick_xml::events::BytesStart<'_>, name: &str, stack: &[String]) {
+        match stack.last().map(String::as_str) {
+            Some("tcBorders" | "tblBorders") => self.borders.apply(start, name),
+            Some("tcPr" | "tblPr") if name == "shd" => self.fill = Some(shading_fill(start)),
+            Some("tcPr" | "tblPr" | "trPr" | "tblCellMar" | "tcMar") => {}
+            _ => apply_style_property(start, name, stack, &mut self.text),
+        }
+    }
+}
+
+impl TableStyle {
+    fn merge(&mut self, other: &Self) {
+        self.borders.merge(&other.borders);
+        for (own, other) in self.margins.iter_mut().zip(other.margins) {
+            *own = other.or(*own);
+        }
+        self.indent = other.indent.or(self.indent);
+        self.row_band = other.row_band.or(self.row_band);
+        self.column_band = other.column_band.or(self.column_band);
+        self.centered = other.centered.or(self.centered);
+        self.whole.merge(&other.whole);
+        for (kind, part) in &other.parts {
+            self.parts.entry(kind.clone()).or_default().merge(part);
+        }
+    }
+
+    /// Reads a table property of the style itself.
+    fn apply(&mut self, start: &quick_xml::events::BytesStart<'_>, name: &str, stack: &[String]) {
+        match (stack.last().map(String::as_str), name) {
+            (Some("tblBorders"), _) => self.borders.apply(start, name),
+            (Some("tblCellMar"), _) => apply_cell_margin(&mut self.margins, start, name),
+            (_, "tblInd") => self.indent = table_points(start),
+            (_, "tblStyleRowBandSize") => {
+                self.row_band = Some(parse_i64(attribute(start, b"val"), 1).max(0) as usize);
+            }
+            (_, "tblStyleColBandSize") => {
+                self.column_band = Some(parse_i64(attribute(start, b"val"), 1).max(0) as usize);
+            }
+            (Some("tblPr"), "jc") => self.centered = table_alignment(start),
+            _ => self.whole.apply(start, name, stack),
+        }
+    }
+
+    /// The look of the cells that `kinds` name, the first ones weakest.
+    pub(super) fn cells(&self, kinds: &[&str]) -> TablePart {
+        let mut result = self.whole.clone();
+        for part in kinds.iter().filter_map(|kind| self.parts.get(*kind)) {
+            result.merge(part);
+        }
+        result
+    }
+}
+
+/// `<w:tblInd>` and its like in points, unless it is a share of something.
+pub(super) fn table_points(start: &quick_xml::events::BytesStart<'_>) -> Option<f64> {
+    if matches!(
+        attribute(start, b"type").as_deref(),
+        Some("pct" | "auto" | "nil")
+    ) {
+        return None;
+    }
+    attribute(start, b"w")
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|value| value.is_finite())
+        .map(|value| (value / TWIPS_PER_POINT).clamp(-1_584.0, 1_584.0))
+}
+
+/// `<w:jc>` of a table.
+pub(super) fn table_alignment(start: &quick_xml::events::BytesStart<'_>) -> Option<TextAnchor> {
+    Some(match attribute(start, b"val").as_deref()? {
+        "center" => TextAnchor::Middle,
+        "right" | "end" => TextAnchor::End,
+        _ => TextAnchor::Start,
+    })
+}
+
+/// One side of `<w:tblCellMar>` or `<w:tcMar>`: top, left, bottom, right.
+pub(super) fn apply_cell_margin(
+    margins: &mut [Option<f64>; 4],
+    start: &quick_xml::events::BytesStart<'_>,
+    name: &str,
+) {
+    let side = match name {
+        "top" => 0,
+        "left" | "start" => 1,
+        "bottom" => 2,
+        "right" | "end" => 3,
+        _ => return,
+    };
+    if let Some(points) = table_points(start) {
+        margins[side] = Some(points.max(0.0));
+    }
 }
 
 impl Default for Styles {
     fn default() -> Self {
         Self {
             default: ParagraphStyle {
-                font_family: Some(
-                    "Calibri, Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
-                ),
                 font_size: Some(11.0),
-                color: Some("#000000".into()),
                 space_after: Some(8.0),
                 line_spacing: Some(LineSpacing::Multiple(1.0)),
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
+            hyperlink: None,
             default_paragraph: None,
             based_on: HashMap::new(),
-            table_borders: HashMap::new(),
+            tables: HashMap::new(),
+            default_table: None,
         }
     }
 }
@@ -365,8 +536,9 @@ impl Styles {
         let mut current_id = None::<String>;
         let mut current_based_on = None::<String>;
         let mut current = ParagraphStyle::default();
-        let mut current_borders = TableBorders::default();
-        let mut in_defaults = false;
+        // A table style, and the `<w:tblStylePr>` in it being read.
+        let mut table = None::<TableStyle>;
+        let mut part = None::<(String, TablePart)>;
         let mut events = 0usize;
         loop {
             events += 1;
@@ -375,71 +547,83 @@ impl Styles {
                     "styles.xml event limit exceeded".into(),
                 ));
             }
-            match reader.read_event_into(&mut buffer)? {
-                Event::Start(start) => {
+            let event = reader.read_event_into(&mut buffer)?;
+            let opened = matches!(event, Event::Start(_));
+            match event {
+                Event::Start(start) | Event::Empty(start) => {
                     let name =
                         String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                    if name == "style" {
-                        current_id = attribute(&start, b"styleId");
-                        if attribute(&start, b"type").as_deref() == Some("paragraph")
-                            && toggle_attribute(attribute(&start, b"default").as_deref())
-                        {
-                            styles.default_paragraph.clone_from(&current_id);
+                    match name.as_str() {
+                        "style" => {
+                            current_id = attribute(&start, b"styleId");
+                            let default =
+                                toggle_attribute(attribute(&start, b"default").as_deref());
+                            let kind = attribute(&start, b"type");
+                            if default && kind.as_deref() == Some("paragraph") {
+                                styles.default_paragraph.clone_from(&current_id);
+                            }
+                            table = (kind.as_deref() == Some("table")).then(TableStyle::default);
+                            if default && table.is_some() {
+                                styles.default_table.clone_from(&current_id);
+                            }
+                            current_based_on = None;
+                            current = ParagraphStyle::default();
                         }
-                        current_based_on = None;
-                        current = ParagraphStyle::default();
-                        current_borders = TableBorders::default();
-                    } else if name == "docDefaults" {
-                        in_defaults = true;
-                        // A file that names its defaults starts from Word's
-                        // own: 10 points and no space after a paragraph.
-                        styles.default.font_size = Some(10.0);
-                        styles.default.space_after = Some(0.0);
-                    } else if name == "basedOn" && current_id.is_some() {
-                        current_based_on = attribute(&start, b"val");
+                        "docDefaults" => {
+                            // A file that names its defaults starts from Word's
+                            // own: 10 points and no space after a paragraph.
+                            styles.default.font_size = Some(10.0);
+                            styles.default.space_after = Some(0.0);
+                        }
+                        "name"
+                            if attribute(&start, b"val")
+                                .is_some_and(|name| name.eq_ignore_ascii_case("hyperlink")) =>
+                        {
+                            styles.hyperlink.clone_from(&current_id);
+                        }
+                        "basedOn" if current_id.is_some() => {
+                            current_based_on = attribute(&start, b"val");
+                        }
+                        "tblStylePr" => {
+                            part =
+                                attribute(&start, b"type").map(|kind| (kind, TablePart::default()));
+                        }
+                        _ => {}
                     }
-                    if stack.last().is_some_and(|item| item == "tblBorders")
-                        && !stack.iter().any(|item| item == "tblStylePr")
-                    {
-                        current_borders.apply(&start, &name);
+                    if let Some((_, part)) = part.as_mut() {
+                        part.apply(&start, &name, &stack);
+                    } else if let Some(table) = table.as_mut() {
+                        table.apply(&start, &name, &stack);
+                    } else {
+                        apply_style_property(&start, &name, &stack, &mut current);
                     }
-                    apply_style_property(&start, &name, &stack, &mut current);
-                    stack.push(name);
-                }
-                Event::Empty(start) => {
-                    let name =
-                        String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                    if name == "basedOn" && current_id.is_some() {
-                        current_based_on = attribute(&start, b"val");
+                    if opened {
+                        stack.push(name);
                     }
-                    // Only the style's own table properties: a conditional
-                    // `<w:tblStylePr>` (header row, banding) is not modelled.
-                    if stack.last().is_some_and(|item| item == "tblBorders")
-                        && !stack.iter().any(|item| item == "tblStylePr")
-                    {
-                        current_borders.apply(&start, &name);
-                    }
-                    apply_style_property(&start, &name, &stack, &mut current);
                 }
                 Event::End(end) => {
                     match local_name(end.name().as_ref()) {
+                        b"tblStylePr" => {
+                            if let (Some(table), Some((kind, part))) = (table.as_mut(), part.take())
+                            {
+                                table.parts.insert(kind, part);
+                            }
+                        }
                         b"style" => {
                             if let Some(id) = current_id.take() {
                                 if let Some(parent) = current_based_on.take() {
                                     styles.based_on.insert(id.clone(), parent);
                                 }
-                                if !current_borders.is_empty() {
-                                    styles
-                                        .table_borders
-                                        .insert(id.clone(), std::mem::take(&mut current_borders));
+                                if let Some(table) = table.take() {
+                                    styles.tables.insert(id, table);
+                                } else {
+                                    styles.by_id.insert(id, current.clone());
                                 }
-                                styles.by_id.insert(id, current.clone());
                             }
                         }
                         b"docDefaults" => {
                             styles.default.merge(&current);
                             current = ParagraphStyle::default();
-                            in_defaults = false;
                         }
                         _ => {}
                     }
@@ -450,37 +634,40 @@ impl Styles {
             }
             buffer.clear();
         }
-        let _ = in_defaults;
         Ok(styles)
     }
 
-    /// The borders a table style and the styles it is based on give, or
-    /// `None` when no style of that name exists.
-    pub(super) fn resolve_table_borders(&self, id: &str) -> Option<TableBorders> {
-        if !self.by_id.contains_key(id) {
+    /// A table style with what the styles it is based on give, or `None`
+    /// when no style of that name exists. Without a name it is the one the
+    /// document uses for a table that names none.
+    pub(super) fn table(&self, id: Option<&str>) -> Option<TableStyle> {
+        let mut current = id.or(self.default_table.as_deref())?;
+        if !self.tables.contains_key(current) {
             return None;
         }
         let mut chain = Vec::new();
-        let mut current = id;
         let mut visited = HashSet::new();
         while visited.insert(current.to_owned()) && chain.len() < 32 {
-            if let Some(borders) = self.table_borders.get(current) {
-                chain.push(borders);
-            }
+            chain.extend(self.tables.get(current));
             let Some(parent) = self.based_on.get(current) else {
                 break;
             };
             current = parent;
         }
-        let mut result = TableBorders::default();
-        for borders in chain.into_iter().rev() {
-            result.merge(borders);
+        let mut result = TableStyle::default();
+        for style in chain.into_iter().rev() {
+            result.merge(style);
         }
         Some(result)
     }
 
-    pub(super) fn resolve(&self, id: &str) -> ParagraphStyle {
+    /// The style `id` in a table whose style gives its text `table`, which
+    /// stands between the document's defaults and the paragraph's style.
+    pub(super) fn resolve_in(&self, id: &str, table: Option<&ParagraphStyle>) -> ParagraphStyle {
         let mut result = self.default.clone();
+        if let Some(table) = table {
+            result.merge(table);
+        }
         let mut chain = Vec::new();
         let mut current = match &self.default_paragraph {
             Some(default) if !self.by_id.contains_key(id) => default.as_str(),
@@ -503,6 +690,34 @@ impl Styles {
             result.merge(style);
         }
         result
+    }
+
+    pub(super) fn is_hyperlink(&self, id: &str) -> bool {
+        self.hyperlink.as_deref() == Some(id)
+    }
+
+    /// What a character style and the ones it is based on give a run.
+    pub(super) fn character(&self, id: &str) -> ParagraphStyle {
+        let mut chain = Vec::new();
+        let mut current = id;
+        let mut visited = HashSet::new();
+        while visited.insert(current.to_owned()) && chain.len() < 32 {
+            chain.extend(self.by_id.get(current));
+            let Some(parent) = self.based_on.get(current) else {
+                break;
+            };
+            current = parent;
+        }
+        let mut result = ParagraphStyle::default();
+        for style in chain.into_iter().rev() {
+            result.merge(style);
+        }
+        result
+    }
+
+    /// The style of a paragraph that names none.
+    pub(super) fn normal(&self) -> Option<&str> {
+        self.default_paragraph.as_deref()
     }
 }
 
@@ -541,6 +756,8 @@ pub(super) struct NumberLevel {
     /// The font of the level's `<w:rPr>`, which draws a bullet such as
     /// Word's default Symbol `U+F0B7`.
     font: Option<String>,
+    /// The level's `<w:rPr>`, which formats the number.
+    pub(super) text_style: ParagraphStyle,
     /// `<w:suff>`: what follows the number. Word's default is a tab, which
     /// takes the text to the hanging indent.
     pub(super) suffix: &'static str,
@@ -556,6 +773,7 @@ impl Default for NumberLevel {
             first_line_indent: None,
             legal: false,
             font: None,
+            text_style: ParagraphStyle::default(),
             suffix: "\t",
         }
     }
@@ -571,6 +789,7 @@ impl Numbering {
         let mut level = None::<(usize, NumberLevel)>;
         let mut number_id = None::<String>;
         let mut override_level = 0usize;
+        let mut in_run_properties = false;
         let mut events = 0usize;
         loop {
             events += 1;
@@ -581,7 +800,18 @@ impl Numbering {
             }
             match reader.read_event_into(&mut buffer)? {
                 Event::Start(start) | Event::Empty(start) => {
+                    if in_run_properties && let Some((_, level)) = level.as_mut() {
+                        let name =
+                            String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                        apply_style_property(
+                            &start,
+                            &name,
+                            &["lvl".to_owned(), "rPr".to_owned()],
+                            &mut level.text_style,
+                        );
+                    }
                     match local_name(start.name().as_ref()) {
+                        b"rPr" => in_run_properties = true,
                         b"abstractNum" => abstract_id = attribute(&start, b"abstractNumId"),
                         b"lvl" => {
                             level = Some((
@@ -667,6 +897,7 @@ impl Numbering {
                     }
                 }
                 Event::End(end) => match local_name(end.name().as_ref()) {
+                    b"rPr" => in_run_properties = false,
                     b"lvl" => {
                         if let (Some(abstract_id), Some((level_index, level))) =
                             (abstract_id.as_ref(), level.take())
@@ -755,13 +986,21 @@ impl Numbering {
     }
 }
 
-fn format_list_number(value: usize, format: &str) -> String {
+pub(crate) fn format_list_number(value: usize, format: &str) -> String {
     match format {
         "lowerLetter" => alphabetic_number(value, false),
         "upperLetter" => alphabetic_number(value, true),
         "lowerRoman" => roman_number(value).to_ascii_lowercase(),
         "upperRoman" => roman_number(value),
         "none" => String::new(),
+        "ideographTraditional" => cycle(value, "甲乙丙丁戊己庚辛壬癸"),
+        "ideographZodiac" => cycle(value, "子丑寅卯辰巳午未申酉戌亥"),
+        "numberInDash" => format!("- {value} -"),
+        "ordinal" => ordinal(value),
+        "japaneseLegal" => legal_number(value),
+        "koreanCounting" | "koreanDigital" => value.to_string(),
+        "chicago" => ["*", "†", "‡", "§"][value.saturating_sub(1) % 4]
+            .repeat(value.saturating_sub(1) / 4 + 1),
         "decimalZero" => format!("{value:02}"),
         "decimalFullWidth" | "decimalFullWidth2" => full_width_number(value),
         "decimalEnclosedCircle" | "decimalEnclosedCircleChinese" => enclosed_number(
@@ -805,6 +1044,42 @@ fn letter_of(value: usize, letters: &str) -> String {
         .nth(index % letters.chars().count())
         .into_iter()
         .collect()
+}
+
+/// The value's sign in a cycle of them; plain figures past its end.
+fn cycle(value: usize, signs: &str) -> String {
+    value
+        .checked_sub(1)
+        .and_then(|index| signs.chars().nth(index))
+        .map_or_else(|| value.to_string(), String::from)
+}
+
+fn ordinal(value: usize) -> String {
+    let suffix = match (value % 10, value % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{value}{suffix}")
+}
+
+/// 壱, 弐, 参, 壱拾, 弐拾壱: the numbers of contracts, up to 9,999.
+fn legal_number(value: usize) -> String {
+    if value == 0 || value > 9_999 {
+        return value.to_string();
+    }
+    let digits: Vec<char> = "壱弐参四伍六七八九".chars().collect();
+    let mut output = String::new();
+    for (unit, name) in [(1_000, "阡"), (100, "百"), (10, "拾"), (1, "")] {
+        let count = value / unit % 10;
+        if count > 0 {
+            output.extend(digits.get(count - 1));
+            output.push_str(name);
+        }
+    }
+    output
 }
 
 fn full_width_number(value: usize) -> String {
@@ -895,51 +1170,65 @@ fn roman_number(mut value: usize) -> String {
     output
 }
 
+/// Reads a child of `<w:rPr>`.
+fn apply_text_property(
+    start: &quick_xml::events::BytesStart<'_>,
+    name: &str,
+    stack: &[String],
+    style: &mut ParagraphStyle,
+) {
+    // The properties of the paragraph mark do not reach the text; an empty
+    // line is as tall as its mark.
+    if in_paragraph_mark(stack) {
+        if name == "sz" {
+            style.mark_size = Some(half_points(start));
+        }
+        return;
+    }
+    match name {
+        "rFonts" => style.fonts.merge(&Fonts::read(start)),
+        "sz" => style.font_size = Some(half_points(start)),
+        "b" => style.bold = Some(toggle_value(start)),
+        "i" => style.italic = Some(toggle_value(start)),
+        "u" => style.underline = Some(underline_value(start)),
+        "strike" | "dstrike" => style.strike = Some(toggle_value(start)),
+        "vanish" => style.hidden = Some(toggle_value(start)),
+        "caps" | "smallCaps" => style.caps = Some(toggle_value(start)),
+        "vertAlign" => style.vertical_alignment = attribute(start, b"val"),
+        "color" => {
+            if let Some(value) = attribute(start, b"val") {
+                style.color = Some((value != "auto").then(|| color_from_hex(&value, "#000000")));
+            }
+        }
+        _ => {
+            style.look.apply(start, name);
+        }
+    }
+}
+
 pub(super) fn apply_style_property(
     start: &quick_xml::events::BytesStart<'_>,
     name: &str,
     stack: &[String],
     style: &mut ParagraphStyle,
 ) {
+    if stack.last().is_some_and(|item| item == "rPr") {
+        apply_text_property(start, name, stack, style);
+        return;
+    }
     match name {
-        "rFonts" => {
-            style.font_family = docx_font_family(start);
-        }
-        "sz" if stack
-            .iter()
-            .any(|item| matches!(item.as_str(), "rPr" | "rPrDefault")) =>
-        {
-            style.font_size = Some(parse_i64(attribute(start, b"val"), 22) as f64 / 2.0);
-        }
-        "b" => style.bold = Some(toggle_value(start)),
-        "i" => style.italic = Some(toggle_value(start)),
-        "u" if stack.iter().any(|item| item == "rPr") && !in_paragraph_mark(stack) => {
-            style.underline = Some(underline_value(start));
-        }
-        "strike" | "dstrike"
-            if stack.iter().any(|item| item == "rPr") && !in_paragraph_mark(stack) =>
-        {
-            style.strike = Some(toggle_value(start));
-        }
-        "vanish" if stack.iter().any(|item| item == "rPr") && !in_paragraph_mark(stack) => {
-            style.hidden = Some(toggle_value(start));
-        }
-        "caps" | "smallCaps" if stack.iter().any(|item| item == "rPr") => {
-            style.caps = Some(toggle_value(start));
-        }
-        "color" => {
-            if let Some(value) = attribute(start, b"val")
-                && value != "auto"
-            {
-                style.color = Some(color_from_hex(&value, "#000000"));
-            }
-        }
         "jc" => {
-            style.alignment = Some(match attribute(start, b"val").as_deref() {
-                Some("center") => TextAnchor::Middle,
-                Some("right" | "end") => TextAnchor::End,
-                _ => TextAnchor::Start,
-            });
+            let (alignment, justified) = match attribute(start, b"val").as_deref() {
+                Some("center") => (TextAnchor::Middle, Justified::No),
+                Some("right" | "end") => (TextAnchor::End, Justified::No),
+                Some("distribute" | "thaiDistribute") => (TextAnchor::Start, Justified::All),
+                Some("both" | "lowKashida" | "mediumKashida" | "highKashida") => {
+                    (TextAnchor::Start, Justified::AllButLast)
+                }
+                _ => (TextAnchor::Start, Justified::No),
+            };
+            style.alignment = Some(alignment);
+            style.justified = Some(justified);
         }
         // A `<w:bidi>` in a section break's `<w:sectPr>` orders the columns,
         // not the text.
@@ -992,21 +1281,34 @@ pub(super) fn apply_style_property(
             }
         }
         "spacing" => {
-            style.space_before = attribute(start, b"before")
-                .and_then(|value| value.parse::<f64>().ok())
-                .map(|value| value / TWIPS_PER_POINT);
-            style.space_after = attribute(start, b"after")
-                .and_then(|value| value.parse::<f64>().ok())
-                .map(|value| value / TWIPS_PER_POINT);
+            // With the space left to Word, it is the 14 points of HTML.
+            let space = |automatic: &[u8], key: &[u8]| {
+                if toggle_attribute(attribute(start, automatic).as_deref()) {
+                    return Some(14.0);
+                }
+                attribute(start, key)
+                    .and_then(|value| value.parse::<f64>().ok())
+                    .filter(|value| value.is_finite())
+                    .map(|value| (value / TWIPS_PER_POINT).clamp(0.0, 1_584.0))
+            };
+            if let Some(space) = space(b"beforeAutospacing", b"before") {
+                style.space_before = Some(space);
+            }
+            if let Some(space) = space(b"afterAutospacing", b"after") {
+                style.space_after = Some(space);
+            }
             let rule = attribute(start, b"lineRule");
-            style.line_spacing = attribute(start, b"line")
+            let line = attribute(start, b"line")
                 .and_then(|value| value.parse::<f64>().ok())
                 .filter(|value| value.is_finite())
                 .map(|value| match rule.as_deref() {
                     Some("exact") => LineSpacing::Exact((value / TWIPS_PER_POINT).max(1.0)),
                     Some("atLeast") => LineSpacing::AtLeast((value / TWIPS_PER_POINT).max(0.0)),
-                    _ => LineSpacing::Multiple((value / 240.0).max(0.8)),
+                    _ => LineSpacing::Multiple((value / 240.0).max(0.06)),
                 });
+            if line.is_some() {
+                style.line_spacing = line;
+            }
         }
         "textDirection" if stack.iter().any(|item| item == "pPr") => {
             style.text_direction =
@@ -1031,6 +1333,15 @@ pub(super) fn apply_style_property(
                 },
                 horizontal: attribute(start, b"hAnchor").unwrap_or_else(|| "text".into()),
                 vertical: attribute(start, b"vAnchor").unwrap_or_else(|| "text".into()),
+                horizontal_align: attribute(start, b"xAlign"),
+                vertical_align: attribute(start, b"yAlign").filter(|value| value != "inline"),
+                wrap: (attribute(start, b"wrap").as_deref() != Some("notBeside"))
+                    .then(|| (twips(b"hSpace"), twips(b"vSpace"))),
+                drop_cap: matches!(
+                    attribute(start, b"dropCap").as_deref(),
+                    Some("drop" | "margin")
+                )
+                .then(|| parse_i64(attribute(start, b"lines"), 1).clamp(1, 10) as f64),
             });
         }
         "numId" if stack.last().is_some_and(|item| item == "numPr") => {
@@ -1048,6 +1359,15 @@ pub(super) fn apply_style_property(
         }
         "pageBreakBefore" if stack.last().is_some_and(|item| item == "pPr") => {
             style.page_break_before = Some(toggle_value(start));
+        }
+        "keepLines" if stack.last().is_some_and(|item| item == "pPr") => {
+            style.keep_lines = Some(toggle_value(start));
+        }
+        "widowControl" if stack.last().is_some_and(|item| item == "pPr") => {
+            style.widow_control = Some(toggle_value(start));
+        }
+        "contextualSpacing" if stack.last().is_some_and(|item| item == "pPr") => {
+            style.contextual_spacing = Some(toggle_value(start));
         }
         "snapToGrid" if stack.last().is_some_and(|item| item == "pPr") => {
             style.snap_to_grid = Some(toggle_value(start));
@@ -1109,6 +1429,9 @@ mod tests {
             ("decimalZero", 3, "03"),
             ("none", 3, ""),
             ("lowerLetter", 27, "aa"),
+            ("ideographTraditional", 2, "乙"),
+            ("ideographZodiac", 12, "亥"),
+            ("japaneseLegal", 21, "弐拾壱"),
         ] {
             assert_eq!(format_list_number(value, format), expected, "{format}");
         }

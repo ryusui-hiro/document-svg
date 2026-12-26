@@ -75,7 +75,7 @@ fn product_page_keeps_text_numbers_links_and_figures() {
     // The logo stays a drawing with its group's scale; the photo keeps its crop.
     let logo = fs::read_to_string(output.join("assets/figure-1.svg")).unwrap();
     assert!(
-        logo.contains("transform=\"matrix(2 0 0 2 40 30)\""),
+        logo.contains("d=\"M40 62a32 32 0 1 0 64 0 32 32 0 1 0-64 0Z\""),
         "{logo}"
     );
     assert!(logo.contains("viewBox=\"39 29 66 66\""), "{logo}");
@@ -89,7 +89,7 @@ fn product_page_keeps_text_numbers_links_and_figures() {
     );
     let assets = &project.project.assets;
     assert_eq!(assets.len(), 2);
-    assert!(assets[0].keeps.transform && !assets[0].keeps.clip);
+    assert!(!assets[0].keeps.clip);
     assert!(assets[1].keeps.clip);
     assert_eq!(assets[1].dependencies, ["clip pptx-picture-crop-slide-1"]);
     for asset in assets {
@@ -132,10 +132,9 @@ fn product_page_keeps_text_numbers_links_and_figures() {
     );
     assert_eq!(item("pptx-slide-1-1").role, ItemRole::Figure);
     assert_eq!(item("pptx-slide-1-1").used_by.as_deref(), Some("figure-1"));
-    assert_eq!(
-        item("pptx-slide-1-1").transform,
-        Some([2.0, 0.0, 0.0, 2.0, 40.0, 30.0])
-    );
+    // The scale of its group is in the path itself.
+    assert_eq!(item("pptx-slide-1-1").transform, None);
+    assert_eq!(item("pptx-slide-1-1").bbox.x, 40.0);
     assert_eq!(item("pptx-slide-1-7-text-4-4").role, ItemRole::Link);
     assert_eq!(item("pptx-slide-1-8").role, ItemRole::Action);
     assert_eq!(item("pptx-slide-1-5").bbox.x, 40.0, "clipped to the crop");

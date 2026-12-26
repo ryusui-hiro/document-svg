@@ -2,8 +2,9 @@
 //! `shade`, `lumMod`, `alphaMod` and the like) and where a colour lands on a
 //! shape or a run.
 
+use super::text::Run;
 use super::{PaintTarget, Shape};
-use crate::ir::{Paint, TextRun};
+use crate::ir::Paint;
 
 /// The colour of a `<a:prstClr>`. The names are the CSS ones, with `dark`,
 /// `light` and `medium` also written `dk`, `lt` and `med`.
@@ -40,7 +41,7 @@ pub(super) fn paint_target(stack: &[String]) -> PaintTarget {
 
 pub(super) fn apply_color(
     shape: Option<&mut Shape>,
-    run: Option<&mut TextRun>,
+    run: Option<&mut Run>,
     target: PaintTarget,
     color: String,
 ) {
@@ -66,7 +67,7 @@ pub(super) fn apply_color(
 
 pub(super) fn apply_paint_opacity(
     shape: Option<&mut Shape>,
-    run: Option<&mut TextRun>,
+    run: Option<&mut Run>,
     target: PaintTarget,
     opacity: f64,
 ) {
@@ -108,7 +109,7 @@ pub(super) fn set_paint_opacity(paint: &mut Paint, opacity: f64) {
 
 pub(super) fn apply_drawingml_color_transform(
     shape: Option<&mut Shape>,
-    run: Option<&mut TextRun>,
+    run: Option<&mut Run>,
     target: PaintTarget,
     operation: &str,
     raw_value: f64,
@@ -181,15 +182,16 @@ pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_valu
     let factor = raw_value / 100_000.0;
     match operation {
         // A 10% tint is 10% of the colour and 90% white (ECMA-376 20.1.2.3.34),
-        // so 100% leaves the colour as it is.
+        // so 100% leaves the colour as it is. Office mixes the light, not the
+        // sRGB values: a 20% tint of #32A79D is #E8F1F0 in PowerPoint.
         "tint" => {
             for channel in &mut rgb {
-                *channel = 1.0 - (1.0 - *channel) * factor.clamp(0.0, 1.0);
+                *channel = to_srgb(1.0 - (1.0 - to_linear(*channel)) * factor.clamp(0.0, 1.0));
             }
         }
         "shade" => {
             for channel in &mut rgb {
-                *channel *= factor.clamp(0.0, 1.0);
+                *channel = to_srgb(to_linear(*channel) * factor.clamp(0.0, 1.0));
             }
         }
         _ => {
@@ -212,6 +214,22 @@ pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_valu
         (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
         (rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8
     )
+}
+
+fn to_linear(channel: f64) -> f64 {
+    if channel <= 0.040_45 {
+        channel / 12.92
+    } else {
+        ((channel + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(channel: f64) -> f64 {
+    if channel <= 0.003_130_8 {
+        channel * 12.92
+    } else {
+        1.055 * channel.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 fn parse_hex_rgb(color: &str) -> Option<[f64; 3]> {

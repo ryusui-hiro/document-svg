@@ -48,7 +48,7 @@ impl PictureCache {
     }
 }
 
-pub(super) fn picture_from_bytes(
+pub(in crate::ooxml) fn picture_from_bytes(
     part: &str,
     bytes: Vec<u8>,
 ) -> std::result::Result<LoadedPicture, String> {
@@ -82,7 +82,7 @@ pub(super) fn picture_from_bytes(
     // A browser can decode the SVG successfully yet silently skip a TIFF.
     // Normalize once per cached part, before any cropping or group transforms.
     let (mime, bytes) = if mime == "image/tiff" {
-        match palette_tiff_png(&bytes) {
+        match palette_tiff_png(&bytes).or_else(|| crate::document::tiff::first_image_png(&bytes)) {
             Some(png) => ("image/png", png),
             None => (mime, bytes),
         }
