@@ -6,12 +6,15 @@ Uses Cargo.lock, npm's lockfile, installed Python metadata and the exact maturin
 version recorded by the installed wheel. No dependency source is modified.
 """
 import argparse
+import functools
 import hashlib
 import importlib.metadata as metadata
 import json
 from pathlib import Path
 import re
 import subprocess
+import time
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +26,22 @@ AFM_TABLES = {'HELVETICA': 'Helvetica', 'HELVETICA_BOLD': 'Helvetica-Bold',
               'TIMES_ROMAN': 'Times-Roman', 'TIMES_BOLD': 'Times-Bold',
               'TIMES_ITALIC': 'Times-Italic', 'TIMES_BOLD_ITALIC': 'Times-BoldItalic',
               'SYMBOL': 'Symbol', 'ZAPF_DINGBATS': 'ZapfDingbats'}
+
+
+@functools.lru_cache(maxsize=None)
+def fetch(url, size):
+    """The first `size` bytes at `url`. Crates of one workspace share a file,
+    and the server at times answers 503 or drops the connection."""
+    for delay in (5, 20, 60, None):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return response.read(size)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            permanent = isinstance(error, urllib.error.HTTPError) and error.code < 500 and error.code != 429
+            if permanent or delay is None:
+                raise
+            print(f'{url}: {error}; trying again in {delay} s')
+            time.sleep(delay)
 
 
 def run_json(arguments):
@@ -78,8 +97,7 @@ def license_files(package):
             ('LICENSE-APACHE', 'Apache License'),
         ):
             url = f'https://raw.githubusercontent.com/Enet4/dicom-rs/{tag}/{filename}'
-            with urllib.request.urlopen(url, timeout=30) as response:
-                data = response.read(512 * 1024 + 1)
+            data = fetch(url, 512 * 1024 + 1)
             if len(data) > 512 * 1024:
                 raise ValueError('upstream DICOM-rs license size requires manual review')
             text = data.decode('utf-8')
@@ -94,8 +112,7 @@ def license_files(package):
         if commit != '5eb07fd7b68edf0a5e19f71737d315f72a510295':
             raise ValueError('pulp-wasm-simd-flag: unexpected upstream source revision')
         url = f'https://raw.githubusercontent.com/sarah-quinones/pulp/{commit}/LICENSE'
-        with urllib.request.urlopen(url, timeout=30) as response:
-            data = response.read(64 * 1024 + 1)
+        data = fetch(url, 64 * 1024 + 1)
         if len(data) > 64 * 1024:
             raise ValueError('upstream PULP license size requires manual review')
         text = data.decode('utf-8')
@@ -115,8 +132,7 @@ def license_files(package):
             ('LICENSE-ZLIB', 'Permission is granted to anyone to use this software'),
         ):
             url = f'https://raw.githubusercontent.com/etemesi254/zune-image/{commit}/{filename}'
-            with urllib.request.urlopen(url, timeout=30) as response:
-                data = response.read(64 * 1024 + 1)
+            data = fetch(url, 64 * 1024 + 1)
             if len(data) > 64 * 1024:
                 raise ValueError('upstream Zune license size requires manual review')
             text = data.decode('utf-8')
@@ -131,8 +147,7 @@ def license_files(package):
         if commit != '3d8318430bacd7d6a1aafdf5b5e54fb0fee8d451':
             raise ValueError('rsqlite-vfs: unexpected upstream source revision')
         url = f'https://raw.githubusercontent.com/Spxg/sqlite-wasm-rs/{commit}/LICENSE'
-        with urllib.request.urlopen(url, timeout=30) as response:
-            data = response.read(64 * 1024 + 1)
+        data = fetch(url, 64 * 1024 + 1)
         if len(data) > 64 * 1024:
             raise ValueError('upstream rsqlite-vfs license size requires manual review')
         text = data.decode('utf-8')
@@ -147,8 +162,7 @@ def license_files(package):
         if not re.fullmatch(r'[a-f0-9]{40}', commit):
             raise ValueError('unexpected upstream source revision')
         url = f'https://raw.githubusercontent.com/napi-rs/napi-rs/{commit}/LICENSE'
-        with urllib.request.urlopen(url, timeout=30) as response:
-            data = response.read(64 * 1024 + 1)
+        data = fetch(url, 64 * 1024 + 1)
         if len(data) > 64 * 1024:
             raise ValueError('upstream license size requires manual review')
         text = data.decode('utf-8')
@@ -191,8 +205,7 @@ def main():
     afm_records = []
     for table, font in AFM_TABLES.items():
         url = f'https://raw.githubusercontent.com/tecnickcom/tc-font-core14-afms/{AFM_REVISION}/{font}.afm'
-        with urllib.request.urlopen(url, timeout=30) as response:
-            data = response.read(2 * 1024 * 1024 + 1)
+        data = fetch(url, 2 * 1024 * 1024 + 1)
         if len(data) > 2 * 1024 * 1024:
             raise ValueError('unexpected AFM source size')
         original = data.decode('utf-8')

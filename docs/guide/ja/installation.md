@@ -245,6 +245,29 @@ python -m pip install ./document_svg-2.1.0-cp310-abi3-manylinux_2_28_x86_64.whl
 npm install ./document-svg-2.1.0.tgz ./document-svg-linux-x64-gnu-2.1.0.tgz
 ```
 
+## 入手したものを確かめる {#verify}
+
+どのリリースも、GitHub Actions がこのリポジトリから作り、パスワードを保存せずにそこから公開します。その署名つきの記録が、公開先ごとに残ります。次のコマンドはその記録を確かめるので、別の人が同じ名前で公開したものにも気づけます。
+
+```bash
+npm audit signatures                                             # プロジェクトの中で：npm パッケージ
+gh api repos/ryusui-hiro/document-svg/releases/latest --jq .tag_name   # あるはずの最新の版
+sha256sum --check --ignore-missing SHA256SUMS                    # GitHub Releases のファイルの隣で
+```
+
+| 入手先 | 見る所 |
+|---|---|
+| npm | `npm audit signatures` の「verified attestations」に数えられること。npmjs.com のページの Provenance に、リポジトリ `ryusui-hiro/document-svg` とワークフロー `publish-npm.yml` が出ること |
+| PyPI | pypi.org のファイルの詳細に、同じリポジトリの `publish-pypi.yml` が公開元として出ること |
+| crates.io | 版のページに、同じリポジトリから公開したと出ること。チェックサムは cargo が自分で比べます |
+| GitHub Releases | `SHA256SUMS` で、ファイルが壊れずに届いたことが分かります。ファイルと同じ場所にあるので、だれが作ったかまでは分かりません |
+
+名前は `document-svg` と、npm では動く環境ごとの8つだけです：`document-svg-linux-x64-gnu`、`document-svg-linux-arm64-gnu`、`document-svg-linux-x64-musl`、`document-svg-linux-arm64-musl`、`document-svg-darwin-x64`、`document-svg-darwin-arm64`、`document-svg-win32-x64-msvc`、`document-svg-win32-arm64-msvc`。末尾がこれ以外のパッケージは、このプロジェクトのものではありません。
+
+どのパッケージも、インストール中には何も実行しません。そのため、npm のインストールスクリプトを止めたままで使えます：`npm install --ignore-scripts document-svg`。プロジェクトではロックファイルをコミットし、`npm ci`、`uv sync`、`cargo build --locked` で入れてください。新しい版は、自分で上げたときにだけ入ります。
+
+これで分かるのは、パッケージがどこから来たかです。誤りがないことの証明ではありません。約束できないことは、[安全性と限界](https://ryusui-hiro.github.io/document-svg/safety.html)にあります。
+
 ## アップグレード {#upgrade}
 
 | パッケージ | アップグレード方法 |

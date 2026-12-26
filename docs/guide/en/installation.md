@@ -245,6 +245,29 @@ python -m pip install ./document_svg-2.1.0-cp310-abi3-manylinux_2_28_x86_64.whl
 npm install ./document-svg-2.1.0.tgz ./document-svg-linux-x64-gnu-2.1.0.tgz
 ```
 
+## Check what you installed {#verify}
+
+Every release is built by GitHub Actions from this repository and published from there without a stored password, and each registry keeps a signed record of that. These commands ask for that record, so they also notice a package that somebody else published under the name:
+
+```bash
+npm audit signatures                                             # in your project: npm packages
+gh api repos/ryusui-hiro/document-svg/releases/latest --jq .tag_name   # the newest version there should be
+sha256sum --check --ignore-missing SHA256SUMS                    # beside a file from GitHub Releases
+```
+
+| Where from | What to look for |
+|---|---|
+| npm | `npm audit signatures` counts the package under "verified attestations". Its page on npmjs.com names the repository `ryusui-hiro/document-svg` and the workflow `publish-npm.yml` under Provenance |
+| PyPI | The file's details on pypi.org name the publisher `publish-pypi.yml` of the same repository |
+| crates.io | The version page says it was published from the same repository. cargo compares the checksum itself |
+| GitHub Releases | `SHA256SUMS` shows that a file arrived undamaged. It lies beside the files, so it does not show who made them |
+
+The names are exactly `document-svg` and, on npm, eight packages for the systems it runs on: `document-svg-linux-x64-gnu`, `document-svg-linux-arm64-gnu`, `document-svg-linux-x64-musl`, `document-svg-linux-arm64-musl`, `document-svg-darwin-x64`, `document-svg-darwin-arm64`, `document-svg-win32-x64-msvc` and `document-svg-win32-arm64-msvc`. A package with another ending is not ours.
+
+None of them runs anything while it is installed, so you can keep npm from running install scripts at all: `npm install --ignore-scripts document-svg`. In a project, commit the lock file and install with `npm ci`, `uv sync` or `cargo build --locked`, so that a new version only comes in when you ask for it.
+
+What this proves is where a package comes from, not that it is free of mistakes. [Safety & limits](https://ryusui-hiro.github.io/document-svg/safety.html) says what it cannot promise.
+
 ## Upgrading {#upgrade}
 
 | Package | Upgrade |
