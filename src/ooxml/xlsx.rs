@@ -108,7 +108,9 @@ const MAX_CELL_CHARACTERS: usize = 32_767;
 const LONG_CELL_TEXT_BYTES: usize = 1024;
 /// Excel allows 255 characters in a number format; a longer one is not used,
 /// as every cell that has it reads all of it.
-const MAX_FORMAT_CODE_BYTES: usize = 4096;
+const MAX_FORMAT_CODE_CHARACTERS: usize = 255;
+/// What the formats of one sheet may add to its texts.
+const MAX_FORMAT_TEXT_BYTES: usize = 32 << 20;
 /// Lines and runs of one cell that are drawn as elements of their own. The
 /// lines after these that lie outside the cell, and the runs after these, are
 /// joined into one: a cell may have one of either per character.
@@ -3109,7 +3111,7 @@ fn style_event(
             let id = parse_i64(attribute(start, b"numFmtId"), -1);
             if id >= 0
                 && let Some(code) = attribute(start, b"formatCode")
-                && code.len() <= MAX_FORMAT_CODE_BYTES
+                && code.chars().count() <= MAX_FORMAT_CODE_CHARACTERS
             {
                 styles.custom_number_formats.insert(id as u32, code);
             }
@@ -3937,26 +3939,50 @@ impl FormulaMemo {
 }
 
 /// Puts each text as the format of its cell shows it, once nothing reads the
-/// text itself any more. Cells that share a text keep sharing it.
+/// text itself any more. Cells that share a text keep sharing it, and equal
+/// long results are one.
 fn show_formatted_texts(sheet: &mut Sheet, styles: &Styles) {
     // The texts are kept with what became of them, so that no other text can
     // take the address of one.
     let mut shown = HashMap::<(*const u8, u32), (Arc<str>, Arc<str>)>::new();
+    let mut long_texts = HashSet::<Arc<str>>::new();
+    // What the formats added: a short one can say a text 255 times.
+    let mut added = 0usize;
+    let mut plain = 0usize;
     for cell in sheet.cells.values_mut() {
         if !matches!(cell.data_type, "s" | "str" | "inlineStr") || cell.value.is_empty() {
             continue;
         }
         let style = styles.cell_style(cell.style_id);
-        if Arc::strong_count(&cell.value) == 1 {
-            cell.value = styles.format_shared_text(&cell.value, style);
+        let key = (cell.value.as_ptr(), style.number_format_id);
+        if let Some((_, text)) = shown.get(&key) {
+            cell.value = Arc::clone(text);
             continue;
         }
-        let key = (cell.value.as_ptr(), style.number_format_id);
-        let (_, text) = shown.entry(key).or_insert_with(|| {
-            let text = styles.format_shared_text(&cell.value, style);
-            (Arc::clone(&cell.value), text)
-        });
-        cell.value = Arc::clone(text);
+        if added > MAX_FORMAT_TEXT_BYTES {
+            plain += 1;
+            continue;
+        }
+        let mut text = styles.format_shared_text(&cell.value, style);
+        if text.len() > LONG_CELL_TEXT_BYTES
+            && let Some(same) = long_texts.get(&text)
+        {
+            text = Arc::clone(same);
+        } else if !Arc::ptr_eq(&text, &cell.value) {
+            added += text.len().saturating_sub(cell.value.len());
+            if text.len() > LONG_CELL_TEXT_BYTES {
+                long_texts.insert(Arc::clone(&text));
+            }
+        }
+        if Arc::strong_count(&cell.value) > 1 {
+            shown.insert(key, (Arc::clone(&cell.value), Arc::clone(&text)));
+        }
+        cell.value = text;
+    }
+    if plain > 0 {
+        sheet.warnings.push(format!(
+            "XLSX number formats repeat the texts of cells too often; {plain} cell(s) show the text itself"
+        ));
     }
 }
 

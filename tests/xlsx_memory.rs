@@ -22,6 +22,10 @@ struct Converted {
 /// Convert a workbook of `sheets` (their rows) with one shared string item.
 /// The file has to stay small, or the test proves nothing.
 fn convert(shared: &str, sheets: &[&str]) -> Result<Converted, String> {
+    convert_styled(STYLES, shared, sheets)
+}
+
+fn convert_styled(styles: &str, shared: &str, sheets: &[&str]) -> Result<Converted, String> {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("book.xlsx");
     let kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -49,7 +53,7 @@ fn convert(shared: &str, sheets: &[&str]) -> Result<Converted, String> {
             ),
         ),
         ("xl/sharedStrings.xml".into(), format!("<sst>{shared}</sst>")),
-        ("xl/styles.xml".into(), STYLES.into()),
+        ("xl/styles.xml".into(), styles.into()),
     ];
     for (index, rows) in sheets.iter().enumerate() {
         entries.push((
@@ -288,4 +292,30 @@ fn coloured_empty_cells_are_bounded() {
         // The pages may come to more than the limit first.
         Err(error) => assert!(error.contains("pages"), "{error}"),
     }
+}
+
+/// A format that repeats a text makes a short text long in each cell.
+#[test]
+fn texts_that_a_format_repeats_are_bounded() {
+    let format = "@".repeat(255);
+    let styles = STYLES
+        .replace(
+            "<fonts",
+            &format!(r#"<numFmts><numFmt numFmtId="200" formatCode="{format}"/></numFmts><fonts"#),
+        )
+        .replace(r#"<xf fontId="0"/>"#, r#"<xf fontId="0" numFmtId="200"/>"#);
+    // Distinct texts of 129 characters, each shown as 32,767.
+    let rows = (1..=3000)
+        .map(|row| format!(r#"<row r="{row}"><c t="str"><v>{row:0>129}</v></c></row>"#))
+        .collect::<String>();
+    let converted = convert_styled(&styles, "", &[&rows]).unwrap();
+    assert!(
+        converted
+            .report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("show the text itself")),
+        "{:?}",
+        converted.report.warnings
+    );
 }

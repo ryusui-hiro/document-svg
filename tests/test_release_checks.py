@@ -65,7 +65,7 @@ def test_hidden_content_is_found(content, said):
     assert any(said in problem for problem in problems), problems
 
 
-JPEG = b"\xff\xd8\xff\xe0\0\x04\0\0\xff\xda\0\x02\x12\xff\0\x34\xff\xd9"
+JPEG = b"\xff\xd8\xff\xe0\0\x07JFIF\0\xff\xda\0\x02\x12\xff\0\x34\xff\xd9"
 GIF = b"GIF89a\1\0\1\0\0\0\0" + b"\x21\xf9\4\0\0\0\0\0" + b",\0\0\0\0\1\0\1\0\0\2\2D\1\0;"
 SECRET = bytes(range(1, 256)) * 1200  # stands for an encrypted program
 
@@ -82,6 +82,8 @@ SECRET = bytes(range(1, 256)) * 1200  # stands for an encrypted program
     (base64.encodebytes(SECRET), False, "not a picture"),
     (JPEG + SECRET + b"\xff\xd9", False, "not drawn"),
     (GIF + SECRET, False, "not drawn"),
+    (JPEG[:2] + b"\xff\xfe\xff\xff" + SECRET[:65533] + JPEG[2:], False, "not drawn"),
+    (GIF[:13] + b"\x21\xf9" + (b"\xff" + SECRET[:255]) * 900 + b"\0" + GIF[13:], False, "not drawn"),
 ])
 def test_ways_around_the_checks_are_closed(content, svg_file, said):
     assert any(said in problem for problem in payloads.scan(content, svg=svg_file))

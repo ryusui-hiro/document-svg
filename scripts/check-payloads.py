@@ -107,29 +107,41 @@ def picture_rest(data):
     return 0
 
 
+# What the application segments of ordinary JPEG files begin with.
+JPEG_SEGMENTS = (b'JFIF\0', b'JFXX\0', b'Exif\0', b'ICC_PROFILE\0', b'http://ns.adobe.com/', b'Photoshop 3.0\0',
+                 b'Adobe', b'MPF\0', b'Ducky', b'JP\0', b'urn:iso:std:iso:ts:21496')
+# The most an extension of a GIF holds that viewers read, by its label or name.
+GIF_EXTENSIONS = {b'\x01': 4096, b'\xf9': 8, b'NETSCAPE2.0': 32, b'ANIMEXTS1.0': 32,
+                  b'XMP DataXMP': 65536, b'ICCRGBG1012': 65536}
+
+
 def jpeg_rest(data):
-    """Bytes after the end marker, found by walking the segments: a second
-    end marker behind them would hide them from a search."""
-    offset = 2
+    """Bytes after the end marker, and in comments and unknown segments. The
+    segments are walked: a second end marker behind the bytes would hide them
+    from a search."""
+    offset, hidden = 2, 0
     while offset + 4 <= len(data):
         if data[offset] != 0xFF:
-            return len(data) - offset
+            return hidden + len(data) - offset
         marker = data[offset + 1]
         if marker == 0xFF:
             offset += 1
         elif marker == 0xD9:
-            return len(data) - offset - 2
+            return hidden + len(data) - offset - 2
         elif marker == 0x01 or 0xD0 <= marker <= 0xD7:
             offset += 2
         else:
-            offset += 2 + struct.unpack_from('>H', data, offset + 2)[0]
+            size = struct.unpack_from('>H', data, offset + 2)[0]
+            if marker == 0xFE or 0xE0 <= marker <= 0xEF and not data.startswith(JPEG_SEGMENTS, offset + 4):
+                hidden += size
+            offset += 2 + size
             if marker == 0xDA:
                 # Compressed data: FF is followed by 0 or a restart marker.
                 following = re.compile(rb'\xff[^\x00\xff\xd0-\xd7]', re.S).search(data, offset)
                 if not following:
-                    return 0
+                    return hidden
                 offset = following.start()
-    return max(0, len(data) - offset - 2)
+    return hidden + max(0, len(data) - offset - 2)
 
 
 def gif_rest(data):
@@ -152,10 +164,9 @@ def gif_rest(data):
             return hidden + len(data) - offset - 1
         if kind == 0x21 and offset + 2 < len(data):
             label = data[offset + 1]
-            known = label in (0x01, 0xF9) or label == 0xFF and data[offset + 3:offset + 14] in (
-                b'NETSCAPE2.0', b'ANIMEXTS1.0', b'XMP DataXMP', b'ICCRGBG1012')
+            name = data[offset + 3:offset + 14] if label == 0xFF else bytes([label])
             offset, size = blocks(offset + 2)
-            hidden += 0 if known else size
+            hidden += size if size > GIF_EXTENSIONS.get(name, 0) else 0
         elif kind == 0x2C and offset + 10 < len(data):
             offset, _ = blocks(offset + 11 + table(data[offset + 9]))
         else:
