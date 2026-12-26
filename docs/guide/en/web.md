@@ -57,7 +57,7 @@ In React, the npm package's example [`SvgPreview.tsx`](../../../bindings/node/ex
 
 The browser build converts PDF, Word, Excel and PowerPoint on the user's device, inside a Web Worker. Nothing is uploaded. Try it: [the viewer demo](https://ryusui-hiro.github.io/document-svg/viewer/).
 
-It is built from the repository and served with your site:
+It is served with your site. `docsvg-browser-<version>.tgz` in the [GitHub releases](https://github.com/ryusui-hiro/document-svg/releases) after 2.4.0 has it ready-made, in its `web/` folder. To build it from the repository:
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -66,7 +66,7 @@ cd bindings/wasm
 npm run build:wasm          # writes bindings/wasm/web/pkg/
 ```
 
-Copy `bindings/wasm/web/` to your site and use the `<docsvg-viewer>` element:
+Copy `web/` (in the repository `bindings/wasm/web/`) to your site and use the `<docsvg-viewer>` element:
 
 ```html
 <script type="module" src="/docsvg/docsvg-viewer.js"></script>

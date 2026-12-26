@@ -6,6 +6,9 @@ on:
       - '.github/workflows/build-release.yml'
       - 'scripts/release-*.py'
       - 'scripts/release-targets.json'
+      - 'scripts/native_requirements.py'
+      - 'scripts/musl-static-unwinder.sh'
+      - 'scripts/smoke-package.cjs'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'bindings/**'
@@ -22,7 +25,8 @@ jobs:
   native:
     name: Build ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # macos-15-intel needs about 55 of them.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +86,9 @@ jobs:
           - runner: 'windows-2022'
             target: 'x86_64-pc-windows-msvc'
             tag: 'win32-x64-msvc'
+            # Without it the binaries need VCRUNTIME140.dll, which neither
+            # Windows nor Node.js brings.
+            rustflags: '-C target-feature=+crt-static'
             os: 'win32'
             cpu: 'x64'
             interpreter: 'python'
@@ -90,6 +97,9 @@ jobs:
           - runner: 'windows-11-arm'
             target: 'aarch64-pc-windows-msvc'
             tag: 'win32-arm64-msvc'
+            # Without it the binaries need VCRUNTIME140.dll, which neither
+            # Windows nor Node.js brings.
+            rustflags: '-C target-feature=+crt-static'
             os: 'win32'
             cpu: 'arm64'
             interpreter: 'python'
@@ -119,22 +129,33 @@ jobs:
         run: |
           mkdir -p dist/wheels dist/artifacts
           npm ci --prefix bindings/node
+      # One value for every build of the job, so they reuse each other's objects.
+      - name: Set compiler flags
+        if: matrix.rustflags
+        run: echo "RUSTFLAGS=${{ matrix.rustflags }}" >> "$GITHUB_ENV"
       - name: Build Node binding
         working-directory: bindings/node
         env:
           RUSTUP_TOOLCHAIN: '1.93.0'
         run: |
           if [[ "${{ matrix.libc }}" == "glibc" ]]; then
-            npm exec -- napi build --platform --release --target ${{ matrix.target }} --use-napi-cross
+            npm exec -- napi build --platform --release --js native.js --target ${{ matrix.target }} --use-napi-cross
           elif [[ "${{ matrix.libc }}" == "musl" ]]; then
-            docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work/bindings/node \
-              -e CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=cc \
-              -e RUSTFLAGS="-C target-feature=-crt-static" rust:1.93-alpine \
-              sh -ec 'apk add --no-cache musl-dev nodejs npm; npm ci; npm exec -- napi build --platform --release --target ${{ matrix.target }}'
+            # The wheel is built here too: it has the flags of the Node binding
+            # and reuses its objects.
+            docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work \
+              -e CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=cc rust:1.93-alpine \
+              sh -ec 'apk add --no-cache musl-dev nodejs npm python3 py3-pip
+                pip install --break-system-packages --root-user-action=ignore maturin==1.15.0
+                RUSTFLAGS="$(sh scripts/musl-static-unwinder.sh target/unwinder)"; export RUSTFLAGS
+                cd bindings/node; npm ci
+                npm exec -- napi build --platform --release --js native.js --target ${{ matrix.target }}
+                cd ../python
+                maturin build --release --locked --target ${{ matrix.target }} --compatibility musllinux_1_2 --out ../../dist/wheels -i python3'
           else
             # Cargo's release profile already strips symbols. Avoid an extra
             # linker flag so CLI/Python builds can reuse matching Rust objects.
-            npm exec -- napi build --platform --release --target ${{ matrix.target }}
+            npm exec -- napi build --platform --release --js native.js --target ${{ matrix.target }}
           fi
       - name: Test Node binding
         working-directory: bindings/node
@@ -175,12 +196,49 @@ jobs:
           # Cargo.toml disables strip for this package; do not pass maturin --strip.
           args: --release --locked --compatibility pypi --out ../../dist/wheels -i ${{ matrix.interpreter }}
       - name: Test Python wheel
-        if: matrix.libc != 'musl'
         run: |
-          python -m pip install pytest dist/wheels/*.whl
-          python -m pytest -q bindings/python/tests
+          if [[ "${{ matrix.libc }}" == "musl" ]]; then
+            # The oldest supported Python and a current one, on images that have
+            # neither a compiler nor libgcc_s.
+            for python in 3.10 3.13; do
+              docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work "python:$python-alpine" \
+                sh -ec 'pip install --root-user-action=ignore --only-binary=:all: pytest dist/wheels/*.whl
+                  python -m pytest -q -p no:cacheprovider bindings/python/tests'
+            done
+          else
+            python -m pip install pytest dist/wheels/*.whl
+            python -m pytest -q bindings/python/tests
+          fi
       - name: Stage tested artifacts
         run: python scripts/release-artifacts.py stage-target --tag ${{ matrix.tag }}
+      # What a user gets: the packed packages, installed by npm into an empty
+      # project, on this system and on the oldest images they have to run on.
+      - name: Install the npm packages into a new project
+        run: |
+          python scripts/release-artifacts.py install-target --tag ${{ matrix.tag }} --project dist/install
+          if [[ "${{ matrix.libc }}" != "musl" ]]; then
+            node scripts/smoke-package.cjs dist/install samples/source
+          fi
+          case "${{ matrix.libc }}" in
+            glibc) images="node:18-buster-slim node:24-bookworm-slim" ;;
+            musl) images="node:18-alpine node:24-alpine" ;;
+            *) images="" ;;
+          esac
+          for image in $images; do
+            docker run --rm --network none -v "$GITHUB_WORKSPACE:/work:ro" -w /work "$image" \
+              node scripts/smoke-package.cjs dist/install samples/source
+          done
+      # Windows containers and fresh installations have no Visual C++ runtime;
+      # the runner itself has one.
+      - name: Load the npm packages without the Visual C++ runtime
+        if: matrix.tag == 'win32-x64-msvc'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist/node | Out-Null
+          Copy-Item (Get-Command node).Source dist/node/node.exe
+          docker run --rm -v "${env:GITHUB_WORKSPACE}:C:\work" -w C:\work mcr.microsoft.com/windows/servercore:ltsc2022 `
+            cmd /c "(if exist C:\Windows\System32\vcruntime140.dll exit 3) & dist\node\node.exe scripts\smoke-package.cjs dist\install samples\source"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: native-${{ matrix.tag }}
@@ -211,3 +269,67 @@ jobs:
           path: dist/artifacts/source
           if-no-files-found: error
           retention-days: 14
+  # The WebAssembly package goes into the GitHub release for systems without a
+  # ready-made native module.
+  browser:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Build and stage the package
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --target wasm32-unknown-unknown
+          sh scripts/install-ci-tool.sh wasm-bindgen "$RUNNER_TEMP/bin"
+          PATH="$RUNNER_TEMP/bin:$PATH" npm run build:wasm --prefix bindings/wasm
+          npm run test:smoke --prefix bindings/wasm
+          python scripts/release-artifacts.py stage-browser
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser
+          path: dist/artifacts/browser
+          if-no-files-found: error
+          retention-days: 14
+  # 32-bit Node.js stands in for every system without a native module: the
+  # native package has to say so, and the WebAssembly one has to work.
+  unsupported:
+    needs: browser
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          architecture: x86
+          package-manager-cache: false
+      - name: Fetch the package that the browser job built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name browser --dir dist/browser
+      - name: Convert with the WebAssembly package
+        run: |
+          mkdir -p dist/project
+          cd dist/project
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund ../browser/docsvg-browser-*.tgz
+          cp ../../scripts/smoke-browser-package.mjs .
+          node smoke-browser-package.mjs ../../samples/source

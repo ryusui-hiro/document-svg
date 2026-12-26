@@ -95,7 +95,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/d
 
 ## 常见陷阱 {#pitfalls}
 
-- **不要使用 `python:*-alpine`。** Linux wheel 是 `manylinux_2_28`（glibc 2.28 或更高版本）；没有 musl wheel。在 Alpine 上，pip 会退而使用源码包，这需要 Rust 工具链和很长的构建时间。`--only-binary=:all:` 会让这种情况立即报错。Node.js 包确实有 musl 构建，因此 `node:*-alpine` 没有问题。
+- **使用 2.4.0 或更早版本时，不要使用 `python:*-alpine`。** 这些发布版的 Linux wheel 只有 `manylinux_2_28`（glibc 2.28 或更高版本）；之后的发布版也有 musl wheel。没有 wheel 时，在 Alpine 上pip 会退而使用源码包，这需要 Rust 工具链和很长的构建时间。`--only-binary=:all:` 会让这种情况立即报错。Node.js 包确实有 musl 构建，因此 `node:*-alpine` 没有问题。
 - **不要把 `node_modules` 放进构建上下文。** 从 Mac 复制来的 `node_modules` 文件夹包含 macOS 原生模块，它无法在 Linux 中加载。上面的 `.dockerignore` 可以防止这种情况，镜像内的 `npm ci` 会安装正确的构建。在 Mac 上写出的 lockfile 没有问题：它列出了所有平台的构建。
 - **不要省略可选依赖。** 原生构建是 `document-svg` 的可选依赖，因此 `npm ci --omit=optional`（或 `--no-optional`）一个都不会安装，之后 `require('document-svg')` 会抛出错误。
 - **`/tmp` 必须可写。** 这些示例把上传内容保存到临时文件夹。使用 `--read-only` 时，请像上面那样在 `/tmp` 为容器提供一个 `tmpfs`。

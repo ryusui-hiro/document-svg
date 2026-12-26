@@ -320,7 +320,9 @@ jobs:
 | Windows | ビルド済み | ビルド済み | ビルド済み |
 | macOS | ビルド済み | ビルド済み | ビルド済み |
 | Linux（Ubuntu、Debian など glibc 系） | ビルド済み | ビルド済み | ビルド済み |
-| Linux（Alpine など musl 系） | ビルド済み | ソースからビルド | ビルド済み |
+| Linux（Alpine など musl 系） | ビルド済み | 2.4.0 より後はビルド済み | ビルド済み |
+
+Windows、macOS、glibc、musl の対応する版の下限、自分の環境の確かめ方、それ以外の環境（32ビット、FreeBSD、Android、RISC-V）での方法は、[インストールガイド](https://ryusui-hiro.github.io/document-svg/ja/installation.html#platforms)にあります。
 
 - pip がソースからのビルドを始めたら、その Python と環境向けのビルド済みパッケージがありません。まず pip を更新してください。ビルドには Rust とCのリンカーが要ります。
 - npm で入れたのに読み込めないときは、オプションの依存パッケージが入っているか、Node.js とマシンのCPUの種類が合っているかを確かめてください。`node_modules` を別のOSにコピーしても動きません。

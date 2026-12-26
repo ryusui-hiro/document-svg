@@ -13,7 +13,7 @@ document-svg は呼び出す場所に合わせてインストールします。�
 | Node.js | Node.js 18 以降 | Windows、macOS、glibc または musl の Linux（x64 と Arm64） |
 | Rust クレート | Rust 1.89 以降（stable） | Rust が対応するすべてのプラットフォーム |
 
-ほかには何も要りません。システムライブラリ、フォント、Office、ブラウザのインストールは不要で、document-svg は実行中に何もダウンロードしません。
+版の下限、古い環境、対応していない環境での方法は[ビルド済みで使える環境](#platforms)にあります。ほかには何も要りません。システムライブラリ、フォント、Office、ブラウザのインストールは不要で、document-svg は実行中に何もダウンロードしません。
 
 ## すぐにインストール {#quick}
 
@@ -46,6 +46,64 @@ cargo install document-svg --locked
 
 Rust がない場合は、[ビルド済みファイルをダウンロードする](#cli-release)のとおり、代わりにビルド済みのファイルをダウンロードしてください。
 <!-- /tabs -->
+
+## ビルド済みで使える環境 {#platforms}
+
+次の環境では何もコンパイルせず、Rust も要りません。どの行も x64 と Arm64 の両方にあてはまります。
+
+| 環境 | Node.js パッケージ | Python パッケージ | コマンド |
+|---|---|---|---|
+| Windows | 10、Server 2016 以降 | 10、Server 2016 以降 | 10、Server 2016 以降 |
+| macOS（Apple シリコンと Intel） | 11 以降 | 11 以降 | 11 以降 |
+| glibc の Linux（Ubuntu、Debian、RHEL、Amazon Linux） | glibc 2.17 以降 | glibc 2.28 以降 | 版を問わない |
+| musl の Linux（Alpine） | musl 1.2 | musl 1.2（2.4.0 より後のリリース） | 版を問わない |
+
+Node.js と Python にもそれぞれ必要な環境があり、多くの場合そちらのほうが厳しくなります。たとえば公式の Node.js 18 以降には glibc 2.28 が必要です。
+
+> [!NOTE]
+> 2.4.0 までは、Windows で Node.js パッケージとコマンドを使うのに Microsoft Visual C++ 再頒布可能パッケージ（2015 以降）が必要です。多くの PC には入っていますが、Windows コンテナーや入れたばかりの Windows には入っておらず、`The specified module could not be found` や `VCRUNTIME140.dll was not found` と表示されます。それより後のリリースでは不要です。
+
+### 自分の環境を確かめる {#platforms-check}
+
+```bash
+node -p "process.platform + ' ' + process.arch"   # "linux x64" など
+python -c "import platform; print(platform.platform())"
+ldd --version                                      # Linux: glibc とその版、または musl
+```
+
+そのうえで、手元のコンピューターだけでなく、実際に動かす環境でもインストールしてファイルを 1 つ変換してください。2.4.0 より後のリリースは、公開する前に同じ方法で確かめています。表の各環境で npm と pip からインストールし（Linux は上の表でいちばん古いイメージも含みます）、PDF、Word、Excel、PowerPoint、draw.io、DXF を変換します。公開したパッケージも、毎週インストールして動かし直しています。
+
+### 別の環境向けにインストールする {#platforms-other}
+
+npm と pip は、実行しているコンピューター向けのビルドを選びます。Mac で Linux の関数を用意するときのように、動かす環境が違う場合は対象を指定します。
+
+```bash
+npm install --os=linux --cpu=arm64 --libc=musl document-svg      # Alpine 向け。ほかの Linux は glibc
+python -m pip install --platform manylinux_2_28_aarch64 --only-binary=:all: --target package document-svg
+```
+
+pnpm と Yarn には `supportedArchitectures` という設定があります。Docker では、イメージの中でインストールし、`node_modules` をビルドコンテキストに入れないでください（[Docker のレシピ](recipe-docker.md)）。
+
+### それ以外の環境 {#platforms-none}
+
+32 ビットの環境（32 ビット版 Raspberry Pi OS、Windows の 32 ビット版 Node.js）、FreeBSD、Android、RISC-V、ブラウザの中の Node.js（StackBlitz）向けのビルド済みパッケージはありません。代わりに次の方法が使えます。
+
+- **Node.js で PDF、Word、Excel、PowerPoint を変換する:** WebAssembly 版のパッケージを使います。2.4.0 より後の各 [GitHub Release](https://github.com/ryusui-hiro/document-svg/releases) にファイルとして付いています。Node.js 18 以降が動く環境ならどこでも動き、コンパイラーは要りません。ネイティブ版より遅く、変換中はイベントループを止めるので、サーバーではワーカースレッドで動かしてください。
+
+```bash
+npm install https://github.com/ryusui-hiro/document-svg/releases/download/v<version>/docsvg-browser-<version>.tgz
+```
+
+```js
+import { readFile } from 'node:fs/promises'
+import { convertBytes } from 'document-svg-browser/node'
+
+const report = await convertBytes('report.docx', await readFile('report.docx'))
+console.log(report.pageCount, report.pages[0].svg.length)
+```
+
+- **すべての形式を変換する:** Rust 1.89 以降と C コンパイラーがある環境なら、`cargo install document-svg --locked` でコマンドを、`pip install document-svg` で Python パッケージをビルドできます。ビルドには数分以上かかります。
+- **何もビルドしない:** 対応している環境で変換し、できた SVG ページをコピーします。表示に必要なのはブラウザだけです。
 
 ## パッケージの公開先 {#packages}
 
@@ -169,7 +227,7 @@ cargo add document-svg
 
 ## ブラウザ {#browser}
 
-ブラウザ版は、WebAssembly を使って PDF、Word、Excel、PowerPoint を Web ページの中で変換します。パッケージとしては公開していません。リポジトリからビルドし、サイトと一緒にファイルを配信します。[Web ページにページを表示する](web.md#wasm)を参照してください。
+ブラウザ版は、WebAssembly を使って PDF、Word、Excel、PowerPoint を Web ページの中で変換します。npm では公開していません。2.4.0 より後の [GitHub Release](https://github.com/ryusui-hiro/document-svg/releases) にある `docsvg-browser-<version>.tgz` を使うか、リポジトリからビルドし、サイトと一緒にファイルを配信します。[Web ページにページを表示する](web.md#wasm)を参照してください。
 
 ## AI アシスタント {#assistants}
 
@@ -263,8 +321,10 @@ npm install ./document-svg-2.1.0.tgz ./document-svg-linux-x64-gnu-2.1.0.tgz
 | `docsvg: command not found` | `docsvg` を置いたフォルダが `PATH` に入っていません。フルパスで実行するか、フォルダを `PATH` に追加して新しいターミナルを開いてください。 |
 | macOS で、ダウンロードした `docsvg` を開けないと表示される | チェックサムを確認したうえで、`xattr -d com.apple.quarantine ./docsvg` を一度実行してください。 |
 | `No module named 'document_svg'` | パッケージが別の環境にインストールされています。正しい環境を有効にするか、コードを実行するのと同じ `python` で `python -m pip install document-svg` を実行してください。 |
-| pip がソースからビルドしようとして失敗する | 使っている Python またはプラットフォーム向けのビルド済み wheel がありません（たとえば Python 3.9 や、glibc が 2.28 より古い Linux）。対応システム上で Python 3.10 以降を使ってください。 |
-| Node.js で `Cannot find module 'document-svg-…'` | 使っているシステム向けのネイティブパッケージがインストールされていません。optional dependencies を省いた場合や、`node_modules` を別のシステムからコピーした場合によく起きます。`node_modules` を削除し、対象システムで `npm install` を実行してください。 |
+| pip がソースからビルドしようとして失敗する | 使っている Python またはプラットフォーム向けのビルド済み wheel がありません（たとえば Python 3.9 や、glibc が 2.28 より古い Linux）。[対応環境](#platforms)で Python 3.10 以降を使ってください。Alpine では、2.4.0 より後のリリースか Debian ベースのイメージを使ってください。 |
+| Node.js で `Cannot find module 'document-svg-…'` | 使っているシステム向けのネイティブパッケージがインストールされていません。optional dependencies を省いた場合や、`node_modules` を別のシステムからコピーした場合によく起きます。`node_modules` を削除し、対象システムで `npm install` を実行してください。それでも入らないときは、lockfile にそのパッケージが書かれていません（[npm の issue 4828](https://github.com/npm/cli/issues/4828)）。`package-lock.json` も削除してください。2.4.0 より後のリリースでは、足りないパッケージの名前と、それを入れるコマンドがエラーに表示されます。 |
+| Windows で `The specified module could not be found` または `VCRUNTIME140.dll was not found` | 2.4.0 までの場合は、Microsoft Visual C++ 再頒布可能パッケージを入れるか、それより後のリリースを使ってください（[Windows](#platforms)）。 |
+| Node.js で `no ready-made build for …` | この環境向けのネイティブパッケージはありません。[それ以外の環境](#platforms-none)を見てください。 |
 
 ## つまずきやすい点 {#pitfalls}
 

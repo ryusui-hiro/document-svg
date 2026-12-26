@@ -308,7 +308,9 @@ jobs:
 | Windows | 预编译 | 预编译 | 预编译 |
 | macOS | 预编译 | 预编译 | 预编译 |
 | Linux（Ubuntu、Debian 等 glibc 系统） | 预编译 | 预编译 | 预编译 |
-| Linux（Alpine 等 musl 系统） | 预编译 | 从源码构建 | 预编译 |
+| Linux（Alpine 等 musl 系统） | 预编译 | 2.4.0 之后预编译 | 预编译 |
+
+Windows、macOS、glibc 和 musl 的最低版本、如何检查你的系统，以及其他系统（32 位、FreeBSD、Android、RISC-V）上的办法，见[安装指南](https://ryusui-hiro.github.io/document-svg/zh/installation.html#platforms)。
 
 - 如果 pip 开始从源码构建，说明没有适合你的 Python 和系统的预编译包，请先升级 pip。构建需要 Rust 和 C 链接器。
 - 如果 npm 安装后无法加载，请确认可选依赖已安装，并且 Node.js 与机器的 CPU 类型一致。把 `node_modules` 复制到别的系统上是不能用的。

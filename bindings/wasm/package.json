@@ -12,6 +12,10 @@
     "./viewer": "./web/docsvg-viewer.js",
     "./worker": "./web/docsvg-worker.js",
     "./contract": "./web/docsvg-contract.js",
+    "./node": {
+      "types": "./web/node.d.ts",
+      "default": "./web/node.js"
+    },
     "./types": "./web/index.d.ts"
   },
   "files": [
@@ -20,8 +24,13 @@
     "web/docsvg-worker.js",
     "web/docsvg-contract.js",
     "web/index.d.ts",
+    "web/node.js",
+    "web/node.d.ts",
     "web/pkg",
     "examples",
+    "LICENSE",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
     "THIRD_PARTY_LICENSES.txt"
   ],
   "scripts": {
