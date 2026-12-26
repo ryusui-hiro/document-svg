@@ -238,7 +238,8 @@ try {
 
 ## 平台与打包工具 {#platforms}
 
-- 预构建的原生模块覆盖 macOS（x64、Arm64）、Windows（x64、Arm64）和 Linux（x64、Arm64，glibc 和 musl），因此 Alpine 镜像也可以使用。
+- 预构建的原生模块覆盖 macOS（x64、Arm64）、Windows（x64、Arm64）和 Linux（x64、Arm64，glibc 和 musl），因此 Alpine 镜像也可以使用。最低版本以及其他系统上的办法见[有预构建包的系统](installation.md#platforms)。
+- 原生模块无法加载时，`require('document-svg')` 会抛出错误，并用 `code` 说明原因（2.4.0 之后的发布版）：`DOCSVG_NATIVE_PACKAGE_MISSING`（安装时被省略，或 `node_modules` 来自另一个系统）、`DOCSVG_NATIVE_LOAD_FAILED`（已安装，但系统无法加载）或 `DOCSVG_UNSUPPORTED_PLATFORM`（没有适合该系统的构建）。错误信息会写出包名和处理方法。
 - 在服务端打包中把 `document-svg` 标记为外部依赖（esbuild 中为 `external: ['document-svg']`，Next.js 中为 `serverExternalPackages`），使打包工具不处理原生模块。
 - `document-svg/preview-ui` 是纯 JavaScript，可以为浏览器打包。
 

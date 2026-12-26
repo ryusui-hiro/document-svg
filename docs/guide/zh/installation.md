@@ -13,7 +13,7 @@
 | Node.js | Node.js 18 或更高版本 | Windows、macOS、glibc 或 musl 的 Linux（x64 和 Arm64） |
 | Rust crate | Rust 1.89 或更高版本（stable） | Rust 支持的任何平台 |
 
-不需要其他任何东西：无需安装系统库、字体、Office 或浏览器，document-svg 在运行时也从不下载任何内容。
+版本下限、较旧的系统以及不受支持的系统该怎么办，见[有预构建包的系统](#platforms)。不需要其他任何东西：无需安装系统库、字体、Office 或浏览器，document-svg 在运行时也从不下载任何内容。
 
 ## 快速安装 {#quick}
 
@@ -46,6 +46,64 @@ cargo install document-svg --locked
 
 没有 Rust 时，请改为下载现成文件，参见[下载现成文件](#cli-release)。
 <!-- /tabs -->
+
+## 有预构建包的系统 {#platforms}
+
+在这些系统上不需要编译任何东西，也不需要 Rust。每一行都同时适用于 x64 和 Arm64。
+
+| 系统 | Node.js 包 | Python 包 | 命令 |
+|---|---|---|---|
+| Windows | 10、Server 2016 或更高版本 | 10、Server 2016 或更高版本 | 10、Server 2016 或更高版本 |
+| macOS（Apple 芯片和 Intel） | 11 或更高版本 | 11 或更高版本 | 11 或更高版本 |
+| glibc 的 Linux（Ubuntu、Debian、RHEL、Amazon Linux） | glibc 2.17 或更高版本 | glibc 2.28 或更高版本 | 任何版本 |
+| musl 的 Linux（Alpine） | musl 1.2 | musl 1.2（2.4.0 之后的发布版） | 任何版本 |
+
+Node.js 和 Python 也有各自的要求，而且往往更高：例如官方的 Node.js 18 及更高版本需要 glibc 2.28。
+
+> [!NOTE]
+> 到 2.4.0 为止，在 Windows 上使用 Node.js 包和命令需要 Microsoft Visual C++ 可再发行程序包（2015 或更高版本）。大多数电脑已经装有它，但 Windows 容器和刚安装的 Windows 没有，这时会显示 `The specified module could not be found` 或 `VCRUNTIME140.dll was not found`。之后的发布版不需要它。
+
+### 检查你的系统 {#platforms-check}
+
+```bash
+node -p "process.platform + ' ' + process.arch"   # 例如 "linux x64"
+python -c "import platform; print(platform.platform())"
+ldd --version                                      # Linux：glibc 及其版本，或 musl
+```
+
+然后请在实际部署的系统上安装并转换一个文件，而不只是在自己的电脑上。2.4.0 之后的发布版在发布前都这样检查：在表中的每个系统上用 npm 和 pip 安装（Linux 还包括上表中最旧的镜像），并转换 PDF、Word、Excel、PowerPoint、draw.io 和 DXF 文件。已发布的包每周也会重新安装并试运行一次。
+
+### 为另一个系统安装 {#platforms-other}
+
+npm 和 pip 会选择适合当前电脑的构建。如果在另一种系统上准备部署，例如在 Mac 上准备 Linux 函数，请指定目标：
+
+```bash
+npm install --os=linux --cpu=arm64 --libc=musl document-svg      # 用于 Alpine；其他 Linux 用 glibc
+python -m pip install --platform manylinux_2_28_aarch64 --only-binary=:all: --target package document-svg
+```
+
+pnpm 和 Yarn 用 `supportedArchitectures` 设置来指定。使用 Docker 时，请在镜像内安装，并且不要把 `node_modules` 放进构建上下文（[Docker 示例](recipe-docker.md)）。
+
+### 其他系统 {#platforms-none}
+
+32 位系统（32 位 Raspberry Pi OS、Windows 上的 32 位 Node.js）、FreeBSD、Android、RISC-V 以及浏览器中的 Node.js（StackBlitz）没有预构建包。可以改用以下方法：
+
+- **在 Node.js 中转换 PDF、Word、Excel 和 PowerPoint：** 使用 WebAssembly 包，它是 2.4.0 之后每个 [GitHub 发布版](https://github.com/ryusui-hiro/document-svg/releases)附带的文件。只要能运行 Node.js 18 或更高版本就能使用，不需要编译器。它比原生包慢，转换时会阻塞事件循环，因此在服务器上请放到工作线程中运行。
+
+```bash
+npm install https://github.com/ryusui-hiro/document-svg/releases/download/v<version>/docsvg-browser-<version>.tgz
+```
+
+```js
+import { readFile } from 'node:fs/promises'
+import { convertBytes } from 'document-svg-browser/node'
+
+const report = await convertBytes('report.docx', await readFile('report.docx'))
+console.log(report.pageCount, report.pages[0].svg.length)
+```
+
+- **转换所有格式：** 在装有 Rust 1.89 或更高版本和 C 编译器的系统上，`cargo install document-svg --locked` 会构建命令，`pip install document-svg` 会构建 Python 包。构建需要几分钟或更长时间。
+- **完全不构建：** 在受支持的系统上转换，再复制得到的 SVG 页面。显示它们只需要浏览器。
 
 ## 软件包发布在哪里 {#packages}
 
@@ -169,7 +227,7 @@ cargo add document-svg
 
 ## 浏览器 {#browser}
 
-浏览器版本使用 WebAssembly 在网页内转换 PDF、Word、Excel 和 PowerPoint。它不作为包发布：你需要从仓库构建它，并随网站一起提供这些文件。参见[在网页中显示页面](web.md#wasm)。
+浏览器版本使用 WebAssembly 在网页内转换 PDF、Word、Excel 和 PowerPoint。它不在 npm 上：请使用 2.4.0 之后的 [GitHub 发布版](https://github.com/ryusui-hiro/document-svg/releases)中的 `docsvg-browser-<version>.tgz`，或从仓库构建，并随网站一起提供这些文件。参见[在网页中显示页面](web.md#wasm)。
 
 ## AI 助手 {#assistants}
 
@@ -286,8 +344,10 @@ sha256sum --check --ignore-missing SHA256SUMS                    # 在 GitHub Re
 | `docsvg: command not found` | 放置 `docsvg` 的文件夹不在 `PATH` 中。用完整路径运行它，或把该文件夹加入 `PATH` 并打开一个新终端。 |
 | macOS 提示无法打开下载的 `docsvg` | 校验校验和之后，运行一次 `xattr -d com.apple.quarantine ./docsvg`。 |
 | `No module named 'document_svg'` | 该包安装在另一个环境中。激活正确的环境，或用运行代码时所用的同一个 `python` 执行 `python -m pip install document-svg`。 |
-| pip 尝试从源码构建并失败 | 你的 Python 或平台没有现成的 wheel（例如 Python 3.9，或 glibc 低于 2.28 的旧版 Linux）。请在受支持的系统上使用 Python 3.10 或更高版本。 |
-| Node.js 中出现 `Cannot find module 'document-svg-…'` | 没有安装适合你系统的原生包，通常是因为省略了可选依赖，或 `node_modules` 是从另一个系统复制过来的。删除 `node_modules`，然后在目标系统上运行 `npm install`。 |
+| pip 尝试从源码构建并失败 | 你的 Python 或平台没有现成的 wheel（例如 Python 3.9，或 glibc 低于 2.28 的旧版 Linux）。请在[受支持的系统](#platforms)上使用 Python 3.10 或更高版本。在 Alpine 上，请使用 2.4.0 之后的发布版或基于 Debian 的镜像。 |
+| Node.js 中出现 `Cannot find module 'document-svg-…'` | 没有安装适合你系统的原生包，通常是因为省略了可选依赖，或 `node_modules` 是从另一个系统复制过来的。删除 `node_modules`，然后在目标系统上运行 `npm install`。如果仍然缺少，说明锁文件里没有它（[npm issue 4828](https://github.com/npm/cli/issues/4828)）：请把 `package-lock.json` 也删除。2.4.0 之后的发布版会在错误中写出缺少的包和安装它的命令。 |
+| Windows 上出现 `The specified module could not be found` 或 `VCRUNTIME140.dll was not found` | 2.4.0 及更早版本：安装 Microsoft Visual C++ 可再发行程序包，或使用之后的发布版（[Windows](#platforms)）。 |
+| Node.js 中出现 `no ready-made build for …` | 没有适合这个系统的原生包。见[其他系统](#platforms-none)。 |
 
 ## 注意事项 {#pitfalls}
 

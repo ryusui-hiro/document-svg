@@ -10,8 +10,8 @@ artifacts", and a person puts the release together from that run. This script
 goes back to the run itself, downloads what it built for the tagged commit,
 and compares it byte for byte with the files about to be published:
 
-* command archives, wheels, the crate and the Python source distribution
-  must be the run's own files;
+* command archives, wheels, the crate, the Python source distribution and the
+  WebAssembly package must be the run's own files;
 * the native library in each npm package must be the run's own file;
 * with --source, the JavaScript, type declarations and documents of the npm
   package must be the files of the tagged commit.
@@ -87,7 +87,7 @@ def compare(directory, built, source=None):
     """What differs between the release files and what the run built."""
     problems, compared = [], 0
     for path in sorted(directory.iterdir()):
-        if path.name.endswith(('.zip', '.whl', '.crate', '.tar.gz')):
+        if path.name.endswith(('.zip', '.whl', '.crate', '.tar.gz')) or path.name.startswith('docsvg-browser-'):
             compared += 1
             if built.get(path.name) != hashlib.sha256(path.read_bytes()).hexdigest():
                 problems.append(f'{path.name} is not the file the workflow built')
@@ -111,7 +111,7 @@ def compare_npm(path, built, source):
                 if built.get(name) != hashlib.sha256(data).hexdigest():
                     problems.append(f'{path.name}: {name} is not the file the workflow built')
             elif source:
-                if name == 'index.js' and path.name.startswith('ryusui-hiro-'):
+                if name == 'native.js' and path.name.startswith('ryusui-hiro-'):
                     # The GitHub Packages mirror asks for its own scoped packages.
                     data = data.replace(b'@ryusui-hiro/document-svg-', b'document-svg-')
                 original = (source if name in LICENSES else source / 'bindings/node') / name

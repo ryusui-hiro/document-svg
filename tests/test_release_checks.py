@@ -106,6 +106,36 @@ def test_a_native_package_passes_only_as_it_is_meant_to_be(tmp_path):
         assert any(said in problem for problem in problems), (options, problems)
 
 
+def test_the_browser_package_may_hold_its_webassembly_module_only(tmp_path):
+    def package(name="docsvg-browser-2.4.0.tgz", extra=(), **changes):
+        config = {"name": "document-svg-browser", "version": "2.4.0", **changes}
+        files = {name: b"text" for name in payloads.expected_npm_files("document-svg-browser", None)}
+        files |= {"web/pkg/document_svg_wasm_bg.wasm": b"\0asm\1\0\0\0", "package.json": json.dumps(config).encode()}
+        with tarfile.open(tmp_path / name, "w:gz") as archive:
+            for member, data in {**files, **dict(extra)}.items():
+                info = tarfile.TarInfo("package/" + member)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        return tmp_path / name
+
+    assert payloads.check_archive(package()) == []
+    for options in ({"extra": {"web/pkg/other.wasm": b"\0asm\1\0\0\0"}}, {"extra": {"web/pkg/document_svg_wasm_bg.wasm": LINUX}},
+                    {"scripts": {"postinstall": "node x.js"}}, {"name": "document-svg-2.4.0.tgz"}):
+        assert payloads.check_archive(package(**options)), options
+
+    release = tmp_path / "release"
+    release.mkdir()
+    path = package().rename(release / "docsvg-browser-2.4.0.tgz")
+    built = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()}
+    assert build.compare(release, built) == ([], 1)
+    assert build.compare(release, {path.name: "0" * 64})[0]
+
+
+def test_the_loader_package_is_checked_for_every_file_it_ships():
+    artifacts = load("release-artifacts")
+    assert set(artifacts.NODE_FILES) <= payloads.expected_npm_files("document-svg", None)
+
+
 def test_an_archive_with_a_link_or_a_path_outside_is_refused(tmp_path):
     for name, kind in (("package/a", tarfile.SYMTYPE), ("../a", tarfile.REGTYPE)):
         path = tmp_path / "bad.tgz"

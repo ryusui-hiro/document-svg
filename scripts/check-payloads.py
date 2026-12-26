@@ -34,6 +34,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = json.loads((ROOT / 'scripts/release-targets.json').read_text(encoding='utf-8'))
 LICENSES = {'LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_LICENSES.txt'}
 
+# The WebAssembly package, a file of the GitHub release only.
+BROWSER = 'document-svg-browser'
+
 # Text that no reader sees: more of it than this in one place is a finding.
 MAX_HIDDEN_TEXT = 64 * 1024
 # Long unbroken base64 outside a picture. The longest one in the repository
@@ -211,10 +214,21 @@ def members(path):
             yield info.name, archive.extractfile(info).read()
 
 
-def expected_npm_files(target, docs):
+def files_below(source, *folders):
+    return {file.relative_to(source).as_posix() for folder in folders
+            for file in (source / folder).rglob('*') if file.is_file()}
+
+
+def expected_npm_files(name, target):
     if target:
         return {f'document-svg.{target["tag"]}.node', 'package.json'} | LICENSES
-    return {'index.js', 'index.d.ts', 'preview-ui.js', 'preview-ui.d.ts', 'README.md', 'package.json'} | LICENSES | docs
+    if name == BROWSER:
+        source = ROOT / 'bindings/wasm'
+        written = {file for file in files_below(source, 'web', 'examples') if not file.startswith('web/pkg/')}
+        built = {f'web/pkg/document_svg_wasm{end}' for end in ('.js', '.d.ts', '_bg.wasm', '_bg.wasm.d.ts')}
+        return written | built | {'README.md', 'package.json'} | LICENSES - {'THIRD_PARTY_NOTICES.md'}
+    docs = files_below(ROOT / 'bindings/node', 'docs', 'examples')
+    return {'index.js', 'native.js', 'load-error.js', 'index.d.ts', 'preview-ui.js', 'preview-ui.d.ts', 'README.md', 'package.json'} | LICENSES | docs
 
 
 def check_npm(path, contents):
@@ -224,21 +238,18 @@ def check_npm(path, contents):
     scope = '@ryusui-hiro/' if package.get('name', '').startswith('@ryusui-hiro/') else ''
     name = package.get('name', '').removeprefix(scope)
     target = next((item for item in TARGETS if f'document-svg-{item["tag"]}' == name), None)
-    if not target and name != 'document-svg':
+    if not target and name != 'document-svg' and package.get('name') != BROWSER:
         return [f'{path.name}: unexpected package name {package.get("name")!r}']
     for key in ('scripts', 'dependencies', 'peerDependencies', 'bundleDependencies', 'bundledDependencies',
                 'bin', 'gypfile', 'binary', 'overrides'):
         if package.get(key):
             problems.append(f'{path.name}: package.json has {key}')
     version = package.get('version')
-    optional = {} if target else {f'{scope}document-svg-{item["tag"]}': version for item in TARGETS}
+    optional = {} if target or name == BROWSER else {f'{scope}document-svg-{item["tag"]}': version for item in TARGETS}
     if package.get('optionalDependencies', {}) != optional:
         problems.append(f'{path.name}: optionalDependencies are not this release\'s own native packages')
-    source = ROOT / 'bindings/node'
-    docs = {file.relative_to(source).as_posix() for folder in ('docs', 'examples')
-            for file in (source / folder).rglob('*') if file.is_file()}
     present = {member.removeprefix('package/') for member in contents}
-    expected = expected_npm_files(target, docs)
+    expected = expected_npm_files(name, target)
     problems += [f'{path.name}: unexpected file {file}' for file in sorted(present - expected)]
     problems += [f'{path.name}: missing file {file}' for file in sorted(expected - present)]
     return problems
@@ -247,6 +258,8 @@ def check_npm(path, contents):
 def allowed_binary(path, name):
     """The machine a native file must be for, or None when it has no place there."""
     base = PurePosixPath(name).name
+    if path.name.startswith('docsvg-browser-') and name == 'package/web/pkg/document_svg_wasm_bg.wasm':
+        return 'wasm', 0
     for target in TARGETS:
         machine = MACHINES[target['os'], target['cpu']]
         if name == f'package/document-svg.{target["tag"]}.node':

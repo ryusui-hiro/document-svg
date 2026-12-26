@@ -13,7 +13,7 @@ You need only one of the packages below. No package needs Rust to be installed, 
 | Node.js | Node.js 18 or newer | Windows, macOS, Linux with glibc or musl (x64 and Arm64) |
 | Rust crate | Rust 1.89 or newer (stable) | Any platform Rust supports |
 
-Nothing else is required: there are no system libraries, fonts, Office installations or browsers to install, and document-svg never downloads anything at run time.
+Versions, older systems and what to do on others are in [Systems with a ready-made build](#platforms). Nothing else is required: there are no system libraries, fonts, Office installations or browsers to install, and document-svg never downloads anything at run time.
 
 ## Quick install {#quick}
 
@@ -46,6 +46,64 @@ cargo install document-svg --locked
 
 Without Rust, download a ready-made file instead, as in [Download a ready-made file](#cli-release).
 <!-- /tabs -->
+
+## Systems with a ready-made build {#platforms}
+
+On these systems nothing is compiled and Rust is not needed. Every row holds for x64 and Arm64.
+
+| System | Node.js package | Python package | Command |
+|---|---|---|---|
+| Windows | 10, Server 2016 or newer | 10, Server 2016 or newer | 10, Server 2016 or newer |
+| macOS (Apple silicon and Intel) | 11 or newer | 11 or newer | 11 or newer |
+| Linux with glibc (Ubuntu, Debian, RHEL, Amazon Linux) | glibc 2.17 or newer | glibc 2.28 or newer | Any version |
+| Linux with musl (Alpine) | musl 1.2 | musl 1.2, in releases after 2.4.0 | Any version |
+
+Node.js and Python have requirements of their own, which are often higher: the official Node.js 18 and later, for example, needs glibc 2.28.
+
+> [!NOTE]
+> Up to 2.4.0 the Node.js package and the command need the Microsoft Visual C++ Redistributable (2015 or later) on Windows. Most PCs have it; Windows containers and fresh installations do not, and there the message is `The specified module could not be found` or `VCRUNTIME140.dll was not found`. Later releases need nothing.
+
+### Check your system {#platforms-check}
+
+```bash
+node -p "process.platform + ' ' + process.arch"   # such as "linux x64"
+python -c "import platform; print(platform.platform())"
+ldd --version                                      # Linux: glibc and its version, or musl
+```
+
+Then install the package and convert a file on the system you will deploy to, not only on your own computer. Releases after 2.4.0 are checked this way before they are published: the packages are installed by npm and pip on each system in the table, for Linux also in the oldest images above, and convert PDF, Word, Excel, PowerPoint, draw.io and DXF files. The published packages are installed and tried again every week.
+
+### Install for another system {#platforms-other}
+
+npm and pip choose the build for the computer they run on. When you prepare a deployment on a different one, for example a Linux function on a Mac, name the target:
+
+```bash
+npm install --os=linux --cpu=arm64 --libc=musl document-svg      # on Alpine; glibc for the others
+python -m pip install --platform manylinux_2_28_aarch64 --only-binary=:all: --target package document-svg
+```
+
+pnpm and Yarn have the setting `supportedArchitectures` for this. With Docker, install inside the image instead and keep `node_modules` out of the build context ([Docker recipe](recipe-docker.md)).
+
+### Other systems {#platforms-none}
+
+There is no ready-made build for 32-bit systems (32-bit Raspberry Pi OS, 32-bit Node.js on Windows), FreeBSD, Android, RISC-V and Node.js inside a browser (StackBlitz). These work there:
+
+- **PDF, Word, Excel and PowerPoint in Node.js:** the WebAssembly package, a file of each [GitHub release](https://github.com/ryusui-hiro/document-svg/releases) after 2.4.0. It runs wherever Node.js 18 or newer runs and needs no compiler. It is slower than the native package and blocks the event loop while it converts, so run it in a worker thread on a server.
+
+```bash
+npm install https://github.com/ryusui-hiro/document-svg/releases/download/v<version>/docsvg-browser-<version>.tgz
+```
+
+```js
+import { readFile } from 'node:fs/promises'
+import { convertBytes } from 'document-svg-browser/node'
+
+const report = await convertBytes('report.docx', await readFile('report.docx'))
+console.log(report.pageCount, report.pages[0].svg.length)
+```
+
+- **Every format:** `cargo install document-svg --locked` builds the command, and `pip install document-svg` the Python package, on any system with Rust 1.89 or newer and a C compiler. Expect the build to take several minutes.
+- **No build at all:** convert the files on a supported system and copy the SVG pages. They need nothing but a browser.
 
 ## Where the packages are published {#packages}
 
@@ -169,7 +227,7 @@ That adds the library to your `Cargo.toml`. The command-line program is only bui
 
 ## Browser {#browser}
 
-The browser build converts PDF, Word, Excel and PowerPoint inside a web page with WebAssembly. It is not published as a package: you build it from the repository and serve the files with your site. See [Showing pages in a web page](web.md#wasm).
+The browser build converts PDF, Word, Excel and PowerPoint inside a web page with WebAssembly. It is not on npm: take `docsvg-browser-<version>.tgz` from a [GitHub release](https://github.com/ryusui-hiro/document-svg/releases) after 2.4.0 or build it from the repository, and serve the files with your site. See [Showing pages in a web page](web.md#wasm).
 
 ## AI assistants {#assistants}
 
@@ -286,8 +344,10 @@ Read the [changelog](https://github.com/ryusui-hiro/document-svg/blob/main/CHANG
 | `docsvg: command not found` | The folder you put `docsvg` in is not on `PATH`. Run it with its full path, or add the folder to `PATH` and open a new terminal. |
 | macOS says the downloaded `docsvg` cannot be opened | Run `xattr -d com.apple.quarantine ./docsvg` once, after checking the checksum. |
 | `No module named 'document_svg'` | The package is installed in another environment. Activate the right one, or run `python -m pip install document-svg` with the same `python` you use to run your code. |
-| pip tries to build from source and fails | Your Python or platform has no ready-made wheel (for example Python 3.9, or an old Linux with glibc older than 2.28). Use Python 3.10 or newer on a supported system. |
-| `Cannot find module 'document-svg-…'` in Node.js | The native package for your system was not installed, often because optional dependencies were left out or `node_modules` was copied from another system. Delete `node_modules` and run `npm install` on the target system. |
+| pip tries to build from source and fails | Your Python or platform has no ready-made wheel (for example Python 3.9, or an old Linux with glibc older than 2.28). Use Python 3.10 or newer on a [supported system](#platforms). On Alpine, use a release after 2.4.0 or a Debian-based image. |
+| `Cannot find module 'document-svg-…'` in Node.js | The native package for your system was not installed, often because optional dependencies were left out or `node_modules` was copied from another system. Delete `node_modules` and run `npm install` on the target system. If it stays missing, the lockfile was written without it ([npm issue 4828](https://github.com/npm/cli/issues/4828)): delete `package-lock.json` too. Releases after 2.4.0 name the missing package and the command that adds it. |
+| `The specified module could not be found` or `VCRUNTIME140.dll was not found` on Windows | Up to 2.4.0: install the Microsoft Visual C++ Redistributable, or use a later release ([Windows](#platforms)). |
+| `no ready-made build for …` in Node.js | There is no native package for this system. See [Other systems](#platforms-none). |
 
 ## Pitfalls {#pitfalls}
 

@@ -34,6 +34,12 @@ Windows, macOS and Linux on x64 and ARM64, so you don't need Rust. Keep npm's
 optional dependencies enabled: that is how the right one for your machine is
 chosen.
 
+The [oldest supported versions](https://ryusui-hiro.github.io/document-svg/installation.html#platforms)
+are Windows 10, macOS 11, glibc 2.17 and musl 1.2 (Alpine). On other systems a
+WebAssembly package converts PDF, Word, Excel and PowerPoint; the same page
+shows how. If the native package is missing, the error names it and the
+command that adds it.
+
 The package goes into your project's `node_modules/document-svg`, and npm adds
 one native package for your system next to it (for example
 `node_modules/document-svg-darwin-arm64`). `npm ls document-svg` shows the

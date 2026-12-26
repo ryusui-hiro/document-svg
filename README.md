@@ -422,7 +422,11 @@ and the [security policy](SECURITY.md) before using it on a public service.
 | Windows | Ready-made | Ready-made | Ready-made |
 | macOS | Ready-made | Ready-made | Ready-made |
 | Linux (Ubuntu, Debian and other glibc systems) | Ready-made | Ready-made | Ready-made |
-| Linux (Alpine and other musl systems) | Ready-made | Built from source | Ready-made |
+| Linux (Alpine and other musl systems) | Ready-made | Ready-made after 2.4.0 | Ready-made |
+
+The oldest Windows, macOS, glibc and musl versions, how to check your system
+and what to use on others (32-bit, FreeBSD, Android, RISC-V) are in the
+[installation guide](https://ryusui-hiro.github.io/document-svg/installation.html#platforms).
 
 - If pip starts building from source, there is no ready-made package for your
   Python and system; update pip first. Building needs Rust and a C linker.
