@@ -366,7 +366,7 @@ fn logs_of_another_revision_run_or_calibration_are_kept_apart() {
         (
             edit(
                 &run.actions,
-                "rend-10cd81373eda4cfe",
+                "rend-4db4b10acdc1a2d1",
                 "rend-0000000000000000",
             ),
             "revision_mismatch",
