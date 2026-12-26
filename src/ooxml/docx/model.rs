@@ -1,0 +1,797 @@
+//! What the Word reader keeps of a document until it is laid out.
+
+use std::collections::HashMap;
+
+use quick_xml::events::BytesStart;
+
+use super::run::Run;
+use super::styles::{ParagraphStyle, TableStyle, apply_cell_margin};
+use super::{DEFAULT_PAGE_HEIGHT, DEFAULT_PAGE_WIDTH, MAX_PAGE_POINTS};
+use crate::ir::{
+    ClipPath, IDENTITY, MaskDefinition, Matrix, Node, TextAnchor, TilingPatternDefinition,
+};
+use crate::ooxml::{attribute, color_from_hex, parse_f64};
+
+/// Stands in a paragraph's text for the picture, chart or shape whose turn it
+/// is in [`Paragraph::objects`].
+pub(super) const OBJECT: char = '\u{11}';
+/// `<w:br w:type="page">` and `<w:br w:type="column">` in the text.
+pub(super) const PAGE_BREAK: char = '\u{5}';
+pub(super) const COLUMN_BREAK: char = '\u{6}';
+
+#[derive(Clone, Debug)]
+pub(super) struct PageSetup {
+    pub(super) width: f64,
+    pub(super) height: f64,
+    pub(super) margin_top: f64,
+    pub(super) margin_right: f64,
+    pub(super) margin_bottom: f64,
+    pub(super) margin_left: f64,
+    /// `w:header` and `w:footer` of `<w:pgMar>`: how far the header and the
+    /// footer stand from the edge of the page.
+    pub(super) header: f64,
+    pub(super) footer: f64,
+    /// A negative top or bottom margin, which a tall header or footer does
+    /// not push further into the page.
+    pub(super) fixed_top: bool,
+    pub(super) fixed_bottom: bool,
+    /// `<w:textDirection>` of the section: `tbRl` is Japanese or Chinese
+    /// vertical writing, set in columns read top to bottom and right to left;
+    /// `lrTbV` is horizontal with East Asian characters turned.
+    pub(super) flow: TextFlow,
+    /// `w:linePitch` of a `<w:docGrid>` that has lines, in points: the lines
+    /// of the body stand on that grid, as Japanese documents have it.
+    pub(super) line_grid: Option<f64>,
+    /// `w:charSpace` of a `<w:docGrid>` that has characters: points added to
+    /// each full-width character.
+    pub(super) character_space: f64,
+    pub(super) columns: Columns,
+    /// `<w:type w:val="continuous">`: the section goes on where the one
+    /// before it ended.
+    pub(super) continuous: bool,
+    /// `<w:pgBorders>`: top, left, bottom, right, with their distance.
+    pub(super) borders: [Option<(BorderLine, f64)>; 4],
+    /// `w:offsetFrom="page"`: that distance is from the edge of the page,
+    /// not from the text.
+    pub(super) borders_from_page: bool,
+    /// `<w:pgNumType>`: the number of the section's first page, and the form
+    /// of the numbers.
+    pub(super) number_start: Option<usize>,
+    pub(super) number_format: Option<String>,
+}
+
+/// `<w:cols>`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Columns {
+    /// How many columns of one width, where `each` is empty.
+    pub(super) count: usize,
+    pub(super) space: f64,
+    /// Width and the space after it, for columns of their own widths.
+    pub(super) each: Vec<(f64, f64)>,
+    pub(super) equal: bool,
+    pub(super) separator: bool,
+}
+
+impl Columns {
+    /// The left edge, from that of the text area, and the width of each
+    /// column of an area `width` wide.
+    pub(super) fn places(&self, width: f64) -> Vec<(f64, f64)> {
+        if !self.equal && !self.each.is_empty() {
+            let mut left = 0.0;
+            return self
+                .each
+                .iter()
+                .take(MAX_COLUMNS)
+                .map(|&(column, space)| {
+                    let place = (left, column.max(12.0));
+                    left += column + space;
+                    place
+                })
+                .collect();
+        }
+        let count = self.count.clamp(1, MAX_COLUMNS);
+        #[allow(clippy::cast_precision_loss)]
+        let column = ((width - self.space * (count - 1) as f64) / count as f64).max(12.0);
+        #[allow(clippy::cast_precision_loss)]
+        (0..count)
+            .map(|index| (index as f64 * (column + self.space), column))
+            .collect()
+    }
+}
+
+/// Word stops at 45 columns.
+const MAX_COLUMNS: usize = 45;
+
+impl PageSetup {
+    /// Keeps the page drawable and its margins on it. Returns whether
+    /// anything had to change.
+    pub(super) fn bound(&mut self) -> bool {
+        self.fixed_top = self.margin_top < 0.0;
+        self.fixed_bottom = self.margin_bottom < 0.0;
+        self.margin_top = self.margin_top.abs();
+        self.margin_bottom = self.margin_bottom.abs();
+        let before = [
+            self.width,
+            self.height,
+            self.margin_top,
+            self.margin_right,
+            self.margin_bottom,
+            self.margin_left,
+        ];
+        self.width = self.width.clamp(1.0, MAX_PAGE_POINTS);
+        self.height = self.height.clamp(1.0, MAX_PAGE_POINTS);
+        let (half_width, half_height) = (self.width / 2.0, self.height / 2.0);
+        self.margin_left = self.margin_left.clamp(-half_width, half_width);
+        self.margin_right = self.margin_right.clamp(-half_width, half_width);
+        self.margin_top = self.margin_top.clamp(0.0, half_height);
+        self.margin_bottom = self.margin_bottom.clamp(0.0, half_height);
+        self.header = self.header.clamp(0.0, half_height);
+        self.footer = self.footer.clamp(0.0, half_height);
+        before
+            != [
+                self.width,
+                self.height,
+                self.margin_top,
+                self.margin_right,
+                self.margin_bottom,
+                self.margin_left,
+            ]
+    }
+
+    /// Whether another section's pages look the same but for the text on
+    /// them, so that it can start on this one's last page.
+    pub(super) fn same_paper(&self, other: &Self) -> bool {
+        (self.width - other.width).abs() < 0.5
+            && (self.height - other.height).abs() < 0.5
+            && self.flow == other.flow
+    }
+
+    /// What a `<w:sectPr>` starts from: the paper of the section before it.
+    pub(super) fn next_section(&self) -> Self {
+        Self {
+            width: self.width,
+            height: self.height,
+            margin_top: self.margin_top,
+            margin_right: self.margin_right,
+            margin_bottom: self.margin_bottom,
+            margin_left: self.margin_left,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn text_width(&self) -> f64 {
+        (self.width - self.margin_left - self.margin_right).max(12.0)
+    }
+}
+
+impl Default for PageSetup {
+    fn default() -> Self {
+        Self {
+            width: DEFAULT_PAGE_WIDTH,
+            height: DEFAULT_PAGE_HEIGHT,
+            margin_top: 72.0,
+            margin_right: 72.0,
+            margin_bottom: 72.0,
+            margin_left: 72.0,
+            header: 36.0,
+            footer: 36.0,
+            fixed_top: false,
+            fixed_bottom: false,
+            flow: TextFlow::Horizontal,
+            line_grid: None,
+            character_space: 0.0,
+            columns: Columns::default(),
+            continuous: false,
+            borders: Default::default(),
+            borders_from_page: false,
+            number_start: None,
+            number_format: None,
+        }
+    }
+}
+
+impl PageSetup {
+    /// The page as the vertical layout sees it: turned a quarter
+    /// anticlockwise, so that a column read top to bottom is a line read left
+    /// to right and the columns follow one another down the turned page. The
+    /// physical top margin is where a line starts, the right margin is where
+    /// the first line sits, and the left margin is the foot of the page.
+    pub(super) fn turned(&self) -> Self {
+        Self {
+            width: self.height,
+            height: self.width,
+            margin_top: self.margin_right,
+            margin_right: self.margin_bottom,
+            margin_bottom: self.margin_left,
+            margin_left: self.margin_top,
+            columns: Columns::default(),
+            ..self.clone()
+        }
+    }
+
+    pub(super) fn vertical(&self) -> bool {
+        self.flow == TextFlow::Downward
+    }
+
+    /// The setup the body is laid out in: the page itself, or the turned page
+    /// for a vertical section.
+    pub(super) fn flow(&self) -> Self {
+        if self.vertical() {
+            self.turned()
+        } else {
+            self.clone()
+        }
+    }
+
+    /// Carries a point of the turned page onto the physical one: the turned
+    /// page's top left corner is the physical top right, its lines run down
+    /// the page and its line after line runs to the left.
+    pub(super) fn turn_matrix(&self) -> Matrix {
+        [0.0, 1.0, -1.0, 0.0, self.width, 0.0]
+    }
+}
+
+/// `<w:spacing w:line w:lineRule>`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum LineSpacing {
+    /// `auto`: a multiple of the font's single line height.
+    Multiple(f64),
+    /// `exact`: every line is this many points tall.
+    Exact(f64),
+    /// `atLeast`: single spacing, but never less than this many points.
+    AtLeast(f64),
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Paragraph {
+    pub(super) runs: Vec<Run>,
+    pub(super) style: ParagraphStyle,
+    /// `<w:pStyle>`, which [`ParagraphStyle::contextual_spacing`] compares.
+    pub(super) style_id: String,
+    pub(super) page_break_before: bool,
+    /// The pictures, charts and shapes that stand in the text, in the order
+    /// of the [`OBJECT`] characters.
+    pub(super) objects: Vec<Object>,
+    /// The ones that stand at a place of their own.
+    pub(super) floating: Vec<(Anchor, Object)>,
+    pub(super) numbering_id: String,
+    pub(super) numbering_level: usize,
+    /// Whether the paragraph above, and the one below, share this one's
+    /// shading and borders, which then run on without a gap.
+    pub(super) joined: (bool, bool),
+    /// The formatting of the paragraph mark, which an empty line is as tall
+    /// as.
+    pub(super) mark: Run,
+    /// The formatting of the paragraph's number, without its text.
+    pub(super) number: Option<Run>,
+    /// The mark is hidden text: an empty paragraph takes no room.
+    pub(super) hidden: bool,
+    /// The paragraph holds a section's properties.
+    pub(super) ends_section: bool,
+}
+
+/// A picture, a chart or a drawing.
+#[derive(Clone, Debug)]
+pub(super) struct Object {
+    pub(super) content: Content,
+    pub(super) width: f64,
+    pub(super) height: f64,
+    /// What an outline or a shadow takes above and below, in a line.
+    pub(super) effects: [f64; 2],
+    pub(super) alt_text: String,
+}
+
+impl Object {
+    /// How tall a line has to be for it.
+    pub(super) fn line_height(&self) -> f64 {
+        self.height + self.effects[0] + self.effects[1]
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Content {
+    /// A `data:` address of the picture.
+    Picture(String),
+    /// Drawn from its cached values.
+    Chart(Box<crate::ooxml::chart::ChartData>),
+    Drawing(Box<Drawing>),
+}
+
+/// Shapes, drawn with the object's top left corner at (0, 0). The text of
+/// `boxes` goes where [`crate::ooxml::pptx::embedded::TextBoxPlace`] nodes
+/// stand among `nodes`.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Drawing {
+    pub(super) nodes: Vec<Node>,
+    pub(super) clips: Vec<ClipPath>,
+    pub(super) masks: Vec<MaskDefinition>,
+    pub(super) patterns: Vec<TilingPatternDefinition>,
+    pub(super) boxes: Vec<TextBox>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct TextBox {
+    pub(super) blocks: Vec<Block>,
+}
+
+/// `<wp:anchor>`: where a floating object stands and what the text does.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Anchor {
+    pub(super) horizontal: Position,
+    pub(super) vertical: Position,
+    /// `behindDoc`: drawn under the text and the other drawings.
+    pub(super) behind: bool,
+    pub(super) wrap: Wrap,
+    /// How far the text keeps away: top, left, bottom, right.
+    pub(super) distance: [f64; 4],
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Position {
+    /// `relativeFrom`: `page`, `margin`, `column`, `paragraph`, ….
+    pub(super) relative: String,
+    pub(super) offset: f64,
+    /// `<wp:align>`: `left`, `center`, `bottom`, ….
+    pub(super) align: Option<String>,
+    /// `<wp14:pctPosHOffset>`: the offset as a share of what it is from.
+    pub(super) share: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Wrap {
+    /// The text takes no notice of the object.
+    #[default]
+    None,
+    /// The text goes on beside it.
+    Square,
+    /// The text goes on below it.
+    TopAndBottom,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Table {
+    pub(super) rows: Vec<TableRow>,
+    pub(super) grid_widths: Vec<f64>,
+    /// The table's style, `<w:tblStyle>` or the document's default.
+    pub(super) style: TableStyle,
+    /// The style is not in the package.
+    pub(super) unknown_style: bool,
+    /// Direct `<w:tblBorders>` while parsing; the resolved borders, style
+    /// included, once the table has ended.
+    pub(super) borders: TableBorders,
+    /// Default `<w:tblCellMar>`: top, left, bottom, right.
+    pub(super) margins: [Option<f64>; 4],
+    pub(super) indent: Option<f64>,
+    pub(super) alignment: Option<TextAnchor>,
+    /// `<w:tblW>`.
+    pub(super) width: Option<TableWidth>,
+    /// `<w:tblpPr>`: the table stands at a place of its own.
+    pub(super) anchor: Option<Anchor>,
+    /// `<w:tblLook>`: which parts of the style count.
+    pub(super) look: TableLook,
+    /// `<w:tblLayout w:type="fixed">`.
+    pub(super) fixed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum TableWidth {
+    Points(f64),
+    /// A share of the room for the table.
+    Share(f64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TableLook {
+    pub(super) first_row: bool,
+    pub(super) last_row: bool,
+    pub(super) first_column: bool,
+    pub(super) last_column: bool,
+    pub(super) row_bands: bool,
+    pub(super) column_bands: bool,
+}
+
+impl Default for TableLook {
+    fn default() -> Self {
+        Self::of(0x04A0)
+    }
+}
+
+impl TableLook {
+    fn of(bits: u32) -> Self {
+        Self {
+            first_row: bits & 0x20 != 0,
+            last_row: bits & 0x40 != 0,
+            first_column: bits & 0x80 != 0,
+            last_column: bits & 0x100 != 0,
+            row_bands: bits & 0x200 == 0,
+            column_bands: bits & 0x400 == 0,
+        }
+    }
+
+    pub(super) fn read(start: &BytesStart<'_>) -> Self {
+        let mut look = attribute(start, b"val")
+            .and_then(|value| u32::from_str_radix(&value, 16).ok())
+            .map_or_else(Self::default, Self::of);
+        let set = |key: &[u8], flag: &mut bool, negated: bool| {
+            if let Some(value) = attribute(start, key) {
+                *flag = matches!(value.as_str(), "1" | "true" | "on") != negated;
+            }
+        };
+        set(b"firstRow", &mut look.first_row, false);
+        set(b"lastRow", &mut look.last_row, false);
+        set(b"firstColumn", &mut look.first_column, false);
+        set(b"lastColumn", &mut look.last_column, false);
+        set(b"noHBand", &mut look.row_bands, true);
+        set(b"noVBand", &mut look.column_bands, true);
+        look
+    }
+}
+
+/// One border edge: a colour, a width in points and the kind of line.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct BorderLine {
+    pub(super) color: String,
+    pub(super) width: f64,
+    pub(super) kind: BorderKind,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum BorderKind {
+    #[default]
+    Single,
+    Double,
+    Dotted,
+    Dashed,
+    DotDash,
+    DotDotDash,
+}
+
+impl BorderLine {
+    /// The dashes of a line this wide.
+    pub(super) fn dashes(&self) -> Vec<f64> {
+        let unit = self.width.max(0.5);
+        match self.kind {
+            BorderKind::Single | BorderKind::Double => Vec::new(),
+            BorderKind::Dotted => vec![unit, unit],
+            BorderKind::Dashed => vec![unit * 4.0, unit * 3.0],
+            BorderKind::DotDash => vec![unit * 4.0, unit * 2.0, unit, unit * 2.0],
+            BorderKind::DotDotDash => {
+                vec![unit * 4.0, unit * 2.0, unit, unit * 2.0, unit, unit * 2.0]
+            }
+        }
+    }
+
+    /// How much room the line takes across.
+    pub(super) fn extent(&self) -> f64 {
+        if self.kind == BorderKind::Double {
+            self.width * 3.0
+        } else {
+            self.width
+        }
+    }
+}
+
+/// `<w:top>`, `<w:bdr>` and the like: `None` for no line.
+pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
+    let value = attribute(start, b"val").unwrap_or_default();
+    if matches!(value.as_str(), "nil" | "none" | "") {
+        return None;
+    }
+    let color = attribute(start, b"color")
+        .filter(|color| !color.eq_ignore_ascii_case("auto"))
+        .map_or_else(
+            || "#000000".into(),
+            |color| color_from_hex(&color, "#000000"),
+        );
+    // `sz` is in eighths of a point; Word draws at least a quarter.
+    let width = (parse_f64(attribute(start, b"sz"), 4.0) / 8.0).clamp(0.25, 12.0);
+    let kind = match value.as_str() {
+        "double"
+        | "triple"
+        | "doubleWave"
+        | "thinThickSmallGap"
+        | "thickThinSmallGap"
+        | "thinThickMediumGap"
+        | "thickThinMediumGap"
+        | "thinThickLargeGap"
+        | "thickThinLargeGap"
+        | "thinThickThinSmallGap"
+        | "thinThickThinMediumGap"
+        | "thinThickThinLargeGap" => BorderKind::Double,
+        "dotted" => BorderKind::Dotted,
+        "dashed" | "dashSmallGap" | "dashDotStroked" => BorderKind::Dashed,
+        "dotDash" => BorderKind::DotDash,
+        "dotDotDash" => BorderKind::DotDotDash,
+        _ => BorderKind::Single,
+    };
+    // The width of a compound line is that of its thick part; two thin
+    // lines stand for the whole of it.
+    let width = if kind == BorderKind::Double && value != "double" {
+        width / 3.0
+    } else {
+        width
+    };
+    Some(BorderLine { color, width, kind })
+}
+
+/// Each edge is `None` when unspecified and `Some(None)` when the document
+/// says there is no line (`w:val="nil"` or `"none"`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct TableBorders {
+    pub(super) top: Option<Option<BorderLine>>,
+    pub(super) left: Option<Option<BorderLine>>,
+    pub(super) bottom: Option<Option<BorderLine>>,
+    pub(super) right: Option<Option<BorderLine>>,
+    pub(super) inside_horizontal: Option<Option<BorderLine>>,
+    pub(super) inside_vertical: Option<Option<BorderLine>>,
+    /// `<w:tl2br>` and `<w:tr2bl>` of a cell: lines across it.
+    pub(super) falling: Option<Option<BorderLine>>,
+    pub(super) rising: Option<Option<BorderLine>>,
+}
+
+impl TableBorders {
+    pub(super) fn merge(&mut self, other: &Self) {
+        for (target, source) in [
+            (&mut self.top, &other.top),
+            (&mut self.left, &other.left),
+            (&mut self.bottom, &other.bottom),
+            (&mut self.right, &other.right),
+            (&mut self.inside_horizontal, &other.inside_horizontal),
+            (&mut self.inside_vertical, &other.inside_vertical),
+            (&mut self.falling, &other.falling),
+            (&mut self.rising, &other.rising),
+        ] {
+            if source.is_some() {
+                target.clone_from(source);
+            }
+        }
+    }
+
+    /// The thin grey grid the reader drew before borders were read, kept for
+    /// a table whose named style is not in the package.
+    pub(super) fn fallback_grid() -> Self {
+        let line = Some(Some(BorderLine {
+            color: "#808080".into(),
+            width: 0.5,
+            kind: BorderKind::Single,
+        }));
+        Self {
+            top: line.clone(),
+            left: line.clone(),
+            bottom: line.clone(),
+            right: line.clone(),
+            inside_horizontal: line.clone(),
+            inside_vertical: line,
+            falling: None,
+            rising: None,
+        }
+    }
+
+    /// Records a `<w:top>`, `<w:insideH>` or similar edge element.
+    pub(super) fn apply(&mut self, start: &BytesStart<'_>, name: &str) {
+        let slot = match name {
+            "top" => &mut self.top,
+            "left" | "start" => &mut self.left,
+            "bottom" => &mut self.bottom,
+            "right" | "end" => &mut self.right,
+            "insideH" => &mut self.inside_horizontal,
+            "insideV" => &mut self.inside_vertical,
+            "tl2br" => &mut self.falling,
+            "tr2bl" => &mut self.rising,
+            _ => return,
+        };
+        *slot = Some(border_line(start));
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct TableRow {
+    pub(super) cells: Vec<TableCell>,
+    /// `<w:trHeight>`: the row's height in points, and whether it is exact
+    /// rather than a minimum.
+    pub(super) height: Option<(f64, bool)>,
+    /// `<w:tblHeader>`: the row repeats at the top of each page the table
+    /// continues on, when it is one of the table's leading rows.
+    pub(super) header: bool,
+    /// `<w:cantSplit>`: the row is not split over two pages.
+    pub(super) whole: bool,
+    /// `<w:gridBefore>`: grid columns left out before the first cell.
+    pub(super) skipped: usize,
+}
+
+/// `<w:vMerge>`: a cell merged with the cells below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum VerticalMerge {
+    /// The top cell of the merged block, which holds its text.
+    Restart,
+    /// A cell under it, which Word leaves blank.
+    Continue,
+}
+
+/// `<w:vAlign>`: where the text sits in a cell taller than it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum CellAlign {
+    #[default]
+    Top,
+    Center,
+    Bottom,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct TableCell {
+    pub(super) blocks: Vec<Block>,
+    pub(super) width: Option<f64>,
+    /// `<w:shd>`: `Some(None)` takes the one of the table's style off.
+    pub(super) fill: Option<Option<String>>,
+    pub(super) grid_span: usize,
+    /// `<w:tcBorders>`, which win over the table's own borders.
+    pub(super) borders: TableBorders,
+    pub(super) vertical_merge: Option<VerticalMerge>,
+    pub(super) vertical_align: CellAlign,
+    /// `<w:textDirection>` of the cell, when it names one this layout sets.
+    pub(super) direction: Option<TextFlow>,
+    /// `<w:tcMar>`: top, left, bottom, right.
+    pub(super) margins: [Option<f64>; 4],
+    /// `<w:tcFitText>`: the text is squeezed or spread to fill the cell.
+    pub(super) fitted: bool,
+}
+
+impl TableCell {
+    pub(super) fn margin(&mut self, start: &BytesStart<'_>, name: &str) {
+        apply_cell_margin(&mut self.margins, start, name);
+    }
+}
+
+/// Which way the lines of a block of text run: `w:textDirection`, in the
+/// Transitional names and the Strict ones that mean the same. Strict names
+/// the way the lines follow one another: `tb` is `lrTb`, `rl` is `tbRl`,
+/// `lr` is `btLr`, and `tbV`, `rlV` and `lrV` are `lrTbV`, `tbRlV` and
+/// `tbLrV` ([MS-OI29500] 2.1.1594 on §17.18.93 ST_TextDirection;
+/// LibreOffice reads them the same way).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum TextFlow {
+    /// `lrTb`: lines left to right, stacked top to bottom.
+    #[default]
+    Horizontal,
+    /// `lrTbV`: lines left to right with East Asian characters turned a
+    /// quarter anticlockwise (270°), as they would lie in vertical text.
+    HorizontalTurnedEastAsian,
+    /// `tbRl` and `tbRlV`: lines top to bottom, stacked right to left, with
+    /// kana and kanji upright and Latin letters turned a quarter clockwise.
+    Downward,
+    /// `tbLrV`: lines top to bottom like `tbRl`, stacked left to right.
+    DownwardLeftToRight,
+    /// `btLr`: the text turned a quarter anticlockwise, lines bottom to top
+    /// stacked left to right.
+    Upward,
+}
+
+impl TextFlow {
+    pub(super) fn from_value(value: &str) -> Option<Self> {
+        match value {
+            "lrTb" | "tb" => Some(Self::Horizontal),
+            "lrTbV" | "tbV" => Some(Self::HorizontalTurnedEastAsian),
+            "tbRl" | "rl" | "tbRlV" | "rlV" => Some(Self::Downward),
+            "tbLrV" | "lrV" => Some(Self::DownwardLeftToRight),
+            "btLr" | "lr" => Some(Self::Upward),
+            _ => None,
+        }
+    }
+
+    /// The direction of a section. Word sets only `tbRl` (Strict `rl`) as
+    /// vertical writing and `lrTbV` (`tbV`) at section level; it does not
+    /// respect `btLr`, `rlV` (`tbRlV`) or `lrV` (`tbLrV`) there and lays such
+    /// a section out horizontally ([MS-OI29500] on §17.18.93, notes b to d).
+    pub(super) fn of_section(value: &str) -> Self {
+        match value {
+            "tbRl" | "rl" => Self::Downward,
+            "lrTbV" | "tbV" => Self::HorizontalTurnedEastAsian,
+            _ => Self::Horizontal,
+        }
+    }
+
+    pub(super) fn value(self) -> &'static str {
+        match self {
+            Self::Horizontal => "lrTb",
+            Self::HorizontalTurnedEastAsian => "lrTbV",
+            Self::Downward => "tbRl",
+            Self::DownwardLeftToRight => "tbLrV",
+            Self::Upward => "btLr",
+        }
+    }
+
+    /// The text is laid out turned on its side.
+    pub(super) fn turned(self) -> bool {
+        matches!(
+            self,
+            Self::Downward | Self::DownwardLeftToRight | Self::Upward
+        )
+    }
+
+    /// Kana and kanji stand at a quarter turn back from the line: upright in
+    /// vertical text, lying in `lrTbV`.
+    pub(super) fn turns_east_asian(self) -> bool {
+        matches!(
+            self,
+            Self::Downward | Self::DownwardLeftToRight | Self::HorizontalTurnedEastAsian
+        )
+    }
+
+    /// The lines follow one another the other way across the turned frame.
+    pub(super) fn lines_reversed(self) -> bool {
+        self == Self::DownwardLeftToRight
+    }
+
+    /// Carries the cell's turned frame, laid out from (0, 0), onto the page
+    /// at the cell whose top left corner is (`x`, `y`).
+    pub(super) fn cell_matrix(self, x: f64, y: f64, width: f64, height: f64) -> Matrix {
+        match self {
+            Self::Horizontal | Self::HorizontalTurnedEastAsian => IDENTITY,
+            Self::Downward | Self::DownwardLeftToRight => [0.0, 1.0, -1.0, 0.0, x + width, y],
+            Self::Upward => [0.0, -1.0, 1.0, 0.0, x, y + height],
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Block {
+    Paragraph(Box<Paragraph>),
+    Table(Box<Table>),
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct DocumentModel {
+    pub(super) blocks: Vec<Block>,
+    pub(super) section_ranges: Vec<SectionRange>,
+    pub(super) stories: HashMap<String, Vec<Block>>,
+    pub(super) warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct SectionRange {
+    pub(super) end_block: usize,
+    pub(super) setup: PageSetup,
+    pub(super) stories: StoryReferences,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct StoryReferences {
+    pub(super) header_default: Option<String>,
+    pub(super) header_first: Option<String>,
+    pub(super) header_even: Option<String>,
+    pub(super) footer_default: Option<String>,
+    pub(super) footer_first: Option<String>,
+    pub(super) footer_even: Option<String>,
+    pub(super) title_page: bool,
+}
+
+impl StoryReferences {
+    pub(super) fn inherit_references(&mut self, previous: &Self) {
+        macro_rules! inherit {
+            ($field:ident) => {
+                if self.$field.is_none() {
+                    self.$field.clone_from(&previous.$field);
+                }
+            };
+        }
+        inherit!(header_default);
+        inherit!(header_first);
+        inherit!(header_even);
+        inherit!(footer_default);
+        inherit!(footer_first);
+        inherit!(footer_even);
+    }
+
+    pub(super) fn ids(&self) -> impl Iterator<Item = (&str, &'static str)> {
+        [
+            (self.header_default.as_deref(), "header"),
+            (self.header_first.as_deref(), "header"),
+            (self.header_even.as_deref(), "header"),
+            (self.footer_default.as_deref(), "footer"),
+            (self.footer_first.as_deref(), "footer"),
+            (self.footer_even.as_deref(), "footer"),
+        ]
+        .into_iter()
+        .filter_map(|(id, kind)| id.map(|id| (id, kind)))
+    }
+}

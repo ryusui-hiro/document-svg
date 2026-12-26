@@ -2011,6 +2011,16 @@ fn conditional_section(value: f64, format_code: &str) -> Option<&str> {
     None
 }
 
+/// A number as a cell with this format shows it, dates included.
+pub(super) fn format_number_as(value: f64, format_code: &str, date_1904: bool) -> String {
+    let code = conditional_section(value, format_code).unwrap_or(format_code);
+    if is_excel_datetime_format(code) {
+        format_excel_datetime(value, code, date_1904)
+    } else {
+        format_number(value, format_code)
+    }
+}
+
 /// Formats `value` with an Excel number format such as
 /// `"$"#,##0;("$"#,##0)`. A negative value uses the second section when
 /// there is one, and that section supplies its own sign or parentheses; with

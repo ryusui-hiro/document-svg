@@ -127,6 +127,32 @@ pub(crate) fn settle_horizontal_in_vertical(line: Node) -> Vec<Node> {
     }
 }
 
+/// The room that each piece of a run takes along the line: up to the next
+/// character where the layout gave every character its place.
+fn advances(run: &TextRun, pieces: Vec<Piece>) -> Vec<(Piece, f64)> {
+    let count = run.text.chars().count();
+    let placed = run.glyph_x_offsets.len() == count
+        && pieces.len() == count
+        && pieces
+            .iter()
+            .all(|piece| matches!(piece, Piece::Character(_)));
+    pieces
+        .into_iter()
+        .enumerate()
+        .map(|(index, piece)| {
+            let natural = match &piece {
+                Piece::Character(character) => run.font_size * text_advance_factor(*character),
+                Piece::Group(_) => run.font_size,
+            };
+            let placed = placed
+                .then(|| Some(run.glyph_x_offsets.get(index + 1)? - run.glyph_x_offsets[index]))
+                .flatten()
+                .filter(|advance| *advance > 0.0);
+            (piece, placed.unwrap_or(natural))
+        })
+        .collect()
+}
+
 /// Splits a line into nodes so that each piece that stands upright against
 /// the line is turned back a quarter about its own centre: kana, kanji and
 /// full-width forms when `stand_east_asian` is set, and every run set
@@ -153,13 +179,14 @@ fn split_line(line: Node, stand_east_asian: bool) -> Vec<Node> {
         }
         Piece::Group(_) => true,
     };
-    let advance = |run: &TextRun, piece: &Piece| match piece {
-        Piece::Character(character) => run.font_size * text_advance_factor(*character),
-        Piece::Group(_) => run.font_size,
-    };
-    let split: Vec<(&TextRun, Vec<Piece>)> =
-        runs.iter().map(|run| (run, pieces(&run.text))).collect();
-    if !split.iter().any(|(_, pieces)| pieces.iter().any(&upright)) {
+    let split: Vec<(&TextRun, Vec<(Piece, f64)>)> = runs
+        .iter()
+        .map(|run| (run, advances(run, pieces(&run.text))))
+        .collect();
+    if !split
+        .iter()
+        .any(|(_, pieces)| pieces.iter().any(|(piece, _)| upright(piece)))
+    {
         return vec![Node::Text {
             id,
             x,
@@ -175,7 +202,7 @@ fn split_line(line: Node, stand_east_asian: bool) -> Vec<Node> {
     }
     let width = split
         .iter()
-        .flat_map(|(run, pieces)| pieces.iter().map(move |piece| advance(run, piece)))
+        .flat_map(|(_, pieces)| pieces.iter().map(|(_, advance)| advance))
         .sum::<f64>();
     let mut cursor = match anchor {
         TextAnchor::Start => x,
@@ -203,8 +230,8 @@ fn split_line(line: Node, stand_east_asian: bool) -> Vec<Node> {
         });
     };
     for (run, pieces) in &split {
-        for piece in pieces {
-            let width = advance(run, piece);
+        for (piece, width) in pieces {
+            let width = *width;
             if upright(piece) {
                 flush(&mut nodes, &mut pending, pending_x);
                 // The middle of the piece's em box: its advance across, and

@@ -1000,8 +1000,7 @@ fn write_node<W: Write>(
                     // One `x` per character on the run itself places every
                     // glyph exactly where a `<tspan>` per character did, in a
                     // fraction of the bytes, and keeps the run one piece of
-                    // selectable text. The per-character spans set `y="0"`,
-                    // which only matters when the text is not already there.
+                    // selectable text.
                     let mut list = String::with_capacity(run.glyph_x_offsets.len() * 7);
                     for (index, x) in run.glyph_x_offsets.iter().enumerate() {
                         if index > 0 {
@@ -1009,11 +1008,7 @@ fn write_node<W: Write>(
                         }
                         compact::push_number(&mut list, *x, glyph_precision, true);
                     }
-                    write!(output, " x=\"{list}\"")?;
-                    if y_value != "0" {
-                        write!(output, " y=\"0\"")?;
-                    }
-                    write!(output, ">{}</tspan>", escape_text(&run.text))?;
+                    write!(output, " x=\"{list}\">{}</tspan>", escape_text(&run.text))?;
                 } else if positioned {
                     write!(output, ">")?;
                     for (character, x) in run.text.chars().zip(&run.glyph_x_offsets) {
@@ -1021,7 +1016,7 @@ fn write_node<W: Write>(
                         let char_str = character.encode_utf8(&mut buf);
                         write!(
                             output,
-                            "<tspan x=\"{}\" y=\"0\">{}</tspan>",
+                            "<tspan x=\"{}\" y=\"{y_value}\">{}</tspan>",
                             number(*x, glyph_precision),
                             escape_text(char_str)
                         )?;
