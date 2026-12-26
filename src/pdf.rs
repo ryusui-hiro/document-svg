@@ -20,6 +20,7 @@ mod annotation;
 mod blend;
 mod cmap;
 mod codec;
+mod collection;
 mod color;
 mod content;
 mod document;
@@ -47,7 +48,7 @@ use document::{
 use font::{FontDecoder, build_font_decoders};
 #[cfg(test)]
 use font::{FontFallback, Type1Cache};
-use font_name::{clean_font_name, is_browser_font_family};
+use font_name::{cjk_font_stack, clean_font_name, is_browser_font_family};
 #[cfg(test)]
 use font_name::{pdf_font_stack, should_outline_pdf_text, stable_pdf_symbol_fallback};
 use form::{gray_paint, parse_da_color_values, rgb_paint};
@@ -130,7 +131,11 @@ pub(crate) fn convert_bytes(
     }
     let (document, recovery_warning) =
         load_document_bytes(bytes, options.max_zip_entry_bytes, options.max_input_bytes)?;
-    if document.is_encrypted() {
+    // A document whose password is not the empty one may load without its
+    // objects and without saying why.
+    if document.is_encrypted()
+        || (document.get_pages().is_empty() && bytes.windows(8).any(|window| window == b"/Encrypt"))
+    {
         return Err(Error::Unsupported(
             "encrypted PDFs are rejected; access controls are not bypassed".into(),
         ));
@@ -1132,7 +1137,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         }
     }
 
@@ -1451,7 +1458,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -1490,7 +1499,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -1530,7 +1541,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         };
         let path = decoder
             .outline_cff(&minimal_test_cid_cff(), &[0x00, 0x01], 0.0, 0.0)
@@ -1573,7 +1586,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         };
         let path = decoder
             .outline_cff(&minimal_test_seac_cff(), b"E", 0.0, 0.0)

@@ -5,7 +5,21 @@
 use crate::ir::{LineCap, Node, Paint, SourceMeta, Stroke, compose};
 use crate::pdf::{Interpreter, fmt, matrix_maximum_scale, without_degenerate_subpaths};
 
+/// How wide a line of width 0 is drawn: about a pixel on a screen at the
+/// usual zoom.
+const HAIRLINE_POINTS: f64 = 0.25;
+
 impl Interpreter<'_, '_> {
+    /// The line width in user space. `0 w` is the thinnest line the device
+    /// can draw (PDF32000 8.4.3.2), not no line at all as in SVG.
+    pub(in crate::pdf) fn stroke_width(&self) -> f64 {
+        if self.state.line_width > 0.0 {
+            self.state.line_width
+        } else {
+            HAIRLINE_POINTS / matrix_maximum_scale(self.state.ctm).max(1e-9)
+        }
+    }
+
     pub(in crate::pdf) fn paint_path(
         &mut self,
         fill: bool,
@@ -83,7 +97,7 @@ impl Interpreter<'_, '_> {
                 } else {
                     Paint::None
                 },
-                self.state.line_width,
+                self.stroke_width(),
             ),
         };
         self.page.nodes.push(Node::Path {
