@@ -36,6 +36,9 @@ impl RichRun {
     }
 }
 
+/// The runs of each rich-text cell, by (row, column).
+pub(super) type CellRuns = HashMap<(usize, usize), Arc<Vec<RichRun>>>;
+
 /// Collects the runs of one `<si>` or `<is>`. Phonetic guides (`rPh`) are
 /// not part of the text.
 #[derive(Default)]
@@ -201,7 +204,7 @@ pub(super) fn parse_rich_cells(
     xml: &[u8],
     shared: &HashMap<usize, Arc<Vec<RichRun>>>,
     max_events: usize,
-) -> Result<HashMap<(usize, usize), Arc<Vec<RichRun>>>> {
+) -> Result<CellRuns> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();

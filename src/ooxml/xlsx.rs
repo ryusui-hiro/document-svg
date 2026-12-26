@@ -25,7 +25,7 @@ use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
-use crate::ooxml::xlsx_rich::{RichRun, parse_rich_cells, parse_shared_rich_runs};
+use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
@@ -3020,7 +3020,7 @@ struct Sheet {
     header_pictures: HashMap<String, HeaderPicture>,
     file_name: Option<String>,
     /// Cells whose text has runs in more than one font, by (row, column).
-    rich_text: HashMap<(usize, usize), Arc<Vec<RichRun>>>,
+    rich_text: CellRuns,
 }
 
 struct SheetGrid {
