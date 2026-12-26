@@ -2,6 +2,7 @@
 //! string (`<is><r>`), each with the font properties its `<rPr>` changes.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -23,6 +24,21 @@ pub(super) struct RichRun {
     pub underline: Option<bool>,
     pub strike: Option<bool>,
 }
+
+impl RichRun {
+    fn has_look_of(&self, other: &Self) -> bool {
+        self.bold == other.bold
+            && self.italic == other.italic
+            && self.color == other.color
+            && self.size == other.size
+            && self.family == other.family
+            && self.underline == other.underline
+            && self.strike == other.strike
+    }
+}
+
+/// The runs of each rich-text cell, by (row, column).
+pub(super) type CellRuns = HashMap<(usize, usize), Arc<Vec<RichRun>>>;
 
 /// Collects the runs of one `<si>` or `<is>`. Phonetic guides (`rPh`) are
 /// not part of the text.
@@ -78,7 +94,16 @@ impl RunCollector {
 
     /// The runs, if any of them changes the font; plain text is `None`.
     fn finish(&mut self) -> Option<Vec<RichRun>> {
-        let runs = std::mem::take(&mut self.runs);
+        let mut runs = std::mem::take(&mut self.runs);
+        // Generators may write a run per character. Those that look the same
+        // are one run.
+        runs.dedup_by(|next, run| {
+            let same = run.has_look_of(next);
+            if same {
+                run.text.push_str(&next.text);
+            }
+            same
+        });
         *self = Self::default();
         runs.iter()
             .any(|run| {
@@ -122,11 +147,12 @@ fn decode_text(event: &Event<'_>) -> Result<Option<String>> {
 }
 
 /// The runs of every rich shared string, by its index in `sharedStrings.xml`.
+/// The cells that use a string share its runs.
 pub(super) fn parse_shared_rich_runs(
     xml: &[u8],
     palette: &Palette,
     max_events: usize,
-) -> Result<HashMap<usize, Vec<RichRun>>> {
+) -> Result<HashMap<usize, Arc<Vec<RichRun>>>> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
@@ -152,7 +178,7 @@ pub(super) fn parse_shared_rich_runs(
                 collector.end(name);
                 if name == b"si" {
                     if let Some(runs) = collector.finish() {
-                        output.insert(index, runs);
+                        output.insert(index, Arc::new(runs));
                     }
                     index += 1;
                 }
@@ -173,10 +199,10 @@ pub(super) fn parse_shared_rich_runs(
 /// strings read here, shared strings looked up in `shared`.
 pub(super) fn parse_rich_cells(
     xml: &[u8],
-    shared: &HashMap<usize, Vec<RichRun>>,
+    shared: &HashMap<usize, Arc<Vec<RichRun>>>,
     palette: &Palette,
     max_events: usize,
-) -> Result<HashMap<(usize, usize), Vec<RichRun>>> {
+) -> Result<CellRuns> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
@@ -232,7 +258,7 @@ pub(super) fn parse_rich_cells(
                     if let Some(((row, column), _)) = cell.as_ref()
                         && let Some(runs) = collector.finish()
                     {
-                        output.insert((*row, *column), runs);
+                        output.insert((*row, *column), Arc::new(runs));
                     }
                 }
                 b"v" => {
@@ -242,7 +268,7 @@ pub(super) fn parse_rich_cells(
                         && let Ok(index) = value.trim().parse::<usize>()
                         && let Some(runs) = shared.get(&index)
                     {
-                        output.insert((*row, *column), runs.clone());
+                        output.insert((*row, *column), Arc::clone(runs));
                     }
                 }
                 b"c" => cell = None,

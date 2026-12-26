@@ -2780,56 +2780,199 @@ fn draws_a_link_appearance_without_its_target_or_action() {
     }
 }
 
+/// One page of Helvetica text, and the document as text extraction sees it.
+fn actual_text_page(content: &str) -> (Vec<u8>, Converted, Vec<String>) {
+    let mut pdf = PdfBuilder::new();
+    let property = pdf.add("<< /ActualText <FEFF2212> >>");
+    let bytes = pdf.finish_page(
+        content,
+        &format!(
+            "/Properties << /P {property} 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+        ),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let lines = document_svg::prompt::text_lines(&converted.svg, 1)
+        .unwrap()
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    (bytes, converted, lines)
+}
+
+fn actual_text_warnings(converted: &Converted) -> usize {
+    converted
+        .warnings
+        .iter()
+        .filter(|warning| warning.contains("ActualText"))
+        .count()
+}
+
+/// The replacement belongs to the whole sequence: it is extracted once,
+/// where the sequence starts, and what follows joins on without a gap.
 #[test]
-fn reports_unapplied_marked_content_actual_text_without_substituting_it() {
-    // The visible source decodes to U+FF0D; marked content supplies U+2212
-    // instead. A replacement belongs to a whole span, not to each glyph.
-    let make = |begin: &str| {
-        let mut pdf = PdfBuilder::new();
-        let cmap = pdf.stream("", b"1 beginbfchar\n<2D> <FF0D>\nendbfchar");
-        let font = pdf.add(format!(
-            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {cmap} 0 R >>"
-        ));
-        let property = pdf.add("<< /ActualText <FEFF2212> >>");
-        let span = format!("{begin} (-) Tj EMC");
-        pdf.finish_page(
-            &format!("BT /F1 12 Tf 10 150 Td {span} {span} ET"),
-            &format!("/Font << /F1 {font} 0 R >> /Properties << /P {property} 0 R >>"),
-            "",
-            "",
-        )
-    };
-    let control = convert(&make("/Span BMC"));
-    assert!(control.svg.contains('－'), "{}", control.svg);
-    let drawing = |s: &str| {
-        s.lines()
-            .filter(|line| !line.contains("<metadata"))
-            .collect::<String>()
-    };
-    for (begin, expected) in [
-        ("/Span << /ActualText <FEFF2212> >> BDC", 1),
-        ("/Span /P BDC", 1),
-        ("/Span << /Alt (description) >> BDC", 0),
-        ("/Span BMC", 0),
+fn actual_text_replaces_the_extracted_text_of_its_sequence() {
+    for (content, expected) in [
+        (
+            "/Span << /ActualText <FEFF2212> >> BDC (-) Tj EMC (5) Tj",
+            "\u{2212}5",
+        ),
+        ("/Span /P BDC (-) Tj EMC (5) Tj", "\u{2212}5"),
+        // UTF-8 and PDFDocEncoding strings.
+        (
+            "/Span << /ActualText <EFBBBFE28892> >> BDC (-) Tj EMC (5) Tj",
+            "\u{2212}5",
+        ),
+        ("/Span << /ActualText (fi) >> BDC (x) Tj EMC (t) Tj", "fit"),
+        // Several strings, one replacement, and text after them.
+        (
+            "/Span << /ActualText (office) >> BDC (o) Tj (f) Tj (f) Tj (i) Tj (c) Tj (e) Tj EMC (s) Tj",
+            "offices",
+        ),
+        (
+            "/Span << /ActualText (in) >> BDC [(o) -20 (u) -20 (t)] TJ EMC ( box) Tj",
+            "in box",
+        ),
+        // The outer replacement stands for the inner one.
+        (
+            "/Span << /ActualText (one) >> BDC (1) Tj /Span << /ActualText (two) >> BDC (2) Tj EMC EMC",
+            "one",
+        ),
+        // An empty replacement takes the text away.
+        ("(ab) Tj /Span << /ActualText () >> BDC (-) Tj EMC", "ab"),
+        // Not replacements.
+        ("/Span << /Alt (description) >> BDC (-) Tj EMC", "-"),
+        ("/Span BMC (-) Tj EMC", "-"),
     ] {
-        let converted = convert(&make(begin));
+        let (_, converted, lines) =
+            actual_text_page(&format!("BT /F1 12 Tf 10 150 Td {content} ET"));
+        assert_eq!(lines, [expected], "{content}: {}", converted.svg);
         assert_eq!(
-            converted
-                .warnings
-                .iter()
-                .filter(|w| w.contains("ActualText"))
-                .count(),
-            expected,
-            "{begin}: {:?}",
+            actual_text_warnings(&converted),
+            0,
+            "{:?}",
             converted.warnings
         );
-        assert_eq!(drawing(&converted.svg), drawing(&control.svg));
-        assert!(!converted.svg.contains('−'));
     }
 }
 
 #[test]
-fn actual_text_warning_is_page_scoped_and_skips_hidden_layers() {
+fn actual_text_does_not_change_the_drawing() {
+    // The SVG without the attributes that carry the text to extract.
+    let drawing = |begin: &str| {
+        let content = format!("BT /F1 12 Tf 10 150 Td {begin} (ab) Tj (cd) Tj EMC ET");
+        let mut svg = actual_text_page(&content).1.svg;
+        for name in [" data-actual-text=\"", " aria-label=\"", " aria-hidden=\""] {
+            while let Some(start) = svg.find(name) {
+                let value = start + name.len();
+                let end = value + svg[value..].find('"').unwrap() + 1;
+                svg.replace_range(start..end, "");
+            }
+        }
+        svg.lines()
+            .filter(|line| !line.contains("<metadata"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let control = drawing("/Span BMC");
+    assert!(control.contains("ab</tspan>"), "{control}");
+    assert_eq!(drawing("/Span << /ActualText (other) >> BDC"), control);
+}
+
+/// `convert_bytes` reports the replacement over the width of all it covers.
+#[test]
+fn text_spans_use_actual_text() {
+    let spans = |begin: &str| {
+        let (bytes, _, _) = actual_text_page(&format!(
+            "BT /F1 12 Tf 10 150 Td {begin} (ab) Tj (cd) Tj EMC (ef) Tj ET"
+        ));
+        let mut spans = Vec::new();
+        document_svg::convert_bytes(
+            "input.pdf",
+            &bytes,
+            &ConvertOptions::default(),
+            document_svg::ByteConvertLimits::default(),
+            |page| {
+                spans.extend(page.text_spans);
+                Ok(())
+            },
+        )
+        .unwrap();
+        spans
+    };
+    let drawn = spans("/Span BMC");
+    let replaced = spans("/Span << /ActualText (word) >> BDC");
+    let texts = |spans: &[document_svg::TextSpan]| {
+        spans
+            .iter()
+            .map(|span| span.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&drawn), ["ab", "cd", "ef"]);
+    assert_eq!(texts(&replaced), ["word", "ef"]);
+    let width = drawn[0].width + drawn[1].width;
+    assert!((replaced[0].width - width).abs() < 0.01, "{replaced:?}");
+}
+
+/// What cannot be applied is still reported.
+#[test]
+fn actual_text_that_cannot_be_applied_is_reported() {
+    for (content, expected) in [
+        // Not closed: where its text ends is not known.
+        (
+            "BT /F1 12 Tf 10 150 Td /Span << /ActualText (x) >> BDC (ab) Tj ET",
+            vec!["ab"],
+        ),
+        // Stands for a drawing.
+        (
+            "/Span << /ActualText (x) >> BDC 0 0 9 9 re f EMC BT /F1 12 Tf 10 150 Td (ab) Tj ET",
+            vec!["ab"],
+        ),
+        (
+            "BT /F1 12 Tf 10 150 Td /Span << /ActualText 5 >> BDC (ab) Tj EMC ET",
+            vec!["ab"],
+        ),
+    ] {
+        let (_, converted, lines) = actual_text_page(content);
+        assert_eq!(lines, expected, "{content}");
+        assert_eq!(
+            actual_text_warnings(&converted),
+            1,
+            "{:?}",
+            converted.warnings
+        );
+    }
+}
+
+/// A long string named by many sequences is bounded per page.
+#[test]
+fn repeated_actual_text_is_bounded() {
+    let mut pdf = PdfBuilder::new();
+    let property = pdf.add(format!("<< /ActualText ({}) >>", "a".repeat(500_000)));
+    let bytes = pdf.finish_page(
+        &format!(
+            "BT /F1 12 Tf 10 150 Td {} ET",
+            "/Span /P BDC (-) Tj EMC ".repeat(1_000)
+        ),
+        &format!(
+            "/Properties << /P {property} 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+        ),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.svg.len() < 6_000_000, "{}", converted.svg.len());
+    assert_eq!(
+        actual_text_warnings(&converted),
+        1,
+        "{:?}",
+        converted.warnings
+    );
+}
+
+#[test]
+fn actual_text_skips_hidden_layers() {
     use document_svg::prompt::{PreparedPrompt, PromptOptions};
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("example.pdf");
@@ -2849,18 +2992,14 @@ fn actual_text_warning_is_page_scoped_and_skips_hidden_layers() {
                 .unwrap()
                 .build()
                 .unwrap();
-        assert_eq!(
-            prompt
-                .warnings
-                .iter()
-                .any(|w| w.starts_with("Page 1: ") && w.contains("ActualText")),
-            !hidden,
+        assert!(
+            !prompt.warnings.iter().any(|w| w.contains("ActualText")),
             "{:?}",
             prompt.warnings
         );
         assert_eq!(prompt.pages[0].text.is_empty(), hidden);
         if !hidden {
-            assert_eq!(prompt.pages[0].text[0].text, "printed");
+            assert_eq!(prompt.pages[0].text[0].text, "replacement");
         }
     }
 }

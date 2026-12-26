@@ -1,9 +1,11 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::Path;
+use std::sync::Arc;
 
 use quick_xml::Reader;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesStart, Event};
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
@@ -27,7 +29,7 @@ use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
-use crate::ooxml::xlsx_rich::{RichRun, parse_rich_cells, parse_shared_rich_runs};
+use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, parse_f64, parse_i64,
@@ -79,6 +81,15 @@ fn rotation_about(angle: f64, cx: f64, cy: f64) -> [f64; 6] {
     ]
 }
 
+/// Text cut to what a cell can hold, if it is longer.
+fn cut_cell_text(text: &str) -> Option<&str> {
+    if text.len() <= MAX_CELL_CHARACTERS {
+        return None;
+    }
+    let (end, _) = text.char_indices().nth(MAX_CELL_CHARACTERS)?;
+    Some(&text[..end])
+}
+
 fn text_width(text: &str, font_size: f64) -> f64 {
     text.chars()
         .map(|character| font_size * text_advance_factor(character))
@@ -90,6 +101,20 @@ const MAX_CANVAS_POINTS: f64 = 200_000.0;
 const MAX_DRAWING_COLUMNS: usize = 16_384;
 const MAX_DRAWING_ROWS: usize = 1_048_576;
 const MAX_POPULATED_CELLS: usize = 1_000_000;
+/// The most characters Excel keeps in a cell.
+const MAX_CELL_CHARACTERS: usize = 32_767;
+/// Cells with the same text longer than this share it even when the file
+/// repeats it in each cell.
+const LONG_CELL_TEXT_BYTES: usize = 1024;
+/// Lines and runs of one cell that are drawn as elements of their own. The
+/// lines after these that lie outside the cell, and the runs after these, are
+/// joined into one: a cell may have one of either per character.
+const MAX_CELL_TEXT_PIECES: usize = 256;
+/// The most text the formulas of a sheet may build. Formulas past it are
+/// reported as not evaluated. Text a formula only reads is shared, not built.
+const MAX_BUILT_TEXT_BYTES: usize = 256 << 20;
+/// The tallest row Excel makes.
+const MAX_ROW_POINTS: f64 = 409.5;
 const MAX_SHEET_ROW: usize = 1_048_576;
 const MAX_SHEET_COLUMN: usize = 16_384;
 /// Cell positions examined to find which cells merged ranges cover. A range is
@@ -185,7 +210,7 @@ fn convert_package<R: Read + Seek>(
         )));
     }
     let shared_strings_xml = package.read_optional("xl/sharedStrings.xml")?;
-    let shared_strings = shared_strings_xml
+    let mut shared_strings = shared_strings_xml
         .as_deref()
         .map(|xml| parse_shared_strings(xml, options.max_xml_events))
         .transpose()?
@@ -216,6 +241,19 @@ fn convert_package<R: Read + Seek>(
         options.max_xml_events,
     )?;
     let mut warnings = Vec::new();
+    let cut = shared_strings
+        .iter_mut()
+        .filter_map(|text| {
+            let short = Arc::from(cut_cell_text(text)?);
+            *text = short;
+            Some(())
+        })
+        .count();
+    if cut > 0 {
+        warnings.push(format!(
+            "{cut} shared string(s) were cut to the {MAX_CELL_CHARACTERS} characters a cell can hold"
+        ));
+    }
     let mut output_page_number = 0usize;
     for (name, relationship_id) in &workbook.sheets {
         let is_chart_sheet = workbook_relationships
@@ -523,10 +561,24 @@ fn wrap_cell_text(text: &str, font_size: f64, width: f64) -> Vec<String> {
     lines
 }
 
+/// Join each stretch of lines that do not show into its first line, so that a
+/// cell of thousands of lines is not thousands of elements. The text is kept.
+fn join_hidden_lines<P>(lines: &mut Vec<(usize, (String, P))>, visible: impl Fn(usize) -> bool) {
+    lines.dedup_by(|(index, (next, _)), (first, (line, _))| {
+        let hidden = !visible(*index) && !visible(*first);
+        if hidden {
+            line.push(' ');
+            line.push_str(next);
+        }
+        hidden
+    });
+}
+
 /// Give rows with no stored height the height their text needs, as Excel
 /// does when it opens such a file: wrapped text gets a line per wrapped line
 /// and a large font gets a taller line. Rows are never made shorter than the
-/// default, and merged cells do not count, as in Excel.
+/// default nor taller than Excel's tallest row, and merged cells do not count,
+/// as in Excel.
 fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
     // Excel stores every height that differs from the default, so in a sheet
     // it wrote a row without one has the default.
@@ -568,7 +620,9 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
     }
     for (row, height) in needed {
         if height > sheet.default_row_height + 0.01 {
-            sheet.row_heights.insert(row, (height * 4.0).ceil() / 4.0);
+            sheet
+                .row_heights
+                .insert(row, ((height * 4.0).ceil() / 4.0).min(MAX_ROW_POINTS));
         }
     }
     Ok(())
@@ -583,7 +637,7 @@ const MAX_CHART_REFERENCE_CELLS: usize = 100_000;
 #[derive(Clone, Debug, Default)]
 struct ChartCell {
     number: Option<f64>,
-    text: String,
+    text: Arc<str>,
 }
 
 /// The cells a set of references such as `'Q3 sales'!$B$2:$B$9` point at,
@@ -601,7 +655,7 @@ fn load_reference_cells(
     workbook_relationships: &Relationships,
     workbook_part: &str,
     package: &mut ZipPackage<impl Read + Seek>,
-    shared_strings: &[String],
+    shared_strings: &[Arc<str>],
     styles: &Styles,
     max_events: usize,
 ) -> Result<ReferenceCells> {
@@ -634,7 +688,7 @@ fn load_reference_cells(
                 .iter()
                 .filter_map(|position| {
                     let cell = sheet.cells.get(position)?;
-                    let number = matches!(cell.data_type.as_str(), "" | "n")
+                    let number = matches!(cell.data_type, "" | "n")
                         .then(|| cell.raw_value.parse::<f64>().ok())
                         .flatten()
                         .filter(|value| value.is_finite());
@@ -662,7 +716,7 @@ fn load_reference_cells(
                         let cell = match value {
                             FormulaScalar::Number(number) => ChartCell {
                                 number: Some(number).filter(|value| value.is_finite()),
-                                text: format_chart_number(number),
+                                text: format_chart_number(number).into(),
                             },
                             FormulaScalar::Text(text) | FormulaScalar::Error(text) => {
                                 ChartCell { number: None, text }
@@ -682,12 +736,12 @@ fn load_reference_cells(
 /// The cells of one reference in reading order. With `visible_only`, rows
 /// and columns hidden on the current sheet are left out; those of other
 /// sheets are not known here.
-fn read_reference(
-    cells: &ReferenceCells,
+fn read_reference<'a>(
+    cells: &'a ReferenceCells,
     reference: &str,
     current: Option<&Sheet>,
     visible_only: bool,
-) -> Option<Vec<ChartCell>> {
+) -> Option<Vec<Cow<'a, ChartCell>>> {
     let (sheet_name, range) =
         parse_series_reference(reference, current.map(|sheet| sheet.name.as_str()))?;
     let sheet_cells = cells.get(&sheet_name)?;
@@ -701,7 +755,11 @@ fn read_reference(
             if hidden.is_some_and(|sheet| sheet.hidden_columns.contains(&column)) {
                 continue;
             }
-            output.push(sheet_cells.get(&(row, column)).cloned().unwrap_or_default());
+            output.push(
+                sheet_cells
+                    .get(&(row, column))
+                    .map_or_else(|| Cow::Owned(ChartCell::default()), Cow::Borrowed),
+            );
         }
     }
     Some(output)
@@ -722,7 +780,7 @@ fn fill_chart_series_from_cells(
     workbook_relationships: &Relationships,
     workbook_part: &str,
     package: &mut ZipPackage<impl Read + Seek>,
-    shared_strings: &[String],
+    shared_strings: &[Arc<str>],
     styles: &Styles,
     max_events: usize,
 ) -> Result<()> {
@@ -764,8 +822,8 @@ fn fill_chart_series_from_cells(
                 && let Some(name) = read(&references.name)
             {
                 series.name = name
-                    .into_iter()
-                    .map(|cell| cell.text)
+                    .iter()
+                    .map(|cell| chart_label(&cell.text))
                     .filter(|text| !text.is_empty())
                     .collect::<Vec<_>>()
                     .join(" ");
@@ -775,7 +833,9 @@ fn fill_chart_series_from_cells(
             {
                 series.categories = categories
                     .into_iter()
-                    .map(|cell| Some(cell.text).filter(|text| !text.is_empty()))
+                    .map(|cell| {
+                        Some(chart_label(&cell.text).to_string()).filter(|text| !text.is_empty())
+                    })
                     .collect();
             }
             if series.x_values.iter().all(Option::is_none)
@@ -839,7 +899,7 @@ fn fill_sparklines(
     workbook_relationships: &Relationships,
     workbook_part: &str,
     package: &mut ZipPackage<impl Read + Seek>,
-    shared_strings: &[String],
+    shared_strings: &[Arc<str>],
     styles: &Styles,
     max_events: usize,
 ) -> Result<()> {
@@ -912,6 +972,14 @@ fn fill_sparklines(
         }
     }
     Ok(())
+}
+
+/// The part of a cell's text a chart takes as a label. Many series may name
+/// the same long cells, and a longer label cannot be drawn anyway.
+fn chart_label(text: &str) -> &str {
+    text.char_indices()
+        .nth(1_000)
+        .map_or(text, |(end, _)| &text[..end])
 }
 
 fn chart_data_mut(objects: &mut [DrawingObject]) -> impl Iterator<Item = &mut ChartData> {
@@ -1033,7 +1101,7 @@ fn load_sheet_pictures(
                     sheet
                         .cell_pictures
                         .insert((cell.row, cell.column), (picture, alt_text.clone()));
-                    cell.value.clear();
+                    cell.value = Arc::default();
                 }
                 Err(warning) => sheet.warnings.push(format!(
                     "picture in cell {}!{reference}: {warning}",
@@ -1045,7 +1113,7 @@ fn load_sheet_pictures(
                     "cell {}!{reference} shows the web picture {address} (IMAGE()), which was not fetched",
                     sheet.name
                 ));
-                cell.value.clear();
+                cell.value = Arc::default();
             }
             None => {}
         }
@@ -1403,7 +1471,7 @@ fn parse_column_letters(value: &str) -> Option<usize> {
     (column > 0).then_some(column)
 }
 
-fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
+fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<Arc<str>>> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
@@ -1442,7 +1510,7 @@ fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
                 b"t" => in_text = false,
                 b"rPh" => in_phonetic = false,
                 b"si" => {
-                    result.push(shown_text(&std::mem::take(&mut current)));
+                    result.push(shown_text(&std::mem::take(&mut current)).into());
                     in_item = false;
                 }
                 _ => {}
@@ -1813,11 +1881,12 @@ impl Styles {
     }
 
     /// A text as the format of its cell shows it: 山田 is 山田様 in `@"様"`.
-    fn format_text(&self, text: &str, style: &CellStyle) -> String {
+    /// The text itself is shared, not copied, where the format adds nothing.
+    fn format_shared_text(&self, text: &Arc<str>, style: &CellStyle) -> Arc<str> {
         self.custom_number_formats
             .get(&style.number_format_id)
             .and_then(|code| format_text(text, &number_format_sections(code)))
-            .unwrap_or_else(|| text.to_owned())
+            .map_or_else(|| Arc::clone(text), Arc::from)
     }
 
     /// Whether Japanese Excel made the workbook: its normal font is a
@@ -3039,6 +3108,19 @@ fn style_event(
     }
 }
 
+/// `<c t>`: one of a few names, so that a cell need not keep its own copy.
+/// A name that is not known is read as a number, like an absent one, but has
+/// no numeric value.
+fn cell_data_type(start: &BytesStart<'_>) -> &'static str {
+    let Some(name) = attribute(start, b"t") else {
+        return "";
+    };
+    ["", "n", "s", "str", "b", "e", "inlineStr", "d"]
+        .into_iter()
+        .find(|known| *known == name)
+        .unwrap_or("?")
+}
+
 #[derive(Clone, Debug, Default)]
 struct Cell {
     row: usize,
@@ -3047,12 +3129,13 @@ struct Cell {
     /// `vm`: the 1-based value-metadata index, set on Excel 365 rich values
     /// such as pictures placed in a cell.
     value_metadata: usize,
-    value: String,
-    raw_value: String,
+    /// The text shown. Cells that use one shared string share its text.
+    value: Arc<str>,
+    raw_value: Arc<str>,
     // An empty <v/> in a string formula is a stored result, unlike an
     // absent <v> or an empty numeric placeholder written by generators.
     cached_empty_string: bool,
-    data_type: String,
+    data_type: &'static str,
     formula: String,
 }
 
@@ -3254,7 +3337,7 @@ struct Sheet {
     header_pictures: HashMap<String, HeaderPicture>,
     file_name: Option<String>,
     /// Cells whose text has runs in more than one font, by (row, column).
-    rich_text: HashMap<(usize, usize), Vec<RichRun>>,
+    rich_text: CellRuns,
 }
 
 struct SheetGrid {
@@ -3321,7 +3404,7 @@ impl Default for PrintSetup {
 fn parse_sheet(
     xml: &[u8],
     name: &str,
-    shared_strings: &[String],
+    shared_strings: &[Arc<str>],
     styles: &Styles,
     relationships: &Relationships,
     sheet_part: &str,
@@ -3369,7 +3452,8 @@ fn parse_sheet(
     let mut in_phonetic = false;
     let mut text = String::new();
     let mut inline_text = String::new();
-    let mut text_bytes = 0usize;
+    let mut cut_cells = 0usize;
+    let mut long_texts = HashSet::<Arc<str>>::new();
     let mut events = 0usize;
     loop {
         events += 1;
@@ -3386,7 +3470,7 @@ fn parse_sheet(
                         column,
                         style_id: parse_i64(attribute(&start, b"s"), 0).max(0) as usize,
                         value_metadata: parse_i64(attribute(&start, b"vm"), 0).max(0) as usize,
-                        data_type: attribute(&start, b"t").unwrap_or_default(),
+                        data_type: cell_data_type(&start),
                         ..Cell::default()
                     });
                     inline_text.clear();
@@ -3467,16 +3551,20 @@ fn parse_sheet(
                         cell.cached_empty_string = cell.data_type == "str" && text.is_empty();
                         cell.value = resolve_cell_value(
                             &text,
-                            &cell.data_type,
+                            cell.data_type,
                             cell.style_id,
                             shared_strings,
                             styles,
                         );
-                        if matches!(cell.data_type.as_str(), "" | "n" | "b") {
-                            cell.raw_value = std::mem::take(&mut text);
-                        } else {
-                            text.clear();
+                        if matches!(cell.data_type, "" | "n" | "b") {
+                            // Under the general format both are the same.
+                            cell.raw_value = if *cell.value == *text {
+                                Arc::clone(&cell.value)
+                            } else {
+                                text.as_str().into()
+                            };
                         }
+                        text.clear();
                     }
                     capture = None;
                 }
@@ -3499,17 +3587,20 @@ fn parse_sheet(
                 b"c" => {
                     if let Some(mut cell) = current_cell.take() {
                         if cell.value.is_empty() && !inline_text.is_empty() {
-                            let text = shown_text(&std::mem::take(&mut inline_text));
+                            let text = Arc::from(shown_text(&std::mem::take(&mut inline_text)));
                             cell.value =
-                                styles.format_text(&text, styles.cell_style(cell.style_id));
+                                styles.format_shared_text(&text, styles.cell_style(cell.style_id));
                         }
-                        // Many cells may share one long string.
-                        text_bytes += cell.value.len();
-                        if text_bytes > MAX_SHEET_TEXT_BYTES {
-                            return Err(Error::LimitExceeded(format!(
-                                "worksheet {name} holds more than {} MiB of text",
-                                MAX_SHEET_TEXT_BYTES >> 20
-                            )));
+                        if let Some(short) = cut_cell_text(&cell.value).map(Arc::from) {
+                            cell.value = short;
+                            cut_cells += 1;
+                        }
+                        if cell.value.len() > LONG_CELL_TEXT_BYTES {
+                            if let Some(same) = long_texts.get(&cell.value) {
+                                cell.value = Arc::clone(same);
+                            } else {
+                                long_texts.insert(Arc::clone(&cell.value));
+                            }
                         }
                         sheet.max_row = sheet.max_row.max(cell.row);
                         sheet.max_column = sheet.max_column.max(cell.column);
@@ -3522,6 +3613,11 @@ fn parse_sheet(
             _ => {}
         }
         buffer.clear();
+    }
+    if cut_cells > 0 {
+        sheet.warnings.push(format!(
+            "the text of {cut_cells} cell(s) in {name} was cut to the {MAX_CELL_CHARACTERS} characters a cell can hold"
+        ));
     }
     sheet.conditional_rules =
         parse_conditional_rules(xml, &styles.palette, max_events, &mut sheet.warnings)?;
@@ -3546,7 +3642,7 @@ fn build_formula_context(
     workbook_relationships: &Relationships,
     workbook_part: &str,
     package: &mut ZipPackage<impl Read + Seek>,
-    shared_strings: &[String],
+    shared_strings: &[Arc<str>],
     styles: &Styles,
     max_events: usize,
 ) -> Result<FormulaContext> {
@@ -3581,7 +3677,7 @@ fn build_formula_context(
             continue;
         };
         let xml = package.read(&sheet_part)?;
-        let values =
+        let mut values =
             read_selected_sheet_values(&xml, &positions, shared_strings, styles, max_events)?;
         for (row, column) in positions {
             external_values.insert(
@@ -3591,8 +3687,7 @@ fn build_formula_context(
                     column,
                 },
                 values
-                    .get(&(row, column))
-                    .cloned()
+                    .remove(&(row, column))
                     .unwrap_or(FormulaScalar::Blank),
             );
         }
@@ -3639,7 +3734,7 @@ fn external_formula_targets(formula: &str) -> Vec<CellTarget> {
 fn read_selected_sheet_values(
     xml: &[u8],
     positions: &HashSet<(usize, usize)>,
-    shared_strings: &[String],
+    shared_strings: &[Arc<str>],
     styles: &Styles,
     max_events: usize,
 ) -> Result<HashMap<(usize, usize), FormulaScalar>> {
@@ -3708,7 +3803,7 @@ fn read_selected_sheet_values(
                     if let Some((position, data_type, style_id)) = current.as_ref() {
                         let value =
                             resolve_cell_value(&text, data_type, *style_id, shared_strings, styles);
-                        output.insert(*position, scalar_from_cell_text(&text, &value, data_type));
+                        output.insert(*position, scalar_from_cell_text(&text, value, data_type));
                     }
                     capture = false;
                 }
@@ -3723,7 +3818,9 @@ fn read_selected_sheet_values(
                     {
                         output.insert(
                             position,
-                            FormulaScalar::Text(std::mem::take(&mut inline_text)),
+                            FormulaScalar::Text(
+                                cut_cell_text(&inline_text).unwrap_or(&inline_text).into(),
+                            ),
                         );
                     }
                 }
@@ -3738,17 +3835,17 @@ fn read_selected_sheet_values(
     Ok(output)
 }
 
-fn scalar_from_cell_text(raw: &str, value: &str, data_type: &str) -> FormulaScalar {
+fn scalar_from_cell_text(raw: &str, value: Arc<str>, data_type: &str) -> FormulaScalar {
     if matches!(data_type, "" | "n" | "b")
         && let Ok(number) = raw.parse::<f64>()
     {
         FormulaScalar::Number(number)
     } else if data_type == "e" && !value.is_empty() {
-        FormulaScalar::Error(value.into())
+        FormulaScalar::Error(value)
     } else if value.is_empty() {
         FormulaScalar::Blank
     } else {
-        FormulaScalar::Text(value.into())
+        FormulaScalar::Text(value)
     }
 }
 
@@ -3767,6 +3864,20 @@ impl FormulaContext {
     }
 }
 
+/// The results of the formulas evaluated so far.
+#[derive(Default)]
+struct FormulaMemo {
+    values: HashMap<(usize, usize), FormulaScalar>,
+    /// The text that formulas built, as opposed to read from cells.
+    built_text: usize,
+}
+
+impl FormulaMemo {
+    fn insert(&mut self, position: (usize, usize), value: FormulaScalar) {
+        self.values.insert(position, value);
+    }
+}
+
 fn evaluate_missing_formulas(sheet: &mut Sheet, styles: &Styles, context: &FormulaContext) {
     let positions = sheet
         .cells
@@ -3779,7 +3890,7 @@ fn evaluate_missing_formulas(sheet: &mut Sheet, styles: &Styles, context: &Formu
         })
         .map(|(position, _)| *position)
         .collect::<Vec<_>>();
-    let mut memo = HashMap::<(usize, usize), FormulaScalar>::new();
+    let mut memo = FormulaMemo::default();
     let mut failed = Vec::new();
     for position in positions {
         let mut visiting = HashSet::new();
@@ -3796,13 +3907,14 @@ fn evaluate_missing_formulas(sheet: &mut Sheet, styles: &Styles, context: &Formu
             if let Some(cell) = sheet.cells.get_mut(&position) {
                 match value {
                     FormulaScalar::Number(value) => {
-                        cell.raw_value = value.to_string();
-                        cell.value =
-                            styles.format_value(&cell.raw_value, styles.cell_style(cell.style_id));
+                        cell.raw_value = value.to_string().into();
+                        cell.value = styles
+                            .format_value(&cell.raw_value, styles.cell_style(cell.style_id))
+                            .into();
                     }
                     FormulaScalar::Text(value) => cell.value = value,
                     FormulaScalar::Error(value) => {
-                        cell.data_type = "e".into();
+                        cell.data_type = "e";
                         cell.value = value;
                     }
                     FormulaScalar::Blank => {}
@@ -3830,7 +3942,7 @@ fn evaluate_formula_position(
     position: (usize, usize),
     cells: &BTreeMap<(usize, usize), Cell>,
     context: &FormulaContext,
-    memo: &mut HashMap<(usize, usize), FormulaScalar>,
+    memo: &mut FormulaMemo,
     visiting: &mut HashSet<(usize, usize)>,
     operations: &mut usize,
     depth: usize,
@@ -3838,7 +3950,7 @@ fn evaluate_formula_position(
     if depth > 64 || *operations > 100_000 {
         return None;
     }
-    if let Some(value) = memo.get(&position) {
+    if let Some(value) = memo.values.get(&position) {
         return Some(value.clone());
     }
     let cell = cells.get(&position)?;
@@ -3889,7 +4001,7 @@ fn evaluate_formula_position(
 struct ConditionalEvaluator<'a> {
     cells: &'a BTreeMap<(usize, usize), Cell>,
     context: &'a FormulaContext,
-    memo: HashMap<(usize, usize), FormulaScalar>,
+    memo: FormulaMemo,
     /// Steps left for the whole sheet: a rule over many cells may read a long
     /// range for each.
     budget: usize,
@@ -3964,7 +4076,7 @@ fn resolve_conditional_matches(sheet: &mut Sheet, context: &FormulaContext) -> C
     let mut evaluator = ConditionalEvaluator {
         cells: &sheet.cells,
         context,
-        memo: HashMap::new(),
+        memo: FormulaMemo::default(),
         budget: MAX_CONDITIONAL_OPERATIONS,
     };
     for rule in &sheet.conditional_rules {
@@ -4124,7 +4236,7 @@ fn matching_positions(
 }
 
 fn conditional_cell_scalar(cell: &Cell) -> FormulaScalar {
-    scalar_from_cell_text(&cell.raw_value, &cell.value, &cell.data_type)
+    scalar_from_cell_text(&cell.raw_value, Arc::clone(&cell.value), cell.data_type)
 }
 
 /// Orders two values as Excel does: numbers before text, text without regard
@@ -4304,19 +4416,19 @@ enum FormulaValue {
         rows: usize,
         columns: usize,
     },
-    Text(String),
+    Text(Arc<str>),
     // Aggregates ignore text in referenced cells but may coerce direct arguments.
-    CellText(String),
+    CellText(Arc<str>),
     /// A reference to an empty cell: 0 beside a number, "" beside text.
     Blank,
-    Error(String),
+    Error(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum FormulaScalar {
-    Error(String),
+    Error(Arc<str>),
     Number(f64),
-    Text(String),
+    Text(Arc<str>),
     Blank,
 }
 
@@ -4405,7 +4517,7 @@ struct FormulaParser<'a, 'state> {
     position: usize,
     cells: &'a BTreeMap<(usize, usize), Cell>,
     context: &'a FormulaContext,
-    memo: &'state mut HashMap<(usize, usize), FormulaScalar>,
+    memo: &'state mut FormulaMemo,
     visiting: &'state mut HashSet<(usize, usize)>,
     operations: &'state mut usize,
     depth: usize,
@@ -4446,7 +4558,13 @@ impl FormulaParser<'_, '_> {
             self.position += 1;
             let right = self.parse_expression()?;
             let text = formula_text(&value)? + &formula_text(&right)?;
-            value = FormulaValue::Text(text);
+            // More than a cell can hold is an error in Excel too.
+            value = if cut_cell_text(&text).is_some() {
+                FormulaValue::Error("#VALUE!".into())
+            } else {
+                self.charge_built_text(text.len())?;
+                FormulaValue::Text(text.into())
+            };
             self.bump()?;
         }
     }
@@ -4555,7 +4673,7 @@ impl FormulaParser<'_, '_> {
                 value.push('"');
                 self.position += 1;
             }
-            return Some(FormulaValue::Text(value));
+            return Some(FormulaValue::Text(value.into()));
         }
         if self.source.get(self.position) == Some(&b'\'') {
             return self.parse_quoted_sheet_reference();
@@ -4643,7 +4761,8 @@ impl FormulaParser<'_, '_> {
             for row in first.0.min(second.0)..=first.0.max(second.0) {
                 for column in first.1.min(second.1)..=first.1.max(second.1) {
                     self.bump()?;
-                    values.push(self.cell_scalar((row, column)));
+                    let value = self.cell_scalar((row, column));
+                    values.push(value);
                 }
             }
             return Some(FormulaValue::Range {
@@ -4836,6 +4955,9 @@ impl FormulaParser<'_, '_> {
             return self.apply_percent(FormulaValue::Error(error.clone()));
         }
         if let Some(value) = inspect_or_text_function(&name, &arguments) {
+            if let FormulaValue::Text(text) = &value {
+                self.charge_built_text(text.len())?;
+            }
             return self.apply_percent(value);
         }
         let flattened = || {
@@ -4864,16 +4986,21 @@ impl FormulaParser<'_, '_> {
             return None;
         }
         if matches!(name.as_str(), "CONCAT" | "CONCATENATE") {
-            let text = arguments
-                .iter()
-                .flat_map(FormulaValue::scalars)
-                .map(|value| match value {
-                    FormulaScalar::Number(value) => value.to_string(),
-                    FormulaScalar::Text(value) | FormulaScalar::Error(value) => value,
-                    FormulaScalar::Blank => String::new(),
-                })
-                .collect::<String>();
-            return self.apply_percent(FormulaValue::Text(text));
+            let mut text = String::new();
+            for value in arguments.iter().flat_map(FormulaValue::scalars) {
+                match value {
+                    FormulaScalar::Number(value) => text.push_str(&value.to_string()),
+                    FormulaScalar::Text(value) | FormulaScalar::Error(value) => {
+                        text.push_str(&value)
+                    }
+                    FormulaScalar::Blank => {}
+                }
+                // More than a cell can hold is an error in Excel too.
+                if cut_cell_text(&text).is_some() {
+                    return self.apply_percent(FormulaValue::Error("#VALUE!".into()));
+                }
+            }
+            return self.built_text(text);
         }
         if name == "TRIM" {
             let text = arguments
@@ -4882,13 +5009,11 @@ impl FormulaParser<'_, '_> {
                 .map(formula_value_from_scalar)
                 .and_then(|value| match value {
                     FormulaValue::Text(value) | FormulaValue::CellText(value) => Some(value),
-                    FormulaValue::Number(value) => Some(value.to_string()),
-                    FormulaValue::Blank => Some(String::new()),
+                    FormulaValue::Number(value) => Some(value.to_string().into()),
+                    FormulaValue::Blank => Some(Arc::default()),
                     FormulaValue::Error(_) | FormulaValue::Range { .. } => None,
                 })?;
-            return self.apply_percent(FormulaValue::Text(
-                text.split_whitespace().collect::<Vec<_>>().join(" "),
-            ));
+            return self.built_text(text.split_whitespace().collect::<Vec<_>>().join(" "));
         }
         let value = match name.as_str() {
             // An empty f64 sum is -0; Excel displays 0 for all-text references.
@@ -5124,6 +5249,16 @@ impl FormulaParser<'_, '_> {
         &self.source[self.position..]
     }
 
+    fn built_text(&mut self, text: String) -> Option<FormulaValue> {
+        self.charge_built_text(text.len())?;
+        self.apply_percent(FormulaValue::Text(text.into()))
+    }
+
+    fn charge_built_text(&mut self, bytes: usize) -> Option<()> {
+        self.memo.built_text += bytes;
+        (self.memo.built_text <= MAX_BUILT_TEXT_BYTES).then_some(())
+    }
+
     fn bump(&mut self) -> Option<()> {
         *self.operations += 1;
         (*self.operations <= 100_000).then_some(())
@@ -5134,7 +5269,7 @@ impl FormulaParser<'_, '_> {
 fn formula_text(value: &FormulaValue) -> Option<String> {
     match value.scalar()? {
         FormulaScalar::Number(value) => Some(value.to_string()),
-        FormulaScalar::Text(value) => Some(value),
+        FormulaScalar::Text(value) => Some(value.to_string()),
         FormulaScalar::Blank => Some(String::new()),
         FormulaScalar::Error(_) => None,
     }
@@ -5149,9 +5284,9 @@ fn inspect_or_text_function(name: &str, arguments: &[FormulaValue]) -> Option<Fo
         "ISBLANK" => return truth(matches!(first, FormulaValue::Blank)),
         "ISERROR" => return truth(matches!(first, FormulaValue::Error(_))),
         "ISERR" => {
-            return truth(matches!(first, FormulaValue::Error(error) if error != "#N/A"));
+            return truth(matches!(first, FormulaValue::Error(error) if &**error != "#N/A"));
         }
-        "ISNA" => return truth(matches!(first, FormulaValue::Error(error) if error == "#N/A")),
+        "ISNA" => return truth(matches!(first, FormulaValue::Error(error) if &**error == "#N/A")),
         "ISNUMBER" => return truth(matches!(first, FormulaValue::Number(_))),
         "ISTEXT" => {
             return truth(matches!(
@@ -5190,14 +5325,20 @@ fn inspect_or_text_function(name: &str, arguments: &[FormulaValue]) -> Option<Fo
     };
     let text = formula_text(first)?;
     Some(match name {
-        "LEFT" => FormulaValue::Text(text.chars().take(count(1, 1.0)?).collect()),
+        "LEFT" => FormulaValue::Text(text.chars().take(count(1, 1.0)?).collect::<String>().into()),
         "RIGHT" => {
             let skip = text.chars().count().saturating_sub(count(1, 1.0)?);
-            FormulaValue::Text(text.chars().skip(skip).collect())
+            FormulaValue::Text(text.chars().skip(skip).collect::<String>().into())
         }
         "MID" => {
             let start = count(1, 1.0)?.checked_sub(1)?;
-            FormulaValue::Text(text.chars().skip(start).take(count(2, 0.0)?).collect())
+            FormulaValue::Text(
+                text.chars()
+                    .skip(start)
+                    .take(count(2, 0.0)?)
+                    .collect::<String>()
+                    .into(),
+            )
         }
         "EXACT" => FormulaValue::Number(f64::from(text == formula_text(arguments.get(1)?)?)),
         _ => {
@@ -5241,7 +5382,7 @@ fn formula_value_from_scalar(value: FormulaScalar) -> FormulaValue {
         FormulaScalar::Error(value) => FormulaValue::Error(value),
         FormulaScalar::Number(value) => FormulaValue::Number(value),
         FormulaScalar::Text(value) => FormulaValue::Text(value),
-        FormulaScalar::Blank => FormulaValue::Text(String::new()),
+        FormulaScalar::Blank => FormulaValue::Text(Arc::default()),
     }
 }
 
@@ -5366,10 +5507,10 @@ fn formula_values_compare(
         });
     }
     let scalar_text = |value: &FormulaValue| match value.scalar()? {
-        FormulaScalar::Number(value) => Some(value.to_string()),
+        FormulaScalar::Number(value) => Some(value.to_string().into()),
         FormulaScalar::Error(_) => None,
         FormulaScalar::Text(value) => Some(value),
-        FormulaScalar::Blank => Some(String::new()),
+        FormulaScalar::Blank => Some(Arc::default()),
     };
     let left = scalar_text(left)?.to_lowercase();
     let right = scalar_text(right)?.to_lowercase();
@@ -5393,7 +5534,7 @@ fn formula_criterion_matches(value: &FormulaScalar, criterion: &FormulaValue) ->
                 .as_number()
                 .is_some_and(|value| (value - number).abs() <= 1e-12);
         }
-        FormulaValue::Text(text) | FormulaValue::CellText(text) => text.as_str(),
+        FormulaValue::Text(text) | FormulaValue::CellText(text) => &**text,
         FormulaValue::Error(_) | FormulaValue::Range { .. } => return false,
     };
     let (operator, operand) = ["<=", ">=", "<>", "=", "<", ">"]
@@ -6152,18 +6293,18 @@ fn resolve_cell_value(
     raw: &str,
     data_type: &str,
     style_id: usize,
-    shared_strings: &[String],
+    shared_strings: &[Arc<str>],
     styles: &Styles,
-) -> String {
-    let text = |text: &str| styles.format_text(text, styles.cell_style(style_id));
+) -> Arc<str> {
+    let text = |text: Arc<str>| styles.format_shared_text(&text, styles.cell_style(style_id));
     match data_type {
         // A cached formula string can be an ID, not a formatted number.
-        "str" | "inlineStr" => text(&shown_text(raw)),
+        "str" | "inlineStr" => text(shown_text(raw).into()),
         "s" => raw
             .parse::<usize>()
             .ok()
             .and_then(|index| shared_strings.get(index))
-            .map_or_else(|| raw.to_owned(), |shared| text(shared)),
+            .map_or_else(|| raw.into(), |shared| text(Arc::clone(shared))),
         "b" => match raw {
             "1" => "TRUE".into(),
             "0" => "FALSE".into(),
@@ -6172,8 +6313,8 @@ fn resolve_cell_value(
         // Excel stores the error as it shows it, `#DIV/0!`; only add the
         // hash when a writer left it off.
         "e" if raw.starts_with('#') => raw.into(),
-        "e" => format!("#{raw}"),
-        _ => styles.format_value(raw, styles.cell_style(style_id)),
+        "e" => format!("#{raw}").into(),
+        _ => styles.format_value(raw, styles.cell_style(style_id)).into(),
     }
 }
 
@@ -7316,7 +7457,7 @@ impl Sheet {
                     }
                     narrow_count += 1;
                 }
-                let shown = fitted.as_ref().unwrap_or(&cell.value);
+                let shown = fitted.as_deref().unwrap_or(&cell.value);
                 // Under the general alignment numbers sit on the right; an
                 // explicit left alignment keeps them left.
                 let anchor =
@@ -7345,7 +7486,7 @@ impl Sheet {
                         (cell_width - 6.0 - indent).max(font.size),
                     )
                 } else {
-                    vec![shown.clone()]
+                    vec![shown.to_string()]
                 };
                 let line_height = font.size
                     * if stacked {
@@ -7480,10 +7621,21 @@ impl Sheet {
                         .map(|index| (text_x, baseline(index), anchor, IDENTITY))
                         .collect::<Vec<_>>()
                 };
+                let line_count = lines.len();
+                let mut drawn = lines
+                    .into_iter()
+                    .zip(placements)
+                    .enumerate()
+                    .collect::<Vec<_>>();
+                if line_count > MAX_CELL_TEXT_PIECES && angle.is_none() {
+                    join_hidden_lines(&mut drawn, |index| {
+                        let top = block_top + line_height * index as f64;
+                        top + line_height > y && top < y + cell_height
+                    });
+                }
                 let mut copied_clip = false;
-                for (line_index, (line, (line_x, line_y, line_anchor, line_transform))) in
-                    lines.iter().zip(placements).enumerate()
-                {
+                for (line_index, (line, (line_x, line_y, line_anchor, line_transform))) in &drawn {
+                    let line_index = *line_index;
                     let cell_color = value_color
                         .as_deref()
                         .or(conditional.font_color.as_deref())
@@ -7491,14 +7643,35 @@ impl Sheet {
                     // A one-line rich-text cell keeps each run's font; the
                     // cell's font fills in what a run leaves unset.
                     let rich = self.rich_text.get(&(*row, *column)).filter(|runs| {
-                        lines.len() == 1
+                        line_count == 1
                             && angle.is_none()
                             && !stacked
                             && runs.iter().map(|run| run.text.as_str()).collect::<String>() == *line
                     });
+                    let plain_run = |text: String| TextRun {
+                        text,
+                        font_family: font.family.clone(),
+                        font_size: font.size,
+                        bold: font.bold,
+                        italic: font.italic,
+                        fill: Paint::solid(cell_color),
+                        baseline_shift: 0.0,
+                        glyph_x_offsets: Vec::new(),
+                        target_advance: None,
+                        underline: font.underline,
+                        line_through: font.strike,
+                    };
+                    let rest = rich.and_then(|runs| runs.get(MAX_CELL_TEXT_PIECES..));
+                    if rest.is_some_and(|rest| !rest.is_empty()) {
+                        page.warn(format!(
+                            "{} changes its font more than {MAX_CELL_TEXT_PIECES} times; the rest of its text has the font of the cell",
+                            cell_reference(*row, *column)
+                        ));
+                    }
                     let runs = match rich {
                         Some(runs) => runs
                             .iter()
+                            .take(MAX_CELL_TEXT_PIECES)
                             .map(|run| TextRun {
                                 text: run.text.clone(),
                                 font_family: run
@@ -7515,20 +7688,11 @@ impl Sheet {
                                 underline: run.underline.unwrap_or(font.underline),
                                 line_through: run.strike.unwrap_or(font.strike),
                             })
+                            .chain(rest.filter(|rest| !rest.is_empty()).map(|rest| {
+                                plain_run(rest.iter().map(|run| run.text.as_str()).collect())
+                            }))
                             .collect(),
-                        None => vec![TextRun {
-                            text: line.clone(),
-                            font_family: font.family.clone(),
-                            font_size: font.size,
-                            bold: font.bold,
-                            italic: font.italic,
-                            fill: Paint::solid(cell_color),
-                            baseline_shift: 0.0,
-                            glyph_x_offsets: Vec::new(),
-                            target_advance: None,
-                            underline: font.underline,
-                            line_through: font.strike,
-                        }],
+                        None => vec![plain_run(line.clone())],
                     };
                     let text = Node::Text {
                         id: if line_index == 0 {
@@ -7536,11 +7700,11 @@ impl Sheet {
                         } else {
                             format!("cell-text-{row}-{column}-{}", line_index + 1)
                         },
-                        x: line_x,
-                        y: line_y,
+                        x: *line_x,
+                        y: *line_y,
                         runs,
-                        anchor: line_anchor,
-                        transform: line_transform,
+                        anchor: *line_anchor,
+                        transform: *line_transform,
                         opacity: 1.0,
                         stroke: Stroke::default(),
                         clip_id: Some(clip_id.clone()),
@@ -7550,7 +7714,7 @@ impl Sheet {
                             semantic_role: "cell".into(),
                             alt_text: fitted
                                 .as_ref()
-                                .map(|_| cell.value.clone())
+                                .map(|_| cell.value.to_string())
                                 .unwrap_or_default(),
                             ..SourceMeta::default()
                         },
@@ -8428,16 +8592,9 @@ fn default_column_points(digit_width: f64) -> f64 {
     ((8.0 * digit_width + 5.0) / 8.0).ceil() * 8.0 * 0.75
 }
 
-/// The most text the cells of a sheet may hold together.
-const MAX_SHEET_TEXT_BYTES: usize = 256 << 20;
-
-/// The most characters Excel keeps in a cell.
-const MAX_CELL_CHARACTERS: usize = 32_767;
-
 /// The text a stored string stands for. Excel writes characters XML cannot
 /// hold, and carriage returns, as `_x000D_`, and `_x005F_` for an underscore
-/// that would read as the start of one. It shows no carriage return, and
-/// nothing past 32,767 characters.
+/// that would read as the start of one. It shows no carriage return.
 pub(super) fn shown_text(stored: &str) -> String {
     let mut output = String::with_capacity(stored.len().min(MAX_CELL_CHARACTERS * 3));
     let mut rest = stored;
@@ -8462,11 +8619,6 @@ pub(super) fn shown_text(stored: &str) -> String {
     output.push_str(rest);
     if output.contains('\r') {
         output = output.replace("\r\n", "\n").replace('\r', "\n");
-    }
-    if output.len() > MAX_CELL_CHARACTERS
-        && let Some((end, _)) = output.char_indices().nth(MAX_CELL_CHARACTERS)
-    {
-        output.truncate(end);
     }
     output
 }
@@ -8537,7 +8689,7 @@ mod tests {
         let shared = r#"<sst><si><t>Plain</t><rPh sb="0" eb="1"><t>ふりがな</t></rPh><phoneticPr fontId="1"/></si><si><r><t>東京</t></r><rPh sb="0" eb="2"><t>トウキョウ</t></rPh></si></sst>"#;
         assert_eq!(
             parse_shared_strings(shared.as_bytes(), 1_000).unwrap(),
-            ["Plain", "東京"]
+            ["Plain", "東京"].map(Arc::<str>::from)
         );
 
         let sheet = r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>大阪</t><rPh sb="0" eb="2"><t>オオサカ</t></rPh></is></c></row></sheetData></worksheet>"#;
@@ -8553,7 +8705,7 @@ mod tests {
             1_000,
         )
         .unwrap();
-        assert_eq!(parsed.cells[&(1, 1)].value, "大阪");
+        assert_eq!(&*parsed.cells[&(1, 1)].value, "大阪");
     }
 
     #[test]
@@ -8758,7 +8910,10 @@ mod tests {
             assert_eq!(styles.format_value(raw, &style), expected, "{code}");
         }
         styles.custom_number_formats.insert(200, "@\"様\"".into());
-        assert_eq!(styles.format_text("山田", &style), "山田様");
+        assert_eq!(
+            &*styles.format_shared_text(&"山田".into(), &style),
+            "山田様"
+        );
     }
 
     #[test]
@@ -8814,7 +8969,7 @@ mod tests {
             (3, 2),
             &cells,
             &FormulaContext::default(),
-            &mut HashMap::new(),
+            &mut FormulaMemo::default(),
             &mut HashSet::new(),
             &mut operations,
             0,
@@ -8849,7 +9004,7 @@ mod tests {
                 row: 1,
                 column: 2,
             },
-            scalar_from_cell_text("#DIV/0!", "#DIV/0!", "e"),
+            scalar_from_cell_text("#DIV/0!", "#DIV/0!".into(), "e"),
         );
         let mut evaluate = |formula: &str| {
             sheet.cells.insert(
@@ -8863,7 +9018,7 @@ mod tests {
                 (4, 1),
                 &sheet.cells,
                 &context,
-                &mut HashMap::new(),
+                &mut FormulaMemo::default(),
                 &mut HashSet::new(),
                 &mut 0,
                 0,
@@ -8913,7 +9068,7 @@ mod tests {
         let mut sheet = parse_sheet(
             xml.as_bytes(),
             "Audit",
-            &["00456".to_owned()],
+            &["00456".into()],
             &Styles::default(),
             &Relationships::default(),
             "xl/worksheets/sheet1.xml",
@@ -8922,7 +9077,7 @@ mod tests {
             1_000,
         )
         .unwrap();
-        assert_eq!(sheet.cells[&(4, 1)].value, "00007");
+        assert_eq!(&*sheet.cells[&(4, 1)].value, "00007");
         let mut context = FormulaContext::default();
         context.external_values.insert(
             CellTarget {
@@ -8958,7 +9113,7 @@ mod tests {
                 (1, 2),
                 &sheet.cells,
                 &context,
-                &mut HashMap::new(),
+                &mut FormulaMemo::default(),
                 &mut HashSet::new(),
                 &mut 0,
                 0,
@@ -9095,7 +9250,7 @@ mod tests {
                 position,
                 &cells,
                 &FormulaContext::default(),
-                &mut HashMap::new(),
+                &mut FormulaMemo::default(),
                 &mut HashSet::new(),
                 &mut operations,
                 0,

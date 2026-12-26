@@ -1029,7 +1029,7 @@ fn page_size(svg: &str) -> (f64, f64) {
 /// `<tspan>` with its own position starts a new line.
 /// Converter-labeled glyph paths contribute their original text when present.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
-    let mut lines = join_fragments(extract_positioned_text(svg, precision, true)?);
+    let mut lines = join_fragments(extract_positioned_text(svg, precision, true, true)?);
     let strokes = horizontal_strokes(svg)?;
     strike_through(&mut lines, &strokes);
     Ok(order_columns(lines, &strokes)
@@ -1067,6 +1067,8 @@ pub(crate) struct PositionedTextLine {
     pub(crate) struck: Vec<bool>,
     /// Where each character of the line's text starts, in page units.
     pub(crate) char_x: Vec<f64>,
+    /// The text is a replacement for the one drawn.
+    replaced: bool,
 }
 
 struct PendingTextLine {
@@ -1091,11 +1093,18 @@ struct PendingTextLine {
     ink_end: Option<f64>,
 }
 
+/// Every line of text as it is drawn, for checks of the drawing.
 pub(crate) fn positioned_text_lines(
     svg: &str,
     precision: usize,
 ) -> Result<Vec<PositionedTextLine>> {
-    extract_positioned_text(svg, precision, false)
+    extract_positioned_text(svg, precision, false, false)
+}
+
+/// Like [`positioned_text_lines`], with the text a PDF gives in place of the
+/// drawn one (`data-actual-text`) where there is any.
+pub(crate) fn extracted_text_lines(svg: &str, precision: usize) -> Result<Vec<PositionedTextLine>> {
+    extract_positioned_text(svg, precision, false, true)
 }
 
 // The PDF converter paints some embedded fonts as glyph paths and records the
@@ -1168,6 +1177,7 @@ fn extract_positioned_text(
     svg: &str,
     precision: usize,
     include_outlines: bool,
+    apply_actual_text: bool,
 ) -> Result<Vec<PositionedTextLine>> {
     let mut reader = Reader::from_str(svg);
     reader.config_mut().trim_text(false);
@@ -1188,7 +1198,21 @@ fn extract_positioned_text(
     // Whether that <text> came from the PDF reader.
     let mut pdf_text = false;
 
-    let finish = |current: &mut Option<PendingTextLine>, lines: &mut Vec<PositionedTextLine>| {
+    // The replacement for the text of the <text> being read; empty once a
+    // line has taken it.
+    let mut actual_text: Option<String> = None;
+    let replacement = |element: &BytesStart<'_>| {
+        let raw = attribute(element, b"data-actual-text").filter(|_| apply_actual_text)?;
+        Some(
+            quick_xml::escape::unescape(&raw)
+                .map(|value| value.into_owned())
+                .unwrap_or(raw),
+        )
+    };
+
+    let finish = |current: &mut Option<PendingTextLine>,
+                  lines: &mut Vec<PositionedTextLine>,
+                  actual_text: &mut Option<String>| {
         let Some(PendingTextLine {
             element,
             text_element,
@@ -1206,8 +1230,11 @@ fn extract_positioned_text(
         else {
             return;
         };
-        let leading_space = text.starts_with(char::is_whitespace);
-        let trailing_space = text.ends_with(char::is_whitespace);
+        if text.is_empty() {
+            return;
+        }
+        let actual = actual_text.as_mut().map(std::mem::take);
+        let replaced = actual.is_some();
         // The end of the last glyph: the last position written, plus the
         // advance of what comes after it.
         let raw: Vec<char> = text.chars().collect();
@@ -1239,6 +1266,32 @@ fn extract_positioned_text(
             starts.push(transform.apply(Point2D::new(cursor, local.y)).x);
             cursor += text_advance(std::iter::once(character), size) * stretch;
         }
+        let end = transform.apply(Point2D::new(end_local, local.y));
+        if actual.as_deref() == Some("")
+            && let Some(previous) = lines.last_mut()
+            && previous.replaced
+            && (end.y - previous.line.y).abs() <= previous.line.size * 0.2
+        {
+            // More of the drawing that the previous line's text stands for.
+            previous.end_x = previous.end_x.max(end.x);
+            return;
+        }
+        let (text, struck, starts) = match actual {
+            // The replacement is spread over the width of the drawn text.
+            Some(actual) => {
+                let count = actual.chars().count();
+                let start = transform.apply(local).x;
+                let step = (end.x - start) / count.max(1) as f64;
+                let starts = (0..count)
+                    .map(|index| start + step * index as f64)
+                    .collect();
+                let struck = !struck.is_empty() && struck.iter().all(|&struck| struck);
+                (actual, vec![struck; count], starts)
+            }
+            None => (text, struck, starts),
+        };
+        let leading_space = text.starts_with(char::is_whitespace);
+        let trailing_space = text.ends_with(char::is_whitespace);
         let (text, struck, char_x) = collapse_whitespace(&text, &struck, &starts);
         if text.is_empty() {
             return;
@@ -1272,7 +1325,7 @@ fn extract_positioned_text(
             && transform.c.abs() <= transform.a * 1e-3;
         let joinable = pdf && level;
         let end_x = if anchor == 0 {
-            transform.apply(Point2D::new(end_local, local.y)).x
+            end.x
         } else {
             origin.x - shift * scale + width * scale
         };
@@ -1294,6 +1347,7 @@ fn extract_positioned_text(
             trailing_space,
             struck,
             char_x,
+            replaced,
         });
     };
 
@@ -1322,7 +1376,11 @@ fn extract_positioned_text(
                     continue;
                 }
                 if include_outlines && in_text == 0 {
-                    finish(&mut outlined_text(&element, index, transform), &mut lines);
+                    finish(
+                        &mut outlined_text(&element, index, transform),
+                        &mut lines,
+                        &mut replacement(&element),
+                    );
                 }
                 let inherited = font_sizes.last().copied().unwrap_or(12.0);
                 let size = attribute(&element, b"font-size")
@@ -1357,6 +1415,7 @@ fn extract_positioned_text(
                     if name == b"text" {
                         in_text += 1;
                         text_element = index;
+                        actual_text = replacement(&element);
                         pdf_text = attribute(&element, b"id").is_some_and(|id| {
                             id.starts_with("pdf-text-") || id.starts_with("pdf-type3-text-")
                         });
@@ -1368,7 +1427,7 @@ fn extract_positioned_text(
                     let y = attribute(&element, b"y").and_then(|value| first_number(&value));
                     if name == b"text" || x.is_some() || y.is_some() {
                         let previous = current.as_ref().map(|line| line.origin);
-                        finish(&mut current, &mut lines);
+                        finish(&mut current, &mut lines, &mut actual_text);
                         let local = Point2D::new(x.unwrap_or(0.0), y.unwrap_or(0.0));
                         let point = if name == b"tspan" && (x.is_none() || y.is_none()) {
                             // A tspan that moves along one axis only.
@@ -1411,7 +1470,11 @@ fn extract_positioned_text(
                         .map_or(Transform2D::identity(), |entry| entry.1);
                     let transform = attribute(&element, b"transform")
                         .map_or(parent, |value| parent.multiply(&parse_transform(&value)));
-                    finish(&mut outlined_text(&element, index, transform), &mut lines);
+                    finish(
+                        &mut outlined_text(&element, index, transform),
+                        &mut lines,
+                        &mut replacement(&element),
+                    );
                 }
             }
             Event::Text(text) if skip == 0 && in_text > 0 => {
@@ -1468,14 +1531,14 @@ fn extract_positioned_text(
                 anchors.pop();
                 if name == b"text" && in_text > 0 {
                     in_text -= 1;
-                    finish(&mut current, &mut lines);
+                    finish(&mut current, &mut lines, &mut actual_text);
                 }
             }
             Event::Eof => break,
             _ => {}
         }
     }
-    finish(&mut current, &mut lines);
+    finish(&mut current, &mut lines, &mut actual_text);
 
     let round = |value: f64| {
         let factor = 10f64.powi(precision.min(6) as i32);

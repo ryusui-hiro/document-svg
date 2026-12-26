@@ -65,7 +65,7 @@ fn dwg_format_catalog_distinguishes_geometry_from_header_only_preview() {
         .unwrap();
     assert!(summary.status.success());
     let summary = String::from_utf8(summary.stdout).unwrap();
-    assert!(summary.contains(".dwg  |  to SVG: A (AC1009 only)"));
+    assert!(summary.contains(".dwg  |  to SVG: D (AC1009: A)"));
     for (lang, detail) in [
         ("en", "not a drawing"),
         ("ja", "図面は出力されません"),

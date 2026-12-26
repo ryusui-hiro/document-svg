@@ -35,7 +35,7 @@ page-0001.svg … + conversion.json
 Three properties hold everywhere and are worth keeping:
 
 - **Streaming.** A reader hands over each page as soon as it is drawn. The writer serializes it and drops it, so memory follows the largest page, not the whole document.
-- **Bounded.** Every read has a size limit (`max_input_bytes`, `max_zip_entry_bytes`, `max_xml_events`, `max_pages` and per-format caps). Exceeding one is an `Error::LimitExceeded`, never a crash or a huge allocation.
+- **Bounded.** Every read has a size limit (`max_input_bytes`, `max_zip_entry_bytes`, `max_xml_events`, `max_pages` and per-format caps). Exceeding one is an `Error::LimitExceeded`. Repeated references to one long text also need a cap of their own, on the expanded size.
 - **Inert.** Readers never run macros or scripts, follow links, load external entities or fetch URLs. What they cannot draw becomes a warning on the page.
 
 ## Repository map {#map}

@@ -111,7 +111,7 @@
 <p><code>docsvg formats</code> は、読み込んだプラグインの形式を、組み込みの形式のあとに <code>plugin</code> と印を付けて並べます。プラグインがなければ、出力は今までと同じです。</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> formats points <span class="hl-o">--plugin-dir</span> examples/plugins</code></pre></div>
 <div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">.points  |  to SVG: plugin  |  from SVG: -  |  plugin points-format 0.1.0 (points-format:points, Points)
-1 format(s) matched. A = faithful, B = traced, C = rebuilt; - = unavailable.</code></pre></div>
+1 format(s) matched. A = drawn, B = traced, C = rebuilt, D = summary only; - = unavailable.</code></pre></div>
 <h2 id="plugins-command">何が読み込まれるか、なぜかを見る</h2>
 <p><code>docsvg plugins</code> は、見つけられるプラグインをすべて並べます。<code>--plugin-dir</code> のもの、設定ファイルが名前を挙げているもの、<code>plugins/</code> フォルダに置いてあるだけのものです。それぞれについて、変換のときに読み込まれるかどうかと、その理由を示します。何も実行しません。</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> plugins <span class="hl-o">--plugin-dir</span> examples/plugins</code></pre></div>

@@ -231,6 +231,7 @@ cargo test --locked --test conversion drawio
 | 解释器中由 `d` 和 `gs` 设置的图形状态参数：虚线样式、ExtGState 的条目、ExtGState 设置的软蒙版 | `src/pdf/interpreter/ext_gstate.rs` |
 | 解释器的命名资源：从内向外在当前内容流的资源字典中按名称查找 | `src/pdf/interpreter/resource.rs` |
 | 解释器的可选内容：判断组或成员资格字典（含可见性表达式）是否可见，用于标记内容、XObject 和注释 | `src/pdf/interpreter/optional_content.rs` |
+| 解释器中带 `/ActualText` 的标记内容：记录该序列绘制的节点，以及代替它们提取的文本 | `src/pdf/interpreter/actual_text.rs` |
 | 14 种标准字体的字宽 | `src/pdf_base14.rs` |
 | 字体：根据编码、字宽和 CMap 构建解码器，并把嵌入字体的字形转成轮廓 | `src/pdf/font.rs` |
 | 字体名：去掉子集标记的名称、CSS 字体栈、符号字体的替代、是否把文字绘制为轮廓 | `src/pdf/font_name.rs` |
