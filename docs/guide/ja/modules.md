@@ -231,6 +231,7 @@ cargo test --locked --test conversion drawio
 | 解釈器の `d` と `gs` で決まるグラフィックス状態。破線の模様、ExtGState の項目、ExtGState が付けるソフトマスク | `src/pdf/interpreter/ext_gstate.rs` |
 | 解釈器の名前付きリソース。現在のコンテンツストリームのリソース辞書を内側から順に名前で引く処理 | `src/pdf/interpreter/resource.rs` |
 | 解釈器のオプションコンテンツ。グループやメンバーシップ辞書が見えるかどうか（可視性の式を含む）を、マークされたコンテンツ、XObject、注釈について判定する処理 | `src/pdf/interpreter/optional_content.rs` |
+| 解釈器の、`/ActualText` を持つマークされたコンテンツ。そのまとまりが描いたノードと、代わりに抽出するテキストを記録する処理 | `src/pdf/interpreter/actual_text.rs` |
 | 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
 | フォント。エンコーディング、文字幅、CMap から文字の読み方を組み立て、埋め込みフォントの字形を輪郭にする | `src/pdf/font.rs` |
 | フォント名。サブセットの印を外した名前、CSS のフォントの並び、記号フォントの代わり、文字を輪郭で描くかどうか | `src/pdf/font_name.rs` |

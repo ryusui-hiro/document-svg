@@ -11,11 +11,11 @@ use crate::ir::{
     Stroke, compose, transform_point,
 };
 use crate::pdf::color::components_to_color;
-use crate::pdf::function::evaluate_pdf_function;
+use crate::pdf::function::FunctionCache;
 use crate::pdf::shading::{
     NoncontainedRadialField, RadialBounds, adaptive_radial_cells, apply_gradient_extension,
-    build_function_shading_cell_nodes, build_mesh_triangle_nodes, parse_mesh_shading_triangles,
-    transformed_axial_axis,
+    build_function_shading_cell_nodes, build_mesh_triangle_nodes, gradient_colors,
+    mesh_budget_warning, parse_mesh_shading_triangles, transformed_axial_axis,
 };
 use crate::pdf::{Interpreter, inverse_matrix, matrix_operands, numbers, rectangle_path};
 
@@ -109,23 +109,27 @@ impl Interpreter<'_, '_> {
                 ]
             })
             .unwrap_or([false, false]);
-        let mut stops = Vec::with_capacity(33);
-        for index in 0..=32 {
-            let offset = f64::from(index) / 32.0;
+        let mut functions = FunctionCache::new(self.document);
+        let colors = gradient_colors(|offset| {
             let input = domain[0] + (domain[1] - domain[0]) * offset;
-            let Some(components) = evaluate_pdf_function(self.document, function, input, 0) else {
-                self.page.warn(format!(
-                    "PDF shading {} uses an unsupported function",
-                    String::from_utf8_lossy(name)
-                ));
-                return Ok(());
-            };
-            stops.push(GradientStop {
+            let components = functions.evaluate(function, &[input])?;
+            Some(components_to_color(self.document, color_space, &components))
+        });
+        let Some(colors) = colors else {
+            self.page.warn(format!(
+                "PDF shading {} uses an unsupported function",
+                String::from_utf8_lossy(name)
+            ));
+            return Ok(());
+        };
+        let mut stops = colors
+            .into_iter()
+            .map(|(offset, color)| GradientStop {
                 offset,
-                color: components_to_color(self.document, color_space, &components),
+                color,
                 opacity: self.state.fill_alpha,
-            });
-        }
+            })
+            .collect::<Vec<_>>();
         if shading_type == 2
             && (coordinates[2] - coordinates[0]).hypot(coordinates[3] - coordinates[1]) <= 1e-9
         {
@@ -470,7 +474,7 @@ impl Interpreter<'_, '_> {
             });
             clip_id = Some(id);
         }
-        let nodes = build_mesh_triangle_nodes(
+        let (nodes, cut) = build_mesh_triangle_nodes(
             self.document,
             &mesh,
             transform,
@@ -484,6 +488,9 @@ impl Interpreter<'_, '_> {
             &String::from_utf8_lossy(name),
             &self.mesh_output_count,
         );
+        if cut {
+            self.page.warn(mesh_budget_warning(name));
+        }
         self.node_counter += nodes.len();
         self.page.nodes.extend(nodes);
         Ok(())

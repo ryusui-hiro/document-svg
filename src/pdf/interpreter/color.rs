@@ -3,6 +3,7 @@
 //! into a paint (axial and radial gradients, function-based and mesh
 //! shadings, tiling patterns) with the clip some of those paints need.
 
+use crate::pdf::content::decoded_content;
 use std::rc::Rc;
 
 use lopdf::{Dictionary, Object};
@@ -16,10 +17,11 @@ use crate::pdf::color::{
     rgb_to_bytes,
 };
 use crate::pdf::font::build_resource_font_decoders;
-use crate::pdf::function::evaluate_pdf_function;
+use crate::pdf::function::FunctionCache;
 use crate::pdf::shading::{
     apply_gradient_extension_with_background, build_function_shading_cell_nodes,
-    build_mesh_triangle_nodes, parse_mesh_shading_triangles, transformed_axial_axis,
+    build_mesh_triangle_nodes, gradient_colors, mesh_budget_warning, parse_mesh_shading_triangles,
+    transformed_axial_axis,
 };
 use crate::pdf::{
     GraphicsState, Interpreter, NESTED_CONTENT_COST, PathBuilder, PatternClip, TextState,
@@ -243,16 +245,11 @@ impl Interpreter<'_, '_> {
         } else {
             opacity
         };
-        let mut stops = Vec::with_capacity(35);
-        for index in 0..=32 {
-            let offset = f64::from(index) / 32.0;
+        let mut functions = FunctionCache::new(self.document);
+        let colors = gradient_colors(|offset| {
             let input = domain[0] + (domain[1] - domain[0]) * offset;
-            let Some(components) = evaluate_pdf_function(self.document, function, input, 0) else {
-                self.page
-                    .warn("PDF shading pattern uses an unsupported function");
-                return None;
-            };
-            let color = if let Some(background_rgb) = background_rgb {
+            let components = functions.evaluate(function, &[input])?;
+            Some(if let Some(background_rgb) = background_rgb {
                 let source = components_to_rgb(self.document, color_space, &components, 0)
                     .unwrap_or_else(|| default_rgb_components(&components));
                 let denominator = (2.0 - opacity).max(1e-12);
@@ -263,13 +260,21 @@ impl Interpreter<'_, '_> {
                 format!("#{red:02X}{green:02X}{blue:02X}")
             } else {
                 components_to_color(self.document, color_space, &components)
-            };
-            stops.push(GradientStop {
+            })
+        });
+        let Some(colors) = colors else {
+            self.page
+                .warn("PDF shading pattern uses an unsupported function");
+            return None;
+        };
+        let mut stops = colors
+            .into_iter()
+            .map(|(offset, color)| GradientStop {
                 offset,
                 color,
                 opacity: layered_opacity,
-            });
-        }
+            })
+            .collect::<Vec<_>>();
         apply_gradient_extension_with_background(
             &mut stops,
             extend,
@@ -525,7 +530,7 @@ impl Interpreter<'_, '_> {
         if !min_x.is_finite() || !max_x.is_finite() || !min_y.is_finite() || !max_y.is_finite() {
             return None;
         }
-        let nodes = build_mesh_triangle_nodes(
+        let (nodes, cut) = build_mesh_triangle_nodes(
             self.document,
             &mesh,
             IDENTITY,
@@ -539,6 +544,9 @@ impl Interpreter<'_, '_> {
             &String::from_utf8_lossy(pattern_name),
             &self.mesh_output_count,
         );
+        if cut {
+            self.page.warn(mesh_budget_warning(pattern_name));
+        }
         if nodes.is_empty() {
             return None;
         }
@@ -713,7 +721,7 @@ impl Interpreter<'_, '_> {
             }
             return None;
         }
-        let content = match stream.decompressed_content_with_limit(self.content_limit) {
+        let content = match decoded_content(&stream, self.content_limit) {
             Ok(content) => content,
             Err(error) => {
                 if let Some(object_id) = object_id {
@@ -748,6 +756,7 @@ impl Interpreter<'_, '_> {
             hidden_ocgs: self.hidden_ocgs.clone(),
             marked_content_hidden: false,
             marked_content_stack: Vec::new(),
+            actual_text: None,
             content_limit: self.content_limit,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
             nesting: self.current_depth + 1,

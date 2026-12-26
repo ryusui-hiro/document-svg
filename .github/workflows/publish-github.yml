@@ -15,11 +15,19 @@ jobs:
     timeout-minutes: 20
     environment: github-packages
     permissions:
+      # To compare the release with what "Build release artifacts" built.
+      actions: read
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
+      # The scripts come from main; the packaged files are compared with the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag }}
+          path: release-source
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:

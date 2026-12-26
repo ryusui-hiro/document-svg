@@ -110,6 +110,11 @@ jobs:
         shell: bash
     env:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
+      # The images the musl programs are built and tested in, by content: a tag
+      # can be moved to another image, a digest cannot. Both are multi-platform
+      # indexes; change the tag and the digest together.
+      RUST_ALPINE: rust:1.93-alpine@sha256:4fec02de605563c297c78a31064c8335bc004fa2b0bf406b1b99441da64e2d2d
+      NODE_ALPINE: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -128,7 +133,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           mkdir -p dist/wheels dist/artifacts
-          npm ci --prefix bindings/node
+          npm ci --ignore-scripts --prefix bindings/node
       # One value for every build of the job, so they reuse each other's objects.
       - name: Set compiler flags
         if: matrix.rustflags
@@ -144,11 +149,12 @@ jobs:
             # The wheel is built here too: it has the flags of the Node binding
             # and reuses its objects.
             docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work \
-              -e CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=cc rust:1.93-alpine \
+              -e CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=cc "$RUST_ALPINE" \
               sh -ec 'apk add --no-cache musl-dev nodejs npm python3 py3-pip
-                pip install --break-system-packages --root-user-action=ignore maturin==1.15.0
+                sed -n "/^maturin==/,/# via/p" scripts/requirements/release.txt > /tmp/maturin.txt
+                pip install --break-system-packages --root-user-action=ignore --only-binary=:all: --require-hashes -r /tmp/maturin.txt
                 RUSTFLAGS="$(sh scripts/musl-static-unwinder.sh target/unwinder)"; export RUSTFLAGS
-                cd bindings/node; npm ci
+                cd bindings/node; npm ci --ignore-scripts
                 npm exec -- napi build --platform --release --js native.js --target ${{ matrix.target }}
                 cd ../python
                 maturin build --release --locked --target ${{ matrix.target }} --compatibility musllinux_1_2 --out ../../dist/wheels -i python3'
@@ -162,7 +168,7 @@ jobs:
         run: |
           if [[ "${{ matrix.libc }}" == "musl" ]]; then
             docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work/bindings/node \
-              node:24-alpine node --test tests/*.test.js
+              "$NODE_ALPINE" node --test tests/*.test.js
           else
             npm test
           fi
@@ -177,7 +183,7 @@ jobs:
           RUSTUP_TOOLCHAIN: '1.93.0'
         run: |
           if [[ "${{ matrix.libc }}" == "musl" ]]; then
-            docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work rust:1.93-alpine \
+            docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work "$RUST_ALPINE" \
               sh -ec 'apk add --no-cache musl-dev; cargo build --release --locked --bin docsvg --features format-plugins --target ${{ matrix.target }}'
           else
             cargo build --release --locked --bin docsvg --features format-plugins --target ${{ matrix.target }}
@@ -206,7 +212,10 @@ jobs:
                   python -m pytest -q -p no:cacheprovider bindings/python/tests'
             done
           else
-            python -m pip install pytest dist/wheels/*.whl
+            # The tools run beside files that are released, so they are pinned by
+            # content; the wheel itself needs nothing from the index.
+            python -m pip install --require-hashes -r scripts/requirements/test.txt
+            python -m pip install --no-index --no-deps dist/wheels/*.whl
             python -m pytest -q bindings/python/tests
           fi
       - name: Stage tested artifacts
@@ -259,7 +268,7 @@ jobs:
         run: |
           rustup toolchain install 1.93.0 --profile minimal
           cargo +1.93.0 package -p document-svg --locked
-          python -m pip install maturin==1.15.0 twine
+          python -m pip install --require-hashes -r scripts/requirements/release.txt
           python -m maturin sdist --manifest-path bindings/python/Cargo.toml --out dist/artifacts/source
           cp target/package/document-svg-*.crate dist/artifacts/source/
           python -m twine check --strict dist/artifacts/source/*.tar.gz

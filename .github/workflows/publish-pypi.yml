@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 15
     environment: pypi
     permissions:
+      # To compare the release with what "Build release artifacts" built.
+      actions: read
       contents: read
       id-token: write
     steps:
@@ -26,6 +28,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: python3 scripts/fetch-pypi-release.py
+      # Nothing is published unless the files hold only what they should and
+      # are the ones the workflow built from the tag.
+      - name: Compare with the files the build workflow made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 scripts/check-payloads.py release dist/pypi
+          python3 scripts/verify-release-build.py --tag "$RELEASE_TAG" --files dist/pypi
       - name: Publish using the configured trusted publisher
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:

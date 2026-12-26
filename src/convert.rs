@@ -6891,9 +6891,9 @@ fn extract_text_spans(
         parent_transform: Matrix,
         output: &mut Vec<TextSpan>,
         text_bytes: &mut usize,
-        max_spans: usize,
-        max_text_bytes: usize,
+        limits @ (max_spans, max_text_bytes): (usize, usize),
         truncated: &mut bool,
+        replaced: &mut Option<usize>,
     ) {
         for node in nodes {
             if *truncated {
@@ -6906,12 +6906,23 @@ fn extract_text_spans(
                     runs,
                     anchor,
                     transform,
+                    meta,
                     ..
                 } => {
-                    let text = runs.iter().map(|run| run.text.as_str()).collect::<String>();
-                    if text.is_empty() {
+                    let drawn = runs.iter().map(|run| run.text.as_str()).collect::<String>();
+                    if drawn.is_empty() {
                         continue;
                     }
+                    let transform = compose(parent_transform, *transform);
+                    if meta.actual_text.as_deref() == Some("") {
+                        // The span before it stands for this text too.
+                        if let Some(span) = replaced.and_then(|index| output.get_mut(index)) {
+                            let width = runs.iter().map(estimated_run_width).sum::<f64>();
+                            extend_span(span, transform, [*x + width, *y]);
+                        }
+                        continue;
+                    }
+                    let text = meta.actual_text.clone().unwrap_or(drawn);
                     let Some(next_text_bytes) = text_bytes.checked_add(text.len()) else {
                         *truncated = true;
                         return;
@@ -6933,6 +6944,7 @@ fn extract_text_spans(
                         TextAnchor::Middle => *x - width / 2.0,
                         TextAnchor::End => *x - width,
                     };
+                    *replaced = meta.actual_text.is_some().then_some(output.len());
                     output.push(TextSpan {
                         text,
                         x: left,
@@ -6940,7 +6952,7 @@ fn extract_text_spans(
                         width: width.max(font_size * 0.25),
                         height: font_size * 1.35,
                         font_size,
-                        transform: compose(parent_transform, *transform),
+                        transform,
                     });
                 }
                 Node::Group {
@@ -6950,12 +6962,30 @@ fn extract_text_spans(
                     compose(parent_transform, *transform),
                     output,
                     text_bytes,
-                    max_spans,
-                    max_text_bytes,
+                    limits,
                     truncated,
+                    replaced,
                 ),
                 Node::Path { .. } | Node::Image { .. } => {}
             }
+        }
+    }
+
+    /// Widens `span` to `end`, a point of `transform`, if that is further
+    /// along the span's own baseline.
+    fn extend_span(span: &mut TextSpan, transform: Matrix, end: [f64; 2]) {
+        let [a, b, c, d, e, f] = span.transform;
+        let determinant = a * d - b * c;
+        if determinant.abs() <= 1e-15 {
+            return;
+        }
+        let page_x = transform[0] * end[0] + transform[2] * end[1] + transform[4] - e;
+        let page_y = transform[1] * end[0] + transform[3] * end[1] + transform[5] - f;
+        let x = (d * page_x - c * page_y) / determinant;
+        let y = (a * page_y - b * page_x) / determinant;
+        let baseline = span.y + span.font_size * 0.85;
+        if (y - baseline).abs() <= span.font_size * 0.2 && x.is_finite() {
+            span.width = span.width.max(x - span.x);
         }
     }
 
@@ -6995,9 +7025,9 @@ fn extract_text_spans(
         IDENTITY,
         &mut spans,
         &mut text_bytes,
-        max_spans,
-        max_text_bytes,
+        (max_spans, max_text_bytes),
         &mut truncated,
+        &mut None,
     );
     (spans, truncated)
 }

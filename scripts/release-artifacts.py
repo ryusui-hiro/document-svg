@@ -166,8 +166,17 @@ def install_target(tag, project):
         for package in ('native', 'loader'):
             npm_pack(work / package, work)
         tarballs = [str(path) for path in sorted(work.glob('*.tgz'))]
-        subprocess.run([npm_command(), 'install', '--ignore-scripts', '--no-audit', '--no-fund', *tarballs],
-                       cwd=project, check=True)
+        # The musl packages are installed on a glibc system, for the containers
+        # that try them. npm goes by these options for optional packages only,
+        # and leaves one out without an error when it does not fit.
+        platform = [f'--os={target["os"]}', f'--cpu={target["cpu"]}']
+        if target.get('libc'):
+            platform.append(f'--libc={target["libc"]}')
+        subprocess.run([npm_command(), 'install', '--ignore-scripts', '--no-audit', '--no-fund',
+                        '--save-optional', *platform, *tarballs], cwd=project, check=True)
+    for package in ('document-svg', name):
+        if not (project / 'node_modules' / package / 'package.json').is_file():
+            raise ValueError(f'npm did not install {package}')
     print(f'Installed document-svg {release_version} for {tag} into {project}')
 
 
@@ -190,6 +199,10 @@ def stage_browser():
         shutil.copytree(source, package, ignore=shutil.ignore_patterns('node_modules', 'src', 'scripts', '.gitignore'))
         for name in ('LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE'):
             shutil.copy2(ROOT / name, package / name)
+        # They build and test the package in the repository only.
+        config = json.loads((package / 'package.json').read_text())
+        config.pop('scripts', None)
+        (package / 'package.json').write_text(json.dumps(config, indent=2) + '\n')
         npm_pack(package, Path(work))
         packed, = Path(work).glob('*.tgz')
         check_browser(packed, release_version)

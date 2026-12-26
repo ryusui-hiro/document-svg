@@ -83,6 +83,12 @@ building a branch must not publish its packages.
 5. Dispatch **Publish PyPI**, **Publish npm**, **Publish GitHub Packages**, and
    **Publish crates.io** from `main`, providing the verified release tag. These
    jobs verify the release assets, version and tagged source before publishing.
+   The npm, PyPI and GitHub Packages jobs also search the files for hidden
+   programs (`scripts/check-payloads.py`) and compare them byte for byte with
+   what the run of step 2 built (`scripts/verify-release-build.py`). GitHub
+   keeps the files of a run for 14 days, so publish within that time; after
+   it, run step 2 again and assemble the release anew. To try both before
+   uploading: `python3 scripts/check-payloads.py release dist/release`.
    Complete npm's first-publish bootstrap before using its OIDC job.
 6. Verify registry versions and checksums. Dispatch **Published packages** with
    the version: it installs the npm and PyPI packages and the command on every

@@ -133,7 +133,8 @@ docsvg samples/source/sample.dxf --output out/dxf --json
   enough to share.
 - **Opening a file never runs it.** Macros, scripts, form actions and links to
   outside resources are shown or skipped, never executed. Size and page limits
-  stop a huge or broken file from exhausting memory.
+  refuse oversized files, but they do not cap memory: convert files you do not
+  trust in a process with a memory limit.
 - **One tool instead of many.** Office documents, PDFs, diagrams, CAD and 3D
   models, and scientific and business data all go through the same call and
   come out the same way.
