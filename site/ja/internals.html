@@ -59,7 +59,7 @@ PageConsumer
 page-0001.svg … + conversion.json</code></pre></div>
 <p><a href="architecture.html">アーキテクチャ</a>では、同じ道筋と、<code>transform</code> と <code>reverse</code> で戻る道を図で示します。</p>
 <p>どこでも成り立つ性質が 3 つあります。変更するときもこれを守ってください。</p>
-<ul class="bullets"><li><b>ストリーミング。</b> 読み込み処理は、ページを描画し終えるたびにすぐ渡します。書き出し処理はそれを直列化して破棄するので、メモリ使用量は文書全体ではなく最も大きいページで決まります。</li><li><b>上限がある。</b> どの読み込みにもサイズの上限があります（<code>max_input_bytes</code>、<code>max_zip_entry_bytes</code>、<code>max_xml_events</code>、<code>max_pages</code> と、フォーマットごとの上限）。上限を超えると <code>Error::LimitExceeded</code> になります。クラッシュしたり、巨大なメモリを確保したりはしません。</li><li><b>何も動かさない。</b> 読み込み処理は、マクロやスクリプトを実行せず、リンクをたどらず、外部エンティティを読み込まず、URL を取得しません。描画できないものはページの警告になります。</li></ul>
+<ul class="bullets"><li><b>ストリーミング。</b> 読み込み処理は、ページを描画し終えるたびにすぐ渡します。書き出し処理はそれを直列化して破棄するので、メモリ使用量は文書全体ではなく最も大きいページで決まります。</li><li><b>上限がある。</b> どの読み込みにもサイズの上限があります（<code>max_input_bytes</code>、<code>max_zip_entry_bytes</code>、<code>max_xml_events</code>、<code>max_pages</code> と、フォーマットごとの上限）。上限を超えると <code>Error::LimitExceeded</code> になります。同じ長い文字列をくり返し参照できるフォーマットでは、展開後の大きさにも上限が必要です。</li><li><b>何も動かさない。</b> 読み込み処理は、マクロやスクリプトを実行せず、リンクをたどらず、外部エンティティを読み込まず、URL を取得しません。描画できないものはページの警告になります。</li></ul>
 <h2 id="map">リポジトリの地図</h2>
 <p><a href="modules.html">モジュールの地図</a>に、<code>src/</code> のすべてのエントリ、その役割、読み始める場所をまとめてあります。多くの変更が触れるのは次の 4 か所です。</p>
 <ul class="bullets"><li><code>src/convert.rs</code>: オプション、判別、フォーマットから読み込み処理への振り分け、出力フォルダー。</li><li><code>src/&lt;family&gt;/&lt;format&gt;.rs</code>: フォーマットごとに 1 つの読み込み処理。</li><li><code>src/svg.rs</code>: すべてのページが通る SVG の書き出し処理。</li><li><code>site/assets/data/formats.json</code>: <code>docsvg formats</code>、サイト、テストが読むフォーマットの一覧。</li></ul>

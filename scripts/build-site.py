@@ -358,7 +358,7 @@ class Page:
     def tier_legend(self):
         chips = "".join(
             f'<div class="tier-chip"><div class="tier-badge {t}">{t}</div>'
-            f'<span>{e(self.formats["tiers"][t][self.lang])}</span></div>' for t in "ABC")
+            f'<span>{e(self.formats["tiers"][t][self.lang])}</span></div>' for t in "ABCD")
         return f'<div class="tier-legend">{chips}</div>'
 
     @staticmethod
@@ -366,7 +366,7 @@ class Page:
         if not value:
             return '<span class="tier-pill none">—</span>'
         letter = value.strip()[0]
-        cls = letter if letter in "ABC" else "none"
+        cls = letter if letter in "ABCD" else "none"
         return f'<span class="tier-pill {cls}">{e(value)}</span>'
 
     # --- pages -------------------------------------------------------------
@@ -562,9 +562,9 @@ class Page:
         f = self.s["formats"]
 
         def counts(items):
-            tiers = [sum(1 for i in items if (i["forward"] or " ")[0] == t) for t in "ABC"]
+            tiers = [sum(1 for i in items if (i["forward"] or " ")[0] == t) for t in "ABCD"]
             pills = " ".join(f'<span class="tier-pill {t}" title="{t}">{n}</span>' if n else
-                             '<span class="tier-pill none">—</span>' for t, n in zip("ABC", tiers))
+                             '<span class="tier-pill none">—</span>' for t, n in zip("ABCD", tiers))
             return (f"<td>{number(sum(1 for i in items if i['forward']), self.lang)}</td>"
                     f'<td class="tier-counts">{pills}</td>'
                     f"<td>{number(sum(1 for i in items if i['reverse']), self.lang)}</td>")

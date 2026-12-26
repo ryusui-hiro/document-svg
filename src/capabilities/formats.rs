@@ -227,6 +227,7 @@ pub(super) fn input_formats(runtime: Runtime) -> Vec<InputFormat> {
                         t if t.starts_with('C') => {
                             "rebuilt from a simpler structure, so layout is approximate"
                         }
+                        "D" => "summary only: names and counts, not the content itself",
                         _ => "only part of the format is read; see docsvg formats --details",
                     }
                     .into(),

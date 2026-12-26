@@ -39,9 +39,10 @@ Each format has a tier that says how close the result is to the original:
 
 | Tier | Meaning | Examples |
 |---|---|---|
-| A, faithful | Drawn from the file's own geometry and text | PDF, OOXML, draw.io, DXF, STEP |
+| A, drawn | Drawn from the file's own geometry and text | PDF, OOXML, draw.io, DXF, STEP |
 | B, traced | A picture turned into vector outlines | PNG, JPEG, Netpbm |
 | C, rebuilt | Rebuilt from a simpler structure, so layout is approximate | `.doc`, `.ppt` |
+| D, summary only | Names, counts or header details, not the content itself | `.idml`, `.accdb`, `.3dm`, `.dwg` newer than R12 |
 
 ## What comes out {#output}
 
@@ -136,7 +137,7 @@ Errors keep their types, and each also has a stable code such as `unsupported_in
 - It does not fetch anything: external images, fonts and includes are skipped, with a warning.
 - It does not edit documents or rebuild Office structure on the way back.
 - Layout follows the file's own geometry but is not pixel-perfect for every feature. The report says where it differs.
-- Size and page limits stop a huge or broken file before it exhausts memory: 512 MiB input, 128 MiB per expanded part and 10,000 pages by default. See [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html).
+- Size and page limits refuse oversized files, but do not cap memory, so give the process a memory limit for files you do not trust: 512 MiB input, 128 MiB per expanded part and 10,000 pages by default. See [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html).
 
 ## Related pages {#related}
 

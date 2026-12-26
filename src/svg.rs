@@ -1408,6 +1408,12 @@ fn write_common_attributes<W: Write>(
     if !meta.alt_text.is_empty() {
         write!(output, " aria-label=\"{}\"", escape_attr(&meta.alt_text))?;
     }
+    if let Some(actual_text) = &meta.actual_text {
+        write!(output, " data-actual-text=\"{}\"", escape_attr(actual_text))?;
+        if actual_text.is_empty() {
+            write!(output, " aria-hidden=\"true\"")?;
+        }
+    }
     if !meta.image_rendering.is_empty() {
         write!(
             output,

@@ -573,6 +573,7 @@ impl Interpreter<'_, '_> {
                 hidden_ocgs: self.hidden_ocgs.clone(),
                 marked_content_hidden: false,
                 marked_content_stack: Vec::new(),
+                actual_text: None,
                 content_limit: self.content_limit,
                 outline_embedded_pdf_text: self.outline_embedded_pdf_text,
                 nesting: self.current_depth + 1,

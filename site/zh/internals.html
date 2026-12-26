@@ -59,7 +59,7 @@ PageConsumer
 page-0001.svg … + conversion.json</code></pre></div>
 <p><a href="architecture.html">架构</a>用图画出了同样的路径，还包括经由 <code>transform</code> 和 <code>reverse</code> 的回程。</p>
 <p>有三个特性在各处都成立，值得保持：</p>
-<ul class="bullets"><li><b>流式处理。</b> 读取器每绘制好一页就立即交出。写出器把它序列化后随即释放，因此内存占用取决于最大的页面，而不是整个文档。</li><li><b>有上限。</b> 每次读取都有大小上限（<code>max_input_bytes</code>、<code>max_zip_entry_bytes</code>、<code>max_xml_events</code>、<code>max_pages</code> 以及各格式自己的上限）。超出上限会得到 <code>Error::LimitExceeded</code>，而不会崩溃或进行巨大的内存分配。</li><li><b>惰性。</b> 读取器从不运行宏或脚本、跟随链接、加载外部实体或获取 URL。无法绘制的内容会成为页面上的一条警告。</li></ul>
+<ul class="bullets"><li><b>流式处理。</b> 读取器每绘制好一页就立即交出。写出器把它序列化后随即释放，因此内存占用取决于最大的页面，而不是整个文档。</li><li><b>有上限。</b> 每次读取都有大小上限（<code>max_input_bytes</code>、<code>max_zip_entry_bytes</code>、<code>max_xml_events</code>、<code>max_pages</code> 以及各格式自己的上限）。超出上限会得到 <code>Error::LimitExceeded</code>。如果格式可以反复引用同一段长文本，还需要限制展开后的大小。</li><li><b>惰性。</b> 读取器从不运行宏或脚本、跟随链接、加载外部实体或获取 URL。无法绘制的内容会成为页面上的一条警告。</li></ul>
 <h2 id="map">仓库地图</h2>
 <p><a href="modules.html">模块地图</a>列出 <code>src/</code> 的每一个条目、它的用途以及从哪里开始阅读。大多数改动会涉及以下四处：</p>
 <ul class="bullets"><li><code>src/convert.rs</code>：选项、格式识别、从格式到读取器的分发，以及输出文件夹。</li><li><code>src/&lt;family&gt;/&lt;format&gt;.rs</code>：每种格式一个读取器。</li><li><code>src/svg.rs</code>：每个页面都要经过的 SVG 写出器。</li><li><code>site/assets/data/formats.json</code>：<code>docsvg formats</code>、网站和测试都读取的格式列表。</li></ul>
