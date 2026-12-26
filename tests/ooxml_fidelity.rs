@@ -1216,3 +1216,14 @@ fn xlsx_centers_across_styled_blanks_but_stops_before_values_formulas_and_merges
         assert!(close(clip_right, left + width));
     }
 }
+
+#[test]
+fn xlsx_a_number_centred_across_columns_has_the_room_of_all_of_them() {
+    let svg = xlsx(
+        r#"<styleSheet><fonts count="1"><font><sz val="10"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="2"><xf/><xf applyAlignment="1"><alignment horizontal="centerContinuous"/></xf></cellXfs></styleSheet>"#,
+        r#"<worksheet><cols><col min="1" max="3" width="5" customWidth="1"/></cols><sheetData>
+        <row r="1"><c r="A1" s="1"><v>123456789</v></c><c r="B1" s="1"/><c r="C1" s="1"/></row>
+        </sheetData></worksheet>"#,
+    );
+    assert_eq!(text(&texts(&svg), "123456789").anchor, "middle");
+}

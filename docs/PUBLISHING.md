@@ -14,11 +14,22 @@ The workflows are prepared independently of registry availability. A configured
 publisher does not mean a version is already published. Confirm the version on
 each registry before announcing it.
 
-Python wheel targets exclude musllinux for this release. The musllinux build
-adds a standalone `libgcc_s` shared library; the existing dependency notice
-inventory does not cover its separate distribution requirements. Keep the
-unexpected-native-library rejection in place. npm musl packages and static CLI
-archives remain supported, and Python users on Alpine can build the sdist.
+Python wheels include musllinux. A plain musllinux build adds a standalone
+`libgcc_s` shared library, whose separate distribution requirements the
+dependency notice inventory does not cover. `scripts/musl-static-unwinder.sh`
+takes GCC's own static unwinder into the module instead, which the GCC Runtime
+Library Exception allows under the module's licence, so no library is bundled.
+Keep the unexpected-native-library rejection in place.
+
+`scripts/release-targets.json` lists what each target may require (`requires`).
+`stage-target` reads the headers of every binary with
+`scripts/native_requirements.py` and refuses one that needs a newer glibc or
+macOS, the Visual C++ runtime or a library that small images lack. The table in
+`docs/guide/*/installation.md#platforms` follows the same file.
+
+`docsvg-browser-VERSION.tgz` is the WebAssembly package for browsers and for
+systems without a native build. It is a release file only: the name keeps it
+out of the npm workflow, and putting it on npm needs a maintainer decision.
 
 ## Authentication setup
 
@@ -63,7 +74,8 @@ building a branch must not publish its packages.
      --commit FULL_COMMIT_SHA
    ```
 
-4. Smoke-test installation of the assembled packages. Create the version tag
+4. The build has installed and run the packages of every target, on Linux also
+   in the oldest supported images. Create the version tag
    at that exact commit and a draft GitHub Release. Upload the top-level files
    from `dist/release`, including `release-manifest.json` and `SHA256SUMS`.
    Do not upload staging directories. Review notes, assets and checksums, then
@@ -71,9 +83,16 @@ building a branch must not publish its packages.
 5. Dispatch **Publish PyPI**, **Publish npm**, **Publish GitHub Packages**, and
    **Publish crates.io** from `main`, providing the verified release tag. These
    jobs verify the release assets, version and tagged source before publishing.
+   The npm, PyPI and GitHub Packages jobs also search the files for hidden
+   programs (`scripts/check-payloads.py`) and compare them byte for byte with
+   what the run of step 2 built (`scripts/verify-release-build.py`). GitHub
+   keeps the files of a run for 14 days, so publish within that time; after
+   it, run step 2 again and assemble the release anew. To try both before
+   uploading: `python3 scripts/check-payloads.py release dist/release`.
    Complete npm's first-publish bootstrap before using its OIDC job.
-6. Verify registry versions, checksums and clean installations of npm, pip and
-   Cargo packages.
+6. Verify registry versions and checksums. Dispatch **Published packages** with
+   the version: it installs the npm and PyPI packages and the command on every
+   supported system. It also runs every week.
 
 Native npm dependencies are published before the root package. npm retries skip
 only existing versions with identical integrity. PyPI skips existing files;

@@ -146,6 +146,6 @@ Every page in the report has a `warnings` list. Office files usually produce few
 ## Related pages {#related}
 
 - [Reading conversion reports](reports.md): Flag pages with warnings for review.
-- [How document-svg works](concepts.md#tiers): What the A, B and C ratings mean.
+- [How document-svg works](concepts.md#tiers): What the A, B, C and D ratings mean.
 - [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): Every format and its rating, with search.
 - [Frequently asked questions](faq.md#fonts): Why text can look slightly different.

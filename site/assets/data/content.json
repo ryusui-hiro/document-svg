@@ -134,7 +134,7 @@
             {
               "icon": "🛡️",
               "title": "Opening a file never runs it",
-              "description": "Macros, scripts, form actions and links to outside resources are shown or skipped, never executed. Size and page limits stop a huge or broken file from eating all the memory. Treat this as one layer of protection, not a guarantee."
+              "description": "Macros, scripts, form actions and links to outside resources are shown or skipped, never executed. Size, XML and page limits stop files that exceed them with an error, but they do not cap memory itself: a small file can still need a lot of it. Convert files from strangers in a separate process with a memory limit. Treat this as one layer of protection, not a guarantee."
             },
             {
               "icon": "🧩",
@@ -191,14 +191,14 @@
           "items": [
             {
               "title": "1. Install",
-              "text": "Pick the one you call it from. Each contains the whole converter; no Rust needed.",
-              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked",
+              "text": "Pick the one you call it from. No Rust needed for Python and Node.js. For the docsvg command without Rust, download it from Releases.",
+              "code": "# docsvg command\ncargo install document-svg --locked\n# Python\npython -m pip install document-svg\n# Node.js\nnpm install document-svg",
               "lang": "bash"
             },
             {
               "title": "2. Convert",
-              "text": "One SVG per page, plus a report of anything that could not be drawn exactly.",
-              "code": "docsvg slides.pptx --output out/slides",
+              "text": "Use the line for what you installed. You get one SVG per page, plus a report of what could not be drawn exactly.",
+              "code": "# docsvg command\ndocsvg slides.pptx --output out/slides\n# Python\npython -c \"from document_svg import convert; convert('slides.pptx', 'out/slides')\"\n# Node.js\nnode -e \"require('document-svg').convert('slides.pptx', 'out/slides')\"",
               "lang": "bash"
             },
             {
@@ -418,8 +418,8 @@
         "how": [
           "\"To SVG\" means the file can be converted into SVG pages.",
           "\"From SVG\" means SVG pages can be turned back into that kind of file.",
-          "A, B and C show how closely the result matches the original. A dash means that direction isn't supported.",
-          "Some formats are shown as a summary of their contents (for example page or item counts) rather than a full drawing. The description on each row says which.",
+          "A, B, C and D show how much of the original you get. A dash means that direction isn't supported.",
+          "D means a summary only: names, counts or header details, not the drawing or text itself. A .dwg file is drawn only if it was saved as AutoCAD R11/R12 (AC1009); newer versions give a summary.",
           "Reverse multipage support depends on the output: Office, PDF, draw.io and HTML keep all pages; raster, CAD/CAM/3D, DOT/Mermaid, CSV/LaTeX and UI code outputs take one SVG page. Markdown tables and raw path data separate pages."
         ],
         "legendTitle": "How closely it matches",
@@ -439,7 +439,7 @@
         "matrixDescription": "How many formats each field has, how closely they are drawn, and how many can be written back. Pick a row to see only that field.",
         "colCategory": "Field",
         "colCount": "Formats",
-        "colTiers": "To SVG (A / B / C)",
+        "colTiers": "To SVG (A / B / C / D)",
         "colReverseCount": "From SVG",
         "total": "All fields"
       },
@@ -1605,7 +1605,7 @@
             "id": "limits",
             "title": "Limits that protect your machine",
             "paras": [
-              "File size, archive contents, XML size and page count all have upper limits, so an oversized or malformed file can't eat all the memory. An archive with more than 100,000 entries is refused before anything is unpacked.",
+              "File size, archive contents, XML size and page count all have upper limits, and a file that exceeds one is refused with an error. These are not a cap on memory: a small file can still need a lot. For files you don't trust, set a memory limit on the process. An archive with more than 100,000 entries is refused before anything is unpacked.",
               "The limits can be changed, but don't raise them just to push a difficult file through."
             ]
           },
@@ -1631,6 +1631,20 @@
             ]
           },
           {
+            "id": "genuine",
+            "title": "Making sure a package is ours",
+            "paras": [
+              "Packages are built and published by GitHub Actions from the public repository, with no stored password, and npm, PyPI and crates.io keep a signed record of it. Before anything is published, the files are compared with what the build made, and searched for hidden programs. Installing a package runs nothing.",
+              "The installation guide has the commands that check this on your machine, and the exact package names."
+            ],
+            "links": [
+              {
+                "href": "installation.html#verify",
+                "label": "Check what you installed"
+              }
+            ]
+          },
+          {
             "id": "cannot",
             "title": "What it can't promise",
             "bullets": [
@@ -1638,7 +1652,8 @@
               "Writing back to Office or CAD keeps how the page looks, not its paragraphs, cells, formulas or charts.",
               "Some formats are shown as a summary of their contents, not the full drawing.",
               "Medical images and reports are not anonymized. Any personal information inside the file can still appear in the output.",
-              "Warnings are a signal to review, not a certificate of safety or accuracy."
+              "Warnings are a signal to review, not a certificate of safety or accuracy.",
+              "It is not a virus scanner. It does not run what a document holds, but a file can be harmful to other programs that open it, and pictures from a document are part of the output. Keep scanning files from strangers as you do now."
             ]
           },
           {
@@ -2024,7 +2039,7 @@
             {
               "icon": "🛡️",
               "title": "開いても、中身は実行されない",
-              "description": "マクロ、スクリプト、フォームの送信処理、外部へのリンクは、表示するか読み飛ばすだけで実行しません。サイズとページ数に上限があるので、巨大なファイルや壊れたファイルがメモリを食いつぶすこともありません。とはいえ、これは防御の一層です。安全の保証ではありません。"
+              "description": "マクロ、スクリプト、フォームの送信処理、外部へのリンクは、表示するか読み飛ばすだけで実行しません。サイズ、XMLの量、ページ数に上限があり、超えたファイルはエラーで止まります。ただし、メモリの使用量そのものには上限がなく、小さなファイルでも大量に使うことがあります。知らない人のファイルは、メモリに上限をかけた別のプロセスで変換してください。これは防御の一層で、安全の保証ではありません。"
             },
             {
               "icon": "🧩",
@@ -2081,14 +2096,14 @@
           "items": [
             {
               "title": "1. インストール",
-              "text": "呼び出す場所に合わせて1つだけ選びます。どれにも変換器が丸ごと入っていて、Rust は要りません。",
-              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked",
+              "text": "呼び出す場所に合わせて1つ選びます。Python と Node.js では Rust は要りません。docsvg コマンドを Rust なしで使うときは、リリースからダウンロードします。",
+              "code": "# docsvg コマンド\ncargo install document-svg --locked\n# Python\npython -m pip install document-svg\n# Node.js\nnpm install document-svg",
               "lang": "bash"
             },
             {
               "title": "2. 変換",
-              "text": "1ページ1枚の SVG と、正確に描けなかった部分を書いたレポートができます。",
-              "code": "docsvg slides.pptx --output out/slides",
+              "text": "入れたものに合う行を使います。1ページ1枚の SVG と、正確に描けなかった部分を書いたレポートができます。",
+              "code": "# docsvg コマンド\ndocsvg slides.pptx --output out/slides\n# Python\npython -c \"from document_svg import convert; convert('slides.pptx', 'out/slides')\"\n# Node.js\nnode -e \"require('document-svg').convert('slides.pptx', 'out/slides')\"",
               "lang": "bash"
             },
             {
@@ -2308,8 +2323,8 @@
         "how": [
           "「SVGへ」は、そのファイルをSVGのページに変換できるかどうかです。",
           "「SVGから」は、SVGをその形式のファイルに戻せるかどうかです。",
-          "A・B・C は、元とどのくらい一致するかを表します。「—」は、その向きには対応していないという意味です。",
-          "一部の形式は、図全体ではなく、中身の概要（ページ数や項目の数など）を表示します。どちらになるかは各行の説明に書いてあります。",
+          "A・B・C・D は、元の内容がどこまで出るかを表します。「—」は、その向きには対応していないという意味です。",
+          "D は概要だけの形式です。名前、件数、ヘッダーの情報を表示し、図面や本文は出しません。.dwg は AutoCAD R11/R12（AC1009）で保存したものだけ図面になり、それより新しい版は概要だけです。",
           "逆変換の複数ページ対応は出力形式で異なります。Office・PDF・draw.io・HTMLは全ページを保持し、ラスター・CAD/CAM/3D・DOT/Mermaid・CSV/LaTeX・UIコードはSVG 1ページを入力とします。Markdown表と生パスデータはページ境界を区切ります。"
         ],
         "legendTitle": "元との一致度",
@@ -2329,7 +2344,7 @@
         "matrixDescription": "分野ごとの形式の数、元との一致度、SVG から書き戻せる形式の数です。行を選ぶと、その分野だけを表示します。",
         "colCategory": "分野",
         "colCount": "形式",
-        "colTiers": "SVGへ（A / B / C）",
+        "colTiers": "SVGへ（A / B / C / D）",
         "colReverseCount": "SVGから",
         "total": "すべての分野"
       },
@@ -3495,7 +3510,7 @@
             "id": "limits",
             "title": "マシンを守る上限",
             "paras": [
-              "ファイルの大きさ、圧縮ファイルの中身、XMLの量、ページ数に上限があります。巨大なファイルや壊れたファイルがメモリを食いつぶすことはありません。中身が10万件を超える圧縮ファイルは、展開する前に断ります。",
+              "ファイルの大きさ、圧縮ファイルの中身、XMLの量、ページ数に上限があり、超えたファイルはエラーで止まります。ただし、これはメモリの上限ではありません。小さなファイルでも、メモリを大量に使うことがあります。信用できないファイルを扱うときは、プロセスにメモリの上限をかけてください。中身が10万件を超える圧縮ファイルは、展開する前に断ります。",
               "上限は変えられますが、難しいファイルを通すためだけに引き上げないでください。"
             ]
           },
@@ -3521,6 +3536,20 @@
             ]
           },
           {
+            "id": "genuine",
+            "title": "パッケージが本物かを確かめる",
+            "paras": [
+              "パッケージは、公開リポジトリから GitHub Actions が作って公開します。パスワードは保存しません。その署名つきの記録が npm、PyPI、crates.io に残ります。公開の前には、ビルドで作ったものと同じかを比べ、隠れたプログラムがないかを調べます。インストール中に実行されるものはありません。",
+              "手元で確かめるコマンドと、正しいパッケージ名は、インストールのガイドにあります。"
+            ],
+            "links": [
+              {
+                "href": "installation.html#verify",
+                "label": "入手したものを確かめる"
+              }
+            ]
+          },
+          {
             "id": "cannot",
             "title": "約束できないこと",
             "bullets": [
@@ -3528,7 +3557,8 @@
               "Office や CAD に書き戻したとき残るのは見た目です。段落、セル、数式、グラフは戻りません。",
               "一部の形式は、図全体ではなく中身の概要を表示します。",
               "医療画像やレポートの匿名化はしません。ファイルに含まれる個人情報は、出力にもそのまま出ることがあります。",
-              "警告は「確認してください」という合図です。安全性や正確さの証明ではありません。"
+              "警告は「確認してください」という合図です。安全性や正確さの証明ではありません。",
+              "ウイルス対策ソフトではありません。文書の中身を実行することはありませんが、そのファイルをほかのソフトで開けば害があるかもしれず、文書の画像は出力にも入ります。知らない相手のファイルの検査は、これまでどおり続けてください。"
             ]
           },
           {
@@ -3914,7 +3944,7 @@
             {
               "icon": "🛡️",
               "title": "打开文件，不等于运行文件",
-              "description": "宏、脚本、表单提交动作和外部链接只会被显示或跳过，绝不执行。文件大小和页数都有上限，超大或损坏的文件不会把内存耗尽。不过这只是一层防护，并不保证绝对安全。"
+              "description": "宏、脚本、表单提交动作和外部链接只会被显示或跳过，绝不执行。文件大小、XML 数据量和页数都有上限，超出的文件会报错停止。但内存用量本身没有上限，很小的文件也可能占用大量内存。来自陌生人的文件，请在限制了内存的单独进程里转换。这只是一层防护，并不保证绝对安全。"
             },
             {
               "icon": "🧩",
@@ -3971,14 +4001,14 @@
           "items": [
             {
               "title": "1. 安装",
-              "text": "按调用的位置选一个即可。每个包都包含完整的转换器，不需要 Rust。",
-              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked",
+              "text": "按调用的位置选一个即可。Python 和 Node.js 不需要 Rust。不装 Rust 也想用 docsvg 命令时，请从 Releases 下载。",
+              "code": "# docsvg 命令\ncargo install document-svg --locked\n# Python\npython -m pip install document-svg\n# Node.js\nnpm install document-svg",
               "lang": "bash"
             },
             {
               "title": "2. 转换",
-              "text": "每页一个 SVG，并附带一份报告，列出无法精确绘制的部分。",
-              "code": "docsvg slides.pptx --output out/slides",
+              "text": "使用与所装的包对应的那一行。每页一个 SVG，并附带一份报告，列出无法精确绘制的部分。",
+              "code": "# docsvg 命令\ndocsvg slides.pptx --output out/slides\n# Python\npython -c \"from document_svg import convert; convert('slides.pptx', 'out/slides')\"\n# Node.js\nnode -e \"require('document-svg').convert('slides.pptx', 'out/slides')\"",
               "lang": "bash"
             },
             {
@@ -4198,8 +4228,8 @@
         "how": [
           "“转成 SVG”表示该文件能否转换成 SVG 页面。",
           "“从 SVG 转回”表示 SVG 能否转回该格式的文件。",
-          "A、B、C 表示结果与原件有多接近。“—”表示不支持这个方向。",
-          "有些格式显示的是内容概要（如页数、条目数），而不是完整图形。每一行的说明里写明了是哪一种。",
+          "A、B、C、D 表示能得到多少原件内容。“—”表示不支持这个方向。",
+          "D 表示仅概要：只显示名称、数量或文件头信息，不显示图形或正文。.dwg 只有保存为 AutoCAD R11/R12（AC1009）时才会绘制图形，更新的版本只显示概要。",
           "反向转换是否支持多页取决于输出格式：Office、PDF、draw.io 和 HTML 保留所有页面；光栅、CAD/CAM/3D、DOT/Mermaid、CSV/LaTeX 和 UI 代码输出只接受一页 SVG。Markdown 表格和原始路径数据保留分页边界。"
         ],
         "legendTitle": "与原件的接近程度",
@@ -4219,7 +4249,7 @@
         "matrixDescription": "每个领域有多少格式、还原程度如何，以及有多少格式可以从 SVG 写回。选择一行即可只显示该领域。",
         "colCategory": "领域",
         "colCount": "格式",
-        "colTiers": "转为 SVG（A / B / C）",
+        "colTiers": "转为 SVG（A / B / C / D）",
         "colReverseCount": "从 SVG 写回",
         "total": "全部领域"
       },
@@ -5385,7 +5415,7 @@
             "id": "limits",
             "title": "保护机器的上限",
             "paras": [
-              "文件大小、压缩包内容、XML 数据量和页数都有上限，超大或损坏的文件不会把内存耗尽。条目超过 10 万个的压缩包会在解压之前被拒绝。",
+              "文件大小、压缩包内容、XML 数据量和页数都有上限，超出的文件会报错停止。但这并不是内存上限：很小的文件也可能占用大量内存。处理不可信的文件时，请为进程设置内存上限。条目超过 10 万个的压缩包会在解压之前被拒绝。",
               "上限可以调整，但不要只是为了让难处理的文件通过而调高。"
             ]
           },
@@ -5411,6 +5441,20 @@
             ]
           },
           {
+            "id": "genuine",
+            "title": "确认包是本项目发布的",
+            "paras": [
+              "包由 GitHub Actions 从公开仓库构建并发布，不保存密码；npm、PyPI 和 crates.io 都留有带签名的记录。发布之前，会把文件与构建产物逐一比对，并检查是否藏有程序。安装过程不运行任何东西。",
+              "在自己机器上核实的命令和准确的包名见安装指南。"
+            ],
+            "links": [
+              {
+                "href": "installation.html#verify",
+                "label": "核实安装的内容"
+              }
+            ]
+          },
+          {
             "id": "cannot",
             "title": "无法保证的事",
             "bullets": [
@@ -5418,7 +5462,8 @@
               "写回 Office 或 CAD 时保留的是外观，段落、单元格、公式和图表不会恢复。",
               "有些格式显示的是内容概要，而不是完整图形。",
               "不会对医学影像和报告做匿名化处理。文件中的个人信息可能原样出现在输出中。",
-              "警告是“请检查”的信号，不是安全性或准确性的证明。"
+              "警告是“请检查”的信号，不是安全性或准确性的证明。",
+              "它不是杀毒软件。它不会执行文档里的内容，但用其他程序打开该文件仍可能有害，而且文档中的图片会成为输出的一部分。请照旧检查来自陌生人的文件。"
             ]
           },
           {

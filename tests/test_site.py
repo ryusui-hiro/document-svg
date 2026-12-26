@@ -172,7 +172,7 @@ def test_every_referenced_sample_is_published():
             for key in [samples] if isinstance(samples, str) else samples:
                 assert (SITE / "assets/samples" / key / "page-0001.svg").is_file(), key
             assert set(item["note"]) >= set(LANGS), item["ext"]
-    for tier in ("A", "B", "C"):
+    for tier in ("A", "B", "C", "D"):
         assert set(FORMATS["tiers"][tier]) >= set(LANGS)
 
 

@@ -42,7 +42,9 @@ def host_target():
     machine = MACHINES.get(platform.machine().lower())
     target = TARGETS.get((system, machine))
     if target is None:
-        raise SystemExit(f'no docsvg release build for {platform.system()} {platform.machine()}')
+        raise SystemExit(
+            f'no docsvg release build for {platform.system()} {platform.machine()}; '
+            'with Rust and a C compiler, `cargo install document-svg --locked` builds it')
     return system, target
 
 

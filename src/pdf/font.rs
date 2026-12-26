@@ -3,6 +3,7 @@
 //! turning the glyphs of TrueType, OpenType, CFF, Type 1 and Type 3 fonts
 //! into SVG outlines.
 
+use crate::pdf::content::decoded_content;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -15,10 +16,11 @@ use skrifa::{FontRef, MetadataProvider, Tag};
 use super::cmap::{
     CidCMap, bytes_to_u32, embedded_cid_unicode_map, parse_cid_cmap_stream, parse_to_unicode_cmap,
 };
+use super::collection::{Collection, PredefinedCMap};
 use super::japan1;
 use super::{
-    clean_font_name, fmt, integer, is_browser_font_family, matrix_operands, number, numbers,
-    page_resource_dicts,
+    cjk_font_stack, clean_font_name, fmt, integer, is_browser_font_family, matrix_operands, number,
+    numbers, page_resource_dicts,
 };
 use crate::error::Result;
 use crate::ir::{Matrix, Page, compose};
@@ -45,6 +47,20 @@ impl std::fmt::Debug for Type1Cache {
         formatter
             .debug_struct("Type1Cache")
             .field("parsed", &self.0.get().is_some())
+            .finish()
+    }
+}
+
+/// The text of an embedded CID font's glyphs, read from its cmap the first
+/// time a code turns up that `/ToUnicode` leaves out.
+#[derive(Clone, Default)]
+pub(super) struct EmbeddedText(std::cell::OnceCell<HashMap<Vec<u8>, String>>);
+
+impl std::fmt::Debug for EmbeddedText {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("EmbeddedText")
+            .field("read", &self.0.get().is_some())
             .finish()
     }
 }
@@ -84,12 +100,14 @@ pub(super) struct FontDecoder {
     pub(super) cid_cmap: Option<Arc<CidCMap>>,
     /// Approximate alternative text for successfully drawn outlines only.
     pub(super) japan1_labels: Option<japan1::Labels>,
-    /// The character set of a Type0 font whose /Encoding is a predefined
-    /// CMap over a legacy multi-byte encoding (`90ms-RKSJ-H` is Shift_JIS,
-    /// `GBK-EUC-H` is GBK), when the font is not embedded and has no
-    /// ToUnicode map. Shown strings are decoded with it into UTF-16 before
-    /// they are drawn, so the rest of the decoder reads them as Unicode.
-    pub(super) byte_charset: Option<&'static encoding_rs::Encoding>,
+    /// The predefined CMap of a Type0 font, such as `90ms-RKSJ-H`. Shown
+    /// strings are translated to CIDs as for `cid_cmap`.
+    pub(super) predefined_cmap: Option<PredefinedCMap>,
+    /// The character collection whose CIDs the font's codes are, where that
+    /// can be relied on for the text of a code `unicode_map` leaves out.
+    pub(super) collection: Option<Collection>,
+    /// The text of the embedded program's glyphs, for the same purpose.
+    pub(super) embedded_text: EmbeddedText,
 }
 
 /// PDF32000 9.7.4.3: a vertical CIDFont's `/W2` and `/DW2`, in thousandths
@@ -209,28 +227,37 @@ fn strip_pfb_segments(data: &[u8]) -> std::borrow::Cow<'_, [u8]> {
 
 impl FontDecoder {
     pub(super) fn decode(&self, bytes: &[u8]) -> (String, bool) {
-        if !self.unicode_map.is_empty() {
+        if !self.unicode_map.is_empty() || self.collection.is_some() {
+            // A code without text is skipped whole. Reading on from its
+            // second byte put a replacement character for each byte and
+            // could take the rest of the string for other codes.
+            let missing_length = if matches!(self.fallback_kind, FontFallback::Utf16Be) {
+                self.code_lengths.first().copied().unwrap_or(2).max(1)
+            } else {
+                1
+            };
             let mut result = String::new();
             let mut position = 0usize;
             let mut replacement = false;
             while position < bytes.len() {
-                let mut matched = false;
-                for length in &self.code_lengths {
-                    if position + length > bytes.len() {
-                        continue;
-                    }
-                    if let Some(value) = self.unicode_map.get(&bytes[position..position + length]) {
-                        result.push_str(value);
-                        position += length;
-                        matched = true;
-                        break;
+                let mapped = self.code_lengths.iter().find_map(|length| {
+                    let code = bytes.get(position..position + length)?;
+                    Some((*length, self.unicode_map.get(code)?))
+                });
+                if let Some((length, value)) = mapped {
+                    result.push_str(value);
+                    position += length;
+                    continue;
+                }
+                let end = (position + missing_length).min(bytes.len());
+                match self.text_without_unicode_map(&bytes[position..end]) {
+                    Some(text) => result.push_str(&text),
+                    None => {
+                        result.push('\u{fffd}');
+                        replacement = true;
                     }
                 }
-                if !matched {
-                    result.push('\u{fffd}');
-                    position += 1;
-                    replacement = true;
-                }
+                position = end;
             }
             return (result, replacement);
         }
@@ -253,6 +280,33 @@ impl FontDecoder {
                 (result, replacement)
             }
         }
+    }
+
+    /// The text of a CID that `/ToUnicode` has nothing on: from the embedded
+    /// program, or from the character collection.
+    fn text_without_unicode_map(&self, code: &[u8]) -> Option<String> {
+        if !self.identity_cid || code.len() != 2 {
+            return None;
+        }
+        let embedded = self.font_data.as_deref().and_then(|data| {
+            self.embedded_text
+                .0
+                .get_or_init(|| embedded_cid_unicode_map(data, self.cid_to_gid_map.as_deref()))
+                .get(code)
+                .cloned()
+        });
+        embedded.or_else(|| {
+            self.collection?
+                .character(bytes_to_u32(code))
+                .map(String::from)
+        })
+    }
+
+    /// Whether vertical text may mean the vertical form of a character by
+    /// this CID: a collection says which CIDs are, any other font does not.
+    pub(super) fn may_be_vertical_form(&self, cid: u32) -> bool {
+        self.collection
+            .is_none_or(|collection| collection.is_vertical_form(cid))
     }
 
     pub(super) fn width(&self, bytes: &[u8]) -> f64 {
@@ -414,9 +468,10 @@ impl FontDecoder {
                 // CID font commonly ships without, or with one that has no
                 // usable Unicode coverage at all. A ToUnicode gap
                 // (`replacement`) is irrelevant here: it affects only
-                // text extraction, never this lookup.
+                // text extraction, never this lookup. A code whose text is
+                // unknown and whose glyph is empty is a space.
                 has_visible_character |=
-                    replacement || decoded.chars().any(|character| !character.is_whitespace());
+                    !replacement && decoded.chars().any(|character| !character.is_whitespace());
                 let cid = bytes_to_u32(code);
                 let gid = if let Some(cid_to_gid) = cff_cid_to_gid.as_ref() {
                     cid_to_gid
@@ -432,15 +487,19 @@ impl FontDecoder {
                             .unwrap_or(0)
                     })
                 };
-                let glyph = outlines
-                    .get(skrifa::GlyphId::new(gid))
-                    .ok_or("embedded font glyph outline is unavailable")?;
-                glyph
-                    .draw(
-                        DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
-                        &mut builder,
-                    )
-                    .map_err(|_| "embedded font glyph outline could not be decoded")?;
+                match outlines.get(skrifa::GlyphId::new(gid)) {
+                    Some(glyph) => {
+                        glyph
+                            .draw(
+                                DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
+                                &mut builder,
+                            )
+                            .map_err(|_| "embedded font glyph outline could not be decoded")?;
+                    }
+                    // Neither a glyph nor a character: nothing to show.
+                    None if replacement => {}
+                    None => return Err("embedded font glyph outline is unavailable"),
+                }
             } else {
                 // A ToUnicode gap (`replacement`) or the total absence of a
                 // /ToUnicode map only affects text extraction, not glyph
@@ -453,7 +512,7 @@ impl FontDecoder {
                 // whose code had no ToUnicode entry, even when the font's
                 // own encoding could resolve it directly.
                 for character in decoded.chars() {
-                    has_visible_character |= !character.is_whitespace();
+                    has_visible_character |= !replacement && !character.is_whitespace();
                     // A font with no /Encoding is symbolic by the PDF spec's
                     // own default (9.6.6.4), and a symbolic simple font
                     // selects glyphs by raw character code through the
@@ -494,11 +553,15 @@ impl FontDecoder {
                     .or_else(|| {
                         cmap.is_none()
                             .then(|| skrifa::GlyphId::new(bytes_to_u32(code)))
-                    })
-                    .ok_or("Unicode character has no glyph in the embedded font")?;
-                    let glyph = outlines
-                        .get(glyph_id)
-                        .ok_or("embedded font glyph outline is unavailable")?;
+                    });
+                    let glyph = match glyph_id.map(|glyph_id| outlines.get(glyph_id)) {
+                        Some(Some(glyph)) => glyph,
+                        _ if replacement => continue,
+                        Some(None) => return Err("embedded font glyph outline is unavailable"),
+                        None => {
+                            return Err("Unicode character has no glyph in the embedded font");
+                        }
+                    };
                     glyph
                         .draw(
                             DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
@@ -569,8 +632,9 @@ impl FontDecoder {
             // glyph selection is attempted via the font's own encoding
             // below regardless, and only reported as unresolvable if that
             // also fails.
-            let (decoded, _replacement) = self.decode(code);
-            has_visible_character |= decoded.chars().any(|character| !character.is_whitespace());
+            let (decoded, replacement) = self.decode(code);
+            has_visible_character |=
+                !replacement && decoded.chars().any(|character| !character.is_whitespace());
             let glyph_name = if self.identity_cid {
                 // No CID-keyed charset exists in a Type1 program at all;
                 // the only workable interpretation of a Type1 font pressed
@@ -599,7 +663,7 @@ impl FontDecoder {
                 )
                 .map_err(|_| "Type1 glyph outline could not be decoded")?;
                 append_stet_path(&mut path, &outline.path, font.font_matrix, x_offset);
-            } else if !decoded.chars().all(char::is_whitespace) {
+            } else if !replacement && !decoded.chars().all(char::is_whitespace) {
                 return Err("Type1 glyph name is absent from CharStrings");
             }
             let word_spacing = if decoded == " " { word_spacing_em } else { 0.0 };
@@ -644,8 +708,9 @@ impl FontDecoder {
             // with no sensible Unicode equivalent. Glyph selection below
             // uses the font's own charset/encoding first regardless, and
             // this is only reported as unresolvable if that also fails.
-            let (decoded, _replacement) = self.decode(code);
-            has_visible_character |= decoded.chars().any(|character| !character.is_whitespace());
+            let (decoded, replacement) = self.decode(code);
+            has_visible_character |=
+                !replacement && decoded.chars().any(|character| !character.is_whitespace());
             let glyph_id = if self.identity_cid {
                 // Identity-H/V: the code already is the CID (PDF32000
                 // 9.7.5.2). A CID-keyed CFF's own charset maps GID -> CID,
@@ -776,7 +841,7 @@ impl FontDecoder {
                 } else {
                     append_stet_path(&mut path, &outline.path, font_matrix, x_offset);
                 }
-            } else if !decoded.chars().all(char::is_whitespace) {
+            } else if !replacement && !decoded.chars().all(char::is_whitespace) {
                 return Err("CFF character code has no glyph");
             }
             let word_spacing = if decoded == " " { word_spacing_em } else { 0.0 };
@@ -999,14 +1064,29 @@ fn build_font_decoder(
         .and_then(Object::as_name)
         .map(|name| String::from_utf8_lossy(name).into_owned())
         .unwrap_or_default();
-    let family = dictionary
+    let encoding_name = dictionary
+        .get_deref(b"Encoding", document)
+        .and_then(Object::as_name)
+        .unwrap_or_default();
+    let mut family = dictionary
         .get(b"BaseFont")
         .and_then(Object::as_name)
-        .map(clean_font_name)
+        .map(|name| {
+            // A composite font's name ends in its CMap's:
+            // `Ryumin-Light-90ms-RKSJ-H`.
+            clean_font_name(
+                name.strip_suffix(encoding_name)
+                    .and_then(|name| name.strip_suffix(b"-"))
+                    .filter(|name| !encoding_name.is_empty() && !name.is_empty())
+                    .unwrap_or(name),
+            )
+        })
         .unwrap_or_else(|_| "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into());
-    let lowercase_family = family.to_ascii_lowercase();
-    let bold = lowercase_family.contains("bold") || lowercase_family.contains("black");
-    let italic = lowercase_family.contains("italic") || lowercase_family.contains("oblique");
+    // From the name in the file: the cleaned family above has lost the
+    // `-BoldMT` or `,Bold` that says so.
+    let lowercase_base = base_font.to_ascii_lowercase();
+    let bold = lowercase_base.contains("bold") || lowercase_base.contains("black");
+    let italic = lowercase_base.contains("italic") || lowercase_base.contains("oblique");
     let subtype = dictionary
         .get(b"Subtype")
         .and_then(Object::as_name)
@@ -1029,7 +1109,7 @@ fn build_font_decoder(
                 .get_deref(key, document)
                 .and_then(Object::as_stream)
                 .ok()
-                .and_then(|stream| stream.decompressed_content_with_limit(content_limit).ok())
+                .and_then(|stream| decoded_content(stream, content_limit).ok())
         })
         .map(Arc::<[u8]>::from)
     });
@@ -1048,7 +1128,7 @@ fn build_font_decoder(
         .get_deref(b"ToUnicode", document)
         .and_then(Object::as_stream)
         .ok()
-        .and_then(|stream| stream.decompressed_content_with_limit(content_limit).ok())
+        .and_then(|stream| decoded_content(stream, content_limit).ok())
         .map(|bytes| parse_to_unicode_cmap(&bytes))
         .unwrap_or_default();
     if unicode_map.is_empty() && subtype != b"Type0" {
@@ -1136,7 +1216,7 @@ fn build_font_decoder(
         if let Some(encoding_name) = encoding_name
             && encoding_name != "Identity-H"
             && encoding_name != "Identity-V"
-            && predefined_cmap_charset(encoding_name.as_bytes()).is_none()
+            && PredefinedCMap::named(encoding_name.as_bytes()).is_none()
         {
             page.warn(format!(
                 "Type0 font {} uses non-Identity encoding {encoding_name}; text positioning may be compromised",
@@ -1165,7 +1245,7 @@ fn build_font_decoder(
                 .and_then(|object| object.as_dict().ok())
                 .and_then(|descendant| descendant.get_deref(b"CIDToGIDMap", document).ok())
                 .and_then(|object| Object::as_stream(object).ok())
-                .and_then(|stream| stream.decompressed_content_with_limit(content_limit).ok())
+                .and_then(|stream| decoded_content(stream, content_limit).ok())
                 .map(Arc::<[u8]>::from)
         })
         .flatten();
@@ -1179,17 +1259,55 @@ fn build_font_decoder(
         })
         .flatten()
         .map(Arc::new);
-    if let Some(cmap) = &cid_cmap {
+    let predefined_cmap = (subtype == b"Type0")
+        .then(|| {
+            dictionary
+                .get_deref(b"Encoding", document)
+                .ok()?
+                .as_name()
+                .ok()
+        })
+        .flatten()
+        .and_then(PredefinedCMap::named);
+    if cid_cmap.is_some() || predefined_cmap.is_some() {
         // ToUnicode is keyed by the original codes; the text is drawn from
         // CIDs, so key it by the CID each code maps to.
         unicode_map = unicode_map
             .into_iter()
             .filter_map(|(code, text)| {
-                let cids = cmap.translate(&code);
-                (cids.len() == 2).then_some((cids, text))
+                let cids = match (&cid_cmap, &predefined_cmap) {
+                    (Some(cmap), _) => cmap.translate(&code),
+                    (None, Some(cmap)) => cmap.translate(&code),
+                    (None, None) => return None,
+                };
+                (cids.len() == 2 && cids != [0, 0]).then_some((cids, text))
             })
             .collect();
         code_lengths = vec![2];
+    }
+    if font_data.is_none()
+        && let Some(cmap) = &predefined_cmap
+    {
+        cmap.fill_half_widths(&mut widths, default_width);
+    }
+    // A CID is a character of the collection the font names, unless the CID
+    // of an embedded TrueType font is in fact a glyph index.
+    let collection = match predefined_cmap {
+        Some(cmap) => Some(cmap.collection),
+        None if subtype == b"Type0" && (font_data.is_none() || cid_to_gid_map.is_some()) => {
+            pdf_descendant_font(document, dictionary)
+                .and_then(|descendant| Collection::of_descendant(document, descendant))
+        }
+        None => None,
+    };
+    // Which kind of font stands in where the named one is not installed.
+    if font_data.is_none()
+        && let Some(collection) = collection
+    {
+        let serif = descriptor
+            .and_then(|descriptor| descriptor.get(b"Flags").and_then(Object::as_i64).ok())
+            .is_some_and(|flags| flags & 2 != 0);
+        family = cjk_font_stack(&family, collection, serif);
     }
     let mut japan1_labels = None;
     // An embedded CID font shown through Identity-H/V with no usable
@@ -1211,28 +1329,12 @@ fn build_font_decoder(
             code_lengths = vec![2];
         }
     }
-    let byte_charset = (subtype == b"Type0"
-        && unicode_map.is_empty()
-        && cid_cmap.is_none()
-        && font_data.is_none())
-    .then(|| {
-        dictionary
-            .get_deref(b"Encoding", document)
-            .ok()
-            .and_then(|encoding| Object::as_name(encoding).ok())
-            .and_then(predefined_cmap_charset)
-    })
-    .flatten();
-    if let Some((charset, proportional)) = byte_charset {
-        widths = decoded_cjk_widths(charset, proportional, &widths, default_width);
-    }
-    let byte_charset = byte_charset.map(|(charset, _)| charset);
     if japan1_labels.is_some() {
         page.warn(format!(
             "Type0 font {} has no ToUnicode map; Adobe-Japan1 outline labels approximate JIS kana, kanji and fullwidth alphanumerics without variation selectors; other CIDs use U+FFFD",
             String::from_utf8_lossy(name)
         ));
-    } else if unicode_map.is_empty() && subtype == b"Type0" && byte_charset.is_none() {
+    } else if unicode_map.is_empty() && subtype == b"Type0" && collection.is_none() {
         page.warn(format!(
             "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
             String::from_utf8_lossy(name)
@@ -1241,7 +1343,7 @@ fn build_font_decoder(
     let vertical = (subtype == b"Type0")
         .then(|| {
             let vertical_cmap = match dictionary.get_deref(b"Encoding", document).ok()? {
-                Object::Name(name) => name.ends_with(b"-V"),
+                Object::Name(name) => name == b"V" || name.ends_with(b"-V"),
                 Object::Stream(stream) => {
                     stream
                         .dict
@@ -1283,67 +1385,14 @@ fn build_font_decoder(
         type3,
         vertical,
         type1: Type1Cache::default(),
-        identity_cid: identity_cid || cid_cmap.is_some(),
+        identity_cid: identity_cid || cid_cmap.is_some() || predefined_cmap.is_some(),
         cid_to_gid_map,
         cid_cmap,
         japan1_labels,
-        byte_charset,
+        predefined_cmap,
+        collection,
+        embedded_text: EmbeddedText::default(),
     }
-}
-
-/// The character set behind a predefined CJK CMap that reads a legacy
-/// multi-byte encoding (ISO 32000-1 Table 118), and whether its Latin
-/// letters are proportional. Unicode CMaps in UCS-2 or UTF-16 already read
-/// as UTF-16; Identity and CID-keyed names are not listed.
-fn predefined_cmap_charset(name: &[u8]) -> Option<(&'static encoding_rs::Encoding, bool)> {
-    let name = std::str::from_utf8(name).ok()?;
-    let base = name
-        .strip_suffix("-H")
-        .or_else(|| name.strip_suffix("-V"))?;
-    let proportional = base.starts_with("90msp") || base.starts_with("GBKp") || base == "GBpc-EUC";
-    let charset = match base {
-        "83pv-RKSJ" | "90ms-RKSJ" | "90msp-RKSJ" | "90pv-RKSJ" | "Add-RKSJ" | "Ext-RKSJ"
-        | "RKSJ" => encoding_rs::SHIFT_JIS,
-        "EUC" => encoding_rs::EUC_JP,
-        "GB-EUC" | "GBpc-EUC" | "GBK-EUC" | "GBKp-EUC" => encoding_rs::GBK,
-        "GBK2K" => encoding_rs::GB18030,
-        "B5pc" | "ETen-B5" | "HKscs-B5" | "ETenms-B5" => encoding_rs::BIG5,
-        "KSC-EUC" | "KSCms-UHC" | "KSCms-UHC-HW" | "KSCpc-EUC" => encoding_rs::EUC_KR,
-        "UniJIS-UTF8" | "UniJIS2004-UTF8" | "UniGB-UTF8" | "UniCNS-UTF8" | "UniKS-UTF8" => {
-            encoding_rs::UTF_8
-        }
-        _ => return None,
-    };
-    Some((charset, proportional))
-}
-
-/// Advances for text decoded from a legacy CJK encoding, keyed by the UTF-16
-/// code the decoder now sees. Ideographs and kana keep the font's default
-/// width; ASCII and half-width katakana are half-width glyphs, or for a
-/// proportional CMap the font's /W width for the Latin CID, as in
-/// Adobe-Japan1 and Adobe-GB1, where CIDs 1-95 are the ASCII letters.
-fn decoded_cjk_widths(
-    charset: &'static encoding_rs::Encoding,
-    proportional: bool,
-    cid_widths: &HashMap<u32, f64>,
-    default_width: f64,
-) -> HashMap<u32, f64> {
-    let half = default_width / 2.0;
-    let mut widths = HashMap::new();
-    for code in 0x20u32..=0x7e {
-        let width = if proportional {
-            cid_widths.get(&(code - 0x1f)).copied().unwrap_or(half)
-        } else {
-            half
-        };
-        widths.insert(code, width);
-    }
-    if charset == encoding_rs::SHIFT_JIS || charset == encoding_rs::EUC_JP {
-        for code in 0xff61u32..=0xff9f {
-            widths.insert(code, half);
-        }
-    }
-    widths
 }
 
 fn build_type3_font(
@@ -1522,6 +1571,19 @@ fn standard_encoding_glyph_names(
         };
         (glyph != ".notdef").then_some((code, glyph))
     })
+}
+
+/// The CIDFont of a Type0 font.
+fn pdf_descendant_font<'a>(
+    document: &'a Document,
+    dictionary: &'a Dictionary,
+) -> Option<&'a Dictionary> {
+    let descendants = dictionary
+        .get_deref(b"DescendantFonts", document)
+        .and_then(Object::as_array)
+        .ok()?;
+    let (_, descendant) = document.dereference(descendants.first()?).ok()?;
+    descendant.as_dict().ok()
 }
 
 fn pdf_font_descriptor<'a>(

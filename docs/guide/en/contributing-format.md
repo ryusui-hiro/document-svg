@@ -63,7 +63,7 @@ Read it top to bottom; most readers have the same four steps:
    },
    ```
 
-3. **The format list.** An entry in `site/assets/data/formats.json` with the extension, the tier (`A`, `B` or `C`), `reverse` and a note in English, Japanese and Chinese that states the limits. `docsvg formats` and [the formats page](https://ryusui-hiro.github.io/document-svg/formats.html) are built from it.
+3. **The format list.** An entry in `site/assets/data/formats.json` with the extension, the tier (`A`, `B`, `C` or `D`), `reverse` and a note in English, Japanese and Chinese that states the limits. `docsvg formats` and [the formats page](https://ryusui-hiro.github.io/document-svg/formats.html) are built from it.
 4. **A sample.** A `build_<name>` function in `scripts/make_samples.py` that writes a small synthetic file, registered in its table:
 
    ```python scripts/make_samples.py

@@ -20,6 +20,7 @@ mod annotation;
 mod blend;
 mod cmap;
 mod codec;
+mod collection;
 mod color;
 mod content;
 mod document;
@@ -47,7 +48,7 @@ use document::{
 use font::{FontDecoder, build_font_decoders};
 #[cfg(test)]
 use font::{FontFallback, Type1Cache};
-use font_name::{clean_font_name, is_browser_font_family};
+use font_name::{cjk_font_stack, clean_font_name, is_browser_font_family};
 #[cfg(test)]
 use font_name::{pdf_font_stack, should_outline_pdf_text, stable_pdf_symbol_fallback};
 use form::{gray_paint, parse_da_color_values, rgb_paint};
@@ -81,6 +82,9 @@ const MAX_PDF_PAGE_TEXT_BYTES: usize = 2_000_000;
 struct PageBudget {
     operations: Cell<usize>,
     text_bytes: Cell<usize>,
+    /// Bytes of `/ActualText` read, counted each time a sequence uses it: a
+    /// small file can name one long string many times.
+    actual_text_bytes: Cell<usize>,
 }
 const MAX_PAGE_MESH_TRIANGLES: usize = 50_000;
 const MAX_PDF_ANNOTATIONS_PER_PAGE: usize = 10_000;
@@ -127,7 +131,11 @@ pub(crate) fn convert_bytes(
     }
     let (document, recovery_warning) =
         load_document_bytes(bytes, options.max_zip_entry_bytes, options.max_input_bytes)?;
-    if document.is_encrypted() {
+    // A document whose password is not the empty one may load without its
+    // objects and without saying why.
+    if document.is_encrypted()
+        || (document.get_pages().is_empty() && bytes.windows(8).any(|window| window == b"/Encrypt"))
+    {
         return Err(Error::Unsupported(
             "encrypted PDFs are rejected; access controls are not bypassed".into(),
         ));
@@ -304,6 +312,7 @@ fn render_page(
         hidden_ocgs: hidden_optional_content_groups(document),
         marked_content_hidden: false,
         marked_content_stack: Vec::new(),
+        actual_text: None,
         content_limit,
         outline_embedded_pdf_text,
         nesting: 0,
@@ -726,6 +735,8 @@ struct Interpreter<'a, 'page> {
     hidden_ocgs: HashSet<ObjectId>,
     marked_content_hidden: bool,
     marked_content_stack: Vec<bool>,
+    /// The outermost marked-content sequence with an `/ActualText`.
+    actual_text: Option<ActualTextSequence>,
     content_limit: usize,
     outline_embedded_pdf_text: bool,
     /// Depth of the content stream that started this interpreter, so a
@@ -740,6 +751,15 @@ struct Interpreter<'a, 'page> {
     /// colour of the text, and its own colour operators are ignored
     /// (ISO 32000-1 9.6.5), as poppler ignores them.
     uncoloured_glyph: bool,
+}
+
+/// An open marked-content sequence whose `/ActualText` replaces its text.
+struct ActualTextSequence {
+    text: String,
+    /// The length of the marked-content stack outside the sequence.
+    depth: usize,
+    /// The number of page nodes when the sequence began.
+    first_node: usize,
 }
 
 fn inverse_matrix(matrix: Matrix) -> Option<Matrix> {
@@ -1117,7 +1137,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         }
     }
 
@@ -1436,7 +1458,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -1475,7 +1499,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -1515,7 +1541,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         };
         let path = decoder
             .outline_cff(&minimal_test_cid_cff(), &[0x00, 0x01], 0.0, 0.0)
@@ -1558,7 +1586,9 @@ mod tests {
             cid_to_gid_map: None,
             cid_cmap: None,
             japan1_labels: None,
-            byte_charset: None,
+            predefined_cmap: None,
+            collection: None,
+            embedded_text: Default::default(),
         };
         let path = decoder
             .outline_cff(&minimal_test_seac_cff(), b"E", 0.0, 0.0)

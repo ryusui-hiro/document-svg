@@ -35,7 +35,7 @@ page-0001.svg … + conversion.json
 有三个特性在各处都成立，值得保持：
 
 - **流式处理。** 读取器每绘制好一页就立即交出。写出器把它序列化后随即释放，因此内存占用取决于最大的页面，而不是整个文档。
-- **有上限。** 每次读取都有大小上限（`max_input_bytes`、`max_zip_entry_bytes`、`max_xml_events`、`max_pages` 以及各格式自己的上限）。超出上限会得到 `Error::LimitExceeded`，而不会崩溃或进行巨大的内存分配。
+- **有上限。** 每次读取都有大小上限（`max_input_bytes`、`max_zip_entry_bytes`、`max_xml_events`、`max_pages` 以及各格式自己的上限）。超出上限会得到 `Error::LimitExceeded`。如果格式可以反复引用同一段长文本，还需要限制展开后的大小。
 - **惰性。** 读取器从不运行宏或脚本、跟随链接、加载外部实体或获取 URL。无法绘制的内容会成为页面上的一条警告。
 
 ## 仓库地图 {#map}

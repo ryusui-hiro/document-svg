@@ -258,6 +258,8 @@
   },
   "files": [
     "index.js",
+    "native.js",
+    "load-error.js",
     "index.d.ts",
     "preview-ui.js",
     "preview-ui.d.ts",
@@ -271,8 +273,8 @@
     "LICENSE-APACHE"
   ],
   "scripts": {
-    "build": "napi build --platform --release",
-    "build:debug": "napi build --platform",
+    "build": "napi build --platform --release --js native.js",
+    "build:debug": "napi build --platform --js native.js",
     "create:npm-dirs": "napi create-npm-dirs",
     "test": "node --test tests/*.test.js",
     "example:preview": "node examples/preview-to-html.cjs"

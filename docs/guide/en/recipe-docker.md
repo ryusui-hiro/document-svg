@@ -95,7 +95,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/d
 
 ## Pitfalls {#pitfalls}
 
-- **Do not use `python:*-alpine`.** The Linux wheels are `manylinux_2_28` (glibc 2.28 or newer); there is no musl wheel. On Alpine, pip would fall back to the source package, which needs a Rust toolchain and a long build. `--only-binary=:all:` turns that into an immediate error. The Node.js package does have musl builds, so `node:*-alpine` is fine.
+- **Do not use `python:*-alpine` with 2.4.0 or older.** The Linux wheels of those releases are `manylinux_2_28` (glibc 2.28 or newer) only; later releases have a musl wheel as well. Without one, pip on Alpine falls back to the source package, which needs a Rust toolchain and a long build. `--only-binary=:all:` turns that into an immediate error. The Node.js package does have musl builds, so `node:*-alpine` is fine.
 - **Keep `node_modules` out of the build context.** A `node_modules` folder copied from a Mac holds the macOS native module, which cannot load in Linux. The `.dockerignore` above prevents that, and `npm ci` inside the image installs the right one. A lockfile written on a Mac is fine: it lists the builds for every platform.
 - **Do not leave out optional dependencies.** The native builds are optional dependencies of `document-svg`, so `npm ci --omit=optional` (or `--no-optional`) installs none, and `require('document-svg')` then throws.
 - **`/tmp` must be writable.** The recipes save the upload to a temporary folder. With `--read-only`, give the container a `tmpfs` at `/tmp`, as above.

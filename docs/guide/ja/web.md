@@ -57,7 +57,7 @@ React では、npm パッケージの例 [`SvgPreview.tsx`](../../../bindings/no
 
 ブラウザ版は、PDF、Word、Excel、PowerPoint をユーザーの端末上の Web Worker の中で変換します。アップロードは一切ありません。[ビューアのデモ](https://ryusui-hiro.github.io/document-svg/viewer/)で試せます。
 
-リポジトリからビルドし、サイトと一緒に配信します。
+サイトと一緒に配信します。2.4.0 より後の [GitHub Release](https://github.com/ryusui-hiro/document-svg/releases) の `docsvg-browser-<version>.tgz` には、ビルド済みのものが `web/` フォルダに入っています。リポジトリからビルドする場合は次のとおりです。
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -66,7 +66,7 @@ cd bindings/wasm
 npm run build:wasm          # writes bindings/wasm/web/pkg/
 ```
 
-`bindings/wasm/web/` をサイトにコピーし、`<docsvg-viewer>` 要素を使います。
+`web/`（リポジトリでは `bindings/wasm/web/`）をサイトにコピーし、`<docsvg-viewer>` 要素を使います。
 
 ```html
 <script type="module" src="/docsvg/docsvg-viewer.js"></script>

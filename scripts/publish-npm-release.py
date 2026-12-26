@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tarfile
 
 repo = 'ryusui-hiro/document-svg'
@@ -50,6 +51,12 @@ for path in destination.glob('*.tgz'):
     artifacts.append((package['name'], path, integrity))
 if {name for name, _, _ in artifacts} != expected_names or len(artifacts) != len(expected_names):
     raise SystemExit('missing or duplicate npm packages')
+# Nothing is published unless the files hold only what they should and are the
+# ones the workflow built from the tag, whatever the release page says.
+checks = [['scripts/check-payloads.py', 'release', str(destination)],
+          ['scripts/verify-release-build.py', '--tag', tag, '--files', str(destination), '--source', 'release-source']]
+for check in checks:
+    subprocess.run([sys.executable, *check], check=True)
 for name, path, integrity in sorted(artifacts, key=lambda item: (item[0] == root_name, item[0])):
     found = subprocess.run(['npm', 'view', f'{name}@{version}', 'dist.integrity', '--json', '--registry', registry], capture_output=True, text=True)
     if found.returncode == 0:

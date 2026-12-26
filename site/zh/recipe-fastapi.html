@@ -125,7 +125,7 @@ pool = <span class="hl-f">ThreadPoolExecutor</span>(max_workers=<span class="hl-
         ],
     }</code></pre></div>
 <p>各部分的作用：</p>
-<ul class="bullets"><li>上传内容在一个新建的临时文件夹中保存为 <code>upload.pdf</code>（或 <code>.docx</code> 等）。客户端发送的文件名从不用作路径，即使转换失败，该文件夹也会被删除。</li><li>传给 <code>preview()</code> 的字节上限与上传上限相同，另加页数上限和返回 SVG 的大小上限，因此单个请求使用的内存不会超出你的预期。</li><li><code>run_in_executor(pool, …)</code> 把转换交给四个线程之一，让事件循环去处理其他请求。</li><li><code>http_error()</code> 查看异常类型和消息的开头，这两者是稳定的；它不依赖消息的其余部分，因为那部分可能在版本之间变化。</li></ul>
+<ul class="bullets"><li>上传内容在一个新建的临时文件夹中保存为 <code>upload.pdf</code>（或 <code>.docx</code> 等）。客户端发送的文件名从不用作路径，即使转换失败，该文件夹也会被删除。</li><li>传给 <code>preview()</code> 的字节上限与上传上限相同，另加页数上限和返回 SVG 的大小上限，这样普通请求会保持较小。但这不是读取文件时的内存上限，请同时为进程或容器设置内存上限。</li><li><code>run_in_executor(pool, …)</code> 把转换交给四个线程之一，让事件循环去处理其他请求。</li><li><code>http_error()</code> 查看异常类型和消息的开头，这两者是稳定的；它不依赖消息的其余部分，因为那部分可能在版本之间变化。</li></ul>
 <h2 id="run">运行</h2>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">uvicorn</span> app:app <span class="hl-o">--port</span> 8000
 <span class="hl-f">curl</span> <span class="hl-o">-F</span> file=@slides.pptx http://localhost:8000/preview</code></pre></div>

@@ -42,6 +42,58 @@ pub(super) fn load_document_bytes(
     max_stream_bytes: u64,
     max_input_bytes: u64,
 ) -> Result<(Document, Vec<String>)> {
+    let (mut document, warnings) = load_repaired(bytes, max_stream_bytes, max_input_bytes)?;
+    resolve_stream_filters(&mut document);
+    Ok((document, warnings))
+}
+
+/// Put the filters of streams and their parameters in place of references to
+/// them. The standard allows references there, and lopdf does not follow
+/// them: such a page came out blank.
+fn resolve_stream_filters(document: &mut Document) {
+    const KEYS: [&[u8]; 2] = [b"Filter", b"DecodeParms"];
+    let refers = |object: &Object| match object {
+        Object::Reference(_) => true,
+        Object::Array(items) => items.iter().any(|item| item.as_reference().is_ok()),
+        _ => false,
+    };
+    let follow = |object: &Object| {
+        document
+            .dereference(object)
+            .map_or(Object::Null, |(_, value)| value.clone())
+    };
+    let mut resolved = Vec::new();
+    for (id, object) in &document.objects {
+        let Ok(stream) = object.as_stream() else {
+            continue;
+        };
+        for key in KEYS {
+            let Some(value) = stream.dict.get(key).ok().filter(|value| refers(value)) else {
+                continue;
+            };
+            let value = match follow(value) {
+                Object::Array(items) => Object::Array(items.iter().map(follow).collect()),
+                value => value,
+            };
+            resolved.push((*id, key, value));
+        }
+    }
+    for (id, key, value) in resolved {
+        if let Some(Object::Stream(stream)) = document.objects.get_mut(&id) {
+            if value.is_null() {
+                stream.dict.remove(key);
+            } else {
+                stream.dict.set(key, value);
+            }
+        }
+    }
+}
+
+fn load_repaired(
+    bytes: &[u8],
+    max_stream_bytes: u64,
+    max_input_bytes: u64,
+) -> Result<(Document, Vec<String>)> {
     if bytes.len() as u64 > max_input_bytes {
         return Err(Error::LimitExceeded(format!(
             "PDF input exceeds maximum limit of {max_input_bytes} bytes"
@@ -54,6 +106,13 @@ pub(super) fn load_document_bytes(
     let (mut document, warning, loaded_bytes) =
         load_with_cross_reference_recovery(bytes, &options)?;
     let mut warnings = warning.into_iter().collect::<Vec<_>>();
+    let missing = missing_page_nodes(&document);
+    if missing > 0 {
+        warnings.push(format!(
+            "PDF page tree names {missing} object{} that the file does not have; the pages are missing",
+            if missing == 1 { "" } else { "s" }
+        ));
+    }
     if document.was_encrypted() {
         undo_identity_crypt_filters(bytes, &mut document, &options);
     }
@@ -642,7 +701,7 @@ fn last_startxref(bytes: &[u8]) -> Option<usize> {
 /// reference leads nowhere: the signs of a table with wrong offsets.
 fn pages_are_unreadable(document: &Document) -> bool {
     let pages = document.get_pages();
-    if pages.is_empty() {
+    if pages.is_empty() || missing_page_nodes(document) > 0 {
         return true;
     }
     pages.values().any(|page_id| {
@@ -661,6 +720,45 @@ fn pages_are_unreadable(document: &Document) -> bool {
             .iter()
             .any(|id| document.get_object(*id).is_err())
     })
+}
+
+/// How many entries of the page tree name an object that is not there. The
+/// pages under them are left out of [`Document::get_pages`].
+fn missing_page_nodes(document: &Document) -> usize {
+    let kids = |node: &Dictionary| -> Vec<ObjectId> {
+        node.get(b"Kids")
+            .and_then(|kids| document.dereference(kids))
+            .ok()
+            .and_then(|(_, kids)| kids.as_array().ok())
+            .map(|kids| {
+                kids.iter()
+                    .filter_map(|kid| kid.as_reference().ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let Some(root) = document
+        .catalog()
+        .ok()
+        .and_then(|catalog| catalog.get(b"Pages").ok())
+        .and_then(|pages| document.dereference(pages).ok())
+        .and_then(|(_, pages)| pages.as_dict().ok())
+    else {
+        return 0;
+    };
+    let mut waiting = kids(root);
+    let mut seen = std::collections::HashSet::new();
+    let mut missing = 0;
+    while let Some(id) = waiting.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        match document.get_dictionary(id) {
+            Ok(node) => waiting.extend(kids(node)),
+            Err(_) => missing += 1,
+        }
+    }
+    missing
 }
 
 /// Append a conforming cross-reference section describing every indirect
@@ -769,25 +867,39 @@ fn skip_whitespace_back(bytes: &[u8], position: usize) -> Option<usize> {
 
 /// Find the object number of the document catalog.
 fn find_catalog(bytes: &[u8], offsets: &HashMap<u32, (u16, usize)>) -> Option<u32> {
-    let Some(marker) = find(bytes, b"/Catalog") else {
-        // A catalog without its /Type is still named by the trailer's /Root
-        // (the last one, as an incremental update's trailer comes last),
-        // which PDF viewers fall back to.
-        return bytes
-            .windows(b"/Root".len())
-            .enumerate()
-            .filter(|(_, window)| *window == b"/Root")
-            .filter_map(|(position, _)| parse_reference(&bytes[position + b"/Root".len()..]))
-            .map(|(number, _)| number)
-            .rfind(|number| offsets.contains_key(number));
-    };
-    // The catalog belongs to the object with the greatest offset at or before
-    // the `/Catalog` name.
-    offsets
-        .iter()
-        .filter(|(_, (_, offset))| *offset <= marker)
-        .max_by_key(|(_, (_, offset))| *offset)
-        .map(|(number, _)| *number)
+    // The object around a `/Catalog` name is the one with the greatest
+    // offset before it, unless that one has ended: then the name is in an
+    // earlier revision of an object, which `offsets` does not list. The last
+    // catalog is the newest.
+    let mut end = bytes.len();
+    while let Some(marker) = rfind(&bytes[..end], b"/Catalog") {
+        let around = offsets
+            .iter()
+            .filter(|(_, (_, offset))| *offset <= marker)
+            .max_by_key(|(_, (_, offset))| *offset);
+        if let Some((number, (_, offset))) = around
+            && find(&bytes[*offset..marker], b"endobj").is_none()
+        {
+            return Some(*number);
+        }
+        end = marker;
+    }
+    // A catalog without its /Type is still named by the trailer's /Root
+    // (the last one, as an incremental update's trailer comes last), which
+    // PDF viewers fall back to.
+    bytes
+        .windows(b"/Root".len())
+        .enumerate()
+        .filter(|(_, window)| *window == b"/Root")
+        .filter_map(|(position, _)| parse_reference(&bytes[position + b"/Root".len()..]))
+        .map(|(number, _)| number)
+        .rfind(|number| offsets.contains_key(number))
+}
+
+fn rfind(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .rposition(|window| window == needle)
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {

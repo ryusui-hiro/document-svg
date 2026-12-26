@@ -17,6 +17,13 @@ dependency inventory. Original copyright/trademark notices and permission are in
 [licenses/Adobe-Core14-AFM.txt](licenses/Adobe-Core14-AFM.txt) and the notice bundle.
 The source is [tc-font-core14-afms](https://github.com/tecnickcom/tc-font-core14-afms/tree/0675784d24b28a55c607cad6b74596ce19ce333c).
 
+## CJK character collections
+
+`src/pdf/cid_tables` rearranges the CID and character columns of `cid2code.txt` in
+Adobe's [CMap Resources](https://github.com/adobe-type-tools/cmap-resources/tree/f5cf3bca7fdfeaceb77aa82847e974f2306c20b4)
+(Copyright 1990-2023 Adobe, BSD-3-Clause). The licence is in
+[licenses/Adobe-CMap-Resources.txt](licenses/Adobe-CMap-Resources.txt) and the notice bundle.
+
 ## E57 reference test data
 
 `tests/fixtures/sample_e57_bunny.e57` is the `BunnyDouble.e57` XYZ reference file

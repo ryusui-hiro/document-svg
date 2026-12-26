@@ -146,6 +146,6 @@ SVG には文書が使うフォントの名前（Arial や游ゴシックなど�
 ## 関連ページ {#related}
 
 - [変換レポートの読み方](reports.md): 警告のあるページに確認の印を付けます。
-- [document-svg の仕組み](concepts.md#tiers): A、B、C の評価の意味。
+- [document-svg の仕組み](concepts.md#tiers): A、B、C、D の評価の意味。
 - [対応フォーマット](https://ryusui-hiro.github.io/document-svg/formats.html): すべてのフォーマットとその評価。検索もできます。
 - [よくある質問](faq.md#fonts): テキストの見た目が少し違うことがある理由。

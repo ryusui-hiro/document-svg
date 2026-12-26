@@ -1,9 +1,9 @@
 {
   "tiers": {
     "A": {
-      "en": "Faithful: drawn straight from the file's own contents. Nothing is guessed.",
-      "ja": "忠実: ファイルの中身をそのまま描きます。推測は入りません。",
-      "zh": "忠实：直接按文件内容绘制，不做任何猜测。"
+      "en": "Drawn: the file's own contents are drawn, without guessing. What is left out is in each format's description.",
+      "ja": "描画: ファイルの中身をもとに描きます。推測は入りません。描かない部分は、各形式の説明に書いてあります。",
+      "zh": "绘制：按文件本身的内容绘制，不做猜测。没有绘制的部分写在各格式的说明里。"
     },
     "B": {
       "en": "Traced: outlines are traced from pixels, so shapes are close but not exact.",
@@ -14,6 +14,11 @@
       "en": "Rebuilt: structure such as tables or connections is inferred from the drawing. Check the result.",
       "ja": "組み立て直し: 表やつながりなどの構造を、図から推測して作ります。結果を確認してください。",
       "zh": "重建：从图形推断表格或连线等结构，请检查结果。"
+    },
+    "D": {
+      "en": "Summary only: names, counts or header details are listed. The drawing, text or values themselves are not shown.",
+      "ja": "概要のみ: 名前、件数、ヘッダーの情報だけを一覧にします。図面、本文、値そのものは表示しません。",
+      "zh": "仅概要：只列出名称、数量或文件头信息，不显示图形、正文或数值本身。"
     }
   },
   "categories": [
@@ -60,7 +65,7 @@
         },
         {
           "ext": ".xdp / .xdp.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -109,7 +114,7 @@
         },
         {
           "ext": ".aasx",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -120,7 +125,7 @@
         },
         {
           "ext": ".b2mml / .b2mml.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -131,7 +136,7 @@
         },
         {
           "ext": ".jdf / .jdf.xml / .jmf / .xjdf",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -453,7 +458,7 @@
         },
         {
           "ext": ".pages / .numbers / .key",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -464,7 +469,7 @@
         },
         {
           "ext": ".accdb / .accde / .accdr / .mdb / .mde / .mda / .mdt / .accdt / .ade",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -571,7 +576,7 @@
         },
         {
           "ext": ".tmx / .tmx.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -582,7 +587,7 @@
         },
         {
           "ext": ".tbx / .tbx.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -593,7 +598,7 @@
         },
         {
           "ext": ".idml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -604,7 +609,7 @@
         },
         {
           "ext": ".xpdl / .xpdl.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -615,7 +620,7 @@
         },
         {
           "ext": ".onix / .onix.xml / .onix3",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -626,7 +631,7 @@
         },
         {
           "ext": ".cda / .cda.xml / .ccd.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -637,7 +642,7 @@
         },
         {
           "ext": ".abw",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -648,7 +653,7 @@
         },
         {
           "ext": ".fo / .xslfo / .xsl-fo.xml / .fo.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -814,7 +819,7 @@
         {
           "ext": ".vsd / .vss / .vst / .vsw",
           "keywords": ["Visio"],
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": "vsd",
           "note": {
@@ -835,7 +840,7 @@
       "items": [
         {
           "ext": ".landxml / .landxml.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -846,7 +851,7 @@
         },
         {
           "ext": ".bcfzip",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -890,7 +895,7 @@
         },
         {
           "ext": ".scad",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -912,7 +917,7 @@
         },
         {
           "ext": ".plmxml / .plm.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1237,7 +1242,7 @@
         },
         {
           "ext": ".sat",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1248,7 +1253,7 @@
         },
         {
           "ext": ".stepxml / .stpx / .step.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1259,7 +1264,7 @@
         },
         {
           "ext": ".qif / .qif.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1270,7 +1275,7 @@
         },
         {
           "ext": ".dwg",
-          "forward": "A (AC1009 only)",
+          "forward": "D (AC1009: A)",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1281,7 +1286,7 @@
         },
         {
           "ext": ".3dm",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1292,7 +1297,7 @@
         },
         {
           "ext": ".3dxml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1455,7 +1460,7 @@
         },
         {
           "ext": ".op2",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1466,7 +1471,7 @@
         },
         {
           "ext": ".jt",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1477,7 +1482,7 @@
         },
         {
           "ext": ".ipc2581 / .ipc-2581 / .cvg",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1510,7 +1515,7 @@
         },
         {
           "ext": ".gbxml / .gbxml.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1521,7 +1526,7 @@
         },
         {
           "ext": ".idf / .energyplus.idf",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1532,7 +1537,7 @@
         },
         {
           "ext": ".epw / .energyplus.epw",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1543,7 +1548,7 @@
         },
         {
           "ext": ".rnx / .rinex / .obs / .nav / .gnav",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1619,7 +1624,7 @@
         },
         {
           "ext": ".ubl / .ubl.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1685,7 +1690,7 @@
         },
         {
           "ext": ".premis / .premis.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1696,7 +1701,7 @@
         },
         {
           "ext": ".cml / .cml.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -1949,7 +1954,7 @@
         },
         {
           "ext": ".h5 / .hdf5 / .hdf / .h5part / .cgns",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2092,7 +2097,7 @@
         },
         {
           "ext": ".k8s.yaml / .k8s.yml / .kubernetes.yaml / .kube.yaml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2125,7 +2130,7 @@
         },
         {
           "ext": "junit.xml / test-results.xml / test-report.xml / TEST-*.xml / .junit.xml / .junit-report.xml / .test-results.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2136,7 +2141,7 @@
         },
         {
           "ext": ".sarif / .sarif.json",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2257,7 +2262,7 @@
         },
         {
           "ext": ".cloudevent.json / .cloud-event.json / .cloudevents.json / .ce.json / .cloudevent / .cloudevents",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2268,7 +2273,7 @@
         },
         {
           "ext": ".fhir.json / .fhirjson / .fhir / .bundle.fhir.json / .fhir-bundle.json",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2290,7 +2295,7 @@
         },
         {
           "ext": ".otlp.json / .otlp-json / .otel.json / .otlp.trace.json / .otlp.metrics.json / .otlp.logs.json",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2312,7 +2317,7 @@
         },
         {
           "ext": ".jsonapi / .json-api.json / .jsonapi.json",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2345,7 +2350,7 @@
         },
         {
           "ext": ".openlabel.json / .openlabel / .open-label.json",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2356,7 +2361,7 @@
         },
         {
           "ext": ".cityjson / .city.json / .cityjson.json",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2367,7 +2372,7 @@
         },
         {
           "ext": ".stix.json / .stix-json / .stix",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2378,7 +2383,7 @@
         },
         {
           "ext": ".crg / .opencrg",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2389,7 +2394,7 @@
         },
         {
           "ext": ".taxii.json / .taxii-json / .taxii",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2400,7 +2405,7 @@
         },
         {
           "ext": ".wsdl / .wsdl.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2898,7 +2903,7 @@
         },
         {
           "ext": ".fhir.xml / .fhirxml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2909,7 +2914,7 @@
         },
         {
           "ext": ".oaipmh / .oai-pmh / .oai.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2920,7 +2925,7 @@
         },
         {
           "ext": ".iso20022.xml / .pain.xml / .pacs.xml / .camt.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2931,7 +2936,7 @@
         },
         {
           "ext": ".sbml / .sbml.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2942,7 +2947,7 @@
         },
         {
           "ext": ".cellml / .cellml.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2953,7 +2958,7 @@
         },
         {
           "ext": ".xmlocel / .ocel.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2964,7 +2969,7 @@
         },
         {
           "ext": ".nml / .neuroml / .neuroml.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2975,7 +2980,7 @@
         },
         {
           "ext": ".biopax / .biopax.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2986,7 +2991,7 @@
         },
         {
           "ext": ".xsd / .xsd.xml / .schema.xsd",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
@@ -2997,7 +3002,7 @@
         },
         {
           "ext": ".xsl / .xslt / .xsl.xml",
-          "forward": "A",
+          "forward": "D",
           "reverse": null,
           "sample": null,
           "note": {
