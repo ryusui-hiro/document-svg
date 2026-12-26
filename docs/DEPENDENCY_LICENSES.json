@@ -5859,7 +5859,7 @@
     }
   ],
   "lockfiles": {
-    "Cargo.lock": "9e1077cd5d336fb7b500a88b71b68d98a698d8a5aa48abd001498b4d5e063ada",
-    "bindings/node/package-lock.json": "9d9c993baa1eb75b4980bfe74758cb7f02a1a5d7369770e369ecc68400a09cd0"
+    "Cargo.lock": "f513619c93f7ca7bac0c41af7212adcc4f7296fc31f54e5aa566ca20346a646a",
+    "bindings/node/package-lock.json": "39f8150f4236a16b24b8a9b8bfe7ef2fce3f942749137406abefacf591850e35"
   }
 }
