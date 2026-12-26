@@ -109,8 +109,8 @@ const LONG_CELL_TEXT_BYTES: usize = 1024;
 /// Excel allows 255 characters in a number format; a longer one is not used,
 /// as every cell that has it reads all of it.
 const MAX_FORMAT_CODE_CHARACTERS: usize = 255;
-/// What the formats of one sheet may add to its texts.
-const MAX_FORMAT_TEXT_BYTES: usize = 32 << 20;
+/// The texts that the formats of one sheet may build.
+const MAX_FORMAT_TEXT_BYTES: usize = 64 << 20;
 /// Lines and runs of one cell that are drawn as elements of their own. The
 /// lines after these that lie outside the cell, and the runs after these, are
 /// joined into one: a cell may have one of either per character.
@@ -3946,31 +3946,38 @@ fn show_formatted_texts(sheet: &mut Sheet, styles: &Styles) {
     // take the address of one.
     let mut shown = HashMap::<(*const u8, u32), (Arc<str>, Arc<str>)>::new();
     let mut long_texts = HashSet::<Arc<str>>::new();
-    // What the formats added: a short one can say a text 255 times.
-    let mut added = 0usize;
+    // All text built, also what turns out to be there already: a sheet can
+    // have thousands of formats, and each can say a text 255 times.
+    let mut built = 0usize;
+    let mut changing = HashMap::<u32, bool>::new();
+    let probe = Arc::<str>::from("x");
     let mut plain = 0usize;
     for cell in sheet.cells.values_mut() {
         if !matches!(cell.data_type, "s" | "str" | "inlineStr") || cell.value.is_empty() {
             continue;
         }
         let style = styles.cell_style(cell.style_id);
+        let changes = *changing
+            .entry(style.number_format_id)
+            .or_insert_with(|| styles.format_shared_text(&probe, style) != probe);
+        if !changes {
+            continue;
+        }
         let key = (cell.value.as_ptr(), style.number_format_id);
         if let Some((_, text)) = shown.get(&key) {
             cell.value = Arc::clone(text);
             continue;
         }
-        if added > MAX_FORMAT_TEXT_BYTES {
+        if built > MAX_FORMAT_TEXT_BYTES {
             plain += 1;
             continue;
         }
         let mut text = styles.format_shared_text(&cell.value, style);
-        if text.len() > LONG_CELL_TEXT_BYTES
-            && let Some(same) = long_texts.get(&text)
-        {
-            text = Arc::clone(same);
-        } else if !Arc::ptr_eq(&text, &cell.value) {
-            added += text.len().saturating_sub(cell.value.len());
-            if text.len() > LONG_CELL_TEXT_BYTES {
+        built += text.len();
+        if text.len() > LONG_CELL_TEXT_BYTES {
+            if let Some(same) = long_texts.get(&text) {
+                text = Arc::clone(same);
+            } else {
                 long_texts.insert(Arc::clone(&text));
             }
         }

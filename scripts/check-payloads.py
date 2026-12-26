@@ -157,7 +157,7 @@ def gif_rest(data):
 
     if len(data) < 13:
         return 0
-    offset, hidden = 13 + table(data[10]), 0
+    offset, hidden, seen = 13 + table(data[10]), 0, {}
     while offset < len(data):
         kind = data[offset]
         if kind == 0x3B:
@@ -166,7 +166,9 @@ def gif_rest(data):
             label = data[offset + 1]
             name = data[offset + 3:offset + 14] if label == 0xFF else bytes([label])
             offset, size = blocks(offset + 2)
-            hidden += size if size > GIF_EXTENSIONS.get(name, 0) else 0
+            # A frame has a control extension of its own; the others come once.
+            seen[name] = size if name == b'\xf9' else seen.get(name, 0) + size
+            hidden += size if seen[name] > GIF_EXTENSIONS.get(name, 0) else 0
         elif kind == 0x2C and offset + 10 < len(data):
             offset, _ = blocks(offset + 11 + table(data[offset + 9]))
         else:

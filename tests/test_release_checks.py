@@ -83,6 +83,7 @@ SECRET = bytes(range(1, 256)) * 1200  # stands for an encrypted program
     (JPEG + SECRET + b"\xff\xd9", False, "not drawn"),
     (GIF + SECRET, False, "not drawn"),
     (JPEG[:2] + b"\xff\xfe\xff\xff" + SECRET[:65533] + JPEG[2:], False, "not drawn"),
+    (GIF[:13] + (b"\x21\x01" + (b"\xff" + SECRET[:255]) * 15 + b"\0") * 60 + GIF[13:], False, "not drawn"),
     (GIF[:13] + b"\x21\xf9" + (b"\xff" + SECRET[:255]) * 900 + b"\0" + GIF[13:], False, "not drawn"),
 ])
 def test_ways_around_the_checks_are_closed(content, svg_file, said):

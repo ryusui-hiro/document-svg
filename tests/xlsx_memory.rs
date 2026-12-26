@@ -319,3 +319,34 @@ fn texts_that_a_format_repeats_are_bounded() {
         converted.report.warnings
     );
 }
+
+/// Each cell shows one shared text by a format of its own, so none of the
+/// results can be shared.
+#[test]
+fn texts_shown_by_thousands_of_formats_are_bounded() {
+    let numbers = 1..=3000;
+    let formats = numbers
+        .clone()
+        .map(|n| format!(r#"<numFmt numFmtId="{}" formatCode="@{n}"/>"#, n + 200))
+        .collect::<String>();
+    let cells = numbers
+        .clone()
+        .map(|n| format!(r#"<xf fontId="0" numFmtId="{}"/>"#, n + 200))
+        .collect::<String>();
+    let styles = STYLES
+        .replace("<fonts", &format!("<numFmts>{formats}</numFmts><fonts"))
+        .replace("</cellXfs>", &format!("{cells}</cellXfs>"));
+    let rows = numbers
+        .map(|n| format!(r#"<row r="{n}"><c t="s" s="{}"><v>0</v></c></row>"#, n + 1))
+        .collect::<String>();
+    let converted = convert_styled(&styles, &plain(LONGEST - 10), &[&rows]).unwrap();
+    assert!(
+        converted
+            .report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("show the text itself")),
+        "{:?}",
+        converted.report.warnings
+    );
+}
