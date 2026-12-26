@@ -1,0 +1,498 @@
+//! A run of Word text: what the page IR has a field for, and what it does
+//! not (`w:highlight`, `w:shd`, `w:bdr`, `w:em`, `w:spacing`, `w:w`).
+
+use std::ops::{Deref, DerefMut};
+
+use quick_xml::events::BytesStart;
+
+use super::layout::NoteReference;
+use super::styles::{ParagraphStyle, Styles, shading_fill};
+use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
+use crate::ir::{Paint, TextRun};
+use crate::ooxml::font_metrics::{FontMetrics, line_of, with_fallback};
+use crate::ooxml::pptx::Theme;
+use crate::ooxml::{attribute, color_from_hex, parse_f64};
+
+/// The fonts of a document that names none.
+const DEFAULT_FONTS: &str = "Calibri, Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif";
+
+/// `<w:rFonts>`: the font of Latin letters and the one of Japanese, by name
+/// or, as DrawingML writes it, by its place in the theme (`+mn-lt`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Fonts {
+    pub(super) latin: Option<String>,
+    pub(super) east_asian: Option<String>,
+}
+
+impl Fonts {
+    pub(super) fn read(start: &BytesStart<'_>) -> Self {
+        let named = |theme: &[u8], name: &[u8]| {
+            attribute(start, theme)
+                .map(|place| {
+                    let part = if place.starts_with("major") {
+                        "+mj"
+                    } else {
+                        "+mn"
+                    };
+                    let script = if place.ends_with("EastAsia") {
+                        "ea"
+                    } else {
+                        "lt"
+                    };
+                    format!("{part}-{script}")
+                })
+                .or_else(|| attribute(start, name))
+                .filter(|name| !name.trim().is_empty())
+        };
+        let latin = named(b"asciiTheme", b"ascii").or_else(|| named(b"hAnsiTheme", b"hAnsi"));
+        let east_asian = named(b"eastAsiaTheme", b"eastAsia");
+        Self {
+            latin: latin.or_else(|| {
+                // A font for other scripts alone is better than none.
+                east_asian
+                    .is_none()
+                    .then(|| named(b"cstheme", b"cs"))
+                    .flatten()
+            }),
+            east_asian,
+        }
+    }
+
+    pub(super) fn merge(&mut self, other: &Self) {
+        if other.latin.is_some() {
+            self.latin.clone_from(&other.latin);
+        }
+        if other.east_asian.is_some() {
+            self.east_asian.clone_from(&other.east_asian);
+        }
+    }
+
+    /// The names with those of the theme put in.
+    pub(super) fn settled(&self, theme: &Theme) -> Self {
+        let name = |font: &Option<String>| {
+            let font = font.as_deref()?;
+            let named = match font {
+                "+mj-lt" => &theme.major_font,
+                "+mn-lt" => &theme.minor_font,
+                "+mj-ea" => &theme.major_east_asian_font,
+                "+mn-ea" => &theme.minor_east_asian_font,
+                _ => return Some(font.to_owned()),
+            };
+            (!named.is_empty()).then(|| named.clone())
+        };
+        Self {
+            latin: name(&self.latin),
+            east_asian: name(&self.east_asian),
+        }
+    }
+
+    /// The font stack for a browser: the Latin font, then the Japanese one
+    /// and others of its kind.
+    pub(super) fn stack(&self) -> String {
+        match (&self.latin, &self.east_asian) {
+            (None, None) => DEFAULT_FONTS.into(),
+            (Some(latin), None) => with_fallback(latin),
+            (None, Some(east_asian)) => with_fallback(east_asian),
+            (Some(latin), Some(east_asian)) if latin.eq_ignore_ascii_case(east_asian) => {
+                with_fallback(latin)
+            }
+            (Some(latin), Some(east_asian)) => {
+                format!("{latin}, {}", with_fallback(east_asian))
+            }
+        }
+    }
+}
+
+/// `<w:em>`: the mark over or under each character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Emphasis {
+    pub(super) mark: char,
+    pub(super) below: bool,
+}
+
+/// What the page IR has no field for. Every property is `None` where the
+/// file says nothing, and `Some(None)` where it takes an inherited one off.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Look {
+    pub(super) highlight: Option<Option<String>>,
+    pub(super) shading: Option<Option<String>>,
+    pub(super) border: Option<Option<BorderLine>>,
+    pub(super) emphasis: Option<Option<Emphasis>>,
+    /// `<w:spacing>`: points added after each character.
+    pub(super) spacing: Option<f64>,
+    /// `<w:w>`: the width of the characters, 1 for as they are.
+    pub(super) scale: Option<f64>,
+    /// `<w:position>`: how far the text is raised, in points.
+    pub(super) raised: Option<f64>,
+}
+
+impl Look {
+    pub(super) fn merge(&mut self, other: &Self) {
+        macro_rules! inherit {
+            ($($field:ident),*) => {
+                $(if other.$field.is_some() {
+                    self.$field.clone_from(&other.$field);
+                })*
+            };
+        }
+        inherit!(highlight, shading, border, emphasis, spacing, scale, raised);
+    }
+
+    /// Reads a child of `<w:rPr>`. Returns whether it is one of these.
+    pub(super) fn apply(&mut self, start: &BytesStart<'_>, name: &str) -> bool {
+        let value = || attribute(start, b"val").unwrap_or_default();
+        match name {
+            "highlight" => self.highlight = Some(highlight_color(&value())),
+            "shd" => self.shading = Some(shading_fill(start)),
+            "bdr" => self.border = Some(border_line(start)),
+            "em" => {
+                self.emphasis = Some(match value().as_str() {
+                    "dot" => Some(Emphasis {
+                        mark: '・',
+                        below: false,
+                    }),
+                    "comma" => Some(Emphasis {
+                        mark: '﹅',
+                        below: false,
+                    }),
+                    "circle" => Some(Emphasis {
+                        mark: '◦',
+                        below: false,
+                    }),
+                    "underDot" => Some(Emphasis {
+                        mark: '・',
+                        below: true,
+                    }),
+                    _ => None,
+                });
+            }
+            "spacing" => {
+                self.spacing = Some(
+                    (parse_f64(attribute(start, b"val"), 0.0) / TWIPS_PER_POINT)
+                        .clamp(-79.0, 1_584.0),
+                );
+            }
+            "w" => {
+                let percent = value()
+                    .trim_end_matches('%')
+                    .parse::<f64>()
+                    .unwrap_or(100.0);
+                self.scale = Some((percent / 100.0).clamp(0.01, 6.0));
+            }
+            "position" => {
+                self.raised =
+                    Some((parse_f64(attribute(start, b"val"), 0.0) / 2.0).clamp(-1_584.0, 1_584.0));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The colour behind the text: a highlight covers the shading.
+    pub(super) fn background(&self) -> Option<&str> {
+        self.highlight
+            .as_ref()
+            .and_then(Option::as_deref)
+            .or_else(|| self.shading.as_ref().and_then(Option::as_deref))
+    }
+}
+
+/// `ST_HighlightColor`, the sixteen colours of the pen in Word.
+fn highlight_color(name: &str) -> Option<String> {
+    Some(
+        match name {
+            "black" => "#000000",
+            "blue" => "#0000FF",
+            "cyan" => "#00FFFF",
+            "darkBlue" => "#000080",
+            "darkCyan" => "#008080",
+            "darkGray" => "#808080",
+            "darkGreen" => "#008000",
+            "darkMagenta" => "#800080",
+            "darkRed" => "#800000",
+            "darkYellow" => "#808000",
+            "green" => "#00FF00",
+            "lightGray" => "#C0C0C0",
+            "magenta" => "#FF00FF",
+            "red" => "#FF0000",
+            "white" => "#FFFFFF",
+            "yellow" => "#FFFF00",
+            _ => return None,
+        }
+        .into(),
+    )
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Run {
+    run: TextRun,
+    pub(super) fonts: Fonts,
+    pub(super) look: Look,
+    /// The text names no colour: it is black, or white on a dark ground.
+    pub(super) automatic_color: bool,
+    pub(super) hidden: bool,
+    pub(super) capitals: bool,
+    /// `<w:eastAsianLayout w:vert="1">`: 縦中横, the run set horizontally in
+    /// one em of vertical text.
+    pub(super) horizontal_in_vertical: bool,
+    /// The run stands for an object: its place in the paragraph's list, and
+    /// its width.
+    pub(super) object: Option<(usize, f64)>,
+    /// What the section's character grid adds to full-width characters.
+    pub(super) grid_space: f64,
+    /// Punctuation next to punctuation in the run is set closer.
+    pub(super) compressed: bool,
+    /// How much wider than its own width the run is set on its line.
+    pub(super) stretch: Option<f64>,
+    /// The run is the number of this note.
+    pub(super) note: Option<NoteReference>,
+    vertical_alignment: VerticalAlignment,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum VerticalAlignment {
+    #[default]
+    Baseline,
+    Superscript,
+    Subscript,
+}
+
+impl Deref for Run {
+    type Target = TextRun;
+
+    fn deref(&self) -> &TextRun {
+        &self.run
+    }
+}
+
+impl DerefMut for Run {
+    fn deref_mut(&mut self) -> &mut TextRun {
+        &mut self.run
+    }
+}
+
+impl Run {
+    /// A run of `style`, a paragraph's or a character's, over the document's
+    /// defaults.
+    pub(super) fn of(styles: &Styles, style: &ParagraphStyle) -> Self {
+        let mut run = Self {
+            automatic_color: true,
+            ..Self::default()
+        };
+        run.fill = Paint::solid("#000000");
+        run.font_size = 11.0;
+        run.apply_style(&styles.default);
+        run.apply_style(style);
+        run
+    }
+
+    pub(super) fn apply_style(&mut self, style: &ParagraphStyle) {
+        self.fonts.merge(&style.fonts);
+        self.look.merge(&style.look);
+        if let Some(font_size) = style.font_size {
+            self.font_size = font_size;
+        }
+        if let Some(bold) = style.bold {
+            self.bold = bold;
+        }
+        if let Some(italic) = style.italic {
+            self.italic = italic;
+        }
+        if let Some(underline) = style.underline {
+            self.underline = underline;
+        }
+        if let Some(strike) = style.strike {
+            self.line_through = strike;
+        }
+        if let Some(color) = &style.color {
+            self.automatic_color = color.is_none();
+            self.fill = Paint::solid(color.as_deref().unwrap_or("#000000"));
+        }
+        if let Some(hidden) = style.hidden {
+            self.hidden = hidden;
+        }
+        if let Some(capitals) = style.caps {
+            self.capitals = capitals;
+        }
+        if let Some(alignment) = &style.vertical_alignment {
+            self.set_vertical_alignment(alignment);
+        }
+    }
+
+    pub(super) fn set_vertical_alignment(&mut self, alignment: &str) {
+        self.vertical_alignment = match alignment {
+            "superscript" => VerticalAlignment::Superscript,
+            "subscript" => VerticalAlignment::Subscript,
+            _ => VerticalAlignment::Baseline,
+        };
+    }
+
+    /// Applies a child of the run's `<w:rPr>`.
+    pub(super) fn apply(&mut self, start: &BytesStart<'_>, name: &str) {
+        match name {
+            "rFonts" => self.fonts.merge(&Fonts::read(start)),
+            "sz" => {
+                self.font_size =
+                    (parse_f64(attribute(start, b"val"), 22.0) / 2.0).clamp(0.5, 1_638.0);
+            }
+            "b" => self.bold = toggle_value(start),
+            "i" => self.italic = toggle_value(start),
+            "u" => self.underline = underline_value(start),
+            "strike" | "dstrike" => self.line_through = toggle_value(start),
+            "vertAlign" => {
+                self.set_vertical_alignment(&attribute(start, b"val").unwrap_or_default());
+            }
+            "color" => {
+                if let Some(value) = attribute(start, b"val") {
+                    self.automatic_color = value == "auto";
+                    self.fill = Paint::solid(if self.automatic_color {
+                        "#000000".into()
+                    } else {
+                        color_from_hex(&value, "#000000")
+                    });
+                }
+            }
+            "vanish" => self.hidden = toggle_value(start),
+            "caps" | "smallCaps" => self.capitals = toggle_value(start),
+            "eastAsianLayout" => {
+                // Word turns the run 90° to the left, and ignores `vert` on a
+                // run that `combine` sets in two lines ([MS-OI29500] on
+                // §17.3.2.10).
+                let on = |key: &[u8]| {
+                    attribute(start, key)
+                        .is_some_and(|value| !matches!(value.as_str(), "0" | "false" | "off"))
+                };
+                self.horizontal_in_vertical = on(b"vert") && !on(b"combine");
+            }
+            _ => {
+                self.look.apply(start, name);
+            }
+        }
+    }
+
+    /// Puts what the properties ask for into the IR's fields, once all of
+    /// them are known.
+    pub(super) fn settle(&mut self, theme: &Theme) {
+        self.fonts = self.fonts.settled(theme);
+        self.font_family = self.fonts.stack();
+        let size = self.font_size;
+        match std::mem::take(&mut self.vertical_alignment) {
+            VerticalAlignment::Baseline => {}
+            VerticalAlignment::Superscript => {
+                self.raise(0.65);
+            }
+            VerticalAlignment::Subscript => {
+                self.font_size *= 0.65;
+                self.baseline_shift -= size * 0.12;
+            }
+        }
+        if let Some(raised) = self.look.raised.take() {
+            self.baseline_shift += raised;
+        }
+    }
+
+    /// The same formatting with other text.
+    pub(super) fn with_text(&self, text: impl Into<String>) -> Self {
+        let mut run = Self {
+            run: TextRun {
+                text: String::new(),
+                ..self.run.clone()
+            },
+            fonts: self.fonts.clone(),
+            look: self.look.clone(),
+            note: self.note.clone(),
+            ..*self
+        };
+        run.text = text.into();
+        run
+    }
+
+    pub(super) fn into_text_run(self) -> TextRun {
+        self.run
+    }
+
+    pub(super) fn same_look(&self, other: &Self) -> bool {
+        self.font_family == other.font_family
+            && (self.font_size - other.font_size).abs() < 1e-9
+            && self.bold == other.bold
+            && self.italic == other.italic
+            && self.underline == other.underline
+            && self.line_through == other.line_through
+            && self.fill == other.fill
+            && (self.baseline_shift - other.baseline_shift).abs() < 1e-9
+            && self.look == other.look
+            && self.object.is_none()
+            && other.object.is_none()
+            && self.note == other.note
+    }
+
+    /// Makes the run a superscript, `scale` times as large.
+    pub(super) fn raise(&mut self, scale: f64) {
+        let size = self.font_size;
+        self.font_size *= scale;
+        self.baseline_shift += size * 0.35;
+    }
+
+    /// Measures the characters of the run.
+    pub(super) fn measure(&self) -> Measure {
+        Measure {
+            metrics: FontMetrics::of(&self.font_family).bold(self.bold),
+            size: self.font_size,
+            scale: self.look.scale.unwrap_or(1.0),
+            spacing: self.look.spacing.unwrap_or(0.0),
+        }
+    }
+
+    /// How tall a line of the run's text is, and how far below its top the
+    /// baseline sits. A run of Japanese is as tall as its Japanese font.
+    pub(super) fn line_height(&self, japanese: bool) -> (f64, f64) {
+        let font = if japanese {
+            self.fonts.east_asian.as_ref().or(self.fonts.latin.as_ref())
+        } else {
+            self.fonts.latin.as_ref().or(self.fonts.east_asian.as_ref())
+        };
+        let (height, ascent) = line_of(font.map_or("Calibri", String::as_str));
+        (self.font_size * height, self.font_size * ascent)
+    }
+}
+
+/// How wide the characters of a run are.
+#[derive(Clone, Copy)]
+pub(super) struct Measure {
+    metrics: FontMetrics,
+    size: f64,
+    scale: f64,
+    spacing: f64,
+}
+
+impl Measure {
+    pub(super) fn advance(&self, character: char) -> f64 {
+        let natural = self.size * self.metrics.advance(character) * self.scale;
+        if natural <= 0.0 {
+            0.0
+        } else {
+            (natural + self.spacing).max(0.0)
+        }
+    }
+
+    pub(super) fn text(&self, text: &str) -> f64 {
+        text.chars().map(|character| self.advance(character)).sum()
+    }
+
+    /// Whether another font would set the text at another width.
+    pub(super) fn is_particular(&self) -> bool {
+        self.metrics.is_proportional() || (self.scale - 1.0).abs() > 1e-6
+    }
+
+    pub(super) fn is_proportional(&self) -> bool {
+        self.metrics.is_proportional()
+    }
+
+    pub(super) fn fills_an_em(&self, character: char) -> bool {
+        self.metrics.advance(character) > 0.99
+    }
+
+    pub(super) fn is_spaced(&self) -> bool {
+        self.spacing.abs() > 1e-6
+    }
+}

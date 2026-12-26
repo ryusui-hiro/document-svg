@@ -7,7 +7,7 @@
   "elapsed_ms": 0,
   "input_bytes": 7374,
   "page_count": 2,
-  "largest_page_ir_bytes": 34464,
+  "largest_page_ir_bytes": 34908,
   "pages": [
     {
       "number": 1,
@@ -17,7 +17,7 @@
       "node_count": 13,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 8329
+      "estimated_ir_bytes": 8413
     },
     {
       "number": 2,
@@ -27,7 +27,7 @@
       "node_count": 52,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 34464
+      "estimated_ir_bytes": 34908
     }
   ],
   "warnings": []

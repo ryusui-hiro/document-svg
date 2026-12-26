@@ -209,13 +209,14 @@ fn a_combination_chart_draws_its_line_on_the_secondary_axis() {
             .starts_with("matrix(0 -1 1 0 ")
     );
     assert!(!svg.contains("not supported"));
-    // Each bar reaches its value on the left axis.
+    // Each bar reaches its value on the left axis, whose labels of 10 points
+    // stand 3.5 below their lines.
     let primary = ticks(svg, &format!("{PREFIX}-value-tick"), "y");
     assert_eq!(primary.first().unwrap().0, 0.0);
     assert!(primary.last().unwrap().0 > 115.0);
     let bar = numbers(&path_data(element(svg, &format!("{PREFIX}-bar-0-2"))));
     assert!(
-        (bar[1] - (position_of(&primary, 115.0) - 2.45)).abs() < 0.01,
+        (bar[1] - (position_of(&primary, 115.0) - 3.5)).abs() < 0.01,
         "{bar:?} {primary:?}"
     );
     // The line is measured on the right axis, in percent.
@@ -224,7 +225,7 @@ fn a_combination_chart_draws_its_line_on_the_secondary_axis() {
     let line = numbers(&path_data(element(svg, &format!("{PREFIX}-g2-line-0"))));
     let margin_top = position_of(&secondary, 31.0);
     assert!(
-        (line[1] - (margin_top - 2.45)).abs() < 0.01,
+        (line[1] - (margin_top - 3.5)).abs() < 0.01,
         "{line:?} {secondary:?}"
     );
     // Line points sit over the middle of each bar's category.

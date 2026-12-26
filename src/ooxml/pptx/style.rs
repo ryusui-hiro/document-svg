@@ -58,6 +58,16 @@ impl ShapeStyle {
 }
 
 impl StyleReference {
+    /// The entry `index` with `color` in place of `phClr`.
+    pub(super) fn new(index: usize, color: Option<(String, f64)>) -> Self {
+        let (color, opacity) = color.map_or((None, 1.0), |(color, opacity)| (Some(color), opacity));
+        Self {
+            index,
+            color,
+            opacity,
+        }
+    }
+
     pub(super) fn read(start: &BytesStart<'_>) -> Self {
         Self {
             index: parse_i64(attribute(start, b"idx"), 0).max(0) as usize,
@@ -136,6 +146,14 @@ pub(super) fn apply_shape_style(shape: &mut Shape, theme: &Theme) {
     }
 }
 
+/// The theme fill `reference` names, for something that is not a shape.
+pub(super) fn theme_paint(reference: &StyleReference, theme: &Theme) -> Paint {
+    let mut shape = Shape::default();
+    apply_theme_fill(&mut shape, reference, theme);
+    super::finalize_shape_gradient(&mut shape);
+    shape.fill
+}
+
 /// Paints `shape` with the theme fill `reference` names: 1 to 3 from the fill
 /// styles, 1001 and up from the background fill styles.
 pub(super) fn apply_theme_fill(shape: &mut Shape, reference: &StyleReference, theme: &Theme) {
@@ -166,7 +184,7 @@ pub(super) fn apply_theme_fill(shape: &mut Shape, reference: &StyleReference, th
 }
 
 #[derive(Clone, Debug)]
-enum StyleColorBase {
+pub(super) enum StyleColorBase {
     /// `phClr`: whatever colour the reference brings.
     Placeholder,
     Scheme(String),
@@ -174,17 +192,23 @@ enum StyleColorBase {
 }
 
 #[derive(Clone, Debug)]
-struct StyleColor {
-    base: StyleColorBase,
-    transforms: Vec<(String, f64)>,
+pub(super) struct StyleColor {
+    pub(super) base: StyleColorBase,
+    pub(super) transforms: Vec<(String, f64)>,
 }
 
 impl StyleColor {
-    fn placeholder() -> Self {
+    pub(super) fn placeholder() -> Self {
         Self {
             base: StyleColorBase::Placeholder,
             transforms: Vec::new(),
         }
+    }
+
+    /// The colour outside a theme entry, where nothing takes the place of
+    /// `phClr`.
+    pub(super) fn color(&self, theme: &Theme) -> Option<(String, f64)> {
+        self.resolve(&StyleReference::new(0, None), theme)
     }
 
     fn resolve(&self, reference: &StyleReference, theme: &Theme) -> Option<(String, f64)> {
@@ -269,6 +293,11 @@ impl FormatScheme {
                 .get(index - 1001)
                 .or(self.backgrounds.last()),
         }
+    }
+
+    /// The width in points of the line `index`.
+    pub(super) fn line_width(&self, index: usize) -> Option<f64> {
+        self.line(index).map(|line| line.width)
     }
 
     fn line(&self, index: usize) -> Option<&StyleLine> {
@@ -441,7 +470,7 @@ fn new_gradient() -> StyleFill {
     }
 }
 
-fn is_color_transform(name: &str) -> bool {
+pub(super) fn is_color_transform(name: &str) -> bool {
     matches!(
         name,
         "alpha"
