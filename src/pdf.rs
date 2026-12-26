@@ -316,6 +316,7 @@ fn render_page(
         content_limit,
         outline_embedded_pdf_text,
         nesting: 0,
+        outer_scale: 1.0,
         current_depth: 0,
         budget: Rc::new(PageBudget::default()),
         unsaved_states: 0,
@@ -743,6 +744,9 @@ struct Interpreter<'a, 'page> {
     /// soft mask, pattern or Type3 glyph nested in a form keeps counting
     /// towards `MAX_FORM_DEPTH` instead of starting again from zero.
     nesting: usize,
+    /// How much larger than its own units the content is drawn: the scale of
+    /// a Type3 glyph or a pattern cell on the page.
+    outer_scale: f64,
     current_depth: usize,
     budget: Rc<PageBudget>,
     /// `q` operators past `MAX_GRAPHICS_STACK` that saved nothing.

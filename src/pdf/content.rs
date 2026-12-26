@@ -42,6 +42,9 @@ pub(super) fn decoded_content(stream: &Stream, limit: usize) -> lopdf::Result<Ve
     }
     let content = decode_ascii_hex(&stream.content);
     if filters.len() == 1 {
+        if content.len() > limit {
+            return Err(lopdf::DecompressError::MemoryLimitExceeded { limit }.into());
+        }
         return Ok(content);
     }
     let mut rest = stream.clone();

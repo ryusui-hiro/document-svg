@@ -1193,3 +1193,37 @@ fn pptx_japanese_text_does_not_start_a_line_with_closing_punctuation() {
     // A Latin word is not broken in the middle.
     assert_eq!(lines("一二三四五六GIFの話"), ["一二三四五六", "GIFの話"]);
 }
+
+#[test]
+fn xlsx_centers_across_styled_blanks_but_stops_before_values_formulas_and_merges() {
+    let svg = xlsx(
+        r#"<styleSheet><fonts count="1"><font><sz val="10"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="2"><xf/><xf applyAlignment="1"><alignment horizontal="centerContinuous"/></xf></cellXfs></styleSheet>"#,
+        r#"<worksheet><cols><col min="1" max="5" width="10" customWidth="1"/></cols><sheetData>
+        <row r="1"><c r="A1" s="1" t="inlineStr"><is><t>Heading</t></is></c><c r="B1" s="1"/><c r="C1" s="1"/><c r="D1" s="1"><v>2</v></c></row>
+        <row r="2"><c r="A2" s="1" t="inlineStr"><is><t>Second</t></is></c><c r="B2" s="1"/><c r="C2" s="1"><f>1+1</f></c></row>
+        <row r="3"><c r="A3" s="1" t="inlineStr"><is><t>Third</t></is></c><c r="B3" s="1"/><c r="C3" s="1"/></row>
+        <row r="4"><c r="A4"><v>1</v></c></row>
+        </sheetData><mergeCells count="1"><mergeCell ref="C3:D3"/></mergeCells></worksheet>"#,
+    );
+    let labels = texts(&svg);
+    let (left, right) = clip_span(&svg, "cell-clip-4-1");
+    for (row, heading, columns) in [(1, "Heading", 3.), (2, "Second", 2.), (3, "Third", 2.)] {
+        let label = text(&labels, heading);
+        let width = (right - left) * columns;
+        assert_eq!(label.anchor, "middle");
+        assert!(close(label.x, left + width / 2.0), "{} {}", label.x, width);
+        let (_, clip_right) = clip_span(&svg, &format!("cell-clip-{row}-1"));
+        assert!(close(clip_right, left + width));
+    }
+}
+
+#[test]
+fn xlsx_a_number_centred_across_columns_has_the_room_of_all_of_them() {
+    let svg = xlsx(
+        r#"<styleSheet><fonts count="1"><font><sz val="10"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="2"><xf/><xf applyAlignment="1"><alignment horizontal="centerContinuous"/></xf></cellXfs></styleSheet>"#,
+        r#"<worksheet><cols><col min="1" max="3" width="5" customWidth="1"/></cols><sheetData>
+        <row r="1"><c r="A1" s="1"><v>123456789</v></c><c r="B1" s="1"/><c r="C1" s="1"/></row>
+        </sheetData></worksheet>"#,
+    );
+    assert_eq!(text(&texts(&svg), "123456789").anchor, "middle");
+}

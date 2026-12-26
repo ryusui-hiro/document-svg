@@ -581,3 +581,17 @@ fn a_page_of_many_narrow_columns_is_not_split_by_its_number_of_cells() {
     let sheet = r#"<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="50"><c r="CV50"><v>1</v></c></row></sheetData><sheetFormatPr defaultRowHeight="10" customHeight="1"/><cols><col min="1" max="100" width="0.7" customWidth="1"/></cols><pageMargins left="0.2" right="0.2" top="0.2" bottom="0.2" header="0" footer="0"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>"#;
     assert_eq!(regions_of(sheet, ""), ["A1:CV50"]);
 }
+
+/// Such an area starts past the last cell in use; it used to end the
+/// program.
+#[test]
+fn a_print_area_past_the_used_cells_prints_where_it_starts() {
+    for (range, expected) in [
+        ("S!$J$1:$XFD$10", "J1:J10"),
+        ("S!$A$40:$B$1048576", "A40:B40"),
+        ("S!$H:$XFD", "H1:H5"),
+    ] {
+        let names = format!("<definedNames>{}</definedNames>", name("Area", range));
+        assert_eq!(regions(5, &names), [expected], "{range}");
+    }
+}

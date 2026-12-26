@@ -1602,3 +1602,33 @@ fn symbols_and_blank_cells_are_not_numbers() {
         );
     }
 }
+
+#[test]
+fn a_strike_through_drawn_text_strikes_what_stands_for_it() {
+    // "1,200" drawn as other characters, crossed out by a line; then a
+    // replacement whose line stops halfway.
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("replaced.pdf");
+    std::fs::write(
+        &input,
+        pdf_with_content(
+            "/Span << /ActualText (1,200) >> BDC BT /F1 10 Tf 80 190 Td (abcdefg) Tj ET EMC\n\
+             0.8 w 78 193.5 m 118 193.5 l S\n\
+             /Span << /ActualText (3,400) >> BDC BT /F1 10 Tf 80 110 Td (abcdefg) Tj ET EMC\n\
+             0.8 w 78 113.5 m 97 113.5 l S",
+        ),
+    )
+    .unwrap();
+    let doc = index(&input, "replaced");
+    let indexes = doc.indexes();
+    let page = &indexes[0];
+    assert!(page.text.contains("1,200") && page.text.contains("3,400"));
+    let start = page.text.find("1,200").unwrap();
+    let struck = page
+        .elements
+        .iter()
+        .flat_map(|element| &element.struck)
+        .map(|run| run.range)
+        .collect::<Vec<_>>();
+    assert_eq!(struck, [[start, start + 5]]);
+}

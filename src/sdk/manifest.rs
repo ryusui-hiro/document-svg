@@ -958,6 +958,9 @@ struct StrikeText {
     position: usize,
     /// Where its text starts in the page text, in code points.
     start: usize,
+    /// How many characters stand for the drawn ones, when it is not one
+    /// each: they are struck all together or not at all.
+    stands_for: Option<usize>,
     characters: Vec<char>,
     /// Where each character starts, in page units, and where the last ends.
     char_x: Vec<f64>,
@@ -1244,6 +1247,16 @@ impl Walker<'_> {
                     self.text.push_str(&text);
                     self.text_chars += text.chars().count();
                     entry.text_range = Some([start, self.text_chars]);
+                    let count = text.chars().count();
+                    let mut drawn = runs.iter().filter(|run| !run.text.is_empty()).peekable();
+                    let all_struck = drawn.peek().is_some() && drawn.all(|run| run.line_through);
+                    if !as_drawn && all_struck {
+                        push_struck(
+                            &mut entry.struck,
+                            [start, start + count],
+                            StrikeKind::LineThrough,
+                        );
+                    }
                     let mut offset = start;
                     for run in runs {
                         let count = run.text.chars().count();
@@ -1256,9 +1269,10 @@ impl Walker<'_> {
                         }
                         offset += count;
                     }
-                    if as_drawn && self.format == "pdf" {
+                    if self.format == "pdf" {
+                        let stands_for = (!as_drawn).then_some(count);
                         self.add_strike_text(
-                            position, start, runs, left, *y, matrix, width, font_size,
+                            position, start, stands_for, runs, left, *y, matrix, width, font_size,
                         );
                     }
                     entry.continues_previous_text = continues;
@@ -1395,6 +1409,7 @@ impl Walker<'_> {
         &mut self,
         position: usize,
         start: usize,
+        stands_for: Option<usize>,
         runs: &[crate::ir::TextRun],
         left: f64,
         baseline: f64,
@@ -1437,6 +1452,7 @@ impl Walker<'_> {
         self.strike_texts.push(StrikeText {
             position,
             start,
+            stands_for,
             characters,
             char_x,
             end,
@@ -1476,6 +1492,10 @@ impl Walker<'_> {
         }
         for (text, flags) in self.strike_texts.iter().zip(flags) {
             let entry = &mut self.elements[text.position];
+            let flags = match text.stands_for {
+                Some(count) => vec![!flags.is_empty() && !flags.contains(&false); count],
+                None => flags,
+            };
             let mut run_start = None;
             for (offset, flag) in flags.iter().chain([&false]).enumerate() {
                 match (flag, run_start) {

@@ -376,3 +376,160 @@ fn rows_of_a_sheet_excel_wrote_keep_the_default_height() {
     assert_eq!(height(" x14ac:dyDescent=\"0.15\""), 13.5);
     assert!(height("") > 13.5);
 }
+
+fn rows(cells: &[String]) -> String {
+    cells
+        .iter()
+        .enumerate()
+        .map(|(index, cells)| format!(r#"<row r="{}">{cells}</row>"#, index + 1))
+        .collect()
+}
+
+#[test]
+fn a_rule_without_a_value_at_one_cell_still_colours_the_others() {
+    // `A2*2` has no value: A2 is a text.
+    let sheet = rows(&[
+        r#"<c r="A1"><v>5</v></c>"#.into(),
+        text_cell("A2", "n/a"),
+        r#"<c r="A3"><v>9</v></c>"#.into(),
+        r#"<c r="A4"><v>1</v></c>"#.into(),
+    ]);
+    let page = convert(
+        &styles(&[], RED),
+        &format!(
+            r#"<worksheet><sheetData>{sheet}</sheetData><conditionalFormatting sqref="A1:A4"><cfRule type="expression" dxfId="0" priority="1"><formula>A1*2&gt;8</formula></cfRule></conditionalFormatting></worksheet>"#
+        ),
+    );
+    let filled = (1..=4)
+        .filter(|row| page.fill(*row, 1) == "#FFC7CE")
+        .collect::<Vec<_>>();
+    assert_eq!(filled, [1, 3], "{:?}", page.report.warnings);
+    assert!(
+        page.report.warnings.is_empty(),
+        "{:?}",
+        page.report.warnings
+    );
+}
+
+#[test]
+fn a_rule_reads_a_text_without_what_its_format_adds() {
+    let sheet = rows(&[
+        r#"<c r="A1" t="inlineStr" s="1"><is><t>山田</t></is></c><c r="B1" t="str" s="1"><f>A1&amp;"!"</f></c>"#.into(),
+        r#"<c r="A2" t="inlineStr" s="1"><is><t>佐藤</t></is></c>"#.into(),
+    ]);
+    let page = convert(
+        &styles(&["@\"様\""], RED),
+        &format!(
+            r#"<worksheet><sheetData>{sheet}</sheetData><conditionalFormatting sqref="A1:A2"><cfRule type="cellIs" operator="equal" dxfId="0" priority="1"><formula>"山田"</formula></cfRule></conditionalFormatting></worksheet>"#
+        ),
+    );
+    assert_eq!(page.fill(1, 1), "#FFC7CE");
+    assert_eq!(page.fill(2, 1), "");
+    assert_eq!(page.text(1, 1), "山田様");
+    assert_eq!(page.text(2, 1), "佐藤様");
+}
+
+#[test]
+fn signs_follow_the_section_a_test_selects() {
+    let cases = [
+        ("[<0]▲#,##0;#,##0", "-1234", "▲1,234"),
+        ("[<1000]0;#,##0", "-5", "-5"),
+        ("[=-5]0;0", "-5", "5"),
+        ("[>=0]0;0", "-5", "5"),
+        ("[>100]0;0", "-5", "-5"),
+        ("[>100]0;(0);0", "-5", "(5)"),
+    ];
+    let formats = cases.map(|(format, ..)| format);
+    let cells = cases
+        .iter()
+        .enumerate()
+        .map(|(index, (_, value, _))| {
+            format!(
+                r#"<c r="A{}" s="{}"><v>{value}</v></c>"#,
+                index + 1,
+                index + 1
+            )
+        })
+        .collect::<Vec<_>>();
+    let page = convert(
+        &styles(&formats, "")
+            .replace("[<", "[&lt;")
+            .replace("[>", "[&gt;"),
+        &format!(
+            "<worksheet><sheetData>{}</sheetData></worksheet>",
+            rows(&cells)
+        ),
+    );
+    for (index, (format, value, expected)) in cases.iter().enumerate() {
+        assert_eq!(page.text(index + 1, 1), *expected, "{value} as {format}");
+    }
+}
+
+#[test]
+fn a_font_without_a_size_or_an_indent_without_room_is_drawn() {
+    let sheet = r#"<worksheet><cols><col min="1" max="1" width="2" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"><v>123456789</v></c></row></sheetData></worksheet>"#;
+    for size in ["0", "-3", "11"] {
+        let styles = styles(&["#,##0"], "")
+            .replacen(r#"<sz val="11"/>"#, &format!(r#"<sz val="{size}"/>"#), 1)
+            .replacen(
+                r#"<xf numFmtId="170" fontId="0" fillId="0" borderId="0"/>"#,
+                r#"<xf numFmtId="170" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment horizontal="right" indent="15"/></xf>"#,
+                1,
+            );
+        let page = convert(&styles, sheet);
+        assert!(
+            page.text(1, 1).starts_with('#'),
+            "{size}: {}",
+            page.text(1, 1)
+        );
+    }
+}
+
+#[test]
+fn dates_before_march_1900_are_the_ones_excel_shows() {
+    let cells = [0, 1, 31, 32, 59, 60, 61]
+        .iter()
+        .enumerate()
+        .map(|(index, serial)| {
+            let row = index + 1;
+            format!(
+                r#"<c r="A{row}"><v>{serial}</v></c><c r="B{row}"><f>YEAR(A{row})*10000+MONTH(A{row})*100+DAY(A{row})</f></c>"#
+            )
+        })
+        .collect::<Vec<_>>();
+    let page = convert(
+        &styles(&[], ""),
+        &format!(
+            "<worksheet><sheetData>{}</sheetData></worksheet>",
+            rows(&cells)
+        ),
+    );
+    let dates = (1..=7).map(|row| page.text(row, 2)).collect::<Vec<_>>();
+    assert_eq!(
+        dates,
+        [
+            "19000100", "19000101", "19000131", "19000201", "19000228", "19000229", "19000301"
+        ]
+    );
+}
+
+#[test]
+fn duplicates_are_found_among_cells_that_share_a_text() {
+    let long = "a".repeat(30_000);
+    let cells = [&*long, "b", &long.to_uppercase(), "c", "c"]
+        .iter()
+        .enumerate()
+        .map(|(index, text)| text_cell(&format!("A{}", index + 1), text))
+        .collect::<Vec<_>>();
+    let page = convert(
+        &styles(&[], RED),
+        &format!(
+            r#"<worksheet><sheetData>{}</sheetData><conditionalFormatting sqref="A1:A5"><cfRule type="duplicateValues" dxfId="0" priority="1"/></conditionalFormatting></worksheet>"#,
+            rows(&cells)
+        ),
+    );
+    let filled = (1..=5)
+        .filter(|row| page.fill(*row, 1) == "#FFC7CE")
+        .collect::<Vec<_>>();
+    assert_eq!(filled, [1, 3, 4, 5]);
+}
