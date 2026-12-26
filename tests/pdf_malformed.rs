@@ -944,3 +944,104 @@ fn reads_operators_with_the_wrong_number_of_operands_as_viewers_do() {
         );
     }
 }
+
+/// Each entry of a filter array is a reference to the same large stream,
+/// which used to be copied for each.
+#[test]
+fn does_not_copy_an_object_for_each_filter_that_names_it() {
+    let mut pdf = Pdf::new();
+    let large = pdf.stream("", &vec![b' '; 2_000_000]);
+    let entries = format!("{large} 0 R ").repeat(5_000);
+    pdf.stream(
+        &format!("/Filter [{entries}] /DecodeParms [{entries}]"),
+        b"",
+    );
+    let converted = convert(&pdf.page(RED_SQUARE, "", ""));
+    assert!(converted.svg.contains("#FF0000"));
+}
+
+/// The search for the catalog used to look at every object, and at the whole
+/// object, for each time the name appears.
+#[test]
+fn finds_the_catalog_among_many_names_of_one() {
+    let mut pdf = Pdf::new();
+    for _ in 0..20_000 {
+        pdf.add("null");
+    }
+    let mut bytes = pdf.page(RED_SQUARE, "", "");
+    let at = bytes
+        .windows(9)
+        .rposition(|window| window == b"startxref")
+        .unwrap();
+    bytes.truncate(at);
+    bytes.extend_from_slice(&b"/Catalog ".repeat(400_000));
+    bytes.extend_from_slice(b"\nstartxref\n999999999\n%%EOF\n");
+    let began = std::time::Instant::now();
+    let converted = convert(&bytes);
+    assert!(converted.svg.contains("#FF0000"));
+    assert!(began.elapsed().as_secs() < 30, "{:?}", began.elapsed());
+}
+
+#[test]
+fn hex_content_over_the_stream_limit_is_not_read() {
+    let mut pdf = Pdf::new();
+    let content = "20".repeat(1_500_000);
+    let content = pdf.stream("/Filter /ASCIIHexDecode", content.as_bytes());
+    let page = String::from_utf8(pdf.page(b"", "", "")).unwrap();
+    let own = page
+        .split("/Contents ")
+        .nth(1)
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap();
+    // The same length, so the offsets stay.
+    let page = page.replace(
+        &format!("/Contents {own} 0 R"),
+        &format!("/Contents {content} 0 R"),
+    );
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("input.pdf");
+    fs::write(&input, page).unwrap();
+    let options = ConvertOptions {
+        max_zip_entry_bytes: 1024 * 1024,
+        ..ConvertOptions::default()
+    };
+    let error = convert_path(&input, temporary.path().join("out"), &options).unwrap_err();
+    assert!(error.to_string().contains("exceeds"), "{error}");
+}
+
+/// A line of no width is as thin in a pattern cell or a Type3 glyph as on
+/// the page.
+#[test]
+fn hairlines_keep_their_width_in_scaled_content() {
+    let mut pdf = Pdf::new();
+    let pattern = pdf.stream(
+        "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1 /Resources << >> /Matrix [50 0 0 50 0 0]",
+        b"0 w 0 0 m 1 1 l S",
+    );
+    let glyph = pdf.stream("", b"1000 0 d0 0 w 0 0 m 500 500 l S");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /a {glyph} 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 /LastChar 97 /Widths [1000] /Resources << >> >>"
+    ));
+    let converted = convert(&pdf.page(
+        b"/Pattern cs /P scn 0 0 100 100 re f BT /T3 20 Tf 120 120 Td (a) Tj ET",
+        &format!("/Pattern << /P {pattern} 0 R >> /Font << /T3 {font} 0 R >>"),
+        "",
+    ));
+    let widths = converted
+        .svg
+        .split("stroke-width=\"")
+        .skip(1)
+        .map(|rest| rest.split('"').next().unwrap().parse::<f64>().unwrap())
+        .collect::<Vec<_>>();
+    // 0.25 points on the page, over 50 and over 20 / 1000.
+    for expected in [0.005, 12.5] {
+        assert!(
+            widths
+                .iter()
+                .any(|width| (width - expected).abs() < expected * 0.01),
+            "{expected}: {widths:?}"
+        );
+    }
+}

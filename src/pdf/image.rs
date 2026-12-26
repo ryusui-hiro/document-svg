@@ -140,6 +140,10 @@ impl PngPredictor {
         let stride = self.row_bytes;
         let bpp = self.bytes_per_pixel.min(stride);
         let rows = data.len() / (stride + 1);
+        if rows == 0 {
+            // The file names the row length, so it may be of any size.
+            return Vec::new();
+        }
         let mut output = Vec::with_capacity(rows * stride);
         let mut previous = vec![0u8; stride];
         let mut current = vec![0u8; stride];

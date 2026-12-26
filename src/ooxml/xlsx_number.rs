@@ -204,20 +204,22 @@ pub(super) fn format_section(value: f64, section: &str) -> String {
     // as in `.00`, does too.
     let point = pieces.iter().position(|piece| *piece == Piece::Point);
     let whole_end = point.unwrap_or(pieces.len());
+    let last_whole = pieces[..whole_end].iter().rposition(is_digit);
+    let last = pieces.iter().rposition(is_digit).unwrap_or(first);
     let mut thousands = 0;
     let mut grouping = false;
-    for index in 0..pieces.len() {
-        if pieces[index] != Piece::Comma {
+    for (index, piece) in pieces.iter_mut().enumerate() {
+        if *piece != Piece::Comma {
             continue;
         }
-        let end = if index < whole_end {
-            whole_end
+        let last_digit = if index < whole_end {
+            last_whole.unwrap_or(0)
         } else {
-            pieces.len()
+            last
         };
         if index < first {
-            pieces[index] = Piece::Text(',');
-        } else if !pieces[index..end].iter().any(is_digit) {
+            *piece = Piece::Text(',');
+        } else if index > last_digit {
             // After the last digit each comma divides by a thousand.
             thousands += 1;
         } else {
@@ -264,18 +266,18 @@ pub(super) fn format_section(value: f64, section: &str) -> String {
             output.push(',');
         }
     };
-    if places == 0 {
-        // `.00` still shows the digits before the point.
-        for place in (1..=whole.len()).rev() {
-            push_whole(&mut output, place, '#');
-        }
-    }
     let mut fraction = fraction.into_iter();
     for (index, piece) in pieces.iter().enumerate() {
         match piece {
             Piece::Text(character) => output.push(*character),
             Piece::General => output.push_str(&general()),
             Piece::Point if Some(index) == point => {
+                if places == 0 {
+                    // `$.00` still shows the digits before the point.
+                    for place in (1..=whole.len()).rev() {
+                        push_whole(&mut output, place, '#');
+                    }
+                }
                 output.push(if numerals == Some(Numerals::FullWidth) {
                     '．'
                 } else {
@@ -300,6 +302,9 @@ pub(super) fn format_section(value: f64, section: &str) -> String {
     output
 }
 
+/// More than the characters a cell can show, in UTF-8.
+const MAX_SHOWN_TEXT_BYTES: usize = 4 * 32_767;
+
 /// What a cell shows of a text: the section for text, or the text itself.
 pub(super) fn format_text(text: &str, sections: &[&str]) -> Option<String> {
     let last = *sections.last()?;
@@ -310,6 +315,10 @@ pub(super) fn format_text(text: &str, sections: &[&str]) -> Option<String> {
     }
     let mut output = String::new();
     for piece in &pieces {
+        // A format may say `@` thousands of times.
+        if output.len() > MAX_SHOWN_TEXT_BYTES {
+            break;
+        }
         match piece {
             Piece::Text(character) => output.push(*character),
             Piece::General => output.push_str(text),
@@ -341,6 +350,7 @@ mod tests {
             (1.25, "#,##0.0##", "1.25"),
             (0.5, "#.00", ".50"),
             (12.5, ".00", "12.50"),
+            (12.5, "$.00", "$12.50"),
             (3.0, "??0", "  3"),
             (2.5, "0.0??", "2.5  "),
             (0.0, "#", ""),
@@ -383,5 +393,11 @@ mod tests {
             Some("山田")
         );
         assert_eq!(format_text("山田", &["0.00"]), None);
+    }
+
+    #[test]
+    fn a_format_that_repeats_a_text_is_bounded() {
+        let shown = format_text(&"a".repeat(32_767), &["@".repeat(4_096).as_str()]).unwrap();
+        assert!(shown.len() <= 6 * 32_767, "{}", shown.len());
     }
 }

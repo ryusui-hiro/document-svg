@@ -1114,6 +1114,7 @@ fn outlined_text(
     element: &BytesStart<'_>,
     index: usize,
     transform: Transform2D,
+    apply_actual_text: bool,
 ) -> Option<PendingTextLine> {
     if element.local_name().as_ref() != b"path"
         || attribute(element, b"data-content-kind").as_deref() != Some("text-outline")
@@ -1121,8 +1122,17 @@ fn outlined_text(
     {
         return None;
     }
-    let raw = attribute(element, b"aria-label")?;
-    let text = quick_xml::escape::unescape(&raw).ok()?.into_owned();
+    // An outline whose text an earlier one stands for has no label, but says
+    // how far that text goes.
+    let label = attribute(element, b"aria-label");
+    let more = label.is_none()
+        && apply_actual_text
+        && attribute(element, b"data-actual-text").is_some_and(|text| text.is_empty());
+    let text = match label {
+        Some(raw) => quick_xml::escape::unescape(&raw).ok()?.into_owned(),
+        None if more => "\u{fffc}".to_owned(),
+        None => return None,
+    };
     // The PDF reader writes one outline per text-showing operator, so a line
     // set with kerning arrives in pieces as text elements do. The outlines'
     // own extent says where the last glyph ends, where an estimate from
@@ -1132,7 +1142,10 @@ fn outlined_text(
     let estimate = text_advance(text.chars(), 1.0);
     let ink_end = attribute(element, b"d")
         .and_then(|d| outline_right(&d))
-        .filter(|&end| end >= estimate * 0.3 - 0.2 && end <= estimate * 2.5 + 0.5);
+        .filter(|&end| more || (end >= estimate * 0.3 - 0.2 && end <= estimate * 2.5 + 0.5));
+    if more && ink_end.is_none() {
+        return None;
+    }
     Some(PendingTextLine {
         element: index,
         text_element: index,
@@ -1377,7 +1390,7 @@ fn extract_positioned_text(
                 }
                 if include_outlines && in_text == 0 {
                     finish(
-                        &mut outlined_text(&element, index, transform),
+                        &mut outlined_text(&element, index, transform, apply_actual_text),
                         &mut lines,
                         &mut replacement(&element),
                     );
@@ -1471,7 +1484,7 @@ fn extract_positioned_text(
                     let transform = attribute(&element, b"transform")
                         .map_or(parent, |value| parent.multiply(&parse_transform(&value)));
                     finish(
-                        &mut outlined_text(&element, index, transform),
+                        &mut outlined_text(&element, index, transform, apply_actual_text),
                         &mut lines,
                         &mut replacement(&element),
                     );
@@ -2435,6 +2448,28 @@ mod tests {
         format!(
             r#"<path d="{d}" transform="matrix({size} 0 0 -{size} {x} {y})" data-content-kind="text-outline" data-semantic-role="text" aria-label="{text}"/>"#
         )
+    }
+
+    #[test]
+    fn outlines_that_a_replacement_stands_for_leave_no_gap() {
+        // "ffi" drawn as three outlines, the text on the first, then "cient".
+        let mut svg =
+            String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 200">"#);
+        let mut x = 72.0;
+        for (index, piece) in ["e", "f", "f", "i", "cient"].into_iter().enumerate() {
+            let path = outline(x, 40.0, 20.0, piece);
+            let label = format!(r#" aria-label="{piece}""#);
+            svg.push_str(&match index {
+                1 => path.replace(&label, r#" aria-label="ffi" data-actual-text="ffi""#),
+                2 | 3 => path.replace(&label, r#" data-actual-text="""#),
+                _ => path,
+            });
+            x += text_advance(piece.chars(), 20.0);
+        }
+        svg.push_str("</svg>");
+        let lines = text_lines(&svg, 1).unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].text, "efficient");
     }
 
     #[test]

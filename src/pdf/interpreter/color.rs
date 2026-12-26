@@ -25,8 +25,8 @@ use crate::pdf::shading::{
 };
 use crate::pdf::{
     GraphicsState, Interpreter, NESTED_CONTENT_COST, PathBuilder, PatternClip, TextState,
-    inverse_matrix, matrix_operands, number, numbers, origin_tile_pattern, pattern_tile_margin,
-    rebase_pattern_paint, rectangle_path,
+    inverse_matrix, matrix_maximum_scale, matrix_operands, number, numbers, origin_tile_pattern,
+    pattern_tile_margin, rebase_pattern_paint, rectangle_path,
 };
 
 impl Interpreter<'_, '_> {
@@ -760,6 +760,8 @@ impl Interpreter<'_, '_> {
             content_limit: self.content_limit,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
             nesting: self.current_depth + 1,
+            outer_scale: self.outer_scale
+                * matrix_maximum_scale(compose(self.state.ctm, pattern_matrix)),
             current_depth: 0,
             budget: Rc::clone(&self.budget),
             unsaved_states: 0,

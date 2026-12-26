@@ -255,6 +255,7 @@ impl Interpreter<'_, '_> {
             content_limit: self.content_limit,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
             nesting: self.current_depth + 1,
+            outer_scale: self.outer_scale,
             current_depth: 0,
             budget: Rc::clone(&self.budget),
             unsaved_states: 0,

@@ -16,7 +16,7 @@ impl Interpreter<'_, '_> {
         if self.state.line_width > 0.0 {
             self.state.line_width
         } else {
-            HAIRLINE_POINTS / matrix_maximum_scale(self.state.ctm).max(1e-9)
+            HAIRLINE_POINTS / (matrix_maximum_scale(self.state.ctm) * self.outer_scale).max(1e-9)
         }
     }
 

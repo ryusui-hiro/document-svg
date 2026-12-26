@@ -47,6 +47,14 @@ pub(super) fn load_document_bytes(
     Ok((document, warnings))
 }
 
+/// The most filters read of one stream, or parameters of one filter, when
+/// the file gives them by reference.
+const MAX_FILTERS: usize = 32;
+/// The most names, numbers and the like copied in place of references.
+const MAX_FILTER_OBJECTS: usize = 1_000_000;
+/// The PDF limit for names.
+const MAX_FILTER_NAME_BYTES: usize = 127;
+
 /// Put the filters of streams and their parameters in place of references to
 /// them. The standard allows references there, and lopdf does not follow
 /// them: such a page came out blank.
@@ -57,10 +65,39 @@ fn resolve_stream_filters(document: &mut Document) {
         Object::Array(items) => items.iter().any(|item| item.as_reference().is_ok()),
         _ => false,
     };
+    // Only what a filter entry can be is copied, and only so much of it: any
+    // number of entries can point at one object, and that object can be a
+    // whole picture.
+    let small = |object: &Object| match object {
+        Object::Name(name) => name.len() <= MAX_FILTER_NAME_BYTES,
+        Object::Array(_) | Object::Dictionary(_) | Object::Stream(_) | Object::String(..) => false,
+        _ => true,
+    };
+    let copied = std::cell::Cell::new(0);
+    let copy = |object: &Object| {
+        if copied.get() > MAX_FILTER_OBJECTS {
+            return Object::Null;
+        }
+        copied.set(copied.get() + 1);
+        match object {
+            Object::Dictionary(entries) => {
+                let entries = entries
+                    .iter()
+                    .take(MAX_FILTERS)
+                    .filter(|(key, value)| key.len() <= MAX_FILTER_NAME_BYTES && small(value))
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect::<Dictionary>();
+                copied.set(copied.get() + entries.len());
+                Object::Dictionary(entries)
+            }
+            object if small(object) => object.clone(),
+            _ => Object::Null,
+        }
+    };
     let follow = |object: &Object| {
         document
             .dereference(object)
-            .map_or(Object::Null, |(_, value)| value.clone())
+            .map_or(Object::Null, |(_, value)| copy(value))
     };
     let mut resolved = Vec::new();
     for (id, object) in &document.objects {
@@ -71,9 +108,12 @@ fn resolve_stream_filters(document: &mut Document) {
             let Some(value) = stream.dict.get(key).ok().filter(|value| refers(value)) else {
                 continue;
             };
-            let value = match follow(value) {
-                Object::Array(items) => Object::Array(items.iter().map(follow).collect()),
-                value => value,
+            let value = match document.dereference(value) {
+                Ok((_, Object::Array(items))) => {
+                    Object::Array(items.iter().take(MAX_FILTERS).map(follow).collect())
+                }
+                Ok((_, value)) => copy(value),
+                Err(_) => Object::Null,
             };
             resolved.push((*id, key, value));
         }
@@ -871,18 +911,23 @@ fn find_catalog(bytes: &[u8], offsets: &HashMap<u32, (u16, usize)>) -> Option<u3
     // offset before it, unless that one has ended: then the name is in an
     // earlier revision of an object, which `offsets` does not list. The last
     // catalog is the newest.
+    let mut starts = offsets
+        .iter()
+        .map(|(number, (_, offset))| (*offset, *number))
+        .collect::<Vec<_>>();
+    starts.sort_unstable();
     let mut end = bytes.len();
     while let Some(marker) = rfind(&bytes[..end], b"/Catalog") {
-        let around = offsets
-            .iter()
-            .filter(|(_, (_, offset))| *offset <= marker)
-            .max_by_key(|(_, (_, offset))| *offset);
-        if let Some((number, (_, offset))) = around
-            && find(&bytes[*offset..marker], b"endobj").is_none()
-        {
-            return Some(*number);
-        }
-        end = marker;
+        let before = starts.partition_point(|(offset, _)| *offset <= marker);
+        let Some((offset, number)) = before.checked_sub(1).map(|index| starts[index]) else {
+            break;
+        };
+        let Some(ended) = find(&bytes[offset..marker], b"endobj") else {
+            return Some(number);
+        };
+        // No name between the end of that object and this one is in it
+        // either, so every byte is looked at once.
+        end = offset + ended;
     }
     // A catalog without its /Type is still named by the trailer's /Root
     // (the last one, as an incremental update's trailer comes last), which

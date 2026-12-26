@@ -11,10 +11,13 @@ use skrifa::{FontRef, MetadataProvider, Tag};
 
 /// Bound on the entries of one ToUnicode map.
 const MAX_TO_UNICODE_ENTRIES: usize = 200_000;
+/// The most text a code stands for (ISO 32000-1, 9.10.3).
+const MAX_UNICODE_TARGET_BYTES: usize = 512;
 
 pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> HashMap<Vec<u8>, String> {
     let text = String::from_utf8_lossy(bytes);
     let mut result = HashMap::new();
+    let mut expanded = 0;
     // By token, not by line: some generators write the whole map, or
     // several entries of it, on one line.
     let mut entries = Vec::<BfToken>::new();
@@ -32,13 +35,13 @@ pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> HashMap<Vec<u8>, String> {
                 entries.clear();
             }
             BfToken::Word("endbfrange") => {
-                insert_ranges(&mut result, &entries);
+                insert_ranges(&mut result, &entries, &mut expanded);
                 entries.clear();
             }
             BfToken::Word(_) => {}
             token => entries.push(token),
         }
-        if result.len() > MAX_TO_UNICODE_ENTRIES {
+        if result.len().max(expanded) > MAX_TO_UNICODE_ENTRIES {
             break;
         }
     }
@@ -57,7 +60,13 @@ fn insert_text(result: &mut HashMap<Vec<u8>, String>, source: Vec<u8>, text: Opt
     }
 }
 
-fn insert_ranges(result: &mut HashMap<Vec<u8>, String>, entries: &[BfToken<'_>]) {
+/// `expanded` counts the entries of all ranges, those that replace earlier
+/// ones too: a short line can stand for 65,536 of them.
+fn insert_ranges(
+    result: &mut HashMap<Vec<u8>, String>,
+    entries: &[BfToken<'_>],
+    expanded: &mut usize,
+) {
     let mut entries = entries.iter();
     while let (Some(BfToken::Hex(start)), Some(BfToken::Hex(end)), Some(target)) =
         (entries.next(), entries.next(), entries.next())
@@ -87,6 +96,9 @@ fn insert_ranges(result: &mut HashMap<Vec<u8>, String>, entries: &[BfToken<'_>])
             let Some(target) = hex_bytes(target) else {
                 continue;
             };
+            if target.len() > MAX_UNICODE_TARGET_BYTES {
+                continue;
+            }
             // Only the last UTF-16 unit counts up; those before it, as in a
             // ligature, stay.
             let (fixed, last) = target.split_at(target.len().saturating_sub(4));
@@ -96,7 +108,8 @@ fn insert_ranges(result: &mut HashMap<Vec<u8>, String>, entries: &[BfToken<'_>])
                 let mut text = fixed.to_vec();
                 text.extend(u32_to_bytes(last_value.wrapping_add(offset), last.len()));
                 insert_text(result, source, unicode_from_bytes(&text));
-                if result.len() > MAX_TO_UNICODE_ENTRIES {
+                *expanded += 1;
+                if *expanded > MAX_TO_UNICODE_ENTRIES {
                     return;
                 }
             }
@@ -456,6 +469,26 @@ mod tests {
             cmap.translate(b"\x20\x41\x81\x40\xff"),
             [0, 1, 0x01, 0xF4, 0x02, 0x79, 0, 0]
         );
+    }
+
+    #[test]
+    fn ranges_that_repeat_or_name_long_text_are_bounded() {
+        // Each range is as large as they come and replaces the one before.
+        let ranges = "<0000> <FFFF> <0041>\n".repeat(20_000);
+        let mut entries = Vec::new();
+        for token in bf_tokens(&ranges) {
+            entries.push(token);
+        }
+        let (mut map, mut expanded) = (HashMap::new(), 0);
+        insert_ranges(&mut map, &entries, &mut expanded);
+        assert_eq!(expanded, MAX_TO_UNICODE_ENTRIES + 1);
+
+        let long = "0041".repeat(1_000);
+        let map = parse_to_unicode_cmap(
+            format!("beginbfrange <0000> <FFFF> <{long}> <0001> <0001> <0042> endbfrange")
+                .as_bytes(),
+        );
+        assert_eq!(map.len(), 1);
     }
 
     #[test]

@@ -20,6 +20,7 @@ import argparse
 import base64
 import binascii
 import io
+import itertools
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -45,10 +46,16 @@ MAX_ENCODED_RUN = 64 * 1024
 MIN_ENCODED_RUN = 256
 MAX_MEMBER = 256 * 1024 * 1024
 BASE64_RUN = re.compile(rb'[A-Za-z0-9+/_-]{%d,}={0,2}' % MIN_ENCODED_RUN)
+# One line of such text broken into lines, as `base64 FILE` writes it, also
+# between the quotes or comment marks of a program.
+WRAPPED_LINE = re.compile(rb'(?:^|[^A-Za-z0-9+/_-])([A-Za-z0-9+/_-]+={0,2})(?:[\s"\'`,;*\\)][\s"\'`,;*\\)+nr/]*)?\Z')
+MIN_WRAPPED_LINE = 40
 PICTURE_URI = re.compile(rb'data:(image/[a-z0-9.+-]+|font/[a-z0-9.+-]+);base64,$')
+# A tag up to any of its attributes. A quoted value may hold a `>`.
+TAG_START = rb'<[a-z_](?:[^>"\']|"[^"]*"|\'[^\']*\')*?'
 SVG_ACTIVE = re.compile(rb'<\s*(?:[a-z0-9]+:)?(script|foreignobject|iframe|object|embed|handler)\b', re.I)
-SVG_EVENT = re.compile(rb'<[^>]*\son[a-z]+\s*=\s*["\']', re.I)
-SVG_ADDRESS = re.compile(rb'<[^>]*\s(?:xlink:)?href\s*=\s*["\']\s*(?!#|data:image/)[^"\'\s]', re.I)
+SVG_EVENT = re.compile(TAG_START + rb'\son[a-z]+\s*=\s*["\']', re.I)
+SVG_ADDRESS = re.compile(TAG_START + rb'\s(?:xlink:)?href\s*=\s*["\']\s*(?!#|data:image/)[^"\'\s]', re.I)
 # Test inputs and artwork that are meant to be this way; the converter is
 # tested against the first three. Each entry allows that one finding only.
 EXPECTED = {
@@ -94,9 +101,85 @@ def picture_rest(data):
                 hidden += length
         return hidden
     if data.startswith(b'\xff\xd8\xff'):
-        end = data.rfind(b'\xff\xd9')
-        return len(data) - end - 2 if end > 0 else 0
+        return jpeg_rest(data)
+    if data[:6] in (b'GIF87a', b'GIF89a'):
+        return gif_rest(data)
     return 0
+
+
+def jpeg_rest(data):
+    """Bytes after the end marker, found by walking the segments: a second
+    end marker behind them would hide them from a search."""
+    offset = 2
+    while offset + 4 <= len(data):
+        if data[offset] != 0xFF:
+            return len(data) - offset
+        marker = data[offset + 1]
+        if marker == 0xFF:
+            offset += 1
+        elif marker == 0xD9:
+            return len(data) - offset - 2
+        elif marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            offset += 2
+        else:
+            offset += 2 + struct.unpack_from('>H', data, offset + 2)[0]
+            if marker == 0xDA:
+                # Compressed data: FF is followed by 0 or a restart marker.
+                following = re.compile(rb'\xff[^\x00\xff\xd0-\xd7]', re.S).search(data, offset)
+                if not following:
+                    return 0
+                offset = following.start()
+    return max(0, len(data) - offset - 2)
+
+
+def gif_rest(data):
+    """Bytes after the trailer, and in comments and unknown extensions."""
+    def table(flags):
+        return 3 << ((flags & 7) + 1) if flags & 0x80 else 0
+
+    def blocks(offset):
+        start = offset
+        while offset < len(data) and data[offset]:
+            offset += data[offset] + 1
+        return offset + 1, offset - start
+
+    if len(data) < 13:
+        return 0
+    offset, hidden = 13 + table(data[10]), 0
+    while offset < len(data):
+        kind = data[offset]
+        if kind == 0x3B:
+            return hidden + len(data) - offset - 1
+        if kind == 0x21 and offset + 2 < len(data):
+            label = data[offset + 1]
+            known = label in (0x01, 0xF9) or label == 0xFF and data[offset + 3:offset + 14] in (
+                b'NETSCAPE2.0', b'ANIMEXTS1.0', b'XMP DataXMP', b'ICCRGBG1012')
+            offset, size = blocks(offset + 2)
+            hidden += 0 if known else size
+        elif kind == 0x2C and offset + 10 < len(data):
+            offset, _ = blocks(offset + 11 + table(data[offset + 9]))
+        else:
+            return hidden + len(data) - offset
+    return hidden
+
+
+def is_picture(data):
+    """Whether bytes start as one of the pictures or fonts a data URI holds."""
+    return data.startswith((b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff', b'GIF87a', b'GIF89a', b'BM', b'II*\0', b'MM\0*',
+                            b'\0\0\x01\0', b'wOFF', b'wOF2', b'OTTO', b'\0\x01\0\0', b'true', b'ttcf')) \
+        or data[:4] == b'RIFF' and data[8:12] == b'WEBP' or data[4:8] == b'ftyp' \
+        or data.lstrip()[:5] in (b'<svg ', b'<?xml')
+
+
+def as_utf8(data):
+    """Text in UTF-16 or UTF-32 as UTF-8, and anything else as it is."""
+    for mark, name in ((b'\xff\xfe\0\0', 'utf-32'), (b'\0\0\xfe\xff', 'utf-32'),
+                       (b'\xff\xfe', 'utf-16'), (b'\xfe\xff', 'utf-16'),
+                       (b'<\0\0\0', 'utf-32-le'), (b'\0\0\0<', 'utf-32-be'),
+                       (b'<\0', 'utf-16-le'), (b'\0<', 'utf-16-be')):
+        if data.startswith(mark):
+            return data.decode(name, 'replace').encode()
+    return data
 
 
 def decoded(run):
@@ -115,6 +198,29 @@ def decoded(run):
     return found
 
 
+def wrapped_runs(data):
+    """(start, base64 text) of each run of lines of one length and a last,
+    shorter one."""
+    def joined():
+        if len(lines) > 1 and sum(map(len, lines)) >= MIN_ENCODED_RUN:
+            yield start, b''.join(lines)
+
+    lines, start, offset = [], 0, 0
+    for line in data.splitlines(keepends=True):
+        match = WRAPPED_LINE.search(line)
+        run = match[1] if match else b''
+        if lines and 0 < len(run) < len(lines[0]):
+            # The last line, and it may be the first of the next run.
+            lines.append(run)
+        if not lines or len(run) != len(lines[0]):
+            yield from joined()
+            lines, start = [], offset + (match.start(1) if match else 0)
+        if len(run) >= MIN_WRAPPED_LINE:
+            lines.append(run)
+        offset += len(line)
+    yield from joined()
+
+
 def scan(data, svg=False):
     """What is wrong with one file, as short sentences."""
     problems = []
@@ -123,12 +229,16 @@ def scan(data, svg=False):
     rest = picture_rest(data)
     if rest > MAX_HIDDEN_TEXT // 16:
         problems.append(f'is a picture with {rest} bytes that are not drawn')
-    if b'\0' in data[:4096]:
+    data = as_utf8(data)
+    if b'\0' in data[:4096] and not svg:
         return problems
-    for match in BASE64_RUN.finditer(data):
-        run = match[0]
-        picture = PICTURE_URI.search(data, max(0, match.start() - 64), match.start())
-        for content in decoded(run):
+    whole = ((match.start(), match[0]) for match in BASE64_RUN.finditer(data))
+    for start, run in itertools.chain(whole, wrapped_runs(data)):
+        picture = PICTURE_URI.search(data, max(0, start - 64), start)
+        contents = decoded(run)
+        # The label alone says nothing about what follows it.
+        picture = picture and contents and is_picture(contents[0])
+        for content in contents:
             if executable(content):
                 problems.append(f'holds a native program as base64 text ({len(run)} characters)')
             elif picture and picture_rest(content) > MAX_HIDDEN_TEXT // 16:

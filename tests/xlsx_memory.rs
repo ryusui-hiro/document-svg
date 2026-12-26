@@ -214,3 +214,78 @@ fn cells_that_share_a_rich_string_all_keep_its_runs() {
     assert_eq!(converted.pages[0].matches(">paid<").count(), 3);
     assert_eq!(converted.pages[0].matches(">Status: <").count(), 3);
 }
+
+/// Rules that read the same at each cell, each over the whole sheet, used to
+/// keep a list of their cells each.
+#[test]
+fn many_rules_over_many_cells_end() {
+    let rules = (0..300)
+        .map(|index| {
+            format!(
+                r#"<conditionalFormatting sqref="A1:GR1000"><cfRule type="expression" dxfId="0" priority="{index}"><formula>$A$1=1</formula></cfRule></conditionalFormatting>"#
+            )
+        })
+        .collect::<String>();
+    let converted = convert(
+        "",
+        &[&format!(
+            r#"<row r="1"><c r="A1"><v>1</v></c></row><row r="1000"><c r="GR1000"><v>1</v></c></row></sheetData>{rules}<sheetData>"#
+        )],
+    )
+    .unwrap();
+    assert!(
+        converted.report.warnings.is_empty(),
+        "{:?}",
+        converted.report.warnings
+    );
+}
+
+#[test]
+fn joining_many_short_texts_takes_time_for_each_once() {
+    let mut rows = format!(
+        "<row r=\"1\">{}</row>",
+        (0..200).map(|_| "<c><v>1</v></c>").collect::<String>()
+    );
+    for row in 2..400 {
+        rows.push_str(&format!(
+            r#"<row r="{row}"><c><f>CONCAT($A$1:$GR$1,$A$1:$GR$1,$A$1:$GR$1)</f></c></row>"#
+        ));
+    }
+    let converted = convert("", &[&rows]).unwrap();
+    assert!(
+        converted
+            .pages
+            .iter()
+            .any(|page| page.contains("1111111111"))
+    );
+}
+
+/// Rules over different ranges, each of which colours every empty cell of
+/// its own.
+#[test]
+fn coloured_empty_cells_are_bounded() {
+    let rules = (0..12)
+        .map(|index| {
+            format!(
+                r#"<conditionalFormatting sqref="A{}:CB{}"><cfRule type="expression" dxfId="0" priority="{index}"><formula>TRUE</formula></cfRule></conditionalFormatting>"#,
+                index * 2400 + 1,
+                index * 2400 + 2400
+            )
+        })
+        .collect::<String>();
+    let names = r#"<row r="1"><c r="A1"><v>1</v></c></row><row r="28800"><c r="CB28800"><v>1</v></c></row>"#;
+    let result = convert("", &[&format!("{names}</sheetData>{rules}<sheetData>")]);
+    match result {
+        Ok(converted) => assert!(
+            converted
+                .report
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("empty cells")),
+            "{:?}",
+            converted.report.warnings
+        ),
+        // The pages may come to more than the limit first.
+        Err(error) => assert!(error.contains("pages"), "{error}"),
+    }
+}
