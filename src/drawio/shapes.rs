@@ -2,6 +2,12 @@
 //!
 //! `canonical_shape` resolves the name draw.io writes onto one this module
 //! draws, and `shape_paths` builds that shape's geometry in its own box.
+//!
+//! Many shapes follow the drawing code of mxGraph and draw.io (Apache-2.0)
+//! closely: their settings, defaults, proportions and the order of their lines.
+//! The half circle and the pointed oval are modelled on draw.io's stencil library,
+//! which has terms of its own.
+//! See `THIRD_PARTY_NOTICES.md`.
 
 use super::*;
 
@@ -19,6 +25,7 @@ pub(super) fn registered_bare_shape(name: &str) -> bool {
         name,
         "actor"
             | "arrow"
+            | "associativeEntity"
             | "callout"
             | "card"
             | "cloud"
@@ -46,6 +53,7 @@ pub(super) fn registered_bare_shape(name: &str) -> bool {
             | "folder"
             | "hexagon"
             | "internalStorage"
+            | "isoCube"
             | "isoCube2"
             | "isoRectangle"
             | "line"
@@ -60,23 +68,31 @@ pub(super) fn registered_bare_shape(name: &str) -> bool {
             | "note2"
             | "offPageConnector"
             | "or"
+            | "orEllipse"
             | "parallelMarker"
             | "parallelogram"
             | "partialRectangle"
+            | "pipe"
             | "plus"
             | "process"
+            | "process2"
+            | "providedRequiredInterface"
             | "requiredInterface"
+            | "requires"
             | "rhombus"
             | "singleArrow"
             | "sortShape"
             | "startState"
             | "step"
+            | "sumEllipse"
             | "swimlane"
             | "switch"
             | "table"
             | "tableRow"
             | "tape"
+            | "tapeData"
             | "tee"
+            | "transparent"
             | "trapezoid"
             | "triangle"
             | "umlActor"
@@ -88,6 +104,7 @@ pub(super) fn registered_bare_shape(name: &str) -> bool {
             | "umlLifeline"
             | "umlState"
             | "waypoint"
+            | "wire"
             | "xor"
             | "flexArrow"
             | "filledEdge"
@@ -112,6 +129,13 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
     // the short names are not registered and fall back to a rectangle there.
     match name {
         "mxgraph.basic.half_circle" => return Some("basicHalfCircle"),
+        "mxgraph.basic.plaque_frame" => return Some("basicPlaqueFrame"),
+        "mxgraph.basic.pyramid" => return Some("basicPyramid"),
+        // Connector shapes, which draw nothing on a vertex.
+        "mxgraph.arrows2.wedgearrow"
+        | "mxgraph.arrows2.wedgearrowdashed"
+        | "mxgraph.arrows2.wedgearrowdashed2" => return Some("edgeShape"),
+        "mxgraph.basic.rect" => return Some("basicRect"),
         "mxgraph.basic.donut" => return Some("basicDonut"),
         "mxgraph.basic.pointed_oval" => return Some("basicPointedOval"),
         "mxgraph.basic.octagon2" => return Some("basicOctagon"),
@@ -130,6 +154,8 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.basic.4_point_star_2" => return Some("basicFourPointStar"),
         "mxgraph.basic.wave2" => return Some("basicWave"),
         "mxgraph.basic.cone2" => return Some("basicCone"),
+        "mxgraph.basic.shaded_button" => return Some("basicShadedButton"),
+        "mxgraph.flowchart.document2" => return Some("flowchartDocument2"),
         "mxgraph.basic.patternfillrect" => return Some("patternFillRect"),
         // The basic library's isometric cube is draw.io's isoCube2, not a cube.
         "mxgraph.basic.isocube" => return Some("isoCube2"),
@@ -173,7 +199,7 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "parallelogram" | "data" | "input_output" => "parallelogram",
         "trapezoid" | "manual_operation" => "trapezoid",
         "step" | "sequential_data" => "step",
-        "process" | "predefined_process" | "subprocess" => "process",
+        "process" | "process2" | "predefined_process" | "subprocess" => "process",
         // draw.io's own `cylinder` is its older shape, whose caps are a fifth
         // of its height; `cylinder3` and the rest take `size`.
         "cylinder" if !library_shape => "mxCylinder",
@@ -186,6 +212,7 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "note" | "note2" | "annotation_1" | "annotation_2" => "note",
         "card" | "punched_card" => "card",
         "internalstorage" | "internal_storage" => "internalStorage",
+        "isocube" if !library_shape => "isoCube",
         "cube" | "isocube" => "cube",
         "tape" | "paper_tape" | "sequential_access_storage" => "tape",
         "actor" | "user" => "actor",
@@ -237,7 +264,13 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.gcp2.doublerect" => "doubleRect",
         // A BPMN activity is a box whose corner style and size the style names
         // itself rather than through `rounded`.
-        "mxgraph.bpmn.task" | "mxgraph.bpmn.activity" | "mxgraph.bpmn2.task" => "bpmnTask",
+        "mxgraph.bpmn.task"
+        | "mxgraph.bpmn.task2"
+        | "mxgraph.bpmn.activity"
+        | "mxgraph.bpmn2.task" => "bpmnTask",
+        "mxgraph.bpmn.conversation" | "mxgraph.bpmn.conversation2" => "bpmnConversation",
+        // A BPMN 2.0 pool is a swimlane that can carry a collection's bars.
+        "mxgraph.bpmn.swimlane" => "swimlane",
         "mxgraph.arrows2.arrow" => "arrows2Arrow",
         "startstate" => "startState",
         "component" => "component",
@@ -260,7 +293,15 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "tee" => "tee",
         // Connector shapes put on a vertex: draw.io draws them along an edge's
         // points, so on a vertex only the label shows.
-        "flexarrow" | "link" | "fillededge" | "arrow_connector" => "edgeShape",
+        "flexarrow" | "link" | "fillededge" | "arrow_connector" | "pipe" | "wire" => "edgeShape",
+        // A box with neither fill nor border, which draw.io uses as a handle.
+        "transparent" => "edgeShape",
+        "associativeentity" => "associativeEntity",
+        "sumellipse" => "sumEllipse",
+        "orellipse" => "orEllipse",
+        "tapedata" => "tapeData",
+        "providedrequiredinterface" => "providedRequiredInterface",
+        "requires" => "requires",
         // The AWS 3D set's flat connectors, which lie on the ground rather than
         // standing on a box.
         "mxgraph.aws3d.dashedarrowlessedge" => "isometricDashedEdge",
@@ -289,7 +330,7 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.sysml.accevent" => "sysmlAcceptEvent",
         "mxgraph.sysml.callbehact" => "sysmlCallBehaviour",
         "umlstate" => "umlState",
-        "mxgraph.bpmn.data" => "bpmnData",
+        "mxgraph.bpmn.data" | "mxgraph.bpmn.data2" => "bpmnData",
         // A composite shape with no sub-shapes named is the rectangle it
         // stands on, which is how draw.io's own templates use it.
         "ext" => "rectangle",
@@ -303,6 +344,7 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.lean_mapping.timeline" => "leanTimeBar",
         // SysML draws its activity and flow nodes in code rather than as
         // stencils. Each is a rounded body with square ports let into it.
+        "mxgraph.sysml.package" => "sysmlPackage",
         "mxgraph.sysml.flowfinal" => "sysmlFlowFinal",
         "mxgraph.sysml.iscontrol" => "sysmlIsControl",
         "mxgraph.sysml.objflowl" => "sysmlObjectFlowLeft",
@@ -381,7 +423,7 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         // draw.io's `plus` is a box with a cross drawn inside it. The basic
         // library has no shape by that name, so there it is a rectangle.
         "plus" if !library_shape => "plus",
-        "folder" | "umlpackage" | "mxgraph.sysml.package" | "package" => "folder",
+        "folder" | "umlpackage" | "package" => "folder",
         "endstate" => "endState",
         "partialrectangle" => "partialRectangle",
         // A table is a swimlane: a title band over the rows it holds, and each
@@ -411,10 +453,17 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         "text" => Paths::new(rectangle_path(rect)),
         "ellipse" => Paths::new(ellipse_path(rect)),
         "doubleEllipse" => {
-            // The ring is three units plus the stroke wide, as in draw.io.
-            let inset = (width / 5.0)
-                .min(height / 5.0)
-                .min(3.0 + style.number("strokewidth", 1.0).max(0.0));
+            // The ring is `margin` wide, or three units plus the stroke, as in
+            // draw.io.
+            let inset = style.number(
+                "margin",
+                (width / 5.0)
+                    .min(height / 5.0)
+                    .min(3.0 + style.number("strokewidth", 1.0).max(0.0)),
+            );
+            if inset * 2.0 >= width.min(height) {
+                return Some(Paths::new(ellipse_path(rect)));
+            }
             Paths::with(ellipse_path(rect), vec![ellipse_path(rect.grow(-inset))])
         }
         "rhombus" => Paths::new(corner_path(
@@ -465,11 +514,17 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             ))
         }
         "process" => {
-            let dx = if style.flag("fixedsize") {
-                style.number("size", 20.0)
+            let mut dx = if style.flag("fixedsize") {
+                style.number("size", 0.1).clamp(0.0, width)
             } else {
-                width * style.number("size", 0.1).clamp(0.0, 0.5)
+                width * style.number("size", 0.1).clamp(0.0, 1.0)
             };
+            if style.flag("rounded") {
+                // The bars keep clear of the rounded corners.
+                let arc = style.number("arcsize", 15.0) / 100.0;
+                dx = dx.max(width.min(height) * arc);
+            }
+            let dx = dx.round();
             let outline = if style.flag("rounded") {
                 rounded_rect_path(rect, corner_radius(rect, style))
             } else {
@@ -485,31 +540,26 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         }
         "cylinder" => {
             let dy = style.number("size", 15.0).min(height / 2.0).max(0.0);
+            if dy == 0.0 {
+                // draw.io draws a plain box then.
+                return Some(Paths::new(rectangle_path(rect)));
+            }
             let rx = width / 2.0;
-            let outline = format!(
-                "M {} {} A {} {} 0 0 1 {} {} L {} {} A {} {} 0 0 1 {} {} Z",
-                n(x),
-                n(y + dy),
-                n(rx),
-                n(dy),
-                n(right),
-                n(y + dy),
-                n(right),
-                n(bottom - dy),
-                n(rx),
-                n(dy),
-                n(x),
-                n(bottom - dy)
-            );
-            let lid = format!(
-                "M {} {} A {} {} 0 0 0 {} {}",
-                n(x),
-                n(y + dy),
-                n(rx),
-                n(dy),
-                n(right),
-                n(y + dy)
-            );
+            let arc = |sweep: u8, to_x: f64, to_y: f64| {
+                format!("A {} {} 0 0 {sweep} {} {}", n(rx), n(dy), n(to_x), n(to_y))
+            };
+            let low = bottom - dy;
+            let body = format!("L {} {} {} Z", n(right), n(low), arc(1, x, low));
+            if style.get("lid") == Some("0") {
+                // Without its lid the cylinder is open: the top edge dips.
+                let rim = arc(0, right, y);
+                return Some(Paths::new(format!("M {} {} {rim} {body}", n(x), n(y))));
+            }
+            let top = y + dy;
+            let rim = arc(1, right, top);
+            let outline = format!("M {} {} {rim} {body}", n(x), n(top));
+            // From the right, as draw.io has it, which a sketch shows.
+            let lid = format!("M {} {} {}", n(right), n(top), arc(1, x, top));
             Paths::with(outline, vec![lid])
         }
         // mxCylinder: caps `min(40, round(h / 5))` deep, curved by control
@@ -627,7 +677,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         "document" => {
             let dy = height * style.number("size", 0.3).clamp(0.0, 1.0);
             Paths::new(format!(
-                "M {} {} L {} {} L {} {} Q {} {} {} {} Q {} {} {} {} Z",
+                "M {} {} L {} {} L {} {} Q {} {} {} {} Q {} {} {} {} L {} {} Z",
                 n(x),
                 n(y),
                 n(right),
@@ -641,7 +691,10 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 n(x + width * 0.25),
                 n(bottom + dy * 0.4),
                 n(x),
-                n(bottom - dy / 2.0)
+                n(bottom - dy / 2.0),
+                // draw.io stops here on its way up, which a sketch shows.
+                n(x),
+                n(y + dy / 2.0)
             ))
         }
         "multiDocument" => {
@@ -675,7 +728,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         }
         "note" => {
             let size = style.number("size", 30.0).min(width).min(height).max(0.0);
-            Paths::with(
+            let mut paths = Paths::with(
                 polygon_path(&[
                     (x, y),
                     (right - size, y),
@@ -692,14 +745,20 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                     n(right),
                     n(y + size)
                 )],
-            )
+            );
+            // `darkOpacity` tints the turned-down corner.
+            paths.shades.push((
+                polygon_path(&[
+                    (right - size, y),
+                    (right - size, y + size),
+                    (right, y + size),
+                ]),
+                style.number("darkopacity", 0.0),
+            ));
+            paths
         }
         "card" => {
-            let size = style
-                .number("size", 30.0)
-                .min(width / 2.0)
-                .min(height / 2.0)
-                .max(0.0);
+            let size = style.number("size", 30.0).min(width).min(height).max(0.0);
             Paths::new(corner_path(
                 style,
                 &[
@@ -712,10 +771,20 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             ))
         }
         "internalStorage" => {
-            let dx = style.number("dx", 20.0).min(width);
-            let dy = style.number("dy", 20.0).min(height);
+            // The lines keep clear of rounded corners.
+            let arc = if style.flag("rounded") {
+                width.min(height) * style.number("arcsize", 15.0) / 100.0
+            } else {
+                0.0
+            };
+            let dx = style.number("dx", 20.0).min(width).max(arc);
+            let dy = style.number("dy", 20.0).min(height).max(arc);
             Paths::with(
-                rectangle_path(rect),
+                if style.flag("rounded") {
+                    rounded_rect_path(rect, corner_radius(rect, style))
+                } else {
+                    rectangle_path(rect)
+                },
                 vec![
                     line_path((x + dx, y), (x + dx, bottom)),
                     line_path((x, y + dy), (right, y + dy)),
@@ -726,7 +795,24 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             // draw.io's cube shows its front face at the bottom right, with
             // the top and left faces behind it.
             let size = style.number("size", 20.0).min(width).min(height).max(0.0);
-            Paths::with(
+            // `darkOpacity` tints the top face and `darkOpacity2` the left.
+            let shades = [
+                (
+                    "darkopacity",
+                    [(x, y), (right - size, y), (right, y + size)],
+                ),
+                (
+                    "darkopacity2",
+                    [(x, y), (x, bottom - size), (x + size, bottom)],
+                ),
+            ]
+            .into_iter()
+            .map(|(key, [a, b, c])| {
+                let face = polygon_path(&[a, b, c, (x + size, y + size)]);
+                (face, style.number(key, 0.0))
+            })
+            .collect();
+            let mut paths = Paths::with(
                 polygon_path(&[
                     (x, y),
                     (right - size, y),
@@ -747,10 +833,12 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                     ),
                     line_path((x + size, y + size), (right, y + size)),
                 ],
-            )
+            );
+            paths.shades = shades;
+            paths
         }
         "tape" => {
-            let dy = height * style.number("size", 0.4).clamp(0.0, 0.5);
+            let dy = height * style.number("size", 0.4).clamp(0.0, 1.0);
             Paths::new(format!(
                 "M {} {} Q {} {} {} {} Q {} {} {} {} L {} {} Q {} {} {} {} Q {} {} {} {} Z",
                 n(x),
@@ -786,8 +874,13 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             }),
             vec![
                 line_path((cx, y + height / 4.0), (cx, y + height * 2.0 / 3.0)),
-                line_path((x, y + height / 3.0), (right, y + height / 3.0)),
-                polyline_path(&[(x, bottom), (cx, y + height * 2.0 / 3.0), (right, bottom)]),
+                // Each arm and leg is drawn outwards from the body.
+                [x, right]
+                    .map(|hand| line_path((cx, y + height / 3.0), (hand, y + height / 3.0)))
+                    .join(" "),
+                [x, right]
+                    .map(|foot| line_path((cx, y + height * 2.0 / 3.0), (foot, bottom)))
+                    .join(" "),
             ],
         ),
         "actor" => {
@@ -853,7 +946,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             n(y)
         )),
         "dataStorage" => {
-            let size = width * style.number("size", 0.1).clamp(0.0, 0.5);
+            let size = inset_size(style, width, 0.1, 1.0);
             Paths::new(format!(
                 "M {} {} L {} {} Q {} {} {} {} L {} {} Q {} {} {} {} Z",
                 n(x + size),
@@ -923,7 +1016,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             let size = style.number("size", 30.0).min(height).max(0.0);
             Paths::new(corner_path(
                 style,
-                &[(x, y + size), (right, y), (right, bottom), (x, bottom)],
+                &[(x, bottom), (x, y + size), (right, y), (right, bottom)],
             ))
         }
         "offPageConnector" => {
@@ -958,21 +1051,14 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 ],
             ))
         }
-        "collate" => Paths::new(format!(
-            "M {} {} L {} {} L {} {} Z M {} {} L {} {} L {} {} Z",
-            n(x),
-            n(y),
-            n(right),
-            n(y),
-            n(cx),
-            n(cy),
-            n(x),
-            n(bottom),
-            n(right),
-            n(bottom),
-            n(cx),
-            n(cy)
-        )),
+        "collate" => {
+            // draw.io fills and strokes the two halves one after the other.
+            let half = |edge: f64| polygon_path(&[(x, edge), (right, edge), (cx, cy)]);
+            Paths {
+                layers: vec![(half(bottom), true)],
+                ..Paths::new(half(y))
+            }
+        }
         "extract" => Paths::new(polygon_path(&[(cx, y), (right, bottom), (x, bottom)])),
         "merge" => Paths::new(polygon_path(&[(x, y), (right, y), (cx, bottom)])),
         "cross" => {
@@ -980,6 +1066,8 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             // shorter side; `arm` is half of it.
             let arm = width.min(height) * style.number("size", 0.2).clamp(0.0, 1.0) / 2.0;
             Paths::new(polygon_path(&[
+                (x, cy - arm),
+                (cx - arm, cy - arm),
                 (cx - arm, y),
                 (cx + arm, y),
                 (cx + arm, cy - arm),
@@ -990,8 +1078,6 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 (cx - arm, bottom),
                 (cx - arm, cy + arm),
                 (x, cy + arm),
-                (x, cy - arm),
-                (cx - arm, cy - arm),
             ]))
         }
         // draw.io's own arrows: the head takes `arrowSize` of the width and the
@@ -1069,15 +1155,17 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 )],
             )
         }
-        "bpmnTask" => {
-            let radius = style
-                .number("size", 10.0)
-                .clamp(0.0, width.min(height) / 2.0);
-            match style.text("rectstyle", "rounded").as_str() {
-                "square" => Paths::new(rectangle_path(rect)),
-                _ => Paths::new(rounded_rect_path(rect, radius)),
-            }
-        }
+        // A BPMN activity is the basic library's rectangle, whose corners the
+        // style names one by one. Its marks are drawn after it.
+        "bpmnTask" => return shape_paths("basicRect", rect, style),
+        "bpmnConversation" => Paths::new(polygon_path(&[
+            (x, cy),
+            (x + 0.25 * width, y),
+            (x + 0.75 * width, y),
+            (right, cy),
+            (x + 0.75 * width, bottom),
+            (x + 0.25 * width, bottom),
+        ])),
         // A UML component is a box with two sockets on its left edge.
         "component" => {
             let jetty_width = style.number("jettywidth", 32.0).clamp(0.0, width);
@@ -1119,16 +1207,64 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         // A folder, which is also how UML draws a package: a tab over a box.
         "folder" => {
             let tab = folder_tab(rect, style);
-            Paths::new(polygon_path(&[
-                (tab.x, y),
-                (tab.right(), y),
-                (tab.right(), tab.bottom()),
-                (right, tab.bottom()),
-                (right, bottom),
-                (x, bottom),
-                (x, tab.bottom()),
-                (tab.x, tab.bottom()),
-            ]))
+            let top = tab.bottom();
+            let left = style.get("tabposition") == Some("left");
+            // The tab stands open on the box, whose top edge closes it.
+            let mut path = Paths::new(format!(
+                "{} {}",
+                polyline_path(&[
+                    (tab.x, top),
+                    (tab.x, y),
+                    (tab.right(), y),
+                    (tab.right(), top)
+                ]),
+                polygon_path(&[(x, top), (right, top), (right, bottom), (x, bottom)])
+            ));
+            if style.flag("rounded") {
+                // The box below the tab is rounded, and the tab stands clear of
+                // its corner. `arcSize` is the radius itself here, or a share of
+                // the shorter side.
+                let arc = shape_arc(style, rect)
+                    .min(width / 2.0)
+                    .min((bottom - top) / 2.0);
+                let reach = tab.width.max(arc).min(width - arc);
+                let (from, to) = if left {
+                    (x + arc, x + reach)
+                } else {
+                    (right - reach, right - arc)
+                };
+                let corner = |to: (f64, f64)| {
+                    format!("A {} {} 0 0 1 {} {}", n(arc), n(arc), n(to.0), n(to.1))
+                };
+                path.outline = format!(
+                    "{} M {} {} {} L {} {} {} L {} {} {} L {} {} {} Z",
+                    polyline_path(&[(from, top), (from, y), (to, y), (to, top)]),
+                    n(x),
+                    n(top + arc),
+                    corner((x + arc, top)),
+                    n(right - arc),
+                    n(top),
+                    corner((right, top + arc)),
+                    n(right),
+                    n(bottom - arc),
+                    corner((right - arc, bottom)),
+                    n(x + arc),
+                    n(bottom),
+                    corner((x, bottom - arc))
+                );
+            }
+            if style.get("foldersymbol") == Some("triangle") {
+                path.decorations.push(format!(
+                    "M {} {} L {} {} L {} {} Z",
+                    n(right - 30.0),
+                    n(top + 20.0),
+                    n(right - 20.0),
+                    n(top + 10.0),
+                    n(right - 10.0),
+                    n(top + 20.0)
+                ));
+            }
+            path
         }
         // A segment of a ring, between two angles measured from the top.
         "partConcEllipse" => {
@@ -1162,6 +1298,21 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         }
         // An activity parameter node: two open frames with the parameter boxes
         // let into their sides.
+        "sysmlPackage" => {
+            // The name stands in a tab with its lower corner cut off, `labelX`
+            // wide and 20 high.
+            let tab = style.number("labelx", 90.0).trunc().min(width);
+            let mut lines = Vec::new();
+            if tab > 20.0 {
+                lines.push(polyline_path(&[
+                    (x, y + 20.0),
+                    (x + tab - 10.0, y + 20.0),
+                    (x + tab, y + 10.0),
+                    (x + tab, y),
+                ]));
+            }
+            Paths::with(rectangle_path(rect), lines)
+        }
         "sysmlParameterNode" => {
             let near = (width * 0.35).max(70.0);
             let far = (width * 0.65).min(width - 10.0);
@@ -1527,44 +1678,57 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 width: (width - indent).max(0.0),
                 ..rect
             };
-            Paths::new(if style.flag("rounded") {
-                rounded_rect_path(body, corner_radius(body, style))
+            let mut paths = Paths::new(if style.flag("rounded") {
+                let arc = shape_arc(style, rect).min(width / 2.0).min(height / 2.0);
+                rounded_rect_path(body, arc)
             } else {
                 rectangle_path(body)
-            })
-        }
-        // BPMN's data object: a note, plus the marks that say which way the
-        // data travels and whether it stands for a collection.
-        "bpmnData" => {
-            let size = style.number("size", 15.0).min(width).min(height).max(0.0);
-            let mut marks = vec![format!(
-                "M {} {} L {} {} L {} {}",
-                n(right - size),
-                n(y),
-                n(right - size),
-                n(y + size),
-                n(right),
-                n(y + size)
-            )];
-            if matches!(style.get("bpmntransfertype"), Some("input" | "output")) {
-                marks.push(polygon_path(&[
-                    (x + 3.0, y + 6.6),
-                    (x + 10.7, y + 6.6),
-                    (x + 10.7, y + 3.0),
-                    (x + 17.0, y + 9.0),
-                    (x + 10.7, y + 15.0),
-                    (x + 10.7, y + 11.4),
-                    (x + 3.0, y + 11.4),
-                ]));
-            }
-            if style.flag("iscollection") {
-                for at in [2.4, 6.0, 9.6] {
-                    marks.push(line_path(
-                        (cx - 6.0 + at, bottom - 12.0),
-                        (cx - 6.0 + at, bottom),
+            });
+            // A state with states inside carries two small linked states.
+            if style.get("umlstatesymbol") == Some("collapseState") {
+                for left in [right - 40.0, right - 20.0] {
+                    paths.decorations.push(rounded_rect_path(
+                        Rect {
+                            x: left,
+                            y: bottom - 20.0,
+                            width: 10.0,
+                            height: 10.0,
+                        },
+                        3.0,
                     ));
                 }
+                paths.decorations.push(line_path(
+                    (right - 30.0, bottom - 15.0),
+                    (right - 20.0, bottom - 15.0),
+                ));
             }
+            // An entry or exit point sits on the left border; an exit is crossed.
+            if let Some(point @ ("connPointRefEntry" | "connPointRefExit")) =
+                style.get("umlstateconnection")
+            {
+                paths.layers.push((
+                    ellipse_path(Rect {
+                        x,
+                        y: cy - 10.0,
+                        width: 20.0,
+                        height: 20.0,
+                    }),
+                    true,
+                ));
+                if point == "connPointRefExit" {
+                    for (from, to) in [(-5.0, 5.0), (5.0, -5.0)] {
+                        paths
+                            .decorations
+                            .push(line_path((x + 5.0, cy + from), (x + 15.0, cy + to)));
+                    }
+                }
+            }
+            paths
+        }
+        // BPMN's data object is a note with a smaller fold; what it carries is
+        // drawn after it.
+        "bpmnData" => {
+            let size = style.number("size", 30.0).min(width).min(height).max(0.0);
             Paths::with(
                 polygon_path(&[
                     (x, y),
@@ -1573,7 +1737,11 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                     (right, bottom),
                     (x, bottom),
                 ]),
-                marks,
+                vec![polyline_path(&[
+                    (right - size, y),
+                    (right - size, y + size),
+                    (right, y + size),
+                ])],
             )
         }
         // An entity and a relationship, each of which can be drawn with a second
@@ -2174,15 +2342,18 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             let reach = width * style.number("size", 0.5).clamp(0.0, 1.0);
             Paths::fill_only(
                 String::new(),
-                vec![polyline_path(&[
-                    (right, y),
-                    (x + reach, y),
-                    (x + reach, cy),
-                    (x, cy),
-                    (x + reach, cy),
-                    (x + reach, bottom),
-                    (right, bottom),
-                ])],
+                vec![open_corner_path(
+                    style,
+                    &[
+                        (right, y),
+                        (x + reach, y),
+                        (x + reach, cy),
+                        (x, cy),
+                        (x + reach, cy),
+                        (x + reach, bottom),
+                        (right, bottom),
+                    ],
+                )],
             )
         }
         // The basic library's cut and rounded boxes. Their corner is twice the
@@ -2376,13 +2547,17 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         }
         // A band along the diagonal, `dx` wide along the bottom edge.
         "basicDiagStripe" => {
-            let d = style.number("dx", 0.5).clamp(0.0, width);
-            let rise = if width > 0.0 { d * height / width } else { 0.0 };
+            // draw.io takes `dx` as if the box were 100 units each way.
+            let d = style.number("dx", 0.5).clamp(0.0, width.min(height));
+            let (rise, run) = (
+                (100.0 * d / width.max(f64::EPSILON)).min(height),
+                (100.0 * d / height.max(f64::EPSILON)).min(width),
+            );
             Paths::new(polygon_path(&[
                 (x, bottom),
                 (right, y),
                 (right, y + rise),
-                (x + d, bottom),
+                (x + run, bottom),
             ]))
         }
         // A four-point star whose waist is `dx` of the way in from the tips.
@@ -2932,28 +3107,206 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 n(y)
             ))
         }
-        "basicArc" => {
-            let start = style.number("startangle", 0.25).clamp(0.0, 1.0) * 2.0 * PI;
-            let end = style.number("endangle", 0.75).clamp(0.0, 1.0) * 2.0 * PI;
-            let (rx, ry) = (width / 2.0, height / 2.0);
-            let mut span = end - start;
-            if span < 0.0 {
-                span += 2.0 * PI;
+        "basicArc" => Paths::with(String::new(), vec![basic_arc(rect, style).0]),
+        // A box whose corners are each styled and whose sides can be left out.
+        // `rectOutline` repeats the outline `indent` in, as a second line or as
+        // the inside of a frame.
+        "basicRect" => {
+            let shorter = width.min(height);
+            let length = |key: &str, default: f64| {
+                let value = style.number(key, default).max(0.0);
+                if style.get("absolutecornersize") == Some("0") {
+                    value.min(50.0) * shorter / 100.0
+                } else {
+                    value
+                }
+            };
+            let size = length("size", 10.0).min(shorter / 2.0);
+            let sides = ["top", "right", "bottom", "left"]
+                .map(|side| style.get(side).is_none_or(|value| value != "0"));
+            let corners = [
+                "topleftstyle",
+                "toprightstyle",
+                "bottomrightstyle",
+                "bottomleftstyle",
+            ]
+            .map(|key| {
+                style
+                    .get(key)
+                    .filter(|value| *value != "default")
+                    .or_else(|| style.get("rectstyle"))
+                    .unwrap_or("square")
+            });
+            let whole = sides.iter().all(|side| *side);
+            let outer = styled_corners(rect, corners, sides, size);
+            let mut paths = if whole {
+                Paths::new(corners_path(&outer, false))
+            } else {
+                Paths::fill_only(corners_path(&outer, false), sides_path(&outer, sides))
+            };
+            let folds = [(x + size, y + size), (right - size, y + size)]
+                .into_iter()
+                .chain([(right - size, bottom - size), (x + size, bottom - size)]);
+            for ((corner, fold), style) in outer.iter().zip(folds).zip(corners) {
+                if style == "fold" && corner.from != corner.to {
+                    paths
+                        .decorations
+                        .push(polyline_path(&[corner.from, fold, corner.to]));
+                }
             }
-            let large = u8::from(span >= PI);
-            let at = |angle: f64| (x + rx + angle.sin() * rx, y + ry - angle.cos() * ry);
+            let outline = style.get("rectoutline").unwrap_or("single");
+            let plain = !corners
+                .iter()
+                .any(|style| matches!(*style, "invRound" | "fold"));
+            if plain && matches!(outline, "double" | "frame") {
+                let indent = length("indent", 2.0).min(shorter / 2.0 - size);
+                // The inner outline runs out to the edge where a side is left out.
+                let [top, right_in, bottom_in, left] =
+                    sides.map(|side| if side { indent } else { 0.0 });
+                let inner = styled_corners(
+                    Rect {
+                        x: x + left,
+                        y: y + top,
+                        width: width - left - right_in,
+                        height: height - top - bottom_in,
+                    },
+                    corners,
+                    sides,
+                    (size - indent / 2.0).max(0.0),
+                );
+                match (outline, whole) {
+                    // Traced the other way round, it cuts the middle out.
+                    ("frame", true) => {
+                        paths.outline = format!("{} {}", paths.outline, corners_path(&inner, true));
+                    }
+                    // Each run of sides is a band of its own.
+                    ("frame", false) => {
+                        let bands = side_runs(sides)
+                            .into_iter()
+                            .map(|run| {
+                                format!(
+                                    "M {} L {} Z",
+                                    run_path(&outer, run, false),
+                                    run_path(&inner, run, true)
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        paths = Paths::new(bands.join(" "));
+                    }
+                    (_, true) => paths.decorations.push(corners_path(&inner, true)),
+                    (_, false) => paths.decorations.extend(sides_path(&inner, sides)),
+                }
+            }
+            paths
+        }
+        // A frame, `dx` wide, whose corners are scooped out on both edges.
+        "basicPlaqueFrame" => {
+            let d = style
+                .number("dx", 0.5)
+                .clamp(0.0, (width / 4.0).min(height / 4.0));
+            let scoop = |radius: f64, sweep: u8, to: (f64, f64)| {
+                format!(
+                    "A {} {} 0 0 {sweep} {} {}",
+                    n(radius),
+                    n(radius),
+                    n(to.0),
+                    n(to.1)
+                )
+            };
+            Paths::new(format!(
+                "M {} {} {} L {} {} {} L {} {} {} L {} {} {} Z M {} {} {} L {} {} {} L {} {} {} L {} {} {} Z",
+                n(right - d),
+                n(y),
+                scoop(d, 0, (right, y + d)),
+                n(right),
+                n(bottom - d),
+                scoop(d, 0, (right - d, bottom)),
+                n(x + d),
+                n(bottom),
+                scoop(d, 0, (x, bottom - d)),
+                n(x),
+                n(y + d),
+                scoop(d, 0, (x + d, y)),
+                n(x + 2.0 * d),
+                n(y + d),
+                scoop(2.0 * d, 1, (x + d, y + 2.0 * d)),
+                n(x + d),
+                n(bottom - 2.0 * d),
+                scoop(2.0 * d, 1, (x + 2.0 * d, bottom - d)),
+                n(right - 2.0 * d),
+                n(bottom - d),
+                scoop(2.0 * d, 1, (right - d, bottom - 2.0 * d)),
+                n(right - d),
+                n(y + 2.0 * d),
+                scoop(2.0 * d, 1, (right - 2.0 * d, y + d))
+            ))
+        }
+        // A pyramid seen from a corner: `dx1` and `dx2` place its tip and its
+        // near foot, `dy1` and `dy2` its left and right feet.
+        "basicPyramid" => {
+            let share = |key: &str, default: f64| style.number(key, default).clamp(0.0, 1.0);
+            let tip = (x + width * share("dx1", 0.5), y);
+            let foot = (x + width * share("dx2", 0.6), bottom);
             Paths::with(
-                String::new(),
-                vec![format!(
-                    "M {} {} A {} {} 0 {large} 1 {} {}",
-                    n(at(start).0),
-                    n(at(start).1),
-                    n(rx),
-                    n(ry),
-                    n(at(end).0),
-                    n(at(end).1)
-                )],
+                polygon_path(&[
+                    tip,
+                    (right, y + height * share("dy2", 0.8)),
+                    foot,
+                    (x, y + height * share("dy1", 0.9)),
+                ]),
+                vec![line_path(tip, foot)],
             )
+        }
+        // A button whose bevel, `dx` wide, is lit from the top left. It has no
+        // border.
+        "basicShadedButton" => {
+            let bevel = style
+                .number("dx", 0.5)
+                .clamp(0.0, (width / 2.0).min(height / 2.0));
+            let outer = [(x, y), (right, y), (right, bottom), (x, bottom)];
+            let inner = [
+                (x + bevel, y + bevel),
+                (right - bevel, y + bevel),
+                (right - bevel, bottom - bevel),
+                (x + bevel, bottom - bevel),
+            ];
+            let mut paths = Paths::fill_only(rectangle_path(rect), Vec::new());
+            // The left, top, right and bottom sides.
+            paths.shades = [(3, -0.25), (0, -0.5), (1, 0.25), (2, 0.5)]
+                .into_iter()
+                .map(|(from, strength)| {
+                    let to = (from + 1) % 4;
+                    let side = polygon_path(&[outer[from], outer[to], inner[to], inner[from]]);
+                    (side, strength)
+                })
+                .collect();
+            paths
+        }
+        // A document with small rounded corners at its top; `size` is the share
+        // of its height the wave at the foot takes.
+        "flowchartDocument2" => {
+            let dy = height * style.number("size", 0.5).clamp(0.0, 1.0);
+            Paths::new(format!(
+                "M {} {} A 5 5 0 0 1 {} {} L {} {} Q {} {} {} {} Q {} {} {} {} L {} {} A 5 5 0 0 1 {} {} Z",
+                n(right - 5.0),
+                n(y),
+                n(right),
+                n(y + 5.0),
+                n(right),
+                n(bottom - dy / 2.0),
+                n(x + width * 0.75),
+                n(bottom - 1.4 * dy),
+                n(cx),
+                n(bottom - dy / 2.0),
+                n(x + width * 0.25),
+                n(bottom + 0.4 * dy),
+                n(x),
+                n(bottom - dy / 2.0),
+                n(x),
+                n(y + 5.0),
+                n(x + 5.0),
+                n(y)
+            ))
         }
         "ribbonSimple" => {
             let notch1 = style.number("notch1", 20.0).clamp(0.0, width);
@@ -3557,30 +3910,36 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             let stroke = style.number("strokewidth", 1.0).max(0.0) / 2.0;
             let arrow = 10.0 + 2.0 * stroke;
             let line = bottom - arrow / 2.0;
+            // Each head is two lines out from its tip.
+            let head = |tip: f64, back: f64| {
+                [-arrow, arrow]
+                    .map(|side| line_path((tip, line), (back, line + side / 2.0)))
+                    .join(" ")
+            };
+            let (from, to) = (x + stroke, right - stroke);
             Paths::fill_only(
                 String::new(),
                 vec![
                     line_path((x, y), (x, bottom)),
+                    head(from, from + arrow),
+                    line_path((from, line), (to, line)),
                     line_path((right, y), (right, bottom)),
-                    line_path((x + stroke, line), (right - stroke, line)),
-                    polyline_path(&[
-                        (x + stroke + arrow, line - arrow / 2.0),
-                        (x + stroke, line),
-                        (x + stroke + arrow, line + arrow / 2.0),
-                    ]),
-                    polyline_path(&[
-                        (right - stroke - arrow, line - arrow / 2.0),
-                        (right - stroke, line),
-                        (right - stroke - arrow, line + arrow / 2.0),
-                    ]),
+                    head(to, to - arrow),
                 ],
             )
         }
-        "startState" => Paths::new(ellipse_path(rect)),
-        // A filled disc four units inside an unfilled ring, as draw.io draws it.
-        "endState" => {
-            let inset = 4.0f64.min(width / 2.0).min(height / 2.0);
-            Paths::with(ellipse_path(rect.grow(-inset)), vec![ellipse_path(rect)])
+        // A filled disc four units inside its box, or a fifth of a small one,
+        // with an unfilled ring round it on an end state, as draw.io draws it.
+        "startState" | "endState" => {
+            let inset = 4.0f64.min(width / 5.0).min(height / 5.0);
+            Paths::with(
+                ellipse_path(rect.grow(-inset)),
+                if name == "endState" {
+                    vec![ellipse_path(rect)]
+                } else {
+                    Vec::new()
+                },
+            )
         }
         "wall" => {
             let thickness = style.number("wallthickness", 10.0).clamp(0.0, height);
@@ -3689,19 +4048,26 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         "group" | "waypoint" => Paths::new(String::new()),
         "partialRectangle" => {
             // Table and lane cells draw only the sides they switch on.
-            let mut sides = Vec::new();
-            if style.get("top") != Some("0") {
-                sides.push(line_path((x, y), (right, y)));
+            // The sides are one path, so a dash pattern runs on round the
+            // corners as it does in draw.io.
+            let mut sides = format!("M {} {}", n(x), n(y));
+            let mut drawn = false;
+            for (side, to_x, to_y) in [
+                ("top", right, y),
+                ("right", right, bottom),
+                ("bottom", x, bottom),
+                ("left", x, y),
+            ] {
+                let on = style.get(side).is_none_or(|value| value == "1");
+                drawn |= on;
+                sides.push_str(&format!(
+                    " {} {} {}",
+                    if on { "L" } else { "M" },
+                    n(to_x),
+                    n(to_y)
+                ));
             }
-            if style.get("right") != Some("0") {
-                sides.push(line_path((right, y), (right, bottom)));
-            }
-            if style.get("bottom") != Some("0") {
-                sides.push(line_path((x, bottom), (right, bottom)));
-            }
-            if style.get("left") != Some("0") {
-                sides.push(line_path((x, y), (x, bottom)));
-            }
+            let sides = if drawn { vec![sides] } else { Vec::new() };
             Paths::fill_only(rectangle_path(rect), sides)
         }
         "umlLifeline" => {
@@ -3710,26 +4076,52 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 height: head,
                 ..rect
             };
-            let outline = if style.flag("rounded") {
-                rounded_rect_path(head_rect, corner_radius(head_rect, style))
-            } else {
-                rectangle_path(head_rect)
+            // `participant` puts another shape at the head, such as an actor.
+            let mut paths = match style.get("participant") {
+                Some(participant) => Some(participant)
+                    .filter(|value| *value != "umlLifeline" && registered_bare_shape(value))
+                    .and_then(|value| canonical_shape(&value.to_ascii_lowercase()))
+                    .filter(|value| *value != "umlLifeline")
+                    .and_then(|value| shape_paths(value, head_rect, style))
+                    .unwrap_or_else(|| Paths::new(String::new())),
+                None if style.flag("rounded") => Paths::new(rounded_rect_path(
+                    head_rect,
+                    corner_radius(head_rect, style),
+                )),
+                None => Paths::new(rectangle_path(head_rect)),
             };
-            Paths::with(outline, vec![line_path((cx, y + head), (cx, bottom))])
+            // The line below is always the last part, which is drawn dashed.
+            paths
+                .decorations
+                .push(line_path((cx, y + head), (cx, bottom)));
+            paths
         }
-        // The frame's name tab has its lower right corner cut off.
+        // The frame's name tab has its lower right corner cut off and takes the
+        // fill; the frame itself takes only `swimlaneFillColor`.
         "umlFrame" => {
             let tab = umlframe_tab(rect, style);
-            let cut = tab.width.min(10.0);
-            Paths::with(
+            let (edge, foot) = (x + tab.width, y + tab.height);
+            let mut paths = Paths::fill_only(
                 rectangle_path(rect),
                 vec![polyline_path(&[
-                    (x + tab.width, y),
-                    (x + tab.width, y + tab.height / 2.0),
-                    (x + tab.width - cut, y + tab.height),
-                    (x, y + tab.height),
+                    (edge, y),
+                    (right, y),
+                    (right, bottom),
+                    (x, bottom),
+                    (x, foot),
                 ])],
-            )
+            );
+            paths.layers = vec![(
+                polygon_path(&[
+                    (x, y),
+                    (edge, y),
+                    (edge, (foot - 15.0).max(y)),
+                    ((edge - 10.0).max(x), foot),
+                    (x, foot),
+                ]),
+                true,
+            )];
+            paths
         }
         // UML's analysis stereotypes, as draw.io draws them: a boundary is a
         // circle on a T laid on its side, an entity a circle on a line and a
@@ -3758,17 +4150,130 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 height: height * 7.0 / 8.0,
                 ..rect
             }),
-            vec![polyline_path(&[
-                (x + width * 5.0 / 8.0, y),
-                (x + width * 3.0 / 8.0, y + height / 8.0 * 1.1),
-                (x + width * 5.0 / 8.0, y + height / 4.0),
-            ])],
+            [y, y + height / 4.0]
+                .map(|end| {
+                    line_path(
+                        (x + width * 3.0 / 8.0, y + height / 8.0 * 1.1),
+                        (x + width * 5.0 / 8.0, end),
+                    )
+                })
+                .to_vec(),
         ),
         // A flowchart sort: a diamond cut across the middle.
         "sortShape" => Paths::with(
-            polygon_path(&[(cx, y), (right, cy), (cx, bottom), (x, cy)]),
+            corner_path(style, &[(cx, y), (right, cy), (cx, bottom), (x, cy)]),
             vec![line_path((x, cy), (right, cy))],
         ),
+        // An ellipse with a cross in it, upright or turned to a saltire.
+        "orEllipse" => Paths::with(
+            ellipse_path(rect),
+            vec![
+                line_path((x, cy), (right, cy)),
+                line_path((cx, y), (cx, bottom)),
+            ],
+        ),
+        "sumEllipse" => {
+            let (near_x, far_x) = (x + 0.145 * width, x + 0.855 * width);
+            let (near_y, far_y) = (y + 0.145 * height, y + 0.855 * height);
+            Paths::with(
+                ellipse_path(rect),
+                vec![
+                    line_path((near_x, near_y), (far_x, far_y)),
+                    line_path((far_x, near_y), (near_x, far_y)),
+                ],
+            )
+        }
+        // A reel of tape: an ellipse with the tape running off its foot.
+        "tapeData" => Paths::with(
+            ellipse_path(rect),
+            vec![line_path((cx, bottom), (right, bottom))],
+        ),
+        // An associative entity: a relationship's diamond inside an entity.
+        "associativeEntity" => Paths::with(
+            if style.flag("rounded") {
+                rounded_rect_path(rect, corner_radius(rect, style))
+            } else {
+                rectangle_path(rect)
+            },
+            vec![corner_path(
+                style,
+                &[(cx, y), (right, cy), (cx, bottom), (x, cy)],
+            )],
+        ),
+        // A provided interface's ball in a required interface's socket.
+        "providedRequiredInterface" => {
+            let inset = style.number("inset", 2.0) + style.number("strokewidth", 1.0);
+            Paths::with(
+                ellipse_path(Rect {
+                    x,
+                    y: y + inset,
+                    width: (width - 2.0 * inset).max(0.0),
+                    height: (height - 2.0 * inset).max(0.0),
+                }),
+                vec![format!(
+                    "M {} {} Q {} {} {} {} Q {} {} {} {}",
+                    n(cx),
+                    n(y),
+                    n(right),
+                    n(y),
+                    n(right),
+                    n(cy),
+                    n(right),
+                    n(bottom),
+                    n(cx),
+                    n(bottom)
+                )],
+            )
+        }
+        // A required interface's socket, hanging from a line below it.
+        "requires" => {
+            let size = style.number("size", 10.0);
+            let inset = style.number("inset", 2.0) + style.number("strokewidth", 1.0);
+            let (reach, deep) = (size / 2.0 + inset, y + size + inset);
+            Paths::fill_only(
+                String::new(),
+                vec![
+                    line_path((cx, deep), (cx, bottom)),
+                    format!(
+                        "M {} {} Q {} {} {} {} Q {} {} {} {}",
+                        n(cx - reach),
+                        n(y + size / 2.0),
+                        n(cx - reach),
+                        n(deep),
+                        n(cx),
+                        n(deep),
+                        n(cx + reach),
+                        n(deep),
+                        n(cx + reach),
+                        n(y + size / 2.0)
+                    ),
+                ],
+            )
+        }
+        // The older isometric cube: always at 30 degrees, and centred in its
+        // box at its own proportions.
+        "isoCube" => {
+            let tan = (PI / 6.0).tan();
+            let side = width.min(height / (0.5 + tan));
+            let lift = side * (0.5 - tan) / 2.0;
+            let (x, y) = (cx - side / 2.0, cy - side / 2.0);
+            let (right, quarter) = (x + side, side / 4.0);
+            let middle = y + side / 2.0 - lift;
+            Paths::with(
+                polygon_path(&[
+                    (x, y + quarter),
+                    (cx, y + lift),
+                    (right, y + quarter),
+                    (right, y + side - quarter),
+                    (cx, y + side - lift),
+                    (x, y + side - quarter),
+                ]),
+                vec![
+                    polyline_path(&[(x, y + quarter), (cx, middle), (right, y + quarter)]),
+                    line_path((cx, middle), (cx, y + side - lift)),
+                ],
+            )
+        }
         // An ellipse with a line through it, across unless `line=vertical`.
         "lineEllipse" => Paths::with(
             ellipse_path(rect),
@@ -3845,17 +4350,221 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
     })
 }
 
+/// A corner of a box, from where the outline leaves one side to where it meets
+/// the next, clockwise.
+struct Corner {
+    from: (f64, f64),
+    to: (f64, f64),
+    /// The radius and the clockwise sweep of a rounded corner; others are cut.
+    arc: Option<(f64, bool)>,
+}
+
+/// The corners of `rect` clockwise from the top left, `size` deep where their
+/// style is not square and both their sides are drawn.
+fn styled_corners(rect: Rect, styles: [&str; 4], sides: [bool; 4], size: f64) -> [Corner; 4] {
+    let (right, bottom) = (rect.right(), rect.bottom());
+    // Each corner with the ways back along its first side and on along its next.
+    let places = [
+        ((rect.x, rect.y), (0.0, 1.0), (1.0, 0.0)),
+        ((right, rect.y), (-1.0, 0.0), (0.0, 1.0)),
+        ((right, bottom), (0.0, -1.0), (-1.0, 0.0)),
+        ((rect.x, bottom), (1.0, 0.0), (0.0, -1.0)),
+    ];
+    std::array::from_fn(|index| {
+        let (at, back, on) = places[index];
+        let known = matches!(styles[index], "rounded" | "invRound" | "snip" | "fold");
+        let cut = if known && sides[index] && sides[(index + 3) % 4] {
+            size
+        } else {
+            0.0
+        };
+        Corner {
+            from: (at.0 + back.0 * cut, at.1 + back.1 * cut),
+            to: (at.0 + on.0 * cut, at.1 + on.1 * cut),
+            arc: match styles[index] {
+                "rounded" if cut > 0.0 => Some((cut, true)),
+                "invRound" if cut > 0.0 => Some((cut, false)),
+                _ => None,
+            },
+        }
+    })
+}
+
+/// The outline round a corner, from the point before it.
+fn corner_step(corner: &Corner, reversed: bool) -> String {
+    let to = if reversed { corner.from } else { corner.to };
+    if corner.from == corner.to {
+        return String::new();
+    }
+    match corner.arc {
+        Some((radius, clockwise)) => format!(
+            " A {} {} 0 0 {} {} {}",
+            n(radius),
+            n(radius),
+            u8::from(clockwise != reversed),
+            n(to.0),
+            n(to.1)
+        ),
+        None => format!(" L {} {}", n(to.0), n(to.1)),
+    }
+}
+
+fn corners_path(corners: &[Corner; 4], reversed: bool) -> String {
+    let order = if reversed { [3, 2, 1, 0] } else { [0, 1, 2, 3] };
+    let mut path = String::new();
+    for index in order {
+        let corner = &corners[index];
+        let from = if reversed { corner.to } else { corner.from };
+        path.push_str(if path.is_empty() { "M" } else { " L" });
+        path.push_str(&format!(" {} {}", n(from.0), n(from.1)));
+        path.push_str(&corner_step(corner, reversed));
+    }
+    path.push_str(" Z");
+    path
+}
+
+/// The drawn sides of a box in runs of neighbours, each its first side counted
+/// clockwise from the top and how many follow on.
+fn side_runs(sides: [bool; 4]) -> Vec<(usize, usize)> {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    // Starting after a side that is left out keeps a run in one piece.
+    let first = (0..4).find(|side| !sides[(side + 3) % 4]).unwrap_or(0);
+    for side in first..first + 4 {
+        if !sides[side % 4] {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((from, length)) if *from + *length == side => *length += 1,
+            _ => runs.push((side, 1)),
+        }
+    }
+    runs
+}
+
+/// The line along a run of sides and round the corners inside it, without the
+/// command that starts it.
+fn run_path(corners: &[Corner; 4], (first, length): (usize, usize), reversed: bool) -> String {
+    let corner = |index: usize| &corners[index % 4];
+    let point = |at: (f64, f64)| format!("{} {}", n(at.0), n(at.1));
+    let mut path = point(if reversed {
+        corner(first + length).from
+    } else {
+        corner(first).to
+    });
+    for step in 1..=length {
+        let index = if reversed {
+            first + length - step
+        } else {
+            first + step
+        };
+        let (end, last) = (corner(index), step == length);
+        path.push_str(" L ");
+        path.push_str(&point(if reversed { end.to } else { end.from }));
+        if !last {
+            path.push_str(&corner_step(end, reversed));
+        }
+    }
+    path
+}
+
+/// The sides of a box that are drawn, joined round the corners between them.
+fn sides_path(corners: &[Corner; 4], sides: [bool; 4]) -> Vec<String> {
+    side_runs(sides)
+        .into_iter()
+        .map(|run| format!("M {}", run_path(corners, run, false)))
+        .collect()
+}
+
+/// The basic library's arc between two angles measured from the top, and the
+/// arrowheads `startArrow` and `endArrow` put on it. Room is left for the heads
+/// by drawing the arc half a head further in.
+pub(super) fn basic_arc(rect: Rect, style: &Style) -> (String, Vec<(&'static str, Marker)>) {
+    let start = style.number("startangle", 0.25).clamp(0.0, 1.0) * 2.0 * PI;
+    let end = style.number("endangle", 0.75).clamp(0.0, 1.0) * 2.0 * PI;
+    let width = style.number("strokewidth", 1.0).max(0.0);
+    let heads = ["start", "end"].map(|end| {
+        let kind = style.text(&format!("{end}arrow"), "none");
+        let size = style.number(&format!("{end}size"), DEFAULT_MARKER_SIZE);
+        (kind != "none").then_some((end, kind, size))
+    });
+    let room = heads
+        .iter()
+        .flatten()
+        .map(|(_, _, size)| (size + width) / 2.0)
+        .fold(0.0, f64::max);
+    let (cx, cy) = rect.center();
+    let rx = (rect.width / 2.0 - room).max(0.0);
+    let ry = (rect.height / 2.0 - room).max(0.0);
+    let mut span = end - start;
+    if span < 0.0 {
+        span += 2.0 * PI;
+    }
+    let large = u8::from(span > PI);
+    let mut ends = [start, end].map(|angle| (cx + angle.sin() * rx, cy - angle.cos() * ry));
+    let mut markers = Vec::new();
+    for (index, head) in heads.into_iter().enumerate() {
+        let Some((name, kind, size)) = head else {
+            continue;
+        };
+        // A head points along the arc, out of its end.
+        let (angle, way) = if index == 0 {
+            (start, -1.0)
+        } else {
+            (end, 1.0)
+        };
+        let (dx, dy) = (way * rx * angle.cos(), way * ry * angle.sin());
+        let length = (dx * dx + dy * dy).sqrt();
+        if length <= 0.0 {
+            continue;
+        }
+        let direction = (dx / length, dy / length);
+        let tip = ends[index];
+        let end_of = End {
+            start: index == 0,
+            filled: style.get(&format!("{name}fill")) != Some("0"),
+        };
+        if let Some(head) = marker(&kind, tip, direction, size, width, end_of) {
+            ends[index] = (
+                tip.0 - direction.0 * head.trim,
+                tip.1 - direction.1 * head.trim,
+            );
+            markers.push((name, head));
+        }
+    }
+    let path = format!(
+        "M {} {} A {} {} 0 {large} 1 {} {}",
+        n(ends[0].0),
+        n(ends[0].1),
+        n(rx),
+        n(ry),
+        n(ends[1].0),
+        n(ends[1].1)
+    );
+    (path, markers)
+}
+
 /// The tab a UML frame carries in its top-left corner, which is also where the
 /// frame's name goes.
 pub(super) fn umlframe_tab(rect: Rect, style: &Style) -> Rect {
     Rect {
-        width: style.number("width", 60.0).clamp(0.0, rect.width),
-        height: style.number("height", 30.0).clamp(0.0, rect.height),
+        width: style.number("width", 60.0).max(10.0).min(rect.width),
+        height: style.number("height", 30.0).max(15.0).min(rect.height),
         ..rect
     }
 }
 
 /// The tab a folder carries, which a package also uses for its name.
+/// The corner of a shape draw.io rounds with arcs of its own: `arcSize` is the
+/// radius when absolute, and otherwise a plain share of the shorter side.
+fn shape_arc(style: &Style, rect: Rect) -> f64 {
+    let arc = style.number("arcsize", 0.1).max(0.0);
+    if style.flag("absolutearcsize") {
+        arc
+    } else {
+        arc * rect.width.min(rect.height)
+    }
+}
+
 pub(super) fn folder_tab(rect: Rect, style: &Style) -> Rect {
     let width = style.number("tabwidth", 60.0).clamp(0.0, rect.width);
     let height = style.number("tabheight", 20.0).clamp(0.0, rect.height);
@@ -4073,11 +4782,16 @@ pub(super) fn inset_size(style: &Style, width: f64, fraction: f64, max_fraction:
     }
 }
 
+/// The most lines `patternFillRect` hatches a shape with in one direction. A
+/// `step` far below a pixel asks for more than any page can hold.
+const MAX_PATTERN_LINES: f64 = 10_000.0;
+
 /// The hatching `mxgraph.basic.patternFillRect` lays over its fill, one path a
 /// direction: `fillStyle` picks `hor`, `vert`, `grid`, `diag`, `diagRev` or
 /// `diagGrid`, and `step` the spacing, which draw.io stretches by 1.41 along
-/// a diagonal so that the lines stay `step` apart.
-pub(super) fn pattern_fill_lines(rect: Rect, style: &Style) -> Vec<String> {
+/// a diagonal so that the lines stay `step` apart. `None` when they would be
+/// more than `MAX_PATTERN_LINES`.
+pub(super) fn pattern_fill_lines(rect: Rect, style: &Style) -> Option<Vec<String>> {
     let Rect {
         x,
         y,
@@ -4086,7 +4800,7 @@ pub(super) fn pattern_fill_lines(rect: Rect, style: &Style) -> Vec<String> {
     } = rect;
     let step = style.number("step", 5.0);
     if step <= 0.0 || width <= 0.0 || height <= 0.0 {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let lines = |segments: Vec<((f64, f64), (f64, f64))>| {
         segments
@@ -4135,7 +4849,18 @@ pub(super) fn pattern_fill_lines(rect: Rect, style: &Style) -> Vec<String> {
                 .collect(),
         )
     };
-    match style.get("fillstyle").unwrap_or("none") {
+    let pattern = style.get("fillstyle").unwrap_or("none");
+    let lines_across = match pattern {
+        "hor" => height / step,
+        "vert" => width / step,
+        "grid" => width.max(height) / step,
+        "diag" | "diagRev" | "diagGrid" => (width + height) / (step * 1.41),
+        _ => 0.0,
+    };
+    if lines_across > MAX_PATTERN_LINES {
+        return None;
+    }
+    Some(match pattern {
         "hor" => vec![horizontal()],
         "vert" => vec![vertical()],
         "grid" => vec![vertical(), horizontal()],
@@ -4143,5 +4868,5 @@ pub(super) fn pattern_fill_lines(rect: Rect, style: &Style) -> Vec<String> {
         "diagRev" => vec![diagonal(true)],
         "diagGrid" => vec![diagonal(false), diagonal(true)],
         _ => Vec::new(),
-    }
+    })
 }

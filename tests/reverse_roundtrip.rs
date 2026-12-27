@@ -360,6 +360,9 @@ fn pptx_into_drawio_stays_close_to_the_original() {
 
 #[test]
 fn bpmn_into_drawio_stays_close_to_the_original() {
-    // Measured: 0.25.
-    assert_round_trip_to("sample.bpmn", "drawio", 0.75, 0.75);
+    // Measured: 0.97. docsvg reads the labels where draw.io's own export of the
+    // rebuilt file has them, which is 1 to 1.5 px below where the page had
+    // them: the file is written without draw.io's rounding of label places.
+    // The two agreed to 0.25 while docsvg read labels that much too high.
+    assert_round_trip_to("sample.bpmn", "drawio", 1.25, 1.25);
 }

@@ -26,8 +26,8 @@ pub(crate) use package::{
     resolve_part_target,
 };
 pub(crate) use xml::{
-    attribute, color_from_hex, local_name, parse_f64, parse_i64, qualified_attribute,
-    relationship_attribute,
+    attribute, attribute_text, color_from_hex, local_name, parse_f64, parse_i64,
+    qualified_attribute, relationship_attribute,
 };
 
 /// Resolve an XML entity reference such as `&amp;` to the text it stands for.

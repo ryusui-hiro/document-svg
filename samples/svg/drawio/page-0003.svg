@@ -5,21 +5,21 @@
   <rect width="375" height="142.5" fill="#FFFFFF" data-role="page-background"/>
   <g id="drawio-page" transform="matrix(.75 0 0 .75 -22.5 -22.5)" data-content-kind="drawio-page">
     <g id="drawio-gauge" data-content-kind="drawio-stencil" data-source-id="gauge" data-semantic-role="mxgraph.docsvg.gauge">
-      <path id="drawio-gauge-0" d="M40 90a50 50 0 1 0 100 0 50 50 0 1 0-100 0Z" fill="#DAE8FC" stroke="#6C8EBF" data-content-kind="drawio-stencil"/>
-      <path id="drawio-gauge-1" d="M90 90l32-20M52 90h8m68 0h-8M90 52v8" fill="none" stroke="#6C8EBF" data-content-kind="drawio-stencil"/>
+      <path id="drawio-gauge-0" d="M40 90a50 50 0 1 0 100 0 50 50 0 1 0-100 0Z" fill="#DAE8FC" stroke="#6C8EBF" stroke-miterlimit="10" data-content-kind="drawio-stencil"/>
+      <path id="drawio-gauge-1" d="M90 90l32-20M52 90h8m68 0h-8M90 52v8" fill="none" stroke="#6C8EBF" stroke-miterlimit="10" data-content-kind="drawio-stencil"/>
       <path id="drawio-gauge-2" d="M84 90a6 6 0 1 0 12 0 6 6 0 1 0-12 0Z" fill="#2D6195" data-content-kind="drawio-stencil"/>
     </g>
-    <text id="drawio-gauge-label-0" x="90" y="157.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="gauge"><tspan fill="#000000">From a library</tspan></text>
+    <text id="drawio-gauge-label-0" x="90.5" y="158" text-anchor="middle" data-content-kind="drawio-label" data-source-id="gauge"><tspan fill="#000000">From a library</tspan></text>
     <g id="drawio-tray" data-content-kind="drawio-stencil" data-source-id="tray" data-semantic-role="mxgraph.docsvg.tray">
-      <path id="drawio-tray-0" d="M200 76l16-16h144v64l-16 16H200Z" fill="#D5E8D4" stroke="#82B366" data-content-kind="drawio-stencil"/>
-      <path id="drawio-tray-1" d="M344 76v64" fill="none" stroke="#82B366" data-content-kind="drawio-stencil"/>
+      <path id="drawio-tray-0" d="M200 76l16-16h144v64l-16 16H200Z" fill="#D5E8D4" stroke="#82B366" stroke-miterlimit="10" data-content-kind="drawio-stencil"/>
+      <path id="drawio-tray-1" d="M344 76v64" fill="none" stroke="#82B366" stroke-miterlimit="10" data-content-kind="drawio-stencil"/>
     </g>
-    <text id="drawio-tray-label-0" x="280" y="157.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="tray"><tspan fill="#000000">Also from a library</tspan></text>
+    <text id="drawio-tray-label-0" x="280.5" y="158" text-anchor="middle" data-content-kind="drawio-label" data-source-id="tray"><tspan fill="#000000">Also from a library</tspan></text>
     <g id="drawio-inline" data-content-kind="drawio-stencil" data-source-id="inline" data-semantic-role="stencil(fzbbeomgdevpw15hegjr74gyloyuoec1vx1h4rtiwg2tl/x8/ksollo9g5cnfeoqpgyb/grca9rxbpo4t+iaendak5gctbdimdyh9bycpjjvvvcdie/zlpkpqt64n2gzpqk9/mg867jdqictjc2bvbbfp1wyzcoh3ykvlfje2j55gkcrfpslf7amx9r3claxosfn2fscvbnfn1f9fw==)">
-      <path id="drawio-inline-0" d="M420 140l50-80 50 80Z" fill="#FFF2CC" stroke="#D6B656" data-content-kind="drawio-stencil"/>
+      <path id="drawio-inline-0" d="M420 140l50-80 50 80Z" fill="#FFF2CC" stroke="#D6B656" stroke-miterlimit="10" data-content-kind="drawio-stencil"/>
     </g>
-    <text id="drawio-inline-label-0" x="470" y="157.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="inline"><tspan fill="#000000">Carried by this file</tspan></text>
+    <text id="drawio-inline-label-0" x="470.5" y="158" text-anchor="middle" data-content-kind="drawio-label" data-source-id="inline"><tspan fill="#000000">Carried by this file</tspan></text>
     <path id="drawio-note" d="M40 180h480v30H40Z" fill="none" data-content-kind="drawio-shape" data-source-id="note" data-semantic-role="text"/>
-    <text id="drawio-note-label-0" x="42" y="198.6" data-content-kind="drawio-label" data-source-id="note"><tspan fill="#000000">The first two need --stencils; the third needs nothing.</tspan></text>
+    <text id="drawio-note-label-0" x="42" y="199.5" data-content-kind="drawio-label" data-source-id="note"><tspan fill="#000000">The first two need --stencils; the third needs nothing.</tspan></text>
   </g>
 </svg>

@@ -10,6 +10,7 @@ verification environment and the exact maturin version recorded by its wheel.
 | 116 npm lock entries | All are development dependencies, including optional platform packages; declared licenses are MIT, Apache-2.0, ISC, 0BSD or Python-2.0 |
 | 8 Python tools/test packages | Permissive declared licenses; maturin 1.15.0 uses MIT OR Apache-2.0 |
 | Python runtime dependencies | No additional Python package dependencies; the native Rust dependencies are covered above |
+| draw.io, mxGraph and rough.js | Not dependencies: source followed in `src/drawio/`, with outlines converted from draw.io's stencil libraries; license texts and terms retained, see below |
 | 8 standard-font metric tables | Compared every glyph advance against the pinned AFM source; original notices and permission retained |
 
 The full package/version/license inventory and notice-source hashes are in
@@ -35,6 +36,8 @@ and are not included in the library distributions.
 - The published NAPI crates omit their repository-level LICENSE. That MIT text was recovered from each crate's exact `.cargo_vcs_info.json` revision, not from an unpinned branch.
 - Adobe AFM-derived metrics require original copyright notices, the permission text and a modification notice. These are included in `licenses/Adobe-Core14-AFM.txt` and the bundled notices.
 - The CID tables in `src/pdf/cid_tables` derive from Adobe's CMap Resources, BSD-3-Clause; the notice is in `licenses/Adobe-CMap-Resources.txt` and the bundled notices.
+- `src/drawio/` follows the source of mxGraph and draw.io (Apache-2.0) and rough.js (MIT) closely in places. The notice at the head of each file and `THIRD_PARTY_NOTICES.md` say where. Their license texts are in `licenses/mxGraph-LICENSE.txt`, `licenses/drawio-LICENSE.txt` and `licenses/roughjs-LICENSE.txt` and in the bundled notices.
+- **draw.io stencil outlines**: `src/drawio/flowchart.rs`, the `MARKS` table of `src/drawio/bpmn.rs` and the smiley in `src/drawio/mod.rs` hold outlines converted from draw.io's stencil libraries; the half circle and pointed oval in `src/drawio/shapes.rs` are modelled on two more. draw.io states terms for these besides Apache-2.0, which restrict use in Atlassian products and their marketplace; they are quoted in `licenses/drawio-stencil-terms.txt` and in the bundled notices. This is not covered by the `cargo-deny` policy, which looks at dependencies only.
 
 No mandatory GPL/AGPL/LGPL, noncommercial-only or source-disclosure condition was
 identified for the selected dependency licenses. This conclusion applies to the

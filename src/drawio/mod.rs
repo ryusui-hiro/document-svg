@@ -9,28 +9,48 @@
 //! in this module stays in pixels; the page's root group carries the single
 //! pixel-to-point scale and the crop offset, so shape geometry, stroke widths
 //! and font sizes all scale together.
+//!
+//! The named styles, swimlanes, label margins, table lines and placeholders
+//! follow the source of mxGraph and draw.io (Apache-2.0) closely.
+//! The smiley is converted from draw.io's stencil library, which has terms of its
+//! own.
+//! See `THIRD_PARTY_NOTICES.md`.
 
 // The reader is split by the job each part does: the model and the page come
 // together here, and each of these draws one kind of thing.
+mod arrows;
 mod artwork;
 mod bpmn;
 mod edge;
 mod flowchart;
 mod geometry;
 mod label;
+mod markup;
+mod metrics;
+mod pattern;
+mod picture;
+mod routing;
 mod shapes;
+mod sketch;
 mod stencil;
 mod table;
 
-// Shared with the HTML document reader, which knew only a few dozen names.
+use arrows::*;
 use artwork::*;
 use bpmn::*;
 use edge::*;
 use flowchart::*;
 use geometry::*;
-pub(crate) use label::named_entity as html_named_entity;
+// Shared with the HTML document reader, which knew only a few dozen names.
 use label::*;
+pub(crate) use markup::named_entity as html_named_entity;
+use markup::*;
+use metrics::*;
+use pattern::*;
+use picture::*;
+use routing::*;
 use shapes::*;
+use sketch::*;
 use table::*;
 
 use std::collections::HashMap;
@@ -45,9 +65,9 @@ use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::error::{Error, Result};
 use crate::ir::{
     ClipPath, GradientStop, IDENTITY, LineCap, LineJoin, LinearGradient, Matrix, Node, Page, Paint,
-    SourceMeta, Stroke, TextAnchor, TextRun, compose,
+    SourceMeta, Stroke, TextAnchor, TextRun, compose, transform_point,
 };
-use crate::ooxml::{attribute, local_name, text_advance_factor};
+use crate::ooxml::{attribute, attribute_text, local_name, text_advance_factor};
 use crate::xml_escape::markup as escape_xml;
 
 /// draw.io lays out in CSS pixels at 96 dpi; the IR and the SVG writer use
@@ -63,9 +83,6 @@ const LINE_HEIGHT: f64 = 1.2;
 const DEFAULT_MARKER_SIZE: f64 = 6.0;
 /// `mxConstants.LINE_ARCSIZE / 2`, the corner radius of a rounded connector.
 const CONNECTOR_ARC: f64 = 10.0;
-/// `mxEdgeStyle.orthBuffer`: how far an orthogonal route leaves a shape before
-/// it is allowed to turn.
-const ORTH_BUFFER: f64 = 10.0;
 /// `mxConstants.SHADOW_OFFSET_X`, `SHADOW_OFFSET_Y` and the shadow's colour.
 /// Current draw.io casts a quarter-strength black drop shadow, 2 across and 3
 /// down, with a slight blur; docsvg draws it as a sharp copy of that strength.
@@ -74,6 +91,9 @@ const SHADOW_COLOR: &str = "#000000";
 const SHADOW_OPACITY: f64 = 0.25;
 /// Default label padding, `mxConstants.DEFAULT_SPACING`-equivalent in drawio.
 const LABEL_SPACING: f64 = 2.0;
+/// How much the placeholders of one file may add to its labels. A property is
+/// written once and can be quoted by every label.
+const MAX_PLACEHOLDER_CHARS: usize = 4 * 1024 * 1024;
 /// Guard against a malformed model whose parent links form a cycle.
 const MAX_PARENT_DEPTH: usize = 64;
 /// Upper bound on one embedded picture's encoded bytes.
@@ -115,14 +135,33 @@ pub(crate) fn convert(
     let file_declares_document_type = declares_document_type(&bytes);
     let mut warnings = Vec::new();
     let mut library = stencil::Library::default();
+    let count = diagrams.len();
+    let mut placeholder_room = MAX_PLACEHOLDER_CHARS;
     for (index, diagram) in diagrams.into_iter().enumerate() {
         let xml = diagram.decode(options)?;
-        let model = parse_model(&xml, options.max_xml_events)?;
+        let mut model = parse_model(&xml, options.max_xml_events)?;
+        let place = PagePlace {
+            name: &diagram.name,
+            number: index + 1,
+            count,
+        };
+        let unfilled = fill_placeholders(&mut model.cells, &place, &mut placeholder_room);
         load_stencils(&model, &mut library, options)?;
         let mut page = render(&model, index + 1, &diagram.name, &mut library);
         if file_declares_document_type || declares_document_type(&xml) {
             page.warn(
                 "drawio XML declares a document type; its entities are not expanded, so entity references are drawn as written",
+            );
+        }
+        if unfilled.for_size {
+            page.warn(format!(
+                "drawio placeholders would add more than {MAX_PLACEHOLDER_CHARS} bytes to the labels of this file; those past that are left as written"
+            ));
+        }
+        if unfilled.for_time {
+            page.warn(
+                "drawio label asks for the current date or time (%date%, %time%, %timestamp%, %date{…}%); it is left as written, where draw.io fills in the time of each export"
+                    .to_owned(),
             );
         }
         if options.embed_drawio_source {
@@ -393,6 +432,8 @@ struct Geometry {
     source_point: Option<(f64, f64)>,
     target_point: Option<(f64, f64)>,
     points: Vec<(f64, f64)>,
+    /// The size a cell has when it is not collapsed or merged.
+    alternate: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -401,9 +442,9 @@ struct Cell {
     parent: String,
     style: Style,
     label: String,
-    /// True when the label came from an `object`/`UserObject` wrapper, whose
-    /// text is always HTML regardless of the cell's `html` style.
-    label_is_html: bool,
+    /// The attributes of the `object`/`UserObject` the cell is wrapped in,
+    /// which are its custom properties.
+    properties: Vec<(String, String)>,
     vertex: bool,
     edge: bool,
     visible: bool,
@@ -414,10 +455,34 @@ struct Cell {
     geometry: Geometry,
 }
 
+impl Cell {
+    fn property(&self, name: &str) -> Option<&str> {
+        self.properties
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// Every attribute of an element, unescaped.
+fn attributes(start: &quick_xml::events::BytesStart<'_>) -> Vec<(String, String)> {
+    start
+        .attributes()
+        .with_checks(false)
+        .flatten()
+        .map(|entry| {
+            let name = String::from_utf8_lossy(entry.key.as_ref()).into_owned();
+            (name, attribute_text(&entry))
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug, Default)]
 struct Model {
     cells: Vec<Cell>,
     background: Option<String>,
+    /// The picture behind the diagram, as the JSON draw.io stores it in.
+    background_image: Option<String>,
     /// The page size the model declares, which is the only size a diagram with
     /// nothing on it has to offer.
     page: Option<(f64, f64)>,
@@ -430,7 +495,7 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
     let mut model = Model::default();
     let mut saw_model = false;
     let mut current = None::<Cell>;
-    let mut wrapper = None::<(String, String)>;
+    let mut wrapper = None::<Vec<(String, String)>>;
     let mut in_geometry = false;
     let mut in_points = false;
     let mut events = 0usize;
@@ -458,6 +523,8 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                     saw_model = true;
                     model.background = attribute(start, b"background")
                         .filter(|value| !value.eq_ignore_ascii_case("none") && !value.is_empty());
+                    model.background_image = attribute(start, b"backgroundImage")
+                        .filter(|value| !value.trim().is_empty());
                     let side = |name: &[u8]| {
                         attribute(start, name)
                             .and_then(|value| value.trim().parse::<f64>().ok())
@@ -467,9 +534,7 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                     model.page = side(b"pageWidth").zip(side(b"pageHeight"));
                 }
                 b"object" | b"UserObject" => {
-                    let label = attribute(start, b"label").unwrap_or_default();
-                    let id = attribute(start, b"id").unwrap_or_default();
-                    wrapper = Some((id, label));
+                    wrapper = Some(attributes(start));
                 }
                 b"mxCell" => {
                     let mut cell = Cell {
@@ -477,7 +542,7 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                         parent: attribute(start, b"parent").unwrap_or_default(),
                         style: Style::parse(&attribute(start, b"style").unwrap_or_default()),
                         label: attribute(start, b"value").unwrap_or_default(),
-                        label_is_html: false,
+                        properties: Vec::new(),
                         vertex: attribute(start, b"vertex").as_deref() == Some("1"),
                         edge: attribute(start, b"edge").as_deref() == Some("1"),
                         visible: attribute(start, b"visible").as_deref() != Some("0"),
@@ -501,14 +566,14 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                                 .or_insert_with(|| value.to_owned());
                         }
                     }
-                    if let Some((id, label)) = wrapper.take() {
+                    if let Some(properties) = wrapper.take() {
                         // The wrapper owns the identity and the text; the inner
                         // mxCell only carries geometry and style.
-                        if !id.is_empty() {
-                            cell.id = id;
+                        cell.properties = properties;
+                        if let Some(id) = cell.property("id").filter(|id| !id.is_empty()) {
+                            cell.id = id.to_owned();
                         }
-                        cell.label = label;
-                        cell.label_is_html = true;
+                        cell.label = cell.property("label").unwrap_or_default().to_owned();
                     }
                     if is_empty {
                         model.cells.push(cell);
@@ -527,6 +592,15 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                             ..Geometry::default()
                         };
                         in_geometry = !is_empty;
+                    }
+                }
+                b"mxRectangle" => {
+                    if in_geometry
+                        && let Some(cell) = current.as_mut()
+                        && attribute(start, b"as").as_deref() == Some("alternateBounds")
+                    {
+                        cell.geometry.alternate =
+                            Some((number(start, b"width", 0.0), number(start, b"height", 0.0)));
                     }
                 }
                 b"Array" => {
@@ -573,9 +647,243 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
             "input is XML but not a drawio document; no mxGraphModel element was found".into(),
         ));
     }
+    model.cells = in_drawing_order(model.cells);
     resolve_color_keywords(&mut model.cells);
     resolve_visible_terminals(&mut model.cells);
     Ok(model)
+}
+
+/// Puts the cells in the order draw.io draws them: each one, then what it
+/// holds, and the cells of one parent as the file lists them. draw.io saves
+/// them that way, but other programs need not.
+fn in_drawing_order(cells: Vec<Cell>) -> Vec<Cell> {
+    let index: HashMap<&str, usize> = cells
+        .iter()
+        .enumerate()
+        .map(|(position, cell)| (cell.id.as_str(), position))
+        .collect();
+    let mut held = vec![Vec::new(); cells.len()];
+    let mut outermost = Vec::new();
+    for (position, cell) in cells.iter().enumerate() {
+        match index.get(cell.parent.as_str()) {
+            Some(&parent) if parent != position => held[parent].push(position),
+            _ => outermost.push(position),
+        }
+    }
+    drop(index);
+    let mut order = Vec::with_capacity(cells.len());
+    let mut waiting = outermost;
+    waiting.reverse();
+    while let Some(position) = waiting.pop() {
+        order.push(position);
+        waiting.extend(held[position].iter().rev());
+    }
+    let mut cells: Vec<Option<Cell>> = cells.into_iter().map(Some).collect();
+    let mut ordered: Vec<Cell> = order
+        .into_iter()
+        .filter_map(|position| cells[position].take())
+        .collect();
+    // Cells that hold each other are reached from nowhere.
+    ordered.extend(cells.into_iter().flatten());
+    ordered
+}
+
+/// Where a page stands in its file, which its labels can quote.
+struct PagePlace<'a> {
+    name: &'a str,
+    number: usize,
+    count: usize,
+}
+
+/// Which placeholders were left as they are written, for a warning.
+#[derive(Default)]
+struct Unfilled {
+    /// They ask for the date or time, which draw.io fills in anew on every
+    /// export.
+    for_time: bool,
+    /// Their values are longer than the room there is.
+    for_size: bool,
+}
+
+/// Fills in the `%name%` placeholders of labels whose wrapper says
+/// `placeholders="1"`: properties of the cell itself or of the nearest cell
+/// that holds it, its size, or the page. A name nothing answers to stays as it
+/// is written. `room` is how much may still be added to labels.
+fn fill_placeholders(cells: &mut [Cell], page: &PagePlace<'_>, room: &mut usize) -> Unfilled {
+    let mut unfilled = Unfilled::default();
+    if !cells
+        .iter()
+        .any(|cell| cell.property("placeholders") == Some("1"))
+    {
+        return unfilled;
+    }
+    let index: HashMap<&str, usize> = cells
+        .iter()
+        .enumerate()
+        .map(|(position, cell)| (cell.id.as_str(), position))
+        .collect();
+    let properties: Vec<HashMap<&str, &str>> = cells
+        .iter()
+        .map(|cell| {
+            // The first of two properties of one name counts.
+            let entries = cell.properties.iter().rev();
+            entries
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect()
+        })
+        .collect();
+    let inherited = |position: usize, name: &str| {
+        let mut at = Some(position);
+        for _ in 0..MAX_PARENT_DEPTH {
+            if let Some(value) = properties[at?].get(name) {
+                return Some(*value);
+            }
+            at = index.get(cells[at?].parent.as_str()).copied();
+        }
+        None
+    };
+    let mut filled = Vec::new();
+    for (position, cell) in cells.iter().enumerate() {
+        if cell.property("placeholders") != Some("1") {
+            continue;
+        }
+        if let Some(name) = cell.property("placeholder") {
+            // The whole label is the value of one property.
+            let value = inherited(position, name).unwrap_or_default();
+            if value.len() > *room {
+                unfilled.for_size = true;
+            } else {
+                *room -= value.len();
+                filled.push((position, value.to_owned()));
+            }
+            continue;
+        }
+        let text = cell.label.as_str();
+        let mut label = String::new();
+        let mut from = 0;
+        // Whether a percent sign that starts no placeholder was just passed.
+        let mut after_percent = false;
+        // Up to where no `%date{` has an end.
+        let mut endless_dates = 0;
+        while let Some(offset) = text[from..].find('%') {
+            let start = from + offset;
+            // draw.io's pattern is `%(date{.*}|[^%{}"'=;]+)%`, whose date takes
+            // in all it can on its line.
+            let mut end = None;
+            if text[start + 1..].starts_with("date{") && start >= endless_dates {
+                let line = &text[start..];
+                let line = &line[..line.find('\n').unwrap_or(line.len())];
+                end = line.rfind("}%").map(|close| start + close + 1);
+                if end.is_none() {
+                    endless_dates = start + line.len();
+                }
+            }
+            let dated = end.is_some();
+            let end = end.or_else(|| {
+                let name = &text[start + 1..];
+                name.find(['%', '{', '}', '"', '\'', '=', ';'])
+                    .filter(|&end| end > 0 && name[end..].starts_with('%'))
+                    .map(|end| start + 1 + end)
+            });
+            let Some(end) = end else {
+                label.push_str(&text[from..=start]);
+                from = start + 1;
+                after_percent = true;
+                continue;
+            };
+            let name = &text[start + 1..end];
+            label.push_str(&text[from..start]);
+            let escaped = std::mem::take(&mut after_percent) && start == from;
+            from = end + 1;
+            if escaped {
+                // `%%name%` is how a label shows the placeholder itself.
+                label.push_str(&text[start + 1..from]);
+                continue;
+            }
+            let value = if dated {
+                unfilled.for_time = true;
+                None
+            } else if matches!(name, "label" | "tooltip") {
+                None
+            } else if name == "id" {
+                Some(cell.id.clone())
+            } else if let Some(unit) = name.strip_prefix("width").filter(|_| cell.vertex) {
+                Some(length_in(cell.geometry.width, unit))
+            } else if let Some(unit) = name.strip_prefix("height").filter(|_| cell.vertex) {
+                Some(length_in(cell.geometry.height, unit))
+            } else if let Some(value) = inherited(position, name) {
+                if value.len() > *room {
+                    unfilled.for_size = true;
+                    None
+                } else {
+                    Some(value.to_owned())
+                }
+            } else if matches!(name, "date" | "time" | "timestamp") {
+                unfilled.for_time = true;
+                None
+            } else if name == "page" {
+                Some(page.name.to_owned())
+            } else {
+                page_count(name, "pagenumber", page.number)
+                    .or_else(|| page_count(name, "pagecount", page.count))
+            };
+            match value {
+                Some(value) if value.len() <= *room => {
+                    *room -= value.len();
+                    label.push_str(&value);
+                }
+                Some(_) => {
+                    unfilled.for_size = true;
+                    label.push_str(&text[start..from]);
+                }
+                None => label.push_str(&text[start..from]),
+            }
+        }
+        label.push_str(&text[from..]);
+        filled.push((position, label));
+    }
+    drop(properties);
+    drop(index);
+    for (position, label) in filled {
+        cells[position].label = label;
+    }
+    unfilled
+}
+
+/// A length for `%width%` and `%height%`, in the unit after the point if one
+/// follows: `.mm`, `.in` or `.m`, at draw.io's 100 pixels to the inch.
+fn length_in(pixels: f64, unit: &str) -> String {
+    let rounded = |value: f64, steps: f64| (value * steps).round() / steps;
+    match unit {
+        "" => pixels,
+        ".in" => rounded(pixels / 100.0, 100.0),
+        ".mm" => rounded(pixels / 3.937, 100.0),
+        ".m" => rounded(pixels / 3937.0, 1000.0),
+        _ => pixels.round(),
+    }
+    .to_string()
+}
+
+/// The page number or count if `name` is `key`, with what is added to it or
+/// taken from it, as in `%pagenumber+1%`.
+fn page_count(name: &str, key: &str, value: usize) -> Option<String> {
+    let rest = name.strip_prefix(key)?;
+    let value = i64::try_from(value).ok()?;
+    if rest.is_empty() {
+        return Some(value.to_string());
+    }
+    let rest = rest.trim_start();
+    let sign = match rest.chars().next()? {
+        '+' => 1,
+        '-' => -1,
+        _ => return None,
+    };
+    let digits = rest[1..].trim_start();
+    let length = digits
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(digits.len());
+    let step = digits[..length].parse::<i64>().ok()?;
+    Some(value.saturating_add(sign * step).to_string())
 }
 
 /// Connects each edge to the end draw.io shows it at. A terminal inside a
@@ -641,10 +949,17 @@ fn resolve_visible_terminals(cells: &mut [Cell]) {
     }
 }
 
-/// draw.io's two colour keywords. `default` is the theme's own colour for
-/// that setting, which is what leaving the setting out gives; `inherit` is
-/// the colour of the cell the shape sits in, followed up through parents
-/// that inherit in turn.
+/// Whether draw.io counts a cell among its swimlanes, which a BPMN pool is not
+/// though it is drawn as one.
+fn is_swimlane(style: &Style) -> bool {
+    matches!(style.get("shape"), Some("swimlane" | "table" | "tableRow"))
+}
+
+/// draw.io's colour keywords. `default` is the theme's own colour for that
+/// setting, which is what leaving the setting out gives; `inherit` is the
+/// colour of the cell the shape sits in, followed up through parents that
+/// inherit in turn; `swimlane` is that of the nearest swimlane round the shape;
+/// and `fillColor` or `strokeColor` is the parent's colour of that name.
 fn resolve_color_keywords(cells: &mut [Cell]) {
     const KEYS: [&str; 4] = ["fillcolor", "strokecolor", "fontcolor", "gradientcolor"];
     let index: HashMap<String, usize> = cells
@@ -667,7 +982,56 @@ fn resolve_color_keywords(cells: &mut [Cell]) {
                 continue;
             };
             if value.eq_ignore_ascii_case("default") {
+                if key == "fillcolor" && cells[position].edge {
+                    // A connector has no fill of its own to fall back to, but
+                    // the theme's is still white.
+                    let fill = "#FFFFFF".to_owned();
+                    cells[position].style.values.insert(key.to_owned(), fill);
+                    continue;
+                }
                 cells[position].style.values.remove(key);
+                continue;
+            }
+            if let Some(named) = ["fillColor", "strokeColor"]
+                .into_iter()
+                .find(|name| *name == value)
+            {
+                let taken = index
+                    .get(&cells[position].parent)
+                    .and_then(|&at| cells[at].style.get(&named.to_ascii_lowercase()))
+                    .filter(|value| !value.eq_ignore_ascii_case("default"))
+                    // A parent without the setting has the theme's colour.
+                    .unwrap_or(match named {
+                        "fillColor" => "#FFFFFF",
+                        _ => "#000000",
+                    })
+                    .to_owned();
+                cells[position].style.values.insert(key.to_owned(), taken);
+                continue;
+            }
+            if value == "swimlane" {
+                // A connector goes by the shape it leads to.
+                let mut at = index
+                    .get(&cells[position].target)
+                    .copied()
+                    .or(Some(position));
+                let mut taken = None;
+                for _ in 0..64 {
+                    let Some(current) = at else { break };
+                    let style = &cells[current].style;
+                    if is_swimlane(style) {
+                        taken = style
+                            .get(key)
+                            .filter(|value| !matches!(*value, "swimlane" | "default" | "inherit"))
+                            .map(str::to_owned);
+                        break;
+                    }
+                    at = index.get(&cells[current].parent).copied();
+                }
+                match taken {
+                    Some(value) => cells[position].style.values.insert(key.to_owned(), value),
+                    None => cells[position].style.values.remove(key),
+                };
                 continue;
             }
             if !value.eq_ignore_ascii_case("inherit") {
@@ -726,7 +1090,7 @@ impl Style {
     fn parse(text: &str) -> Self {
         let mut style = Self::default();
         for token in text.split(';') {
-            let token = token.trim();
+            let mut token = token.trim();
             if token.is_empty() {
                 continue;
             }
@@ -739,6 +1103,12 @@ impl Style {
                 // that style's own settings in at this point, which is how
                 // `plain-yellow` gives a shape its fill, its border and its
                 // gradient, and later settings still win over it.
+                if let Some(plain) = shiny_style(token) {
+                    for (key, value) in [("shadow", "1"), ("glass", "1")] {
+                        style.values.insert(key.to_owned(), value.to_owned());
+                    }
+                    token = plain;
+                }
                 if let Some(named) = named_style(token) {
                     for (key, value) in named {
                         style.values.insert((*key).to_owned(), (*value).to_owned());
@@ -775,10 +1145,6 @@ impl Style {
         matches!(self.get(key), Some("1") | Some("true"))
     }
 
-    fn has_bare(&self, name: &str) -> bool {
-        self.bare.iter().any(|token| token == name)
-    }
-
     /// The shape this style asks for, and the name the file spells it with.
     ///
     /// An explicit `shape=` wins. Otherwise mxGraph looks each bare token up in
@@ -793,6 +1159,14 @@ impl Style {
                 None
             };
             return match known {
+                // A table or a table row without a title band is a box that
+                // draws the sides it switches on.
+                Some("swimlane") if declared.starts_with("table") && title_size(self) <= 0.0 => {
+                    Shape {
+                        drawn: "partialRectangle",
+                        unknown: None,
+                    }
+                }
                 Some(drawn) => Shape {
                     drawn,
                     unknown: None,
@@ -822,6 +1196,23 @@ impl Style {
     }
 }
 
+/// The older colour styles, such as `blue`, are the plain ones with a shadow
+/// and a sheen: the plain style's name for one of them.
+fn shiny_style(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "gray" => "plain-gray",
+        "blue" => "plain-blue",
+        "green" => "plain-green",
+        "turquoise" => "plain-turquoise",
+        "yellow" => "plain-yellow",
+        "orange" => "plain-orange",
+        "red" => "plain-red",
+        "pink" => "plain-pink",
+        "purple" => "plain-purple",
+        _ => return None,
+    })
+}
+
 /// The settings a named style carries, from draw.io's default stylesheet.
 ///
 /// A style string may name one of these instead of spelling its settings out;
@@ -839,6 +1230,15 @@ fn named_style(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
             ("align", "left"),
             ("verticalalign", "top"),
         ],
+        "edgeLabel" => &[
+            ("fillcolor", "none"),
+            ("gradientcolor", "none"),
+            ("strokecolor", "none"),
+            ("align", "left"),
+            ("verticalalign", "top"),
+            ("labelbackgroundcolor", "default"),
+            ("fontsize", "11"),
+        ],
         "label" => &[
             ("fontstyle", "1"),
             ("align", "left"),
@@ -847,6 +1247,20 @@ fn named_style(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
             ("spacingleft", "52"),
             ("imagewidth", "42"),
             ("imageheight", "42"),
+            ("rounded", "1"),
+        ],
+        "icon" => &[
+            ("fontstyle", "0"),
+            ("align", "center"),
+            ("verticalalign", "top"),
+            ("verticallabelposition", "bottom"),
+            ("labelbackgroundcolor", "default"),
+            ("spacing", "0"),
+            ("spacingleft", "0"),
+            ("spacingtop", "6"),
+            ("imagealign", "center"),
+            ("imagewidth", "48"),
+            ("imageheight", "48"),
             ("rounded", "1"),
         ],
         "swimlane" => &[
@@ -867,15 +1281,21 @@ fn named_style(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "line" => &[
             ("shape", "line"),
             ("strokewidth", "4"),
+            ("labelbackgroundcolor", "default"),
             ("verticalalign", "top"),
             ("spacingtop", "8"),
         ],
-        "image" => &[
+        "image" | "roundImage" | "rhombusImage" => &[
             ("shape", "image"),
+            ("labelbackgroundcolor", "default"),
             ("verticalalign", "top"),
             ("verticallabelposition", "bottom"),
         ],
-        "arrow" => &[("edgestyle", "none")],
+        "arrow" => &[
+            ("shape", "arrow"),
+            ("edgestyle", "none"),
+            ("fillcolor", "default"),
+        ],
         "fancy" => &[("shadow", "1"), ("glass", "1")],
         "plain-gray" => &[
             ("gradientcolor", "#B3B3B3"),
@@ -937,13 +1357,51 @@ struct Shape {
     unknown: Option<String>,
 }
 
+/// How many `light-dark(…)` and `var(…)` are looked through for a colour.
+const MAX_COLOR_NESTING: usize = 8;
+
+/// Splits a CSS function's arguments at the first comma that is not inside
+/// another function's brackets.
+fn split_outside_brackets(arguments: &str) -> (&str, Option<&str>) {
+    let mut depth = 0usize;
+    for (index, character) in arguments.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => return (&arguments[..index], Some(&arguments[index + 1..])),
+            _ => {}
+        }
+    }
+    (arguments, None)
+}
+
 /// A draw.io colour as upper-case `#RRGGBB`, read with the crate's shared
 /// colour reader. What is draw.io's own stays here: `none`, `default` and
 /// `inherit` are no colour, hex digits may come without `#`, and a colour whose
 /// alpha hides it is no colour while any other alpha is dropped (`rgba()` is
 /// how a browser writes a colour back into an html label's inline style).
 fn parse_color(value: &str) -> Option<String> {
-    let value = value.trim();
+    let lower = value.trim().to_ascii_lowercase();
+    // draw.io writes a colour with a dark-mode partner as
+    // `light-dark(#ff0000, #ffcccc)`, and a label may hold
+    // `var(--name, #ff0000)`; an export shows the light colour and the
+    // fallback.
+    let mut value = lower.as_str();
+    let mut nesting = 0;
+    loop {
+        let body = value.strip_suffix(')');
+        value = if let Some(pair) = body.and_then(|body| body.strip_prefix("light-dark(")) {
+            split_outside_brackets(pair).0.trim()
+        } else if let Some(variable) = body.and_then(|body| body.strip_prefix("var(")) {
+            split_outside_brackets(variable).1?.trim()
+        } else {
+            break;
+        };
+        nesting += 1;
+        if nesting > MAX_COLOR_NESTING {
+            return None;
+        }
+    }
     let bare_hex =
         matches!(value.len(), 3 | 6) && value.bytes().all(|byte| byte.is_ascii_hexdigit());
     let color = if bare_hex {
@@ -962,7 +1420,11 @@ fn parse_color(value: &str) -> Option<String> {
 struct Scene<'a> {
     cells: &'a [Cell],
     index: HashMap<&'a str, usize>,
-    origins: HashMap<usize, (f64, f64)>,
+    origins: Vec<(f64, f64)>,
+    /// The route of every connector.
+    tracks: HashMap<usize, Track>,
+    /// Connectors draw.io leaves out for want of an end, and what they hold.
+    absent: Vec<bool>,
 }
 
 impl<'a> Scene<'a> {
@@ -975,13 +1437,72 @@ impl<'a> Scene<'a> {
         let mut scene = Self {
             cells,
             index,
-            origins: HashMap::new(),
+            origins: vec![(0.0, 0.0); cells.len()],
+            tracks: HashMap::new(),
+            absent: vec![false; cells.len()],
         };
-        for position in 0..cells.len() {
-            let origin = scene.resolve_origin(position, 0);
-            scene.origins.insert(position, origin);
+        // A cell's place needs its parent's, and a connector's route those of
+        // the cells it ends on, which may in turn be pinned to other
+        // connectors: each cell is placed after the ones it waits for. Cells
+        // that wait for each other find the last one still at the origin.
+        let (mut opened, mut placed) = (vec![false; cells.len()], vec![false; cells.len()]);
+        for first in 0..cells.len() {
+            let mut waiting = vec![first];
+            while let Some(&position) = waiting.last() {
+                if placed[position] {
+                    waiting.pop();
+                } else if opened[position] {
+                    scene.place(position);
+                    placed[position] = true;
+                    waiting.pop();
+                } else {
+                    opened[position] = true;
+                    let cell = &cells[position];
+                    let ends = [&cell.source, &cell.target]
+                        .into_iter()
+                        .filter(|_| cell.edge);
+                    for id in ends.chain([&cell.parent]) {
+                        if let Some(&other) = scene.index.get(id.as_str())
+                            && !opened[other]
+                        {
+                            waiting.push(other);
+                        }
+                    }
+                }
+            }
         }
         scene
+    }
+
+    /// Work out the origin a cell's own geometry is measured from, and the
+    /// route of a connector, from the cells placed before it.
+    ///
+    /// Children of a group are placed relative to that group, and a cell
+    /// pinned to a connector at its place on the route. Layers, which are the
+    /// root's own children and carry no geometry, contribute nothing.
+    fn place(&mut self, position: usize) {
+        let cell = &self.cells[position];
+        let parent = self.index.get(cell.parent.as_str()).copied();
+        if let Some(parent) = parent.filter(|parent| *parent != position) {
+            self.absent[position] = self.absent[parent];
+            let geometry = &cell.geometry;
+            self.origins[position] = if self.edge_of(position).is_some() {
+                self.tracks
+                    .get(&parent)
+                    .map_or((0.0, 0.0), |track| track.at(geometry.x, geometry.y))
+            } else if self.cells[parent].vertex {
+                let (x, y) = self.origins[parent];
+                let (dx, dy) = self.placement(parent);
+                (x + dx, y + dy)
+            } else {
+                self.origins[parent]
+            };
+        }
+        if cell.edge {
+            let track = route_edge(self, position);
+            self.absent[position] |= track.points.is_empty();
+            self.tracks.insert(position, track);
+        }
     }
 
     fn parent_of(&self, position: usize) -> Option<usize> {
@@ -990,6 +1511,14 @@ impl<'a> Scene<'a> {
             .get(self.cells[position].parent.as_str())
             .copied()?;
         (parent != position && self.cells[parent].vertex).then_some(parent)
+    }
+
+    /// The connector a cell is pinned to: its parent, when the cell's place is
+    /// given relative to that connector's route.
+    fn edge_of(&self, position: usize) -> Option<usize> {
+        let cell = &self.cells[position];
+        let parent = self.index.get(cell.parent.as_str()).copied()?;
+        (cell.vertex && cell.geometry.relative && self.cells[parent].edge).then_some(parent)
     }
 
     /// Where a cell sits relative to the origin its parent gives it.
@@ -1005,6 +1534,8 @@ impl<'a> Scene<'a> {
                 let parent = &self.cells[parent].geometry;
                 (geometry.x * parent.width, geometry.y * parent.height)
             }
+            // Its origin is already the point on the route.
+            None if self.edge_of(position).is_some() => (0.0, 0.0),
             _ => (geometry.x, geometry.y),
         };
         if let Some((dx, dy)) = geometry.offset {
@@ -1014,25 +1545,8 @@ impl<'a> Scene<'a> {
         (x, y)
     }
 
-    /// The absolute origin a cell's own geometry is measured from.
-    ///
-    /// Children of a group vertex are placed relative to that group. Layers,
-    /// which are the root's own children and carry no geometry, contribute
-    /// nothing.
-    fn resolve_origin(&self, position: usize, depth: usize) -> (f64, f64) {
-        if depth > MAX_PARENT_DEPTH {
-            return (0.0, 0.0);
-        }
-        let Some(parent) = self.parent_of(position) else {
-            return (0.0, 0.0);
-        };
-        let (x, y) = self.resolve_origin(parent, depth + 1);
-        let (dx, dy) = self.placement(parent);
-        (x + dx, y + dy)
-    }
-
     fn origin(&self, position: usize) -> (f64, f64) {
-        self.origins.get(&position).copied().unwrap_or((0.0, 0.0))
+        self.origins[position]
     }
 
     fn rect(&self, position: usize) -> Rect {
@@ -1047,14 +1561,9 @@ impl<'a> Scene<'a> {
         }
     }
 
-    fn vertex_rect(&self, id: &str) -> Option<Rect> {
-        let position = *self.index.get(id)?;
-        self.cells[position].vertex.then(|| self.rect(position))
-    }
-
     fn is_drawn(&self, position: usize) -> bool {
         let cell = &self.cells[position];
-        if !cell.visible {
+        if !cell.visible || self.absent[position] {
             return false;
         }
         let mut current = cell.parent.as_str();
@@ -1151,14 +1660,35 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
     // more segment pairs the page may test for those hops.
     let mut earlier_routes = Vec::<Vec<(f64, f64)>>::new();
     let mut jump_budget = 4_000_000usize;
+    let mut sketch_budget = SKETCH_BUDGET;
+    let mut sketched = true;
     for position in 0..model.cells.len() {
         let cell = &model.cells[position];
+        let first_node = nodes.len();
         if !scene.is_drawn(position) {
             continue;
+        }
+        if cell.style.flag("html") {
+            for reason in missing_label_pictures(&cell.label) {
+                if !warnings.contains(&reason) {
+                    warnings.push(reason);
+                }
+            }
         }
         if cell.vertex {
             let rect = scene.rect(position);
             if rect.width <= 0.0 || rect.height <= 0.0 {
+                // A shape without a size shows its label alone, which is what
+                // the extra labels of a connector are.
+                draw_label(
+                    cell,
+                    rect,
+                    (cell.style.number("rotation", 0.0), rect.center()),
+                    &mut nodes,
+                    &mut bounds,
+                    &mut clips,
+                    false,
+                );
                 continue;
             }
             // A turned shape reaches as far as its turned corners do.
@@ -1186,14 +1716,17 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
                 .is_some_and(|shape| shape.eq_ignore_ascii_case("table"))
             {
                 let tables = tables.get_or_insert_with(|| children_of(&model.cells));
-                draw_table_lines(cell, rect, tables, &scene, &mut nodes);
+                draw_table_lines(cell, rect, tables, &model.cells, &mut nodes);
             }
+            finish_fills(&cell.style, &mut nodes[first_node..]);
+            sketched &= sketch_nodes(cell, rect, first_node, &mut nodes, &mut sketch_budget);
         } else if cell.edge {
-            let route = route_edge(&scene, position);
+            let track = &scene.tracks[&position];
+            let route = &track.points;
             if route.len() < 2 {
                 continue;
             }
-            for &(x, y) in &route {
+            for &(x, y) in route {
                 extend(
                     &mut bounds,
                     Rect {
@@ -1206,7 +1739,7 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
             }
             draw_edge(
                 cell,
-                &route,
+                track,
                 &earlier_routes,
                 &mut jump_budget,
                 &mut nodes,
@@ -1214,8 +1747,38 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
                 &mut bounds,
                 &mut clips,
             );
-            earlier_routes.push(route);
+            sketched &= sketch_nodes(
+                cell,
+                route_bounds(route),
+                first_node,
+                &mut nodes,
+                &mut sketch_budget,
+            );
+            // draw.io never hops over a curved connector or one with `noJump`.
+            if !cell.style.flag("curved") && !cell.style.flag("nojump") {
+                earlier_routes.push(route.clone());
+            }
         }
+    }
+    let background_image =
+        model
+            .background_image
+            .as_deref()
+            .and_then(|declared| match background_picture(declared) {
+                Ok(picture) => {
+                    extend(&mut bounds, picture.1);
+                    Some(picture)
+                }
+                Err(reason) => {
+                    warnings.push(reason);
+                    None
+                }
+            });
+    if !sketched {
+        warnings.push(
+            "drawio page asks for more hand-drawn detail (sketch=1) than is drawn on one page; the shapes past that are drawn with plain lines"
+                .to_owned(),
+        );
     }
     // A page with nothing on it has no content to size itself against, so it
     // takes the size the model declares. draw.io stands its own "click here to
@@ -1267,6 +1830,26 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
     } else {
         name.to_owned()
     };
+    if let Some((href, rect)) = background_image {
+        nodes.insert(
+            0,
+            Node::Image {
+                id: "drawio-background-image".into(),
+                href,
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "drawio-background-image".into(),
+                    ..SourceMeta::default()
+                },
+            },
+        );
+    }
     if let Some(background) = model.background.as_deref().and_then(parse_color) {
         nodes.insert(
             0,
@@ -1285,6 +1868,7 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
             },
         );
     }
+    let patterns = pattern_definitions(&nodes, (frame.x + PAGE_MARGIN, frame.y + PAGE_MARGIN));
     // One group carries the pixel-to-point scale and the crop offset so that
     // geometry, stroke widths and font sizes stay in the model's own units
     // everywhere above this point.
@@ -1307,6 +1891,7 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
         },
     });
     page.clips = clips;
+    page.patterns = patterns;
     for warning in warnings {
         page.warn(warning);
     }
@@ -1361,15 +1946,56 @@ fn extend(bounds: &mut Option<Rect>, rect: Rect) {
 // Paint
 // ---------------------------------------------------------------------------
 
+/// The drop shadow a cell with `shadow=1` casts. `shadowColor`,
+/// `shadowOpacity`, `shadowOffsetX` and `shadowOffsetY` change draw.io's own.
+#[derive(Clone)]
+struct Shadow {
+    color: String,
+    opacity: f64,
+    offset: (f64, f64),
+}
+
+impl Shadow {
+    fn of(style: &Style) -> Option<Self> {
+        style.flag("shadow").then(|| Self {
+            color: style
+                .color("shadowcolor")
+                .unwrap_or_else(|| SHADOW_COLOR.into()),
+            opacity: (style.number("shadowopacity", SHADOW_OPACITY * 100.0) / 100.0)
+                .clamp(0.0, 1.0),
+            offset: (
+                style.number("shadowoffsetx", SHADOW_OFFSET.0),
+                style.number("shadowoffsety", SHADOW_OFFSET.1),
+            ),
+        })
+    }
+
+    /// The shadow of something painted with `paint`: a translucent paint
+    /// throws a proportionally fainter one.
+    fn paint(&self, paint: &Paint) -> Paint {
+        let strength = match paint {
+            Paint::None => return Paint::None,
+            Paint::Solid { opacity, .. } => *opacity,
+            Paint::LinearGradient(gradient) => gradient.stops.first().map_or(1.0, |s| s.opacity),
+            Paint::RadialGradient(gradient) => gradient.stops.first().map_or(1.0, |s| s.opacity),
+            Paint::PatternRef { opacity, .. } => *opacity,
+        };
+        Paint::Solid {
+            color: self.color.clone(),
+            opacity: self.opacity * strength,
+        }
+    }
+}
+
 struct Appearance {
     fill: Paint,
     stroke: Stroke,
-    shadow: bool,
+    shadow: Option<Shadow>,
 }
 
 fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &str) -> Appearance {
     let opacity = (style.number("opacity", 100.0) / 100.0).clamp(0.0, 1.0);
-    let fill_opacity = opacity * (style.number("fillopacity", 100.0) / 100.0).clamp(0.0, 1.0);
+    let fill_opacity = fill_opacity(style);
     let stroke_opacity = opacity * (style.number("strokeopacity", 100.0) / 100.0).clamp(0.0, 1.0);
     let fill_color = match style.get("fillcolor") {
         Some(value) => parse_color(value),
@@ -1447,7 +2073,7 @@ fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &st
             width,
             line_cap: LineCap::Butt,
             line_join: LineJoin::Miter,
-            miter_limit: 4.0,
+            miter_limit: MITER_LIMIT,
             dash_array: dash_array(style, width),
             dash_offset: 0.0,
         },
@@ -1455,9 +2081,20 @@ fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &st
     Appearance {
         fill,
         stroke,
-        shadow: style.flag("shadow"),
+        shadow: Shadow::of(style),
     }
 }
+
+/// How opaque a cell's fill is: `opacity` and `fillOpacity` together.
+fn fill_opacity(style: &Style) -> f64 {
+    ["opacity", "fillopacity"]
+        .iter()
+        .map(|key| (style.number(key, 100.0) / 100.0).clamp(0.0, 1.0))
+        .product()
+}
+
+/// How sharp a corner draw.io lets come to a point before it cuts it off.
+const MITER_LIMIT: f64 = 10.0;
 
 /// A cell's stroke width as draw.io paints it: never thinner than 0.1.
 fn stroke_width(style: &Style) -> f64 {
@@ -1471,11 +2108,7 @@ fn dash_array(style: &Style, width: f64) -> Vec<f64> {
     if !style.flag("dashed") {
         return Vec::new();
     }
-    let scale = if style.flag("fixdash") {
-        1.0
-    } else {
-        width.max(1.0)
-    };
+    let scale = if style.flag("fixdash") { 1.0 } else { width };
     match style.get("dashpattern") {
         Some(pattern) => {
             let values = pattern
@@ -1548,43 +2181,122 @@ fn children_of(cells: &[Cell]) -> HashMap<&str, Vec<usize>> {
 
 /// A draw.io table draws the lines between its rows and between its
 /// columns itself, below the title band, unless `rowLines=0` or
-/// `columnLines=0` turns them off. The columns are those of the first row.
+/// `columnLines=0` turns them off. A line follows the lower and right edges of
+/// the cells of a row or column, and leaves out what a merged cell covers.
 fn draw_table_lines(
     cell: &Cell,
     rect: Rect,
     children: &HashMap<&str, Vec<usize>>,
-    scene: &Scene<'_>,
+    cells: &[Cell],
     nodes: &mut Vec<Node>,
 ) {
     let style = &cell.style;
-    let rows = children
-        .get(cell.id.as_str())
-        .map_or(&[][..], Vec::as_slice);
-    let Some(&first) = rows.first() else {
-        return;
+    let held = |id: &str| children.get(id).map_or(&[][..], Vec::as_slice);
+    let rows = held(&cell.id);
+    // Below a title band the pen still has `separatorColor`, and is no longer
+    // dashed, when draw.io comes to these lines.
+    let stroke = match separator_stroke(style) {
+        Some(separator) if title_size(style).min(rect.height) > 0.0 => Stroke {
+            dash_array: Vec::new(),
+            ..separator
+        },
+        _ => appearance(style, rect, "#FFFFFF", "#000000").stroke,
     };
-    let start = style.number("startsize", 23.0).clamp(0.0, rect.height);
-    let stroke = appearance(style, rect, "#FFFFFF", "#000000").stroke;
     if matches!(stroke.paint, Paint::None) {
         return;
     }
-    let mut lines = Vec::new();
-    if style.get("rowlines") != Some("0") {
-        for &row in &rows[1..] {
-            let y = scene.rect(row).y;
-            lines.push(line_path((rect.x, y), (rect.right(), y)));
+    // A title band's width where it stands at the left, or its height. Rows
+    // of older diagrams are plain boxes, which have none.
+    let band = |style: &Style| {
+        let size = title_size(style);
+        if !matches!(style.get("shape"), Some("swimlane" | "table" | "tableRow")) {
+            (0.0, 0.0)
+        } else if style.get("horizontal") == Some("0") {
+            (size, 0.0)
+        } else {
+            (0.0, size)
         }
+    };
+    let (left, top) = band(style);
+    /// A cell's place in the grid: the far corner of the cell and how many
+    /// rows and columns the merged cell it belongs to goes on for.
+    #[derive(Clone, Copy)]
+    struct Place {
+        corner: (f64, f64),
+        rows: f64,
+        columns: f64,
     }
-    if style.get("columnlines") != Some("0") {
-        let columns = children
-            .get(scene.cells[first].id.as_str())
-            .map_or(&[][..], Vec::as_slice);
-        for &column in columns.iter().skip(1) {
-            let x = scene.rect(column).x;
-            lines.push(line_path((x, rect.y + start), (x, rect.bottom())));
+    let mut row_lines = Vec::<Vec<Option<(f64, f64)>>>::new();
+    let mut column_lines = Vec::<Vec<Option<(f64, f64)>>>::new();
+    let mut above = Vec::<Place>::new();
+    for (row_number, &row) in rows.iter().enumerate() {
+        let head = band(&cells[row].style);
+        let columns = held(&cells[row].id);
+        let headed = cells[row].style.get("swimlanehead") != Some("0")
+            && cells[row].style.get("strokecolor") != Some("none");
+        let from = if headed {
+            (left + head.0, top + head.1)
+        } else {
+            (left, top)
+        };
+        let mut places = Vec::<Place>::new();
+        for (column_number, &column) in columns.iter().enumerate() {
+            let geometry = &cells[column].geometry;
+            let (width, height) = geometry
+                .alternate
+                .unwrap_or((geometry.width, geometry.height));
+            let before = places.last().copied();
+            let (rows_left, columns_left) = match (above.get(column_number), before) {
+                (Some(over), _) if over.rows > 1.0 => (over.rows - 1.0, over.columns),
+                (_, Some(before)) if before.columns > 1.0 => (before.rows, before.columns - 1.0),
+                _ => (
+                    cells[column].style.number("rowspan", 1.0),
+                    cells[column].style.number("colspan", 1.0),
+                ),
+            };
+            let corner = (
+                before.map_or(left + head.0, |before| before.corner.0) + width,
+                above.first().map_or(top + head.1, |over| over.corner.1) + height,
+            );
+            if row_number + 1 < rows.len() {
+                if column_number == 0 {
+                    row_lines.push(vec![Some((from.0, corner.1))]);
+                }
+                let line = row_lines.last_mut().expect("row line");
+                if rows_left > 1.0 {
+                    line.push(None);
+                }
+                line.push(Some(corner));
+            }
+            if column_number + 1 < columns.len() {
+                if column_lines.len() <= column_number {
+                    column_lines.push(vec![Some((corner.0, from.1))]);
+                }
+                let line = &mut column_lines[column_number];
+                if columns_left > 1.0 {
+                    line.push(None);
+                }
+                line.push(Some(corner));
+            }
+            places.push(Place {
+                corner,
+                rows: rows_left,
+                columns: columns_left,
+            });
         }
+        above = places;
     }
-    for (index, d) in lines.into_iter().enumerate() {
+    if style.get("rowlines") == Some("0") {
+        row_lines.clear();
+    }
+    if style.get("columnlines") == Some("0") {
+        column_lines.clear();
+    }
+    let lines = row_lines
+        .into_iter()
+        .chain(column_lines)
+        .filter_map(|line| grid_line_path(&line, rect));
+    for (index, d) in lines.enumerate() {
         nodes.push(Node::Path {
             id: format!("drawio-{}-table-line-{index}", cell.id),
             d,
@@ -1602,6 +2314,33 @@ fn draw_table_lines(
     }
 }
 
+/// A line of a table's grid, broken at each `None` and drawn with as few
+/// points as it needs; nothing when all of it is left out.
+fn grid_line_path(points: &[Option<(f64, f64)>], rect: Rect) -> Option<String> {
+    let mut stretches = Vec::<Vec<(f64, f64)>>::new();
+    for (index, point) in points.iter().enumerate() {
+        let Some((x, y)) = *point else { continue };
+        let point = (rect.x + x, rect.y + y);
+        if index == 0 || points[index - 1].is_none() {
+            stretches.push(Vec::new());
+        }
+        let stretch = stretches.last_mut().expect("stretch");
+        if let [.., one, two] = stretch[..]
+            && ((one.0 == two.0 && two.0 == point.0) || (one.1 == two.1 && two.1 == point.1))
+        {
+            stretch.pop();
+        }
+        stretch.push(point);
+    }
+    stretches.retain(|stretch| stretch.len() > 1);
+    let path = stretches
+        .iter()
+        .map(|stretch| polyline_path(stretch))
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!path.is_empty()).then_some(path)
+}
+
 fn draw_vertex(
     cell: &Cell,
     rect: Rect,
@@ -1611,17 +2350,18 @@ fn draw_vertex(
     clips: &mut Vec<ClipPath>,
     library: &mut stencil::Library,
 ) {
+    if turns_upright_text(cell) {
+        let warning = "drawio textDirection=vertical draws Chinese, Japanese and Korean text turned on its side; draw.io keeps its characters upright".to_owned();
+        if !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
+    }
     let style = &cell.style;
     let shape = style.shape();
     let name = shape.drawn;
     let (drawing, direction_turn) = directed_rect(rect, &style.text("direction", "east"));
     let rotation = style.number("rotation", 0.0);
-    let transform = shape_transform(
-        rect,
-        rotation + direction_turn,
-        style.flag("fliph"),
-        style.flag("flipv"),
-    );
+    let transform = cell_transform(rect, style, direction_turn);
     if matches!(
         style.get("shape"),
         Some(
@@ -1682,7 +2422,7 @@ fn draw_vertex(
         draw_label(
             cell,
             label_bounds(rect, style),
-            rotation,
+            (rotation, rect.center()),
             nodes,
             bounds,
             clips,
@@ -1710,7 +2450,7 @@ fn draw_vertex(
         draw_label(
             cell,
             label_bounds(rect, style),
-            rotation,
+            (rotation, rect.center()),
             nodes,
             bounds,
             clips,
@@ -1750,7 +2490,7 @@ fn draw_vertex(
         draw_label(
             cell,
             label_bounds(rect, style),
-            rotation,
+            (rotation, rect.center()),
             nodes,
             bounds,
             clips,
@@ -1776,7 +2516,7 @@ fn draw_vertex(
         draw_label(
             cell,
             label_bounds(rect, style),
-            rotation,
+            (rotation, rect.center()),
             nodes,
             bounds,
             clips,
@@ -1794,7 +2534,7 @@ fn draw_vertex(
         draw_label(
             cell,
             label_bounds(rect, style),
-            rotation,
+            (rotation, rect.center()),
             nodes,
             bounds,
             clips,
@@ -1815,12 +2555,11 @@ fn draw_vertex(
             library,
         )
     {
-        draw_inner_icon(cell, drawing, transform, nodes, library);
-        draw_image(cell, rect, name, transform, nodes, warnings);
+        draw_inner_icon(cell, drawing, transform, nodes, library, warnings);
         draw_label(
             cell,
             label_bounds(rect, style),
-            rotation,
+            (rotation, rect.center()),
             nodes,
             bounds,
             clips,
@@ -1848,7 +2587,9 @@ fn draw_vertex(
             warnings.push(warning);
         }
     }
-    let paths =
+    let bpmn_style = bpmn_outline_style(name, style);
+    let style = bpmn_style.as_ref().unwrap_or(style);
+    let mut paths =
         shape_paths(name, drawing, style).unwrap_or_else(|| Paths::new(rectangle_path(drawing)));
     let (default_fill, default_stroke) = match name {
         "text" | "image" => ("none", "none"),
@@ -1871,12 +2612,21 @@ fn draw_vertex(
                 .unwrap_or_else(|| "none".into());
             own.values.insert(to.into(), value);
         }
+        // Its box has square corners whatever `rounded` says.
+        paths.outline = rectangle_path(drawing);
         image_style = own;
         &image_style
     } else {
         style
     };
     let mut look = appearance(style, drawing, default_fill, default_stroke);
+    if style.get("grstroke") == Some("0")
+        && style
+            .get("shape")
+            .is_some_and(|shape| shape.starts_with("mxgraph.aws4.group"))
+    {
+        look.stroke = Stroke::default();
+    }
     if name == "parallelMarker" {
         // Its bars are solid in the stroke colour.
         look.fill = look.stroke.paint.clone();
@@ -1887,67 +2637,118 @@ fn draw_vertex(
         semantic_role: shape.unknown.clone().unwrap_or_else(|| name.to_owned()),
         ..SourceMeta::default()
     };
-    // `glass=1` lays a white sheen over the top of the shape, fading out.
-    let glass = style.flag("glass") && !paths.outline.is_empty();
-    if look.shadow && !paths.outline.is_empty() {
-        // draw.io's shadow falls from what is painted, so a swimlane whose
-        // lane has no fill of its own casts one from its title bar and its
-        // border, not from the whole box.
-        let lane_unfilled = name == "swimlane" && style.color("swimlanefillcolor").is_none();
-        let header = if lane_unfilled {
-            swimlane_header_path(drawing, style)
-        } else {
-            None
+    // `glass=1` lays a white sheen over the top of a filled box, fading out.
+    // draw.io paints it on the shapes it builds from a rectangle only.
+    let glass = style.flag("glass")
+        && !matches!(look.fill, Paint::None)
+        && !style
+            .get("shape")
+            .is_some_and(|shape| shape.starts_with("mxgraph."))
+        && matches!(
+            name,
+            "rectangle"
+                | "process"
+                | "internalStorage"
+                | "associativeEntity"
+                | "umlLifeline"
+                | "plus"
+        );
+    let part_fill = look.fill.clone();
+    if name == "mxgraph.flowchart.parallel_mode" && !matches!(look.fill, Paint::None) {
+        // Its diamonds are yellow whatever the fill colour.
+        look.fill = Paint::Solid {
+            color: "#FFFF00".into(),
+            opacity: fill_opacity(style),
         };
-        if let Some(header) = header {
+    }
+    if name == "umlFrame" {
+        // Its tab takes the fill; the frame has a colour of its own.
+        look.fill = match style.color("swimlanefillcolor") {
+            Some(color) => Paint::Solid {
+                color,
+                opacity: fill_opacity(style),
+            },
+            None => Paint::None,
+        };
+    }
+    if name == "swimlane" {
+        draw_swimlane(cell, drawing, &look, transform, &meta, nodes);
+        paths.outline.clear();
+    }
+    if let Some(shadow) = &look.shadow {
+        // The shadow falls from what is painted. A shape that strokes only
+        // some of its sides casts one from those rather than from its box.
+        let mut casts = Vec::new();
+        if !paths.outline.is_empty() {
+            casts.push((
+                String::new(),
+                &paths.outline,
+                look.fill.clone(),
+                paths.stroke_outline,
+            ));
+        }
+        if name == "umlFrame" {
+            casts.extend(
+                paths
+                    .layers
+                    .iter()
+                    .map(|(tab, _)| ("-tab".to_owned(), tab, part_fill.clone(), true)),
+            );
+        }
+        if !paths.stroke_outline {
+            casts.extend(
+                paths
+                    .decorations
+                    .iter()
+                    .enumerate()
+                    .map(|(index, side)| (format!("-detail-{index}"), side, Paint::None, true)),
+            );
+        }
+        for (part, d, fill, stroked) in casts {
             nodes.push(shadow_node(
-                &format!("drawio-{}-shadow-header", cell.id),
-                header,
-                &look,
+                &format!("drawio-{}-shadow{part}", cell.id),
+                d.clone(),
+                &fill,
+                &if stroked {
+                    look.stroke.clone()
+                } else {
+                    Stroke::default()
+                },
+                shadow,
                 transform,
             ));
         }
-        let mut shadow = shadow_node(
-            &format!("drawio-{}-shadow", cell.id),
-            paths.outline.clone(),
-            &look,
-            transform,
-        );
-        if let (true, Node::Path { fill, .. }) = (lane_unfilled, &mut shadow) {
-            *fill = Paint::None;
-        }
-        nodes.push(shadow);
     }
-    // A swimlane's fill is its title bar's: the lane below shows what is
-    // behind it unless `swimlaneFillColor` fills it.
-    let outline_fill = if name == "swimlane" {
-        if let Some(header) = swimlane_header_path(drawing, style) {
-            nodes.push(Node::Path {
-                id: format!("drawio-{}-header", cell.id),
-                d: header,
-                fill_rule: "nonzero".into(),
-                fill: look.fill.clone(),
-                stroke: Stroke::default(),
-                transform,
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: "drawio-swimlane-header".into(),
-                    ..meta.clone()
-                },
-            });
+    // `double=1` draws a second outline inside a box or a diamond: `margin`
+    // plus the stroke and one more unit in, and twice that for a diamond,
+    // whose sides slant.
+    let double_inset = if style.flag("double") && !paths.outline.is_empty() {
+        let step = (style.number("strokewidth", 1.0).max(0.0) + 1.0).max(2.0);
+        match name {
+            "rhombus" => Some(2.0 * step + style.number("margin", 0.0)),
+            _ if style.get("shape") == Some("ext") => Some(step + style.number("margin", 0.0)),
+            _ => None,
         }
-        Paint::None
     } else {
-        look.fill.clone()
+        None
     };
-    let double_ext =
-        style.get("shape") == Some("ext") && style.flag("double") && !paths.outline.is_empty();
+    let image_border =
+        (name == "image" && !matches!(look.stroke.paint, Paint::None)).then(|| Node::Path {
+            id: format!("drawio-{}-border", cell.id),
+            d: paths.outline.clone(),
+            fill_rule: "nonzero".into(),
+            fill: Paint::None,
+            stroke: look.stroke.clone(),
+            transform,
+            clip_id: None,
+            meta: meta.clone(),
+        });
     if !paths.outline.is_empty() {
         nodes.push(Node::Path {
             id: format!("drawio-{}", cell.id),
             d: paths.outline,
             fill_rule: "nonzero".into(),
-            fill: outline_fill.clone(),
+            fill: look.fill.clone(),
             stroke: if paths.stroke_outline {
                 look.stroke.clone()
             } else {
@@ -1958,10 +2759,7 @@ fn draw_vertex(
             meta: meta.clone(),
         });
     }
-    // `shape=ext;double=1` draws a second box inside the first, `max(2,
-    // strokeWidth + 1)` in, filled and outlined like the outer one.
-    if double_ext {
-        let inset = (style.number("strokewidth", 1.0).max(0.0) + 1.0).max(2.0);
+    if let Some(inset) = double_inset {
         let inner = Rect {
             x: drawing.x + inset,
             y: drawing.y + inset,
@@ -1975,7 +2773,7 @@ fn draw_vertex(
                 id: format!("drawio-{}-inner", cell.id),
                 d: inner_paths.outline,
                 fill_rule: "nonzero".into(),
-                fill: outline_fill.clone(),
+                fill: look.fill.clone(),
                 stroke: look.stroke.clone(),
                 transform,
                 clip_id: None,
@@ -2011,7 +2809,14 @@ fn draw_vertex(
         let color = style
             .color("fillstrokecolor")
             .unwrap_or_else(|| "#CCCCCC".into());
-        for (index, hatching) in pattern_fill_lines(drawing, style).into_iter().enumerate() {
+        let hatching = pattern_fill_lines(drawing, style);
+        if hatching.is_none() {
+            let warning = "drawio pattern lines are too close together to draw; the shape is shown without them";
+            if !warnings.iter().any(|known| known == warning) {
+                warnings.push(warning.to_owned());
+            }
+        }
+        for (index, hatching) in hatching.into_iter().flatten().enumerate() {
             nodes.push(Node::Path {
                 id: format!("drawio-{}-pattern-{index}", cell.id),
                 d: hatching,
@@ -2031,13 +2836,40 @@ fn draw_vertex(
             });
         }
     }
+    for (index, (face, strength)) in paths.shades.iter().enumerate() {
+        if *strength == 0.0 {
+            continue;
+        }
+        let opacity = (style.number("opacity", 100.0) / 100.0).clamp(0.0, 1.0);
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-shade-{index}", cell.id),
+            d: face.clone(),
+            fill_rule: "nonzero".into(),
+            fill: Paint::Solid {
+                color: if *strength < 0.0 {
+                    "#FFFFFF"
+                } else {
+                    "#000000"
+                }
+                .into(),
+                opacity: opacity * strength.abs().min(1.0),
+            },
+            stroke: Stroke::default(),
+            transform,
+            clip_id: None,
+            meta: SourceMeta {
+                kind: "drawio-shape-detail".into(),
+                ..meta.clone()
+            },
+        });
+    }
     for (index, (part, filled)) in paths.layers.iter().enumerate() {
         nodes.push(Node::Path {
             id: format!("drawio-{}-part-{index}", cell.id),
             d: part.clone(),
             fill_rule: "nonzero".into(),
             fill: if *filled {
-                outline_fill.clone()
+                part_fill.clone()
             } else {
                 Paint::None
             },
@@ -2047,34 +2879,56 @@ fn draw_vertex(
             meta: meta.clone(),
         });
     }
-    if glass {
-        nodes.push(glass_node(
+    let mut sheen = glass.then(|| {
+        // It covers a lifeline's head only, and the inner box of a double one.
+        let drawing = if name == "umlLifeline" {
+            Rect {
+                height: style.number("size", 40.0).clamp(0.0, drawing.height),
+                ..drawing
+            }
+        } else {
+            drawing.grow(-double_inset.unwrap_or(0.0))
+        };
+        glass_node(
             &format!("drawio-{}-glass", cell.id),
             drawing,
+            glass_arc(drawing, style),
             style,
             transform,
-        ));
+        )
+    });
+    // The lines of an internal storage are drawn over it, those of other shapes
+    // under it.
+    if name == "internalStorage" {
+        nodes.extend(sheen.take());
     }
-    if name == "swimlane" {
-        draw_swimlane_divider(cell, drawing, &look, transform, nodes);
-    }
-    // A lifeline's line below its head is always dashed, as draw.io draws it.
-    let detail_stroke = if name == "umlLifeline" && look.stroke.dash_array.is_empty() {
-        let width = look.stroke.width.max(1.0);
-        Stroke {
-            dash_array: vec![3.0 * width, 3.0 * width],
-            ..look.stroke.clone()
-        }
-    } else {
-        look.stroke.clone()
-    };
+    // A lifeline's line below its head is dashed whatever the head is, unless
+    // `lifelineDashed=0`.
+    let lifeline = (name == "umlLifeline").then(|| paths.decorations.len().saturating_sub(1));
+    let mut lifeline_style = style.clone();
+    lifeline_style
+        .values
+        .insert("dashed".into(), style.text("lifelinedashed", "1"));
     for (index, decoration) in paths.decorations.into_iter().enumerate() {
+        let mut stroke = look.stroke.clone();
+        if Some(index) == lifeline {
+            stroke.dash_array = dash_array(&lifeline_style, stroke.width);
+        } else if name == "partialRectangle" {
+            stroke.line_cap = LineCap::Square;
+        } else if name == "searchBox"
+            && let Paint::Solid { color, .. } = &mut stroke.paint
+        {
+            // The magnifying glass has a colour of its own.
+            *color = style
+                .color("strokecolor2")
+                .unwrap_or_else(|| "#008CFF".into());
+        }
         nodes.push(Node::Path {
             id: format!("drawio-{}-detail-{index}", cell.id),
             d: decoration,
             fill_rule: "nonzero".into(),
             fill: Paint::None,
-            stroke: detail_stroke.clone(),
+            stroke,
             transform,
             clip_id: None,
             meta: SourceMeta {
@@ -2083,11 +2937,54 @@ fn draw_vertex(
             },
         });
     }
-    draw_inner_icon(cell, drawing, transform, nodes, library);
-    draw_image(cell, rect, name, transform, nodes, warnings);
-    let label_box = if name == "umlFrame" {
+    nodes.extend(sheen);
+    if name == "basicArc"
+        && let Paint::Solid { color, .. } = &look.stroke.paint
+    {
+        // An arc can carry a connector's arrowheads at its ends.
+        for (end, head) in basic_arc(drawing, style).1 {
+            let hollow = style.get(&format!("{end}fill")) == Some("0");
+            let filled = style
+                .color(&format!("{end}fillcolor"))
+                .unwrap_or_else(|| color.clone());
+            for (index, (d, paint)) in head.parts.into_iter().enumerate() {
+                nodes.push(Node::Path {
+                    id: format!("drawio-{}-{end}-{index}", cell.id),
+                    d,
+                    fill_rule: "nonzero".into(),
+                    fill: match paint {
+                        MarkerPaint::Solid if !hollow => Paint::solid(filled.clone()),
+                        MarkerPaint::Hollow => Paint::solid("#FFFFFF"),
+                        _ => Paint::None,
+                    },
+                    stroke: Stroke {
+                        dash_array: Vec::new(),
+                        ..look.stroke.clone()
+                    },
+                    transform,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "drawio-shape-detail".into(),
+                        ..meta.clone()
+                    },
+                });
+            }
+        }
+    }
+    draw_bpmn_marks(cell, drawing, transform, nodes);
+    draw_inner_icon(cell, drawing, transform, nodes, library, warnings);
+    draw_image(cell, drawing, name, transform, nodes, warnings, clips);
+    // An image shape's border lies over its picture.
+    nodes.extend(image_border);
+    let beside = !matches!(style.get("labelposition"), None | Some("center"))
+        || !matches!(style.get("verticallabelposition"), None | Some("middle"));
+    let label_box = if beside {
+        // A label moved off its shape is placed by the whole of it, not by the
+        // title bar or tab it would stand in.
+        label_bounds(rect, style)
+    } else if name == "umlFrame" {
         umlframe_tab(rect, style)
-    } else if name == "folder" && style.flag("labelinheader") {
+    } else if name == "folder" && style.flag("labelinheader") && style.flag("boundedlbl") {
         // A package's name goes in its tab.
         folder_tab(rect, style)
     } else if name == "folder" && style.flag("boundedlbl") {
@@ -2098,18 +2995,7 @@ fn draw_vertex(
             ..rect
         }
     } else if name == "swimlane" {
-        let start = style.number("startsize", 23.0).max(0.0);
-        if style.get("horizontal") == Some("0") {
-            Rect {
-                width: start.min(rect.width),
-                ..rect
-            }
-        } else {
-            Rect {
-                height: start.min(rect.height),
-                ..rect
-            }
-        }
+        label_bounds(title_bounds(rect, style), style)
     } else if name == "callout" {
         // The label sits in the bubble, above the tail.
         label_bounds(
@@ -2120,150 +3006,475 @@ fn draw_vertex(
             style,
         )
     } else {
-        label_bounds(rect, style)
+        label_bounds(inside_margins(rect, style), style)
     };
-    draw_label(cell, label_box, rotation, nodes, bounds, clips, false);
+    draw_label(
+        cell,
+        label_box,
+        (rotation, rect.center()),
+        nodes,
+        bounds,
+        clips,
+        false,
+    );
+}
+
+/// The part of a shape its label is set in: below the lid of a cylinder, on
+/// the front of a cube, between the bars of a process or in the head of a
+/// lifeline. The margins are those of each shape's `getLabelMargins` or
+/// `getLabelBounds` in draw.io, some only under `boundedLbl=1`, and do not
+/// apply to a label moved out of the shape.
+fn inside_margins(rect: Rect, style: &Style) -> Rect {
+    let moved = |key: &str, home: &str| style.get(key).is_some_and(|value| value != home);
+    if moved("labelposition", "center") || moved("verticallabelposition", "middle") {
+        return rect;
+    }
+    if style.get("shape") == Some("umlControl") {
+        // Its ring starts an eighth down, whichever way the shape is turned.
+        return Rect {
+            y: rect.y + rect.height / 8.0,
+            height: rect.height * 7.0 / 8.0,
+            ..rect
+        };
+    }
+    let bounded_label = style.flag("boundedlbl");
+    let size = |default: f64| style.number("size", default).max(0.0);
+    // How far a second outline drawn inside the first keeps the label in.
+    let ring = |times: f64| {
+        times * (style.number("strokewidth", 1.0).max(0.0) + 1.0).max(2.0)
+            + style.number("margin", 0.0)
+    };
+    // As [top, right, bottom, left] of the shape before `direction` turns it.
+    let [top, right, bottom, left] = match style.get("shape") {
+        Some("umlLifeline") => [0.0, 0.0, rect.height - size(40.0), 0.0],
+        Some("datastore") => {
+            let lid = (rect.height / 8.0).round() + style.number("strokewidth", 1.0) - 1.0;
+            [2.5 * lid.min(rect.height / 2.0), 0.0, 0.0, 0.0]
+        }
+        // The bars of a process stay at its sides whichever way it points, and
+        // upright ones hold the label between them.
+        Some("process")
+            if style.get("horizontal") != Some("0")
+                && matches!(style.get("direction"), None | Some("east") | Some("west")) =>
+        {
+            let bar = if style.flag("fixedsize") {
+                size(0.1).min(rect.width)
+            } else {
+                let bar = rect.width * size(0.1).min(1.0);
+                if style.flag("rounded") {
+                    let arc = style.number("arcsize", 15.0) / 100.0;
+                    bar.max(rect.width.min(rect.height) * arc)
+                } else {
+                    bar
+                }
+            };
+            [0.0, (2.0 * bar).round() - bar.round(), 0.0, bar.round()]
+        }
+        Some("umlBoundary") => [0.0, 0.0, 0.0, rect.width / 6.0],
+        Some("ext") if style.flag("double") => [ring(1.0); 4],
+        Some("rhombus") if style.flag("double") => [ring(2.0); 4],
+        Some("doubleEllipse") => {
+            let shorter = rect.width.min(rect.height);
+            let margin = (3.0 + style.number("strokewidth", 1.0).max(0.0)).min(shorter / 5.0);
+            [style.number("margin", margin); 4]
+        }
+        // The other note leaves as much room below its text as beside its fold.
+        Some("note2") if bounded_label => [size(15.0).min(rect.height), 0.0, size(15.0), 0.0],
+        Some("tape") if bounded_label => {
+            let wave = size(0.4) * rect.height;
+            [wave, 0.0, wave, 0.0]
+        }
+        // A state keeps clear of the connection point on its left edge.
+        Some("umlState") if bounded_label && style.get("umlstateconnection").is_some() => {
+            [0.0, 0.0, 0.0, 10.0]
+        }
+        Some("cylinder3") if bounded_label => {
+            let lid = if style.get("lid") == Some("0") {
+                size(15.0) / 2.0
+            } else {
+                size(15.0)
+            };
+            [lid * 2.0, 0.0, lid * 0.3, 0.0]
+        }
+        Some("cylinder" | "note" | "isoCube") if bounded_label => {
+            [(size(0.15) * 2.0 * rect.height).min(40.0), 0.0, 0.0, 0.0]
+        }
+        Some("cube") if bounded_label => [size(20.0), 0.0, 0.0, size(20.0)],
+        Some("document") if bounded_label => [0.0, 0.0, size(0.3) * rect.height, 0.0],
+        _ => return rect,
+    };
+    let (top, bottom) = if style.flag("flipv") {
+        (bottom, top)
+    } else {
+        (top, bottom)
+    };
+    let (left, right) = if style.flag("fliph") {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    let [top, right, bottom, left] = match style.get("direction") {
+        Some("south") => [left, top, right, bottom],
+        Some("west") => [bottom, left, top, right],
+        Some("north") => [right, bottom, left, top],
+        _ => [top, right, bottom, left],
+    };
+    let top = top.clamp(0.0, rect.height.max(0.0));
+    let left = left.clamp(0.0, rect.width.max(0.0));
+    // Margins that leave no room still have their edges, which the label is
+    // aligned to, and a middle between them.
+    let span = |start: f64, length: f64, near: f64, far: f64, place: f64| {
+        let room = length - near - far.max(0.0);
+        match room < 0.0 {
+            true => (start + near + room * place, 0.0),
+            false => (start + near, room),
+        }
+    };
+    let across = match style.get("align") {
+        Some("left") => 0.0,
+        Some("right") => 1.0,
+        _ => 0.5,
+    };
+    let down = match style.get("verticalalign") {
+        Some("top") => 0.0,
+        Some("bottom") => 1.0,
+        _ => 0.5,
+    };
+    let (x, width) = span(rect.x, rect.width, left, right, across);
+    let (y, height) = span(rect.y, rect.height, top, bottom, down);
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 /// The rule that puts an icon's caption underneath it: draw.io keeps the label
 /// box the same size as the shape and moves it one full box in the requested
-/// direction.
+/// direction. `labelWidth` gives the box a width of its own.
 fn label_bounds(rect: Rect, style: &Style) -> Rect {
     let mut box_rect = rect;
-    match style.get("labelposition") {
-        Some("left") => box_rect.x -= rect.width,
+    let upwards = style.get("horizontal") == Some("0");
+    let position = style.get("labelposition");
+    let width = style
+        .get("labelwidth")
+        .and_then(|width| width.trim().parse::<f64>().ok())
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .map(bounded);
+    if let Some(width) = width {
+        // The width runs along the text, which reads up from the shape's lower
+        // edge when the label is on its side.
+        if upwards {
+            box_rect.y = rect.bottom() - width;
+            box_rect.height = width;
+        } else {
+            box_rect.width = width;
+        }
+        // Over the shape the label is moved the way the text is aligned.
+        if !matches!(position, Some("left" | "right")) {
+            box_rect.x += (rect.width - width)
+                * match style.get("align") {
+                    Some("left") => 0.0,
+                    Some("right") => 1.0,
+                    _ => 0.5,
+                };
+        }
+    }
+    match position {
+        Some("left") => box_rect.x -= width.unwrap_or(rect.width),
         Some("right") => box_rect.x += rect.width,
         _ => {}
     }
+    // draw.io moves the label before it turns it, so a label that reads
+    // upwards goes the other way: `bottom` puts it above the shape.
+    let below = if upwards { -rect.height } else { rect.height };
     match style.get("verticallabelposition") {
-        Some("top") => box_rect.y -= rect.height,
-        Some("bottom") => box_rect.y += rect.height,
+        Some("top") => box_rect.y -= below,
+        Some("bottom") => box_rect.y += below,
         _ => {}
     }
     box_rect
 }
 
-/// The title bar of a swimlane: `startSize` across its top, or down its
-/// left side when `horizontal=0`, with the shape's rounded corners on the
-/// outer side.
-fn swimlane_header_path(rect: Rect, style: &Style) -> Option<String> {
-    let start = style.number("startsize", 23.0).max(0.0);
-    let vertical = style.get("horizontal") == Some("0");
-    let depth = start.min(if vertical { rect.width } else { rect.height });
-    if depth <= 0.0 || rect.width <= 0.0 || rect.height <= 0.0 {
-        return None;
-    }
+/// How deep a swimlane's or a table's title band is. The named style
+/// `swimlane` sets 23; a shape that only says `shape=swimlane` or
+/// `shape=table` gets mxGraph's own 40.
+fn title_size(style: &Style) -> f64 {
+    style.number("startsize", 40.0).max(0.0)
+}
+
+/// The title bar of a swimlane, `startSize` across its top or down its left
+/// side when `horizontal=0`, and how far its outer corners are rounded.
+fn swimlane_title(rect: Rect, style: &Style) -> (f64, f64) {
+    let across = if style.get("horizontal") == Some("0") {
+        rect.width
+    } else {
+        rect.height
+    };
+    let depth = title_size(style).min(across.max(0.0));
     let radius = if style.flag("rounded") {
-        corner_radius(rect, style)
-            .min(depth)
-            .min(rect.width.min(rect.height) / 2.0)
+        // The title bar's own depth sets the radius, not the lane's size, and
+        // neither the bar nor the lane below it is rounded past its depth.
+        let arc = if style.flag("absolutearcsize") {
+            corner_radius(rect, style)
+        } else {
+            depth * 3.0 * style.number("arcsize", 15.0) / 100.0
+        };
+        arc.min(depth).min(across - depth).max(0.0)
     } else {
         0.0
     };
-    let (x, y, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
-    Some(if vertical {
-        let edge = x + depth;
-        format!(
-            "M {} {} H {} Q {} {} {} {} V {} Q {} {} {} {} H {} Z",
-            n(edge),
-            n(y),
-            n(x + radius),
-            n(x),
-            n(y),
-            n(x),
-            n(y + radius),
-            n(bottom - radius),
-            n(x),
-            n(bottom),
-            n(x + radius),
-            n(bottom),
-            n(edge)
-        )
-    } else {
-        let edge = y + depth;
-        format!(
-            "M {} {} V {} Q {} {} {} {} H {} Q {} {} {} {} V {} Z",
-            n(x),
-            n(edge),
-            n(y + radius),
-            n(x),
-            n(y),
-            n(x + radius),
-            n(y),
-            n(right - radius),
-            n(right),
-            n(y),
-            n(right),
-            n(y + radius),
-            n(edge)
-        )
-    })
+    (depth, radius)
 }
 
-fn draw_swimlane_divider(
+/// Where a swimlane's title bar is seen, which is where its label goes, once
+/// `direction` has turned the lane and `flipH` or `flipV` mirrored it.
+fn title_bounds(rect: Rect, style: &Style) -> Rect {
+    // The sides clockwise from the top. Each quarter turn of `direction` moves
+    // the title one on.
+    let own = if style.get("horizontal") == Some("0") {
+        3
+    } else {
+        0
+    };
+    let turns = match style.get("direction") {
+        Some("south") => 1,
+        Some("west") => 2,
+        Some("north") => 3,
+        _ => 0,
+    };
+    let side = (own + turns) % 4;
+    let mirrored = style.flag(if side % 2 == 0 { "flipv" } else { "fliph" });
+    let side = if mirrored { (side + 2) % 4 } else { side };
+    let mut title = rect;
+    if side % 2 == 0 {
+        title.height = title_size(style).min(rect.height);
+    } else {
+        title.width = title_size(style).min(rect.width);
+    }
+    match side {
+        1 => title.x = rect.right() - title.width,
+        2 => title.y = rect.bottom() - title.height,
+        _ => {}
+    }
+    title
+}
+
+/// The dashed pen `separatorColor` draws with, whether or not the lane has a
+/// border.
+fn separator_stroke(style: &Style) -> Option<Stroke> {
+    let mut separator = style.clone();
+    let color = style.color("separatorcolor")?;
+    separator.values.insert("strokecolor".into(), color);
+    separator.values.insert("dashed".into(), "1".into());
+    Some(appearance(&separator, Rect::default(), "none", "none").stroke)
+}
+
+/// One end of a swimlane as draw.io traces it: from the divider out round the
+/// lane's end and back to the divider, which is left open.
+fn swimlane_end_path(rect: Rect, vertical: bool, depth: f64, radius: f64, title: bool) -> String {
+    // Written with the lane standing upright; a lane whose title runs down
+    // its left side has the two axes swapped.
+    let (breadth, length) = if vertical {
+        (rect.height, rect.width)
+    } else {
+        (rect.width, rect.height)
+    };
+    let point = |across: f64, along: f64| {
+        if vertical {
+            format!("{} {}", n(rect.x + along), n(rect.y + across))
+        } else {
+            format!("{} {}", n(rect.x + across), n(rect.y + along))
+        }
+    };
+    let (end, inward) = if title { (0.0, 1.0) } else { (length, -1.0) };
+    // draw.io goes round these two the other way.
+    let (near, far, along) = if radius > 0.0 && title != vertical {
+        (breadth, 0.0, -1.0)
+    } else {
+        (0.0, breadth, 1.0)
+    };
+    if radius <= 0.0 {
+        return format!(
+            "M {} L {} L {} L {}",
+            point(0.0, depth),
+            point(0.0, end),
+            point(breadth, end),
+            point(breadth, depth)
+        );
+    }
+    let side = along * radius.min(breadth / 2.0);
+    format!(
+        "M {} L {} Q {} {} L {} Q {} {} L {}",
+        point(near, depth),
+        point(near, end + inward * radius),
+        point(near, end),
+        point(near + side, end),
+        point(far - side, end),
+        point(far, end),
+        point(far, end + inward * radius),
+        point(far, depth)
+    )
+}
+
+/// A swimlane: a title bar in the shape's fill over a lane that shows what is
+/// behind it unless `swimlaneFillColor` fills it.
+///
+/// `swimlaneHead=0` and `swimlaneBody=0` leave the border off the title bar and
+/// the lane, `swimlaneLine=0` the line between them, and `separatorColor` adds
+/// a dashed line down the lane's far side.
+fn draw_swimlane(
     cell: &Cell,
     rect: Rect,
     look: &Appearance,
     transform: Matrix,
+    meta: &SourceMeta,
     nodes: &mut Vec<Node>,
 ) {
-    let start = cell.style.number("startsize", 23.0).max(0.0);
-    if start <= 0.0 {
-        return;
-    }
-    let vertical = cell.style.get("horizontal") == Some("0");
-    let body = if vertical {
+    let style = &cell.style;
+    let vertical = style.get("horizontal") == Some("0");
+    let (depth, radius) = swimlane_title(rect, style);
+    let title = if vertical {
         Rect {
-            x: rect.x + start,
-            width: (rect.width - start).max(0.0),
+            width: depth,
             ..rect
         }
     } else {
         Rect {
-            y: rect.y + start,
-            height: (rect.height - start).max(0.0),
+            height: depth,
             ..rect
         }
     };
-    if body.width <= 0.0 || body.height <= 0.0 {
-        return;
+    // A gradient runs across the title bar rather than the whole lane.
+    let title_fill = appearance(style, title, "#FFFFFF", "#000000").fill;
+    let border = |key: &str| {
+        if style.get(key) == Some("0") {
+            Stroke::default()
+        } else {
+            look.stroke.clone()
+        }
+    };
+    let lane_fill = match style.color("swimlanefillcolor") {
+        Some(color) => Paint::Solid {
+            color,
+            opacity: fill_opacity(style),
+        },
+        None => Paint::None,
+    };
+    let mut parts = vec![(
+        "-header",
+        "drawio-swimlane-header",
+        swimlane_end_path(rect, vertical, depth, radius, true),
+        title_fill,
+        border("swimlanehead"),
+    )];
+    if depth < if vertical { rect.width } else { rect.height } {
+        let lane = swimlane_end_path(rect, vertical, depth, radius, false);
+        if !matches!(lane_fill, Paint::None) {
+            parts.push((
+                "-lane",
+                "drawio-swimlane-body",
+                lane.clone(),
+                lane_fill,
+                Stroke::default(),
+            ));
+        }
+        parts.push((
+            "",
+            "drawio-shape",
+            lane,
+            Paint::None,
+            border("swimlanebody"),
+        ));
     }
-    // The lane body takes its own fill; the title bar keeps the shape's.
-    if let Some(color) = cell.style.color("swimlanefillcolor") {
+    // draw.io's shadow falls from what is painted, so an unfilled lane casts
+    // one from its border only.
+    if let Some(shadow) = &look.shadow {
+        for (part, _, d, fill, stroke) in &parts {
+            nodes.push(shadow_node(
+                &format!("drawio-{}-shadow{part}", cell.id),
+                d.clone(),
+                fill,
+                stroke,
+                shadow,
+                transform,
+            ));
+        }
+    }
+    for (part, kind, d, fill, stroke) in parts {
         nodes.push(Node::Path {
-            id: format!("drawio-{}-lane", cell.id),
-            d: rectangle_path(body),
+            id: format!("drawio-{}{part}", cell.id),
+            d,
             fill_rule: "nonzero".into(),
-            fill: Paint::solid(color),
-            stroke: Stroke::default(),
+            fill,
+            stroke,
             transform,
             clip_id: None,
             meta: SourceMeta {
-                kind: "drawio-swimlane-body".into(),
+                kind: kind.into(),
+                ..meta.clone()
+            },
+        });
+    }
+    let (across, along) = if vertical {
+        (rect.height, rect.width)
+    } else {
+        (rect.width, rect.height)
+    };
+    let line = |from: (f64, f64), to: (f64, f64)| {
+        let place = |(across, along): (f64, f64)| {
+            if vertical {
+                (rect.x + along, rect.y + across)
+            } else {
+                (rect.x + across, rect.y + along)
+            }
+        };
+        line_path(place(from), place(to))
+    };
+    let mut lines = Vec::new();
+    if depth > 0.0 && style.get("swimlaneline") != Some("0") {
+        lines.push((
+            "divider",
+            line((0.0, depth), (across, depth)),
+            look.stroke.clone(),
+        ));
+    }
+    if let Some(stroke) = separator_stroke(style) {
+        // Down the right of an upright lane, along the top of one on its side.
+        let far = if vertical { 0.0 } else { across };
+        lines.push(("separator", line((far, depth), (far, along)), stroke));
+    }
+    for (part, d, stroke) in lines {
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-{part}", cell.id),
+            d,
+            fill_rule: "nonzero".into(),
+            fill: Paint::None,
+            stroke,
+            transform,
+            clip_id: None,
+            meta: SourceMeta {
+                kind: format!("drawio-swimlane-{part}"),
                 source_id: cell.id.clone(),
                 ..SourceMeta::default()
             },
         });
     }
-    let divider = if vertical {
-        line_path((body.x, rect.y), (body.x, rect.bottom()))
-    } else {
-        line_path((rect.x, body.y), (rect.right(), body.y))
-    };
-    nodes.push(Node::Path {
-        id: format!("drawio-{}-divider", cell.id),
-        d: divider,
-        fill_rule: "nonzero".into(),
-        fill: Paint::None,
-        stroke: look.stroke.clone(),
-        transform,
-        clip_id: None,
-        meta: SourceMeta {
-            kind: "drawio-swimlane-divider".into(),
-            source_id: cell.id.clone(),
-            ..SourceMeta::default()
-        },
-    });
+    if style.flag("glass") {
+        // The sheen covers the title bar's depth across the whole width.
+        let title = Rect {
+            height: depth,
+            ..rect
+        };
+        nodes.push(glass_node(
+            &format!("drawio-{}-glass", cell.id),
+            title,
+            radius,
+            style,
+            transform,
+        ));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2274,32 +3485,30 @@ fn draw_swimlane_divider(
 // Edges
 // ---------------------------------------------------------------------------
 
-/// draw.io's drop shadow: the same outline again, one solid grey copy offset
-/// down and to the right, drawn under the shape itself.
-fn shadow_node(id: &str, d: String, look: &Appearance, transform: Matrix) -> Node {
+/// draw.io's drop shadow: the same outline again, offset down and to the right
+/// and drawn under the shape itself.
+fn shadow_node(
+    id: &str,
+    d: String,
+    fill: &Paint,
+    stroke: &Stroke,
+    shadow: &Shadow,
+    transform: Matrix,
+) -> Node {
     Node::Path {
         id: id.to_owned(),
         d,
         fill_rule: "nonzero".into(),
-        fill: match look.fill {
-            Paint::None => Paint::None,
-            _ => Paint::Solid {
-                color: SHADOW_COLOR.into(),
-                opacity: SHADOW_OPACITY,
-            },
-        },
-        stroke: match look.stroke.paint {
+        fill: shadow.paint(fill),
+        stroke: match stroke.paint {
             Paint::None => Stroke::default(),
             _ => Stroke {
-                paint: Paint::Solid {
-                    color: SHADOW_COLOR.into(),
-                    opacity: SHADOW_OPACITY,
-                },
-                ..look.stroke.clone()
+                paint: shadow.paint(&stroke.paint),
+                ..stroke.clone()
             },
         },
         transform: compose(
-            [1.0, 0.0, 0.0, 1.0, SHADOW_OFFSET.0, SHADOW_OFFSET.1],
+            [1.0, 0.0, 0.0, 1.0, shadow.offset.0, shadow.offset.1],
             transform,
         ),
         clip_id: None,
@@ -2308,155 +3517,6 @@ fn shadow_node(id: &str, d: String, look: &Appearance, transform: Matrix) -> Nod
             ..SourceMeta::default()
         },
     }
-}
-
-/// Place a cell's embedded picture.
-///
-/// A picture shape covers the whole cell; on any other shape draw.io draws the
-/// picture as an icon inside it, sized by `imageWidth` and `imageHeight`.
-fn draw_image(
-    cell: &Cell,
-    rect: Rect,
-    name: &str,
-    transform: Matrix,
-    nodes: &mut Vec<Node>,
-    warnings: &mut Vec<String>,
-) {
-    let Some(source) = cell.style.get("image") else {
-        return;
-    };
-    let href = match image_href(source) {
-        Ok(href) => href,
-        Err(reason) => {
-            if !warnings.contains(&reason) {
-                warnings.push(reason);
-            }
-            return;
-        }
-    };
-    let style = &cell.style;
-    let box_rect = if name == "image" {
-        rect
-    } else {
-        let width = style.number("imagewidth", 24.0).clamp(0.0, rect.width);
-        let height = style.number("imageheight", 24.0).clamp(0.0, rect.height);
-        let x = match style.get("imagealign") {
-            Some("center") => rect.center().0 - width / 2.0,
-            Some("right") => rect.right() - width,
-            _ => rect.x,
-        };
-        let y = match style.get("imageverticalalign") {
-            Some("top") => rect.y,
-            Some("bottom") => rect.bottom() - height,
-            _ => rect.center().1 - height / 2.0,
-        };
-        Rect {
-            x,
-            y,
-            width,
-            height,
-        }
-    };
-    if box_rect.width <= 0.0 || box_rect.height <= 0.0 {
-        return;
-    }
-    nodes.push(Node::Image {
-        id: format!("drawio-{}-image", cell.id),
-        href,
-        x: box_rect.x,
-        y: box_rect.y,
-        width: box_rect.width,
-        height: box_rect.height,
-        transform,
-        opacity: (style.number("opacity", 100.0) / 100.0).clamp(0.0, 1.0),
-        clip_id: None,
-        meta: SourceMeta {
-            kind: "drawio-image".into(),
-            source_id: cell.id.clone(),
-            ..SourceMeta::default()
-        },
-    });
-}
-
-/// Normalise draw.io's `image=data:image/png,<base64>` into a data URI a
-/// renderer accepts.
-///
-/// Only embedded data is used. A picture kept as a URL would have to be
-/// fetched, which a local converter must not do. An embedded SVG is a second
-/// document rather than pixels, so it has to pass the same checks that keep a
-/// packaged SVG inert before it is copied into the output.
-///
-/// The reason comes back as the error, so the caller can say what was dropped.
-fn image_href(source: &str) -> std::result::Result<String, String> {
-    let source = source.trim();
-    let Some(rest) = source.strip_prefix("data:") else {
-        return Err(
-            "drawio image is a URL rather than embedded data; it is not fetched, and the shape is drawn without it"
-                .to_owned(),
-        );
-    };
-    let Some((header, payload)) = rest.split_once(',') else {
-        return Err(
-            "drawio image data URI has no payload; the shape is drawn without it".to_owned(),
-        );
-    };
-    let mime = match header.strip_suffix(";base64").unwrap_or(header) {
-        "image/png" => "image/png",
-        "image/jpeg" | "image/jpg" => "image/jpeg",
-        "image/gif" => "image/gif",
-        "image/webp" => "image/webp",
-        "image/svg+xml" => "image/svg+xml",
-        other => {
-            return Err(format!(
-                "drawio image type {other} is not embedded; the shape is drawn without it"
-            ));
-        }
-    };
-    let payload = payload.trim();
-    if payload.is_empty() {
-        return Err("drawio image data URI is empty; the shape is drawn without it".to_owned());
-    }
-    if payload.len() > MAX_IMAGE_CHARS {
-        return Err(format!(
-            "drawio image is larger than {MAX_IMAGE_CHARS} encoded bytes; the shape is drawn without it"
-        ));
-    }
-    // draw.io leaves the `;base64` marker off, so confirm the payload really is
-    // base64 before promising a renderer that it is. An SVG may instead be
-    // written out as percent-encoded markup, `data:image/svg+xml,%3Csvg…`.
-    let markup = mime == "image/svg+xml"
-        && !header.ends_with(";base64")
-        && (payload.starts_with('<')
-            || payload
-                .get(..3)
-                .is_some_and(|start| start.eq_ignore_ascii_case("%3c")));
-    let decoded = if markup {
-        percent_decode(payload)
-            .map_err(|error| {
-                format!("drawio embedded SVG markup could not be decoded ({error}); the shape is drawn without it")
-            })?
-            .into_bytes()
-    } else {
-        base64::engine::general_purpose::STANDARD
-            .decode(payload)
-            .map_err(|error| {
-                format!(
-                    "drawio image payload is not base64 ({error}); the shape is drawn without it"
-                )
-            })?
-    };
-    if mime == "image/svg+xml" {
-        crate::reverse::validate_svg_document(&decoded, 1).map_err(|error| {
-            format!(
-                "drawio embedded SVG image was refused ({error}); the shape is drawn without it"
-            )
-        })?;
-    }
-    if markup {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(&decoded);
-        return Ok(format!("data:{mime};base64,{encoded}"));
-    }
-    Ok(format!("data:{mime};base64,{payload}"))
 }
 
 impl Diagram {
@@ -2515,15 +3575,15 @@ fn draw_stencil(
         // asking for a library that is already loaded, would both be wrong.
         return true;
     }
-    if style.flag("shadow") {
+    if let Some(cast) = Shadow::of(style) {
         // draw.io shadows a library shape the same way it shadows any other:
         // one copy at a quarter strength, offset down and to the right.
         let shadow = shape.render(
             &format!("{identity}-shadow"),
             rect,
             &stencil::Inherited {
-                fill: Some(SHADOW_COLOR.to_owned()),
-                stroke: Some(SHADOW_COLOR.to_owned()),
+                fill: Some(cast.color.clone()),
+                stroke: Some(cast.color.clone()),
                 ..inherited
             },
         );
@@ -2531,10 +3591,10 @@ fn draw_stencil(
             id: format!("{identity}-shadow"),
             nodes: shadow,
             transform: compose(
-                [1.0, 0.0, 0.0, 1.0, SHADOW_OFFSET.0, SHADOW_OFFSET.1],
+                [1.0, 0.0, 0.0, 1.0, cast.offset.0, cast.offset.1],
                 transform,
             ),
-            opacity: SHADOW_OPACITY,
+            opacity: cast.opacity,
             clip_id: None,
             meta: SourceMeta {
                 kind: "drawio-shadow".into(),
@@ -2571,6 +3631,7 @@ fn draw_inner_icon(
     transform: Matrix,
     nodes: &mut Vec<Node>,
     library: &mut stencil::Library,
+    warnings: &mut Vec<String>,
 ) {
     let style = &cell.style;
     let (key, inner, fill) = if let Some(name) = style.get("resicon") {
@@ -2589,11 +3650,17 @@ fn draw_inner_icon(
                 .unwrap_or_else(|| "#FFFFFF".to_owned()),
         )
     } else if let Some(name) = style.get("gricon") {
-        let size = (rect.width * 0.2).min(rect.height * 0.2).min(26.0);
+        // The corner icon of a group is as large however large the group is.
+        let size = style.number("griconsize", 25.0).max(0.0);
+        let centered = style.get("shape") == Some("mxgraph.aws4.groupCenter");
         (
             name.to_ascii_lowercase(),
             Rect {
-                x: rect.x,
+                x: if centered {
+                    rect.center().0 - size / 2.0
+                } else {
+                    rect.x
+                },
                 y: rect.y,
                 width: size,
                 height: size,
@@ -2606,6 +3673,13 @@ fn draw_inner_icon(
         return;
     };
     let Some(shape) = library.get(&key) else {
+        let warning = format!(
+            "drawio shape '{}' carries the icon '{key}'; pass that library's stencil file to draw it",
+            style.text("shape", "")
+        );
+        if key.starts_with("mxgraph.") && !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
         return;
     };
     let drawn = shape.render(
@@ -2803,24 +3877,17 @@ fn draw_shaded_shape(cell: &Cell, rect: Rect, transform: Matrix, nodes: &mut Vec
             true,
             None,
         );
-        for points in [
-            [
-                (x + w * 0.5, y + 2.0 * iso),
-                (right, y + iso),
-                (right, bottom - iso),
-                (x + w * 0.5, bottom),
-            ],
-            [
-                (x + w * 0.5, y + 2.0 * iso),
-                (x, y + iso),
-                (x, bottom - iso),
-                (x + w * 0.5, bottom),
-            ],
-        ] {
+        // The right side lies in the shade and the left one in the light.
+        for (side, tint) in [(right, "#000000"), (x, "#FFFFFF")] {
             shade.paint(
                 nodes,
-                polygon_path(&points),
-                Some("#000000"),
+                polygon_path(&[
+                    (x + w * 0.5, y + 2.0 * iso),
+                    (side, y + iso),
+                    (side, bottom - iso),
+                    (x + w * 0.5, bottom),
+                ]),
+                Some(tint),
                 0.2,
                 false,
                 None,
@@ -5089,14 +6156,28 @@ fn draw_shaded_shape(cell: &Cell, rect: Rect, transform: Matrix, nodes: &mut Vec
     true
 }
 
+/// The corner of the sheen over a box, which draw.io measures on the box with
+/// its stroke added.
+fn glass_arc(rect: Rect, style: &Style) -> f64 {
+    let width = stroke_width(style);
+    corner_radius(
+        Rect {
+            width: rect.width + width,
+            height: rect.height + width,
+            ..rect
+        },
+        style,
+    )
+}
+
 /// The sheen `glass=1` lays over the top of a shape.
 ///
 /// mxGraph fills a lens over the top four tenths, bowed down in the middle,
 /// with white fading from nine tenths opaque to one tenth.
-fn glass_node(id: &str, rect: Rect, style: &Style, transform: Matrix) -> Node {
-    let stroke = (style.number("strokewidth", 1.0).max(0.0) / 2.0).ceil();
+fn glass_node(id: &str, rect: Rect, arc: f64, style: &Style, transform: Matrix) -> Node {
+    let stroke = (stroke_width(style) / 2.0).ceil();
     let arc = if style.flag("rounded") {
-        corner_radius(rect, style) + 2.0 * stroke
+        arc + 2.0 * stroke
     } else {
         0.0
     };
@@ -5565,6 +6646,24 @@ mod color_tests {
         assert_eq!(color("#ff"), None);
         assert_eq!(color("##abc"), None);
         assert_eq!(color("#gggggg"), None);
+    }
+
+    #[test]
+    fn a_light_dark_pair_or_variable_is_read_as_any_other_colour() {
+        assert_eq!(
+            color("light-dark(red, #00ff00)").as_deref(),
+            Some("#FF0000")
+        );
+        assert_eq!(
+            color("light-dark(rgb(1 2 3), rgb(4 5 6))").as_deref(),
+            Some("#010203")
+        );
+        assert_eq!(
+            color("var(--a, light-dark(#abc, #def))").as_deref(),
+            Some("#AABBCC")
+        );
+        assert_eq!(color("var(--a)"), None);
+        assert_eq!(color("light-dark(none, #def)"), None);
     }
 
     #[test]

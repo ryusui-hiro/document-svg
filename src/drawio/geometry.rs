@@ -1,5 +1,8 @@
 //! The page's own units: rectangles, the path strings a shape is drawn from,
 //! and the transforms that turn, flip and place it.
+//!
+//! `open_corner_path` and `corner_radius` follow the source of mxGraph
+//! (Apache-2.0) closely. See `THIRD_PARTY_NOTICES.md`.
 
 use super::*;
 
@@ -241,6 +244,9 @@ pub(super) struct Paths {
     /// multi-document's sheets or a sun's rays. A filled part takes the shape's
     /// fill and stroke; the others only its stroke.
     pub(super) layers: Vec<(String, bool)>,
+    /// Faces tinted over the fill before the lines are drawn: how strongly,
+    /// darker where positive and lighter where negative.
+    pub(super) shades: Vec<(String, f64)>,
 }
 
 impl Paths {
@@ -250,6 +256,7 @@ impl Paths {
             decorations: Vec::new(),
             stroke_outline: true,
             layers: Vec::new(),
+            shades: Vec::new(),
         }
     }
 
@@ -259,6 +266,7 @@ impl Paths {
             decorations,
             stroke_outline: true,
             layers: Vec::new(),
+            shades: Vec::new(),
         }
     }
 
@@ -268,14 +276,54 @@ impl Paths {
             decorations,
             stroke_outline: false,
             layers: Vec::new(),
+            shades: Vec::new(),
         }
     }
+}
+
+/// The line through `points`, left open, with its bends rounded when the style
+/// says `rounded=1`: each is cut back by half of `arcSize` (default 20), or
+/// half of the way to its neighbour if that is shorter.
+pub(super) fn open_corner_path(style: &Style, points: &[(f64, f64)]) -> String {
+    let (Some(&first), Some(&last)) = (points.first(), points.last()) else {
+        return String::new();
+    };
+    if !style.flag("rounded") {
+        return polyline_path(points);
+    }
+    let arc = style.number("arcsize", 20.0).max(0.0) / 2.0;
+    let mut path = format!("M {} {}", n(first.0), n(first.1));
+    let mut from = first;
+    for bend in points.windows(2).skip(1) {
+        let (corner, next) = (bend[0], bend[1]);
+        let cut = |to: (f64, f64)| {
+            let (dx, dy) = (to.0 - corner.0, to.1 - corner.1);
+            let distance = (dx * dx + dy * dy).sqrt().max(f64::EPSILON);
+            let share = arc.min(distance / 2.0) / distance;
+            (corner.0 + dx * share, corner.1 + dy * share)
+        };
+        let (near, far) = (cut(from), cut(next));
+        path.push_str(&format!(
+            " L {} {} Q {} {} {} {}",
+            n(near.0),
+            n(near.1),
+            n(corner.0),
+            n(corner.1),
+            n(far.0),
+            n(far.1)
+        ));
+        from = far;
+    }
+    path.push_str(&format!(" L {} {}", n(last.0), n(last.1)));
+    path
 }
 
 /// The corner radius mxGraph would use for a rounded rectangle.
 pub(super) fn corner_radius(rect: Rect, style: &Style) -> f64 {
     if style.flag("absolutearcsize") {
-        style.number("arcsize", 30.0) / 2.0
+        // `arcSize` is then a length, `mxConstants.LINE_ARCSIZE` by default,
+        // and a corner is never cut back past the middle of a side.
+        (style.number("arcsize", 20.0) / 2.0).min(rect.width.min(rect.height) / 2.0)
     } else {
         // `mxConstants.RECTANGLE_ROUNDING_FACTOR` is 0.15 and `arcSize` is the
         // same factor written as a percentage.
@@ -300,6 +348,20 @@ pub(super) fn directed_rect(rect: Rect, direction: &str) -> (Rect, f64) {
         "west" => (rect, 180.0),
         _ => (rect, 0.0),
     }
+}
+
+/// Where a cell's own drawing goes: turned to its `direction`, mirrored, then
+/// rotated. The mirror acts on what is seen, so on a shape turned on its side
+/// `flipH` swaps the drawing's top and bottom.
+pub(super) fn cell_transform(rect: Rect, style: &Style, direction_turn: f64) -> Matrix {
+    let (flip_h, flip_v) = (style.flag("fliph"), style.flag("flipv"));
+    let sideways = direction_turn.abs() == 90.0;
+    shape_transform(
+        rect,
+        style.number("rotation", 0.0) + direction_turn,
+        if sideways { flip_v } else { flip_h },
+        if sideways { flip_h } else { flip_v },
+    )
 }
 
 pub(super) fn shape_transform(rect: Rect, degrees: f64, flip_h: bool, flip_v: bool) -> Matrix {

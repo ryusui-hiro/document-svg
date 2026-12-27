@@ -19,7 +19,7 @@ pub(crate) fn local_name(name: &[u8]) -> &[u8] {
 /// `Attribute::value` holds the raw, still-escaped bytes. Taking them verbatim
 /// means an alt text of `R&amp;D` reaches the SVG writer as the literal
 /// `R&amp;D`, which is escaped again and shows up as `R&amp;D` on screen.
-fn attribute_text(item: &Attribute<'_>) -> String {
+pub(crate) fn attribute_text(item: &Attribute<'_>) -> String {
     // OOXML parts are XML 1.0; none of them carry a 1.1 declaration.
     item.normalized_value(XmlVersion::Implicit1_0).map_or_else(
         |_| String::from_utf8_lossy(item.value.as_ref()).into_owned(),

@@ -1502,12 +1502,16 @@ fn write_stroke_attributes<W: Write>(
 /// none of those, and with single spaces only between other characters,
 /// reads the same either way. A run written one `<tspan>` per character keeps
 /// it whenever it has any space, which would otherwise be a span of its own.
+///
+/// A no-break or ideographic space stays by the rules, but librsvg trims it
+/// at either end of the text too, so a run that starts or ends with any white
+/// space keeps the attribute.
 fn needs_preserved_space(text: &str, per_character: bool) -> bool {
     if per_character {
         return text.chars().any(char::is_whitespace);
     }
-    text.starts_with(' ')
-        || text.ends_with(' ')
+    text.starts_with(char::is_whitespace)
+        || text.ends_with(char::is_whitespace)
         || text.contains("  ")
         || text.contains(['\t', '\n', '\r'])
 }
