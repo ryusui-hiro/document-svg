@@ -4,6 +4,8 @@
 //! structure to it, so these were converted from the editor's own drawing code
 //! rather than transcribed, and are kept apart from the shapes whose geometry
 //! can be read.
+//!
+//! That code is draw.io's (Apache-2.0). See `THIRD_PARTY_NOTICES.md`.
 
 // The coordinates here are the editor's own, and one of them happens to land
 // near 2/pi; it is a place on a map, not a constant.

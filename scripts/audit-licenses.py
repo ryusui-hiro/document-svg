@@ -48,6 +48,15 @@ def run_json(arguments):
     return json.loads(subprocess.check_output(arguments, cwd=ROOT, text=True))
 
 
+# Projects whose source or artwork parts of this repository follow, by license text.
+SOURCE_NOTICES = {
+    'drawio-LICENSE.txt': 'draw.io — code followed in src/drawio',
+    'drawio-stencil-terms.txt': 'draw.io stencil libraries — outlines in src/drawio (flowchart.rs, bpmn.rs, mod.rs, shapes.rs)',
+    'mxGraph-LICENSE.txt': 'mxGraph — code followed in src/drawio',
+    'roughjs-LICENSE.txt': 'rough.js — code followed in src/drawio/sketch.rs',
+}
+
+
 def normalize_license_text(text):
     """Remove line-ending whitespace from redistributable notice copies only."""
     return "\n".join(line.rstrip() for line in text.splitlines()).rstrip() + "\n"
@@ -227,6 +236,11 @@ def main():
     texts[hashlib.sha256(cmap_notice.encode()).hexdigest()] = dict(
         text=cmap_notice, packages=['Adobe CMap Resources-derived tables — src/pdf/cid_tables'])
 
+    for file, subject in SOURCE_NOTICES.items():
+        text = normalize_license_text((ROOT / 'licenses' / file).read_text(encoding='utf-8'))
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        texts.setdefault(digest, dict(text=text, packages=[]))['packages'].append(subject)
+
     node_lock = json.loads((ROOT / 'bindings/node/package-lock.json').read_text())
     node = []
     for path, package in sorted(node_lock['packages'].items()):
@@ -262,7 +276,7 @@ def main():
         raise ValueError(f'maturin: unreviewed license {license!r}')
     python.append(dict(name='maturin', version=version, license=license, scope='build backend'))
 
-    header = '''Third-party Rust dependency and font-metric notices
+    header = '''Third-party Rust dependency, font-metric and followed-source notices
 
 Generated from Cargo.lock by scripts/audit-licenses.py. Covers all workspace
 dependencies, including build/test and target-specific packages; some entries

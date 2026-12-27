@@ -14,6 +14,13 @@ licensed dependencies. Direct binding dependencies:
 | napi-build | 2.4.1 | MIT |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 |
 
+The core's draw.io conversion follows the source of mxGraph and draw.io (Apache-2.0)
+and rough.js (MIT) closely in places, and carries outlines converted from draw.io's
+stencil libraries, for which draw.io states separate terms that restrict use in
+Atlassian products and their marketplace. The license texts and those terms are in
+`THIRD_PARTY_LICENSES.txt`; the files concerned are listed in the repository root
+`THIRD_PARTY_NOTICES.md`.
+
 The complete dependency audit and license-selection policy is maintained in
 the repository root `THIRD_PARTY_NOTICES.md`. Re-run that audit from the lock
 file before publishing release packages.

@@ -1437,7 +1437,8 @@ fn svg_dimensions(bytes: &[u8]) -> Result<(f64, f64)> {
     }
 }
 
-fn parse_svg_length(value: &str) -> Option<f64> {
+/// A length of an SVG attribute, in points.
+pub(crate) fn parse_svg_length(value: &str) -> Option<f64> {
     let value = value.trim();
     let lower = value.to_ascii_lowercase();
     let (number, unit) = ["pt", "px", "in", "cm", "mm", "pc"]

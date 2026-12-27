@@ -1,5 +1,9 @@
-//! Cell labels: the HTML subset draw.io writes into them, word wrapping by
-//! script-aware character widths, and placement inside the label's own box.
+//! Cell labels: word wrapping by the font's character widths, and placement
+//! inside the label's own box.
+//!
+//! The offsets that place a label in its box follow the source of mxGraph and
+//! draw.io (Apache-2.0) closely; line breaking follows what a browser does.
+//! See `THIRD_PARTY_NOTICES.md`.
 
 use super::*;
 
@@ -16,10 +20,10 @@ pub(super) fn font_family(style: &Style) -> String {
     format!("{primary}, Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif")
 }
 
-pub(super) fn base_run(style: &Style) -> TextRun {
+/// The style a label starts in.
+pub(super) fn base_span(style: &Style) -> Span {
     let bits = style.number("fontstyle", 0.0) as i64;
-    let opacity = (style.number("textopacity", 100.0) / 100.0).clamp(0.0, 1.0);
-    TextRun {
+    let mut span = Span::new(TextRun {
         text: String::new(),
         font_family: font_family(style),
         font_size: label_font_size(style.number("fontsize", DEFAULT_FONT_SIZE)),
@@ -29,10 +33,13 @@ pub(super) fn base_run(style: &Style) -> TextRun {
             color: style
                 .color("fontcolor")
                 .unwrap_or_else(|| "#000000".to_owned()),
-            opacity,
+            opacity: 1.0,
         },
         ..TextRun::default()
-    }
+    });
+    span.underline = bits & 4 != 0;
+    span.line_through = bits & 8 != 0;
+    span
 }
 
 /// The largest label font size drawn, in points: far past any real label,
@@ -51,198 +58,193 @@ pub(super) fn label_font_size(size: f64) -> f64 {
     }
 }
 
-/// Advance widths of printable ASCII in Helvetica, in thousandths of an em,
-/// from the font's AFM metrics. Helvetica is draw.io's default label font,
-/// and Arial, which stands in for it on most systems, has the same widths,
-/// so wrapping with these breaks lines where draw.io does.
-const HELVETICA: [u16; 95] = [
-    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
-    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
-    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
-    667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
-    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
-];
-
-/// The same for Helvetica Bold.
-const HELVETICA_BOLD: [u16; 95] = [
-    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
-    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 722, 722, 722, 722, 667,
-    611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
-    667, 611, 278, 278, 278, 469, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
-    278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 334, 260, 334, 584,
-];
-
-/// The advance of one character of a label, as a fraction of the font size.
-pub(super) fn advance(character: char, bold: bool) -> f64 {
-    match u32::from(character) {
-        code @ 0x20..=0x7e => {
-            let table = if bold { &HELVETICA_BOLD } else { &HELVETICA };
-            f64::from(table[(code - 0x20) as usize]) / 1000.0
-        }
-        _ => text_advance_factor(character),
-    }
-}
-
-pub(super) fn run_width(run: &TextRun) -> f64 {
+fn run_width(run: &TextRun) -> f64 {
+    let widths = Widths::of(run);
     run.text
         .chars()
-        .map(|character| run.font_size * advance(character, run.bold))
+        .map(|character| run.font_size * widths.advance(character))
         .sum()
 }
 
-pub(super) fn line_width(line: &[TextRun]) -> f64 {
-    line.iter().map(run_width).sum()
+fn line_width(line: &[Span]) -> f64 {
+    line.iter().map(span_width).sum()
 }
 
-/// Stands in the text for an `<hr>`: a line of its own that is drawn as a
-/// rule across the label rather than as text. A private-use character, so
-/// no label means it.
-pub(super) const RULE: char = '\u{E000}';
-
-/// The height an `<hr>` takes: its 1 px line between two 8 px margins, as
-/// draw.io's labels show it.
-const RULE_HEIGHT: f64 = 17.0;
-
-fn is_rule(line: &[TextRun]) -> bool {
-    line.len() == 1 && line[0].text.chars().eq([RULE])
-}
-
-/// The height a line of a label takes.
-fn line_advance(line: &[TextRun], fallback: f64) -> f64 {
-    if is_rule(line) {
-        RULE_HEIGHT
-    } else {
-        line_height(line, fallback) * LINE_HEIGHT
+fn span_width(span: &Span) -> f64 {
+    match &span.picture {
+        Some(picture) => picture.width,
+        None => run_width(&span.run) + span.stretch,
     }
 }
 
-pub(super) fn line_height(line: &[TextRun], fallback: f64) -> f64 {
-    line.iter()
-        .map(|run| run.font_size)
-        .fold(fallback, f64::max)
+/// A line spread over `available` by widening its spaces, as
+/// `text-align: justify` does. Each word becomes a span of its own.
+fn justified(spans: Vec<Span>, available: f64) -> Vec<Span> {
+    let space = [' ', '\u{a0}'];
+    let text: String = spans.iter().map(|span| span.run.text.as_str()).collect();
+    let gaps = text.trim_end_matches(' ').matches(space).count();
+    let extra = (available - line_width(&spans)) / gaps.max(1) as f64;
+    if gaps == 0 || extra <= 0.0 {
+        return spans;
+    }
+    let mut left = gaps;
+    let mut words = Vec::with_capacity(gaps + spans.len());
+    for span in spans {
+        if span.picture.is_some() {
+            words.push(span);
+            continue;
+        }
+        for word in span.run.text.split_inclusive(space) {
+            let mut piece = span.clone();
+            piece.run.text = word.to_owned();
+            if word.ends_with(space) && left > 0 {
+                piece.stretch = extra;
+                left -= 1;
+            }
+            words.push(piece);
+        }
+    }
+    words
 }
 
-/// Split runs into lines, breaking on explicit newlines and, when `wrap` is
-/// set, on the last word boundary that still fits `width`.
-///
-/// The paragraph each line belongs to comes with it: paragraphs are counted
-/// by the explicit newlines before the line.
-pub(super) fn wrap_paragraphs(
-    runs: &[TextRun],
-    width: f64,
-    wrap: bool,
-) -> Vec<(Vec<TextRun>, usize)> {
-    // The index of the first line of each paragraph.
-    let mut starts: Vec<usize> = vec![0];
-    let mut lines: Vec<Vec<TextRun>> = vec![Vec::new()];
+/// The part of the font size a Helvetica label's baseline sits below the top
+/// of its text.
+pub(super) const ASCENT: f64 = 0.85;
+
+/// How far the browser's box for a line of text reaches above and below the
+/// baseline, as parts of the font size: what a `background-color` fills.
+const TEXT_BOX: (f64, f64) = (0.92, 0.23);
+
+/// Where the browser draws the line under text and the one through it, as the
+/// distance of its middle below the baseline and its thickness, in parts of
+/// the font size.
+const UNDERLINE: (f64, f64) = (0.085, 0.1);
+const LINE_THROUGH: (f64, f64) = (-0.26, 0.1);
+
+/// How far before its item a browser starts a bullet, in parts of the font
+/// size.
+const BULLET_GAP: f64 = 0.85;
+
+/// The colour a browser draws an `<hr>` in, whatever the text colour.
+const RULE_COLOR: &str = "#808080";
+
+/// Splits spans into lines, breaking on the last opportunity that still fits
+/// `width`.
+fn wrap_spans(spans: &[Span], width: f64) -> Vec<Vec<Span>> {
+    let mut lines: Vec<Vec<(char, usize)>> = vec![Vec::new()];
     let mut used = 0.0;
-    let mut word: Vec<(char, TextRun)> = Vec::new();
+    let mut word: Vec<(char, usize)> = Vec::new();
     let mut word_width = 0.0;
-    let mut space: Vec<(char, TextRun)> = Vec::new();
+    let mut space: Vec<(char, usize)> = Vec::new();
     let mut space_width = 0.0;
-    let flush_word = |lines: &mut Vec<Vec<TextRun>>,
-                      used: &mut f64,
-                      word: &mut Vec<(char, TextRun)>,
-                      word_width: &mut f64,
-                      space: &mut Vec<(char, TextRun)>,
-                      space_width: &mut f64| {
+    let (mut earlier, mut previous) = (None, None);
+    let mut flush = |word: &mut Vec<(char, usize)>,
+                     word_width: &mut f64,
+                     space: &mut Vec<(char, usize)>,
+                     space_width: &mut f64| {
         if word.is_empty() {
             return;
         }
-        let fits = !wrap || width <= 0.0 || *used + *space_width + *word_width <= width;
-        if fits || *used == 0.0 {
-            if *used > 0.0 || !wrap {
-                append(lines.last_mut().expect("line"), space);
-                *used += *space_width;
+        if used == 0.0 || used + *space_width + *word_width <= width {
+            // White space a line starts with is not drawn.
+            if used > 0.0 {
+                lines.last_mut().expect("line").append(space);
+                used += *space_width;
             }
         } else {
             lines.push(Vec::new());
-            *used = 0.0;
+            used = 0.0;
         }
-        append(lines.last_mut().expect("line"), word);
-        *used += *word_width;
-        word.clear();
-        *word_width = 0.0;
+        lines.last_mut().expect("line").append(word);
+        used += *word_width;
         space.clear();
+        *word_width = 0.0;
         *space_width = 0.0;
     };
-    for run in runs {
-        for character in run.text.chars() {
-            if character == '\n' {
-                flush_word(
-                    &mut lines,
-                    &mut used,
-                    &mut word,
-                    &mut word_width,
-                    &mut space,
-                    &mut space_width,
-                );
-                space.clear();
-                space_width = 0.0;
-                lines.push(Vec::new());
-                starts.push(lines.len() - 1);
-                used = 0.0;
+    for (index, span) in spans.iter().enumerate() {
+        let widths = Widths::of(&span.run);
+        for character in span.run.text.chars() {
+            let advance = match &span.picture {
+                Some(picture) => picture.width,
+                None => span.run.font_size * widths.advance(character),
+            };
+            // A no-break space is part of the word it stands in.
+            if character.is_whitespace() && character != '\u{a0}' && !span.nowrap {
+                flush(&mut word, &mut word_width, &mut space, &mut space_width);
+                space.push((character, index));
+                space_width += advance;
+                (earlier, previous) = (None, None);
                 continue;
             }
-            let advance = run.font_size * advance(character, run.bold);
-            if character.is_whitespace() {
-                flush_word(
-                    &mut lines,
-                    &mut used,
-                    &mut word,
-                    &mut word_width,
-                    &mut space,
-                    &mut space_width,
-                );
-                space.push((character, run.clone()));
-                space_width += advance;
-            } else {
-                // Chinese, Japanese and Korean text may break between any two
-                // characters, as a browser breaks it, except before closing
-                // punctuation or after an opening bracket.
-                let previous = word.last().map(|(previous, _)| *previous);
-                if wrap && previous.is_some_and(|previous| breaks_between(previous, character)) {
-                    flush_word(
-                        &mut lines,
-                        &mut used,
-                        &mut word,
-                        &mut word_width,
-                        &mut space,
-                        &mut space_width,
-                    );
-                }
-                word.push((character, run.clone()));
-                word_width += advance;
+            // Chinese, Japanese and Korean text may break between any two
+            // characters, as a browser breaks it, except before closing
+            // punctuation or after an opening bracket.
+            if !span.nowrap
+                && previous.is_some_and(|previous| {
+                    character == PICTURE
+                        || previous == PICTURE
+                        || breaks_between(earlier, previous, character)
+                })
+            {
+                flush(&mut word, &mut word_width, &mut space, &mut space_width);
             }
+            word.push((character, index));
+            word_width += advance;
+            (earlier, previous) = (previous, Some(character));
         }
     }
-    flush_word(
-        &mut lines,
-        &mut used,
-        &mut word,
-        &mut word_width,
-        &mut space,
-        &mut space_width,
-    );
+    flush(&mut word, &mut word_width, &mut space, &mut space_width);
     lines
         .into_iter()
-        .enumerate()
-        .map(|(index, line)| (line, starts.partition_point(|&start| start <= index) - 1))
+        .map(|line| {
+            // One span per style, so the SVG writer emits one tspan per style
+            // change, not per glyph.
+            let mut pieces: Vec<(usize, Span)> = Vec::new();
+            for (character, index) in line {
+                match pieces.last_mut() {
+                    Some((last, span)) if *last == index => span.run.text.push(character),
+                    _ => pieces.push((index, spans[index].with_text(character.to_string()))),
+                }
+            }
+            pieces.into_iter().map(|(_, span)| span).collect()
+        })
         .collect()
 }
 
 /// Whether a line may break between two characters with no space between
-/// them: around a Chinese, Japanese or Korean character, unless the second
-/// may not start a line or the first may not end one. Small kana and the
+/// them: after a hyphen or question mark, round a dash, or around a Chinese,
+/// Japanese or Korean character, unless the second may not start a line or the
+/// first may not end one. Small kana and the
 /// long vowel mark may start a line, as Chromium, which draws draw.io's
 /// labels, allows by default.
-pub(super) fn breaks_between(previous: char, next: char) -> bool {
+fn breaks_between(earlier: Option<char>, previous: char, next: char) -> bool {
     const NO_LINE_START: &str =
         "、。，．・：；？！）〕］｝〉》」』】〙〗〟ゝゞヽヾ々〻!),.:;?]}%’”";
     const NO_LINE_END: &str = "（〔［｛〈《「『【〘〖〝([{‘“";
+    match (previous, next) {
+        ('\u{200b}', _) => return true,
+        // A hyphen before a digit may be a minus sign, unless it joins it to
+        // something.
+        ('-', next) if next.is_ascii_digit() => {
+            return earlier.is_some_and(|earlier| earlier.is_ascii_alphanumeric());
+        }
+        ('-' | '?', next) if next.is_alphanumeric() || "([{".contains(next) => return true,
+        ('\u{2014}', '\u{2014}') => return false,
+        ('\u{2013}' | '\u{2014}', next) => return !NO_LINE_START.contains(next),
+        (previous, '\u{2014}') => return !NO_LINE_END.contains(previous),
+        _ => {}
+    }
     (is_cjk(previous) || is_cjk(next))
         && !NO_LINE_START.contains(next)
         && !NO_LINE_END.contains(previous)
+}
+
+/// Whether a vertical label holds characters a browser would keep upright.
+pub(super) fn turns_upright_text(cell: &Cell) -> bool {
+    matches!(
+        cell.style.get("textdirection"),
+        Some("vertical-rl" | "vertical-lr")
+    ) && cell.label.chars().any(is_cjk)
 }
 
 fn is_cjk(character: char) -> bool {
@@ -260,26 +262,504 @@ fn is_cjk(character: char) -> bool {
     )
 }
 
-/// Append characters to a line, merging each stretch that shares a style into
-/// one run so the SVG writer emits one tspan per style change, not per glyph.
-pub(super) fn append(line: &mut Vec<TextRun>, characters: &[(char, TextRun)]) {
-    for (character, style) in characters {
-        let same = line.last().is_some_and(|last| {
-            last.font_family == style.font_family
-                && last.font_size == style.font_size
-                && last.bold == style.bold
-                && last.italic == style.italic
-                && last.fill == style.fill
-                && last.baseline_shift == style.baseline_shift
-        });
-        if same {
-            line.last_mut().expect("run").text.push(*character);
-        } else {
-            let mut run = style.clone();
-            run.text.clear();
-            run.text.push(*character);
-            line.push(run);
+/// One line of a label, placed from the top of the text block.
+struct Line {
+    spans: Vec<Span>,
+    width: f64,
+    top: f64,
+    height: f64,
+    baseline: f64,
+    left: f64,
+    right: f64,
+    align: Option<String>,
+    marker: Option<TextRun>,
+    /// The thickness of the rule drawn in place of text.
+    rule: Option<f64>,
+    /// The table drawn in place of text.
+    table: Option<TableLayout>,
+}
+
+/// The room a label is laid out in.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Room {
+    /// The width text wraps at, when it does.
+    pub(super) wrap: Option<f64>,
+    /// The size of the box the label fills, which `100%` is of.
+    pub(super) fill: Option<(f64, f64)>,
+}
+
+impl Room {
+    pub(super) fn wrapping(width: f64) -> Self {
+        Self {
+            wrap: Some(width),
+            fill: None,
         }
+    }
+}
+
+/// Numbers what a label is drawn as: its lines, tables and boxes.
+#[derive(Default)]
+pub(super) struct Count {
+    lines: usize,
+    boxes: usize,
+    pub(super) tables: usize,
+}
+
+/// The background and border of an element, placed from the top of the text
+/// block.
+struct PlacedBox {
+    top: f64,
+    height: f64,
+    left: f64,
+    right: f64,
+    background: Option<String>,
+    border: Option<Border>,
+}
+
+/// A label's lines, and the size of the block they make.
+pub(super) struct Layout {
+    lines: Vec<Line>,
+    boxes: Vec<PlacedBox>,
+    /// The widest line with its indents.
+    pub(super) width: f64,
+    pub(super) height: f64,
+    /// Whether the text had to wrap, or is too wide even so.
+    pub(super) wrapped: bool,
+}
+
+/// Sets a label's blocks one under the other, breaking lines that are longer
+/// than the room there is.
+pub(super) fn lay_out(markup: &Markup, room: Room) -> Layout {
+    let mut layout = Layout {
+        lines: Vec::new(),
+        boxes: Vec::new(),
+        width: 0.0,
+        height: 0.0,
+        wrapped: false,
+    };
+    // The first line of each block.
+    let mut starts: Vec<usize> = Vec::with_capacity(markup.blocks.len() + 1);
+    for block in &markup.blocks {
+        layout.height += block.before;
+        starts.push(layout.lines.len());
+        let mut marker = block.marker.as_ref().map(|marker| TextRun {
+            text: marker.clone(),
+            ..block.strut.run.clone()
+        });
+        let mut add = |spans: Vec<Span>, height: f64, baseline: f64, rule: Option<f64>| {
+            let width = line_width(&spans);
+            layout.lines.push(Line {
+                spans,
+                width,
+                top: layout.height,
+                height,
+                baseline,
+                left: block.left,
+                right: block.right,
+                align: block.align.clone(),
+                marker: marker.take(),
+                rule,
+                table: None,
+            });
+            layout.height += height;
+            width
+        };
+        let spans = match &block.content {
+            Content::Rule(thickness) => {
+                add(Vec::new(), *thickness, 0.0, Some(*thickness));
+                continue;
+            }
+            Content::Space(height) => {
+                add(Vec::new(), *height, 0.0, None);
+                continue;
+            }
+            Content::Table(table) => {
+                let indents = block.left + block.right;
+                let table = lay_out_table(
+                    table,
+                    Room {
+                        wrap: room.wrap.map(|width| (width - indents).max(1.0)),
+                        fill: room.fill.map(|(width, height)| (width - indents, height)),
+                    },
+                );
+                let width = table.width + indents;
+                layout.width = layout.width.max(width);
+                layout.wrapped |= room.wrap.is_some_and(|wrap| width > wrap);
+                add(Vec::new(), table.height, 0.0, None);
+                layout.lines.last_mut().expect("table").table = Some(table);
+                continue;
+            }
+            Content::Text(spans) => spans,
+        };
+        let available = room
+            .wrap
+            .map(|width| (width - block.left - block.right).max(1.0));
+        let lines = match available {
+            Some(available) if line_width(spans) > available => {
+                layout.wrapped = true;
+                wrap_spans(spans, available)
+            }
+            _ => vec![spans.clone()],
+        };
+        let last = lines.len() - 1;
+        for (index, spans) in lines.into_iter().enumerate() {
+            // The last line of a justified paragraph keeps its own width.
+            let spans = match available {
+                Some(available) if index < last && block.align.as_deref() == Some("justify") => {
+                    justified(spans, available)
+                }
+                _ => spans,
+            };
+            // The text stands in the middle of its leading, and the line is
+            // high enough for the tallest text on it and the element's own.
+            let (mut above, mut below) = (0.0f64, 0.0f64);
+            for span in spans.iter().chain([&block.strut]) {
+                let size = span.run.font_size;
+                let leading = span.leading.pixels(size);
+                let ascent = rise(&span.run, leading);
+                above = above.max(ascent + span.run.baseline_shift);
+                below = below.max(leading - ascent - span.run.baseline_shift);
+                if let Some(picture) = &span.picture {
+                    let reach = picture.reach(size);
+                    above = above.max(reach.0);
+                    below = below.max(reach.1);
+                }
+            }
+            let width = add(spans, above + below, above, None);
+            layout.width = layout.width.max(block.left + width + block.right);
+        }
+    }
+    layout.height += markup.after;
+    starts.push(layout.lines.len());
+    for element in &markup.boxes {
+        let lines = &layout.lines[starts[element.blocks.start]..starts[element.blocks.end]];
+        let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+            continue;
+        };
+        layout.boxes.push(PlacedBox {
+            top: first.top,
+            height: last.top + last.height - first.top,
+            left: element.left,
+            right: element.right,
+            background: element.background.clone(),
+            border: element.border.clone(),
+        });
+    }
+    layout
+}
+
+/// Where and how a label's lines are drawn.
+pub(super) struct Placement<'a> {
+    pub(super) cell: &'a Cell,
+    /// The box the lines are aligned in, its top the top of the block.
+    pub(super) area: Rect,
+    /// The alignment of lines whose element does not set one.
+    pub(super) align: &'a str,
+    pub(super) transform: Matrix,
+    pub(super) clip: Option<String>,
+    /// Whether baselines fall on half units, where draw.io's export has the
+    /// browser put those of upright text.
+    pub(super) snapped: bool,
+    /// Moves every baseline down.
+    pub(super) shift: f64,
+}
+
+/// Draws laid-out lines, numbering them on from `count`.
+pub(super) fn draw_lines(
+    layout: Layout,
+    placement: &Placement<'_>,
+    count: &mut Count,
+    nodes: &mut Vec<Node>,
+) {
+    let Placement {
+        cell,
+        area,
+        align,
+        transform,
+        ref clip,
+        snapped,
+        shift,
+    } = *placement;
+    let meta = |kind: &str| SourceMeta {
+        kind: kind.into(),
+        source_id: cell.id.clone(),
+        ..SourceMeta::default()
+    };
+    let colored = |id: String, rect: Rect, color: String| Node::Path {
+        id,
+        d: rectangle_path(rect),
+        fill_rule: "nonzero".into(),
+        fill: Paint::solid(color),
+        stroke: Stroke::default(),
+        transform,
+        clip_id: clip.clone(),
+        meta: meta("drawio-label-highlight"),
+    };
+    for element in layout.boxes {
+        let rect = Rect {
+            x: area.x + element.left,
+            y: area.y + element.top,
+            width: (area.width - element.left - element.right).max(0.0),
+            height: element.height,
+        };
+        let (width, paint) = match element.border {
+            Some(border) => (border.width, Paint::solid(border.color)),
+            None => (0.0, Paint::None),
+        };
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-label-box-{}", cell.id, count.boxes),
+            d: rectangle_path(rect.grow(-width / 2.0)),
+            fill_rule: "nonzero".into(),
+            fill: element.background.map_or(Paint::None, Paint::solid),
+            stroke: Stroke {
+                paint,
+                width,
+                ..Stroke::default()
+            },
+            transform,
+            clip_id: clip.clone(),
+            meta: meta("drawio-label-box"),
+        });
+        count.boxes += 1;
+    }
+    for line in layout.lines {
+        let number = count.lines;
+        let top = area.y + line.top;
+        let (from, to) = (area.x + line.left, area.right() - line.right);
+        if let Some(thickness) = line.rule {
+            let y = top + thickness / 2.0;
+            nodes.push(Node::Path {
+                id: format!("drawio-{}-label-rule-{number}", cell.id),
+                d: line_path((from, y), (to, y)),
+                fill_rule: "nonzero".into(),
+                fill: Paint::None,
+                stroke: Stroke {
+                    paint: Paint::solid(RULE_COLOR),
+                    width: thickness,
+                    ..Stroke::default()
+                },
+                transform,
+                clip_id: clip.clone(),
+                meta: meta("drawio-label-rule"),
+            });
+            count.lines += 1;
+            continue;
+        }
+        if let Some(table) = line.table {
+            let area = Rect {
+                x: from,
+                y: top,
+                ..area
+            };
+            let placement = Placement {
+                area,
+                align: line.align.as_deref().unwrap_or(align),
+                clip: clip.clone(),
+                ..*placement
+            };
+            draw_table(table, &placement, count, nodes);
+            continue;
+        }
+        if line.spans.is_empty() && line.marker.is_none() {
+            continue;
+        }
+        // A line too long for a box of a set width runs out at its end only.
+        let own_align = if line.width > to - from + 0.01 {
+            "start"
+        } else {
+            line.align.as_deref().unwrap_or(align)
+        };
+        let (mut anchor, mut x, start) = match own_align {
+            "left" | "justify" | "start" => (TextAnchor::Start, from, from),
+            "right" | "end" => (TextAnchor::End, to, to - line.width),
+            _ => {
+                let middle = (from + to) / 2.0;
+                (TextAnchor::Middle, middle, middle - line.width / 2.0)
+            }
+        };
+        let baseline = top + line.baseline + shift;
+        let baseline = if snapped {
+            (baseline * 2.0).round() / 2.0
+        } else {
+            baseline
+        };
+        let mut left = start;
+        let mut drawn_over = Vec::new();
+        for (part, span) in line.spans.iter().enumerate() {
+            let width = span_width(span);
+            let size = span.run.font_size;
+            if let Some(color) = &span.highlight {
+                nodes.push(colored(
+                    format!("drawio-{}-label-highlight-{number}-{part}", cell.id),
+                    Rect {
+                        x: left,
+                        y: baseline - span.run.baseline_shift - size * TEXT_BOX.0,
+                        width,
+                        height: size * (TEXT_BOX.0 + TEXT_BOX.1),
+                    },
+                    color.clone(),
+                ));
+            }
+            for (wanted, (below, thickness), name) in [
+                (span.underline, UNDERLINE, "underline"),
+                (span.line_through, LINE_THROUGH, "line-through"),
+            ] {
+                if !wanted || width == 0.0 {
+                    continue;
+                }
+                let y = baseline - span.run.baseline_shift + size * below;
+                drawn_over.push(Node::Path {
+                    id: format!("drawio-{}-label-{name}-{number}-{part}", cell.id),
+                    d: line_path((left, y), (left + width, y)),
+                    fill_rule: "nonzero".into(),
+                    fill: Paint::None,
+                    stroke: Stroke {
+                        paint: span.run.fill.clone(),
+                        width: size * thickness,
+                        ..Stroke::default()
+                    },
+                    transform,
+                    clip_id: clip.clone(),
+                    meta: meta("drawio-label-line"),
+                });
+            }
+            left += width;
+        }
+        let text = |id: String, x: f64, anchor: TextAnchor, runs: Vec<TextRun>| Node::Text {
+            id,
+            x,
+            y: baseline,
+            runs,
+            anchor,
+            transform,
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: clip.clone(),
+            meta: meta("drawio-label"),
+        };
+        let mut runs: Vec<TextRun> = Vec::with_capacity(line.spans.len() + 1);
+        if let Some(marker) = line.marker {
+            // The marker stands outside the item's box, wherever the text in
+            // the box is aligned to. Text at the box's edge follows on from a
+            // number; a bullet stands further off.
+            let numbered = marker.text.ends_with(". ");
+            if numbered && (start - from).abs() < 1.0 {
+                x = from - run_width(&marker);
+                anchor = TextAnchor::Start;
+                runs.push(marker);
+            } else {
+                let before = if numbered {
+                    run_width(&marker)
+                } else {
+                    marker.font_size * BULLET_GAP
+                };
+                nodes.push(text(
+                    format!("drawio-{}-label-marker-{number}", cell.id),
+                    from - before,
+                    TextAnchor::Start,
+                    vec![marker],
+                ));
+            }
+        }
+        let pieces = |span: &Span| span.picture.is_some() || span.stretch > 0.0;
+        if line.spans.iter().any(pieces) && runs.is_empty() {
+            // Text between pictures, and the words of a justified line, are
+            // placed piece by piece.
+            (anchor, x) = (TextAnchor::Start, start);
+        }
+        let mut left = start;
+        for (part, span) in line.spans.into_iter().enumerate() {
+            left += span_width(&span);
+            if let Some(picture) = span.picture {
+                if !runs.is_empty() {
+                    nodes.push(text(
+                        format!("drawio-{}-label-{number}-{part}", cell.id),
+                        x,
+                        TextAnchor::Start,
+                        std::mem::take(&mut runs),
+                    ));
+                }
+                x = left;
+                let area = picture.area(Rect {
+                    x: left - picture.width,
+                    y: baseline - picture.reach(span.run.font_size).0,
+                    width: picture.width,
+                    height: picture.height,
+                });
+                if let Some(href) = picture
+                    .href
+                    .filter(|_| area.width > 0.0 && area.height > 0.0)
+                {
+                    nodes.push(Node::Image {
+                        id: format!("drawio-{}-label-image-{number}-{part}", cell.id),
+                        href,
+                        x: area.x,
+                        y: area.y,
+                        width: area.width,
+                        height: area.height,
+                        transform,
+                        opacity: 1.0,
+                        clip_id: clip.clone(),
+                        meta: meta("drawio-label-image"),
+                    });
+                }
+                continue;
+            }
+            match runs.last_mut() {
+                Some(last) if same_style(last, &span.run) => last.text.push_str(&span.run.text),
+                _ => runs.push(span.run),
+            }
+            if span.stretch > 0.0 {
+                nodes.push(text(
+                    format!("drawio-{}-label-{number}-{part}", cell.id),
+                    x,
+                    TextAnchor::Start,
+                    std::mem::take(&mut runs),
+                ));
+                x = left;
+            }
+        }
+        if !runs.is_empty() {
+            nodes.push(text(
+                format!("drawio-{}-label-{number}", cell.id),
+                x,
+                anchor,
+                runs,
+            ));
+        }
+        nodes.append(&mut drawn_over);
+        count.lines += 1;
+    }
+}
+
+/// How a label is turned with its shape: by how many degrees, and the
+/// centre of the shape, about which draw.io turns both.
+pub(super) type Turn = (f64, (f64, f64));
+
+/// Which way the lines of a `textDirection=vertical-…` label follow each other.
+#[derive(Clone, Copy, PartialEq)]
+enum Sideways {
+    RightToLeft,
+    LeftToRight,
+}
+
+/// A box about the same middle with its width and height exchanged.
+fn on_its_side(rect: Rect) -> Rect {
+    let (x, y) = rect.center();
+    Rect {
+        x: x - rect.height / 2.0,
+        y: y - rect.width / 2.0,
+        width: rect.height,
+        height: rect.width,
+    }
+}
+
+/// How much of its size an alignment puts before the point it aligns to.
+fn share(align: &str) -> f64 {
+    match align {
+        "left" | "top" => 0.0,
+        "right" | "bottom" => 1.0,
+        _ => 0.5,
     }
 }
 
@@ -287,145 +767,326 @@ pub(super) fn append(line: &mut Vec<TextRun>, characters: &[(char, TextRun)]) {
 pub(super) fn draw_label(
     cell: &Cell,
     box_rect: Rect,
-    rotation: f64,
+    turn: Turn,
     nodes: &mut Vec<Node>,
     bounds: &mut Option<Rect>,
     clips: &mut Vec<ClipPath>,
     is_edge: bool,
 ) {
-    if cell.label.trim().is_empty() {
-        return;
-    }
     let style = &cell.style;
-    let base = base_run(style);
-    let html = cell.label_is_html || style.flag("html");
-    let (runs, aligns) = if html {
-        html_label(&cell.label, &base)
-    } else {
-        (
-            vec![TextRun {
-                text: cell.label.replace("\r\n", "\n").replace('\r', "\n"),
-                ..base.clone()
-            }],
-            Vec::new(),
-        )
-    };
-    if runs.iter().all(|run| run.text.trim().is_empty()) {
+    if cell.label.trim().is_empty() || style.flag("nolabel") {
         return;
     }
-    // `spacing` replaces draw.io's default inset of 2 rather than adding to
-    // it; the side spacings add to it.
-    let spacing = style.number("spacing", LABEL_SPACING);
-    let left = spacing + style.number("spacingleft", 0.0);
-    let right = spacing + style.number("spacingright", 0.0);
-    let top = spacing + style.number("spacingtop", 0.0);
-    let bottom = spacing + style.number("spacingbottom", 0.0);
-    if html
-        && !is_edge
-        && cell.label.to_ascii_lowercase().contains("<table")
-        && draw_table_label(
-            cell,
-            &base,
-            box_rect,
-            (left, right, top, bottom),
-            rotation,
-            nodes,
-            bounds,
-        )
-    {
-        return;
-    }
-    // `overflow=hidden` keeps a label inside the shape it belongs to; `fill`
-    // and `width` both bind the text to the shape's width.
+    let mut base = base_span(style);
+    let html = style.flag("html");
     let overflow = style.text("overflow", "visible");
-    let wrap = (style.get("whitespace") == Some("wrap")
-        || matches!(overflow.as_str(), "fill" | "width"))
-        && !is_edge;
-    // An HTML label wraps inside a box that reaches a pixel further out on
-    // each side than the inset its text is placed at, as draw.io lays it out.
+    let overflow = if is_edge {
+        "visible"
+    } else {
+        overflow.as_str()
+    };
+    // These three give the label the shape's whole width, without spacing.
+    let stretches = matches!(overflow, "fill" | "width" | "block");
+    let wrap = style.get("whitespace") == Some("wrap");
     // draw.io lays out a wrapping plain-text label with the browser too, as
     // if it were HTML.
-    let browser_layout = html || (wrap && style.get("whitespace") == Some("wrap"));
-    let wrap_box = if wrap && browser_layout {
-        Some((
-            box_rect.x + left - 1.0,
-            (box_rect.width - left - right + 2.0).max(1.0),
-        ))
-    } else {
-        None
+    let browser_layout = html || wrap || stretches;
+    let plain = !html && !wrap;
+    let mut box_rect = box_rect;
+    if !browser_layout {
+        // draw.io gives a label it sets itself a box of at least one unit.
+        box_rect.width = box_rect.width.max(1.0);
+        box_rect.height = box_rect.height.max(1.0);
+    }
+    let upwards = style.get("horizontal") == Some("0");
+    let downwards = match style.get("textdirection") {
+        _ if is_edge || !browser_layout => None,
+        Some("vertical-rl") => Some(Sideways::RightToLeft),
+        Some("vertical-lr") => Some(Sideways::LeftToRight),
+        _ => None,
     };
-    let available = wrap_box.map_or((box_rect.width - left - right).max(1.0), |(_, width)| width);
-    let (lines, line_aligns): (Vec<_>, Vec<_>) = wrap_paragraphs(&runs, available, wrap)
-        .into_iter()
-        .filter(|(line, _)| !line.is_empty())
-        .map(|(line, paragraph)| (line, aligns.get(paragraph).cloned().flatten()))
-        .unzip();
-    if lines.is_empty() {
+    let mut align = style.text("align", "center");
+    let mut vertical = style.text("verticalalign", "middle");
+    // `spacing` replaces draw.io's default inset of 2 rather than adding to
+    // it; the side spacings add to it. draw.io's Graph.js adds 5 px above a
+    // top-aligned label (`mxText.baseSpacingTop`).
+    let spacing = style.number("spacing", LABEL_SPACING);
+    let [mut left, mut right, mut top, mut bottom] = if stretches {
+        [0.0; 4]
+    } else {
+        ["spacingleft", "spacingright", "spacingtop", "spacingbottom"]
+            .map(|side| spacing + style.number(side, 0.0))
+    };
+    let lowered = if vertical == "top" && !stretches {
+        5.0
+    } else {
+        0.0
+    };
+    top += lowered;
+    // A label on its side is laid out in the box as the text sees it, and
+    // turned with the text about the middle of the box.
+    let (degrees, pivot) = turn;
+    let at = |(x, y): (f64, f64)| Rect {
+        x,
+        y,
+        width: 0.0,
+        height: 0.0,
+    };
+    let mut transform = shape_transform(at(pivot), degrees, false, false);
+    if upwards {
+        let middle = if is_edge {
+            // A connector has no box to turn: its label turns about the point
+            // it is aligned to.
+            let (x, y) = box_rect.center();
+            (
+                x + match align.as_str() {
+                    "left" => left,
+                    "right" => -right,
+                    _ => (left - right) / 2.0,
+                },
+                y + match vertical.as_str() {
+                    "top" => top,
+                    "bottom" => -bottom,
+                    _ => (top - bottom) / 2.0,
+                },
+            )
+        } else {
+            let middle = box_rect.center();
+            box_rect = on_its_side(box_rect);
+            middle
+        };
+        transform = compose(transform, shape_transform(at(middle), -90.0, false, false));
+    }
+    if downwards.is_some() {
+        // draw.io places a vertical label by the width and height it would
+        // have if it were not turned: one that hides its overflow by those of
+        // its box, one that does not wrap by none for its length.
+        let across = share(&align);
+        let along = share(&vertical);
+        if overflow == "hidden" {
+            let shift = [
+                1.0,
+                0.0,
+                0.0,
+                1.0,
+                across * (box_rect.width - left - right),
+                along * (box_rect.height - top - bottom + lowered),
+            ];
+            transform = compose(transform, shift);
+        }
+        let middle = box_rect.center();
+        transform = compose(transform, shape_transform(at(middle), 90.0, false, false));
+        box_rect = on_its_side(box_rect);
+        // Alignment and spacing are still those of the shape as it is seen,
+        // so each side of the text takes what the side it is turned to has.
+        (left, right, top, bottom) = (top, bottom, right, left);
+        let turned = match align.as_str() {
+            "left" => "bottom",
+            "right" => "top",
+            _ => "middle",
+        };
+        align = match vertical.as_str() {
+            "top" => "left",
+            "bottom" => "right",
+            _ => "center",
+        }
+        .to_owned();
+        vertical = turned.to_owned();
+    }
+    let mut markup = if html {
+        html_label(&cell.label, &base)
+    } else {
+        if plain {
+            // mxSvgCanvas2D sets its lines a whole number of pixels apart.
+            let leading = (base.run.font_size * LINE_HEIGHT).round();
+            base.leading = Leading::Pixels(leading);
+        }
+        plain_label(&cell.label, &base)
+    };
+    if markup.is_blank() {
         return;
     }
-    let total = lines
-        .iter()
-        .map(|line| line_advance(line, base.font_size))
-        .sum::<f64>();
-    let vertical = style.text("verticalalign", "middle");
-    // draw.io's Graph.js adds 5 px above a top-aligned label
-    // (`mxText.baseSpacingTop`).
-    let block_top = match vertical.as_str() {
-        "top" => box_rect.y + top + 5.0,
-        "bottom" => box_rect.bottom() - bottom - total,
-        _ => box_rect.center().1 - total / 2.0,
+    let inside = Rect {
+        x: box_rect.x + left,
+        y: box_rect.y + top,
+        width: box_rect.width - left - right,
+        height: box_rect.height - top - bottom,
     };
-    let align = style.text("align", "center");
-    let (anchor, anchor_x) = match align.as_str() {
-        "left" => (TextAnchor::Start, box_rect.x + left),
-        "right" => (TextAnchor::End, box_rect.right() - right),
-        _ => (TextAnchor::Middle, box_rect.center().0),
-    };
-    let widest = lines
-        .iter()
-        .filter(|line| !is_rule(line))
-        .map(|line| line_width(line))
-        .fold(0.0, f64::max);
-    let block = Rect {
-        x: match anchor {
-            TextAnchor::Start => anchor_x,
-            TextAnchor::End => anchor_x - widest,
-            TextAnchor::Middle => anchor_x - widest / 2.0,
-        },
-        y: block_top,
-        width: widest,
-        height: total,
-    };
-    // A label rotated with its shape, or turned on its side inside a swimlane
-    // title, has to carry the same transform as the text it belongs to.
-    let vertical_label = style.get("horizontal") == Some("0") && !is_edge;
-    let transform = shape_transform(
-        block,
-        rotation + if vertical_label { -90.0 } else { 0.0 },
-        false,
-        false,
-    );
-    let background = style.color("labelbackgroundcolor");
+    // An HTML label wraps inside a box that reaches a pixel further out on
+    // each side than the inset its text is placed at, as draw.io lays it out.
+    let outset = if stretches { 0.0 } else { 1.0 };
+    // A browser gives the line of `labelBorderColor` room of its own round the
+    // text.
     let border = style.color("labelbordercolor");
+    let edge_width = if border.is_some() && browser_layout {
+        1.0
+    } else {
+        0.0
+    };
+    // A connector has no width to wrap in: without a `labelWidth` each word goes
+    // on a line of its own.
+    let wrap_width = if is_edge {
+        style.number("labelwidth", 0.0)
+    } else {
+        inside.width
+    };
+    if markup.pictures().any(|picture| picture.is_relative()) {
+        // Such a picture is a share of the label's own width: that of its box
+        // where it fills it, else of the text it stands with. In a label that
+        // wraps, the picture's own size counts towards that too.
+        let width = if stretches {
+            inside.width
+        } else if wrap && !is_edge {
+            let own = lay_out(&markup, Room::default()).width;
+            own.min(inside.width + 2.0 * outset)
+        } else {
+            markup.fit_pictures(0.0);
+            lay_out(&markup, Room::default()).width
+        };
+        markup.fit_pictures(width);
+    }
+    let mut layout = lay_out(
+        &markup,
+        Room {
+            wrap: wrap.then(|| (wrap_width + 2.0 * (outset - edge_width)).max(1.0)),
+            fill: (overflow == "fill").then_some((
+                box_rect.width - 2.0 * edge_width,
+                box_rect.height - 2.0 * edge_width,
+            )),
+        },
+    );
+    if downwards == Some(Sideways::LeftToRight) {
+        for line in &mut layout.lines {
+            line.top = layout.height - line.top - line.height;
+        }
+        for element in &mut layout.boxes {
+            element.top = layout.height - element.top - element.height;
+        }
+    }
+    // A label that hides its overflow is no higher than its box, so a longer
+    // one starts at the top whatever its alignment.
+    let full = layout.height + 2.0 * edge_width;
+    let shown = match overflow {
+        "hidden" if browser_layout => {
+            let lowered = if downwards.is_some() { 0.0 } else { lowered };
+            let spaced = box_rect.height - top - bottom + lowered;
+            full.min(spaced.max(0.0))
+        }
+        "width" | "block" if !plain => full.min(box_rect.height),
+        "fill" => box_rect.height,
+        _ => full,
+    };
+    // The block hugs the text, unless the text had to wrap, which stretches
+    // it to the box it wrapped in.
+    let own_width = layout.width + 2.0 * edge_width;
+    let width = match overflow {
+        "block" if !plain => inside.width + 2.0 * edge_width,
+        _ if stretches && !plain => inside.width,
+        _ if layout.wrapped && browser_layout && downwards.is_none() => {
+            own_width.max(wrap_width + 2.0 * outset)
+        }
+        _ if layout.wrapped => inside.width.max(own_width),
+        _ => own_width,
+    };
+    let (across, along) = (share(&align), share(&vertical));
+    let whole = |value: f64| ((value * 1e6).round() / 1e6 + 0.5).floor();
+    let (x, y) = if downwards.is_some() {
+        // The same as below for a label on its side, whose lines run down the
+        // page and follow each other to the left.
+        let corner = (inside.x, inside.y + along * inside.height);
+        let on_page = transform_point(transform, corner.0, corner.1);
+        (
+            corner.0 + across * (inside.width - width) + whole(on_page.1) - on_page.1,
+            corner.1 - along * shown + along - 1.0 - (whole(on_page.0) - on_page.0),
+        )
+    } else if browser_layout {
+        // draw.io gives the browser a box at the point the label is aligned to,
+        // as wide as the label may be or else one unit across, and one unit
+        // high. It rounds the box's corner to whole units.
+        let anchor = (
+            inside.x + across * inside.width,
+            if stretches || vertical != "bottom" {
+                inside.y + along * inside.height
+            } else {
+                inside.bottom() - 1.0
+            },
+        );
+        let held = stretches || wrap || overflow == "hidden";
+        let (offset, across_box) = if stretches {
+            (-across * inside.width, inside.width)
+        } else if held {
+            let width = wrap_width + 2.0 * outset;
+            (-across * width, width.round())
+        } else {
+            (0.0, 1.0)
+        };
+        let on_page = transform_point(transform, anchor.0, anchor.1);
+        let corner = (
+            anchor.0 + whole(on_page.0 + offset) - on_page.0,
+            if overflow == "fill" {
+                inside.y + whole(on_page.1 - along * inside.height)
+                    - (on_page.1 - along * inside.height)
+            } else {
+                anchor.1 + whole(on_page.1) - on_page.1
+            },
+        );
+        let x = match overflow {
+            "block" => corner.0,
+            _ => corner.0 + across * (across_box - width),
+        };
+        match overflow {
+            "fill" => (x, corner.1),
+            _ => (x, corner.1 + along * (1.0 - shown)),
+        }
+    } else {
+        (
+            inside.x + across * (inside.width - width),
+            inside.y + along * (inside.height - shown),
+        )
+    };
+    let block = Rect {
+        x,
+        y,
+        width,
+        height: shown,
+    };
+    if downwards.is_some() && !wrap && !stretches && overflow != "hidden" {
+        let unmeasured = (inside.width - 1.0).max(0.0) * across;
+        transform = compose(transform, [1.0, 0.0, 0.0, 1.0, -unmeasured, 0.0]);
+    }
+    // `textOpacity` thins out the whole label: text, boxes and rules together.
+    let opacity = (style.number("textopacity", 100.0) / 100.0).clamp(0.0, 1.0);
+    let page = nodes;
+    let mut label_nodes = Vec::new();
+    let nodes = &mut label_nodes;
+    let background = style.color("labelbackgroundcolor");
     // draw.io draws the label box when it has a background, a border, or both.
     if background.is_some() || border.is_some() {
-        let wrapped = wrap_box.is_some_and(|(_, width)| {
-            wrap_paragraphs(&runs, width, false)
-                .iter()
-                .any(|(line, _)| line_width(line) > width)
-        });
+        // A browser puts the edges of upright boxes on whole pixels, two to the
+        // unit, and draws the border inside them.
+        let snap = |value: f64| {
+            if browser_layout {
+                (value * 2.0).round() / 2.0
+            } else {
+                value
+            }
+        };
+        let (from, to) = (snap(block.y), snap(block.bottom()));
+        let around = match border {
+            Some(_) if browser_layout => -0.5,
+            Some(_) => 1.0,
+            None => 0.0,
+        };
         nodes.push(Node::Path {
             id: format!("drawio-{}-label-background", cell.id),
-            // The background is the label's inline block: it hugs the text,
-            // unless the text had to wrap, which stretches it to the wrap box.
-            d: rectangle_path(match wrap_box.filter(|_| wrapped) {
-                Some((x, width)) => Rect {
-                    x,
-                    width,
-                    ..block.grow(1.0)
-                },
-                None => block.grow(1.0),
-            }),
+            d: rectangle_path(
+                Rect {
+                    y: from,
+                    height: to - from,
+                    ..block
+                }
+                .grow(around),
+            ),
             fill_rule: "nonzero".into(),
             fill: background.map_or(Paint::None, Paint::solid),
             stroke: match border {
@@ -445,105 +1106,87 @@ pub(super) fn draw_label(
             },
         });
     }
-    let clip = (overflow == "hidden" && !is_edge && box_rect.width > 0.0).then(|| {
-        let id = unique_clip_id(clips, &format!("drawio-{}-label-clip", safe_id(&cell.id)));
-        clips.push(ClipPath {
-            id: id.clone(),
-            d: rectangle_path(box_rect),
-            transform,
-            fill_rule: "nonzero".into(),
-            parent_id: None,
-            additional_paths: Vec::new(),
+    let clipped = match overflow {
+        "hidden" if !browser_layout => Some(box_rect),
+        "hidden" => Some(Rect {
+            x: block.x + across * (block.width - inside.width - 2.0 * outset),
+            width: inside.width + 2.0 * outset,
+            ..block
+        }),
+        "fill" | "width" if !plain => Some(block),
+        _ => None,
+    };
+    let clip = clipped
+        .filter(|rect| rect.width > 0.0 && rect.height > 0.0)
+        .map(|rect| {
+            let id = unique_clip_id(clips, &format!("drawio-{}-label-clip", safe_id(&cell.id)));
+            clips.push(ClipPath {
+                id: id.clone(),
+                d: rectangle_path(rect),
+                transform,
+                fill_rule: "nonzero".into(),
+                parent_id: None,
+                additional_paths: Vec::new(),
+            });
+            id
         });
-        id
-    });
     // A plain-text label is set by mxSvgCanvas2D rather than the browser: its
     // first baseline is a font size less one pixel below the top of the block,
-    // and a centred one sits 2 px low, half the difference between draw.io's
-    // extra top and bottom spacing.
-    let plain_shift = if browser_layout {
+    // and a centred one half a font size less one pixel below the middle.
+    let shift = if browser_layout {
         0.0
     } else {
-        match vertical.as_str() {
-            "top" => 0.1 * base.font_size - 1.0,
-            "bottom" => 0.0,
-            _ => 1.0 + 0.1 * base.font_size,
-        }
-    };
-    let mut offset = 0.0;
-    for (index, (line, own_align)) in lines.into_iter().zip(line_aligns).enumerate() {
-        if is_rule(&line) {
-            let y = block_top + offset + RULE_HEIGHT / 2.0;
-            offset += RULE_HEIGHT;
-            nodes.push(Node::Path {
-                id: format!("drawio-{}-label-rule-{index}", cell.id),
-                d: line_path((box_rect.x, y), (box_rect.right(), y)),
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                // A browser's `<hr>` is grey whatever the text colour.
-                stroke: Stroke {
-                    paint: Paint::solid("#808080"),
-                    width: 1.0,
-                    ..Stroke::default()
-                },
-                transform,
-                clip_id: clip.clone(),
-                meta: SourceMeta {
-                    kind: "drawio-label-rule".into(),
-                    source_id: cell.id.clone(),
-                    ..SourceMeta::default()
-                },
-            });
-            continue;
-        }
-        let size = line_height(&line, base.font_size);
-        let baseline =
-            block_top + offset + size * (LINE_HEIGHT - 1.0) / 2.0 + size * 0.8 + plain_shift;
-        offset += size * LINE_HEIGHT;
-        // A paragraph with its own `text-align` lines up inside the block,
-        // which is as wide as its widest line and placed by the style's align.
-        let (anchor, x) = match own_align.as_deref() {
-            Some("left" | "justify" | "start") => (TextAnchor::Start, block.x),
-            Some("right" | "end") => (TextAnchor::End, block.right()),
-            Some("center") => (TextAnchor::Middle, block.center().0),
-            _ => (anchor, anchor_x),
+        let size = base.run.font_size;
+        let rounded = base.leading.pixels(size) - size * LINE_HEIGHT;
+        let below = match vertical.as_str() {
+            "top" => 0.05 * size - 1.0 - rounded / 2.0,
+            // The last baseline is 3 px above the spacing at any size.
+            "bottom" => base.leading.pixels(size) / 2.0 - 0.35 * size - 3.0,
+            _ => 0.15 * size - 1.0,
         };
-        nodes.push(Node::Text {
-            id: format!("drawio-{}-label-{index}", cell.id),
-            x,
-            y: baseline,
-            runs: line,
-            anchor,
+        // That baseline is the same for every font.
+        let leading = base.leading.pixels(size);
+        below + (leading - size) / 2.0 + size * ASCENT - rise(&base.run, leading)
+    };
+    // A turned label reaches as far as its turned corners do. One that hides
+    // its overflow is no larger than its shape, but its spacing can move it out.
+    extend(bounds, turned_bounds(clipped.unwrap_or(block), transform));
+    draw_lines(
+        layout,
+        &Placement {
+            cell,
+            area: block.grow(-edge_width),
+            align: &align,
             transform,
-            opacity: 1.0,
-            stroke: Stroke::default(),
-            clip_id: clip.clone(),
+            clip,
+            shift,
+            snapped: browser_layout && transform[..4] == IDENTITY[..4],
+        },
+        &mut Count::default(),
+        nodes,
+    );
+    if opacity < 1.0 {
+        page.push(Node::Group {
+            id: format!("drawio-{}-label-group", cell.id),
+            nodes: label_nodes,
+            transform: IDENTITY,
+            opacity,
+            clip_id: None,
             meta: SourceMeta {
                 kind: "drawio-label".into(),
                 source_id: cell.id.clone(),
                 ..SourceMeta::default()
             },
         });
-    }
-    // A clipped label cannot make the page bigger than the shape it sits in.
-    if clip.is_none() {
-        // A turned label reaches as far as its turned corners do.
-        extend(bounds, turned_bounds(block, transform));
+    } else {
+        page.append(&mut label_nodes);
     }
 }
 
-/// Read the small HTML subset draw.io writes into a label into styled runs.
-///
-/// Anything outside `<br>`, `<div>`, `<p>`, `<b>`, `<i>` and `<font>` keeps its
-/// text and loses its markup, which is what a preview needs: the words are all
-/// there and no tag ever reaches the SVG as literal text.
-///
-/// Next to the runs comes the `text-align` of each paragraph (the text
-/// between two line breaks), when a `div` or `p` around it sets one.
 /// `value` with every character that is not a letter, digit, `-` or `_`
 /// replaced, so that it can stand in `url(#...)`: a cell id such as `a b)`
 /// would otherwise end the reference early and the clip would be ignored.
-fn safe_id(value: &str) -> String {
+pub(super) fn safe_id(value: &str) -> String {
     value
         .chars()
         .map(|character| {
@@ -559,8 +1202,8 @@ fn safe_id(value: &str) -> String {
 /// `base`, or `base` with a number after it, so that no two clip paths on
 /// the page share an id. draw.io files edited by hand or pasted together
 /// can repeat a cell id, and a second clip path with the same id would make
-/// the second label use the first cell's box.
-fn unique_clip_id(clips: &[ClipPath], base: &str) -> String {
+/// the second label or picture use the first cell's box.
+pub(super) fn unique_clip_id(clips: &[ClipPath], base: &str) -> String {
     let taken = |id: &str| clips.iter().any(|clip| clip.id == id);
     if !taken(base) {
         return base.to_string();
@@ -572,647 +1215,4 @@ fn unique_clip_id(clips: &[ClipPath], base: &str) -> String {
         id.push('_');
     }
     id
-}
-
-pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Option<String>>) {
-    let mut aligns: Vec<Option<String>> = vec![None];
-    let mut align_stack: Vec<Option<String>> = Vec::new();
-    // Whether the current paragraph has had no text yet, so the first text
-    // to arrive decides its alignment.
-    let mut fresh = true;
-    let mut runs = Vec::new();
-    let mut current = base.clone();
-    let mut pending = String::new();
-    let mut bold = 0usize;
-    let mut italic = 0usize;
-    let mut fonts = Vec::<TextRun>::new();
-    // Open lists, innermost last: `None` for a bulleted list, the number of
-    // the next item for a numbered one.
-    let mut lists = Vec::<Option<u32>>::new();
-    let mut characters = text.chars().peekable();
-    let flush = |pending: &mut String, run: &TextRun, runs: &mut Vec<TextRun>| {
-        if pending.is_empty() {
-            return;
-        }
-        runs.push(TextRun {
-            text: std::mem::take(pending),
-            ..run.clone()
-        });
-    };
-    while let Some(character) = characters.next() {
-        match character {
-            '<' => {
-                let mut tag = String::new();
-                for next in characters.by_ref() {
-                    if next == '>' {
-                        break;
-                    }
-                    tag.push(next);
-                }
-                let closing = tag.starts_with('/');
-                let body = tag.trim_start_matches('/').trim();
-                let name = body
-                    .split(|character: char| character.is_whitespace() || character == '/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                match name.as_str() {
-                    "br" => {
-                        pending.push('\n');
-                        aligns.push(None);
-                        fresh = true;
-                    }
-                    // A rule is a paragraph of its own, drawn as a line.
-                    "hr" if !closing => {
-                        if !pending.is_empty() || !runs.is_empty() {
-                            pending.push('\n');
-                            aligns.push(None);
-                        }
-                        pending.push(RULE);
-                        pending.push('\n');
-                        aligns.push(None);
-                        fresh = true;
-                    }
-                    "div" | "p" | "li" | "tr" => {
-                        if !closing && (!pending.is_empty() || !runs.is_empty()) {
-                            pending.push('\n');
-                            aligns.push(None);
-                            fresh = true;
-                        }
-                        if matches!(name.as_str(), "div" | "p") {
-                            if closing {
-                                align_stack.pop();
-                            } else if align_stack.len() < 64 {
-                                let inherited = align_stack.last().cloned().flatten();
-                                align_stack.push(text_align(body).or(inherited));
-                            }
-                        }
-                        // An item starts with its list's marker, as a browser
-                        // draws it.
-                        if name == "li" && !closing {
-                            if fresh {
-                                *aligns.last_mut().expect("paragraph") =
-                                    align_stack.last().cloned().flatten();
-                                fresh = false;
-                            }
-                            match lists.last_mut() {
-                                Some(Some(number)) => {
-                                    pending.push_str(&format!("{number}. "));
-                                    *number = number.saturating_add(1);
-                                }
-                                _ => pending.push_str("\u{2022} "),
-                            }
-                        }
-                    }
-                    "ul" | "ol" => {
-                        if closing {
-                            lists.pop();
-                        } else if lists.len() < 32 {
-                            lists.push((name == "ol").then(|| {
-                                html_attributes(body)
-                                    .into_iter()
-                                    .find(|(key, _)| key == "start")
-                                    .and_then(|(_, value)| value.trim().parse().ok())
-                                    .unwrap_or(1)
-                            }));
-                        }
-                    }
-                    "b" | "strong" => {
-                        flush(&mut pending, &current, &mut runs);
-                        if closing {
-                            bold = bold.saturating_sub(1);
-                        } else {
-                            bold += 1;
-                        }
-                        current.bold = base.bold || bold > 0;
-                    }
-                    "i" | "em" => {
-                        flush(&mut pending, &current, &mut runs);
-                        if closing {
-                            italic = italic.saturating_sub(1);
-                        } else {
-                            italic += 1;
-                        }
-                        current.italic = base.italic || italic > 0;
-                    }
-                    // Smaller text, raised or lowered, as a browser draws
-                    // `sup` and `sub`.
-                    "sup" | "sub" => {
-                        flush(&mut pending, &current, &mut runs);
-                        if closing {
-                            if let Some(previous) = fonts.pop() {
-                                current = previous;
-                            }
-                        } else {
-                            fonts.push(current.clone());
-                            let size = current.font_size;
-                            current.font_size = size * 0.83;
-                            current.baseline_shift += if name == "sup" {
-                                size * 0.35
-                            } else {
-                                -size * 0.2
-                            };
-                        }
-                    }
-                    // A heading is a block of its own, bold, at a browser's
-                    // sizes for its level. Its margins are not reproduced.
-                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                        flush(&mut pending, &current, &mut runs);
-                        if !pending.is_empty() || !runs.is_empty() {
-                            pending.push('\n');
-                            aligns.push(None);
-                            fresh = true;
-                        }
-                        if closing {
-                            if let Some(previous) = fonts.pop() {
-                                current = previous;
-                            }
-                        } else {
-                            fonts.push(current.clone());
-                            current.font_size *= match name.as_str() {
-                                "h1" => 2.0,
-                                "h2" => 1.5,
-                                "h3" => 1.17,
-                                "h4" => 1.0,
-                                "h5" => 0.83,
-                                _ => 0.67,
-                            };
-                            current.bold = true;
-                        }
-                    }
-                    // `<small>` and `<big>` are a browser's `smaller` and
-                    // `larger`, a step of 1.2 each way; `<code>` and `<tt>`
-                    // are in its monospace font.
-                    "small" | "big" | "code" | "tt" | "kbd" | "samp" => {
-                        flush(&mut pending, &current, &mut runs);
-                        if closing {
-                            if let Some(previous) = fonts.pop() {
-                                current = previous;
-                            }
-                        } else {
-                            fonts.push(current.clone());
-                            match name.as_str() {
-                                "small" => current.font_size /= 1.2,
-                                "big" => current.font_size *= 1.2,
-                                _ => current.font_family = "monospace".to_owned(),
-                            }
-                        }
-                    }
-                    "font" | "span" | "a" => {
-                        flush(&mut pending, &current, &mut runs);
-                        if closing {
-                            if let Some(previous) = fonts.pop() {
-                                current = previous;
-                            }
-                        } else {
-                            fonts.push(current.clone());
-                            // A link is in the browser's link blue unless its
-                            // own style colours it. Its underline is not drawn.
-                            if name == "a" {
-                                current.fill = Paint::solid("#0000EE".to_owned());
-                            }
-                            apply_inline_style(body, &mut current);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            '&' => {
-                if fresh {
-                    *aligns.last_mut().expect("paragraph") = align_stack.last().cloned().flatten();
-                    fresh = false;
-                }
-                let mut entity = String::new();
-                let mut terminated = false;
-                while let Some(&next) = characters.peek() {
-                    if next == ';' {
-                        characters.next();
-                        terminated = true;
-                        break;
-                    }
-                    if entity.len() >= 12 || next == '<' || next == '&' || next.is_whitespace() {
-                        break;
-                    }
-                    entity.push(next);
-                    characters.next();
-                }
-                // A label that already went through XML unescaping can hold a
-                // bare ampersand, which is text and not the start of a
-                // reference.
-                if terminated && !entity.is_empty() {
-                    pending.push_str(&decode_entity(&entity));
-                } else if terminated {
-                    pending.push_str("&;");
-                } else {
-                    pending.push_str(&decode_unterminated_entity(&entity));
-                }
-            }
-            '\n' => {
-                pending.push(character);
-                aligns.push(None);
-                fresh = true;
-            }
-            _ => {
-                if fresh && !character.is_whitespace() {
-                    *aligns.last_mut().expect("paragraph") = align_stack.last().cloned().flatten();
-                    fresh = false;
-                }
-                pending.push(character);
-            }
-        }
-    }
-    flush(&mut pending, &current, &mut runs);
-    if runs.is_empty() {
-        runs.push(base.clone());
-    }
-    (runs, aligns)
-}
-
-/// The `text-align` a tag's `style` (or old `align` attribute) sets.
-fn text_align(tag: &str) -> Option<String> {
-    let attributes = html_attributes(tag);
-    let from_style = attributes
-        .iter()
-        .filter(|(name, _)| name == "style")
-        .flat_map(|(_, value)| value.split(';'))
-        .filter_map(|declaration| declaration.split_once(':'))
-        .find(|(property, _)| property.trim().eq_ignore_ascii_case("text-align"))
-        .map(|(_, value)| value.trim().to_ascii_lowercase());
-    from_style
-        .or_else(|| {
-            attributes
-                .iter()
-                .find(|(name, _)| name == "align")
-                .map(|(_, value)| value.trim().to_ascii_lowercase())
-        })
-        .filter(|value| {
-            matches!(
-                value.as_str(),
-                "left" | "right" | "center" | "justify" | "start" | "end"
-            )
-        })
-}
-
-/// Pull colour, face and size out of a `font` or `span` tag's attributes.
-pub(super) fn apply_inline_style(tag: &str, run: &mut TextRun) {
-    for (name, value) in html_attributes(tag) {
-        match name.as_str() {
-            "color" => {
-                if let Some(color) = parse_color(&value) {
-                    run.fill = Paint::solid(color);
-                }
-            }
-            "face" => run.font_family = font_family(&Style::parse(&format!("fontFamily={value}"))),
-            "size" => {
-                // HTML font sizes are 1-7 steps, not points.
-                if let Ok(step) = value.trim().parse::<f64>()
-                    && (1.0..=7.0).contains(&step)
-                {
-                    run.font_size = DEFAULT_FONT_SIZE * (0.75 + step * 0.125);
-                }
-            }
-            "style" => {
-                for declaration in value.split(';') {
-                    let Some((property, setting)) = declaration.split_once(':') else {
-                        continue;
-                    };
-                    let setting = setting.trim();
-                    match property.trim().to_ascii_lowercase().as_str() {
-                        "color" => {
-                            if let Some(color) = parse_color(setting) {
-                                run.fill = Paint::solid(color);
-                            }
-                        }
-                        "font-size" => {
-                            if let Ok(size) = setting.trim_end_matches("px").trim().parse::<f64>()
-                                && size > 0.0
-                            {
-                                run.font_size = label_font_size(size);
-                            }
-                        }
-                        "font-weight" => {
-                            run.bold = setting == "bold"
-                                || setting.parse::<f64>().is_ok_and(|weight| weight >= 600.0);
-                        }
-                        "font-style" => run.italic = setting == "italic",
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-pub(super) fn html_attributes(tag: &str) -> Vec<(String, String)> {
-    let mut attributes = Vec::new();
-    let mut characters = tag.chars().peekable();
-    // Skip the element name.
-    while characters
-        .peek()
-        .is_some_and(|character| !character.is_whitespace())
-    {
-        characters.next();
-    }
-    loop {
-        while characters
-            .peek()
-            .is_some_and(|character| character.is_whitespace())
-        {
-            characters.next();
-        }
-        let mut name = String::new();
-        while let Some(&character) = characters.peek() {
-            if character == '=' || character.is_whitespace() {
-                break;
-            }
-            name.push(character);
-            characters.next();
-        }
-        if name.is_empty() {
-            break;
-        }
-        if characters.peek() != Some(&'=') {
-            continue;
-        }
-        characters.next();
-        let mut value = String::new();
-        match characters.peek().copied() {
-            Some(quote @ ('"' | '\'')) => {
-                characters.next();
-                for character in characters.by_ref() {
-                    if character == quote {
-                        break;
-                    }
-                    value.push(character);
-                }
-            }
-            _ => {
-                while let Some(&character) = characters.peek() {
-                    if character.is_whitespace() {
-                        break;
-                    }
-                    value.push(character);
-                    characters.next();
-                }
-            }
-        }
-        attributes.push((name.trim_matches('/').to_ascii_lowercase(), value));
-    }
-    attributes
-}
-
-pub(super) fn decode_entity(entity: &str) -> String {
-    if let Some(character) = named_entity(entity) {
-        return character.to_string();
-    }
-    match entity.to_ascii_lowercase().as_str() {
-        "amp" => return "&".into(),
-        "lt" => return "<".into(),
-        "gt" => return ">".into(),
-        "quot" => return "\"".into(),
-        "apos" | "#39" => return "'".into(),
-        "nbsp" | "#160" => return "\u{a0}".into(),
-        _ => {}
-    }
-    if let Some((character, "")) = numeric_entity(entity) {
-        return character.to_string();
-    }
-    // A browser reads the longest legacy name at the start of an unknown one,
-    // so `&copyright;` is `©right;`.
-    match legacy_prefix(entity) {
-        Some((character, rest)) => format!("{character}{rest};"),
-        None => format!("&{entity};"),
-    }
-}
-
-/// A reference with no semicolon, read as a browser reads one: a numeric
-/// reference still counts, and so does one of the HTML 4 Latin-1 names and the
-/// four markup escapes, but no other name. `&copy 2026` is `© 2026`, while
-/// `&rarr next` stays as it is.
-fn decode_unterminated_entity(entity: &str) -> String {
-    if let Some((character, rest)) = numeric_entity(entity) {
-        return format!("{character}{rest}");
-    }
-    match legacy_prefix(entity) {
-        Some((character, rest)) => format!("{character}{rest}"),
-        None => format!("&{entity}"),
-    }
-}
-
-/// `#169` or `#x2192`, with whatever follows the digits.
-fn numeric_entity(entity: &str) -> Option<(char, &str)> {
-    let digits = entity.strip_prefix('#')?;
-    let (radix, digits) = match digits.strip_prefix(['x', 'X']) {
-        Some(hex) => (16, hex),
-        None => (10, digits),
-    };
-    let end = digits
-        .find(|c: char| !c.is_digit(radix))
-        .unwrap_or(digits.len());
-    let value = u32::from_str_radix(&digits[..end], radix).ok()?;
-    Some((char::from_u32(value).unwrap_or('\u{fffd}'), &digits[end..]))
-}
-
-/// The HTML 4 Latin-1 names, U+00A0 to U+00FF in order. A browser accepts
-/// these, and only these and the markup escapes, without a semicolon.
-const LATIN1_ENTITIES: [&str; 96] = [
-    "nbsp", "iexcl", "cent", "pound", "curren", "yen", "brvbar", "sect", "uml", "copy", "ordf",
-    "laquo", "not", "shy", "reg", "macr", "deg", "plusmn", "sup2", "sup3", "acute", "micro",
-    "para", "middot", "cedil", "sup1", "ordm", "raquo", "frac14", "frac12", "frac34", "iquest",
-    "Agrave", "Aacute", "Acirc", "Atilde", "Auml", "Aring", "AElig", "Ccedil", "Egrave", "Eacute",
-    "Ecirc", "Euml", "Igrave", "Iacute", "Icirc", "Iuml", "ETH", "Ntilde", "Ograve", "Oacute",
-    "Ocirc", "Otilde", "Ouml", "times", "Oslash", "Ugrave", "Uacute", "Ucirc", "Uuml", "Yacute",
-    "THORN", "szlig", "agrave", "aacute", "acirc", "atilde", "auml", "aring", "aelig", "ccedil",
-    "egrave", "eacute", "ecirc", "euml", "igrave", "iacute", "icirc", "iuml", "eth", "ntilde",
-    "ograve", "oacute", "ocirc", "otilde", "ouml", "divide", "oslash", "ugrave", "uacute", "ucirc",
-    "uuml", "yacute", "thorn", "yuml",
-];
-
-/// The longest legacy name at the start of `entity`, and what follows it.
-fn legacy_prefix(entity: &str) -> Option<(char, &str)> {
-    let escapes = [
-        ("amp", '&'),
-        ("AMP", '&'),
-        ("lt", '<'),
-        ("LT", '<'),
-        ("gt", '>'),
-        ("GT", '>'),
-        ("quot", '"'),
-        ("QUOT", '"'),
-        ("COPY", '\u{a9}'),
-        ("REG", '\u{ae}'),
-    ];
-    LATIN1_ENTITIES
-        .iter()
-        .enumerate()
-        .filter_map(|(index, name)| {
-            char::from_u32(0xa0 + index as u32).map(|character| (*name, character))
-        })
-        .chain(escapes)
-        .filter(|(name, _)| entity.starts_with(name))
-        .max_by_key(|(name, _)| name.len())
-        .map(|(name, character)| (character, &entity[name.len()..]))
-}
-
-/// The HTML named character references a label is likely to hold, by their
-/// case-sensitive names.
-pub(crate) fn named_entity(name: &str) -> Option<char> {
-    const GREEK_UPPER: [&str; 25] = [
-        "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa",
-        "Lambda", "Mu", "Nu", "Xi", "Omicron", "Pi", "Rho", "", "Sigma", "Tau", "Upsilon", "Phi",
-        "Chi", "Psi", "Omega",
-    ];
-    const GREEK_LOWER: [&str; 25] = [
-        "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",
-        "lambda", "mu", "nu", "xi", "omicron", "pi", "rho", "sigmaf", "sigma", "tau", "upsilon",
-        "phi", "chi", "psi", "omega",
-    ];
-    if let Some(index) = LATIN1_ENTITIES.iter().position(|entity| *entity == name) {
-        return char::from_u32(0xa0 + index as u32);
-    }
-    for (table, start) in [(GREEK_UPPER, 0x391), (GREEK_LOWER, 0x3b1)] {
-        if let Some(index) = table
-            .iter()
-            .position(|entity| !entity.is_empty() && *entity == name)
-        {
-            return char::from_u32(start + index as u32);
-        }
-    }
-    let code = match name {
-        "OElig" => 0x152,
-        "oelig" => 0x153,
-        "Scaron" => 0x160,
-        "scaron" => 0x161,
-        "Yuml" => 0x178,
-        "fnof" => 0x192,
-        "circ" => 0x2c6,
-        "tilde" => 0x2dc,
-        "thetasym" => 0x3d1,
-        "upsih" => 0x3d2,
-        "piv" => 0x3d6,
-        "ensp" => 0x2002,
-        "emsp" => 0x2003,
-        "thinsp" => 0x2009,
-        "zwnj" => 0x200c,
-        "zwj" => 0x200d,
-        "lrm" => 0x200e,
-        "rlm" => 0x200f,
-        "ndash" => 0x2013,
-        "mdash" => 0x2014,
-        "lsquo" => 0x2018,
-        "rsquo" => 0x2019,
-        "sbquo" => 0x201a,
-        "ldquo" => 0x201c,
-        "rdquo" => 0x201d,
-        "bdquo" => 0x201e,
-        "dagger" => 0x2020,
-        "Dagger" => 0x2021,
-        "bull" => 0x2022,
-        "hellip" => 0x2026,
-        "permil" => 0x2030,
-        "prime" => 0x2032,
-        "Prime" => 0x2033,
-        "lsaquo" => 0x2039,
-        "rsaquo" => 0x203a,
-        "oline" => 0x203e,
-        "frasl" => 0x2044,
-        "euro" => 0x20ac,
-        "image" => 0x2111,
-        "weierp" => 0x2118,
-        "real" => 0x211c,
-        "trade" | "TRADE" => 0x2122,
-        "alefsym" => 0x2135,
-        "larr" => 0x2190,
-        "uarr" => 0x2191,
-        "rarr" => 0x2192,
-        "darr" => 0x2193,
-        "harr" => 0x2194,
-        "crarr" => 0x21b5,
-        "lArr" => 0x21d0,
-        "uArr" => 0x21d1,
-        "rArr" => 0x21d2,
-        "dArr" => 0x21d3,
-        "hArr" => 0x21d4,
-        "forall" => 0x2200,
-        "part" => 0x2202,
-        "exist" => 0x2203,
-        "empty" => 0x2205,
-        "nabla" => 0x2207,
-        "isin" => 0x2208,
-        "notin" => 0x2209,
-        "ni" => 0x220b,
-        "prod" => 0x220f,
-        "sum" => 0x2211,
-        "minus" => 0x2212,
-        "lowast" => 0x2217,
-        "radic" => 0x221a,
-        "prop" => 0x221d,
-        "infin" => 0x221e,
-        "ang" => 0x2220,
-        "and" => 0x2227,
-        "or" => 0x2228,
-        "cap" => 0x2229,
-        "cup" => 0x222a,
-        "int" => 0x222b,
-        "there4" => 0x2234,
-        "sim" => 0x223c,
-        "cong" => 0x2245,
-        "asymp" => 0x2248,
-        "ne" => 0x2260,
-        "equiv" => 0x2261,
-        "le" => 0x2264,
-        "ge" => 0x2265,
-        "sub" => 0x2282,
-        "sup" => 0x2283,
-        "nsub" => 0x2284,
-        "sube" => 0x2286,
-        "supe" => 0x2287,
-        "oplus" => 0x2295,
-        "otimes" => 0x2297,
-        "perp" => 0x22a5,
-        "sdot" => 0x22c5,
-        "lceil" => 0x2308,
-        "rceil" => 0x2309,
-        "lfloor" => 0x230a,
-        "rfloor" => 0x230b,
-        "lang" => 0x27e8,
-        "rang" => 0x27e9,
-        "loz" => 0x25ca,
-        "spades" => 0x2660,
-        "clubs" => 0x2663,
-        "hearts" => 0x2665,
-        "diams" => 0x2666,
-        "check" | "checkmark" => 0x2713,
-        "cross" => 0x2717,
-        "starf" => 0x2605,
-        "star" => 0x2606,
-        "percnt" => 0x25,
-        "excl" => 0x21,
-        "num" => 0x23,
-        "dollar" => 0x24,
-        "lpar" => 0x28,
-        "rpar" => 0x29,
-        "ast" => 0x2a,
-        "plus" => 0x2b,
-        "comma" => 0x2c,
-        "period" => 0x2e,
-        "sol" => 0x2f,
-        "colon" => 0x3a,
-        "semi" => 0x3b,
-        "equals" => 0x3d,
-        "quest" => 0x3f,
-        "commat" => 0x40,
-        "lsqb" | "lbrack" => 0x5b,
-        "bsol" => 0x5c,
-        "rsqb" | "rbrack" => 0x5d,
-        "Hat" => 0x5e,
-        "lowbar" => 0x5f,
-        "grave" => 0x60,
-        "lcub" | "lbrace" => 0x7b,
-        "verbar" | "vert" => 0x7c,
-        "rcub" | "rbrace" => 0x7d,
-        _ => return None,
-    };
-    char::from_u32(code)
 }

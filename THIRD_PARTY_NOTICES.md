@@ -24,6 +24,46 @@ Adobe's [CMap Resources](https://github.com/adobe-type-tools/cmap-resources/tree
 (Copyright 1990-2023 Adobe, BSD-3-Clause). The licence is in
 [licenses/Adobe-CMap-Resources.txt](licenses/Adobe-CMap-Resources.txt) and the notice bundle.
 
+## draw.io, mxGraph and rough.js
+
+Parts of the draw.io conversion in `src/drawio/` were written after reading the source
+bundled in draw.io 29.5.2 (`app.min.js`, `shapes-14-6-5.min.js`) and follow it closely:
+algorithms, the order of steps, default values and constant tables, rewritten in Rust.
+No file of those projects is included.
+
+- [mxGraph](https://github.com/jgraph/mxgraph) and [draw.io](https://github.com/jgraph/drawio),
+  Apache-2.0. Followed in `routing.rs` (connector routers with the route pattern table,
+  perimeters, connection points), `arrows.rs`, `edge.rs` (arrowheads, line jumps, rounded
+  corners), `pattern.rs`, `shapes.rs`, `bpmn.rs`, `picture.rs`, `geometry.rs`, `label.rs`,
+  `mod.rs` (named styles, swimlanes, label margins, table lines, placeholders), the arcs and the
+  comic look in `sketch.rs`, and `artwork.rs`. The license texts are in
+  [licenses/mxGraph-LICENSE.txt](licenses/mxGraph-LICENSE.txt), which ends with a notice about
+  an exclusive licensee, and [licenses/drawio-LICENSE.txt](licenses/drawio-LICENSE.txt).
+- [rough.js](https://github.com/rough-stuff/rough), MIT, Copyright (c) 2019 Preet Shihn.
+  Followed in `sketch.rs` (random numbers, double strokes, ellipses, hatching, curve
+  flattening). The license text is in [licenses/roughjs-LICENSE.txt](licenses/roughjs-LICENSE.txt).
+
+### Outlines from draw.io's stencil libraries
+
+These outlines are not only modelled on draw.io's: their coordinates are converted from
+the XML files of draw.io's stencil libraries into fractions of a unit box.
+
+- `src/drawio/flowchart.rs`, table `FLOWCHART`: shapes of `flowchart.xml`, `basic.xml`
+  and `arrows.xml`.
+- `src/drawio/bpmn.rs`, table `MARKS`: the loop, compensation, ad hoc, service, user,
+  manual, business rule and script marks of `bpmn.xml`.
+- `src/drawio/mod.rs`, `mxgraph.basic.smiley`: "Smiley" of `basic.xml`, on its own 98-unit
+  square.
+
+`mxgraph.basic.half_circle` and `mxgraph.basic.pointed_oval` in `src/drawio/shapes.rs` are
+modelled on "Half Circle" and "Pointed Oval" of `basic.xml`, redrawn with other curves.
+
+draw.io states separate terms for its icon sets and stencil libraries, and for derivatives
+and conversions of them. They restrict use in Atlassian products and in products
+distributed through the Atlassian marketplace or plugin ecosystem. The terms are quoted in
+full in [licenses/drawio-stencil-terms.txt](licenses/drawio-stencil-terms.txt). These
+outlines include no vendor icons (AWS, Azure, Google Cloud, Cisco and the like).
+
 ## E57 reference test data
 
 `tests/fixtures/sample_e57_bunny.e57` is the `BunnyDouble.e57` XYZ reference file

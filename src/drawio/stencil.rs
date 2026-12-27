@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
+use super::MITER_LIMIT;
 use crate::convert::read_limited_file;
 use crate::error::{Error, Result};
 use crate::ooxml::{attribute, local_name};
@@ -477,7 +478,7 @@ impl Stencil {
             stroke_alpha: inherited.stroke_opacity,
             cap: LineCap::Butt,
             join: LineJoin::Miter,
-            miter: 4.0,
+            miter: MITER_LIMIT,
         };
         let mut state = base.clone();
         let mut stack: Vec<State> = Vec::new();

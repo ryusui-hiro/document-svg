@@ -1,6 +1,7 @@
 """Regression checks for release identity, ABI and bundled notices."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import re
 import tarfile
@@ -124,3 +125,30 @@ def test_only_the_released_command_is_built_with_format_plugins():
         assert "format-plugins" not in dependency.get("features", []), binding
         assert "format-plugins" not in str(manifest.get("features", {})), binding
 
+
+def test_followed_sources_are_named_and_their_licenses_bundled():
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("audit_licenses", root / "scripts/audit-licenses.py")
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    bundle = (root / "THIRD_PARTY_LICENSES.txt").read_text(encoding="utf-8")
+    for file, subject in audit.SOURCE_NOTICES.items():
+        text = (root / "licenses" / file).read_text(encoding="utf-8")
+        assert subject in bundle
+        assert audit.normalize_license_text(text).rstrip() in bundle
+    for binding in ("node", "python", "python/legal", "wasm"):
+        copy = root / "bindings" / binding / "THIRD_PARTY_LICENSES.txt"
+        assert copy.read_text(encoding="utf-8") == bundle
+
+    # Every source file the notices name points back to them at its head.
+    notices = (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    section = notices.split("## draw.io, mxGraph and rough.js")[1].split("\n## ")[0]
+    named = set(re.findall(r"(\w+\.rs)`", section))
+    assert {"artwork.rs", "bpmn.rs", "flowchart.rs", "mod.rs", "shapes.rs"} <= named
+    for name in named:
+        source = (root / "src/drawio" / name).read_text(encoding="utf-8")
+        head = source[: re.search(r"^[^/\n]", source, re.M).start()]
+        assert "THIRD_PARTY_NOTICES.md" in head, name
+    # Shapes and marks converted from the stencil libraries are listed.
+    for outline in ("mxgraph.basic.smiley", "compensation", "half_circle", "pointed_oval"):
+        assert outline in section

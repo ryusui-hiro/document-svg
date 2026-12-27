@@ -27,7 +27,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 11873
+      "estimated_ir_bytes": 11899
     },
     {
       "number": 3,
@@ -37,7 +37,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 8692
+      "estimated_ir_bytes": 8658
     }
   ],
   "warnings": []

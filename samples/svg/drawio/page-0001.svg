@@ -5,32 +5,32 @@
   <rect width="330" height="262.5" fill="#FFFFFF" data-role="page-background"/>
   <g id="drawio-page" transform="matrix(.75 0 0 .75 -7.5 -22.5)" data-content-kind="drawio-page">
     <path id="drawio-background" d="M10 30h440v350H10Z" fill="#FFFFFF" data-content-kind="drawio-background"/>
-    <path id="drawio-intake" d="M40 70a80 30 0 1 0 160 0 80 30 0 1 0-160 0Z" fill="#D5E8D4" stroke="#82B366" data-content-kind="drawio-shape" data-source-id="intake" data-semantic-role="ellipse"/>
-    <text id="drawio-intake-label-0" x="120" y="73.6" text-anchor="middle" data-content-kind="drawio-label" data-source-id="intake"><tspan fill="#000000">Upload document</tspan></text>
-    <path id="drawio-check" d="M120 150l60 45-60 45-60-45Z" fill="#FFF2CC" stroke="#D6B656" data-content-kind="drawio-shape" data-source-id="check" data-semantic-role="rhombus"/>
-    <text id="drawio-check-label-0" x="120" y="191.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="check"><tspan fill="#000000">Supported</tspan></text>
-    <text id="drawio-check-label-1" x="120" y="205.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="check"><tspan fill="#000000">format?</tspan></text>
-    <path id="drawio-convert-shadow" d="M269 165h162a9 9 0 0 1 9 9v42a9 9 0 0 1-9 9H269a9 9 0 0 1-9-9v-42a9 9 0 0 1 9-9Z" transform="translate(2 3)" fill="#000000" fill-opacity="0.25" stroke="#000000" stroke-opacity="0.25" data-content-kind="drawio-shadow"/>
-    <path id="drawio-convert" d="M269 165h162a9 9 0 0 1 9 9v42a9 9 0 0 1-9 9H269a9 9 0 0 1-9-9v-42a9 9 0 0 1 9-9Z" fill="#FFFFFF" stroke="#000000" data-content-kind="drawio-shape" data-source-id="convert" data-semantic-role="rectangle"/>
-    <text id="drawio-convert-label-0" x="350" y="198.6" text-anchor="middle" data-content-kind="drawio-label" data-source-id="convert"><tspan fill="#000000">Convert to SVG pages</tspan></text>
-    <path id="drawio-reject" d="M29 300h182a9 9 0 0 1 9 9v42a9 9 0 0 1-9 9H29a9 9 0 0 1-9-9v-42a9 9 0 0 1 9-9Z" fill="#F8CECC" stroke="#B85450" data-content-kind="drawio-shape" data-source-id="reject" data-semantic-role="rectangle"/>
-    <text id="drawio-reject-label-0" x="120" y="333.6" text-anchor="middle" data-content-kind="drawio-label" data-source-id="reject"><tspan fill="#000000">Report unsupported input</tspan></text>
-    <path id="drawio-store" d="M290 312a60 12 0 0 1 120 0v46a60 12 0 0 1-120 0Z" fill="#DAE8FC" stroke="#6C8EBF" data-content-kind="drawio-shape" data-source-id="store" data-semantic-role="cylinder"/>
-    <path id="drawio-store-detail-0" d="M290 312a60 12 0 0 0 120 0" fill="none" stroke="#6C8EBF" data-content-kind="drawio-shape-detail" data-source-id="store" data-semantic-role="cylinder"/>
-    <text id="drawio-store-label-0" x="350" y="338.6" text-anchor="middle" data-content-kind="drawio-label" data-source-id="store"><tspan fill="#000000">conversion.json</tspan></text>
-    <path id="drawio-yes" d="M180 195h73.632" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="yes"/>
-    <path id="drawio-yes-end-0" d="M258.882 195l-7 3.5 1.75-3.5-1.75-3.5Z" fill="#000000" stroke="#000000" data-content-kind="drawio-edge-marker" data-source-id="yes"/>
-    <path id="drawio-yes-label-background" d="M210.442 187.4h19.116v15.2h-19.116Z" fill="#FFFFFF" data-content-kind="drawio-label-background" data-source-id="yes"/>
-    <text id="drawio-yes-label-0" x="220" y="198.3" text-anchor="middle" data-content-kind="drawio-label" data-source-id="yes"><tspan font-size="11" fill="#000000">yes</tspan></text>
-    <path id="drawio-no" d="M120 240v53.632" fill="none" stroke="#000000" stroke-linejoin="round" stroke-dasharray="3 3" data-content-kind="drawio-edge" data-source-id="no"/>
-    <path id="drawio-no-end-0" d="M120 298.882l-3.5-7 3.5 1.75 3.5-1.75Z" fill="#000000" stroke="#000000" data-content-kind="drawio-edge-marker" data-source-id="no"/>
-    <path id="drawio-no-label-background" d="M112.884 262.4h14.232v15.2h-14.232Z" fill="#FFFFFF" data-content-kind="drawio-label-background" data-source-id="no"/>
-    <text id="drawio-no-label-0" x="120" y="273.3" text-anchor="middle" data-content-kind="drawio-label" data-source-id="no"><tspan font-size="11" fill="#000000">no</tspan></text>
-    <path id="drawio-start" d="M120 100v43.632" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="start"/>
-    <path id="drawio-start-end-0" d="M120 148.882l-3.5-7 3.5 1.75 3.5-1.75Z" fill="#000000" stroke="#000000" data-content-kind="drawio-edge-marker" data-source-id="start"/>
-    <path id="drawio-record" d="M350 225v72.764" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="record"/>
-    <path id="drawio-record-end-0" d="M346.5 291.882l3.5 7 3.5-7" fill="none" stroke="#000000" data-content-kind="drawio-edge-marker" data-source-id="record"/>
-    <path id="drawio-record-label-background" d="M326.995 254.9h46.011v15.2h-46.011Z" fill="#FFFFFF" data-content-kind="drawio-label-background" data-source-id="record"/>
-    <text id="drawio-record-label-0" x="350" y="265.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="record"><tspan font-size="11" fill="#000000">warnings</tspan></text>
+    <path id="drawio-intake" d="M40 70a80 30 0 1 0 160 0 80 30 0 1 0-160 0Z" fill="#D5E8D4" stroke="#82B366" stroke-miterlimit="10" data-content-kind="drawio-shape" data-source-id="intake" data-semantic-role="ellipse"/>
+    <text id="drawio-intake-label-0" x="120" y="74.5" text-anchor="middle" data-content-kind="drawio-label" data-source-id="intake"><tspan fill="#000000">Upload document</tspan></text>
+    <path id="drawio-check" d="M120 150l60 45-60 45-60-45Z" fill="#FFF2CC" stroke="#D6B656" stroke-miterlimit="10" data-content-kind="drawio-shape" data-source-id="check" data-semantic-role="rhombus"/>
+    <text id="drawio-check-label-0" x="120" y="192" text-anchor="middle" data-content-kind="drawio-label" data-source-id="check"><tspan fill="#000000">Supported</tspan></text>
+    <text id="drawio-check-label-1" x="120" y="206.5" text-anchor="middle" data-content-kind="drawio-label" data-source-id="check"><tspan fill="#000000">format?</tspan></text>
+    <path id="drawio-convert-shadow" d="M269 165h162a9 9 0 0 1 9 9v42a9 9 0 0 1-9 9H269a9 9 0 0 1-9-9v-42a9 9 0 0 1 9-9Z" transform="translate(2 3)" fill="#000000" fill-opacity="0.25" stroke="#000000" stroke-opacity="0.25" stroke-miterlimit="10" data-content-kind="drawio-shadow"/>
+    <path id="drawio-convert" d="M269 165h162a9 9 0 0 1 9 9v42a9 9 0 0 1-9 9H269a9 9 0 0 1-9-9v-42a9 9 0 0 1 9-9Z" fill="#FFFFFF" stroke="#000000" stroke-miterlimit="10" data-content-kind="drawio-shape" data-source-id="convert" data-semantic-role="rectangle"/>
+    <text id="drawio-convert-label-0" x="350" y="199.5" text-anchor="middle" data-content-kind="drawio-label" data-source-id="convert"><tspan fill="#000000">Convert to SVG pages</tspan></text>
+    <path id="drawio-reject" d="M29 300h182a9 9 0 0 1 9 9v42a9 9 0 0 1-9 9H29a9 9 0 0 1-9-9v-42a9 9 0 0 1 9-9Z" fill="#F8CECC" stroke="#B85450" stroke-miterlimit="10" data-content-kind="drawio-shape" data-source-id="reject" data-semantic-role="rectangle"/>
+    <text id="drawio-reject-label-0" x="120" y="334.5" text-anchor="middle" data-content-kind="drawio-label" data-source-id="reject"><tspan fill="#000000">Report unsupported input</tspan></text>
+    <path id="drawio-store" d="M290 312a60 12 0 0 1 120 0v46a60 12 0 0 1-120 0Z" fill="#DAE8FC" stroke="#6C8EBF" stroke-miterlimit="10" data-content-kind="drawio-shape" data-source-id="store" data-semantic-role="cylinder"/>
+    <path id="drawio-store-detail-0" d="M410 312a60 12 0 0 1-120 0" fill="none" stroke="#6C8EBF" stroke-miterlimit="10" data-content-kind="drawio-shape-detail" data-source-id="store" data-semantic-role="cylinder"/>
+    <text id="drawio-store-label-0" x="350" y="339.5" text-anchor="middle" data-content-kind="drawio-label" data-source-id="store"><tspan fill="#000000">conversion.json</tspan></text>
+    <path id="drawio-yes" d="M180 195h73.632" fill="none" stroke="#000000" stroke-miterlimit="10" data-content-kind="drawio-edge" data-source-id="yes"/>
+    <path id="drawio-yes-end-0" d="M258.882 195l-7 3.5 1.75-3.5-1.75-3.5Z" fill="#000000" stroke="#000000" stroke-miterlimit="10" data-content-kind="drawio-edge-marker" data-source-id="yes"/>
+    <path id="drawio-yes-label-background" d="M211.942 189h17.116v13h-17.116Z" fill="#FFFFFF" data-content-kind="drawio-label-background" data-source-id="yes"/>
+    <text id="drawio-yes-label-0" x="220.5" y="199" text-anchor="middle" data-content-kind="drawio-label" data-source-id="yes"><tspan font-size="11" fill="#000000">yes</tspan></text>
+    <path id="drawio-no" d="M120 240v53.632" fill="none" stroke="#000000" stroke-miterlimit="10" stroke-dasharray="3 3" data-content-kind="drawio-edge" data-source-id="no"/>
+    <path id="drawio-no-end-0" d="M120 298.882l-3.5-7 3.5 1.75 3.5-1.75Z" fill="#000000" stroke="#000000" stroke-miterlimit="10" data-content-kind="drawio-edge-marker" data-source-id="no"/>
+    <path id="drawio-no-label-background" d="M114.384 264h12.232v13h-12.232Z" fill="#FFFFFF" data-content-kind="drawio-label-background" data-source-id="no"/>
+    <text id="drawio-no-label-0" x="120.5" y="274" text-anchor="middle" data-content-kind="drawio-label" data-source-id="no"><tspan font-size="11" fill="#000000">no</tspan></text>
+    <path id="drawio-start" d="M120 100v43.632" fill="none" stroke="#000000" stroke-miterlimit="10" data-content-kind="drawio-edge" data-source-id="start"/>
+    <path id="drawio-start-end-0" d="M120 148.882l-3.5-7 3.5 1.75 3.5-1.75Z" fill="#000000" stroke="#000000" stroke-miterlimit="10" data-content-kind="drawio-edge-marker" data-source-id="start"/>
+    <path id="drawio-record" d="M350 225v72.764" fill="none" stroke="#000000" stroke-miterlimit="10" data-content-kind="drawio-edge" data-source-id="record"/>
+    <path id="drawio-record-end-0" d="M346.5 291.882l3.5 7 3.5-7" fill="none" stroke="#000000" stroke-miterlimit="10" data-content-kind="drawio-edge-marker" data-source-id="record"/>
+    <path id="drawio-record-label-background" d="M328.495 257h44.011v13h-44.011Z" fill="#FFFFFF" data-content-kind="drawio-label-background" data-source-id="record"/>
+    <text id="drawio-record-label-0" x="350.5" y="267" text-anchor="middle" data-content-kind="drawio-label" data-source-id="record"><tspan font-size="11" fill="#000000">warnings</tspan></text>
   </g>
 </svg>
