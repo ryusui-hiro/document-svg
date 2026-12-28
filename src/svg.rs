@@ -984,6 +984,14 @@ fn write_node<W: Write>(
                     &number(run.baseline_shift, precision),
                     "0",
                 )?;
+                if !positioned && run.word_spacing.is_finite() {
+                    write_unless_default(
+                        output,
+                        "word-spacing",
+                        &number(run.word_spacing, precision),
+                        "0",
+                    )?;
+                }
                 if let Some(target_advance) = run
                     .target_advance
                     .filter(|value| value.is_finite() && *value > 0.0)

@@ -24,6 +24,8 @@ const DEFAULT_FONTS: &str = "Calibri, Arial, 'Hiragino Sans', 'Yu Gothic', sans-
 pub(super) struct Fonts {
     pub(super) latin: Option<String>,
     pub(super) east_asian: Option<String>,
+    /// The font of Arabic, Hebrew and other scripts.
+    pub(super) complex: Option<String>,
     /// `w:hint="eastAsia"`: the East Asian font draws the marks that both
     /// fonts have, such as “ and ….
     pub(super) prefers_east_asian: Option<bool>,
@@ -52,14 +54,9 @@ impl Fonts {
         let latin = named(b"asciiTheme", b"ascii").or_else(|| named(b"hAnsiTheme", b"hAnsi"));
         let east_asian = named(b"eastAsiaTheme", b"eastAsia");
         Self {
-            latin: latin.or_else(|| {
-                // A font for other scripts alone is better than none.
-                east_asian
-                    .is_none()
-                    .then(|| named(b"cstheme", b"cs"))
-                    .flatten()
-            }),
+            latin,
             east_asian,
+            complex: named(b"cstheme", b"cs"),
             prefers_east_asian: attribute(start, b"hint").map(|hint| hint == "eastAsia"),
         }
     }
@@ -70,6 +67,9 @@ impl Fonts {
         }
         if other.east_asian.is_some() {
             self.east_asian.clone_from(&other.east_asian);
+        }
+        if other.complex.is_some() {
+            self.complex.clone_from(&other.complex);
         }
         if other.prefers_east_asian.is_some() {
             self.prefers_east_asian = other.prefers_east_asian;
@@ -92,6 +92,7 @@ impl Fonts {
         Self {
             latin: name(&self.latin),
             east_asian: name(&self.east_asian),
+            complex: name(&self.complex),
             prefers_east_asian: self.prefers_east_asian,
         }
     }
@@ -109,7 +110,11 @@ impl Fonts {
     /// and others of its kind.
     pub(super) fn stack(&self) -> String {
         match (&self.latin, &self.east_asian) {
-            (None, None) => DEFAULT_FONTS.into(),
+            // A font for other scripts alone is better than none.
+            (None, None) => self
+                .complex
+                .as_deref()
+                .map_or_else(|| DEFAULT_FONTS.into(), with_fallback),
             (Some(latin), None) => with_fallback(latin),
             (None, Some(east_asian)) => with_fallback(east_asian),
             (Some(latin), Some(east_asian)) if latin.eq_ignore_ascii_case(east_asian) => {
@@ -261,8 +266,9 @@ pub(super) struct Run {
     pub(super) grid_space: f64,
     /// Punctuation next to punctuation in the run is set closer.
     pub(super) compressed: bool,
-    /// How much wider than its own width the run is set on its line.
-    pub(super) stretch: Option<f64>,
+    /// What a justified line adds to each of its spaces and, in Japanese, to
+    /// each character.
+    pub(super) gap: f64,
     /// The run is the number of this note.
     pub(super) note: Option<NoteReference>,
     vertical_alignment: VerticalAlignment,

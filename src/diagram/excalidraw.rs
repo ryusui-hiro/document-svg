@@ -335,8 +335,7 @@ pub(crate) fn convert(
                             glyph_x_offsets: Vec::new(),
                             target_advance: None,
                             underline: false,
-                            line_through: false,
-                        });
+                            line_through: false, ..TextRun::default() });
                     }
                     page.nodes.push(Node::Text {
                         id: node_id,

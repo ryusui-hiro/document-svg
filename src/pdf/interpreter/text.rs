@@ -451,8 +451,7 @@ impl Interpreter<'_, '_> {
                 target_advance: (target_advance.is_finite() && target_advance > 0.0)
                     .then_some(target_advance),
                 underline: false,
-                line_through: false,
-            }],
+                line_through: false, ..TextRun::default() }],
             anchor: TextAnchor::Start,
             transform,
             opacity: 1.0,

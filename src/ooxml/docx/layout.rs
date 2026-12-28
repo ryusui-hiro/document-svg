@@ -26,7 +26,6 @@ use crate::ir::{
     ClipPath, IDENTITY, LineCap, MaskDefinition, Matrix, Node, Page, Paint, SourceMeta, Stroke,
     TextAnchor, TilingPatternDefinition, compose,
 };
-use crate::ooxml::font_metrics::is_east_asian;
 use crate::ooxml::pptx::embedded::TextBoxPlace;
 use crate::ooxml::vertical_text::{
     HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical, turn_node,
@@ -1336,7 +1335,7 @@ impl Layout<'_> {
         let mut heights = Vec::new();
         let mut at = 0usize;
         loop {
-            let room = line_room(style, width, at == 0, self.settings.default_tab);
+            let room = line_room(style, width, at == 0, self.settings);
             let (line, next) = glyphs.line(at, &room);
             heights.push(self.line_size(&glyphs, &line, paragraph).0);
             let end = line.end;
@@ -1384,6 +1383,12 @@ impl Layout<'_> {
             below = below.max(height - ascent);
             size = size.max(run.font_size);
         }
+        // A multiple of the line spacing adds a share of the text's height, not
+        // of the picture's.
+        let extra = |text: f64| match spacing {
+            LineSpacing::Multiple(multiple) => text * (multiple - 1.0).max(0.0),
+            _ => 0.0,
+        };
         if above + below <= 0.0 {
             let run = glyphs.run_at(line).unwrap_or(&paragraph.mark);
             let (height, ascent) = run.line_height(false);
@@ -1391,7 +1396,7 @@ impl Layout<'_> {
             size = run.font_size;
             if object > height && !matches!(spacing, LineSpacing::Exact(_)) {
                 // A picture with a line to itself is as high as the line.
-                return (object, object);
+                return (object + extra(height), object);
             }
         }
         if object > above {
@@ -1400,7 +1405,7 @@ impl Layout<'_> {
             if let LineSpacing::Exact(_) = spacing {
                 return line_metrics(spacing, (above + below, above), size, None);
             }
-            return (object + below, object);
+            return (object + below + extra(above + below), object);
         }
         line_metrics(spacing, (above + below, above), size, self.grid(style))
     }
@@ -1698,14 +1703,14 @@ impl Layout<'_> {
         let mut at = at;
         loop {
             let (mut top, mut place) = (y, span);
-            let mut room = line_room(style, place.1, at == 0, self.settings.default_tab);
+            let mut room = line_room(style, place.1, at == 0, self.settings);
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
             if !self.exclusions.is_empty() {
                 let (free_y, free) = self.free_span(y, size.0, span);
                 if free_y != y || free != span {
                     (top, place) = (free_y, free);
-                    room = line_room(style, place.1, at == 0, self.settings.default_tab);
+                    room = line_room(style, place.1, at == 0, self.settings);
                     room.start += place.0 - span.0;
                     (line, next) = glyphs.line(at, &room);
                     size = self.line_size(glyphs, &line, paragraph);
@@ -1763,8 +1768,13 @@ impl Layout<'_> {
         if anchor == TextAnchor::Start && !style.right_to_left() {
             let room = width - first_indent;
             match style.justified {
-                Some(Justified::AllButLast) if planned.line.end == LineEnd::Full => {
-                    justify(&mut segments, room);
+                Some(Justified::AllButLast) => {
+                    let last = match planned.line.end {
+                        LineEnd::Full => false,
+                        LineEnd::Break => self.settings.loose_line_breaks,
+                        _ => true,
+                    };
+                    justify(&mut segments, left + width, last);
                 }
                 Some(Justified::All) => distribute(&mut segments, room),
                 _ => {}
@@ -1920,7 +1930,7 @@ impl Layout<'_> {
         let mut x = super::text::left_edge(segment);
         let mut boxes = Vec::<(f64, f64, Option<String>, Option<BorderLine>)>::new();
         for run in &segment.runs {
-            let width = run_width(run) * run.stretch.unwrap_or(1.0);
+            let width = run_width(run);
             let ground = run.look.background().map(str::to_owned);
             let border = run.look.border.clone().flatten();
             match boxes.last_mut() {

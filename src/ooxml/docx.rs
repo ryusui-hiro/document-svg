@@ -255,6 +255,9 @@ struct Settings {
     /// `<w:splitPgBreakAndParaMark>`: the mark of a paragraph that ends in a
     /// page break makes a line on the next page.
     break_before_mark: bool,
+    /// `<w:doNotExpandShiftReturn>`: a justified line that ends in a line
+    /// break is not spread.
+    loose_line_breaks: bool,
     /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
     /// the space before the next add up, where the larger one is enough.
     spacing_adds_up: bool,
@@ -273,6 +276,7 @@ impl Default for Settings {
             grid_in_tables: false,
             compressed_punctuation: false,
             break_before_mark: false,
+            loose_line_breaks: false,
             spacing_adds_up: false,
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
@@ -320,6 +324,9 @@ impl Settings {
                         }
                         b"splitPgBreakAndParaMark" => {
                             settings.break_before_mark = toggle_value(&start);
+                        }
+                        b"doNotExpandShiftReturn" => {
+                            settings.loose_line_breaks = toggle_value(&start);
                         }
                         b"doNotUseHTMLParagraphAutoSpacing" => {
                             settings.spacing_adds_up = toggle_value(&start);
