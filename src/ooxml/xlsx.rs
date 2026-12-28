@@ -14,6 +14,7 @@ use crate::ir::{
     TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, ChartSeries};
+use crate::ooxml::font_metrics::FontMetrics;
 use crate::ooxml::line_break::breaks_between;
 use crate::ooxml::pptx::theme_colors;
 use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill};
@@ -29,6 +30,7 @@ use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
+use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_line};
 use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::{
@@ -40,9 +42,6 @@ use crate::ooxml::{
 const SHIFT_JIS_CHARSET: i64 = 128;
 const DEFAULT_COLUMN_POINTS: f64 = 48.0;
 const DEFAULT_ROW_POINTS: f64 = 15.0;
-/// Line spacing of wrapped cell text, as a multiple of the font size. Excel's
-/// default row is 15 points for its 11-point font.
-const LINE_HEIGHT_FACTOR: f64 = 1.3;
 /// `textRotation="255"`: letters stacked top to bottom.
 const STACKED_TEXT: u16 = 255;
 /// Spacing of stacked letters, as a multiple of the font size.
@@ -90,12 +89,9 @@ fn cut_cell_text(text: &str) -> Option<&str> {
     Some(&text[..end])
 }
 
-fn text_width(text: &str, font_size: f64) -> f64 {
-    text.chars()
-        .map(|character| font_size * text_advance_factor(character))
-        .sum()
-}
 const MAX_RENDERED_CELLS: usize = 200_000;
+/// Merged cells with more cells along their edges take the lines of the first.
+const MAX_MERGE_EDGE: usize = 4_096;
 const MAX_CANVAS_POINTS: f64 = 200_000.0;
 /// Excel's sheet size, the furthest a drawing can reach.
 const MAX_DRAWING_COLUMNS: usize = 16_384;
@@ -255,6 +251,8 @@ fn convert_package<R: Read + Seek>(
         ));
     }
     let mut output_page_number = 0usize;
+    // Excel numbers the pages of a workbook through, sheet after sheet.
+    let mut next_page_number = 1i64;
     for (name, relationship_id) in &workbook.sheets {
         let is_chart_sheet = workbook_relationships
             .relationship_type(relationship_id)
@@ -371,6 +369,7 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 )));
             }
+            next_page_number = sheet.number_pages(next_page_number) + 1;
             let page = sheet.render_chart_sheet(output_page_number, &styles, &drawing_objects);
             warnings.extend(page.warnings.iter().cloned());
             sink.consume(page)?;
@@ -408,6 +407,7 @@ fn convert_package<R: Read + Seek>(
             options.max_xml_events,
         )?;
         fit_row_heights(&mut sheet, &styles)?;
+        sheet.measure_for_print(&styles, &mut drawing_objects);
         fill_sparklines(
             &mut sheet,
             &workbook,
@@ -443,6 +443,7 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 ))
             })?;
+        next_page_number = sheet.number_pages(next_page_number) + regions.len() as i64;
         // Built once per sheet: rebuilding it for every printed page made a
         // sheet of many merged ranges cost pages x merges.
         let index = SheetIndex::new(&sheet)?;
@@ -510,7 +511,9 @@ fn convert_package<R: Read + Seek>(
                     font_size: font.size,
                 },
                 output_page_number + 1,
-                wrap_cell_text,
+                |text, size, width| {
+                    wrap_cell_text(text, FontMetrics::of(&font.family), size, width)
+                },
             );
             for page in pages {
                 output_page_number += 1;
@@ -532,11 +535,11 @@ fn convert_package<R: Read + Seek>(
 /// `width`: after a space or between Japanese characters, but not before a
 /// closing mark such as 。 or 」. A word longer than the whole width is broken
 /// between characters.
-fn wrap_cell_text(text: &str, font_size: f64, width: f64) -> Vec<String> {
+fn wrap_cell_text(text: &str, metrics: FontMetrics, font_size: f64, width: f64) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
         let characters = paragraph.chars().collect::<Vec<_>>();
-        let advance = |character: char| font_size * text_advance_factor(character);
+        let advance = |character: char| font_size * metrics.advance(character);
         let line = |range: std::ops::Range<usize>| characters[range].iter().collect::<String>();
         let (mut start, mut used) = (0usize, 0.0f64);
         let mut chance = None;
@@ -600,15 +603,15 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
         }
         let style = styles.cell_style(cell.style_id);
         let font = styles.font(style.font_id);
-        let line_height = font.size * LINE_HEIGHT_FACTOR;
+        let line_height = font.size * screen_line(&font.family, font.size);
         let height = if let Some(angle) = text_angle(style.rotation) {
-            rotated_box(text_width(&cell.value, font.size), line_height, angle).1 + 4.0
+            rotated_box(font.width(&cell.value), line_height, angle).1 + 4.0
         } else if style.rotation == STACKED_TEXT {
             font.size * STACKED_LINE_FACTOR * cell.value.chars().count() as f64 + 4.0
         } else if style.wrap_text {
             let indent = f64::from(style.indent) * 3.0 * font.size * text_advance_factor(' ');
             let width = (sheet.column_width(*column) - 6.0 - indent).max(font.size);
-            line_height * wrap_cell_text(&cell.value, font.size, width).len() as f64
+            line_height * wrap_cell_text(&cell.value, font.metrics(), font.size, width).len() as f64
         } else if font.size <= normal_size {
             // The default height has room for a line of the normal font.
             continue;
@@ -1534,6 +1537,24 @@ struct FontStyle {
     italic: bool,
     underline: bool,
     strike: bool,
+}
+
+impl FontStyle {
+    fn metrics(&self) -> FontMetrics {
+        FontMetrics::of(&self.family).bold(self.bold)
+    }
+
+    /// The width of `text` on one line, in points.
+    fn width(&self, text: &str) -> f64 {
+        self.metrics().width(text) * self.size
+    }
+
+    /// The width to give `text` where the font is one that others stand in
+    /// for with other widths.
+    fn target_advance(&self, text: &str) -> Option<f64> {
+        (self.metrics().is_particular() && text.chars().any(|c| !c.is_whitespace()))
+            .then(|| self.width(text))
+    }
 }
 
 impl Default for FontStyle {
@@ -3316,6 +3337,11 @@ struct Sheet {
     /// `<sheetFormatPr>`: columns and rows that name no size of their own.
     default_column_width: f64,
     default_row_height: f64,
+    /// Column widths as the file has them, in digits of the normal font.
+    column_digits: HashMap<usize, f64>,
+    default_column_digits: Option<f64>,
+    /// Whether the row heights are those Excel prints, not those of the file.
+    has_printed_rows: bool,
     /// Whether Excel itself wrote the row heights: 2010 and later mark the
     /// sheet's default with the descent of its font (`x14ac:dyDescent`).
     heights_are_stored: bool,
@@ -3375,6 +3401,8 @@ struct PrintSetup {
     scale: f64,
     center_horizontal: bool,
     center_vertical: bool,
+    /// Whether Excel prints the gridlines.
+    grid_lines: bool,
     /// `cellComments="atEnd"`: the sheet's comments are listed on pages of
     /// their own after it.
     comments_at_end: bool,
@@ -3400,6 +3428,7 @@ impl Default for PrintSetup {
             scale: 1.0,
             center_horizontal: false,
             center_vertical: false,
+            grid_lines: false,
             comments_at_end: false,
         }
     }
@@ -3430,6 +3459,9 @@ fn parse_sheet(
         digit_width: styles.digit_width(),
         default_column_width: default_column_points(styles.digit_width()),
         default_row_height: DEFAULT_ROW_POINTS,
+        column_digits: HashMap::new(),
+        default_column_digits: None,
+        has_printed_rows: false,
         heights_are_stored: false,
         sparklines: Vec::new(),
         merges: Vec::new(),
@@ -6035,6 +6067,8 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                         .is_some_and(|value| value == "1" || value == "true");
                     setup.center_vertical = attribute(&start, b"verticalCentered")
                         .is_some_and(|value| value == "1" || value == "true");
+                    setup.grid_lines = attribute(&start, b"gridLines")
+                        .is_some_and(|value| value == "1" || value == "true");
                 }
                 _ => {}
             },
@@ -6261,6 +6295,7 @@ fn apply_sheet_format(start: &quick_xml::events::BytesStart<'_>, sheet: &mut She
     };
     if let Some(width) = positive(b"defaultColWidth") {
         sheet.default_column_width = column_width_to_points(width.min(255.0), sheet.digit_width);
+        sheet.default_column_digits = Some(width.min(255.0));
     }
     if let Some(height) = positive(b"defaultRowHeight") {
         sheet.default_row_height = height.min(409.5);
@@ -6280,14 +6315,16 @@ fn apply_row(start: &quick_xml::events::BytesStart<'_>, row: usize, sheet: &mut 
 fn apply_column(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
     let minimum = parse_i64(attribute(start, b"min"), 1).max(1) as usize;
     let maximum = parse_i64(attribute(start, b"max"), minimum as i64).max(minimum as i64) as usize;
-    let width = attribute(start, b"width")
-        .and_then(|value| value.parse::<f64>().ok())
-        .map_or(sheet.default_column_width, |width| {
-            column_width_to_points(width, sheet.digit_width)
-        });
+    let digits = attribute(start, b"width").and_then(|value| value.parse::<f64>().ok());
+    let width = digits.map_or(sheet.default_column_width, |width| {
+        column_width_to_points(width, sheet.digit_width)
+    });
     let hidden = attribute(start, b"hidden").is_some_and(|value| value == "1" || value == "true");
     for column in minimum..=maximum.min(16_384) {
         sheet.column_widths.insert(column, width);
+        if let Some(digits) = digits.filter(|digits| (0.0..=255.0).contains(digits)) {
+            sheet.column_digits.insert(column, digits);
+        }
         if hidden {
             sheet.hidden_columns.insert(column);
         }
@@ -6673,6 +6710,86 @@ struct MergeContinuation {
 }
 
 impl Sheet {
+    /// The number `&P` prints on the first page, `next` where the sheet has
+    /// none of its own. A sheet that also prints how many pages there are
+    /// counts its own, since those of the workbook are not known yet.
+    fn number_pages(&mut self, next: i64) -> i64 {
+        let next = if self.header_footer.counts_pages() {
+            1
+        } else {
+            next
+        };
+        *self.print_setup.first_page_number.get_or_insert(next)
+    }
+
+    /// Give columns, rows and drawings the size Excel prints them in.
+    fn measure_for_print(&mut self, styles: &Styles, drawings: &mut [DrawingObject]) {
+        if !self.print_setup.enabled {
+            return;
+        }
+        let font = styles.font(0);
+        let heights = self.row_heights.values().copied();
+        let measure = measure(&font.family, font.size, self.default_row_height, heights);
+        let columns = measure.digit / (self.digit_width * 0.75);
+        self.default_column_width = self
+            .default_column_digits
+            .map_or(self.default_column_width * columns, |digits| {
+                digits * measure.digit
+            });
+        for (column, width) in &mut self.column_widths {
+            *width = self
+                .column_digits
+                .get(column)
+                .map_or(*width * columns, |digits| digits * measure.digit);
+        }
+        let rows = measure.rows.unwrap_or(1.0);
+        self.has_printed_rows = measure.rows.is_some();
+        self.default_row_height *= rows;
+        for height in self.row_heights.values_mut() {
+            *height *= rows;
+        }
+        for drawing in drawings.iter_mut() {
+            drawing.anchor.stretch(columns, rows);
+        }
+        if self.has_printed_rows {
+            self.fit_to_dots(drawings);
+        }
+    }
+
+    /// Make columns and rows whole dots of the printer at the print scale, as
+    /// Excel does; it cuts a row to whole dots before it scales it.
+    fn fit_to_dots(&mut self, drawings: &[DrawingObject]) {
+        let (row, column) = self.drawing_extent(drawings);
+        let area = self.print_areas.first().copied().unwrap_or(MergeRange {
+            start_row: 1,
+            start_column: 1,
+            end_row: MAX_SHEET_ROW,
+            end_column: MAX_SHEET_COLUMN,
+        });
+        let end_row = area.end_row.min(self.max_row.max(row).max(area.start_row));
+        let end_column = area
+            .end_column
+            .min(self.max_column.max(column).max(area.start_column));
+        let scale = self.print_scale(
+            (area.start_column..=end_column)
+                .map(|index| self.column_width(index))
+                .sum(),
+            (area.start_row..=end_row)
+                .map(|index| self.row_height(index))
+                .sum(),
+        );
+        let dots = PRINTER_DOT / scale;
+        let round = |size: &mut f64| *size = (*size / dots + 1e-6).round() * dots;
+        let whole = |size: &mut f64| {
+            *size = (*size / PRINTER_DOT + 1e-6).floor() * PRINTER_DOT;
+            round(size);
+        };
+        round(&mut self.default_column_width);
+        self.column_widths.values_mut().for_each(round);
+        whole(&mut self.default_row_height);
+        self.row_heights.values_mut().for_each(whole);
+    }
+
     fn column_width(&self, column: usize) -> f64 {
         if self.hidden_columns.contains(&column) {
             0.0
@@ -6835,7 +6952,15 @@ impl Sheet {
         if tall > 0 {
             scale = scale.min(tall as f64 * printable_height / area_height.max(1.0));
         }
-        scale.clamp(0.1, 1.0)
+        // Excel fits in whole per cent.
+        let scale = ((scale * 100.0 + 0.01).floor() / 100.0).clamp(0.1, 1.0);
+        // It also writes down the scale it came to, which can be a little
+        // smaller, since it rounds every column to whole dots.
+        let written = self.print_setup.scale;
+        if written < scale && written > scale * 0.95 {
+            return written;
+        }
+        scale
     }
 
     /// Decide how a sheet is split into pages.
@@ -6882,6 +7007,7 @@ impl Sheet {
     /// here.
     fn one_page_shrink(&self, start_row: usize, end_row: usize, page_points: f64) -> f64 {
         let laid_out = self.print_setup.enabled
+            && !self.has_printed_rows
             && (!self.print_areas.is_empty()
                 || !self.row_breaks.is_empty()
                 || self.fit_pages().is_some());
@@ -7353,7 +7479,21 @@ impl Sheet {
             }
             let place = [x, y, cell_width, cell_height];
             let border = styles.border(style.border_id);
-            border.draw(&mut page, (*row, *column), place);
+            let edge = end_row - row + end_column - column;
+            if (1..=MAX_MERGE_EDGE).contains(&edge) {
+                border.draw_merged(
+                    &mut page,
+                    (*row, *column),
+                    &column_positions[*column..=end_column + 1],
+                    &row_positions[*row..=end_row + 1],
+                    |row, column| {
+                        let cell = self.cells.get(&(row, column))?;
+                        Some(styles.border(styles.cell_style(cell.style_id).border_id))
+                    },
+                );
+            } else {
+                border.draw(&mut page, (*row, *column), place);
+            }
             if let Some(border) = &conditional.border {
                 border.draw(&mut page, (*row, *column), place);
             }
@@ -7478,7 +7618,7 @@ impl Sheet {
                             },
                         )
                     } else {
-                        text_width(&cell.value, font.size)
+                        font.width(&cell.value)
                     };
                     if needed > available && available > 0.0 {
                         font.size = (font.size * available / needed).max(1.0);
@@ -7538,6 +7678,7 @@ impl Sheet {
                 } else if style.wrap_text && angle.is_none() && !numeric {
                     wrap_cell_text(
                         &cell.value,
+                        font.metrics(),
                         font.size,
                         (text_box_width - 6.0 - indent).max(font.size),
                     )
@@ -7547,8 +7688,10 @@ impl Sheet {
                 let line_height = font.size
                     * if stacked {
                         STACKED_LINE_FACTOR
+                    } else if self.print_setup.enabled {
+                        paper_line(&font.family, font.size)
                     } else {
-                        LINE_HEIGHT_FACTOR
+                        screen_line(&font.family, font.size)
                     };
                 let block_height = line_height * lines.len() as f64;
                 let block_top = match style.vertical {
@@ -7576,7 +7719,7 @@ impl Sheet {
                     // A number that fits by Excel's measure is never cut,
                     // even where the viewer's font is a little wider.
                     let spare = if numeric && !style.shrink_to_fit && style.rotation == 0 {
-                        (text_width(shown, font.size) + 6.0 + indent - cell_width).max(0.0)
+                        (font.width(shown) + 6.0 + indent - cell_width).max(0.0)
                     } else {
                         0.0
                     };
@@ -7586,13 +7729,7 @@ impl Sheet {
                         TextAnchor::End => (x - spare, x + cell_width),
                     }
                 } else {
-                    let text_width = indent
-                        + 6.0
-                        + cell
-                            .value
-                            .chars()
-                            .map(|character| font.size * text_advance_factor(character))
-                            .sum::<f64>();
+                    let text_width = indent + 6.0 + font.width(&cell.value);
                     let free = |neighbour: usize| {
                         !hidden_by_merge.contains(&(*row, neighbour))
                             && !index.merged(*row, neighbour)
@@ -7643,7 +7780,7 @@ impl Sheet {
                 // puts it. Stacked letters are centred on one column.
                 let placements = if let Some(angle) = angle {
                     let (box_width, box_height) =
-                        rotated_box(text_width(&cell.value, font.size), line_height, angle);
+                        rotated_box(font.width(&cell.value), line_height, angle);
                     let cx = match anchor {
                         TextAnchor::Start => x + 3.0 + indent + icon_width + box_width / 2.0,
                         TextAnchor::Middle => x + cell_width / 2.0,
@@ -7702,6 +7839,7 @@ impl Sheet {
                             && runs.iter().map(|run| run.text.as_str()).collect::<String>() == *line
                     });
                     let plain_run = |text: String| TextRun {
+                        target_advance: font.target_advance(&text),
                         text,
                         font_family: font.family.clone(),
                         font_size: font.size,
@@ -7710,7 +7848,6 @@ impl Sheet {
                         fill: Paint::solid(cell_color),
                         baseline_shift: 0.0,
                         glyph_x_offsets: Vec::new(),
-                        target_advance: None,
                         underline: font.underline,
                         line_through: font.strike,
                     };
@@ -7726,6 +7863,16 @@ impl Sheet {
                             .iter()
                             .take(MAX_CELL_TEXT_PIECES)
                             .map(|run| TextRun {
+                                target_advance: FontStyle {
+                                    family: run
+                                        .family
+                                        .clone()
+                                        .unwrap_or_else(|| font.family.clone()),
+                                    size: run.size.map_or(font.size, |size| size * font_scale),
+                                    bold: run.bold.unwrap_or(font.bold),
+                                    ..FontStyle::default()
+                                }
+                                .target_advance(&run.text),
                                 text: run.text.clone(),
                                 font_family: run
                                     .family
@@ -7737,7 +7884,6 @@ impl Sheet {
                                 fill: Paint::solid(run.color.as_deref().unwrap_or(cell_color)),
                                 baseline_shift: 0.0,
                                 glyph_x_offsets: Vec::new(),
-                                target_advance: None,
                                 underline: run.underline.unwrap_or(font.underline),
                                 line_through: run.strike.unwrap_or(font.strike),
                             })
@@ -7926,11 +8072,16 @@ impl Sheet {
                 fmt(width)
             ));
         }
-        // A sheet that hides its grid keeps the grid's path unstroked, as
+        let shows_grid = if self.print_setup.enabled {
+            self.print_setup.grid_lines
+        } else {
+            self.show_grid_lines
+        };
+        // A sheet that hides its grid, or is printed without, keeps the grid's path unstroked, as
         // `hidden-grid` rather than `grid`: it draws nothing but still
         // records the columns and rows, which `reverse` reads back.
         let grid_stroke = Stroke {
-            paint: if self.show_grid_lines {
+            paint: if shows_grid {
                 Paint::solid(grid_color)
             } else {
                 Paint::None
@@ -7950,12 +8101,7 @@ impl Sheet {
                 transform: IDENTITY,
                 clip_id: None,
                 meta: SourceMeta {
-                    kind: if self.show_grid_lines {
-                        "grid"
-                    } else {
-                        "hidden-grid"
-                    }
-                    .into(),
+                    kind: if shows_grid { "grid" } else { "hidden-grid" }.into(),
                     source_id: self.name.clone(),
                     ..SourceMeta::default()
                 },

@@ -107,6 +107,47 @@ impl DrawingAnchor {
     /// `column_positions[c]` is the left edge of 1-based column `c`, as in
     /// the worksheet renderer. A marker's 0-based column `n` therefore sits at
     /// `column_positions[n + 1]`.
+    /// Follow cells that are made `columns` times as wide and `rows` times as
+    /// high.
+    pub fn stretch(&mut self, columns: f64, rows: f64) {
+        let marker = |marker: &mut DrawingMarker| {
+            marker.column_offset *= columns;
+            marker.row_offset *= rows;
+        };
+        match &mut self.placement {
+            AnchorPlacement::TwoCell { from, to } => {
+                marker(from);
+                marker(to);
+            }
+            AnchorPlacement::OneCell {
+                from,
+                width,
+                height,
+            } => {
+                marker(from);
+                *width *= columns;
+                *height *= rows;
+            }
+            AnchorPlacement::Absolute {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                *x *= columns;
+                *y *= rows;
+                *width *= columns;
+                *height *= rows;
+            }
+        }
+        if let Some(frame) = &mut self.frame {
+            frame[0] *= columns;
+            frame[1] *= rows;
+            frame[2] *= columns;
+            frame[3] *= rows;
+        }
+    }
+
     pub fn rectangle(&self, column_positions: &[f64], row_positions: &[f64]) -> [f64; 4] {
         let corner = |marker: &DrawingMarker| {
             let column = (marker.column + 1).min(column_positions.len().saturating_sub(1));
@@ -705,6 +746,13 @@ fn handle_start(
     theme: &HashMap<String, String>,
     has_children: bool,
 ) {
+    // Office keeps the fill and the line that a shape does not show beside it.
+    if stack
+        .iter()
+        .any(|item| matches!(item.as_str(), "hiddenFill" | "hiddenLine" | "hiddenEffects"))
+    {
+        return;
+    }
     let parent = stack.last().map(String::as_str).unwrap_or_default();
     match name {
         "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor" => {
