@@ -229,7 +229,7 @@ impl Glyphs {
                 chance = Some((index, index));
                 continue;
             }
-            if glyph.character.is_whitespace() {
+            if is_space(glyph.character) {
                 // Spaces at the end of a line take no room.
                 cursor += glyph.width;
                 index += 1;
@@ -238,7 +238,7 @@ impl Glyphs {
             }
             if index > from {
                 let before = self.list[index - 1].character;
-                if !before.is_whitespace()
+                if !is_space(before)
                     && (breaks_between(before, glyph.character)
                         || before == OBJECT
                         || glyph.character == OBJECT
@@ -298,7 +298,7 @@ impl Glyphs {
         let word_end = (index + 1..self.list.len())
             .find(|&next| {
                 let (before, after) = (self.list[next - 1].character, self.list[next].character);
-                after.is_whitespace()
+                is_space(after)
                     || matches!(after, PAGE_BREAK | COLUMN_BREAK | OBJECT)
                     || breaks_between(before, after)
             })
@@ -363,7 +363,7 @@ impl Glyphs {
         let mut start = line.range.start;
         if matches!(line.end, LineEnd::Full) {
             while let Some((last, rest)) = glyphs.split_last()
-                && last.character.is_whitespace()
+                && is_space(last.character)
                 && !is_tab(last.character)
             {
                 glyphs = rest;
@@ -474,6 +474,11 @@ fn has_seam(run: &Run) -> bool {
         .chars()
         .zip(run.text.chars().skip(1))
         .any(|(before, after)| stand_apart(before, after, run.apart))
+}
+
+/// Space that a line may end at.
+fn is_space(character: char) -> bool {
+    character.is_whitespace() && !matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}')
 }
 
 fn is_tab(character: char) -> bool {
@@ -919,7 +924,13 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
             || run.compressed
             || run.seam != 0.0
             || has_seam(run)
-            || (run.gap != 0.0 && run.text.chars().any(is_east_asian))
+            // `word-spacing` would widen no-break spaces too, which Word
+            // leaves as they are.
+            || (run.gap != 0.0
+                && run
+                    .text
+                    .chars()
+                    .any(|character| is_east_asian(character) || character == '\u{a0}'))
     });
     if !spaced {
         let runs = segment
