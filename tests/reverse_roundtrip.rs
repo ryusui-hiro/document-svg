@@ -309,8 +309,10 @@ fn drawio_into_docx_stays_close_to_the_original() {
 
 #[test]
 fn pptx_into_xlsx_stays_close_to_the_original() {
-    // Measured: 1.53 and 0.47. Before, each slide was one picture on a sheet.
-    assert_round_trip_to("sample.pptx", "xlsx", 2.5, 3.0);
+    // Measured: 5.56 and 5.69, with every line within a quarter of a point of
+    // where it was: a sheet's grid is in Excel's pixels, which are not those
+    // of the slide on paper, so that edges fall between two pixels.
+    assert_round_trip_to("sample.pptx", "xlsx", 6.5, 7.0);
 }
 
 #[test]
@@ -321,15 +323,15 @@ fn pdf_into_xlsx_stays_close_to_the_original() {
 
 #[test]
 fn drawio_into_xlsx_stays_close_to_the_original() {
-    // Measured: 0.08, 1.17 and 0.62.
-    assert_round_trip_to("sample.drawio", "xlsx", 1.5, 2.0);
+    // Measured: 1.75, 1.66 and 3.32.
+    assert_round_trip_to("sample.drawio", "xlsx", 3.0, 4.0);
 }
 
 #[test]
 fn docx_into_xlsx_stays_close_to_the_original() {
-    // Measured: 3.42 and 2.82: two pages of small text, each line moved by
+    // Measured: 6.60 and 5.44: two pages of small text, each line moved by
     // up to half a pixel.
-    assert_round_trip_to("sample.docx", "xlsx", 4.0, 4.5);
+    assert_round_trip_to("sample.docx", "xlsx", 7.0, 7.5);
 }
 
 // Into draw.io from formats that are not draw.io. The reader crops the page

@@ -533,7 +533,7 @@ fn rebuilds_pages_that_are_not_worksheets_as_cells_and_drawings_in_xlsx() {
     // The sheet prints as the page: paper its size, the whole grid.
     assert!(sheet.contains(r#"<pageSetUpPr fitToPage="1"/>"#), "{sheet}");
     assert!(
-        sheet.contains(r#"paperWidth="300.00pt" paperHeight="399.75pt""#),
+        sheet.contains(r#"paperWidth="300.00pt" paperHeight="400.00pt""#),
         "{sheet}"
     );
     assert!(sheet.contains(r#"orientation="landscape""#), "{sheet}");
@@ -564,7 +564,7 @@ fn rebuilds_pages_that_are_not_worksheets_as_cells_and_drawings_in_xlsx() {
     let back = temporary.path().join("back");
     convert_path(&output, &back, &ConvertOptions::default()).unwrap();
     let rebuilt = fs::read_to_string(back.join("page-0001.svg")).unwrap();
-    assert!(rebuilt.contains(r#"viewBox="0 0 399.75 300""#), "{rebuilt}");
+    assert!(rebuilt.contains(r#"viewBox="0 0 400 300""#), "{rebuilt}");
     let rebuilt = text_points(&rebuilt);
     for (text, x, y) in text_points(&report_page()) {
         let (_, bx, by) = rebuilt
@@ -1953,7 +1953,8 @@ fn splits_a_tall_page_over_rows_excel_can_hold_and_hides_the_grid() {
         .map(|height| height.parse::<f64>().unwrap())
         .collect::<Vec<_>>();
     assert!(heights.iter().all(|height| *height <= 409.0), "{heights:?}");
-    let total = heights.iter().sum::<f64>();
+    // Excel prints rows at 0.96 of their height in a workbook in Calibri.
+    let total = heights.iter().sum::<f64>() * 0.96;
     assert!((total - 1200.0).abs() < 2.0, "{total} {heights:?}");
 
     // Read back, the page is as tall as it was and draws no grid.

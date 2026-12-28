@@ -1,23 +1,25 @@
-//! Shapes of a Word document (`wps:wsp`, `wpg:wgp`, `wpc:wpc`), drawn as a
-//! slide's are. Their text is Word's own, `w:txbxContent`: the Word reader
+//! Shapes of an Excel sheet (`xdr:sp`, `xdr:cxnSp`) and of a Word document
+//! (`wps:wsp`, `wpg:wgp`, `wpc:wpc`), drawn as a slide's are. The text of the latter is Word's own, `w:txbxContent`: the Word reader
 //! takes it out, leaves an empty element in its place and lays it out where
 //! [`text_box_place`] says the shape has room for it.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
-use quick_xml::events::BytesStart;
+use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
 use serde::{Deserialize, Serialize};
 
-use super::{PresentationTextStyles, Shape, parse_slide};
+use super::{PptxTextStyle, PresentationTextStyles, Shape, parse_slide};
 use crate::error::Result;
 use crate::ir::{Matrix, Node, Page, Paint, SourceMeta};
 use crate::ooxml::pptx::theme::Theme;
-use crate::ooxml::{Relationships, ZipPackage, attribute};
+use crate::ooxml::{Relationships, ZipPackage, attribute, local_name};
 
 /// Stands in a shape for the text the Word reader took out of it.
 pub(crate) const TEXT_BOX_ELEMENT: &str = "docsvgTextBox";
 
+const EMU_PER_POINT: f64 = 12_700.0;
 const PLACE_KIND: &str = "docsvg-text-box-place";
 
 /// A Word shape is read under the name of a slide's.
@@ -127,4 +129,123 @@ pub(crate) fn draw_shapes(
         &PresentationTextStyles::default(),
         &mut Vec::new(),
     )
+}
+
+/// Draws one shape or connector of an Excel sheet in `[x, y, width, height]`,
+/// the box it has before it is turned, in points. `None` for one that has no
+/// `spPr` to say what it looks like.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_sheet_shape(
+    xml: &[u8],
+    place: [f64; 4],
+    theme: &Theme,
+    relationships: &Relationships,
+    part: &str,
+    package: &mut ZipPackage<impl Read + Seek>,
+    max_events: usize,
+    id_namespace: &str,
+) -> Result<Option<Page>> {
+    let Some(xml) = placed(xml, place, max_events)? else {
+        return Ok(None);
+    };
+    // Text that names no size is as large as the cells' in a new workbook.
+    let text = PresentationTextStyles {
+        other: vec![PptxTextStyle {
+            font_size: 11.0,
+            ..PptxTextStyle::default()
+        }],
+        ..PresentationTextStyles::default()
+    };
+    let [x, y, width, height] = place;
+    parse_slide(
+        &xml,
+        1,
+        (x + width).max(1.0),
+        (y + height).max(1.0),
+        theme,
+        relationships,
+        part,
+        package,
+        max_events,
+        id_namespace,
+        &HashMap::new(),
+        &text,
+        &mut Vec::new(),
+    )
+    .map(Some)
+}
+
+/// The shape with its own `a:off` and `a:ext` made those of `place`: on a
+/// sheet the cells say where it is.
+fn placed(
+    xml: &[u8],
+    [x, y, width, height]: [f64; 4],
+    max_events: usize,
+) -> Result<Option<Vec<u8>>> {
+    let emu = |points: f64| (points * EMU_PER_POINT).round();
+    let offset = format!("off x=\"{}\" y=\"{}\"", emu(x), emu(y));
+    let extent = format!("ext cx=\"{}\" cy=\"{}\"", emu(width), emu(height));
+    let mut reader = Reader::from_reader(xml);
+    let mut stack = Vec::<Vec<u8>>::new();
+    let mut result = Vec::with_capacity(xml.len() + 128);
+    let mut copied = 0;
+    let mut done = false;
+    let mut buffer = Vec::new();
+    for _ in 0..max_events {
+        let from = reader.buffer_position() as usize;
+        let event = reader.read_event_into(&mut buffer)?;
+        let to = reader.buffer_position() as usize;
+        let (start, empty) = match event {
+            Event::Start(start) => (start, false),
+            Event::Empty(start) => (start, true),
+            Event::End(_) => {
+                stack.pop();
+                continue;
+            }
+            Event::Eof => break,
+            _ => continue,
+        };
+        let name = start.name();
+        let name = local_name(name.as_ref()).to_vec();
+        let parent = stack.last().map(Vec::as_slice).unwrap_or_default();
+        let close = if empty { "/" } else { "" };
+        match (parent, name.as_slice()) {
+            // Without a transform, one goes first in the properties.
+            (b"sp" | b"cxnSp", b"spPr") if !empty => {
+                let mut ahead = xml[to..]
+                    .iter()
+                    .skip_while(|byte| byte.is_ascii_whitespace());
+                let tag = ahead
+                    .by_ref()
+                    .take_while(|byte| !matches!(**byte, b'>' | b' ' | b'/'))
+                    .copied()
+                    .collect::<Vec<_>>();
+                if !tag.ends_with(b"xfrm") {
+                    result.extend_from_slice(&xml[copied..to]);
+                    result.extend_from_slice(
+                        format!("<xfrm><{offset}/><{extent}/></xfrm>").as_bytes(),
+                    );
+                    copied = to;
+                }
+                done = true;
+            }
+            (b"xfrm", b"off") if stack.len() == 3 => {
+                result.extend_from_slice(&xml[copied..from]);
+                result.extend_from_slice(format!("<{offset}{close}>").as_bytes());
+                copied = to;
+            }
+            (b"xfrm", b"ext") if stack.len() == 3 => {
+                result.extend_from_slice(&xml[copied..from]);
+                result.extend_from_slice(format!("<{extent}{close}>").as_bytes());
+                copied = to;
+            }
+            _ => {}
+        }
+        if !empty {
+            stack.push(name);
+        }
+        buffer.clear();
+    }
+    result.extend_from_slice(&xml[copied..]);
+    Ok(done.then_some(result))
 }

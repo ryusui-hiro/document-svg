@@ -48,8 +48,8 @@ use table::parse_pptx_table_frames;
 use table_style::TableStyles;
 use text::{Bullet, CellText, Run, TextFrame, draw_text, lay_out_text};
 use text_rect::text_rectangle;
+pub(crate) use theme::Theme;
 use theme::parse_master_text_styles;
-pub(crate) use theme::{Theme, theme_colors};
 
 const EMU_PER_POINT: f64 = 12_700.0;
 const DEFAULT_SLIDE_WIDTH: f64 = 720.0;
@@ -804,6 +804,8 @@ struct CustomGeometryPath {
     /// The size of the path's own coordinates; 0 when it names none.
     width: f64,
     height: f64,
+    /// `fill="none"`: drawn as a line only.
+    unfilled: bool,
     commands: Vec<CustomGeometryCommand>,
 }
 
@@ -820,6 +822,25 @@ enum CustomGeometryCommand {
         sweep_angle: String,
     },
     Close,
+}
+
+/// The outline of a preset shape in the box `[x, y, width, height]`, or
+/// `None` for one that is not known.
+pub(super) fn preset_outline(
+    preset: &str,
+    adjustments: &HashMap<String, f64>,
+    [x, y, width, height]: [f64; 4],
+) -> Option<String> {
+    let (path, known) = preset_path(&Shape {
+        preset: preset.to_owned(),
+        preset_adjustments: adjustments.clone(),
+        x,
+        y,
+        width,
+        height,
+        ..Shape::default()
+    });
+    known.then_some(path)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2026,6 +2047,7 @@ fn apply_start(
                     height: attribute(start, b"h")
                         .and_then(|value| value.parse().ok())
                         .unwrap_or(0.0),
+                    unfilled: attribute(start, b"fill").as_deref() == Some("none"),
                     commands: Vec::new(),
                 });
             }
@@ -3972,6 +3994,12 @@ fn append_shape(
                 shape.picture_relationship_id
             ));
         }
+    }
+    if shape.custom_geometry
+        && !shape.custom_paths.is_empty()
+        && shape.custom_paths.iter().all(|path| path.unfilled)
+    {
+        shape.fill = Paint::None;
     }
     if matches!(shape.fill, Paint::None)
         && matches!(shape.stroke.paint, Paint::None)

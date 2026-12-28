@@ -832,6 +832,7 @@ pub(super) fn defined_preset_path(shape: &Shape) -> Option<String> {
 
 fn parse_path(source: &str) -> Vec<CustomGeometryPath> {
     let mut path = CustomGeometryPath {
+        unfilled: false,
         width: 0.0,
         height: 0.0,
         commands: Vec::new(),

@@ -124,8 +124,10 @@ fn renders_every_visible_sheet_in_workbook_order() {
         titles,
         [
             "Summary",
-            "Pictures (1/2)",
-            "Pictures (2/2)",
+            "Pictures (1/4)",
+            "Pictures (2/4)",
+            "Pictures (3/4)",
+            "Pictures (4/4)",
             "Revenue",
             "Gallery"
         ]
@@ -140,12 +142,15 @@ fn each_sheet_keeps_its_own_print_setup() {
         .iter()
         .map(|page| (page.width_points.round(), page.height_points.round()))
         .collect::<Vec<_>>();
-    // A4 landscape, Letter portrait (two pages), the chart sheet's Letter
-    // landscape, A4 portrait.
+    // A4 landscape, Letter portrait (four pages: Excel prints its default
+    // columns 51.6 points wide, so that ten do not fit), the chart sheet's
+    // Letter landscape, A4 portrait.
     assert_eq!(
         sizes,
         [
             (842.0, 595.0),
+            (612.0, 792.0),
+            (612.0, 792.0),
             (612.0, 792.0),
             (612.0, 792.0),
             (792.0, 612.0),
@@ -191,8 +196,9 @@ fn leaves_hidden_sheets_out_as_excel_prints_and_says_so() {
 
 #[test]
 fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
-    let pictures = page("Pictures (1/2)");
-    // Column A is 20 characters (105 pt) wide; rows are 15 pt.
+    let pictures = page("Pictures (1/4)");
+    // Column A is 20 characters wide, 112.8 pt on paper; rows of 15 pt are
+    // 14.4 pt there. Pictures follow the cells.
     let png = picture(pictures, "PNG picture");
     let png = png.as_str();
     assert!(png.contains("data:image/png;base64,"));
@@ -203,7 +209,7 @@ fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
             number(png, "width"),
             number(png, "height")
         ),
-        (105.0, 20.0, 80.0, 60.0)
+        (112.8, 19.2, 85.94286, 57.6)
     );
     assert_eq!(attribute(png, "aria-label"), "Quadrant PNG");
     let jpeg = picture(pictures, "JPEG picture");
@@ -212,23 +218,23 @@ fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
     // B9:D14, two columns by five rows.
     assert_eq!(
         (number(jpeg, "width"), number(jpeg, "height")),
-        (96.0, 75.0)
+        (103.2, 72.0)
     );
     let gif = picture(pictures, "GIF picture");
     let gif = gif.as_str();
     assert!(gif.contains("data:image/gif;base64,"));
-    assert_eq!((number(gif, "x"), number(gif, "y")), (400.0, 30.0));
+    assert_eq!((number(gif, "x"), number(gif, "y")), (429.71429, 28.8));
 }
 
 #[test]
 fn crops_pictures_with_src_rect() {
-    let pictures = page("Pictures (1/2)");
+    let pictures = page("Pictures (1/4)");
     let cropped = element(pictures, "Cropped picture");
     // A quarter is cut from each side: the picture is drawn twice as wide
-    // and clipped back to the 48 pt anchor.
+    // and clipped back to the anchor, 48 pt or 51.6 on paper.
     assert_eq!(
         (number(cropped, "x"), number(cropped, "width")),
-        (81.0, 96.0)
+        (87.0, 103.2)
     );
     let clip = attribute(cropped, "clip-path");
     let clip_id = &clip["url(#".len()..clip.len() - 1];
@@ -236,7 +242,8 @@ fn crops_pictures_with_src_rect() {
         .find(&format!("<clipPath id=\"{clip_id}\""))
         .unwrap()..];
     assert!(
-        common::absolute(&definition[..200]).contains("M 105 230 L 153 230 L 153 290 L 105 290 Z"),
+        common::absolute(&definition[..200])
+            .contains("M 112.8 220.8 L 164.4 220.8 L 164.4 278.4 L 112.8 278.4 Z"),
         "{}",
         &definition[..200]
     );
@@ -244,19 +251,25 @@ fn crops_pictures_with_src_rect() {
 
 #[test]
 fn rotates_and_flips_pictures() {
-    let pictures = page("Pictures (1/2)");
+    let pictures = page("Pictures (1/4)");
     let rotation = pictures
         .find("data-content-kind=\"drawing-rotation\" data-source-id=\"Rotated picture\"")
         .map(|at| &pictures[pictures[..at].rfind("<g").unwrap()..at])
         .expect("rotated picture group");
-    assert!(rotation.contains("matrix(0 1 -1 0 510 220)"), "{rotation}");
+    assert!(
+        rotation.contains("matrix(0 1 -1 0 506.17143 194.62857)"),
+        "{rotation}"
+    );
     let flipped = element(pictures, "Flipped picture");
-    assert_eq!(attribute(flipped, "transform"), "matrix(-1 0 0 1 578 0)");
+    assert_eq!(
+        attribute(flipped, "transform"),
+        "matrix(-1 0 0 1 621.14286 0)"
+    );
 }
 
 #[test]
 fn converts_metafiles_and_prefers_the_svg_of_an_svg_picture() {
-    let pictures = page("Pictures (1/2)");
+    let pictures = page("Pictures (1/4)");
     for name in ["EMF picture", "WMF picture"] {
         let image = element(pictures, name);
         assert_eq!(
@@ -272,25 +285,25 @@ fn converts_metafiles_and_prefers_the_svg_of_an_svg_picture() {
 
 #[test]
 fn draws_a_worksheet_chart_across_page_breaks() {
-    assert!(page("Pictures (1/2)").contains(">Revenue by region<"));
-    assert!(page("Pictures (2/2)").contains(">West<"));
+    assert!(page("Pictures (1/4)").contains(">Revenue by region<"));
+    assert!(page("Pictures (3/4)").contains(">West<"));
 }
 
 #[test]
 fn draws_groups_with_their_members_scaled_into_the_anchor() {
     let summary = page("Summary");
     // The group was resized to half its children's extent; its anchor
-    // spans G2:J6, x 355.5 to 499.5 (column A is 115.5 pt, the rest 48) and
-    // y 20 to 80. Each member takes its half.
+    // spans G2:J6, on paper x 382.08 to 536.88 (column A is 124.08 pt, the
+    // rest 51.6) and y 19.2 to 76.8. Each member takes its half.
     let ellipse = element(summary, "Group ellipse");
     let square = element(summary, "Group square");
     assert_eq!(
         attribute(&common::absolute(ellipse), "d"),
-        "M 355.5 50 A 36 30 0 1 0 427.5 50 A 36 30 0 1 0 355.5 50 Z"
+        "M 382.08 48 A 38.7 28.8 0 1 0 459.48 48 A 38.7 28.8 0 1 0 382.08 48 Z"
     );
     assert_eq!(
         attribute(&common::absolute(square), "d"),
-        "M 427.5 20 L 499.5 20 L 499.5 80 L 427.5 80 Z"
+        "M 459.48 19.2 L 536.88 19.2 L 536.88 76.8 L 459.48 76.8 Z"
     );
 }
 
@@ -311,18 +324,18 @@ fn draws_connectors_with_their_flip_and_arrowhead() {
     let summary = page("Summary");
     let connector = element(summary, "Arrow connector");
     assert_eq!(attribute(connector, "stroke"), "#C00000");
-    // Flipped vertically: unflipped it would run from (355.5, 110) down to
-    // (499.5, 155); the flip is written into the coordinates.
+    // Flipped vertically: unflipped it would run from (382.08, 105.6) down to
+    // (536.88, 148.8); the flip is written into the coordinates.
     assert_eq!(
         attribute(&common::absolute(connector), "d"),
-        "M 355.5 155 L 499.5 110"
+        "M 382.08 148.8 L 536.88 105.6"
     );
     let head = summary
         .find("data-content-kind=\"drawing-arrowhead\" data-source-id=\"Arrow connector\"")
         .map(|at| &summary[summary[..at].rfind("<path").unwrap()..at])
         .expect("arrowhead");
     assert!(
-        common::absolute(head).contains("d=\"M 499.5 110 L "),
+        common::absolute(head).contains("d=\"M 536.88 105.6 L "),
         "{head}"
     );
 }
@@ -384,10 +397,11 @@ fn draws_pictures_placed_in_cells() {
     let first = element(gallery, "Gallery!B2");
     assert_eq!(attribute(first, "data-content-kind"), "cell-picture");
     assert_eq!(attribute(first, "aria-label"), "Placed quadrant picture");
-    // B2 is 87 x 60 pt; the 80 x 60 px picture fits its height, centred.
+    // B2 is 57.6 pt high on paper; the 80 x 60 px picture fits its height,
+    // centred.
     assert_eq!(
         (number(first, "width"), number(first, "height")),
-        (77.33333, 58.0)
+        (74.13333, 55.6)
     );
     let second = element(gallery, "Gallery!B3");
     assert_eq!(number(second, "width"), number(second, "height"));
@@ -408,7 +422,7 @@ fn make_zip(path: &Path, entries: &[(&str, &[u8])]) {
 }
 
 #[test]
-fn page_limit_counts_the_chart_and_both_picture_pages_but_not_hidden_sheets() {
+fn page_limit_counts_the_chart_and_all_picture_pages_but_not_hidden_sheets() {
     let input = fs::read(FIXTURE).unwrap();
     let convert = |max_pages| {
         let options = ConvertOptions {
@@ -422,15 +436,15 @@ fn page_limit_counts_the_chart_and_both_picture_pages_but_not_hidden_sheets() {
         })?;
         Ok::<_, Error>((report, pages))
     };
-    // Six sheets, four visible, five pages.
-    let (report, pages) = convert(5).unwrap();
-    assert_eq!(report.page_count, 5);
+    // Six sheets, four visible, seven pages.
+    let (report, pages) = convert(7).unwrap();
+    assert_eq!(report.page_count, 7);
     // convert_bytes sorts warnings; convert_path retains document order.
     let mut expected_warnings = workbook().report.warnings.clone();
     expected_warnings.sort();
     assert_eq!(report.warnings, expected_warnings);
     assert!(pages == workbook().pages, "the page budget changed an SVG");
-    assert!(matches!(convert(4), Err(Error::LimitExceeded(_))));
+    assert!(matches!(convert(6), Err(Error::LimitExceeded(_))));
 }
 
 #[test]
