@@ -17,12 +17,13 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
 use crate::ir::{
-    GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, Paint, RadialGradient,
-    Stroke, TextAnchor, TextRun,
+    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, MaskDefinition,
+    Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, parse_chart};
 use crate::ooxml::line_end::LineEnd;
-use crate::ooxml::pptx::transformed_drawingml_color;
+use crate::ooxml::pptx::embedded::draw_sheet_shape;
+use crate::ooxml::pptx::{Theme, transformed_drawingml_color};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, text_advance_factor,
@@ -267,9 +268,81 @@ pub(super) struct DrawingObject {
     pub name: String,
     pub alt_text: String,
     pub content: DrawingContent,
+    /// The element of a shape or connector, for [`DrawingObject::draw`].
+    raw: Option<Vec<u8>>,
+    /// What it draws, once its place on the sheet is known.
+    drawn: Option<Box<Drawn>>,
+}
+
+/// A shape as a slide would show it.
+#[derive(Clone, Debug)]
+struct Drawn {
+    nodes: Vec<Node>,
+    clips: Vec<ClipPath>,
+    masks: Vec<MaskDefinition>,
+    patterns: Vec<TilingPatternDefinition>,
 }
 
 impl DrawingObject {
+    /// Draw a shape or connector whose anchor is `anchor`, as PowerPoint pages
+    /// draw theirs. Returns what could not be drawn.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        anchor: [f64; 4],
+        theme: &Theme,
+        relationships: &Relationships,
+        part: &str,
+        package: &mut ZipPackage<impl Read + Seek>,
+        max_events: usize,
+        id_namespace: &str,
+    ) -> Result<Vec<String>> {
+        let Some(raw) = self.raw.take() else {
+            return Ok(Vec::new());
+        };
+        let place = self.unturned(self.rectangle(anchor));
+        let page = draw_sheet_shape(
+            &raw,
+            place,
+            theme,
+            relationships,
+            part,
+            package,
+            max_events,
+            id_namespace,
+        )?;
+        let Some(page) = page else {
+            return Ok(Vec::new());
+        };
+        self.drawn = Some(Box::new(Drawn {
+            nodes: page.nodes,
+            clips: page.clips,
+            masks: page.masks,
+            patterns: page.patterns,
+        }));
+        Ok(page.warnings)
+    }
+
+    /// The box of the object before it is turned. The cells of an anchor are
+    /// those the object covers, so that one turned by about 90 degrees has its
+    /// width and height the other way round.
+    fn unturned(&self, [x, y, width, height]: [f64; 4]) -> [f64; 4] {
+        let angle = self.rotation.rem_euclid(180.0);
+        let by_cells = matches!(self.anchor.placement, AnchorPlacement::TwoCell { .. });
+        let alone = self.inner == [0.0, 0.0, 1.0, 1.0];
+        if by_cells && alone && (45.0..135.0).contains(&angle) {
+            let (centre_x, centre_y) = (x + width / 2.0, y + height / 2.0);
+            [
+                centre_x - height / 2.0,
+                centre_y - width / 2.0,
+                height,
+                width,
+            ]
+        } else {
+            [x, y, width, height]
+        }
+    }
+
     /// The object's own rectangle once its anchor has been placed.
     pub fn rectangle(&self, anchor: [f64; 4]) -> [f64; 4] {
         [
@@ -354,6 +427,7 @@ struct PendingColor {
 }
 
 struct ObjectBuilder {
+    raw: Option<Vec<u8>>,
     kind: ObjectKind,
     name: String,
     alt_text: String,
@@ -405,6 +479,7 @@ struct ObjectBuilder {
 impl ObjectBuilder {
     fn new(kind: ObjectKind) -> Self {
         Self {
+            raw: None,
             kind,
             name: String::new(),
             alt_text: String::new(),
@@ -557,6 +632,7 @@ pub(super) fn parse_drawing(
     let mut in_text = false;
     let mut pending_color = None::<PendingColor>;
     let mut alternate = Vec::<AlternateContentState>::new();
+    let mut raw_start = None::<usize>;
     let mut skipped_choice_name = None::<String>;
     let mut skipped_choice_chart = false;
     let mut objects = Vec::new();
@@ -570,7 +646,9 @@ pub(super) fn parse_drawing(
                 context.max_events
             )));
         }
+        let from = reader.buffer_position() as usize;
         let event = reader.read_event_into(&mut buffer)?;
+        let to = reader.buffer_position() as usize;
         let active = alternate.last().is_none_or(|state| state.branch_active);
         match event {
             Event::Start(start) => {
@@ -623,6 +701,9 @@ pub(super) fn parse_drawing(
                         context.theme,
                         true,
                     ),
+                }
+                if active && matches!(name.as_str(), "sp" | "cxnSp") {
+                    raw_start = Some(from);
                 }
                 stack.push(name);
             }
@@ -703,6 +784,16 @@ pub(super) fn parse_drawing(
                         }
                         skipped_choice_chart = false;
                     }
+                    _ if !active => {}
+                    "sp" | "cxnSp" if raw_start.is_some() && object.is_some() => {
+                        if let (Some(start), Some(object)) = (raw_start.take(), object.as_mut()) {
+                            object.raw = xml.get(start..to).map(<[u8]>::to_vec);
+                        }
+                    }
+                    _ => {}
+                }
+                match name.as_str() {
+                    "AlternateContent" | "Choice" => {}
                     _ if !active => {}
                     _ => handle_end(
                         &name,
@@ -1565,6 +1656,10 @@ fn finish_object(
                 + finished.insets[1]
                 + finished.insets[3];
         }
+        if finished.transform.extent != Some((width, height)) {
+            // Drawn as wide as its text: a slide would wrap it.
+            finished.raw = None;
+        }
         finished.transform.offset = Some(offset);
         finished.transform.extent = Some((width, height));
     }
@@ -1772,6 +1867,8 @@ fn finish_object(
             name: finished.name,
             alt_text: finished.alt_text,
             content,
+            raw: finished.raw,
+            drawn: None,
         },
         sheet_rectangle,
     ));

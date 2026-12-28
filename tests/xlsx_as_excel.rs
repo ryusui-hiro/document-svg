@@ -191,11 +191,7 @@ fn a_fill_the_shape_does_not_show_is_not_drawn() {
     let hidden = r#"<a:noFill/><a:ln><a:noFill/></a:ln><a:extLst><a:ext><a14:hiddenFill><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a14:hiddenFill></a:ext><a:ext><a14:hiddenLine w="9525"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a14:hiddenLine></a:ext></a:extLst>"#;
     let sheet = format!("<sheetData/>{PAPER}");
     let (pages, _) = convert(CALIBRI, &sheet, &shape("rect", hidden));
-    let svg = &pages[0];
-    assert_eq!(attribute(svg, "drawing-shape-1-1", "fill"), "none");
-    let at = svg.find("id=\"drawing-shape-1-1\"").unwrap();
-    let tag = &svg[at..at + svg[at..].find('>').unwrap()];
-    assert!(!tag.contains("stroke=\"#"), "{tag}");
+    assert!(!pages[0].contains("drawing-shape"), "{}", pages[0]);
 }
 
 #[test]
@@ -205,8 +201,9 @@ fn shapes_and_connectors_have_their_own_outlines() {
         let (pages, warnings) = convert(CALIBRI, &sheet, &shape(preset, line));
         (pages[0].clone(), warnings)
     };
+    let filled = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
     let points = |preset: &str| {
-        let (svg, warnings) = outline(preset, "");
+        let (svg, warnings) = outline(preset, filled);
         assert!(warnings.is_empty(), "{warnings:?}");
         numbers(attribute(&svg, "drawing-shape-1-1", "d")).len()
     };
@@ -225,10 +222,62 @@ fn shapes_and_connectors_have_their_own_outlines() {
     );
     let head = attribute(&svg, "drawing-shape-1-1-arrowhead-1", "d");
     assert_eq!(head, "M 97.2 31.8 L 103.2 28.8 L 97.2 25.8");
-    let (_, warnings) = outline("notAShape", "");
+    let (_, warnings) = outline("notAShape", filled);
     assert!(
         warnings.iter().any(|text| text
             .contains("preset geometry Shape (notAShape) is approximated by its bounding box")),
         "{warnings:?}"
     );
+}
+
+/// The cells of an anchor are those a turned shape covers, so its own width is
+/// their height.
+#[test]
+fn a_shape_turned_on_its_side_covers_the_cells_of_its_anchor() {
+    let sheet = format!("<sheetData/>{PAPER}");
+    let line = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+    let turned = shape("homePlate", line).replace(
+        "<a:prstGeom",
+        r#"<a:xfrm rot="5400000"><a:off x="0" y="0"/><a:ext cx="365760" cy="1310640"/></a:xfrm><a:prstGeom"#,
+    );
+    let (pages, _) = convert(CALIBRI, &sheet, &turned);
+    let svg = &pages[0];
+    // 103.2 by 28.8 points of cells, turned about their middle.
+    let points = numbers(attribute(svg, "drawing-shape-1-1", "d"));
+    let (left, right) = points
+        .iter()
+        .step_by(2)
+        .fold((f64::MAX, f64::MIN), |(low, high), x| {
+            (low.min(*x), high.max(*x))
+        });
+    assert!(
+        (left - 37.2).abs() < 0.01 && (right - 66.0).abs() < 0.01,
+        "{points:?}"
+    );
+    let transform = attribute(svg, "drawing-shape-1-1", "transform");
+    assert!(transform.starts_with("matrix(0 1 -1 0 66 "), "{transform}");
+}
+
+/// Shapes take the theme's fills, vertical text and shadows, as on a slide,
+/// and a shadow is not cut off at the size of the paper.
+#[test]
+fn shapes_are_drawn_as_on_a_slide() {
+    let wide = r#"<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="200" customWidth="1"/></cols><sheetData/>"#;
+    let sheet = format!(r#"{wide}<pageSetup paperSize="9" fitToHeight="0"/>"#);
+    let look = r#"<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="5400000"/></a:gradFill><a:effectLst><a:outerShdw blurRad="40000" dist="20000" dir="5400000"><a:srgbClr val="000000"><a:alpha val="38000"/></a:srgbClr></a:outerShdw></a:effectLst>"#;
+    let text = r#"</xdr:spPr><xdr:txBody><a:bodyPr vert="eaVert"/><a:p><a:r><a:rPr sz="1100"/><a:t>縦書き</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#;
+    let drawing = shape("rect", look).replace("</xdr:spPr></xdr:sp>", text);
+    let (pages, warnings) = convert(CALIBRI, &sheet, &drawing);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let svg = &pages[0];
+    assert!(svg.contains("<linearGradient"), "{svg}");
+    let filter = &svg[svg.find("<filter").unwrap()..];
+    let width = filter.split(" width=\"").nth(1).unwrap();
+    let width = width.split('"').next().unwrap().parse::<f64>().unwrap();
+    assert!(width > 2256.0, "{width}");
+    // One character below the other.
+    assert!(!svg.contains(">縦書き<"), "{svg}");
+    for character in ["縦", "書", "き"] {
+        assert!(svg.contains(character), "{svg}");
+    }
 }

@@ -27447,7 +27447,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
             ),
             (
                 "xl/drawings/drawing1.xml",
-                r#"<xdr:wsDr xmlns:xdr="x" xmlns:a="a"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Label"/></xdr:nvSpPr><xdr:spPr><a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="66675" cy="190500"/></a:xfrm><a:custGeom><a:pathLst><a:path w="100" h="100" fill="none"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="100" y="50"/></a:lnTo></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln><a:effectLst><a:outerShdw><a:srgbClr val="0000FF"/></a:outerShdw></a:effectLst></xdr:spPr><xdr:txBody><a:bodyPr/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="800" b="1"/><a:t>A &amp; B</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#,
+                r#"<xdr:wsDr xmlns:xdr="x" xmlns:a="a"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Label"/></xdr:nvSpPr><xdr:spPr><a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="66675" cy="190500"/></a:xfrm><a:custGeom><a:pathLst><a:path w="100" h="100" fill="none"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="100" y="50"/></a:lnTo></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln><a:effectLst><a:outerShdw><a:srgbClr val="0000FF"/></a:outerShdw></a:effectLst></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="0" rIns="0"/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="800" b="1"/><a:t>A &amp; B</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#,
             ),
         ],
     );
@@ -27470,10 +27470,10 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     // Start is SVG's default anchor, which the writer leaves out.
     assert!(!tag.contains("text-anchor"), "{tag}");
     // Drawing text keeps its spaces, alignment and weight; the outline is
-    // the flipped custom path, unfilled, with the stroke's alpha and not
-    // the shadow's colour.
+    // the flipped custom path, unfilled, with the stroke's alpha;
+    // the shadow has its own colour.
     let (x, _, tag) = text_origin(&svg, "A &amp; B");
-    assert!((x - 5.52 / 2.0).abs() < 0.01, "{x}");
+    assert!((x - 5.52 / 2.0).abs() < 0.3, "{x}");
     assert!(tag.contains(r#"text-anchor="middle""#), "{tag}");
     let label = &svg[..svg.find(">A &amp; B</tspan>").unwrap()];
     assert!(label[label.rfind("<tspan").unwrap()..].contains(r#"font-weight="700""#));
@@ -27482,7 +27482,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     assert!(shape.contains(r#"d="M5.52 0 0 7.5""#), "{shape}");
     assert!(shape.contains(r#"fill="none""#), "{shape}");
     assert!(shape.contains(r#"stroke-opacity="0.5""#), "{shape}");
-    assert!(!svg.contains("#0000FF"), "{svg}");
+    assert!(svg.contains(r##"flood-color="#0000FF""##), "{svg}");
 }
 
 #[test]

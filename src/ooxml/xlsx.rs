@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use quick_xml::Reader;
@@ -16,7 +17,7 @@ use crate::ir::{
 use crate::ooxml::chart::{ChartData, ChartSeries};
 use crate::ooxml::font_metrics::FontMetrics;
 use crate::ooxml::line_break::breaks_between;
-use crate::ooxml::pptx::theme_colors;
+use crate::ooxml::pptx::Theme;
 use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill};
 use crate::ooxml::xlsx_color::{DEFAULT_PALETTE, Palette, pattern_color};
 use crate::ooxml::xlsx_comments::{CommentPaper, comment_pages, parse_comments};
@@ -216,7 +217,11 @@ fn convert_package<R: Read + Seek>(
         .find_map(|(id, _)| workbook_relationships.target(id, workbook_part))
         .unwrap_or_else(|| "xl/theme/theme1.xml".into());
     let theme_xml = package.read_optional(&theme_part)?;
-    let theme = theme_colors(theme_xml.as_deref(), options.max_xml_events)?;
+    let shape_theme = match &theme_xml {
+        Some(xml) => Theme::parse(xml, options.max_xml_events)?,
+        None => Theme::default(),
+    };
+    let theme = shape_theme.colors().clone();
     let styles_xml = package.read_optional("xl/styles.xml")?;
     let palette = Palette::new(theme, styles_xml.as_deref(), options.max_xml_events)?;
     let rich_shared_strings = shared_strings_xml
@@ -312,6 +317,8 @@ fn convert_package<R: Read + Seek>(
             .filter_map(|(id, _)| relationships.target(id, &sheet_part))
             .collect::<Vec<_>>();
         let mut drawing_objects = Vec::new();
+        // Where the pictures that fill the shapes are.
+        let mut object_parts = Vec::new();
         for drawing_part in drawing_parts {
             let drawing_xml = package.read(&drawing_part)?;
             let drawing_relationships =
@@ -327,6 +334,8 @@ fn convert_package<R: Read + Seek>(
                     max_events: options.max_xml_events,
                 },
             )?;
+            let source = Rc::new((drawing_part, drawing_relationships));
+            object_parts.extend(std::iter::repeat_n(source, objects.len()));
             drawing_objects.append(&mut objects);
             sheet.warnings.extend(drawing_warnings);
         }
@@ -431,6 +440,22 @@ fn convert_package<R: Read + Seek>(
         )?;
         let conditional_matches = resolve_conditional_matches(&mut sheet, &formula_context);
         let grid = sheet.build_grid(&drawing_objects);
+        for (index, (object, source)) in drawing_objects.iter_mut().zip(&object_parts).enumerate() {
+            let (part, relationships) = source.as_ref();
+            let anchor = object
+                .anchor
+                .rectangle(&grid.column_positions, &grid.row_positions);
+            let drawing_warnings = object.draw(
+                anchor,
+                &shape_theme,
+                relationships,
+                part,
+                &mut package,
+                options.max_xml_events,
+                &format!("sheet-{}", index + 1),
+            )?;
+            sheet.warnings.extend(drawing_warnings);
+        }
         // Count pages before rendering any: a sheet that spans the whole
         // grid tiles into millions of regions, and rendering the first
         // `max_pages` of them only to fail on the next one took seconds.

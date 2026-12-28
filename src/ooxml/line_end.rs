@@ -184,7 +184,9 @@ pub(crate) fn end_shapes(
     let Some((start, end)) = path_ends(d) else {
         return Vec::new();
     };
-    let width = stroke.width.max(0.25);
+    // Office gives the ends of a thin line the size of those of one two
+    // points wide.
+    let width = stroke.width.max(2.0);
     let mut shapes = Vec::new();
     for (end_kind, (tip, from)) in [(head, start), (tail, end)] {
         let Some(end_kind) = end_kind else {

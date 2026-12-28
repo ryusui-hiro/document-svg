@@ -9,8 +9,6 @@ use crate::ooxml::chart::render_chart;
 use crate::ooxml::line_end::end_shapes;
 use crate::ooxml::pptx::preset_outline;
 
-const MIN_LINE_END_WIDTH: f64 = 2.0;
-
 /// `translate(c) · rotate(θ) · scale(sx, sy) · translate(−c)`.
 pub(super) fn about_centre(
     rectangle: [f64; 4],
@@ -50,6 +48,17 @@ pub(in crate::ooxml) fn render_object(
     rectangle: [f64; 4],
     id: &str,
 ) -> Vec<Node> {
+    if let Some(drawn) = &object.drawn {
+        page.clips.extend(drawn.clips.iter().cloned());
+        page.masks.extend(drawn.masks.iter().cloned());
+        page.patterns.extend(drawn.patterns.iter().cloned());
+        return named_nodes(object, &drawn.nodes, id);
+    }
+    let rectangle = if matches!(object.content, DrawingContent::Picture { .. }) {
+        object.unturned(rectangle)
+    } else {
+        rectangle
+    };
     let flip = if object.flip_horizontal || object.flip_vertical {
         about_centre(
             rectangle,
@@ -207,25 +216,15 @@ pub(in crate::ooxml) fn render_object(
                     ..SourceMeta::default()
                 },
             });
-            // Excel gives the ends of a thin line the size of those of one two
-            // points wide.
-            let stroke = Stroke {
-                width: shape.stroke.width.max(MIN_LINE_END_WIDTH),
-                ..shape.stroke.clone()
-            };
             let [head, tail] = &shape.line_ends;
-            let ends = end_shapes(&outline, &stroke, head.as_ref(), tail.as_ref());
+            let ends = end_shapes(&outline, &shape.stroke, head.as_ref(), tail.as_ref());
             for (index, end) in ends.into_iter().enumerate() {
-                let mut end_stroke = end.stroke;
-                if !matches!(end_stroke.paint, Paint::None) {
-                    end_stroke.width = shape.stroke.width;
-                }
                 nodes.push(Node::Path {
                     id: format!("{id}-arrowhead-{}", index + 1),
                     d: end.d,
                     fill_rule: "nonzero".into(),
                     fill: end.fill,
-                    stroke: end_stroke,
+                    stroke: end.stroke,
                     transform: flip,
                     clip_id: None,
                     meta: SourceMeta {
@@ -290,6 +289,56 @@ pub(in crate::ooxml) fn render_object(
                 ..SourceMeta::default()
             },
         }];
+    }
+    nodes
+}
+
+/// The nodes of a drawn shape under the names of one on a sheet.
+fn named_nodes(object: &DrawingObject, nodes: &[Node], id: &str) -> Vec<Node> {
+    let shape_kind = |node: &Node| match node {
+        Node::Path { id, .. } if id.contains("-end-") => "drawing-arrowhead",
+        Node::Text { .. } => "drawing-text",
+        Node::Path { .. } => "drawing-shape",
+        _ => "",
+    };
+    let mut counts = [0usize; 3];
+    let mut nodes = nodes.to_vec();
+    nodes.retain(|node| !matches!(node, Node::Path { meta, .. } if meta.kind == "background"));
+    for (index, node) in nodes.iter_mut().enumerate() {
+        let kind = shape_kind(node);
+        let mut number = |at: usize| {
+            counts[at] += 1;
+            counts[at]
+        };
+        let name = match kind {
+            "drawing-shape" => match number(0) {
+                1 => id.to_owned(),
+                more => format!("{id}-part-{more}"),
+            },
+            "drawing-arrowhead" => format!("{id}-arrowhead-{}", number(1)),
+            "drawing-text" => format!("{id}-text-{}", number(2)),
+            _ => format!("{id}-group-{index}"),
+        };
+        let (Node::Path {
+            id: node_id, meta, ..
+        }
+        | Node::Text {
+            id: node_id, meta, ..
+        }
+        | Node::Image {
+            id: node_id, meta, ..
+        }
+        | Node::Group {
+            id: node_id, meta, ..
+        }) = node;
+        *node_id = name;
+        if !kind.is_empty() {
+            meta.kind = kind.into();
+        }
+        meta.source_id.clone_from(&object.name);
+        if kind == "drawing-shape" {
+            meta.alt_text.clone_from(&object.alt_text);
+        }
     }
     nodes
 }
