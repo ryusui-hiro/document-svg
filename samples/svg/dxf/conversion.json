@@ -5,9 +5,9 @@
   "source_format": "dxf",
   "output_directory": "samples/svg/dxf",
   "elapsed_ms": 0,
-  "input_bytes": 799,
+  "input_bytes": 797,
   "page_count": 1,
-  "largest_page_ir_bytes": 7486,
+  "largest_page_ir_bytes": 7504,
   "pages": [
     {
       "number": 1,
@@ -17,7 +17,7 @@
       "node_count": 4,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 7486
+      "estimated_ir_bytes": 7504
     }
   ],
   "warnings": []

@@ -1312,7 +1312,7 @@ impl<'a> RunBuilder<'a> {
     fn push(&mut self, character: char, look_index: usize) {
         let look = &self.looks[look_index];
         // The big characters of a shape font have a size of their own.
-        let is_big = look.font.is_shape() && is_east_asian(character);
+        let is_big = look.font.is_of_big_font(character);
         let scale = look.height * self.height;
         let advance = look.font.advance(character) * scale * look.width;
         let measured = look.font.is_measured() || (look.width - 1.0).abs() > 1e-6;

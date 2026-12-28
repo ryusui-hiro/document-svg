@@ -293,7 +293,7 @@ fn a_capital_is_as_high_as_the_text_and_lines_stand_five_thirds_apart() {
     let texts = elements(&drawn.pages[0], "text");
     let unit = 1200.0 / 110.0;
     let top = number(
-        &elements(&drawn.pages[0], "path")[0]["d"][1..]
+        elements(&drawn.pages[0], "path")[0]["d"][1..]
             .split([' ', 'h'])
             .nth(1)
             .unwrap(),
