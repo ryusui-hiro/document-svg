@@ -8,6 +8,7 @@ use std::io::{Read, Seek};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
+use super::layout::NOTE_SEPARATOR;
 use super::model::{
     Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, OBJECT, PAGE_BREAK,
     PageSetup, Paragraph, Position, SectionRange, StoryReferences, Table, TableBorders, TableCell,
@@ -167,10 +168,16 @@ impl<R: Read + Seek> Parser<'_, R> {
                     let to = usize::try_from(span.end)
                         .unwrap_or(usize::MAX)
                         .min(xml.len());
-                    if id.parse::<i64>().is_ok_and(|value| value >= 0) {
-                        let blocks = self.blocks(&xml[from.min(to)..to])?;
-                        notes.insert(id, blocks);
-                    }
+                    let id = match attribute(&start, b"type").as_deref() {
+                        Some("separator") => NOTE_SEPARATOR.into(),
+                        None | Some("normal") if id.parse::<u64>().is_ok() => id,
+                        _ => {
+                            buffer.clear();
+                            continue;
+                        }
+                    };
+                    let blocks = self.blocks(&xml[from.min(to)..to])?;
+                    notes.insert(id, blocks);
                 }
                 Event::Eof => return Ok(notes),
                 _ => {}

@@ -244,7 +244,12 @@ impl Glyphs {
                         || glyph.character == OBJECT
                         || before == '\u{ad}'
                         || before == '\u{200b}'
-                        || (before == '-' && glyph.character.is_alphabetic()))
+                        || (before == '-'
+                            && (glyph.character.is_alphabetic()
+                                // Not the sign of a number.
+                                || (glyph.character.is_numeric()
+                                    && index > from + 1
+                                    && !is_space(self.list[index - 2].character)))))
                 {
                     chance = Some((index, index));
                 }

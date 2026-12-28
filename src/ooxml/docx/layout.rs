@@ -33,8 +33,8 @@ use crate::ooxml::vertical_text::{
 
 /// The narrowest gap beside a picture that Word sets text in, an inch.
 const NARROWEST_GAP: f64 = 72.0;
-/// The rule over the footnotes, and the room around it.
-const NOTE_SEPARATOR: f64 = 8.0;
+/// What the paragraph with the rule over the footnotes goes by among them.
+pub(super) const NOTE_SEPARATOR: &str = "separator";
 
 /// The notes of a document by their ids.
 #[derive(Default)]
@@ -253,6 +253,9 @@ struct Planned {
     span: (f64, f64),
     top: f64,
     height: f64,
+    /// The height without what a multiple of the line spacing adds, which
+    /// may stand past the foot of a page.
+    least: f64,
     ascent: f64,
     /// Where the next line starts in the text.
     next: usize,
@@ -675,7 +678,7 @@ impl Layout<'_> {
         let notes = if self.page_notes.is_empty() {
             0.0
         } else {
-            notes + NOTE_SEPARATOR
+            notes + self.separator_room(&self.notes.footnotes).0
         };
         self.column_bottom.min(self.body.1 - notes)
     }
@@ -1047,17 +1050,44 @@ impl Layout<'_> {
         let notes = std::mem::take(&mut self.page_notes);
         let height = notes.iter().map(|(_, buffer)| buffer.height).sum::<f64>();
         let mut y = (self.body.1 - height).max(self.body.0);
+        let (room, rule) = self.separator_room(&self.notes.footnotes);
         let (left, width) = self
             .columns
             .first()
             .copied()
             .unwrap_or((self.setup.margin_left, self.setup.text_width()));
-        self.note_separator(left, width, y - NOTE_SEPARATOR / 2.0);
+        self.note_separator(left, width, y - room + rule);
         for (_, buffer) in notes {
             let height = buffer.height;
             self.place(buffer, left, y);
             y += height;
         }
+    }
+
+    /// How tall the paragraph is that holds the rule over the notes, and how
+    /// far down the rule stands in it, which is on the line's baseline.
+    fn separator_room(&self, notes: &HashMap<String, Vec<Block>>) -> (f64, f64) {
+        let paragraph = notes
+            .get(NOTE_SEPARATOR)
+            .and_then(|blocks| blocks.first())
+            .and_then(|block| match block {
+                Block::Paragraph(paragraph) => Some(paragraph),
+                Block::Table(_) => None,
+            });
+        let Some(paragraph) = paragraph else {
+            return (13.8, 11.5);
+        };
+        let style = &paragraph.style;
+        let (height, ascent) = line_metrics(
+            style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
+            paragraph.mark.line_height(false),
+            None,
+        );
+        let before = style.space_before.unwrap_or(0.0);
+        (
+            before + height + style.space_after.unwrap_or(0.0),
+            before + ascent + 0.5,
+        )
     }
 
     fn note_separator(&mut self, left: f64, width: f64, y: f64) {
@@ -1093,12 +1123,13 @@ impl Layout<'_> {
         if endnotes.is_empty() {
             return Ok(());
         }
-        if self.y + 24.0 > self.bottom() {
+        let (room, rule) = self.separator_room(&self.notes.endnotes);
+        if self.y + room * 2.0 > self.bottom() {
             self.next_column()?;
         }
-        self.note_separator(self.region.left, self.region.width, self.y + 6.0);
+        self.note_separator(self.region.left, self.region.width, self.y + rule);
         self.used = true;
-        self.y += 12.0;
+        self.y += room;
         for note in endnotes {
             let Some(blocks) = self.notes.get(&note) else {
                 self.warn_once(format!(
@@ -1127,7 +1158,7 @@ impl Layout<'_> {
             }
         }
         if room > 0.0 && self.page_notes.is_empty() {
-            room += NOTE_SEPARATOR;
+            room += self.separator_room(&self.notes.footnotes).0;
         }
         Ok(room)
     }
@@ -1363,8 +1394,9 @@ impl Layout<'_> {
         )
     }
 
-    /// The height of a line and how far below its top the baseline sits.
-    fn line_size(&self, glyphs: &Glyphs, line: &Line, paragraph: &Paragraph) -> (f64, f64) {
+    /// How tall a line is, how far down its baseline stands, and how much of
+    /// the height is there only for a multiple of the line spacing.
+    fn line_size(&self, glyphs: &Glyphs, line: &Line, paragraph: &Paragraph) -> (f64, f64, f64) {
         let style = &paragraph.style;
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let (mut above, mut below) = (0.0f64, 0.0f64);
@@ -1400,18 +1432,21 @@ impl Layout<'_> {
             (above, below) = (ascent, height - ascent);
             if object > height && !matches!(spacing, LineSpacing::Exact(_)) {
                 // A picture with a line to itself is as high as the line.
-                return (object + extra(height), object);
+                return (object + extra(height), object, extra(height));
             }
         }
         if object > above {
             // A picture stands on the baseline, and the line grows with it.
             // An exact line cuts it off.
             if let LineSpacing::Exact(_) = spacing {
-                return line_metrics(spacing, (above + below, above), None);
+                let (height, ascent) = line_metrics(spacing, (above + below, above), None);
+                return (height, ascent, 0.0);
             }
-            return (object + below + extra(above + below), object);
+            let extra = extra(above + below);
+            return (object + below + extra, object, extra);
         }
-        line_metrics(spacing, (above + below, above), self.grid(style))
+        let (height, ascent) = line_metrics(spacing, (above + below, above), self.grid(style));
+        (height, ascent, extra(above + below))
     }
 
     /// The height of an empty paragraph's line.
@@ -1502,7 +1537,8 @@ impl Layout<'_> {
             if line.is_page_break() {
                 0.0
             } else {
-                self.line_size(&glyphs, &line, paragraph).0
+                let (height, _, extra) = self.line_size(&glyphs, &line, paragraph);
+                height - extra
             }
         };
         // The mark of a section break takes no line of its own.
@@ -1619,9 +1655,9 @@ impl Layout<'_> {
                         }
                     }
                     if notes > 0.0 && reserved == 0.0 && self.page_notes.is_empty() {
-                        notes += NOTE_SEPARATOR;
+                        notes += self.separator_room(&self.notes.footnotes).0;
                     }
-                    if planned.top + planned.height + reserved + notes > self.bottom() + 0.05
+                    if planned.top + planned.least + reserved + notes > self.bottom() + 0.05
                         && !planned.line.is_page_break()
                     {
                         break;
@@ -1725,6 +1761,7 @@ impl Layout<'_> {
                 span: place,
                 top,
                 height: size.0,
+                least: size.0 - size.2,
                 ascent: size.1,
                 next,
             });
