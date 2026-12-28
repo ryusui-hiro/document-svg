@@ -6352,7 +6352,7 @@ fn fits_xlsx_print_region_to_landscape_paper() {
     assert_eq!(report.page_count, 1);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("width=\"841.89pt\" height=\"595.28pt\""));
-    assert!(svg.contains("transform=\"matrix(.80196875 0 0 .80196875 36"));
+    assert!(svg.contains("transform=\"matrix(.74 0 0 .74 "));
     assert!(svg.contains("Fit!A1"));
 }
 
@@ -6442,7 +6442,7 @@ fn recovers_xlsx_shape_local_geometry_when_cell_anchors_are_zero() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-source-id=\"Fallback arrow\""));
     assert!(svg.contains("fill=\"#FF0000\""));
-    assert!(svg.contains(&common::path("M 10 22.5 H 22 V 20 L 30 25")));
+    assert!(svg.contains(&common::path("M 10 22.5 L 25 22.5 L 25 20 L 30 25")));
     assert!(svg.contains("data-source-id=\"Auto text box\""));
     assert!(svg.contains(">Auto box</tspan>"));
 }
@@ -27439,7 +27439,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
             ),
             (
                 "xl/worksheets/sheet1.xml",
-                r#"<worksheet xmlns:r="r"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"/></row><row r="2"><c r="B2" s="2"><v>4</v></c></row></sheetData><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="1" paperWidth="10.5pt" paperHeight="30pt" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>"#,
+                r#"<worksheet xmlns:r="r"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"/></row><row r="2"><c r="B2" s="2"><v>4</v></c></row></sheetData><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="1" paperWidth="11.04pt" paperHeight="30pt" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>"#,
             ),
             (
                 "xl/worksheets/_rels/sheet1.xml.rels",
@@ -27455,8 +27455,9 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // The page is the custom paper, 10.5 by 30 points, at full scale.
-    assert!(svg.contains(r#"viewBox="0 0 10.5 30""#), "{svg}");
+    // The page is the custom paper, 11.04 by 30 points: a digit of Arial at 10
+    // points is 5.52 wide on paper, at full scale.
+    assert!(svg.contains(r#"viewBox="0 0 11.04 30""#), "{svg}");
     assert!(!svg.contains("sheet-region"), "{svg}");
     // A self-closing cell keeps its fill.
     assert!(
@@ -27465,20 +27466,20 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     );
     // A number aligned left on purpose stays on the left.
     let (x, _, tag) = text_origin(&svg, "4");
-    assert!((x - (5.25 + 3.0)).abs() < 0.01, "{x}");
+    assert!((x - (5.52 + 3.0)).abs() < 0.01, "{x}");
     // Start is SVG's default anchor, which the writer leaves out.
     assert!(!tag.contains("text-anchor"), "{tag}");
     // Drawing text keeps its spaces, alignment and weight; the outline is
     // the flipped custom path, unfilled, with the stroke's alpha and not
     // the shadow's colour.
     let (x, _, tag) = text_origin(&svg, "A &amp; B");
-    assert!((x - 5.25 / 2.0).abs() < 0.01, "{x}");
+    assert!((x - 5.52 / 2.0).abs() < 0.01, "{x}");
     assert!(tag.contains(r#"text-anchor="middle""#), "{tag}");
     let label = &svg[..svg.find(">A &amp; B</tspan>").unwrap()];
     assert!(label[label.rfind("<tspan").unwrap()..].contains(r#"font-weight="700""#));
     let shape = &svg[svg.find(r#"id="drawing-shape-1-1""#).unwrap()..];
     let shape = &shape[..shape.find("/>").unwrap()];
-    assert!(shape.contains(r#"d="M5.25 0 0 7.5""#), "{shape}");
+    assert!(shape.contains(r#"d="M5.52 0 0 7.5""#), "{shape}");
     assert!(shape.contains(r#"fill="none""#), "{shape}");
     assert!(shape.contains(r#"stroke-opacity="0.5""#), "{shape}");
     assert!(!svg.contains("#0000FF"), "{svg}");

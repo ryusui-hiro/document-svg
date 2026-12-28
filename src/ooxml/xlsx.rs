@@ -458,7 +458,7 @@ fn convert_package<R: Read + Seek>(
                 )));
             }
             let mut continuation = pending.remove(&region_index).unwrap_or_default();
-            let page = sheet.render_region(
+            let mut page = sheet.render_region(
                 output_page_number,
                 &styles,
                 &drawing_objects,
@@ -472,6 +472,9 @@ fn convert_package<R: Read + Seek>(
                 planned.below.map(|i| (regions[i].range, first_page + i)),
                 &mut continuation,
             )?;
+            if region_index == 0 && regions.iter().any(|region| region.below.is_some()) {
+                sheet.warn_of_unknown_rows(styles.font(0), &mut page);
+            }
             if let Some(target) = planned.below
                 && !continuation.text.is_empty()
             {
@@ -6734,6 +6737,19 @@ impl Sheet {
         }
         if self.has_printed_rows {
             self.fit_to_dots(drawings);
+        }
+    }
+
+    /// Say that pages may end elsewhere than in Excel, where it is not known
+    /// how high it prints the rows of a workbook in this font.
+    fn warn_of_unknown_rows(&self, font: &FontStyle, page: &mut Page) {
+        if self.print_setup.enabled && !self.has_printed_rows {
+            let family = font.family.split(',').next().unwrap_or_default();
+            page.warn(format!(
+                "worksheet {}: how high Excel prints rows in the workbook's normal font {} is not known; they have the height the file gives, so pages may end a few rows earlier or later than in Excel",
+                self.name,
+                family.trim().trim_matches(['\'', '"'])
+            ));
         }
     }
 

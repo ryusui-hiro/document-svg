@@ -858,11 +858,9 @@ fn handle_start(
             if let Some(value) = attribute(start, b"fmla")
                 .and_then(|formula| formula.strip_prefix("val ").map(str::to_owned))
                 .and_then(|value| value.trim().parse::<f64>().ok())
-                .filter(|value| value.is_finite())
+                .filter(|value| value.is_finite() && object.adjustments.len() < 64)
             {
-                if object.adjustments.len() < 64 {
-                    object.adjustments.insert(name, value);
-                }
+                object.adjustments.insert(name, value);
             }
         }
         "path" if parent == "pathLst" => {

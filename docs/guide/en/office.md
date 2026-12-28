@@ -90,6 +90,7 @@ Every visible sheet is converted, in workbook order, each with its own paper siz
 - **Charts** are drawn from the data cached in the file. A chart written without that copy, as openpyxl and some other tools write them, is read from the cells it refers to, leaving out rows and columns hidden on its sheet. Legends sit to the right, at the top right, to the left, above or below the plot, as the chart says. Value axes get Excel's automatic scale, tick labels, gridlines and axis titles; columns and lines combined in one chart share the category axis, with a second value axis on the right when the file gives one; horizontal bars list the first category at the bottom, as Excel does; smoothed lines are drawn as curves; and data labels show the values, percentages, categories or series names the chart asks for. Newer chart types (waterfall, treemap, sunburst and the like) are shown as the fallback picture Excel saves for older readers, with a warning. SmartArt is not drawn and is named in a warning.
 - **Headers and footers** print text, page numbers (`&P`, `&N`), the sheet and file names, and header pictures, when the sheet has a page setup. The print date and time (`&D`, `&T`) and the file path (`&Z`) depend on when and where the file is printed, so they are left empty with a warning.
 - **Pictures in cells** (Excel 365's "Place in Cell") are drawn inside their cells. A picture from `IMAGE()` lives on the web; docsvg does not fetch it, so the cell stays empty and a warning gives the address.
+- **Sizes on paper** are those Excel prints with, which are not those on the screen: a column of Calibri at 11 points is about 7% wider on paper and a row 4% lower, and in ＭＳ 明朝 at 9 points a row is 9% lower. A sheet without a page setup keeps the sizes of the screen. Gridlines are drawn on such a sheet, and on one with a page setup only when it asks to print them.
 - **Sheet backgrounds** are tiled behind the cells. Excel shows a background on screen but does not print it, so this is the one place where the result differs from a printout on purpose.
 - **Comments and notes** are printed on pages of their own after the sheet when its page setup says "At end of sheet", each with its cell, author and text, as Excel lists them. Otherwise they are not drawn, as Excel does not print them by default; notes printed "As displayed on sheet" are not drawn either.
 - **Very large sheets** can produce many pages. `--max-pages` caps the count and fails the conversion beyond it, so a huge export cannot fill your disk.
@@ -118,6 +119,22 @@ The SVG names the fonts the document uses, such as Arial or Yu Gothic, and the b
 - For previews in a web app, this is usually fine. The layout comes from the document, not from the font.
 - When the exact look matters (print proofs, legal archives), convert to PDF first and use `--outline-embedded-pdf-text`.
 - Japanese, Chinese and Korean text works when the viewer has fonts for it. Every common operating system does.
+
+## How close it is to Office {#office-match}
+
+The table compares pages with the PDFs that Word, Excel and PowerPoint exported from the same files: 59 Japanese documents that a company published with both. A line counts as in place when it starts within 3 points (1 mm) of where Office has it.
+
+| | Lines in place | Files with as many pages | What still differs, and why |
+| --- | --- | --- | --- |
+| Excel | 88% | 41 of 41 | Rows of a workbook in a font that was not measured (Yu Gothic among them) have the height the file gives, and a warning says so when they fill more than a page. MS Gothic and MS Mincho with their P and UI forms, HG fonts, Meiryo, Meiryo UI and Calibri were measured. Excel fits a printout to the printer and the screen, so another computer can give another result in Excel itself. |
+| PowerPoint | 98% | 8 of 8 | Fonts that are not on the reader's computer. |
+| Word | 87% to 96% in short documents, 33% in all | 7 of 10 | Word does not say in the file where lines end, and docsvg works it out from the widths of common fonts. In a long document a page break can move, and everything after it moves with it; three of 34 to 58 pages ended a page earlier or later. |
+
+What to do when it matters:
+
+- **The page must be the same as in Office:** export a PDF from Office and convert that. The file then says where every letter stands.
+- **The font is not on the reader's computer:** the text keeps the width it has in the document, but the letters have other shapes. Install the font there, or convert the PDF with `--outline-embedded-pdf-text`.
+- **You want to know which pages to look at:** read `warnings` in the report. A shape without an outline of its own is drawn as its box, and rows of unknown height, chart types that are not drawn and formulas that could not be worked out are named there.
 
 ## Checking the result {#checking}
 
