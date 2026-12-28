@@ -5,6 +5,17 @@ It uses the Rust `document-svg` parsers to emit one SVG per page, without
 pdf.js, a conversion server, or document uploads. Conversion runs synchronously
 inside a dedicated Web Worker so the application UI remains responsive.
 
+## Get the package
+
+Every GitHub release after 2.4.0 has it as `docsvg-browser-VERSION.tgz`, built
+and tried by the release workflow. `npm install URL-OF-THE-FILE` adds it as
+`document-svg-browser`.
+
+In Node.js, on systems without a native `document-svg` build, import
+`convertBytes` from `document-svg-browser/node`. It takes and returns what
+`convertBytes()` of the native package does, for the formats listed under
+[Conversion scope](#conversion-scope), and blocks the event loop meanwhile.
+
 ## Build the browser package
 
 Install the WebAssembly Rust target and matching `wasm-bindgen` command once:

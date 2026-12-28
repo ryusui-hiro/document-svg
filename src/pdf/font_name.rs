@@ -2,8 +2,12 @@
 //! font stack and style words, fallbacks for symbol fonts, and when text is
 //! drawn as outlines instead.
 
+use std::borrow::Cow;
+
+use super::collection::Collection;
+
 pub(super) fn clean_font_name(name: &[u8]) -> String {
-    let name = String::from_utf8_lossy(name);
+    let name = font_name_text(name);
     let name = name
         .split_once('+')
         .map_or(name.as_ref(), |(_, value)| value);
@@ -13,6 +17,106 @@ pub(super) fn clean_font_name(name: &[u8]) -> String {
         "Arial-ItalicMT" => "Arial".into(),
         "Arial-BoldItalicMT" => "Arial".into(),
         _ => name.replace([',', '-'], " "),
+    }
+}
+
+/// A font name's text. Older Japanese software wrote names such as
+/// `ＭＳ 明朝` in Shift_JIS.
+fn font_name_text(name: &[u8]) -> Cow<'_, str> {
+    if let Ok(name) = std::str::from_utf8(name) {
+        return Cow::Borrowed(name);
+    }
+    encoding_rs::SHIFT_JIS
+        .decode_without_bom_handling_and_without_replacement(name)
+        .unwrap_or_else(|| String::from_utf8_lossy(name))
+}
+
+const JAPANESE_SANS: &str = "'Hiragino Sans', 'Yu Gothic', YuGothic, Meiryo, 'Noto Sans CJK JP', 'Noto Sans JP', sans-serif";
+const JAPANESE_SERIF: &str = "'Hiragino Mincho ProN', 'Yu Mincho', YuMincho, 'MS PMincho', 'Noto Serif CJK JP', 'Noto Serif JP', serif";
+
+/// A CJK font that is not in the file, with fonts of its kind and language
+/// to stand in for it. Left to choose, a browser may take a Chinese font for
+/// Japanese text, whose characters differ in shape.
+pub(super) fn cjk_font_stack(family: &str, collection: Collection, serif: bool) -> String {
+    const SERIF_NAMES: [&str; 18] = [
+        "mincho",
+        "明朝",
+        "ryumin",
+        "heiseimin",
+        "kozmin",
+        "futomin",
+        "midashimin",
+        "hiramin",
+        "shueimin",
+        "serif",
+        "song",
+        "simsun",
+        "宋",
+        "ming",
+        "batang",
+        "myungjo",
+        "kyokasho",
+        "教科書",
+    ];
+    const SANS_NAMES: [&str; 20] = [
+        "gothic",
+        "ゴシック",
+        "kakugo",
+        "kozgo",
+        "futogo",
+        "midashigo",
+        "hirakaku",
+        "hiramaru",
+        "shingo",
+        "jun101",
+        "meiryo",
+        "メイリオ",
+        "osaka",
+        "sans",
+        "hei",
+        "yahei",
+        "gulim",
+        "dotum",
+        "malgun",
+        "goth",
+    ];
+    if family.contains(',') {
+        return family.to_owned();
+    }
+    let normalized = family
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect::<String>();
+    let named = |names: &[&str]| names.iter().any(|name| normalized.contains(name));
+    let serif = named(&SERIF_NAMES) || (serif && !named(&SANS_NAMES));
+    let stack = match (collection, serif) {
+        (Collection::Japan1, false) => JAPANESE_SANS,
+        (Collection::Japan1, true) => JAPANESE_SERIF,
+        (Collection::Gb1, false) => {
+            "'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif"
+        }
+        (Collection::Gb1, true) => {
+            "'Songti SC', SimSun, 'Noto Serif CJK SC', 'Noto Serif SC', serif"
+        }
+        (Collection::Cns1, false) => {
+            "'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC', sans-serif"
+        }
+        (Collection::Cns1, true) => {
+            "'Songti TC', PMingLiU, 'Noto Serif CJK TC', 'Noto Serif TC', serif"
+        }
+        (Collection::Korea1 | Collection::Kr, false) => {
+            "'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR', sans-serif"
+        }
+        (Collection::Korea1 | Collection::Kr, true) => {
+            "AppleMyungjo, Batang, 'Noto Serif CJK KR', 'Noto Serif KR', serif"
+        }
+    };
+    let family = family.replace('\'', "");
+    if family.trim().is_empty() {
+        stack.to_owned()
+    } else {
+        format!("'{}', {stack}", family.trim())
     }
 }
 
@@ -53,6 +157,8 @@ pub(super) fn pdf_font_stack(family: &str) -> String {
         || normalized.contains("msgothic")
         || normalized.contains("yugothic")
         || normalized.contains("gothic")
+        || normalized.contains("ゴシック")
+        || normalized.contains("メイリオ")
     {
         let hiragino = if normalized.contains("bold") {
             "Hiragino Sans W6"
@@ -63,7 +169,7 @@ pub(super) fn pdf_font_stack(family: &str) -> String {
             "'{family}', '{hiragino}', 'Hiragino Sans', 'Yu Gothic', YuGothic, sans-serif"
         );
     }
-    if normalized.contains("mincho") {
+    if normalized.contains("mincho") || normalized.contains("明朝") {
         return format!("'{family}', 'Hiragino Mincho ProN', 'Yu Mincho', serif");
     }
     if normalized.contains("arial")

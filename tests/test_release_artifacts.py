@@ -2,6 +2,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
+import tarfile
 import zipfile
 
 import pytest
@@ -42,6 +44,43 @@ def test_accepts_nested_license_directory(tmp_path):
 def test_rejects_unexpected_wheel_or_missing_notices(tmp_path, options):
     with pytest.raises(ValueError):
         release.check_wheel(wheel(tmp_path, **options), "0.1.1")
+
+
+def test_reads_what_the_wheel_needs(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(release.native_requirements, "check", lambda *args, **options: seen.append((args, options)))
+    target = release.TARGETS[0]
+    release.check_wheel(wheel(tmp_path), "0.1.1", target)
+    assert seen == [((b"fixture", "test.whl", target), {"glibc": "2.28"})]
+
+
+def test_browser_package_stays_out_of_the_npm_workflow():
+    """publish-npm-release.py takes document-svg-*.tgz and refuses unknown packages."""
+    publish = (Path(__file__).resolve().parents[1] / "scripts/publish-npm-release.py").read_text(encoding="utf-8")
+    assert "prefix = 'document-svg-' if kind == 'npm' else 'ryusui-hiro-document-svg-'" in publish
+    assert not release.browser_archive("1.2.3").startswith(("document-svg-", "ryusui-hiro-document-svg-"))
+
+
+def test_refuses_a_browser_package_without_the_module(tmp_path):
+    path = tmp_path / "docsvg-browser-0.1.1.tgz"
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "package.json").write_text(json.dumps({"name": "document-svg-browser", "version": "0.1.1"}))
+    with tarfile.open(path, "w:gz") as archive:
+        archive.add(package, "package")
+    with pytest.raises(ValueError, match="missing"):
+        release.check_browser(path, "0.1.1")
+    with pytest.raises(ValueError, match="identity"):
+        release.check_browser(path, "0.1.2")
+
+
+def test_the_node_package_ships_every_file_its_entry_loads():
+    root = Path(__file__).resolve().parents[1] / "bindings/node"
+    for name in ("index.js", "load-error.js"):
+        for loaded in re.findall(r"require\('\./([^']+)'\)", (root / name).read_text(encoding="utf-8")):
+            assert loaded in release.NODE_FILES or loaded == "package.json", loaded
+    files = json.loads((root / "package.json").read_text(encoding="utf-8"))["files"]
+    assert set(release.NODE_FILES) - {"README.md"} <= set(files)
 
 
 def test_refuses_mixed_source_commits_before_packaging(tmp_path, monkeypatch):

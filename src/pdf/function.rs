@@ -7,9 +7,62 @@
 //! calculator program that does not parse or runs out of its limits gives
 //! no value rather than a guess.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use lopdf::{Dictionary, Document, Object, Stream};
 
 use super::{integer, number, numbers};
+use crate::pdf::content::decoded_content;
+
+/// What the streams of a function hold, for evaluating it many times: a
+/// shading is sampled at hundreds of thousands of points, and unpacking and
+/// parsing its program at each took minutes.
+///
+/// A stream is known by its place in the document, which stays borrowed for
+/// as long as the cache lives.
+pub(super) struct FunctionCache<'d> {
+    document: &'d Document,
+    programs: HashMap<*const Stream, Option<Rc<Vec<CalculatorToken>>>>,
+    samples: HashMap<*const Stream, Option<Rc<Vec<u8>>>>,
+}
+
+impl<'d> FunctionCache<'d> {
+    pub(super) fn new(document: &'d Document) -> Self {
+        Self {
+            document,
+            programs: HashMap::new(),
+            samples: HashMap::new(),
+        }
+    }
+
+    pub(super) fn evaluate(&mut self, object: &'d Object, inputs: &[f64]) -> Option<Vec<f64>> {
+        evaluate_cached(self, object, inputs, 0)
+    }
+
+    fn program(&mut self, stream: &'d Stream) -> Option<Rc<Vec<CalculatorToken>>> {
+        const MAX_CALCULATOR_BYTES: usize = 1024 * 1024;
+        self.programs
+            .entry(std::ptr::from_ref(stream))
+            .or_insert_with(|| {
+                let source = decoded_content(stream, MAX_CALCULATOR_BYTES).ok()?;
+                parse_calculator_function(&source).map(Rc::new)
+            })
+            .clone()
+    }
+
+    fn samples(&mut self, stream: &'d Stream) -> Option<Rc<Vec<u8>>> {
+        const MAX_SAMPLED_FUNCTION_BYTES: usize = 64 * 1024 * 1024;
+        self.samples
+            .entry(std::ptr::from_ref(stream))
+            .or_insert_with(|| {
+                decoded_content(stream, MAX_SAMPLED_FUNCTION_BYTES)
+                    .ok()
+                    .map(Rc::new)
+            })
+            .clone()
+    }
+}
 
 pub(super) fn evaluate_pdf_function(
     document: &Document,
@@ -26,15 +79,25 @@ pub(super) fn evaluate_pdf_function_inputs(
     inputs: &[f64],
     depth: usize,
 ) -> Option<Vec<f64>> {
+    evaluate_cached(&mut FunctionCache::new(document), object, inputs, depth)
+}
+
+fn evaluate_cached<'d>(
+    cache: &mut FunctionCache<'d>,
+    object: &'d Object,
+    inputs: &[f64],
+    depth: usize,
+) -> Option<Vec<f64>> {
     if depth > 16 {
         return None;
     }
+    let document = cache.document;
     let (_, object) = document.dereference(object).ok()?;
     if let Object::Array(functions) = object {
         return functions
             .iter()
             .map(|function| {
-                evaluate_pdf_function_inputs(document, function, inputs, depth + 1)
+                evaluate_cached(cache, function, inputs, depth + 1)
                     .and_then(|values| values.first().copied())
             })
             .collect();
@@ -69,7 +132,7 @@ pub(super) fn evaluate_pdf_function_inputs(
             let Object::Stream(stream) = object else {
                 return None;
             };
-            evaluate_sampled_function(stream, dictionary, &domain, &inputs)?
+            evaluate_sampled_function(cache, stream, dictionary, &domain, &inputs)?
         }
         2 => {
             let input = *inputs.first()?;
@@ -144,17 +207,14 @@ pub(super) fn evaluate_pdf_function_inputs(
             } else {
                 encoded_start + (input - lower) / (upper - lower) * (encoded_end - encoded_start)
             };
-            evaluate_pdf_function_inputs(document, &functions[segment], &[mapped], depth + 1)?
+            evaluate_cached(cache, &functions[segment], &[mapped], depth + 1)?
         }
         4 => {
             let Object::Stream(stream) = object else {
                 return None;
             };
-            const MAX_CALCULATOR_BYTES: usize = 1024 * 1024;
-            let source = stream
-                .decompressed_content_with_limit(MAX_CALCULATOR_BYTES)
-                .ok()?;
-            evaluate_calculator_function(&source, &inputs)?
+            let program = cache.program(stream)?;
+            run_calculator_function(&program, &inputs)?
         }
         _ => return None,
     };
@@ -170,8 +230,9 @@ pub(super) fn evaluate_pdf_function_inputs(
     Some(output)
 }
 
-fn evaluate_sampled_function(
-    stream: &Stream,
+fn evaluate_sampled_function<'d>(
+    cache: &mut FunctionCache<'d>,
+    stream: &'d Stream,
     dictionary: &Dictionary,
     domain: &[f64],
     inputs: &[f64],
@@ -249,10 +310,7 @@ fn evaluate_sampled_function(
     let required_bits = sample_count
         .checked_mul(output_count)?
         .checked_mul(bits_per_sample)?;
-    const MAX_SAMPLED_FUNCTION_BYTES: usize = 64 * 1024 * 1024;
-    let source = stream
-        .decompressed_content_with_limit(MAX_SAMPLED_FUNCTION_BYTES)
-        .ok()?;
+    let source = cache.samples(stream)?;
     if required_bits > source.len().checked_mul(8)? {
         return None;
     }
@@ -320,14 +378,18 @@ enum CalculatorValue {
     Procedure(Vec<CalculatorToken>),
 }
 
-fn evaluate_calculator_function(source: &[u8], inputs: &[f64]) -> Option<Vec<f64>> {
+fn parse_calculator_function(source: &[u8]) -> Option<Vec<CalculatorToken>> {
     let source = std::str::from_utf8(source).ok()?;
     let mut position = 0usize;
     let tokens = parse_calculator_tokens(source, &mut position, false)?;
-    let tokens = match tokens.as_slice() {
-        [CalculatorToken::Procedure(body)] => body.as_slice(),
-        _ => tokens.as_slice(),
-    };
+    Some(match <[CalculatorToken; 1]>::try_from(tokens) {
+        Ok([CalculatorToken::Procedure(body)]) => body,
+        Ok([token]) => vec![token],
+        Err(tokens) => tokens,
+    })
+}
+
+fn run_calculator_function(tokens: &[CalculatorToken], inputs: &[f64]) -> Option<Vec<f64>> {
     let mut stack = inputs
         .iter()
         .copied()
@@ -638,18 +700,19 @@ fn execute_calculator_operator(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    fn calculate(source: &[u8], inputs: &[f64]) -> Option<Vec<f64>> {
+        super::run_calculator_function(&super::parse_calculator_function(source)?, inputs)
+    }
 
     #[test]
     fn executes_multi_input_pdf_calculator_function() {
-        let result =
-            evaluate_calculator_function(b"{ pop dup 1 exch sub 0.25 }", &[0.25, 0.75]).unwrap();
+        let result = calculate(b"{ pop dup 1 exch sub 0.25 }", &[0.25, 0.75]).unwrap();
         assert_eq!(result, vec![0.25, 0.75, 0.25]);
     }
 
     #[test]
     fn executes_pdf_calculator_conditionals_and_stack_ops() {
-        let result = evaluate_calculator_function(
+        let result = calculate(
             b"{ dup 0.5 gt { dup 2 mul } { dup 4 mul } ifelse }",
             &[0.75],
         )

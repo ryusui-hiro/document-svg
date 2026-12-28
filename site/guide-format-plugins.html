@@ -111,7 +111,7 @@
 <p><code>docsvg formats</code> lists the formats of loaded plugins after the built-in ones, marked <code>plugin</code>. Without a plugin its output is what it always was.</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> formats points <span class="hl-o">--plugin-dir</span> examples/plugins</code></pre></div>
 <div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">.points  |  to SVG: plugin  |  from SVG: -  |  plugin points-format 0.1.0 (points-format:points, Points)
-1 format(s) matched. A = faithful, B = traced, C = rebuilt; - = unavailable.</code></pre></div>
+1 format(s) matched. A = drawn, B = traced, C = rebuilt, D = summary only; - = unavailable.</code></pre></div>
 <h2 id="plugins-command">See what loads and why</h2>
 <p><code>docsvg plugins</code> lists every plugin it can find — those of <code>--plugin-dir</code>, those a settings file names, and those that merely sit in a <code>plugins/</code> folder — and says for each whether a conversion would load it, and why. It runs nothing.</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> plugins <span class="hl-o">--plugin-dir</span> examples/plugins</code></pre></div>

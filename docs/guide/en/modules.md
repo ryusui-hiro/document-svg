@@ -231,6 +231,7 @@ cargo test --locked --test conversion drawio
 | Interpreter, graphics state parameters set by `d` and `gs`: the dash pattern, ExtGState entries, the soft mask an ExtGState installs | `src/pdf/interpreter/ext_gstate.rs` |
 | Interpreter, named resources: a name looked up in the resource dictionaries of the current content stream, innermost first | `src/pdf/interpreter/resource.rs` |
 | Interpreter, optional content: whether a group or membership dictionary is visible, with visibility expressions, for marked content, XObjects and annotations | `src/pdf/interpreter/optional_content.rs` |
+| Interpreter, marked content with an `/ActualText`: which nodes a sequence drew, and the text to extract in place of theirs | `src/pdf/interpreter/actual_text.rs` |
 | Widths of the 14 standard fonts | `src/pdf_base14.rs` |
 | Fonts: building decoders from encodings, widths and CMaps, and glyph outlines for embedded fonts | `src/pdf/font.rs` |
 | Font names: subset tags removed, CSS font stacks, symbol fallbacks, when text is drawn as outlines | `src/pdf/font_name.rs` |

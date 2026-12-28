@@ -4,6 +4,7 @@
 
 use lopdf::{Document, Object};
 
+use super::color::{ink_to_rgb, rgb_to_bytes};
 use super::{
     MAX_PDF_CHOICE_OPTIONS, MAX_PDF_CHOICE_TEXT_BYTES, MAX_PDF_DEFAULT_APPEARANCE_BYTES,
     string_bytes,
@@ -194,11 +195,8 @@ pub(super) fn rgb_paint(values: &[f64], opacity: f64) -> Paint {
 }
 
 pub(super) fn cmyk_paint(values: &[f64], opacity: f64) -> Paint {
-    let component = |index: usize| values.get(index).copied().unwrap_or(0.0).clamp(0.0, 1.0);
-    let k = component(3);
-    let red = ((1.0 - (component(0) + k).min(1.0)) * 255.0).round() as u8;
-    let green = ((1.0 - (component(1) + k).min(1.0)) * 255.0).round() as u8;
-    let blue = ((1.0 - (component(2) + k).min(1.0)) * 255.0).round() as u8;
+    let ink = |index: usize| values.get(index).copied().unwrap_or(0.0);
+    let [red, green, blue] = rgb_to_bytes(ink_to_rgb([ink(0), ink(1), ink(2), ink(3)]));
     Paint::Solid {
         color: format!("#{red:02X}{green:02X}{blue:02X}"),
         opacity,

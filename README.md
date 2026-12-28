@@ -133,7 +133,8 @@ docsvg samples/source/sample.dxf --output out/dxf --json
   enough to share.
 - **Opening a file never runs it.** Macros, scripts, form actions and links to
   outside resources are shown or skipped, never executed. Size and page limits
-  stop a huge or broken file from exhausting memory.
+  refuse oversized files, but they do not cap memory: convert files you do not
+  trust in a process with a memory limit.
 - **One tool instead of many.** Office documents, PDFs, diagrams, CAD and 3D
   models, and scientific and business data all go through the same call and
   come out the same way.
@@ -421,7 +422,11 @@ and the [security policy](SECURITY.md) before using it on a public service.
 | Windows | Ready-made | Ready-made | Ready-made |
 | macOS | Ready-made | Ready-made | Ready-made |
 | Linux (Ubuntu, Debian and other glibc systems) | Ready-made | Ready-made | Ready-made |
-| Linux (Alpine and other musl systems) | Ready-made | Built from source | Ready-made |
+| Linux (Alpine and other musl systems) | Ready-made | Ready-made after 2.4.0 | Ready-made |
+
+The oldest Windows, macOS, glibc and musl versions, how to check your system
+and what to use on others (32-bit, FreeBSD, Android, RISC-V) are in the
+[installation guide](https://ryusui-hiro.github.io/document-svg/installation.html#platforms).
 
 - If pip starts building from source, there is no ready-made package for your
   Python and system; update pip first. Building needs Rust and a C linker.

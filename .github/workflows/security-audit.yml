@@ -1,12 +1,14 @@
 name: Security audit
-# Checks Cargo.lock against the RustSec advisory database, and checks that every
-# dependency comes from crates.io with a stated version (no git or other
-# registry source, no `*` requirement). It runs weekly and when dependencies
-# change rather than on every pull request, so a newly published advisory opens
-# a failing run here instead of blocking unrelated changes.
+# Checks Cargo.lock against the RustSec advisory database and the npm lock file
+# against GitHub's advisories, which also list packages found to be malicious.
+# Checks that every crate comes from crates.io with a stated version (no git or
+# other registry source, no `*` requirement), that only reviewed crates have a
+# build script and that none carries a compiled program. It runs daily and when
+# dependencies change rather than on every pull request, so a newly published
+# advisory opens a failing run here instead of blocking unrelated changes.
 on:
   schedule:
-    - cron: '17 3 * * 1'
+    - cron: '17 3 * * *'
   workflow_dispatch:
   pull_request:
     paths:
@@ -15,6 +17,8 @@ on:
       - 'deny.toml'
       - 'scripts/install-ci-tool.sh'
       - 'bindings/*/Cargo.toml'
+      - 'bindings/node/package*.json'
+      - 'scripts/check-npm-lock.py'
       - '.github/workflows/security-audit.yml'
 permissions:
   contents: read
@@ -34,6 +38,11 @@ jobs:
       - name: Known vulnerabilities and unmaintained crates
         run: cargo deny --workspace --locked check advisories
       # Run even when an advisory failed above, so one run reports both.
-      - name: Dependency sources and version requirements
+      - name: Dependency sources, versions, build scripts and carried programs
         if: ${{ !cancelled() }}
         run: cargo deny --workspace --locked check bans sources
+      - name: npm packages
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/check-npm-lock.py
+          npm audit --package-lock-only --prefix bindings/node

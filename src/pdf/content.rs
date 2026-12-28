@@ -33,6 +33,34 @@ pub(super) fn decode_ascii_hex(input: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// The data of a stream with its filters undone. lopdf has no decoder for
+/// `ASCIIHexDecode`, so a leading one is undone here first.
+pub(super) fn decoded_content(stream: &Stream, limit: usize) -> lopdf::Result<Vec<u8>> {
+    let filters = stream.filters().unwrap_or_default();
+    if filters.first() != Some(&b"ASCIIHexDecode".as_slice()) {
+        return stream.decompressed_content_with_limit(limit);
+    }
+    let content = decode_ascii_hex(&stream.content);
+    if filters.len() == 1 {
+        return Ok(content);
+    }
+    let mut rest = stream.clone();
+    let names = filters[1..]
+        .iter()
+        .map(|filter| Object::Name(filter.to_vec()))
+        .collect();
+    rest.dict.set("Filter", Object::Array(names));
+    for key in [b"DecodeParms".as_slice(), b"DP"] {
+        if let Ok(Object::Array(parameters)) = rest.dict.get_mut(key)
+            && !parameters.is_empty()
+        {
+            parameters.remove(0);
+        }
+    }
+    rest.content = content;
+    rest.decompressed_content_with_limit(limit)
+}
+
 /// Decodes a stream the same way `Document::get_page_content_with_limit`
 /// does: on any decode error other than exceeding `remaining`, fall back to
 /// the stream's raw (still-encoded) bytes -- still bounded by `remaining` --

@@ -63,7 +63,7 @@ pub(crate) fn convert(
    },
    ```
 
-3. **フォーマットの一覧。** `site/assets/data/formats.json` にエントリを追加します。拡張子、評価（`A`、`B`、`C`）、`reverse`、上限を書いた英語・日本語・中国語の注記を持たせます。`docsvg formats` と[フォーマットのページ](https://ryusui-hiro.github.io/document-svg/formats.html)はここから作られます。
+3. **フォーマットの一覧。** `site/assets/data/formats.json` にエントリを追加します。拡張子、評価（`A`、`B`、`C`、`D`）、`reverse`、上限を書いた英語・日本語・中国語の注記を持たせます。`docsvg formats` と[フォーマットのページ](https://ryusui-hiro.github.io/document-svg/formats.html)はここから作られます。
 4. **サンプル。** `scripts/make_samples.py` に、小さな合成ファイルを書き出す `build_<name>` 関数を追加し、表に登録します。
 
    ```python scripts/make_samples.py

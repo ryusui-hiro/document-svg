@@ -4,11 +4,14 @@
 
 use lopdf::{Document, Object, Stream};
 
+use super::color::{ink_to_rgb, rgb_to_bytes};
 use super::{JpxSampleLayout, integer, numbers, parse_pdf_hex_color};
 use crate::error::{Error, Result};
 use crate::ir::Paint;
+use crate::pdf::content::decoded_content;
 
-fn png_predictor_of(document: &Document, stream: &Stream) -> Option<PngPredictor> {
+/// How the samples of a Flate or LZW stream were predicted.
+fn predictor_of(document: &Document, stream: &Stream) -> Option<Predictor> {
     let raw = [b"DecodeParms".as_slice(), b"DP".as_slice()]
         .into_iter()
         .find_map(|key| stream.dict.get(key).ok())?;
@@ -37,7 +40,7 @@ fn png_predictor_of(document: &Document, stream: &Stream) -> Option<PngPredictor
         _ => return None,
     };
     let predictor = parameters.get(b"Predictor").and_then(Object::as_i64).ok()?;
-    if !(10..=15).contains(&predictor) {
+    if predictor != 2 && !(10..=15).contains(&predictor) {
         return None;
     }
     let colors = parameters
@@ -55,10 +58,69 @@ fn png_predictor_of(document: &Document, stream: &Stream) -> Option<PngPredictor
         .and_then(Object::as_i64)
         .unwrap_or(1)
         .max(1) as usize;
-    Some(PngPredictor {
-        bytes_per_pixel: (colors * bits).div_ceil(8).max(1),
-        row_bytes: (columns * colors * bits).div_ceil(8).max(1),
+    let row_bytes = columns
+        .checked_mul(colors)?
+        .checked_mul(bits)?
+        .div_ceil(8)
+        .max(1);
+    Some(if predictor == 2 {
+        Predictor::Tiff {
+            colors,
+            bits,
+            row_bytes,
+        }
+    } else {
+        Predictor::Png(PngPredictor {
+            bytes_per_pixel: colors.checked_mul(bits)?.div_ceil(8).max(1),
+            row_bytes,
+        })
     })
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Predictor {
+    Png(PngPredictor),
+    /// Each sample is the difference from the one of the same colour to its
+    /// left (TIFF 6.0, section 14).
+    Tiff {
+        colors: usize,
+        bits: usize,
+        row_bytes: usize,
+    },
+}
+
+/// Undo TIFF's horizontal differencing. lopdf leaves the differences as they
+/// are, which drew a photograph nearly black.
+fn undo_differences(data: &mut [u8], colors: usize, bits: usize, row_bytes: usize) {
+    for row in data.chunks_mut(row_bytes) {
+        match bits {
+            8 => {
+                for index in colors..row.len() {
+                    row[index] = row[index].wrapping_add(row[index - colors]);
+                }
+            }
+            16 => {
+                for index in (colors * 2..row.len().saturating_sub(1)).step_by(2) {
+                    let left =
+                        u16::from_be_bytes([row[index - colors * 2], row[index - colors * 2 + 1]]);
+                    let sum = u16::from_be_bytes([row[index], row[index + 1]]).wrapping_add(left);
+                    row[index..index + 2].copy_from_slice(&sum.to_be_bytes());
+                }
+            }
+            1 | 2 | 4 => {
+                let mask = (1u8 << bits) - 1;
+                let shift = |sample: usize| 8 - bits - sample * bits % 8;
+                for sample in colors..row.len() * 8 / bits {
+                    let left = sample - colors;
+                    let left = row[left * bits / 8] >> shift(left);
+                    let byte = &mut row[sample * bits / 8];
+                    let sum = (*byte >> shift(sample)).wrapping_add(left) & mask;
+                    *byte = (*byte & !(mask << shift(sample))) | (sum << shift(sample));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -143,35 +205,64 @@ fn paeth(left: u8, above: u8, upper_left: u8) -> u8 {
     }
 }
 
-/// Decompress an image or soft-mask stream, undoing any PNG predictor here.
+/// Decompress an image or soft-mask stream, undoing any predictor here.
 pub(super) fn decode_predicted_content(
     document: &Document,
     stream: &Stream,
     content_limit: usize,
 ) -> Result<Vec<u8>> {
-    let Some(predictor) = png_predictor_of(document, stream) else {
-        return Ok(stream.decompressed_content_with_limit(content_limit)?);
+    let Some(predictor) = predictor_of(document, stream) else {
+        return Ok(decoded_content(stream, content_limit)?);
     };
-    // Hide the parameters so the library returns the still-filtered rows.
+    // Hide the predictor so the library returns the still-predicted rows.
     let mut raw = stream.clone();
-    raw.dict.remove(b"DecodeParms");
-    raw.dict.remove(b"DP");
-    let filtered = raw.decompressed_content_with_limit(content_limit)?;
-    Ok(predictor.unfilter(&filtered))
+    for key in [b"DecodeParms".as_slice(), b"DP"] {
+        match raw.dict.get_mut(key) {
+            Ok(Object::Dictionary(parameters)) => {
+                parameters.remove(b"Predictor");
+            }
+            Ok(Object::Array(entries)) => {
+                for entry in entries {
+                    match entry {
+                        Object::Dictionary(parameters) => {
+                            parameters.remove(b"Predictor");
+                        }
+                        entry => *entry = Object::Null,
+                    }
+                }
+            }
+            _ => {
+                raw.dict.remove(key);
+            }
+        }
+    }
+    let mut rows = decoded_content(&raw, content_limit)?;
+    Ok(match predictor {
+        Predictor::Png(predictor) => predictor.unfilter(&rows),
+        Predictor::Tiff {
+            colors,
+            bits,
+            row_bytes,
+        } => {
+            undo_differences(&mut rows, colors, bits, row_bytes);
+            rows
+        }
+    })
 }
 
 pub(super) fn cmyk_samples_to_rgb(samples: &[u8]) -> Vec<u8> {
     let mut rgb = Vec::with_capacity(samples.len() / 4 * 3);
+    // Neighbouring samples are often the same.
+    let mut last = ([0u8; 4], [255u8; 3]);
     for sample in samples.chunks_exact(4) {
-        let cyan = f64::from(sample[0]) / 255.0;
-        let magenta = f64::from(sample[1]) / 255.0;
-        let yellow = f64::from(sample[2]) / 255.0;
-        let black = f64::from(sample[3]) / 255.0;
-        rgb.extend_from_slice(&[
-            ((1.0 - (cyan + black).min(1.0)) * 255.0).round() as u8,
-            ((1.0 - (magenta + black).min(1.0)) * 255.0).round() as u8,
-            ((1.0 - (yellow + black).min(1.0)) * 255.0).round() as u8,
-        ]);
+        if sample != last.0 {
+            let inks = [sample[0], sample[1], sample[2], sample[3]];
+            last = (
+                inks,
+                rgb_to_bytes(ink_to_rgb(inks.map(|ink| f64::from(ink) / 255.0))),
+            );
+        }
+        rgb.extend_from_slice(&last.1);
     }
     rgb
 }

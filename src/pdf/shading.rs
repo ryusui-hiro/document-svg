@@ -8,7 +8,7 @@ use std::cell::Cell;
 use lopdf::{Dictionary, Document, Object};
 
 use super::color::{components_to_color, pdf_color_component_count};
-use super::function::{evaluate_pdf_function, evaluate_pdf_function_inputs};
+use super::function::{FunctionCache, evaluate_pdf_function};
 use super::mesh::{
     MeshTriangle, complete_mesh_decode_ranges, parse_mesh_triangles, parse_patch_meshes,
     subdivide_mesh_triangle, tessellate_patch,
@@ -18,6 +18,50 @@ use crate::error::Result;
 use crate::ir::{
     GradientStop, IDENTITY, Matrix, Node, Page, Paint, SourceMeta, Stroke, transform_point,
 };
+use crate::pdf::content::decoded_content;
+
+/// The colours of a gradient at its offsets from 0 to 1: 33 of them evenly
+/// apart, and more where the colour does not change evenly between two. A
+/// hard edge gets two stops next to one another.
+pub(super) fn gradient_colors(
+    mut color: impl FnMut(f64) -> Option<String>,
+) -> Option<Vec<(f64, String)>> {
+    const STEPS: u32 = 32;
+    const MAX_STOPS: usize = 512;
+    let mut stops = vec![(0.0, color(0.0)?)];
+    for index in 1..=STEPS {
+        let end = f64::from(index) / f64::from(STEPS);
+        // What is left to look at, nearest last.
+        let mut ends = vec![(end, color(end)?)];
+        while let Some((end, end_color)) = ends.last().cloned() {
+            let (start, start_color) = stops.last()?;
+            let middle = (start + end) / 2.0;
+            if end - start > 1.0 / 32_768.0 && stops.len() + ends.len() < MAX_STOPS {
+                let middle_color = color(middle)?;
+                if !is_midway(start_color, &end_color, &middle_color) {
+                    ends.push((middle, middle_color));
+                    continue;
+                }
+            }
+            ends.pop();
+            stops.push((end, end_color));
+        }
+    }
+    Some(stops)
+}
+
+fn is_midway(start: &str, end: &str, middle: &str) -> bool {
+    let channel = |color: &str, index: usize| {
+        color
+            .get(1 + index * 2..3 + index * 2)
+            .and_then(|digits| i32::from_str_radix(digits, 16).ok())
+            .unwrap_or(0)
+    };
+    (0..3).all(|index| {
+        let mean = (channel(start, index) + channel(end, index)) / 2;
+        (channel(middle, index) - mean).abs() <= 4
+    })
+}
 
 pub(super) fn apply_gradient_extension(stops: &mut Vec<GradientStop>, extend: [bool; 2]) {
     apply_gradient_extension_with_background(stops, extend, None, 0.0);
@@ -82,14 +126,14 @@ struct FunctionShadingCell {
 }
 
 struct FunctionShadingField<'a> {
-    document: &'a Document,
+    cache: std::cell::RefCell<FunctionCache<'a>>,
     function: &'a Object,
     transform: Matrix,
 }
 
 impl FunctionShadingField<'_> {
     fn sample(&self, x: f64, y: f64) -> Option<Vec<f64>> {
-        evaluate_pdf_function_inputs(self.document, self.function, &[x, y], 0)
+        self.cache.borrow_mut().evaluate(self.function, &[x, y])
     }
 
     fn point(&self, x: f64, y: f64) -> (f64, f64) {
@@ -125,7 +169,7 @@ pub(super) fn build_function_shading_cell_nodes(
     source_name: &str,
 ) -> Option<(Vec<Node>, bool)> {
     let field = FunctionShadingField {
-        document,
+        cache: FunctionCache::new(document).into(),
         function,
         transform,
     };
@@ -204,7 +248,7 @@ pub(super) fn parse_mesh_shading_triangles(
         ));
         return Ok(None);
     };
-    let data = stream.decompressed_content_with_limit(content_limit)?;
+    let data = decoded_content(stream, content_limit)?;
     let bits_per_coordinate = dictionary
         .get(b"BitsPerCoordinate")
         .and_then(Object::as_i64)
@@ -257,6 +301,7 @@ pub(super) fn parse_mesh_shading_triangles(
         .max(0) as usize;
     let remaining_page_budget = MAX_PAGE_MESH_TRIANGLES.saturating_sub(mesh_output_so_far);
     if remaining_page_budget == 0 {
+        page.warn(mesh_budget_warning(name));
         return Ok(None);
     }
     let max_output_triangles = remaining_page_budget.min(3_000);
@@ -318,6 +363,13 @@ pub(super) fn parse_mesh_shading_triangles(
     }))
 }
 
+pub(super) fn mesh_budget_warning(name: &[u8]) -> String {
+    format!(
+        "PDF mesh shading {} is cut short: the page has more than {MAX_PAGE_MESH_TRIANGLES} triangles",
+        String::from_utf8_lossy(name)
+    )
+}
+
 /// A mesh shading tessellated by [`parse_mesh_shading_triangles`].
 pub(super) struct MeshShading {
     pub(super) triangles: Vec<MeshTriangle>,
@@ -336,6 +388,8 @@ pub(super) struct MeshShading {
 /// *pattern* filling a path (`transform` is identity, so nodes stay in
 /// their raw mesh-space coordinates for a
 /// [`crate::ir::TilingPatternDefinition`] to position later).
+///
+/// The second value tells whether the page's budget left triangles out.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_mesh_triangle_nodes(
     document: &Document,
@@ -350,18 +404,16 @@ pub(super) fn build_mesh_triangle_nodes(
     id_prefix: &str,
     source_name: &str,
     mesh_output_count: &Cell<usize>,
-) -> Vec<Node> {
-    let max_output_triangles = MAX_PAGE_MESH_TRIANGLES
-        .saturating_sub(mesh_output_count.get())
-        .min(3_000);
+) -> (Vec<Node>, bool) {
     let mut nodes = Vec::new();
     let mut output_count = 0usize;
+    let mut cut = false;
     let color_space = mesh.color_space.as_ref();
+    let mut functions = FunctionCache::new(document);
     'triangles: for (triangle_index, triangle) in mesh.triangles.iter().enumerate() {
         for micro in subdivide_mesh_triangle(triangle, mesh.subdivisions) {
-            if output_count >= max_output_triangles
-                || mesh_output_count.get() >= MAX_PAGE_MESH_TRIANGLES
-            {
+            if mesh_output_count.get() >= MAX_PAGE_MESH_TRIANGLES {
+                cut = true;
                 break 'triangles;
             }
             output_count += 1;
@@ -369,7 +421,7 @@ pub(super) fn build_mesh_triangle_nodes(
             let mut components = micro.average_components();
             if let Some(function) = &mesh.function {
                 let t = components.first().copied().unwrap_or(0.0);
-                components = evaluate_pdf_function(document, function, t, 0).unwrap_or_default();
+                components = functions.evaluate(function, &[t]).unwrap_or_default();
             }
             let color = components_to_color(document, color_space, &components);
             nodes.push(Node::Path {
@@ -395,7 +447,7 @@ pub(super) fn build_mesh_triangle_nodes(
             });
         }
     }
-    nodes
+    (nodes, cut)
 }
 
 /// Tessellates a function shading by splitting cells breadth-first rather
@@ -520,9 +572,26 @@ fn adaptive_function_shading_cell(
     const RANGE_TOLERANCE: f64 = 2.0 / 255.0;
     const INTERPOLATION_TOLERANCE: f64 = 0.75 / 255.0;
     let at_pixel_limit = u_length <= 0.75 && v_length <= 0.75;
+    // The nine points of a wave can all be zeros of it; one that is not in
+    // line with them tells it from a plain colour.
+    let as_expected_off_the_grid = || {
+        let (u, v) = (0.293, 0.619);
+        let x = bounds.x0 + (bounds.x1 - bounds.x0) * u;
+        let y = bounds.y0 + (bounds.y1 - bounds.y0) * v;
+        field.sample(x, y).is_some_and(|sample| {
+            (0..component_count.min(sample.len())).all(|component| {
+                let corner = |index: usize| samples[index][component];
+                let expected = (corner(0) * (1.0 - u) + corner(2) * u) * (1.0 - v)
+                    + (corner(6) * (1.0 - u) + corner(8) * u) * v;
+                (sample[component] - expected).abs() <= RANGE_TOLERANCE
+            })
+        })
+    };
     if depth >= 18
         || at_pixel_limit
-        || (maximum_range <= RANGE_TOLERANCE && interpolation_error <= INTERPOLATION_TOLERANCE)
+        || (maximum_range <= RANGE_TOLERANCE
+            && interpolation_error <= INTERPOLATION_TOLERANCE
+            && as_expected_off_the_grid())
     {
         output.push(FunctionShadingCell {
             points,

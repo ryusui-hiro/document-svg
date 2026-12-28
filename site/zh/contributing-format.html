@@ -81,7 +81,7 @@
     extensions: &amp;[<span class="hl-s">&quot;properties&quot;</span>],
     convert: <span class="hl-k">crate</span>::document::properties::convert,
 },</code></pre></div></li></ol>
-<ol class="bullets" start="3"><li><b>格式列表。</b> 在 <code>site/assets/data/formats.json</code> 中添加一个条目，写明扩展名、评级（<code>A</code>、<code>B</code> 或 <code>C</code>）、<code>reverse</code>，以及用英文、日文和中文说明上限的注释。<code>docsvg formats</code> 和<a href="formats.html">格式页面</a>都由它生成。</li><li><p><b>示例。</b> 在 <code>scripts/make_samples.py</code> 中添加一个写出小型合成文件的 <code>build_&lt;name&gt;</code> 函数，并登记到其中的表里：</p>
+<ol class="bullets" start="3"><li><b>格式列表。</b> 在 <code>site/assets/data/formats.json</code> 中添加一个条目，写明扩展名、评级（<code>A</code>、<code>B</code>、<code>C</code> 或 <code>D</code>）、<code>reverse</code>，以及用英文、日文和中文说明上限的注释。<code>docsvg formats</code> 和<a href="formats.html">格式页面</a>都由它生成。</li><li><p><b>示例。</b> 在 <code>scripts/make_samples.py</code> 中添加一个写出小型合成文件的 <code>build_&lt;name&gt;</code> 函数，并登记到其中的表里：</p>
 <div class="code-block"><span class="lang-tag">python<a class="code-path" href="https://github.com/ryusui-hiro/document-svg/blob/main/scripts/make_samples.py" rel="noopener">scripts/make_samples.py</a></span><pre><code class="language-python"><span class="hl-s">&quot;sample.properties&quot;</span>: build_properties,</code></pre></div></li></ol>
 <ol class="bullets" start="5"><li><b>测试</b>，放在 <code>tests/</code> 中，见<a href="#test">测试它</a>。</li></ol>
 <h2 id="limits">每个读取器都要执行的上限</h2>

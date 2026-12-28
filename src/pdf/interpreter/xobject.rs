@@ -3,6 +3,7 @@
 //! inside its matrix, bounding box clip, group and soft mask. Image
 //! XObjects go on to `image.rs`.
 
+use crate::pdf::content::decoded_content;
 use lopdf::{Object, ObjectId, Stream};
 
 use crate::error::Result;
@@ -99,7 +100,7 @@ impl Interpreter<'_, '_> {
             // A form whose data cannot be decoded is left out with a warning,
             // as PDF viewers leave it out, rather than failing the page; the
             // resources and fonts pushed above are still restored below.
-            let content = match stream.decompressed_content_with_limit(self.content_limit) {
+            let content = match decoded_content(&stream, self.content_limit) {
                 Ok(content) => content,
                 Err(error) => {
                     self.page.warn(format!(
@@ -109,7 +110,16 @@ impl Interpreter<'_, '_> {
                     Vec::new()
                 }
             };
+            // A form starts with no saved state of its own (PDF32000 8.10.1):
+            // a `q` it leaves open must not be what the page's next `Q`
+            // restores, nor may a stray `Q` in it take the page's.
+            let outer_stack = std::mem::take(&mut self.stack);
+            let outer_unsaved = std::mem::take(&mut self.unsaved_states);
+            let outer_text = self.text.saved_parameters();
             let interpret_result = self.interpret_content(&content, depth + 1);
+            self.stack = outer_stack;
+            self.unsaved_states = outer_unsaved;
+            self.text.restore_parameters(outer_text);
             if pushed_resources {
                 self.resources.pop();
             }

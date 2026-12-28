@@ -238,7 +238,8 @@ try {
 
 ## Platforms and bundlers {#platforms}
 
-- Prebuilt native modules ship for macOS (x64, Arm64), Windows (x64, Arm64) and Linux (x64, Arm64, glibc and musl), so Alpine images work.
+- Prebuilt native modules ship for macOS (x64, Arm64), Windows (x64, Arm64) and Linux (x64, Arm64, glibc and musl), so Alpine images work. The oldest versions, and what works on other systems, are in [Systems with a ready-made build](installation.md#platforms).
+- When no native module loads, `require('document-svg')` throws an error whose `code` says why (releases after 2.4.0): `DOCSVG_NATIVE_PACKAGE_MISSING` (left out by the installation, or `node_modules` came from another system), `DOCSVG_NATIVE_LOAD_FAILED` (installed, but the system refused it) or `DOCSVG_UNSUPPORTED_PLATFORM`. The message names the package and what to do.
 - Mark `document-svg` as external in server bundles (`external: ['document-svg']` in esbuild, `serverExternalPackages` in Next.js), so the bundler leaves the native module alone.
 - `document-svg/preview-ui` is plain JavaScript and can be bundled for the browser.
 

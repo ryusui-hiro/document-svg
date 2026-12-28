@@ -19,6 +19,10 @@ jobs:
       - run: python3 scripts/check-publication.py
         env:
           PUBLICATION_DENY_TERMS: ${{ vars.PUBLICATION_DENY_TERMS }}
+      - name: Look for programs hidden in files
+        run: python3 scripts/check-payloads.py repository
+      - name: Check the npm lock file
+        run: python3 scripts/check-npm-lock.py
       - name: Check action pins, including the actions they call
         run: python3 scripts/check-action-pins.py
         env:
@@ -140,7 +144,7 @@ jobs:
       - name: Node native build and tests
         working-directory: bindings/node
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           npm test
   python:

@@ -146,6 +146,6 @@ SVG 记录文档使用的字体名称，例如 Arial 或 Yu Gothic，由显示�
 ## 相关页面 {#related}
 
 - [阅读转换报告](reports.md): 标记带警告的页面以供审阅。
-- [document-svg 的工作原理](concepts.md#tiers): A、B、C 评级的含义。
+- [document-svg 的工作原理](concepts.md#tiers): A、B、C、D 评级的含义。
 - [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种格式及其评级，可搜索。
 - [常见问题](faq.md#fonts): 为什么文本看起来可能略有不同。

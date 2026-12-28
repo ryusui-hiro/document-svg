@@ -155,7 +155,7 @@ docsvg formats points --plugin-dir examples/plugins
 
 ```text
 .points  |  to SVG: plugin  |  from SVG: -  |  plugin points-format 0.1.0 (points-format:points, Points)
-1 format(s) matched. A = faithful, B = traced, C = rebuilt; - = unavailable.
+1 format(s) matched. A = drawn, B = traced, C = rebuilt, D = summary only; - = unavailable.
 ```
 
 ## 查看加载了什么以及原因 {#plugins-command}

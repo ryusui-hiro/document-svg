@@ -111,7 +111,7 @@
 <p><code>docsvg formats</code> 会在内置格式之后列出已加载插件的格式，并标记为 <code>plugin</code>。没有插件时，它的输出与以往相同。</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> formats points <span class="hl-o">--plugin-dir</span> examples/plugins</code></pre></div>
 <div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">.points  |  to SVG: plugin  |  from SVG: -  |  plugin points-format 0.1.0 (points-format:points, Points)
-1 format(s) matched. A = faithful, B = traced, C = rebuilt; - = unavailable.</code></pre></div>
+1 format(s) matched. A = drawn, B = traced, C = rebuilt, D = summary only; - = unavailable.</code></pre></div>
 <h2 id="plugins-command">查看加载了什么以及原因</h2>
 <p><code>docsvg plugins</code> 列出它能找到的所有插件：<code>--plugin-dir</code> 指定的、设置文件提到名称的，以及仅仅放在 <code>plugins/</code> 文件夹里的。对每一个插件，它说明转换时是否会加载，以及原因。它不运行任何东西。</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> plugins <span class="hl-o">--plugin-dir</span> examples/plugins</code></pre></div>

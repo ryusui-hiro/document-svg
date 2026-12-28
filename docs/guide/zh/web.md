@@ -57,7 +57,7 @@ function showPage(container, svgText, label) {
 
 浏览器版本在用户的设备上、在 Web Worker 内转换 PDF、Word、Excel 和 PowerPoint。不上传任何内容。可以试用：[查看器演示](https://ryusui-hiro.github.io/document-svg/viewer/)。
 
-它从仓库构建，并随你的网站一起提供：
+它随你的网站一起提供。2.4.0 之后的 [GitHub 发布版](https://github.com/ryusui-hiro/document-svg/releases)中的 `docsvg-browser-<version>.tgz` 在 `web/` 文件夹里带有构建好的文件。从仓库构建的方法如下：
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -66,7 +66,7 @@ cd bindings/wasm
 npm run build:wasm          # writes bindings/wasm/web/pkg/
 ```
 
-把 `bindings/wasm/web/` 复制到你的网站，然后使用 `<docsvg-viewer>` 元素：
+把 `web/`（仓库中为 `bindings/wasm/web/`）复制到你的网站，然后使用 `<docsvg-viewer>` 元素：
 
 ```html
 <script type="module" src="/docsvg/docsvg-viewer.js"></script>

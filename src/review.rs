@@ -467,7 +467,7 @@ pub fn source_sha256(bytes: &[u8]) -> String {
 /// estimated from the font size. Returns the spans and whether a limit cut
 /// the list short.
 pub fn svg_text_spans(svg: &str, max_spans: usize, max_text_bytes: usize) -> (Vec<TextSpan>, bool) {
-    let Ok(lines) = crate::prompt::positioned_text_lines(svg, 6) else {
+    let Ok(lines) = crate::prompt::extracted_text_lines(svg, 6) else {
         return (Vec::new(), false);
     };
     let mut spans = Vec::new();

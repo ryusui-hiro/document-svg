@@ -95,7 +95,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/d
 
 ## 落とし穴 {#pitfalls}
 
-- **`python:*-alpine` は使わないでください。** Linux 向けの wheel は `manylinux_2_28`（glibc 2.28 以降）で、musl 向けの wheel はありません。Alpine では pip がソースパッケージにフォールバックし、Rust のツールチェーンと長いビルドが必要になります。`--only-binary=:all:` を付けると、それがすぐにエラーになります。Node.js のパッケージには musl 版があるので、`node:*-alpine` は問題ありません。
+- **2.4.0 以前では `python:*-alpine` を使わないでください。** それらのリリースの Linux 向け wheel は `manylinux_2_28`（glibc 2.28 以降）だけです。それより後のリリースには musl 向けの wheel もあります。wheel がない Alpine では pip がソースパッケージにフォールバックし、Rust のツールチェーンと長いビルドが必要になります。`--only-binary=:all:` を付けると、それがすぐにエラーになります。Node.js のパッケージには musl 版があるので、`node:*-alpine` は問題ありません。
 - **`node_modules` をビルドコンテキストに入れないでください。** Mac からコピーした `node_modules` フォルダには macOS 用のネイティブモジュールが入っていて、Linux では読み込めません。上の `.dockerignore` でそれを防ぎ、イメージの中の `npm ci` が合うものをインストールします。Mac で書かれたロックファイルは問題ありません。すべてのプラットフォーム向けのビルドが記載されています。
 - **オプションの依存関係を除かないでください。** ネイティブビルドは `document-svg` のオプションの依存関係なので、`npm ci --omit=optional`（または `--no-optional`）では何もインストールされず、`require('document-svg')` が例外を投げます。
 - **`/tmp` は書き込めなければなりません。** レシピではアップロードを一時フォルダに保存します。`--read-only` を付ける場合は、上の例のように、コンテナの `/tmp` に `tmpfs` を割り当ててください。

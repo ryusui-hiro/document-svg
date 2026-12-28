@@ -238,7 +238,8 @@ try {
 
 ## プラットフォームとバンドラー {#platforms}
 
-- ビルド済みのネイティブモジュールは、macOS（x64、Arm64）、Windows（x64、Arm64）、Linux（x64、Arm64、glibc と musl）向けに配布しています。そのため Alpine のイメージでも動きます。
+- ビルド済みのネイティブモジュールは、macOS（x64、Arm64）、Windows（x64、Arm64）、Linux（x64、Arm64、glibc と musl）向けに配布しています。そのため Alpine のイメージでも動きます。対応する版の下限と、ほかの環境での方法は[ビルド済みで使える環境](installation.md#platforms)にあります。
+- ネイティブモジュールを読み込めないとき、`require('document-svg')` は理由を `code` に入れたエラーを投げます（2.4.0 より後のリリース）。`DOCSVG_NATIVE_PACKAGE_MISSING`（インストールで省かれたか、`node_modules` が別の環境のもの）、`DOCSVG_NATIVE_LOAD_FAILED`（入っているが、システムが読み込めなかった）、`DOCSVG_UNSUPPORTED_PLATFORM`（対応していない環境）の 3 つです。メッセージにはパッケージ名と対処が書かれています。
 - サーバー用のバンドルでは、`document-svg` を external に指定してください（esbuild では `external: ['document-svg']`、Next.js では `serverExternalPackages`）。こうするとバンドラーがネイティブモジュールに手を加えません。
 - `document-svg/preview-ui` は素の JavaScript なので、ブラウザ向けにバンドルできます。
 

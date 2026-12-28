@@ -34,6 +34,7 @@ and are not included in the library distributions.
 - `r-efi`: MIT OR Apache-2.0 OR LGPL-2.1-or-later. The policy permits the MIT/Apache choices, not the LGPL choice. Its license text is contained in the upstream `AUTHORS` file.
 - The published NAPI crates omit their repository-level LICENSE. That MIT text was recovered from each crate's exact `.cargo_vcs_info.json` revision, not from an unpinned branch.
 - Adobe AFM-derived metrics require original copyright notices, the permission text and a modification notice. These are included in `licenses/Adobe-Core14-AFM.txt` and the bundled notices.
+- The CID tables in `src/pdf/cid_tables` derive from Adobe's CMap Resources, BSD-3-Clause; the notice is in `licenses/Adobe-CMap-Resources.txt` and the bundled notices.
 
 No mandatory GPL/AGPL/LGPL, noncommercial-only or source-disclosure condition was
 identified for the selected dependency licenses. This conclusion applies to the

@@ -29,9 +29,10 @@ python -m pip install document-svg
 ```
 
 Install `document-svg`, import `document_svg`. Ready-made packages cover
-Windows, macOS and Linux (Ubuntu, Debian and other glibc systems) on x64 and
-ARM64, so you don't need Rust. On Alpine and other musl systems, pip builds
-from source, which needs Rust and a C linker. This package gives you a Python
+Windows, macOS and Linux (glibc 2.28 or newer, and Alpine with musl 1.2) on
+x64 and ARM64, so you don't need Rust. The
+[installation guide](https://ryusui-hiro.github.io/document-svg/installation.html#platforms)
+lists the oldest versions and what works on other systems. This package gives you a Python
 API; for the `docsvg` command, see crates.io.
 
 The package goes into your environment's `site-packages/document_svg`.

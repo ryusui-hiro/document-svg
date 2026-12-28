@@ -493,3 +493,91 @@ LowerR</t></is></c></row>
         }
     }
 }
+
+/// `rows` rows of 20 points with a value in A to C, on A4 landscape with half
+/// an inch of margin: 523 points, 26 rows, a page.
+fn listing(rows: usize, setup: &str) -> String {
+    let rows = (1..=rows)
+        .map(|row| {
+            format!(r#"<row r="{row}" ht="20" customHeight="1"><c r="A{row}"><v>{row}</v></c><c r="C{row}"><v>{row}</v></c></row>"#)
+        })
+        .collect::<String>();
+    format!(
+        r#"<worksheet>{setup}<sheetData>{rows}</sheetData><pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0" footer="0"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>"#
+    )
+}
+
+fn regions(rows: usize, names: &str) -> Vec<String> {
+    regions_of(&listing(rows, ""), names)
+}
+
+fn regions_of(sheet: &str, names: &str) -> Vec<String> {
+    let (_, pages) = convert_with_names(&[("S", "", sheet)], &[], names);
+    pages
+        .iter()
+        .map(|page| {
+            let page = page.split_once(" region ").unwrap().1;
+            page.split(' ').next().unwrap().to_owned()
+        })
+        .collect()
+}
+
+fn name(kind: &str, range: &str) -> String {
+    format!(r#"<definedName name="_xlnm.Print_{kind}" localSheetId="0">{range}</definedName>"#)
+}
+
+#[test]
+fn a_print_area_of_whole_columns_goes_as_far_as_the_sheet_is_used() {
+    let names = format!("<definedNames>{}</definedNames>", name("Area", "S!$A:$B"));
+    assert_eq!(regions(5, &names), ["A1:B5"]);
+    let names = format!("<definedNames>{}</definedNames>", name("Area", "S!$2:$3"));
+    assert_eq!(regions(5, &names), ["A2:C3"]);
+}
+
+#[test]
+fn title_rows_take_room_only_on_the_pages_that_repeat_them() {
+    let names = format!("<definedNames>{}</definedNames>", name("Titles", "S!$1:$2"));
+    assert_eq!(regions(26, &names), ["A1:C26"]);
+    assert_eq!(regions(52, &names), ["A1:C26", "A27:C50", "A51:C52"]);
+}
+
+/// Excel's own rows come out a little lower than their stored height, so a
+/// print area that ends with its page may be a row or two over.
+#[test]
+fn a_print_area_that_misses_one_page_by_a_little_is_shrunk_onto_it() {
+    let area = |rows| {
+        format!(
+            "<definedNames>{}</definedNames>",
+            name("Area", &format!("S!$A$1:$C${rows}"))
+        )
+    };
+    assert_eq!(regions(28, &area(28)), ["A1:C28"]);
+    // Further over is a second page, and so is a sheet whose
+    // pages nobody laid out.
+    assert_eq!(regions(31, &area(31)), ["A1:C26", "A27:C31"]);
+    assert_eq!(regions(28, ""), ["A1:C26", "A27:C28"]);
+}
+
+#[test]
+fn fitting_to_one_page_overrides_manual_breaks() {
+    let breaks = r#"<rowBreaks count="1"><brk id="3" max="16383" man="1"/></rowBreaks>"#;
+    let sheet = |fit: &str| {
+        listing(6, "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>").replace(
+            r#"orientation="landscape"/>"#,
+            &format!(r#"orientation="landscape"{fit}/>{breaks}"#),
+        )
+    };
+    assert_eq!(regions_of(&sheet(""), ""), ["A1:C6"]);
+    assert_eq!(
+        regions_of(&sheet(r#" fitToHeight="0""#), ""),
+        ["A1:C3", "A4:C6"]
+    );
+}
+
+/// Forms drawn on graph paper of narrow columns hold thousands of cells a
+/// page; only the paper splits them.
+#[test]
+fn a_page_of_many_narrow_columns_is_not_split_by_its_number_of_cells() {
+    let sheet = r#"<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="50"><c r="CV50"><v>1</v></c></row></sheetData><sheetFormatPr defaultRowHeight="10" customHeight="1"/><cols><col min="1" max="100" width="0.7" customWidth="1"/></cols><pageMargins left="0.2" right="0.2" top="0.2" bottom="0.2" header="0" footer="0"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>"#;
+    assert_eq!(regions_of(sheet, ""), ["A1:CV50"]);
+}

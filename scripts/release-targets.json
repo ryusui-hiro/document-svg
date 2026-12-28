@@ -7,7 +7,10 @@
     "cpu": "x64",
     "libc": "glibc",
     "manylinux": "2_28",
-    "container": "quay.io/pypa/manylinux_2_28_x86_64:latest"
+    "container": "quay.io/pypa/manylinux_2_28_x86_64:latest",
+    "requires": {
+      "glibc": "2.17"
+    }
   },
   {
     "runner": "ubuntu-24.04-arm",
@@ -17,29 +20,36 @@
     "cpu": "arm64",
     "libc": "glibc",
     "manylinux": "2_28",
-    "container": "quay.io/pypa/manylinux_2_28_aarch64:latest"
+    "container": "quay.io/pypa/manylinux_2_28_aarch64:latest",
+    "requires": {
+      "glibc": "2.17"
+    }
   },
   {
     "runner": "ubuntu-22.04",
     "target": "x86_64-unknown-linux-musl",
     "tag": "linux-x64-musl",
-    "python_wheel": false,
     "os": "linux",
     "cpu": "x64",
     "libc": "musl",
     "manylinux": "musllinux_1_2",
-    "container": "quay.io/pypa/musllinux_1_2_x86_64:latest"
+    "container": "quay.io/pypa/musllinux_1_2_x86_64:latest",
+    "requires": {
+      "musl": "1.2"
+    }
   },
   {
     "runner": "ubuntu-24.04-arm",
     "target": "aarch64-unknown-linux-musl",
     "tag": "linux-arm64-musl",
-    "python_wheel": false,
     "os": "linux",
     "cpu": "arm64",
     "libc": "musl",
     "manylinux": "musllinux_1_2",
-    "container": "quay.io/pypa/musllinux_1_2_aarch64:latest"
+    "container": "quay.io/pypa/musllinux_1_2_aarch64:latest",
+    "requires": {
+      "musl": "1.2"
+    }
   },
   {
     "runner": "macos-15-intel",
@@ -48,7 +58,10 @@
     "os": "darwin",
     "cpu": "x64",
     "manylinux": "off",
-    "container": "off"
+    "container": "off",
+    "requires": {
+      "macos": "11.0"
+    }
   },
   {
     "runner": "macos-15",
@@ -57,7 +70,10 @@
     "os": "darwin",
     "cpu": "arm64",
     "manylinux": "off",
-    "container": "off"
+    "container": "off",
+    "requires": {
+      "macos": "11.0"
+    }
   },
   {
     "runner": "windows-2022",
@@ -66,7 +82,10 @@
     "os": "win32",
     "cpu": "x64",
     "manylinux": "off",
-    "container": "off"
+    "container": "off",
+    "requires": {
+      "windows": "10"
+    }
   },
   {
     "runner": "windows-11-arm",
@@ -75,6 +94,9 @@
     "os": "win32",
     "cpu": "arm64",
     "manylinux": "off",
-    "container": "off"
+    "container": "off",
+    "requires": {
+      "windows": "10"
+    }
   }
 ]

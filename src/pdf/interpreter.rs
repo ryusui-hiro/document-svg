@@ -5,6 +5,7 @@
 //! `pdf` see its private fields and helpers, so the methods moved here
 //! unchanged; those called from another file are `pub(in crate::pdf)`.
 
+mod actual_text;
 mod annotation;
 mod color;
 mod ext_gstate;
@@ -64,6 +65,7 @@ impl Interpreter<'_, '_> {
     /// cannot be parsed ends the stream with a page warning; what came
     /// before it stays drawn.
     pub(in crate::pdf) fn interpret_content(&mut self, content: &[u8], depth: usize) -> Result<()> {
+        let enclosing_actual_text = self.actual_text.is_some();
         let mut chunks = ContentChunks::new(content);
         while let Some(chunk) = chunks.next_chunk(self.content_limit, self.page) {
             match chunk {
@@ -79,6 +81,9 @@ impl Interpreter<'_, '_> {
             if !self.charge_operations(0) {
                 break;
             }
+        }
+        if !enclosing_actual_text {
+            self.abandon_actual_text();
         }
         Ok(())
     }
@@ -398,16 +403,12 @@ impl Interpreter<'_, '_> {
                 let now_hidden = self.marked_content_hidden
                     || (tag == b"OC"
                         && properties.is_some_and(|(id, object)| !self.is_oc_visible(id, object)));
-                // ISO 32000-1 §14.9.4: ActualText replaces the entire marked
-                // sequence. Do not apply it per glyph or change the drawing.
-                if !now_hidden
-                    && properties.is_some_and(|(_, object)| {
-                        object.as_dict().is_ok_and(|dict| dict.has(b"ActualText"))
-                    })
-                {
-                    self.page.warn(
-                        "PDF marked-content /ActualText replacement is not applied; extracted text may differ from the intended replacement",
-                    );
+                let actual_text = properties
+                    .filter(|_| !now_hidden)
+                    .and_then(|(_, object)| object.as_dict().ok())
+                    .and_then(|dictionary| self.read_actual_text(dictionary));
+                if let Some(text) = actual_text {
+                    self.begin_actual_text(text);
                 }
                 self.marked_content_stack.push(now_hidden);
                 self.marked_content_hidden = now_hidden;
@@ -419,6 +420,7 @@ impl Interpreter<'_, '_> {
                 self.marked_content_stack.pop();
                 self.marked_content_hidden =
                     self.marked_content_stack.last().copied().unwrap_or(false);
+                self.end_actual_text();
             }
             unsupported
                 if self.compatibility_depth == 0

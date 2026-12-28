@@ -35,4 +35,4 @@ jobs:
         run: cargo +1.93.0 build --bin docsvg --locked
       - name: Node dependencies
         working-directory: bindings/node
-        run: npm ci
+        run: npm ci --ignore-scripts

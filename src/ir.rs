@@ -56,6 +56,11 @@ pub struct SourceMeta {
     pub isolation: bool,
     pub alpha_is_shape: bool,
     pub shape_rendering: String,
+    /// The text to extract in place of the one drawn, as PDF `/ActualText`
+    /// gives it. It belongs to a run of nodes: the first one carries it and
+    /// the others an empty string. The drawing is not affected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual_text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outer_shadow: Option<OuterShadow>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -1,6 +1,6 @@
 {
   "name": "document-svg",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Preview PDF, Word, Excel, PowerPoint, draw.io and CAD files as SVG pages in Node.js and Electron, locally and without Office",
   "keywords": [
     "pcb",
@@ -258,6 +258,8 @@
   },
   "files": [
     "index.js",
+    "native.js",
+    "load-error.js",
     "index.d.ts",
     "preview-ui.js",
     "preview-ui.d.ts",
@@ -271,8 +273,8 @@
     "LICENSE-APACHE"
   ],
   "scripts": {
-    "build": "napi build --platform --release",
-    "build:debug": "napi build --platform",
+    "build": "napi build --platform --release --js native.js",
+    "build:debug": "napi build --platform --js native.js",
     "create:npm-dirs": "napi create-npm-dirs",
     "test": "node --test tests/*.test.js",
     "example:preview": "node examples/preview-to-html.cjs"

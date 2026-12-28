@@ -41,6 +41,57 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 
+# A build script runs on the machine of everyone who compiles the crate, before
+# any of its code is called, which is where a hijacked dependency would act.
+# Only the crates listed here may have one; a new one is read before it is
+# added. No dependency may carry a compiled program or library, also not
+# inside a test archive.
+[bans.build]
+allow-build-scripts = [
+    "anyhow",
+    "constant_time_eq",
+    "cpufeatures",
+    "crc32fast",
+    "crossbeam-deque",
+    "crossbeam-epoch",
+    "crossbeam-utils",
+    "crunchy",
+    "encoding_rs",
+    "getrandom",
+    "iana-time-zone-haiku",
+    "icu_normalizer_data",
+    "icu_properties_data",
+    "libc",
+    "libsqlite3-sys",
+    "napi",
+    "napi-sys",
+    "nix",
+    "num-traits",
+    "portable-atomic",
+    "proc-macro2",
+    "pyo3",
+    "pyo3-ffi",
+    "quote",
+    "rayon-core",
+    "rustix",
+    "rustversion",
+    "serde",
+    "serde_core",
+    "serde_json",
+    "slotmap",
+    "sqlite-wasm-rs",
+    "target-features",
+    "target-lexicon",
+    "thiserror",
+    "wasm-bindgen",
+    "wasm-bindgen-shared",
+    "zerocopy",
+    "zmij",
+]
+executables = "deny"
+include-dependencies = true
+include-archives = true
+
 [sources]
 # Every dependency comes from crates.io: no git repository, no other registry.
 unknown-registry = "deny"
