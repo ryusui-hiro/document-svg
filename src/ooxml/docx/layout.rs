@@ -1379,7 +1379,7 @@ impl Layout<'_> {
             if character == '\t' {
                 continue;
             }
-            let (height, ascent) = run.line_height(is_east_asian(character));
+            let (height, ascent) = run.line_height(run.fonts.draws_east_asian(character));
             above = above.max(ascent);
             below = below.max(height - ascent);
             size = size.max(run.font_size);

@@ -8,7 +8,7 @@ use std::io::{Read, Seek};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::MAX_PAGE_POINTS;
+use super::{MAX_PAGE_POINTS, Settings};
 use super::model::{
     Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, OBJECT, PAGE_BREAK,
     PageSetup, Paragraph, Position, SectionRange, StoryReferences, Table, TableBorders, TableCell,
@@ -40,6 +40,7 @@ pub(super) struct Parser<'a, R: Read + Seek> {
     pub(super) styles: &'a Styles,
     pub(super) numbering: &'a Numbering,
     pub(super) theme: &'a Theme,
+    pub(super) settings: &'a Settings,
     pub(super) relationships: &'a Relationships,
     pub(super) part: &'a str,
     pub(super) package: &'a mut ZipPackage<R>,
@@ -249,7 +250,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             buffer.clear();
         }
-        finish_blocks(&mut story.blocks);
+        finish_blocks(&mut story.blocks, self.settings.spacing_adds_up);
         Ok(story)
     }
 
@@ -720,7 +721,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 if let Some(open) = story.tables.last_mut() {
                     open.settle_part();
                     if let (Some(mut cell), Some(row)) = (open.cell.take(), open.row.as_mut()) {
-                        finish_blocks(&mut cell.blocks);
+                        finish_blocks(&mut cell.blocks, self.settings.spacing_adds_up);
                         row.cells.push(cell);
                     }
                     open.part = None;
@@ -1219,7 +1220,7 @@ fn unknown_direction(value: &str, place: &str) -> String {
 /// Marks the paragraphs next to one another that share their shading,
 /// borders and indents, which Word draws as one block, and closes the space
 /// between those of one style that ask for it.
-fn finish_blocks(blocks: &mut [Block]) {
+fn finish_blocks(blocks: &mut [Block], spacing_adds_up: bool) {
     for index in 1..blocks.len() {
         let (before, after) = blocks.split_at_mut(index);
         let (Some(Block::Paragraph(above)), Some(Block::Paragraph(below))) =
@@ -1241,6 +1242,15 @@ fn finish_blocks(blocks: &mut [Block]) {
             if below.style.contextual_spacing == Some(true) {
                 below.style.space_before = Some(0.0);
             }
+        }
+        if spacing_adds_up {
+            continue;
+        }
+        // The space after one and the space before the next share their room:
+        // the larger of the two parts them.
+        let shared = above.style.space_after.unwrap_or(0.0);
+        if let Some(space) = &mut below.style.space_before {
+            *space = (*space - shared).max(0.0);
         }
     }
 }

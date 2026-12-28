@@ -71,6 +71,7 @@ struct Document<'a, R: Read + Seek> {
     styles: &'a Styles,
     numbering: &'a Numbering,
     theme: &'a Theme,
+    settings: &'a Settings,
     max_events: usize,
     drawings: usize,
 }
@@ -88,6 +89,7 @@ impl<R: Read + Seek> Document<'_, R> {
             styles: self.styles,
             numbering: self.numbering,
             theme: self.theme,
+            settings: self.settings,
             relationships: &relationships,
             part,
             package: &mut *self.package,
@@ -156,6 +158,7 @@ fn convert_package<R: Read + Seek>(
         styles: &styles,
         numbering: &numbering,
         theme: &theme,
+        settings: &settings,
         max_events,
         drawings: 0,
     };
@@ -252,6 +255,9 @@ struct Settings {
     /// `<w:splitPgBreakAndParaMark>`: the mark of a paragraph that ends in a
     /// page break makes a line on the next page.
     break_before_mark: bool,
+    /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
+    /// the space before the next add up, where the larger one is enough.
+    spacing_adds_up: bool,
     /// The form of the numbers of footnotes and endnotes.
     footnote_format: String,
     endnote_format: String,
@@ -267,6 +273,7 @@ impl Default for Settings {
             grid_in_tables: false,
             compressed_punctuation: false,
             break_before_mark: false,
+            spacing_adds_up: false,
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
         }
@@ -313,6 +320,9 @@ impl Settings {
                         }
                         b"splitPgBreakAndParaMark" => {
                             settings.break_before_mark = toggle_value(&start);
+                        }
+                        b"doNotUseHTMLParagraphAutoSpacing" => {
+                            settings.spacing_adds_up = toggle_value(&start);
                         }
                         b"characterSpacingControl" => {
                             settings.compressed_punctuation =

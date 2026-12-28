@@ -312,10 +312,13 @@ impl Glyphs {
         line: &'a Line,
     ) -> impl Iterator<Item = (&'a Run, char)> + 'a {
         let mut last = (usize::MAX, false);
+        let runs = &self.runs;
         self.list[line.range.clone()]
             .iter()
+            // A space in another font does not make its line taller.
+            .filter(|glyph| glyph.character != ' ')
             .filter(move |glyph| {
-                let key = (glyph.run, is_east_asian(glyph.character));
+                let key = (glyph.run, runs[glyph.run].fonts.draws_east_asian(glyph.character));
                 std::mem::replace(&mut last, key) != key
             })
             .map(|glyph| (&self.runs[glyph.run], glyph.character))

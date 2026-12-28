@@ -154,6 +154,15 @@ fn is_wide_symbol(character: char) -> bool {
     )
 }
 
+/// The marks that Latin fonts and East Asian ones both have, and that Word
+/// sets in the Latin font unless the run says otherwise.
+pub(crate) fn is_shared_mark(character: char) -> bool {
+    matches!(
+        character,
+        '\u{a0}'..='\u{52f}' | '\u{2010}'..='\u{2026}' | '\u{2030}' | '\u{20ac}' | '™'
+    )
+}
+
 /// Whether Office sets a character in the font for East Asian text: kana,
 /// ideographs, full-width forms, and the symbols that are as wide.
 pub(crate) fn is_east_asian(character: char) -> bool {
@@ -181,7 +190,8 @@ pub(crate) fn line_of(font_family: &str) -> (f64, f64) {
             let height = ascent + descent;
             (height * 1.3, ascent + height * 0.15)
         } else {
-            (ascent + descent + leading, ascent)
+            // The external leading stands above the text.
+            (ascent + descent + leading, ascent + leading)
         };
     }
     match name.as_str() {
@@ -342,11 +352,15 @@ impl FontMetrics {
 
     /// The advance of `character` as a share of the font size.
     pub(crate) fn advance(self, character: char) -> f64 {
+        self.advance_in(character, is_east_asian(character))
+    }
+
+    /// The advance of `character` in the East Asian font, or in the Latin one.
+    pub(crate) fn advance_in(self, character: char, wide: bool) -> f64 {
         let general = text_advance_factor(character);
         if general <= 0.0 || character == '\t' {
             return general;
         }
-        let wide = is_east_asian(character);
         let known = match if wide { self.japanese } else { self.latin } {
             Some(Metrics::Known(family)) => family.face(self.bold, self.italic).advance(character),
             Some(Metrics::EastAsian) if wide && is_wide_symbol(character) => return 1.0,
@@ -357,7 +371,11 @@ impl FontMetrics {
             '\u{3041}'..='\u{30fc}' | '\u{ff10}'..='\u{ff5a}' if self.is_proportional() => {
                 OTHER_PROPORTIONAL
             }
-            _ if wide && is_wide_symbol(character) => 1.0,
+            _ if is_wide_symbol(character)
+                && matches!(if wide { self.japanese } else { self.latin }, Some(Metrics::Known(family)) if family.east_asian) =>
+            {
+                1.0
+            }
             _ => general,
         })
     }

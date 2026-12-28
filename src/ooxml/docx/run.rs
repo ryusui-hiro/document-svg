@@ -9,7 +9,9 @@ use super::layout::NoteReference;
 use super::styles::{ParagraphStyle, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
-use crate::ooxml::font_metrics::{FontMetrics, line_of, with_fallback};
+use crate::ooxml::font_metrics::{
+    FontMetrics, is_east_asian, is_shared_mark, line_of, with_fallback,
+};
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
 
@@ -22,6 +24,9 @@ const DEFAULT_FONTS: &str = "Calibri, Arial, 'Hiragino Sans', 'Yu Gothic', sans-
 pub(super) struct Fonts {
     pub(super) latin: Option<String>,
     pub(super) east_asian: Option<String>,
+    /// `w:hint="eastAsia"`: the East Asian font draws the marks that both
+    /// fonts have, such as “ and ….
+    pub(super) prefers_east_asian: Option<bool>,
 }
 
 impl Fonts {
@@ -55,6 +60,7 @@ impl Fonts {
                     .flatten()
             }),
             east_asian,
+            prefers_east_asian: attribute(start, b"hint").map(|hint| hint == "eastAsia"),
         }
     }
 
@@ -64,6 +70,9 @@ impl Fonts {
         }
         if other.east_asian.is_some() {
             self.east_asian.clone_from(&other.east_asian);
+        }
+        if other.prefers_east_asian.is_some() {
+            self.prefers_east_asian = other.prefers_east_asian;
         }
     }
 
@@ -83,6 +92,16 @@ impl Fonts {
         Self {
             latin: name(&self.latin),
             east_asian: name(&self.east_asian),
+            prefers_east_asian: self.prefers_east_asian,
+        }
+    }
+
+    /// Whether the East Asian font draws `character`.
+    pub(super) fn draws_east_asian(&self, character: char) -> bool {
+        if is_shared_mark(character) {
+            self.prefers_east_asian == Some(true)
+        } else {
+            is_east_asian(character)
         }
     }
 
@@ -442,6 +461,7 @@ impl Run {
             size: self.font_size,
             scale: self.look.scale.unwrap_or(1.0),
             spacing: self.look.spacing.unwrap_or(0.0),
+            prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
         }
     }
 
@@ -465,11 +485,17 @@ pub(super) struct Measure {
     size: f64,
     scale: f64,
     spacing: f64,
+    prefers_east_asian: bool,
 }
 
 impl Measure {
     pub(super) fn advance(&self, character: char) -> f64 {
-        let natural = self.size * self.metrics.advance(character) * self.scale;
+        let share = if is_shared_mark(character) {
+            self.metrics.advance_in(character, self.prefers_east_asian)
+        } else {
+            self.metrics.advance(character)
+        };
+        let natural = self.size * share * self.scale;
         if natural <= 0.0 {
             0.0
         } else {
@@ -491,7 +517,7 @@ impl Measure {
     }
 
     pub(super) fn fills_an_em(&self, character: char) -> bool {
-        self.metrics.advance(character) > 0.99
+        self.advance(character) > 0.99 * self.size
     }
 
     pub(super) fn is_spaced(&self) -> bool {
