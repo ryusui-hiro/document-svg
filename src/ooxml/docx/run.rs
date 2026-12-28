@@ -436,7 +436,9 @@ impl Run {
     /// Measures the characters of the run.
     pub(super) fn measure(&self) -> Measure {
         Measure {
-            metrics: FontMetrics::of(&self.font_family).bold(self.bold),
+            metrics: FontMetrics::of(&self.font_family)
+                .bold(self.bold)
+                .italic(self.italic),
             size: self.font_size,
             scale: self.look.scale.unwrap_or(1.0),
             spacing: self.look.spacing.unwrap_or(0.0),
