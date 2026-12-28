@@ -10,8 +10,8 @@ use crate::ir::{Paint, TextAnchor, TextRun};
 use crate::ooxml::font_metrics::is_east_asian;
 use crate::ooxml::line_break::{breaks_between, hangs};
 
-/// How far below its text an exact line reaches, as a share of the font size.
-const EXACT_LINE_DESCENT: f64 = 0.212;
+/// How far down an exact line its baseline is, whatever the size of the text.
+const EXACT_LINE_ASCENT: f64 = 0.8;
 /// Rounding must not break a line that holds exactly its characters.
 const SLACK: f64 = 0.05;
 
@@ -442,7 +442,7 @@ pub(super) fn line_metrics(
             let height = natural.max(minimum);
             (height, ascent + (height - natural))
         }
-        LineSpacing::Exact(height) => (height, height - size * EXACT_LINE_DESCENT),
+        LineSpacing::Exact(height) => (height, height * EXACT_LINE_ASCENT),
     }
 }
 
