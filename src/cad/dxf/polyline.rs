@@ -53,7 +53,14 @@ pub(crate) struct ClassicPolyline {
     pub color: Option<String>,
     pub line_weight: Option<f64>,
     pub linetype: Option<String>,
+    pub linetype_scale: f64,
+    /// The start and the end width of the segment each vertex begins; empty
+    /// when none has a width.
+    pub widths: Vec<(f64, f64)>,
 }
+
+/// DXF `POLYLINE` group-70 bit: the line type runs through the corners.
+const PL_CONTINUOUS_LINETYPE: u16 = 128;
 
 impl ClassicPolyline {
     fn lw(&self, vertices: Vec<LwVertex>, is_closed: bool) -> Entity {
@@ -64,6 +71,18 @@ impl ClassicPolyline {
             color: self.color.clone(),
             line_weight: self.line_weight,
             linetype: self.linetype.clone(),
+            linetype_scale: self.scale(),
+            widths: Vec::new(),
+            continuous_linetype: self.flags & PL_CONTINUOUS_LINETYPE != 0,
+        }
+    }
+
+    /// A drawing that gives no scale leaves it at zero here.
+    fn scale(&self) -> f64 {
+        if self.linetype_scale > 0.0 {
+            self.linetype_scale
+        } else {
+            1.0
         }
     }
 
@@ -75,6 +94,7 @@ impl ClassicPolyline {
             color: self.color.clone(),
             line_weight: self.line_weight,
             linetype: self.linetype.clone(),
+            linetype_scale: self.scale(),
         }
     }
 }
@@ -108,29 +128,33 @@ pub(crate) fn expand_classic_polyline(polyline: ClassicPolyline, out: &mut Vec<E
         return;
     }
     let closed = polyline.flags & PL_CLOSED != 0;
-    let drawn: Vec<&ClassicVertex> = if polyline.flags & PL_SPLINE_FIT != 0 {
-        let fit: Vec<&ClassicVertex> = polyline
-            .vertices
-            .iter()
-            .filter(|v| v.flags & VX_SPLINE_FRAME_CONTROL_POINT == 0)
-            .collect();
-        if fit.is_empty() {
-            polyline.vertices.iter().collect()
-        } else {
-            fit
-        }
-    } else {
-        polyline.vertices.iter().collect()
-    };
-    let vertices = drawn
-        .into_iter()
-        .map(|v| LwVertex {
-            x: v.x,
-            y: v.y,
-            bulge: v.bulge,
+    let is_frame = |v: &ClassicVertex| v.flags & VX_SPLINE_FRAME_CONTROL_POINT != 0;
+    let drop_frame = polyline.flags & PL_SPLINE_FIT != 0 && !polyline.vertices.iter().all(is_frame);
+    let drawn = |index: &usize| !(drop_frame && is_frame(&polyline.vertices[*index]));
+    let vertices = (0..polyline.vertices.len())
+        .filter(drawn)
+        .map(|index| {
+            let v = &polyline.vertices[index];
+            LwVertex {
+                x: v.x,
+                y: v.y,
+                bulge: v.bulge,
+            }
         })
         .collect();
-    out.push(polyline.lw(vertices, closed));
+    let drawn_widths = if polyline.widths.len() == polyline.vertices.len() {
+        (0..polyline.vertices.len())
+            .filter(drawn)
+            .map(|index| polyline.widths[index])
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut entity = polyline.lw(vertices, closed);
+    if let Entity::LwPolyline { widths, .. } = &mut entity {
+        *widths = drawn_widths;
+    }
+    out.push(entity);
 }
 
 fn expand_polygon_mesh(polyline: &ClassicPolyline, out: &mut Vec<Entity>) -> bool {

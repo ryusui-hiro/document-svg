@@ -83,7 +83,7 @@ fn source_space_selectors_land_where_the_source_drew_them() {
             [70.0, 120.0, 120.0, 150.0],
         ),
         ("viewbox-nested", "svg-rect-3", [320.0, 210.0, 360.0, 230.0]),
-        ("plan", "@0.0", [200.0, 300.0, 800.0, 300.0]),
+        ("plan", "@1.0", [200.0, 300.0, 800.0, 300.0]),
     ] {
         let document = index(name);
         let page = &document.manifest.pages[0];

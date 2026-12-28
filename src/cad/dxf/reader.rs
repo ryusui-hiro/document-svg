@@ -4,32 +4,93 @@
 
 use std::io::BufRead;
 
-use encoding_rs::SHIFT_JIS;
+use encoding_rs::{Encoding, SHIFT_JIS};
 
 use crate::cad::color::{aci_to_hex, truecolor_to_hex};
+use crate::cad::dxf::entities::{Context, decode};
 use crate::cad::dxf::geometry::parse_cad_float;
-use crate::cad::dxf::polyline::{ClassicPolyline, ClassicVertex, expand_classic_polyline};
-use crate::cad::dxf::types::{Block, DxfDocument, Entity, InsertGrid, Layer, LineType, LwVertex};
+use crate::cad::dxf::types::{
+    Block, DxfDocument, Entity, Layer, Layout, LineType, LineTypeSymbol, TextStyle,
+};
 use crate::error::{Error, Result};
 
 const MAX_DXF_LINES: usize = 5_000_000;
 const MAX_ENTITIES: usize = 500_000;
 pub(crate) const MAX_VERTICES_PER_POLYLINE: usize = 100_000;
+/// AutoCAD allows twelve; other programs write a few more.
+const MAX_LINETYPE_ELEMENTS: usize = 100;
 
 #[inline]
 fn parse_f64(s: &str) -> f64 {
     parse_cad_float(s).unwrap_or(0.0)
 }
 
-#[inline]
-fn parse_f64_default(s: &str, default: f64) -> f64 {
-    parse_cad_float(s).unwrap_or(default)
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct DxfPair {
     pub code: i32,
     pub value: String,
+}
+
+/// The encoding `$DWGCODEPAGE` names. AutoCAD writes `ANSI_` and the number
+/// of the Windows code page; other programs also write `DOS` pages.
+fn declared_encoding(name: &str) -> Option<&'static Encoding> {
+    let name = name.trim().to_ascii_uppercase();
+    let number = name.trim_start_matches(|c: char| !c.is_ascii_digit());
+    Some(match number {
+        "932" => SHIFT_JIS,
+        "936" => encoding_rs::GBK,
+        "949" | "1361" => encoding_rs::EUC_KR,
+        "950" => encoding_rs::BIG5,
+        "874" => encoding_rs::WINDOWS_874,
+        "1250" => encoding_rs::WINDOWS_1250,
+        "1251" => encoding_rs::WINDOWS_1251,
+        "1253" => encoding_rs::WINDOWS_1253,
+        "1254" => encoding_rs::WINDOWS_1254,
+        "1255" => encoding_rs::WINDOWS_1255,
+        "1256" => encoding_rs::WINDOWS_1256,
+        "1257" => encoding_rs::WINDOWS_1257,
+        "1258" => encoding_rs::WINDOWS_1258,
+        _ => return None,
+    })
+}
+
+/// Whether two bytes are used for a character in this encoding. Some of
+/// these pairs are also valid UTF-8, so the declared page decides.
+fn is_double_byte(encoding: &'static Encoding) -> bool {
+    [
+        SHIFT_JIS,
+        encoding_rs::GBK,
+        encoding_rs::EUC_KR,
+        encoding_rs::BIG5,
+    ]
+    .contains(&encoding)
+}
+
+/// Whether a line that is not UTF-8, in a file that names no code page, is
+/// Shift_JIS. Jw_cad and other Japanese programs write such files. Two
+/// common Japanese characters in a row do not turn up in Western text.
+fn looks_like_shift_jis(bytes: &[u8]) -> bool {
+    let mut at = 0;
+    let mut in_a_row = 0;
+    let mut found = false;
+    while at < bytes.len() {
+        match bytes[at] {
+            0x81..=0x9f | 0xe0..=0xea => {
+                let Some(0x40..=0x7e | 0x80..=0xfc) = bytes.get(at + 1) else {
+                    return false;
+                };
+                in_a_row = if bytes[at] <= 0x9f { in_a_row + 1 } else { 0 };
+                found |= in_a_row >= 2;
+                at += 2;
+            }
+            0x00..=0x7f | 0xa1..=0xdf => {
+                in_a_row = 0;
+                at += 1;
+            }
+            _ => return false,
+        }
+    }
+    found && !SHIFT_JIS.decode_without_bom_handling(bytes).1
 }
 
 fn decode_bytes_to_string(bytes: &[u8]) -> String {
@@ -76,7 +137,9 @@ pub struct DxfReader<R> {
     reader: R,
     line_number: usize,
     raw_buffer: Vec<u8>,
-    declared_cp932: bool,
+    /// The declared code page, if it is not the Western one.
+    encoding: Option<&'static Encoding>,
+    names_code_page: bool,
 }
 
 impl<R: BufRead> DxfReader<R> {
@@ -85,7 +148,8 @@ impl<R: BufRead> DxfReader<R> {
             reader,
             line_number: 0,
             raw_buffer: Vec::with_capacity(256),
-            declared_cp932: false,
+            encoding: None,
+            names_code_page: false,
         }
     }
 
@@ -124,25 +188,40 @@ impl<R: BufRead> DxfReader<R> {
         }
         self.line_number += 1;
 
-        let val_line = if self.declared_cp932 {
-            // The declared page is authoritative for legacy DXF. Some
-            // Windows-932 byte sequences also happen to be valid UTF-8.
-            SHIFT_JIS
-                .decode_without_bom_handling(&self.raw_buffer)
-                .0
-                .into_owned()
+        let val_line = self.decode_value();
+        let ended = val_line.trim_end_matches(['\r', '\n']);
+        // Leading spaces are padding, except in the strings of a text.
+        let trimmed_val = if matches!(code, 1 | 3 | 304) {
+            ended
         } else {
-            decode_bytes_to_string(&self.raw_buffer)
-        };
-        let trimmed_val = val_line
-            .trim_end_matches(['\r', '\n'])
-            .trim_start()
-            .to_string();
+            ended.trim_start()
+        }
+        .to_string();
 
         Ok(Some(DxfPair {
             code,
             value: trimmed_val,
         }))
+    }
+
+    fn decode_value(&mut self) -> String {
+        let bytes = &self.raw_buffer;
+        if bytes.is_ascii() {
+            return String::from_utf8_lossy(bytes).into_owned();
+        }
+        if let Some(encoding) = self.encoding
+            && (is_double_byte(encoding) || std::str::from_utf8(bytes).is_err())
+        {
+            return encoding.decode_without_bom_handling(bytes).0.into_owned();
+        }
+        if !self.names_code_page
+            && std::str::from_utf8(bytes).is_err()
+            && looks_like_shift_jis(bytes)
+        {
+            self.encoding = Some(SHIFT_JIS);
+            return SHIFT_JIS.decode_without_bom_handling(bytes).0.into_owned();
+        }
+        decode_bytes_to_string(bytes)
     }
 }
 
@@ -156,6 +235,7 @@ pub(super) fn parse_with_warnings<R: BufRead>(
 ) -> Result<DxfDocument> {
     let mut reader = DxfReader::new(reader);
     let mut doc = DxfDocument::default();
+    let mut state = State::default();
 
     // Ensure default layer "0" exists
     doc.layers.insert("0".into(), Layer::default());
@@ -164,7 +244,7 @@ pub(super) fn parse_with_warnings<R: BufRead>(
 
     while let Some(pair) = current_pair {
         if pair.code == 0 && pair.value.eq_ignore_ascii_case("SECTION") {
-            current_pair = parse_section(&mut reader, &mut doc, warnings)?;
+            current_pair = parse_section(&mut reader, &mut doc, &mut state)?;
         } else if pair.code == 0 && pair.value.eq_ignore_ascii_case("EOF") {
             break;
         } else {
@@ -172,13 +252,90 @@ pub(super) fn parse_with_warnings<R: BufRead>(
         }
     }
 
+    finish_layouts(&mut doc, &mut state);
+    doc.not_drawn = std::mem::take(&mut state.context.not_drawn);
+    for warning in state.context.warnings {
+        if !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
+    }
     Ok(doc)
+}
+
+/// What is known while reading and joined up at the end.
+#[derive(Default)]
+struct State {
+    context: Context,
+    /// The entities of the sheet that was open when the file was saved.
+    paper_entities: Vec<Entity>,
+    layouts: Vec<LayoutRecord>,
+    /// `$DIMSCALE` times `$DIMASZ` and `$DIMTXT`, for styles not in the file.
+    dimension_scale: f64,
+    arrow_size: f64,
+    text_size: f64,
+}
+
+/// The flag of a LAYOUT that is plotted with its plot style table.
+const PLOT_WITH_STYLES: i64 = 32;
+
+/// A LAYOUT object, before its block is looked up.
+#[derive(Default)]
+struct LayoutRecord {
+    layout: Layout,
+    block_handle: String,
+    plotter: String,
+    plot_style: String,
+    uses_plot_style: bool,
+    paper: (f64, f64),
+}
+
+/// Gives every sheet its entities: those of the open sheet stand among the
+/// entities of the drawing, the others in blocks of their own.
+fn finish_layouts(doc: &mut DxfDocument, state: &mut State) {
+    let mut paper = std::mem::take(&mut state.paper_entities);
+    for record in std::mem::take(&mut state.layouts) {
+        let mut layout = record.layout;
+        let usual = ["", "acad.ctb", "acad.stb"];
+        if record.uses_plot_style
+            && !usual.contains(&record.plot_style.to_ascii_lowercase().as_str())
+            && !doc.plot_styles.contains(&record.plot_style)
+        {
+            doc.plot_styles.push(record.plot_style);
+        }
+        if layout.name.eq_ignore_ascii_case("Model") {
+            let long = record.paper.0.max(record.paper.1);
+            let has_plotter =
+                !record.plotter.is_empty() && !record.plotter.eq_ignore_ascii_case("none_device");
+            doc.plot_paper = Some(long).filter(|long| has_plotter && *long > 0.0);
+            continue;
+        }
+        let Some(block) = state.context.block_handles.get(&record.block_handle) else {
+            continue;
+        };
+        layout.entities = if block.eq_ignore_ascii_case("*Paper_Space") {
+            std::mem::take(&mut paper)
+        } else {
+            doc.find_block(block)
+                .map(|block| block.entities.clone())
+                .unwrap_or_default()
+        };
+        doc.layouts.push(layout);
+    }
+    // Before Release 13 a drawing has one sheet and no name for it.
+    if !paper.is_empty() {
+        doc.layouts.push(Layout {
+            name: "Layout1".into(),
+            entities: paper,
+            ..Layout::default()
+        });
+    }
+    doc.layouts.sort_by_key(|layout| layout.tab_order);
 }
 
 fn parse_section<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
-    warnings: &mut Vec<String>,
+    state: &mut State,
 ) -> Result<Option<DxfPair>> {
     let section_name_pair = reader.next_pair()?;
     let section_name = match section_name_pair {
@@ -190,16 +347,19 @@ fn parse_section<R: BufRead>(
 
     match section_name.as_str() {
         "HEADER" => {
-            next_pair = parse_header(reader, doc, next_pair)?;
+            next_pair = parse_header(reader, doc, state, next_pair)?;
         }
         "TABLES" => {
-            next_pair = parse_tables(reader, doc, next_pair)?;
+            next_pair = parse_tables(reader, doc, state, next_pair)?;
         }
         "BLOCKS" => {
-            next_pair = parse_blocks(reader, doc, next_pair, warnings)?;
+            next_pair = parse_blocks(reader, doc, state, next_pair)?;
         }
         "ENTITIES" => {
-            next_pair = parse_entities_section(reader, &mut doc.entities, next_pair, warnings)?;
+            next_pair = parse_entities_section(reader, doc, state, next_pair)?;
+        }
+        "OBJECTS" => {
+            next_pair = parse_objects(reader, state, next_pair)?;
         }
         _ => {
             // Skip unknown section until ENDSEC or EOF
@@ -221,12 +381,14 @@ fn parse_section<R: BufRead>(
 fn parse_header<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
+    state: &mut State,
     mut current_pair: Option<DxfPair>,
 ) -> Result<Option<DxfPair>> {
     let mut current_var = String::new();
     let mut x_val = 0.0;
     let mut acad_version = None;
-    let mut cp932 = false;
+    let mut code_page = None;
+    (state.dimension_scale, state.arrow_size, state.text_size) = (1.0, 0.18, 0.18);
 
     while let Some(pair) = current_pair {
         if pair.code == 0
@@ -234,7 +396,9 @@ fn parse_header<R: BufRead>(
         {
             // R2007 (AC1021) and later write UTF-8 even when they carry
             // the older drawing's $DWGCODEPAGE value in the header.
-            reader.declared_cp932 = cp932 && acad_version.is_some_and(|version| version < 1021);
+            if acad_version.is_some_and(|version| version < 1021) {
+                reader.encoding = code_page;
+            }
             return reader.next_pair();
         }
         if pair.code == 9 {
@@ -246,7 +410,8 @@ fn parse_header<R: BufRead>(
                 .strip_prefix("AC")
                 .and_then(|version| version.parse::<u16>().ok());
         } else if current_var == "$DWGCODEPAGE" && pair.code == 3 {
-            cp932 = pair.value.trim_end().eq_ignore_ascii_case("ANSI_932");
+            reader.names_code_page = true;
+            code_page = declared_encoding(&pair.value);
         } else if current_var == "$EXTMIN" {
             if pair.code == 10 {
                 x_val = parse_f64(&pair.value);
@@ -263,6 +428,18 @@ fn parse_header<R: BufRead>(
             }
         } else if current_var == "$INSUNITS" && pair.code == 70 {
             doc.ins_units = pair.value.parse().unwrap_or(0);
+        } else if let 40 | 70 = pair.code {
+            let value = parse_f64(&pair.value);
+            match current_var.as_str() {
+                "$LTSCALE" if value > 0.0 => doc.linetype_scale = value,
+                "$PSLTSCALE" => doc.paper_linetype_scaling = value != 0.0,
+                "$PDMODE" => doc.point_mode = value as i32,
+                "$PDSIZE" => doc.point_size = value,
+                "$DIMSCALE" if value > 0.0 => state.dimension_scale = value,
+                "$DIMASZ" => state.arrow_size = value,
+                "$DIMTXT" => state.text_size = value,
+                _ => {}
+            }
         }
         current_pair = reader.next_pair()?;
     }
@@ -272,6 +449,7 @@ fn parse_header<R: BufRead>(
 fn parse_tables<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
+    state: &mut State,
     mut current_pair: Option<DxfPair>,
 ) -> Result<Option<DxfPair>> {
     while let Some(pair) = current_pair {
@@ -286,7 +464,7 @@ fn parse_tables<R: BufRead>(
                 Some(p) if p.code == 2 => p.value.to_ascii_uppercase(),
                 _ => String::new(),
             };
-            current_pair = parse_table(reader, doc, &table_type)?;
+            current_pair = parse_table(reader, doc, state, &table_type)?;
         } else {
             current_pair = reader.next_pair()?;
         }
@@ -297,6 +475,7 @@ fn parse_tables<R: BufRead>(
 fn parse_table<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
+    state: &mut State,
     table_type: &str,
 ) -> Result<Option<DxfPair>> {
     let mut current_pair = reader.next_pair()?;
@@ -314,6 +493,17 @@ fn parse_table<R: BufRead>(
             } else if table_type == "LTYPE" && pair.value.eq_ignore_ascii_case("LTYPE") {
                 current_pair = parse_ltype_record(reader, doc)?;
                 continue;
+            } else if matches!(table_type, "STYLE" | "DIMSTYLE" | "BLOCK_RECORD")
+                && pair.value.eq_ignore_ascii_case(table_type)
+            {
+                let (record, next) = read_record(reader)?;
+                match table_type {
+                    "STYLE" => read_style(&record, doc),
+                    "DIMSTYLE" => read_dimension_style(&record, state),
+                    _ => read_block_record(&record, state),
+                }
+                current_pair = next;
+                continue;
             }
         }
         current_pair = reader.next_pair()?;
@@ -321,22 +511,148 @@ fn parse_table<R: BufRead>(
     Ok(None)
 }
 
+/// Collects the pairs of one record, and the pair that starts the next.
+fn read_record<R: BufRead>(reader: &mut DxfReader<R>) -> Result<(Vec<DxfPair>, Option<DxfPair>)> {
+    let mut record = Vec::new();
+    while let Some(pair) = reader.next_pair()? {
+        if pair.code == 0 {
+            return Ok((record, Some(pair)));
+        }
+        record.push(pair);
+    }
+    Ok((record, None))
+}
+
+fn read_style(record: &[DxfPair], doc: &mut DxfDocument) {
+    let mut style = TextStyle::default();
+    for pair in record {
+        match pair.code {
+            2 => style.name.clone_from(&pair.value),
+            3 => style.font = pair.value.trim().to_owned(),
+            4 => style.big_font = pair.value.trim().to_owned(),
+            5 => style.handle = pair.value.trim().to_owned(),
+            41 => {
+                style.width_factor = Some(parse_f64(&pair.value))
+                    .filter(|width| *width > 0.0)
+                    .unwrap_or(1.0);
+            }
+            1000 => style.family = pair.value.trim().to_owned(),
+            1071 => {
+                let flags: i64 = pair.value.trim().parse().unwrap_or(0);
+                style.italic = flags & 0x0100_0000 != 0;
+                style.bold = flags & 0x0200_0000 != 0;
+            }
+            _ => {}
+        }
+    }
+    // A shape file has no name; line types refer to it by its handle.
+    let key = if style.name.is_empty() {
+        style.handle.clone()
+    } else {
+        style.name.to_ascii_uppercase()
+    };
+    doc.text_styles.insert(key, style);
+}
+
+fn read_dimension_style(record: &[DxfPair], state: &mut State) {
+    let value = |code| {
+        record
+            .iter()
+            .find(|pair| pair.code == code)
+            .map(|pair| parse_f64(&pair.value))
+    };
+    let Some(name) = record.iter().find(|pair| pair.code == 2) else {
+        return;
+    };
+    let name = name.value.trim().to_ascii_uppercase();
+    let scale = value(40)
+        .filter(|scale| *scale > 0.0)
+        .unwrap_or(state.dimension_scale);
+    let arrow = value(41).unwrap_or(state.arrow_size) * scale;
+    let text = value(140).unwrap_or(state.text_size) * scale;
+    state.context.arrow_sizes.insert(name.clone(), arrow);
+    state.context.text_sizes.insert(name, text);
+}
+
+fn read_block_record(record: &[DxfPair], state: &mut State) {
+    let value = |code| {
+        record
+            .iter()
+            .find(|pair| pair.code == code)
+            .map(|pair| pair.value.trim().to_owned())
+    };
+    if let (Some(handle), Some(name)) = (value(5), value(2)) {
+        state.context.block_handles.insert(handle, name);
+    }
+}
+
+fn parse_objects<R: BufRead>(
+    reader: &mut DxfReader<R>,
+    state: &mut State,
+    mut current_pair: Option<DxfPair>,
+) -> Result<Option<DxfPair>> {
+    while let Some(pair) = current_pair {
+        if pair.code == 0
+            && (pair.value.eq_ignore_ascii_case("ENDSEC") || pair.value.eq_ignore_ascii_case("EOF"))
+        {
+            return reader.next_pair();
+        }
+        if pair.code == 0 && pair.value.eq_ignore_ascii_case("LAYOUT") {
+            let (record, next) = read_record(reader)?;
+            state.layouts.push(read_layout(&record));
+            current_pair = next;
+        } else {
+            current_pair = reader.next_pair()?;
+        }
+    }
+    Ok(None)
+}
+
+fn read_layout(record: &[DxfPair]) -> LayoutRecord {
+    let mut result = LayoutRecord::default();
+    let mut limits = [0.0; 4];
+    let mut in_layout = false;
+    for pair in record {
+        if pair.code == 100 {
+            in_layout = pair.value.trim().eq_ignore_ascii_case("AcDbLayout");
+            continue;
+        }
+        match (in_layout, pair.code) {
+            (false, 2) => result.plotter = pair.value.trim().to_owned(),
+            (false, 7) => result.plot_style = pair.value.trim().to_owned(),
+            (false, 70) => {
+                result.uses_plot_style =
+                    pair.value.trim().parse::<i64>().unwrap_or(0) & PLOT_WITH_STYLES != 0;
+            }
+            (false, 44) => result.paper.0 = parse_f64(&pair.value),
+            (false, 45) => result.paper.1 = parse_f64(&pair.value),
+            (false, 72) => result.layout.inches = pair.value.trim() == "0",
+            (true, 1) => result.layout.name = pair.value.trim().to_owned(),
+            (true, 71) => result.layout.tab_order = pair.value.trim().parse().unwrap_or(0),
+            (true, 10) => limits[0] = parse_f64(&pair.value),
+            (true, 20) => limits[1] = parse_f64(&pair.value),
+            (true, 11) => limits[2] = parse_f64(&pair.value),
+            (true, 21) => limits[3] = parse_f64(&pair.value),
+            // The block that holds the sheet's entities.
+            (true, 330) => result.block_handle = pair.value.trim().to_owned(),
+            _ => {}
+        }
+    }
+    result.layout.limits = (limits[2] > limits[0] && limits[3] > limits[1]).then_some(limits);
+    result
+}
+
 fn parse_layer_record<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
 ) -> Result<Option<DxfPair>> {
     let mut layer = Layer::default();
-    let mut pair = reader.next_pair()?;
-
-    while let Some(p) = pair {
-        if p.code == 0 {
-            if !layer.name.is_empty() {
-                doc.layers.insert(layer.name.clone(), layer);
-            }
-            return Ok(Some(p));
-        }
+    let mut handle = String::new();
+    let (record, next) = read_record(reader)?;
+    for p in record {
         match p.code {
             2 => layer.name = p.value,
+            5 => handle = p.value.trim().to_owned(),
             70 => {
                 let flags: u16 = p.value.parse().unwrap_or(0);
                 layer.is_frozen = (flags & 1) != 0;
@@ -352,7 +668,8 @@ fn parse_layer_record<R: BufRead>(
                 let tc: u32 = p.value.parse().unwrap_or(0);
                 layer.color_hex = truecolor_to_hex(tc);
             }
-            6 => layer.linetype = p.value.to_ascii_uppercase(),
+            6 => layer.linetype = p.value.trim().to_ascii_uppercase(),
+            290 => layer.is_not_plotted = p.value.trim() == "0",
             370 => {
                 let lw: i32 = p.value.parse().unwrap_or(-1);
                 if lw >= 0 {
@@ -361,13 +678,15 @@ fn parse_layer_record<R: BufRead>(
             }
             _ => {}
         }
-        pair = reader.next_pair()?;
     }
 
     if !layer.name.is_empty() {
+        if !handle.is_empty() {
+            doc.layer_handles.insert(handle, layer.name.clone());
+        }
         doc.layers.insert(layer.name.clone(), layer);
     }
-    Ok(None)
+    Ok(next)
 }
 
 fn parse_ltype_record<R: BufRead>(
@@ -378,49 +697,74 @@ fn parse_ltype_record<R: BufRead>(
         name: String::new(),
         description: String::new(),
         pattern: Vec::new(),
+        symbols: Vec::new(),
     };
-    let mut pair = reader.next_pair()?;
-
-    while let Some(p) = pair {
-        if p.code == 0 {
-            if !ltype.name.is_empty() {
-                doc.linetypes.insert(ltype.name.to_ascii_uppercase(), ltype);
+    let (record, next) = read_record(reader)?;
+    for p in record {
+        if let 44 | 45 | 46 | 50 | 75 | 340 | 9 = p.code {
+            // The details of the text or shape the last 74 announced.
+            let Some(symbol) = ltype.symbols.last_mut() else {
+                continue;
+            };
+            match p.code {
+                44 => symbol.offset.0 = parse_f64(&p.value),
+                45 => symbol.offset.1 = parse_f64(&p.value),
+                46 => symbol.scale = parse_f64(&p.value),
+                50 => symbol.rotation_deg = parse_f64(&p.value),
+                75 => symbol.shape = p.value.trim().parse().unwrap_or(0),
+                340 => symbol.style = p.value.trim().to_owned(),
+                _ => symbol.text = symbol.text.as_ref().map(|_| p.value.clone()),
             }
-            return Ok(Some(p));
+            continue;
         }
         match p.code {
             2 => ltype.name = p.value,
             3 => ltype.description = p.value,
             49 => {
-                if let Some(v) = parse_cad_float(&p.value) {
+                if let Some(v) = parse_cad_float(&p.value)
+                    && ltype.pattern.len() < MAX_LINETYPE_ELEMENTS
+                {
                     ltype.pattern.push(v);
+                }
+            }
+            74 => {
+                let flags: i32 = p.value.trim().parse().unwrap_or(0);
+                if flags & 6 != 0 && !ltype.pattern.is_empty() {
+                    ltype.symbols.push(LineTypeSymbol {
+                        element: ltype.pattern.len() - 1,
+                        text: (flags & 2 != 0).then(String::new),
+                        scale: 1.0,
+                        absolute_rotation: flags & 1 != 0,
+                        ..LineTypeSymbol::default()
+                    });
                 }
             }
             _ => {}
         }
-        pair = reader.next_pair()?;
     }
 
     if !ltype.name.is_empty() {
         doc.linetypes.insert(ltype.name.to_ascii_uppercase(), ltype);
     }
-    Ok(None)
+    Ok(next)
 }
 
 fn parse_blocks<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
+    state: &mut State,
     mut current_pair: Option<DxfPair>,
-    warnings: &mut Vec<String>,
 ) -> Result<Option<DxfPair>> {
+    state.context.in_block = true;
     while let Some(pair) = current_pair {
         if pair.code == 0
             && (pair.value.eq_ignore_ascii_case("ENDSEC") || pair.value.eq_ignore_ascii_case("EOF"))
         {
+            state.context.in_block = false;
             return reader.next_pair();
         }
         if pair.code == 0 && pair.value.eq_ignore_ascii_case("BLOCK") {
-            current_pair = parse_single_block(reader, doc, warnings)?;
+            current_pair = parse_single_block(reader, doc, state)?;
         } else {
             current_pair = reader.next_pair()?;
         }
@@ -431,44 +775,50 @@ fn parse_blocks<R: BufRead>(
 fn parse_single_block<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
-    warnings: &mut Vec<String>,
+    state: &mut State,
 ) -> Result<Option<DxfPair>> {
     let mut block = Block {
         name: String::new(),
         base_point: (0.0, 0.0),
         entities: Vec::new(),
+        external_path: None,
     };
+    let mut path = String::new();
+    let mut is_external = false;
 
-    let mut pair = reader.next_pair()?;
-
-    // Read BLOCK header attributes
-    while let Some(p) = pair {
-        if p.code == 0 {
-            pair = Some(p);
-            break;
-        }
+    let (header, mut pair) = read_record(reader)?;
+    for p in header {
         match p.code {
             2 => block.name = p.value,
+            1 => path = p.value.trim().to_owned(),
+            // External references, plain or overlaid.
+            70 => is_external = p.value.trim().parse::<i32>().unwrap_or(0) & 12 != 0,
             10 => block.base_point.0 = parse_f64(&p.value),
             20 => block.base_point.1 = parse_f64(&p.value),
             _ => {}
         }
-        pair = reader.next_pair()?;
     }
+
+    block.external_path = is_external.then_some(path);
 
     // Read block entities until ENDBLK
     while let Some(p) = pair {
-        if p.code == 0 {
-            if p.value.eq_ignore_ascii_case("ENDBLK") {
-                if !block.name.is_empty() {
-                    doc.blocks.insert(block.name.clone(), block);
-                }
-                return reader.next_pair();
+        if p.value.eq_ignore_ascii_case("ENDBLK") {
+            if !block.name.is_empty() {
+                doc.blocks.insert(block.name.clone(), block);
             }
-            pair = parse_entity(reader, p.value.as_str(), &mut block.entities, warnings)?;
-        } else {
-            pair = reader.next_pair()?;
+            return Ok(read_record(reader)?.1);
         }
+        let (kind, record, vertices, next) = read_entity(reader, &p.value)?;
+        check_entity_count(&block.entities)?;
+        decode(
+            &kind,
+            &record,
+            &vertices,
+            &mut state.context,
+            &mut block.entities,
+        );
+        pair = next;
     }
 
     if !block.name.is_empty() {
@@ -477,672 +827,71 @@ fn parse_single_block<R: BufRead>(
     Ok(None)
 }
 
-fn parse_entities_section<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-    mut current_pair: Option<DxfPair>,
-    warnings: &mut Vec<String>,
-) -> Result<Option<DxfPair>> {
-    while let Some(pair) = current_pair {
-        if pair.code == 0 {
-            let entity_type = pair.value.to_ascii_uppercase();
-            if entity_type == "ENDSEC" || entity_type == "EOF" {
-                return reader.next_pair();
+/// An entity's type, its pairs, the VERTEX records that belong to it, and
+/// the pair that starts the next one.
+type EntityRecord = (String, Vec<DxfPair>, Vec<Vec<DxfPair>>, Option<DxfPair>);
+
+fn read_entity<R: BufRead>(reader: &mut DxfReader<R>, kind: &str) -> Result<EntityRecord> {
+    let kind = kind.trim().to_ascii_uppercase();
+    let (record, mut next) = read_record(reader)?;
+    let mut vertices = Vec::new();
+    if kind == "POLYLINE" {
+        while next
+            .as_ref()
+            .is_some_and(|pair| pair.value.eq_ignore_ascii_case("VERTEX"))
+        {
+            let (vertex, after) = read_record(reader)?;
+            if vertices.len() < MAX_VERTICES_PER_POLYLINE {
+                vertices.push(vertex);
             }
-            current_pair = parse_entity(reader, entity_type.as_str(), entities, warnings)?;
-        } else {
-            current_pair = reader.next_pair()?;
+            next = after;
         }
     }
-    Ok(None)
+    Ok((kind, record, vertices, next))
 }
 
-fn parse_entity<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entity_type: &str,
-    entities: &mut Vec<Entity>,
-    warnings: &mut Vec<String>,
-) -> Result<Option<DxfPair>> {
+fn check_entity_count(entities: &[Entity]) -> Result<()> {
     if entities.len() >= MAX_ENTITIES {
         return Err(Error::LimitExceeded(format!(
             "DXF exceeds safety limit of {MAX_ENTITIES} entities"
         )));
     }
-
-    match entity_type {
-        "LINE" => parse_line(reader, entities),
-        "POINT" => parse_point(reader, entities),
-        "CIRCLE" => parse_circle(reader, entities, warnings),
-        "ARC" => parse_arc(reader, entities, warnings),
-        "ELLIPSE" => parse_ellipse(reader, entities),
-        "LWPOLYLINE" => parse_lwpolyline(reader, entities, warnings),
-        "POLYLINE" => parse_old_polyline(reader, entities),
-        "SOLID" | "TRACE" => parse_solid(reader, entities),
-        "TEXT" => parse_text(reader, entities, warnings),
-        "MTEXT" => parse_mtext(reader, entities),
-        "INSERT" => parse_insert(reader, entities),
-        "SPLINE" => parse_spline(reader, entities),
-        "HATCH" => parse_hatch(reader, entities),
-        "DIMENSION" => parse_dimension(reader, entities),
-        "LEADER" | "MULTILEADER" => parse_leader(reader, entities),
-        _ => {
-            // Unsupported or ignored entity
-            skip_entity(reader)
-        }
-    }
+    Ok(())
 }
 
-fn skip_entity<R: BufRead>(reader: &mut DxfReader<R>) -> Result<Option<DxfPair>> {
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            return Ok(Some(p));
-        }
-        pair = reader.next_pair()?;
-    }
-    Ok(None)
-}
-
-fn parse_line<R: BufRead>(
+fn parse_entities_section<R: BufRead>(
     reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
+    doc: &mut DxfDocument,
+    state: &mut State,
+    mut current_pair: Option<DxfPair>,
 ) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut line_weight = None;
-    let mut linetype = None;
-    let mut x1 = 0.0;
-    let mut y1 = 0.0;
-    let mut x2 = 0.0;
-    let mut y2 = 0.0;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            entities.push(Entity::Line {
-                start: (x1, y1),
-                end: (x2, y2),
-                layer,
-                color,
-                line_weight,
-                linetype,
+    let mut follows_paper = false;
+    while let Some(pair) = current_pair {
+        if pair.code != 0 {
+            current_pair = reader.next_pair()?;
+            continue;
+        }
+        if pair.value.eq_ignore_ascii_case("ENDSEC") || pair.value.eq_ignore_ascii_case("EOF") {
+            return reader.next_pair();
+        }
+        let (kind, record, vertices, next) = read_entity(reader, &pair.value)?;
+        // An attribute belongs to the space of the reference it follows.
+        let in_paper = record
+            .iter()
+            .find(|pair| pair.code == 67)
+            .map_or(kind == "ATTRIB" && follows_paper, |pair| {
+                pair.value.trim() == "1"
             });
-            return Ok(Some(p));
-        }
-        match p.code {
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            370 => {
-                if let Ok(lw) = p.value.parse::<i32>() {
-                    if lw >= 0 {
-                        line_weight = Some(lw as f64 / 100.0);
-                    }
-                }
-            }
-            6 => linetype = Some(p.value.to_ascii_uppercase()),
-            10 => x1 = parse_f64(&p.value),
-            20 => y1 = parse_f64(&p.value),
-            11 => x2 = parse_f64(&p.value),
-            21 => y2 = parse_f64(&p.value),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    entities.push(Entity::Line {
-        start: (x1, y1),
-        end: (x2, y2),
-        layer,
-        color,
-        line_weight,
-        linetype,
-    });
-    Ok(None)
-}
-
-fn parse_point<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut x = 0.0;
-    let mut y = 0.0;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            entities.push(Entity::Point {
-                pt: (x, y),
-                layer,
-                color,
-            });
-            return Ok(Some(p));
-        }
-        match p.code {
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            10 => x = parse_f64(&p.value),
-            20 => y = parse_f64(&p.value),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    entities.push(Entity::Point {
-        pt: (x, y),
-        layer,
-        color,
-    });
-    Ok(None)
-}
-
-// Only the planar OCS cases are exact in this XY preview. Autodesk's arbitrary
-// axis rule gives local axes (-X, +Y) when the extrusion points down -Z.
-// Do not apply this to WCS coordinates such as LINE endpoints or MTEXT.
-struct Extrusion([f64; 3]);
-
-impl Extrusion {
-    fn set(&mut self, pair: &DxfPair) {
-        let index = ((pair.code - 210) / 10) as usize;
-        self.0[index] = parse_cad_float(&pair.value).unwrap_or(f64::NAN);
-    }
-
-    fn reflect_x(self, kind: &str, warnings: &mut Vec<String>) -> bool {
-        let [x, y, z] = self.0;
-        if x == 0.0 && y == 0.0 && z.is_finite() && z != 0.0 {
-            return z < 0.0;
-        }
-        let message = format!(
-            "DXF {kind}: tilted or invalid extrusion is unsupported; raw XY coordinates were used"
-        );
-        if !warnings.contains(&message) {
-            warnings.push(message);
-        }
-        false
-    }
-}
-
-fn parse_circle<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-    warnings: &mut Vec<String>,
-) -> Result<Option<DxfPair>> {
-    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut line_weight = None;
-    let mut linetype = None;
-    let mut cx = 0.0;
-    let mut cy = 0.0;
-    let mut radius = 0.0;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            pair = Some(p);
-            break;
-        }
-        match p.code {
-            210 | 220 | 230 => extrusion.set(&p),
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            370 => {
-                if let Ok(lw) = p.value.parse::<i32>() {
-                    if lw >= 0 {
-                        line_weight = Some(lw as f64 / 100.0);
-                    }
-                }
-            }
-            6 => linetype = Some(p.value.to_ascii_uppercase()),
-            10 => cx = parse_f64(&p.value),
-            20 => cy = parse_f64(&p.value),
-            40 => radius = parse_f64(&p.value),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    if extrusion.reflect_x("CIRCLE", warnings) {
-        cx = -cx;
-    }
-    entities.push(Entity::Circle {
-        center: (cx, cy),
-        radius,
-        layer,
-        color,
-        line_weight,
-        linetype,
-    });
-    Ok(pair)
-}
-
-fn parse_arc<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-    warnings: &mut Vec<String>,
-) -> Result<Option<DxfPair>> {
-    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut line_weight = None;
-    let mut linetype = None;
-    let mut cx = 0.0;
-    let mut cy = 0.0;
-    let mut radius = 0.0;
-    let mut start_deg = 0.0;
-    let mut end_deg = 360.0;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            pair = Some(p);
-            break;
-        }
-        match p.code {
-            210 | 220 | 230 => extrusion.set(&p),
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            370 => {
-                if let Ok(lw) = p.value.parse::<i32>() {
-                    if lw >= 0 {
-                        line_weight = Some(lw as f64 / 100.0);
-                    }
-                }
-            }
-            6 => linetype = Some(p.value.to_ascii_uppercase()),
-            10 => cx = parse_f64(&p.value),
-            20 => cy = parse_f64(&p.value),
-            40 => radius = parse_f64(&p.value),
-            50 => start_deg = parse_f64(&p.value),
-            51 => end_deg = parse_f64_default(&p.value, 360.0),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    if extrusion.reflect_x("ARC", warnings) {
-        cx = -cx;
-        // Reflection reverses winding. Swap the reflected endpoints so that
-        // the existing counterclockwise arc represents the same locus.
-        (start_deg, end_deg) = (180.0 - end_deg, 180.0 - start_deg);
-    }
-    entities.push(Entity::Arc {
-        center: (cx, cy),
-        radius,
-        start_deg,
-        end_deg,
-        layer,
-        color,
-        line_weight,
-        linetype,
-    });
-    Ok(pair)
-}
-
-fn parse_ellipse<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut line_weight = None;
-    let mut linetype = None;
-    let mut cx = 0.0;
-    let mut cy = 0.0;
-    let mut mx = 1.0;
-    let mut my = 0.0;
-    let mut ratio = 1.0;
-    let mut start_param = 0.0;
-    let mut end_param = std::f64::consts::TAU;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            entities.push(Entity::Ellipse {
-                center: (cx, cy),
-                major_axis: (mx, my),
-                axis_ratio: ratio,
-                start_param,
-                end_param,
-                layer,
-                color,
-                line_weight,
-                linetype,
-            });
-            return Ok(Some(p));
-        }
-        match p.code {
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            370 => {
-                if let Ok(lw) = p.value.parse::<i32>() {
-                    if lw >= 0 {
-                        line_weight = Some(lw as f64 / 100.0);
-                    }
-                }
-            }
-            6 => linetype = Some(p.value.to_ascii_uppercase()),
-            10 => cx = parse_f64(&p.value),
-            20 => cy = parse_f64(&p.value),
-            11 => mx = parse_f64_default(&p.value, 1.0),
-            21 => my = parse_f64(&p.value),
-            40 => ratio = parse_f64_default(&p.value, 1.0),
-            41 => start_param = parse_f64(&p.value),
-            42 => end_param = parse_f64_default(&p.value, std::f64::consts::TAU),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    entities.push(Entity::Ellipse {
-        center: (cx, cy),
-        major_axis: (mx, my),
-        axis_ratio: ratio,
-        start_param,
-        end_param,
-        layer,
-        color,
-        line_weight,
-        linetype,
-    });
-    Ok(None)
-}
-
-fn parse_lwpolyline<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-    warnings: &mut Vec<String>,
-) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut line_weight = None;
-    let mut linetype = None;
-    let mut is_closed = false;
-    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
-    let mut elevation = 0.0;
-    let mut vertices = Vec::new();
-    let mut cur_x: Option<f64> = None;
-    let mut cur_y: Option<f64> = None;
-    let mut cur_bulge = 0.0;
-
-    let flush_vertex =
-        |verts: &mut Vec<LwVertex>, x: &mut Option<f64>, y: &mut Option<f64>, bulge: &mut f64| {
-            if let (Some(vx), Some(vy)) = (*x, *y) {
-                if verts.len() < MAX_VERTICES_PER_POLYLINE {
-                    verts.push(LwVertex {
-                        x: vx,
-                        y: vy,
-                        bulge: *bulge,
-                    });
-                }
-            }
-            *x = None;
-            *y = None;
-            *bulge = 0.0;
+        follows_paper = in_paper;
+        let entities = if in_paper {
+            &mut state.paper_entities
+        } else {
+            &mut doc.entities
         };
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            pair = Some(p);
-            break;
-        }
-        match p.code {
-            38 => elevation = parse_cad_float(&p.value).unwrap_or(f64::NAN),
-            210 | 220 | 230 => extrusion.set(&p),
-            8 => layer = p.value,
-            70 => {
-                let flag: u16 = p.value.parse().unwrap_or(0);
-                is_closed = (flag & 1) != 0;
-            }
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            370 => {
-                if let Ok(lw) = p.value.parse::<i32>() {
-                    if lw >= 0 {
-                        line_weight = Some(lw as f64 / 100.0);
-                    }
-                }
-            }
-            6 => linetype = Some(p.value.to_ascii_uppercase()),
-            10 => {
-                if cur_x.is_some() && cur_y.is_some() {
-                    flush_vertex(&mut vertices, &mut cur_x, &mut cur_y, &mut cur_bulge);
-                }
-                cur_x = Some(parse_f64(&p.value));
-            }
-            20 => cur_y = Some(parse_f64(&p.value)),
-            42 => cur_bulge = parse_f64(&p.value),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
+        check_entity_count(entities)?;
+        decode(&kind, &record, &vertices, &mut state.context, entities);
+        current_pair = next;
     }
-
-    flush_vertex(&mut vertices, &mut cur_x, &mut cur_y, &mut cur_bulge);
-    // Some exporters retain ~1e-16 transverse components for a planar
-    // normal. Only tolerate roundoff relative to Z at zero elevation:
-    // a nonzero elevation could translate even a tiny tilt into visible XY.
-    let [x, y, z] = extrusion.0;
-    if elevation == 0.0 && z.is_finite() && x.hypot(y) <= f64::EPSILON * z.abs() {
-        extrusion = Extrusion([0.0, 0.0, z]);
-    }
-    if extrusion.reflect_x("LWPOLYLINE", warnings) {
-        // Reflection reverses the signed sweep, not vertex order. The last
-        // vertex owns the closing edge, so transform it exactly once too.
-        for v in &mut vertices {
-            v.x = -v.x;
-            v.bulge = -v.bulge;
-        }
-    }
-    entities.push(Entity::LwPolyline {
-        vertices,
-        is_closed,
-        layer,
-        color,
-        line_weight,
-        linetype,
-    });
-    Ok(pair)
-}
-
-fn parse_old_polyline<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut polyline = ClassicPolyline {
-        layer: "0".to_string(),
-        ..Default::default()
-    };
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            if p.value.eq_ignore_ascii_case("VERTEX") {
-                let (v, next_p) = parse_vertex_entity(reader)?;
-                if polyline.vertices.len() < MAX_VERTICES_PER_POLYLINE {
-                    polyline.vertices.push(v);
-                }
-                pair = next_p;
-                continue;
-            } else if p.value.eq_ignore_ascii_case("SEQEND") {
-                expand_classic_polyline(polyline, entities);
-                return reader.next_pair();
-            } else {
-                expand_classic_polyline(polyline, entities);
-                return Ok(Some(p));
-            }
-        }
-        match p.code {
-            8 => polyline.layer = p.value,
-            70 => polyline.flags = p.value.parse().unwrap_or(0),
-            71 => polyline.m_count = p.value.parse::<i64>().unwrap_or(0).clamp(0, 65_535) as usize,
-            72 => polyline.n_count = p.value.parse::<i64>().unwrap_or(0).clamp(0, 65_535) as usize,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    polyline.color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    polyline.color = Some(truecolor_to_hex(tc));
-                }
-            }
-            370 => {
-                if let Ok(lw) = p.value.parse::<i32>() {
-                    if lw >= 0 {
-                        polyline.line_weight = Some(lw as f64 / 100.0);
-                    }
-                }
-            }
-            6 => polyline.linetype = Some(p.value.to_ascii_uppercase()),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    expand_classic_polyline(polyline, entities);
-    Ok(None)
-}
-
-/// Reads one `VERTEX` record. A record carrying any of the polyface-mesh
-/// corner indices (`71`..`74`) is a face record rather than a location.
-fn parse_vertex_entity<R: BufRead>(
-    reader: &mut DxfReader<R>,
-) -> Result<(ClassicVertex, Option<DxfPair>)> {
-    let mut vertex = ClassicVertex::default();
-    let mut face = [0i16; 4];
-    let mut has_face = false;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            if has_face {
-                vertex.face = Some(face);
-            }
-            return Ok((vertex, Some(p)));
-        }
-        match p.code {
-            10 => vertex.x = parse_f64(&p.value),
-            20 => vertex.y = parse_f64(&p.value),
-            42 => vertex.bulge = parse_f64(&p.value),
-            70 => vertex.flags = p.value.parse::<i64>().unwrap_or(0).clamp(0, 255) as u8,
-            71..=74 => {
-                face[(p.code - 71) as usize] =
-                    p.value.parse::<i64>().unwrap_or(0).clamp(-32_768, 32_767) as i16;
-                has_face = true;
-            }
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-    if has_face {
-        vertex.face = Some(face);
-    }
-    Ok((vertex, None))
-}
-
-fn parse_solid<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut pts = [(0.0, 0.0); 4];
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            entities.push(Entity::Solid {
-                points: pts,
-                layer,
-                color,
-            });
-            return Ok(Some(p));
-        }
-        match p.code {
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            10 => pts[0].0 = parse_f64(&p.value),
-            20 => pts[0].1 = parse_f64(&p.value),
-            11 => pts[1].0 = parse_f64(&p.value),
-            21 => pts[1].1 = parse_f64(&p.value),
-            12 => pts[2].0 = parse_f64(&p.value),
-            22 => pts[2].1 = parse_f64(&p.value),
-            13 => pts[3].0 = parse_f64(&p.value),
-            23 => pts[3].1 = parse_f64(&p.value),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    entities.push(Entity::Solid {
-        points: pts,
-        layer,
-        color,
-    });
     Ok(None)
 }
 
@@ -1164,472 +913,6 @@ pub(crate) fn text_anchor_point(
         Some(second) if h_align > 0 || v_align > 0 => second,
         _ => insert,
     }
-}
-
-fn parse_text<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-    warnings: &mut Vec<String>,
-) -> Result<Option<DxfPair>> {
-    let mut extrusion = Extrusion([0.0, 0.0, 1.0]);
-    let mut text = String::new();
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut insert = (0.0, 0.0);
-    let mut height = 2.5;
-    let mut rotation_deg = 0.0;
-    let mut h_align = 0;
-    let mut v_align = 0;
-    let mut align_pt: Option<(f64, f64)> = None;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            pair = Some(p);
-            break;
-        }
-        match p.code {
-            210 | 220 | 230 => extrusion.set(&p),
-            1 => text = p.value,
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            10 => insert.0 = parse_f64(&p.value),
-            20 => insert.1 = parse_f64(&p.value),
-            11 => {
-                let x = parse_f64(&p.value);
-                align_pt = Some((x, align_pt.map_or(0.0, |pt| pt.1)));
-            }
-            21 => {
-                let y = parse_f64(&p.value);
-                align_pt = Some((align_pt.map_or(0.0, |pt| pt.0), y));
-            }
-            40 => height = parse_f64_default(&p.value, 2.5),
-            50 => rotation_deg = parse_f64(&p.value),
-            72 => h_align = p.value.parse().unwrap_or(0),
-            73 => v_align = p.value.parse().unwrap_or(0),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    let mut final_insert = text_anchor_point(insert, align_pt, h_align, v_align);
-    if extrusion.reflect_x("TEXT", warnings) {
-        // Reflect the selected OCS anchor (not necessarily group 10). Keep
-        // glyphs readable, approximating the reflected baseline and anchor.
-        final_insert.0 = -final_insert.0;
-        rotation_deg = -rotation_deg;
-        h_align = match h_align {
-            0 => 2,
-            2 => 0,
-            other => other,
-        };
-        const NOTE: &str = "DXF TEXT: negative-Z anchors were reflected, but glyphs are not mirrored; text layout is approximate";
-        if !warnings.iter().any(|w| w == NOTE) {
-            warnings.push(NOTE.into());
-        }
-    }
-    entities.push(Entity::Text {
-        text,
-        insert: final_insert,
-        height,
-        rotation_deg,
-        layer,
-        color,
-        h_align,
-        v_align,
-    });
-    Ok(pair)
-}
-
-fn parse_mtext<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut text = String::new();
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut insert = (0.0, 0.0);
-    let mut height = 2.5;
-    let mut rotation_deg = 0.0;
-    let mut attachment = 1;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            entities.push(Entity::MText {
-                text,
-                insert,
-                height,
-                rotation_deg,
-                layer,
-                color,
-                attachment,
-            });
-            return Ok(Some(p));
-        }
-        match p.code {
-            1 | 3 => {
-                text.push_str(&p.value);
-            }
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            10 => insert.0 = parse_f64(&p.value),
-            20 => insert.1 = parse_f64(&p.value),
-            40 => height = parse_f64_default(&p.value, 2.5),
-            50 => rotation_deg = parse_f64(&p.value),
-            71 => attachment = p.value.parse().unwrap_or(1),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    entities.push(Entity::MText {
-        text,
-        insert,
-        height,
-        rotation_deg,
-        layer,
-        color,
-        attachment,
-    });
-    Ok(None)
-}
-
-fn parse_insert<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut block_name = String::new();
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut line_weight = None;
-    let mut insert = (0.0, 0.0);
-    let mut scale = (1.0, 1.0);
-    let mut rotation_deg = 0.0;
-    let mut grid = InsertGrid::default();
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            if !block_name.is_empty() {
-                entities.push(Entity::Insert {
-                    block_name,
-                    insert,
-                    scale,
-                    rotation_deg,
-                    grid,
-                    layer,
-                    color,
-                    line_weight,
-                });
-            }
-            return Ok(Some(p));
-        }
-        match p.code {
-            2 => block_name = p.value,
-            8 => layer = p.value,
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            370 => {
-                if let Ok(lw) = p.value.parse::<i32>() {
-                    if lw >= 0 {
-                        line_weight = Some(lw as f64 / 100.0);
-                    }
-                }
-            }
-            10 => insert.0 = parse_f64(&p.value),
-            20 => insert.1 = parse_f64(&p.value),
-            41 => scale.0 = parse_f64_default(&p.value, 1.0),
-            42 => scale.1 = parse_f64_default(&p.value, 1.0),
-            50 => rotation_deg = parse_f64(&p.value),
-            70 => grid.columns = p.value.trim().parse::<i16>().unwrap_or(1).max(1) as u16,
-            71 => grid.rows = p.value.trim().parse::<i16>().unwrap_or(1).max(1) as u16,
-            44 => grid.column_spacing = parse_f64(&p.value),
-            45 => grid.row_spacing = parse_f64(&p.value),
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    if !block_name.is_empty() {
-        entities.push(Entity::Insert {
-            block_name,
-            insert,
-            scale,
-            rotation_deg,
-            grid,
-            layer,
-            color,
-            line_weight,
-        });
-    }
-    Ok(None)
-}
-
-fn parse_spline<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut line_weight = None;
-    let mut degree = 3;
-    let mut is_closed = false;
-    let mut control_points = Vec::new();
-    let mut knots = Vec::new();
-    let mut cur_x: Option<f64> = None;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            entities.push(Entity::Spline {
-                degree,
-                control_points,
-                knots,
-                is_closed,
-                layer,
-                color,
-                line_weight,
-            });
-            return Ok(Some(p));
-        }
-        match p.code {
-            8 => layer = p.value,
-            70 => {
-                let flag: u16 = p.value.parse().unwrap_or(0);
-                is_closed = (flag & 1) != 0;
-            }
-            71 => degree = p.value.parse().unwrap_or(3),
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            370 => {
-                if let Ok(lw) = p.value.parse::<i32>() {
-                    if lw >= 0 {
-                        line_weight = Some(lw as f64 / 100.0);
-                    }
-                }
-            }
-            40 => {
-                if let Some(k) = parse_cad_float(&p.value) {
-                    knots.push(k);
-                }
-            }
-            10 => cur_x = Some(parse_f64(&p.value)),
-            20 => {
-                if let Some(x) = cur_x.take() {
-                    let y = parse_f64(&p.value);
-                    control_points.push((x, y));
-                }
-            }
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    entities.push(Entity::Spline {
-        degree,
-        control_points,
-        knots,
-        is_closed,
-        layer,
-        color,
-        line_weight,
-    });
-    Ok(None)
-}
-
-fn parse_hatch<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut is_solid = false;
-    let mut pattern_name = String::new();
-    let boundaries = Vec::new();
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            entities.push(Entity::Hatch {
-                boundaries,
-                is_solid,
-                pattern_name,
-                layer,
-                color,
-            });
-            return Ok(Some(p));
-        }
-        match p.code {
-            8 => layer = p.value,
-            2 => pattern_name = p.value,
-            70 => {
-                let flag: u16 = p.value.parse().unwrap_or(0);
-                is_solid = (flag & 1) != 0;
-            }
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    entities.push(Entity::Hatch {
-        boundaries,
-        is_solid,
-        pattern_name,
-        layer,
-        color,
-    });
-    Ok(None)
-}
-
-fn parse_dimension<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut block_name = None;
-    let mut text = String::new();
-    let mut insert = (0.0, 0.0);
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            entities.push(Entity::Dimension {
-                block_name,
-                text,
-                insert,
-                layer,
-                color,
-            });
-            return Ok(Some(p));
-        }
-        match p.code {
-            8 => layer = p.value,
-            2 => block_name = Some(p.value),
-            1 => text = p.value,
-            10 => insert.0 = parse_f64(&p.value),
-            20 => insert.1 = parse_f64(&p.value),
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    entities.push(Entity::Dimension {
-        block_name,
-        text,
-        insert,
-        layer,
-        color,
-    });
-    Ok(None)
-}
-
-fn parse_leader<R: BufRead>(
-    reader: &mut DxfReader<R>,
-    entities: &mut Vec<Entity>,
-) -> Result<Option<DxfPair>> {
-    let mut layer = "0".to_string();
-    let mut color = None;
-    let mut vertices = Vec::new();
-    let mut cur_x = 0.0;
-
-    let mut pair = reader.next_pair()?;
-    while let Some(p) = pair {
-        if p.code == 0 {
-            if !vertices.is_empty() {
-                entities.push(Entity::Leader {
-                    vertices,
-                    layer,
-                    color,
-                });
-            }
-            return Ok(Some(p));
-        }
-        match p.code {
-            8 => layer = p.value,
-            10 => cur_x = parse_f64(&p.value),
-            20 => {
-                let y = parse_f64(&p.value);
-                vertices.push((cur_x, y));
-            }
-            62 => {
-                if let Ok(aci) = p.value.parse::<i16>() {
-                    color = Some(aci_to_hex(aci.abs()));
-                }
-            }
-            420 => {
-                if let Ok(tc) = p.value.parse::<u32>() {
-                    color = Some(truecolor_to_hex(tc));
-                }
-            }
-            _ => {}
-        }
-        pair = reader.next_pair()?;
-    }
-
-    if !vertices.is_empty() {
-        entities.push(Entity::Leader {
-            vertices,
-            layer,
-            color,
-        });
-    }
-    Ok(None)
 }
 
 #[cfg(test)]
