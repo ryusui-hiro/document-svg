@@ -566,7 +566,9 @@ fn render_simulation(
                 glyph_x_offsets: Vec::new(),
                 target_advance: None,
                 underline: false,
-                line_through: false, ..TextRun::default() }],
+                line_through: false,
+                ..TextRun::default()
+            }],
             anchor: TextAnchor::Start,
             transform: IDENTITY,
             opacity: 1.0,
@@ -590,7 +592,9 @@ fn render_simulation(
                 glyph_x_offsets: Vec::new(),
                 target_advance: None,
                 underline: false,
-                line_through: false, ..TextRun::default() }],
+                line_through: false,
+                ..TextRun::default()
+            }],
             anchor: TextAnchor::Start,
             transform: IDENTITY,
             opacity: 1.0,

@@ -768,7 +768,9 @@ pub(crate) fn convert<R: Read>(
                     glyph_x_offsets: Vec::new(),
                     target_advance: None,
                     underline: false,
-                    line_through: false, ..TextRun::default() }],
+                    line_through: false,
+                    ..TextRun::default()
+                }],
                 anchor: TextAnchor::Start,
                 transform: IDENTITY,
                 opacity: 1.0,
@@ -813,7 +815,9 @@ pub(crate) fn convert<R: Read>(
                     glyph_x_offsets: Vec::new(),
                     target_advance: None,
                     underline: false,
-                    line_through: false, ..TextRun::default() }],
+                    line_through: false,
+                    ..TextRun::default()
+                }],
                 anchor: TextAnchor::Start,
                 transform: IDENTITY,
                 opacity: 1.0,
@@ -1034,7 +1038,9 @@ fn layer_page(
             glyph_x_offsets: Vec::new(),
             target_advance: None,
             underline: false,
-            line_through: false, ..TextRun::default() }],
+            line_through: false,
+            ..TextRun::default()
+        }],
         anchor: TextAnchor::Start,
         transform: IDENTITY,
         opacity: 1.0,

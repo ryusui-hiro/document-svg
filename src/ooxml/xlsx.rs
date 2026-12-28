@@ -7712,7 +7712,9 @@ impl Sheet {
                         glyph_x_offsets: Vec::new(),
                         target_advance: None,
                         underline: font.underline,
-                        line_through: font.strike, ..TextRun::default() };
+                        line_through: font.strike,
+                        ..TextRun::default()
+                    };
                     let rest = rich.and_then(|runs| runs.get(MAX_CELL_TEXT_PIECES..));
                     if rest.is_some_and(|rest| !rest.is_empty()) {
                         page.warn(format!(
@@ -7738,7 +7740,9 @@ impl Sheet {
                                 glyph_x_offsets: Vec::new(),
                                 target_advance: None,
                                 underline: run.underline.unwrap_or(font.underline),
-                                line_through: run.strike.unwrap_or(font.strike), ..TextRun::default() })
+                                line_through: run.strike.unwrap_or(font.strike),
+                                ..TextRun::default()
+                            })
                             .chain(rest.filter(|rest| !rest.is_empty()).map(|rest| {
                                 plain_run(rest.iter().map(|run| run.text.as_str()).collect())
                             }))

@@ -860,7 +860,9 @@ fn render_entity(
                     glyph_x_offsets: Vec::new(),
                     target_advance: None,
                     underline: false,
-                    line_through: false, ..TextRun::default() };
+                    line_through: false,
+                    ..TextRun::default()
+                };
                 nodes.push(Node::Text {
                     id: String::new(),
                     x,
@@ -913,7 +915,9 @@ fn render_entity(
                     glyph_x_offsets: Vec::new(),
                     target_advance: None,
                     underline: false,
-                    line_through: false, ..TextRun::default() };
+                    line_through: false,
+                    ..TextRun::default()
+                };
                 nodes.push(Node::Text {
                     id: String::new(),
                     x,
@@ -1036,7 +1040,9 @@ fn render_entity(
                     glyph_x_offsets: Vec::new(),
                     target_advance: None,
                     underline: false,
-                    line_through: false, ..TextRun::default() };
+                    line_through: false,
+                    ..TextRun::default()
+                };
                 nodes.push(Node::Text {
                     id: String::new(),
                     x,

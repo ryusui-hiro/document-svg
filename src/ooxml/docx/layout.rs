@@ -1484,7 +1484,7 @@ impl Layout<'_> {
         // Word leaves the space before a paragraph out at the top of a page
         // that the text runs on to.
         let continued = std::mem::take(&mut self.continued) && self.at_top();
-        let mut before = if continued {
+        let mut before = if continued || (style.is_automatic(false) && self.at_top()) {
             0.0
         } else {
             style.space_before.unwrap_or(0.0)

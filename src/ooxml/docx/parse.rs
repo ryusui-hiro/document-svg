@@ -8,7 +8,6 @@ use std::io::{Read, Seek};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::{MAX_PAGE_POINTS, Settings};
 use super::model::{
     Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, OBJECT, PAGE_BREAK,
     PageSetup, Paragraph, Position, SectionRange, StoryReferences, Table, TableBorders, TableCell,
@@ -24,6 +23,7 @@ use super::{
     CENTER_TAB, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER, RIGHT_TAB,
     TWIPS_PER_POINT, toggle_value,
 };
+use super::{MAX_PAGE_POINTS, Settings};
 use crate::error::{Error, Result};
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::symbol_font::symbol_font_text;
@@ -52,6 +52,9 @@ pub(super) struct Parser<'a, R: Read + Seek> {
     pub(super) drawing_counter: &'a mut usize,
     pub(super) warnings: Vec<String>,
 }
+
+/// The space that Word leaves around a paragraph when it is left to it.
+const AUTOMATIC_SPACE: f64 = 14.0;
 
 /// A table being read, with the row and the cell that are open.
 #[derive(Default)]
@@ -250,8 +253,74 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             buffer.clear();
         }
-        finish_blocks(&mut story.blocks, self.settings.spacing_adds_up);
+        self.finish_blocks(&mut story.blocks);
         Ok(story)
+    }
+
+    /// Marks the paragraphs next to one another that share their shading,
+    /// borders and indents, which Word draws as one block, and closes the space
+    /// between those of one style that ask for it.
+    fn finish_blocks(&self, blocks: &mut [Block]) {
+        // The space that HTML leaves around a paragraph is 14 points, but none
+        // at the end of a cell or a text box.
+        let last = blocks.len().saturating_sub(1);
+        for (index, block) in blocks.iter_mut().enumerate() {
+            if let Block::Paragraph(paragraph) = block {
+                let style = &mut paragraph.style;
+                if style.is_automatic(false) {
+                    style.space_before = Some(AUTOMATIC_SPACE);
+                }
+                if style.is_automatic(true) {
+                    style.space_after = Some(if index == last { 0.0 } else { AUTOMATIC_SPACE });
+                }
+            }
+        }
+
+        for index in 1..blocks.len() {
+            let (before, after) = blocks.split_at_mut(index);
+            let (Some(Block::Paragraph(above)), Some(Block::Paragraph(below))) =
+                (before.last_mut(), after.first_mut())
+            else {
+                continue;
+            };
+            if above.style.decorated()
+                && below.style.decorated()
+                && above.style.same_decoration(&below.style)
+            {
+                above.joined.1 = true;
+                below.joined.0 = true;
+            }
+            // There is none between the items of one list either.
+            if !above.numbering_id.is_empty()
+                && self
+                    .numbering
+                    .is_same_list(&above.numbering_id, &below.numbering_id)
+            {
+                if above.style.is_automatic(true) {
+                    above.style.space_after = Some(0.0);
+                }
+                if below.style.is_automatic(false) {
+                    below.style.space_before = Some(0.0);
+                }
+            }
+            if above.style_id == below.style_id {
+                if above.style.contextual_spacing == Some(true) {
+                    above.style.space_after = Some(0.0);
+                }
+                if below.style.contextual_spacing == Some(true) {
+                    below.style.space_before = Some(0.0);
+                }
+            }
+            if self.settings.spacing_adds_up {
+                continue;
+            }
+            // The space after one and the space before the next share their room:
+            // the larger of the two parts them.
+            let shared = above.style.space_after.unwrap_or(0.0);
+            if let Some(space) = &mut below.style.space_before {
+                *space = (*space - shared).max(0.0);
+            }
+        }
     }
 
     /// Whether an element is left unread: text that a revision took out, the
@@ -721,7 +790,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 if let Some(open) = story.tables.last_mut() {
                     open.settle_part();
                     if let (Some(mut cell), Some(row)) = (open.cell.take(), open.row.as_mut()) {
-                        finish_blocks(&mut cell.blocks, self.settings.spacing_adds_up);
+                        self.finish_blocks(&mut cell.blocks);
                         row.cells.push(cell);
                     }
                     open.part = None;
@@ -1215,44 +1284,6 @@ fn unknown_direction(value: &str, place: &str) -> String {
     format!(
         "DOCX {place} text direction {value} is not supported; its text is laid out horizontally"
     )
-}
-
-/// Marks the paragraphs next to one another that share their shading,
-/// borders and indents, which Word draws as one block, and closes the space
-/// between those of one style that ask for it.
-fn finish_blocks(blocks: &mut [Block], spacing_adds_up: bool) {
-    for index in 1..blocks.len() {
-        let (before, after) = blocks.split_at_mut(index);
-        let (Some(Block::Paragraph(above)), Some(Block::Paragraph(below))) =
-            (before.last_mut(), after.first_mut())
-        else {
-            continue;
-        };
-        if above.style.decorated()
-            && below.style.decorated()
-            && above.style.same_decoration(&below.style)
-        {
-            above.joined.1 = true;
-            below.joined.0 = true;
-        }
-        if above.style_id == below.style_id {
-            if above.style.contextual_spacing == Some(true) {
-                above.style.space_after = Some(0.0);
-            }
-            if below.style.contextual_spacing == Some(true) {
-                below.style.space_before = Some(0.0);
-            }
-        }
-        if spacing_adds_up {
-            continue;
-        }
-        // The space after one and the space before the next share their room:
-        // the larger of the two parts them.
-        let shared = above.style.space_after.unwrap_or(0.0);
-        if let Some(space) = &mut below.style.space_before {
-            *space = (*space - shared).max(0.0);
-        }
-    }
 }
 
 fn push_section(

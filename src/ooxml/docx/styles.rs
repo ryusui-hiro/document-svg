@@ -37,6 +37,10 @@ pub(super) struct ParagraphStyle {
     pub(super) justified: Option<Justified>,
     pub(super) space_before: Option<f64>,
     pub(super) space_after: Option<f64>,
+    /// `w:beforeAutospacing` and `w:afterAutospacing`: the space is left to
+    /// Word, which goes by the rules of HTML.
+    pub(super) automatic_before: Option<bool>,
+    pub(super) automatic_after: Option<bool>,
     pub(super) line_spacing: Option<LineSpacing>,
     pub(super) left_indent: Option<f64>,
     pub(super) right_indent: Option<f64>,
@@ -210,6 +214,16 @@ impl ParagraphStyle {
         }
     }
 
+    /// Whether Word sets the space before, or after, the paragraph.
+    pub(super) fn is_automatic(&self, after: bool) -> bool {
+        let automatic = if after {
+            self.automatic_after
+        } else {
+            self.automatic_before
+        };
+        automatic == Some(true)
+    }
+
     pub(super) fn right_to_left(&self) -> bool {
         self.bidi == Some(true)
     }
@@ -235,6 +249,8 @@ impl ParagraphStyle {
         inherit!(justified);
         inherit!(space_before);
         inherit!(space_after);
+        inherit!(automatic_before);
+        inherit!(automatic_after);
         inherit!(line_spacing);
         inherit!(frame);
         inherit!(hidden);
@@ -919,6 +935,12 @@ impl Numbering {
         Ok(result)
     }
 
+    /// Whether two numbers count in the same list.
+    pub(super) fn is_same_list(&self, one: &str, other: &str) -> bool {
+        let list = |id: &str| self.instances.get(id);
+        list(one).is_some() && list(one) == list(other)
+    }
+
     pub(super) fn level(&self, number_id: &str, level: usize) -> Option<&NumberLevel> {
         let abstract_id = self.instances.get(number_id)?;
         self.levels
@@ -1281,22 +1303,23 @@ pub(super) fn apply_style_property(
             }
         }
         "spacing" => {
-            // With the space left to Word, it is the 14 points of HTML.
-            let space = |automatic: &[u8], key: &[u8]| {
-                if toggle_attribute(attribute(start, automatic).as_deref()) {
-                    return Some(14.0);
-                }
+            let space = |key: &[u8]| {
                 attribute(start, key)
                     .and_then(|value| value.parse::<f64>().ok())
                     .filter(|value| value.is_finite())
                     .map(|value| (value / TWIPS_PER_POINT).clamp(0.0, 1_584.0))
             };
-            if let Some(space) = space(b"beforeAutospacing", b"before") {
+            if let Some(space) = space(b"before") {
                 style.space_before = Some(space);
             }
-            if let Some(space) = space(b"afterAutospacing", b"after") {
+            if let Some(space) = space(b"after") {
                 style.space_after = Some(space);
             }
+            let automatic = |key: &[u8]| {
+                attribute(start, key).map(|value| toggle_attribute(Some(value.as_str())))
+            };
+            style.automatic_before = automatic(b"beforeAutospacing").or(style.automatic_before);
+            style.automatic_after = automatic(b"afterAutospacing").or(style.automatic_after);
             let rule = attribute(start, b"lineRule");
             let line = attribute(start, b"line")
                 .and_then(|value| value.parse::<f64>().ok())

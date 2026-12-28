@@ -1666,7 +1666,9 @@ fn finish_object(
                             glyph_x_offsets: Vec::new(),
                             target_advance: None,
                             underline: false,
-                            line_through: false, ..TextRun::default() })
+                            line_through: false,
+                            ..TextRun::default()
+                        })
                         .collect();
                     (runs, alignment)
                 })

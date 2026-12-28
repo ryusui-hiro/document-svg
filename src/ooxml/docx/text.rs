@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::model::{COLUMN_BREAK, LineSpacing, OBJECT, Object, PAGE_BREAK};
 use super::run::{Measure, Run};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
-use super::{Settings, CENTER_TAB, RIGHT_TAB};
+use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
 use crate::ooxml::font_metrics::is_east_asian;
 use crate::ooxml::line_break::{breaks_between, hangs};
@@ -378,7 +378,10 @@ impl Glyphs {
             // A space in another font does not make its line taller.
             .filter(|glyph| glyph.character != ' ')
             .filter(move |glyph| {
-                let key = (glyph.run, runs[glyph.run].fonts.draws_east_asian(glyph.character));
+                let key = (
+                    glyph.run,
+                    runs[glyph.run].fonts.draws_east_asian(glyph.character),
+                );
                 std::mem::replace(&mut last, key) != key
             })
             .map(|glyph| (&self.runs[glyph.run], glyph.character))
@@ -818,15 +821,12 @@ pub(super) fn distribute(segments: &mut [LineSegment], width: f64) {
 /// for another anchor, is measured from there. The characters of a spaced
 /// run each get a place of their own.
 pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>) {
-    let spaced = segment
-        .runs
-        .iter()
-        .any(|run| {
-            run.measure().is_spaced()
-                || run.grid_space != 0.0
-                || run.compressed
-                || (run.gap != 0.0 && run.text.chars().any(is_east_asian))
-        });
+    let spaced = segment.runs.iter().any(|run| {
+        run.measure().is_spaced()
+            || run.grid_space != 0.0
+            || run.compressed
+            || (run.gap != 0.0 && run.text.chars().any(is_east_asian))
+    });
     if !spaced {
         let runs = segment
             .runs
