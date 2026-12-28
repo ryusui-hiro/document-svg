@@ -84,16 +84,12 @@ impl Interpreter<'_, '_> {
         let clip_id = self.install_pattern_bbox_clip(pattern_clip);
         self.node_counter += 1;
         let (d, fill_paint, stroke_paint, stroke_width) = match hairline {
-            Some((line, width)) => (line, Paint::None, self.state.fill.clone(), width),
+            Some((line, width)) => (line, Paint::None, self.shown_fill(), width),
             None => (
                 d,
-                if fill {
-                    self.state.fill.clone()
-                } else {
-                    Paint::None
-                },
+                if fill { self.shown_fill() } else { Paint::None },
                 if stroke {
-                    self.state.stroke.clone()
+                    self.shown_stroke()
                 } else {
                     Paint::None
                 },

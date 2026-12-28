@@ -46,6 +46,7 @@ docsvg formats "visio" --lang ja
 | `--stencils shapes.xml` | draw.io 图表使用了自定义形状库。没有该库时，这类形状会绘制为带标签的方框。 |
 | `--embed-drawio-source` | 希望之后在 draw.io 中把该 SVG 作为可编辑图表再次打开。 |
 | `--outline-embedded-pdf-text` | PDF 的嵌入字体必须显示得完全准确，且文字不需要可选中。请确认字体许可允许这样做。 |
+| `--password PASSWORD` | PDF 需要密码才能打开。命令运行期间，同一台机器上的其他用户可以看到命令行。 |
 
 安全上限（`--max-input-mib`、`--max-entry-mib`、`--max-xml-events`）用于阻止过大或恶意的文件。处理不受信任的上传文件时请调低它们；不要只为了让某个难处理的文件通过而调高它们。
 

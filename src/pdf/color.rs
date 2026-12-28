@@ -147,7 +147,8 @@ pub(super) fn components_to_rgb(
                     }
                 }
                 b"CalGray" => {
-                    let dictionary = array.get(1).and_then(|value| value.as_dict().ok());
+                    let dictionary =
+                        parameters(document, array).and_then(|value| value.as_dict().ok());
                     let gamma = dictionary
                         .and_then(|value| value.get(b"Gamma").ok())
                         .and_then(|value| number(Some(value)))
@@ -175,8 +176,8 @@ pub(super) fn components_to_rgb(
                     );
                     Some([gray, gray, gray])
                 }
-                b"CalRGB" => cal_rgb_to_srgb(array.get(1), components),
-                b"Lab" => lab_to_srgb(array.get(1), components),
+                b"CalRGB" => cal_rgb_to_srgb(parameters(document, array), components),
+                b"Lab" => lab_to_srgb(parameters(document, array), components),
                 b"Pattern" => array.get(1).and_then(|base| {
                     components_to_rgb(document, Some(base), components, depth + 1)
                 }),
@@ -253,6 +254,14 @@ pub(super) fn expand_single_ink_tints(
 
 pub(super) fn rgb_to_bytes(rgb: [f64; 3]) -> [u8; 3] {
     rgb.map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// The parameters of a CIE-based space, which may stand elsewhere.
+fn parameters<'a>(document: &'a Document, array: &'a [Object]) -> Option<&'a Object> {
+    document
+        .dereference(array.get(1)?)
+        .ok()
+        .map(|(_, value)| value)
 }
 
 fn cal_rgb_to_srgb(parameters: Option<&Object>, components: &[f64]) -> Option<[f64; 3]> {

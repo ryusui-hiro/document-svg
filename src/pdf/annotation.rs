@@ -437,6 +437,54 @@ fn annotation_open_path_with_endings(
     content
 }
 
+/// The box a form field without an appearance asks for: `/MK /BG` fills it
+/// and `/MK /BC` strokes it with the width of the border style.
+pub(super) fn widget_box_appearance(
+    annotation: &Dictionary,
+    document: &Document,
+) -> Option<(Stream, Vec<f64>)> {
+    let rect = annotation_rect(annotation, document)?;
+    let (width, height) = ((rect[2] - rect[0]).abs(), (rect[3] - rect[1]).abs());
+    let characteristics = annotation
+        .get_deref(b"MK", document)
+        .ok()
+        .and_then(|object| object.as_dict().ok())?;
+    let mut content = String::new();
+    if let Some(color) = annotation_color_operator(document, characteristics, b"BG", false) {
+        content.push_str(&format!("{color}0 0 {} {} re f\n", fmt(width), fmt(height)));
+    }
+    let border = annotation
+        .get_deref(b"BS", document)
+        .ok()
+        .and_then(|object| object.as_dict().ok())
+        .and_then(|style| number(style.get(b"W").ok()))
+        .unwrap_or(1.0);
+    if border > 0.0
+        && border < width.min(height)
+        && let Some(color) = annotation_color_operator(document, characteristics, b"BC", true)
+    {
+        content.push_str(&format!(
+            "{color}{} w {} {} {} {} re S\n",
+            fmt(border),
+            fmt(border * 0.5),
+            fmt(border * 0.5),
+            fmt(width - border),
+            fmt(height - border),
+        ));
+    }
+    if content.is_empty() {
+        return None;
+    }
+    let mut dictionary = Dictionary::new();
+    dictionary.set(
+        "BBox",
+        [0.0, 0.0, width as f32, height as f32]
+            .map(Object::Real)
+            .to_vec(),
+    );
+    Some((Stream::new(dictionary, content.into_bytes()), rect))
+}
+
 /// An appearance stream for an annotation that has no `/AP` of its own.
 ///
 /// PDF32000 12.5.5 lets a reader build one from the annotation's own
