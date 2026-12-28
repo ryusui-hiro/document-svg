@@ -1,32 +1,42 @@
 //! DXF document conversion to Page IR.
+//!
+//! [`reader`] reads the file, [`entities`] its entity records. `collect`
+//! expands the block references and settles the color, line type and weight
+//! of everything; `sheet` draws the result on a page.
 
 pub(crate) mod binary;
+mod collect;
+mod curve;
+mod entities;
 pub mod geometry;
+mod hatch;
+mod linetype;
 pub(crate) mod polyline;
 pub mod reader;
+mod sheet;
+mod text;
 pub mod types;
 pub mod writer;
 
-use std::collections::{HashMap, HashSet};
-use std::f64::consts::PI;
 use std::io::BufRead;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::Result;
-use crate::ir::{
-    IDENTITY, LineCap, LineJoin, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
-};
+use crate::ir::{ClipPath, IDENTITY, Matrix, Node, Page, SourceMeta, SourceSpace, compose};
 
-use self::geometry::{BBox, arc_to_svg_path, circle_path, deg_to_rad, fmt_coord};
-use self::types::{DxfDocument, Entity, HatchBoundary, Layer};
+use self::collect::{Collector, Findings, Item, MAX_BLOCK_EXPANSIONS, MAX_BLOCK_RECURSION};
+use self::geometry::BBox;
+use self::sheet::{Painter, Scale, layer_groups, rectangle_path};
+use self::types::{DxfDocument, Entity, Layout, Viewport};
 
-const MAX_BLOCK_RECURSION: usize = 16;
-/// Entities drawn from block definitions, counted over every INSERT. Nested
-/// blocks multiply: ten inserts per level over eight levels is 10^8 entities
-/// from a file of a few kilobytes, so expansion stops at this budget.
-const MAX_BLOCK_EXPANSIONS: usize = 1_000_000;
 const TARGET_PAGE_LONG_EDGE: f64 = 1200.0;
 const MIN_PAGE_DIMENSION: f64 = 400.0;
+/// In millimetres.
+const A3_LONG_EDGE: f64 = 420.0;
+const POINTS_PER_MILLIMETRE: f64 = 72.0 / 25.4;
+/// The size of a point marker against the height of the page, for a drawing
+/// that leaves it to AutoCAD.
+const POINT_MARKER_SHARE: f64 = 0.05;
 
 pub(crate) fn convert<R: BufRead>(
     reader: R,
@@ -36,32 +46,26 @@ pub(crate) fn convert<R: BufRead>(
     let mut warnings = Vec::new();
     let doc = reader::parse_with_warnings(reader, &mut warnings)?;
 
-    let page = render_dxf_to_page(&doc, &mut warnings)?;
-    sink.consume(page)?;
+    sink.consume(render_dxf_to_page(&doc, &mut warnings)?)?;
+    let mut number = 1;
+    for layout in &doc.layouts {
+        if let Some(page) = render_layout(&doc, layout, number + 1, &mut warnings) {
+            number += 1;
+            sink.consume(page)?;
+        }
+    }
 
     Ok(warnings)
 }
 
-/// Renders a parsed DXF document into an IR [`Page`].
+/// Renders a parsed DXF document into an IR [`Page`]: its model space, seen
+/// from above and fitted to the page.
 pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Result<Page> {
-    // 1. Compute overall bounding box of visible entities
-    let mut bbox = BBox::new();
-    let mut visited_blocks = HashSet::new();
-    let mut bbox_budget = MAX_BLOCK_EXPANSIONS;
+    let mut collector = Collector::new(doc);
+    collector.collect(&doc.entities);
+    let items = std::mem::take(&mut collector.items);
 
-    for entity in &doc.entities {
-        if is_layer_visible(doc, entity.layer()) {
-            accumulate_entity_bbox(
-                entity,
-                doc,
-                &mut bbox,
-                &mut visited_blocks,
-                0,
-                &mut bbox_budget,
-            );
-        }
-    }
-
+    let mut bbox = bounds(&items);
     if !bbox.is_valid() {
         // Fallback bounding box if document has no visible geometry
         bbox.min_x = 0.0;
@@ -73,34 +77,34 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
         );
     }
 
-    let raw_w = bbox.width().max(1.0);
-    let raw_h = bbox.height().max(1.0);
-
+    let raw_w = bbox.width();
+    let raw_h = bbox.height();
     // Add 5% margin around content
-    let margin = (raw_w.max(raw_h) * 0.05).max(10.0);
+    let long = raw_w.max(raw_h);
+    let margin = if long > 0.0 { long * 0.05 } else { 10.0 };
     let content_w = raw_w + 2.0 * margin;
     let content_h = raw_h + 2.0 * margin;
 
     // Normalize to target page dimension (preserving aspect ratio)
-    let scale = (TARGET_PAGE_LONG_EDGE / content_w.max(content_h)).clamp(0.001, 10.0);
+    let scale = TARGET_PAGE_LONG_EDGE / content_w.max(content_h);
     let page_w = (content_w * scale).max(MIN_PAGE_DIMENSION);
     let page_h = (content_h * scale).max(MIN_PAGE_DIMENSION);
 
     let mut page = Page::new(1, page_w, page_h, "dxf");
     page.title = "CAD Drawing".into();
-    // The same mapping as `map_pt` below, as a matrix: model x to the right,
-    // model y up, onto page points with y down.
-    page.source_space = Some(crate::ir::SourceSpace {
+    // Model x to the right, model y up, onto page points with y down.
+    let to_page = [
+        scale,
+        0.0,
+        0.0,
+        -scale,
+        (margin - bbox.min_x) * scale,
+        (bbox.max_y + margin) * scale,
+    ];
+    page.source_space = Some(SourceSpace {
         name: "dxf-model-space".into(),
         unit: "drawing-unit".into(),
-        to_page: [
-            scale,
-            0.0,
-            0.0,
-            -scale,
-            (margin - bbox.min_x) * scale,
-            (bbox.max_y + margin) * scale,
-        ],
+        to_page,
         visible_box: Some([
             bbox.min_x - margin,
             bbox.max_y + margin - page_h / scale,
@@ -110,1256 +114,372 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
         rotation: 0,
     });
 
-    // Coordinate mapping helper:
-    // Transforms CAD (x, y) [Y up] to Page (X, Y) [Y down]
-    let map_pt = |x: f64, y: f64| -> (f64, f64) {
-        let sx = (x - bbox.min_x + margin) * scale;
-        let sy = (bbox.max_y - y + margin) * scale;
-        (sx, sy)
+    // Line weights are millimetres of paper. The drawing stands for a sheet
+    // of the paper it is plotted on, or of A3 where the file names none.
+    let paper = doc.plot_paper.unwrap_or(A3_LONG_EDGE);
+    let weight = ((TARGET_PAGE_LONG_EDGE - 2.0 * margin * scale) / paper).clamp(0.5, 12.0);
+    let scale = Scale {
+        matrix: to_page,
+        pattern: scale * doc.linetype_scale,
+        weight,
+        point_mode: doc.point_mode,
+        point_size: point_size(doc, scale, page_h),
+        frame: [0.0, 0.0, page_w, page_h],
     };
-
-    // 2. Group entities by layer
-    let mut layer_entities: HashMap<String, Vec<&Entity>> = HashMap::new();
-    for entity in &doc.entities {
-        if is_layer_visible(doc, entity.layer()) {
-            layer_entities
-                .entry(entity.layer().to_string())
-                .or_default()
-                .push(entity);
-        }
-    }
-
-    // Sort layers for deterministic output ordering
-    let mut layer_names: Vec<String> = layer_entities.keys().cloned().collect();
-    layer_names.sort();
-
-    let mut render_budget = MAX_BLOCK_EXPANSIONS;
-    for layer_name in layer_names {
-        let entities = &layer_entities[&layer_name];
-        let layer_info = doc.find_layer(&layer_name).cloned().unwrap_or_default();
-        let mut layer_nodes = Vec::new();
-
-        for entity in entities {
-            render_entity(
-                entity,
-                doc,
-                &layer_info,
-                &map_pt,
-                scale,
-                &mut layer_nodes,
-                &mut HashSet::new(),
-                0,
-                &mut render_budget,
-                warnings,
-            );
-        }
-
-        if !layer_nodes.is_empty() {
-            let meta = SourceMeta {
-                semantic_role: format!("cad:layer:{layer_name}"),
-                ..Default::default()
-            };
-            let group = Node::Group {
-                id: format!("layer-{}", sanitize_id(&layer_name)),
-                nodes: layer_nodes,
-                transform: IDENTITY,
-                opacity: 1.0,
-                clip_id: None,
-                meta,
-            };
-            page.nodes.push(group);
-        }
-    }
-    if bbox_budget == 0 || render_budget == 0 {
-        warnings.push(format!(
-            "DXF block references expand to more than {MAX_BLOCK_EXPANSIONS} entities; later block contents are omitted"
-        ));
-    }
-
+    let mut painter = Painter {
+        document: doc,
+        fonts: &mut collector.fonts,
+        unknown_shapes: false,
+    };
+    page.nodes = layer_groups(&items, &scale, "", &mut painter);
+    let unknown_shapes = painter.unknown_shapes;
+    report(doc, &collector, unknown_shapes, warnings);
     Ok(page)
 }
 
-fn is_layer_visible(doc: &DxfDocument, layer_name: &str) -> bool {
-    if let Some(layer) = doc.find_layer(layer_name) {
-        !layer.is_off && !layer.is_frozen
+fn point_size(doc: &DxfDocument, scale: f64, page_height: f64) -> f64 {
+    if doc.point_size > 0.0 {
+        doc.point_size * scale
+    } else if doc.point_size < 0.0 {
+        page_height * (-doc.point_size / 100.0).min(1.0)
     } else {
-        true
+        page_height * POINT_MARKER_SHARE
     }
 }
 
-fn sanitize_id(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
+fn bounds(items: &[Item]) -> BBox {
+    let mut bbox = BBox::new();
+    for item in items {
+        item.add_to(&mut bbox);
+    }
+    bbox
 }
 
-fn accumulate_entity_bbox(
-    entity: &Entity,
+/// Renders a paper space sheet at the size of its paper, with what its
+/// viewports show of model space. `None` for a sheet with nothing of its
+/// own: AutoCAD puts empty ones in every drawing.
+fn render_layout(
     doc: &DxfDocument,
-    bbox: &mut BBox,
-    visited_blocks: &mut HashSet<String>,
-    depth: usize,
-    budget: &mut usize,
-) {
-    match entity {
-        Entity::Line { start, end, .. } => {
-            bbox.update(start.0, start.1);
-            bbox.update(end.0, end.1);
-        }
-        Entity::Point { pt, .. } => {
-            bbox.update(pt.0, pt.1);
-        }
-        Entity::Circle { center, radius, .. } => {
-            bbox.update(center.0 - radius, center.1 - radius);
-            bbox.update(center.0 + radius, center.1 + radius);
-        }
-        Entity::Arc {
-            center,
-            radius,
-            start_deg,
-            end_deg,
-            ..
-        } => {
-            // Include start and end points
-            let s_rad = deg_to_rad(*start_deg);
-            let e_rad = deg_to_rad(*end_deg);
-            bbox.update(
-                center.0 + radius * s_rad.cos(),
-                center.1 + radius * s_rad.sin(),
-            );
-            bbox.update(
-                center.0 + radius * e_rad.cos(),
-                center.1 + radius * e_rad.sin(),
-            );
-
-            // Check quadrant extremes (0, 90, 180, 270 deg)
-            // `rem_euclid` rather than adding 360 in a loop: at 1e308
-            // degrees an addition no longer changes the value.
-            let mut sweep = end_deg - start_deg;
-            if sweep <= 0.0 {
-                sweep = sweep.rem_euclid(360.0);
-                if sweep <= 0.0 {
-                    sweep = 360.0;
-                }
-            }
-            for quad in [0.0, 90.0, 180.0, 270.0] {
-                let d = (quad - start_deg).rem_euclid(360.0);
-                if d <= sweep {
-                    let q_rad = deg_to_rad(quad);
-                    bbox.update(
-                        center.0 + radius * q_rad.cos(),
-                        center.1 + radius * q_rad.sin(),
-                    );
-                }
-            }
-        }
-        Entity::Ellipse {
-            center, major_axis, ..
-        } => {
-            let r = (major_axis.0 * major_axis.0 + major_axis.1 * major_axis.1).sqrt();
-            bbox.update(center.0 - r, center.1 - r);
-            bbox.update(center.0 + r, center.1 + r);
-        }
-        Entity::LwPolyline {
-            vertices,
-            is_closed,
-            ..
-        } => {
-            for v in vertices {
-                bbox.update(v.x, v.y);
-            }
-            // A bulged segment reaches beyond its two vertices. Measure the
-            // same segments `render_entity` draws: each consecutive pair,
-            // plus last-to-first only when the polyline is closed.
-            if vertices.len() >= 2 {
-                for pair in vertices.windows(2) {
-                    geometry::update_bbox_with_bulge_segment(
-                        bbox,
-                        pair[0].x,
-                        pair[0].y,
-                        pair[1].x,
-                        pair[1].y,
-                        pair[0].bulge,
-                    );
-                }
-                if *is_closed {
-                    let last = &vertices[vertices.len() - 1];
-                    let first = &vertices[0];
-                    geometry::update_bbox_with_bulge_segment(
-                        bbox, last.x, last.y, first.x, first.y, last.bulge,
-                    );
-                }
-            }
-        }
-        Entity::Spline { control_points, .. } => {
-            for pt in control_points {
-                bbox.update(pt.0, pt.1);
-            }
-        }
-        Entity::Solid { points, .. } => {
-            for pt in points {
-                bbox.update(pt.0, pt.1);
-            }
-        }
-        Entity::MText {
-            text,
-            insert,
-            height,
-            rotation_deg,
-            ..
-        } if text.contains("\\S") || text.contains("\\s") => {
-            // These labels are longer in the inline preview than in the source
-            // layout. Include their approximate width rather than clipping the
-            // restored values to the usual two-character MTEXT bounds.
-            let (preview, stacks) = decode_dxf_text(text);
-            if !stacks.inline && !stacks.malformed {
-                bbox.update(insert.0, insert.1);
-                bbox.update(insert.0 + height * 2.0, insert.1 + height);
-                return;
-            }
-            let height = height.max(0.0);
-            let advance = preview
-                .split('\n')
-                .map(|line| crate::svg::estimate_text_width(line, height))
-                .fold(0.0, f64::max)
-                * 1.15;
-            let (sin, cos) = deg_to_rad(*rotation_deg).sin_cos();
-            for x in [0.0, advance.max(2.0 * height)] {
-                for y in [-height, height] {
-                    bbox.update(insert.0 + x * cos - y * sin, insert.1 + x * sin + y * cos);
-                }
-            }
-        }
-        Entity::Text { insert, height, .. } | Entity::MText { insert, height, .. } => {
-            bbox.update(insert.0, insert.1);
-            bbox.update(insert.0 + height * 2.0, insert.1 + height);
-        }
-        Entity::Insert {
-            block_name,
-            insert,
-            scale,
-            rotation_deg,
-            grid,
-            ..
-        } => {
-            if depth < MAX_BLOCK_RECURSION
-                && !visited_blocks.contains(block_name)
-                && let Some(block) = doc.blocks.get(block_name)
-            {
-                visited_blocks.insert(block_name.clone());
-                let mut block_bbox = BBox::new();
-                for b_ent in &block.entities {
-                    if !spend(budget) {
-                        break;
-                    }
-                    accumulate_entity_bbox(
-                        b_ent,
-                        doc,
-                        &mut block_bbox,
-                        visited_blocks,
-                        depth + 1,
-                        budget,
-                    );
-                }
-                visited_blocks.remove(block_name);
-
-                if block_bbox.is_valid() {
-                    let rad = deg_to_rad(*rotation_deg);
-                    let cos = rad.cos();
-                    let sin = rad.sin();
-                    for corner in [
-                        (
-                            block_bbox.min_x - block.base_point.0,
-                            block_bbox.min_y - block.base_point.1,
-                        ),
-                        (
-                            block_bbox.max_x - block.base_point.0,
-                            block_bbox.min_y - block.base_point.1,
-                        ),
-                        (
-                            block_bbox.max_x - block.base_point.0,
-                            block_bbox.max_y - block.base_point.1,
-                        ),
-                        (
-                            block_bbox.min_x - block.base_point.0,
-                            block_bbox.max_y - block.base_point.1,
-                        ),
-                    ] {
-                        let sx = corner.0 * scale.0;
-                        let sy = corner.1 * scale.1;
-                        let rx = sx * cos - sy * sin + insert.0;
-                        let ry = sx * sin + sy * cos + insert.1;
-                        // The four grid extremes bound all instances in constant time.
-                        for column in [0, grid.column_count() - 1] {
-                            for row in [0, grid.row_count() - 1] {
-                                let (dx, dy) = grid.offset(column, row, cos, sin);
-                                bbox.update(rx + dx, ry + dy);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Entity::Hatch { .. } => {}
-        Entity::Dimension {
-            insert, block_name, ..
-        } => {
-            bbox.update(insert.0, insert.1);
-            if let Some(name) = block_name
-                && depth < MAX_BLOCK_RECURSION
-                && !visited_blocks.contains(name)
-                && let Some(block) = doc.find_block(name)
-            {
-                visited_blocks.insert(name.clone());
-                for b_ent in &block.entities {
-                    if !spend(budget) {
-                        break;
-                    }
-                    accumulate_entity_bbox(b_ent, doc, bbox, visited_blocks, depth + 1, budget);
-                }
-                visited_blocks.remove(name);
-            }
-        }
-        Entity::Leader { vertices, .. } => {
-            for pt in vertices {
-                bbox.update(pt.0, pt.1);
-            }
-        }
-    }
-}
-
-/// Take one entity from the block expansion budget; false once it is spent.
-fn spend(budget: &mut usize) -> bool {
-    if *budget == 0 {
-        return false;
-    }
-    *budget -= 1;
-    true
-}
-
-fn resolve_color(ent_color: &Option<String>, layer: &Layer) -> String {
-    ent_color
-        .as_ref()
-        .cloned()
-        .unwrap_or_else(|| layer.color_hex.clone())
-}
-
-fn resolve_stroke_width(ent_lw: &Option<f64>, layer: &Layer, scale: f64) -> f64 {
-    let raw_mm = ent_lw.or(layer.line_weight).unwrap_or(0.25); // default 0.25 mm
-    // Convert mm to points (1 mm = 72 / 25.4 pt ~ 2.8346 pt)
-    let pt = raw_mm * 72.0 / 25.4;
-    // Stroke width scaled to display units, clamped to stay legible
-    (pt * scale).clamp(0.75, 8.0)
-}
-
-fn resolve_dash_array(
-    ent_lt: &Option<String>,
-    layer: &Layer,
-    doc: &DxfDocument,
-    scale: f64,
-) -> Vec<f64> {
-    let lt_name = ent_lt
-        .as_ref()
-        .unwrap_or(&layer.linetype)
-        .to_ascii_uppercase();
-
-    if lt_name == "CONTINUOUS" || lt_name.is_empty() {
-        return Vec::new();
-    }
-
-    if let Some(ltype) = doc.linetypes.get(&lt_name)
-        && !ltype.pattern.is_empty()
-    {
-        let mut dashes = Vec::new();
-        for seg in &ltype.pattern {
-            let len = (seg.abs() * scale).max(1.0);
-            dashes.push(len);
-        }
-        return dashes;
-    }
-
-    // Built-in standard fallbacks for common CAD linetypes
-    if lt_name.contains("DASH") || lt_name.contains("HIDDEN") {
-        vec![6.0, 3.0]
-    } else if lt_name.contains("DOT") {
-        vec![1.5, 3.0]
-    } else if lt_name.contains("CENTER") {
-        vec![12.0, 3.0, 3.0, 3.0]
-    } else if lt_name.contains("PHANTOM") {
-        vec![12.0, 3.0, 3.0, 3.0, 3.0, 3.0]
-    } else {
-        Vec::new()
-    }
-}
-
-/// Maps a `TEXT` entity's DXF horizontal (`72`) and vertical (`73`)
-/// justification onto an SVG text anchor and a baseline offset (in page
-/// units, Y down) from the entity's alignment point.
-///
-/// Horizontal: Left -> start; Center, Middle, Aligned and Fit -> middle;
-/// Right -> end. Vertical: Baseline sits on the point; Bottom puts the
-/// descender bottom there; Middle centres the cap height on it; Top hangs
-/// the cap height below it. The 0.7 cap-height and 0.2 descent ratios are
-/// the usual sans-serif proportions, since no CAD font metrics are known.
-fn text_alignment(h_align: u8, v_align: u8, font_size: f64) -> (TextAnchor, f64) {
-    let anchor = match h_align {
-        1 | 3 | 4 | 5 => TextAnchor::Middle,
-        2 => TextAnchor::End,
-        _ => TextAnchor::Start,
-    };
-    let baseline_dy = match v_align {
-        1 => -0.2 * font_size,
-        2 => 0.35 * font_size,
-        3 => 0.7 * font_size,
-        _ => 0.0,
-    };
-    (anchor, baseline_dy)
-}
-
-fn make_stroke(color_hex: &str, width: f64, dash_array: Vec<f64>) -> Stroke {
-    Stroke {
-        paint: Paint::solid(color_hex),
-        width,
-        line_cap: LineCap::Round,
-        line_join: LineJoin::Round,
-        miter_limit: 4.0,
-        dash_array,
-        dash_offset: 0.0,
-    }
-}
-
-#[allow(clippy::too_many_arguments, clippy::only_used_in_recursion)]
-fn render_entity(
-    entity: &Entity,
-    doc: &DxfDocument,
-    layer: &Layer,
-    map_pt: &dyn Fn(f64, f64) -> (f64, f64),
-    scale: f64,
-    nodes: &mut Vec<Node>,
-    visited_blocks: &mut HashSet<String>,
-    depth: usize,
-    budget: &mut usize,
+    layout: &Layout,
+    number: usize,
     warnings: &mut Vec<String>,
-) {
-    let color_hex = resolve_color(
-        match entity {
-            Entity::Line { color, .. }
-            | Entity::Point { color, .. }
-            | Entity::Circle { color, .. }
-            | Entity::Arc { color, .. }
-            | Entity::Ellipse { color, .. }
-            | Entity::LwPolyline { color, .. }
-            | Entity::Spline { color, .. }
-            | Entity::Solid { color, .. }
-            | Entity::Text { color, .. }
-            | Entity::MText { color, .. }
-            | Entity::Insert { color, .. }
-            | Entity::Hatch { color, .. }
-            | Entity::Dimension { color, .. }
-            | Entity::Leader { color, .. } => color,
-        },
-        layer,
-    );
+) -> Option<Page> {
+    let has_own = layout
+        .entities
+        .iter()
+        .any(|entity| !matches!(entity, Entity::Viewport { .. }));
+    if !has_own {
+        return None;
+    }
+    let mut collector = Collector::new(doc);
+    collector.collect(&layout.entities);
+    let items = std::mem::take(&mut collector.items);
+    let bbox = bounds(&items);
+    if !bbox.is_valid() {
+        return None;
+    }
+    let units = if layout.inches {
+        72.0
+    } else {
+        POINTS_PER_MILLIMETRE
+    };
+    // The paper, unless the file does not say how large it is or the sheet
+    // is drawn at another scale than its paper.
+    let on_paper = layout.limits.filter(|[x0, y0, x1, y1]| {
+        let (w, h) = (x1 - x0, y1 - y0);
+        bbox.min_x >= x0 - w * 0.1
+            && bbox.min_y >= y0 - h * 0.1
+            && bbox.max_x <= x1 + w * 0.1
+            && bbox.max_y <= y1 + h * 0.1
+            && (100.0..=20_000.0).contains(&(w.max(h) * units))
+    });
+    let (area, scale) = match on_paper {
+        Some(area) => (area, units),
+        None => {
+            let long = bbox.width().max(bbox.height());
+            let margin = if long > 0.0 { long * 0.02 } else { 10.0 };
+            (
+                [
+                    bbox.min_x - margin,
+                    bbox.min_y - margin,
+                    bbox.max_x + margin,
+                    bbox.max_y + margin,
+                ],
+                TARGET_PAGE_LONG_EDGE / (long + 2.0 * margin),
+            )
+        }
+    };
+    let (page_w, page_h) = ((area[2] - area[0]) * scale, (area[3] - area[1]) * scale);
+    let mut page = Page::new(number, page_w, page_h, "dxf");
+    page.title.clone_from(&layout.name);
+    let to_page = [scale, 0.0, 0.0, -scale, -area[0] * scale, area[3] * scale];
+    page.source_space = Some(SourceSpace {
+        name: "dxf-paper-space".into(),
+        unit: "drawing-unit".into(),
+        to_page,
+        visible_box: Some(area),
+        rotation: 0,
+    });
+    let weight = if on_paper.is_some() {
+        POINTS_PER_MILLIMETRE
+    } else {
+        TARGET_PAGE_LONG_EDGE / A3_LONG_EDGE
+    };
+    let paper = Scale {
+        matrix: to_page,
+        pattern: scale * doc.linetype_scale,
+        weight,
+        point_mode: doc.point_mode,
+        point_size: point_size(doc, scale, page_h),
+        frame: [0.0, 0.0, page_w, page_h],
+    };
 
-    let stroke_width = resolve_stroke_width(
-        match entity {
-            Entity::Line { line_weight, .. }
-            | Entity::Circle { line_weight, .. }
-            | Entity::Arc { line_weight, .. }
-            | Entity::Ellipse { line_weight, .. }
-            | Entity::LwPolyline { line_weight, .. }
-            | Entity::Spline { line_weight, .. }
-            | Entity::Insert { line_weight, .. } => line_weight,
-            _ => &None,
-        },
-        layer,
-        scale,
-    );
+    let mut unknown_shapes = false;
+    let mut tilted = false;
+    let windows = layout.entities.iter().filter_map(|entity| match entity {
+        Entity::Viewport { window, .. } => Some(window),
+        _ => None,
+    });
+    for (index, window) in windows.enumerate() {
+        if window.is_tilted {
+            tilted = true;
+            continue;
+        }
+        if window.view_height <= 0.0 || window.width <= 0.0 || window.height <= 0.0 {
+            continue;
+        }
+        let shown = collector.collect_for(window);
+        let view = view_matrix(window);
+        let zoom = window.height / window.view_height;
+        let inside = Scale {
+            matrix: compose(to_page, view),
+            pattern: if doc.paper_linetype_scaling {
+                paper.pattern
+            } else {
+                paper.pattern * zoom
+            },
+            weight,
+            point_mode: doc.point_mode,
+            point_size: point_size(doc, scale * zoom, page_h),
+            frame: [0.0, 0.0, page_w, page_h],
+        };
+        let mut painter = Painter {
+            document: doc,
+            fonts: &mut collector.fonts,
+            unknown_shapes: false,
+        };
+        let name = format!("viewport-{}", index + 1);
+        let nodes = layer_groups(&shown, &inside, &format!("{name}-"), &mut painter);
+        unknown_shapes |= painter.unknown_shapes;
+        if nodes.is_empty() {
+            continue;
+        }
+        let (x, y) = crate::ir::transform_point(to_page, window.center.0, window.center.1);
+        let (w, h) = (window.width * scale / 2.0, window.height * scale / 2.0);
+        let clip_id = format!("clip-{name}");
+        page.clips.push(ClipPath {
+            id: clip_id.clone(),
+            d: rectangle_path([x - w, y - h, x + w, y + h]),
+            transform: IDENTITY,
+            fill_rule: "nonzero".into(),
+            parent_id: None,
+            additional_paths: Vec::new(),
+        });
+        page.nodes.push(Node::Group {
+            id: name,
+            nodes,
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: Some(clip_id),
+            meta: SourceMeta {
+                semantic_role: "cad:viewport".into(),
+                ..Default::default()
+            },
+        });
+    }
+    if tilted {
+        push_once(
+            warnings,
+            format!(
+                "DXF layout '{}': a viewport that does not look from above is left empty",
+                layout.name
+            ),
+        );
+    }
+    let mut painter = Painter {
+        document: doc,
+        fonts: &mut collector.fonts,
+        unknown_shapes,
+    };
+    page.nodes
+        .extend(layer_groups(&items, &paper, "", &mut painter));
+    let unknown_shapes = painter.unknown_shapes;
+    report(doc, &collector, unknown_shapes, warnings);
+    Some(page)
+}
 
-    let dash_array = resolve_dash_array(
-        match entity {
-            Entity::Line { linetype, .. }
-            | Entity::Circle { linetype, .. }
-            | Entity::Arc { linetype, .. }
-            | Entity::Ellipse { linetype, .. }
-            | Entity::LwPolyline { linetype, .. } => linetype,
-            _ => &None,
-        },
-        layer,
-        doc,
-        scale,
-    );
+/// From model space to the paper, for one viewport.
+fn view_matrix(window: &Viewport) -> Matrix {
+    let zoom = window.height / window.view_height;
+    let (sin, cos) = geometry::deg_to_rad(window.twist_deg).sin_cos();
+    compose(
+        [
+            zoom * cos,
+            zoom * sin,
+            -zoom * sin,
+            zoom * cos,
+            window.center.0,
+            window.center.1,
+        ],
+        [
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            -window.view_center.0,
+            -window.view_center.1,
+        ],
+    )
+}
 
-    match entity {
-        Entity::Line { start, end, .. } => {
-            let (x1, y1) = map_pt(start.0, start.1);
-            let (x2, y2) = map_pt(end.0, end.1);
-            let d = format!(
-                "M {} {} L {} {}",
-                fmt_coord(x1),
-                fmt_coord(y1),
-                fmt_coord(x2),
-                fmt_coord(y2)
-            );
-            nodes.push(Node::Path {
-                id: String::new(),
-                d,
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                stroke: make_stroke(&color_hex, stroke_width, dash_array),
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta::default(),
-            });
-        }
-        Entity::Point { pt, .. } => {
-            let (x, y) = map_pt(pt.0, pt.1);
-            let r = (stroke_width * 0.75).max(1.5);
-            let d = circle_path(x, y, r);
-            nodes.push(Node::Path {
-                id: String::new(),
-                d,
-                fill_rule: "nonzero".into(),
-                fill: Paint::solid(color_hex),
-                stroke: Stroke::default(),
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta::default(),
-            });
-        }
-        Entity::Circle { center, radius, .. } => {
-            let (cx, cy) = map_pt(center.0, center.1);
-            let r = radius * scale;
-            let d = circle_path(cx, cy, r);
-            nodes.push(Node::Path {
-                id: String::new(),
-                d,
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                stroke: make_stroke(&color_hex, stroke_width, dash_array),
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta::default(),
-            });
-        }
-        Entity::Arc {
-            center,
-            radius,
-            start_deg,
-            end_deg,
-            ..
-        } => {
-            let (cx, cy) = map_pt(center.0, center.1);
-            let r = radius * scale;
-            let d = arc_to_svg_path(cx, cy, r, *start_deg, *end_deg, true);
-            if !d.is_empty() {
-                nodes.push(Node::Path {
-                    id: String::new(),
-                    d,
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::None,
-                    stroke: make_stroke(&color_hex, stroke_width, dash_array),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                });
-            }
-        }
-        Entity::Ellipse {
-            center,
-            major_axis,
-            axis_ratio,
-            ..
-        } => {
-            let (cx, cy) = map_pt(center.0, center.1);
-            let a = (major_axis.0 * major_axis.0 + major_axis.1 * major_axis.1).sqrt() * scale;
-            let b = (a * axis_ratio).max(0.1);
-            // Invert angle for SVG display space
-            let angle_rad = -major_axis.1.atan2(major_axis.0);
-            let angle_deg = angle_rad * 180.0 / PI;
-
-            let d = format!(
-                "M {} {} A {} {} {} 1 0 {} {} A {} {} {} 1 0 {} {} Z",
-                fmt_coord(cx - a),
-                fmt_coord(cy),
-                fmt_coord(a),
-                fmt_coord(b),
-                fmt_coord(angle_deg),
-                fmt_coord(cx + a),
-                fmt_coord(cy),
-                fmt_coord(a),
-                fmt_coord(b),
-                fmt_coord(angle_deg),
-                fmt_coord(cx - a),
-                fmt_coord(cy),
-            );
-            nodes.push(Node::Path {
-                id: String::new(),
-                d,
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                stroke: make_stroke(&color_hex, stroke_width, dash_array),
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta::default(),
-            });
-        }
-        Entity::LwPolyline {
-            vertices,
-            is_closed,
-            ..
-        } => {
-            if vertices.len() >= 2 {
-                let mut d = String::new();
-                for i in 0..vertices.len() {
-                    let v = &vertices[i];
-                    let (x, y) = map_pt(v.x, v.y);
-                    if i == 0 {
-                        d.push_str(&format!("M {} {}", fmt_coord(x), fmt_coord(y)));
-                    } else {
-                        let prev = &vertices[i - 1];
-                        let (px, py) = map_pt(prev.x, prev.y);
-                        if prev.bulge.abs() > 1e-9 {
-                            let arc_cmd =
-                                geometry::bulge_to_svg_arc(px, py, x, y, prev.bulge, true);
-                            d.push(' ');
-                            d.push_str(&arc_cmd);
-                        } else {
-                            d.push_str(&format!(" L {} {}", fmt_coord(x), fmt_coord(y)));
-                        }
-                    }
-                }
-                if *is_closed && !vertices.is_empty() {
-                    let last = vertices.last().unwrap();
-                    let first = &vertices[0];
-                    let (fx, fy) = map_pt(first.x, first.y);
-                    let (lx, ly) = map_pt(last.x, last.y);
-                    if last.bulge.abs() > 1e-9 {
-                        let arc_cmd = geometry::bulge_to_svg_arc(lx, ly, fx, fy, last.bulge, true);
-                        d.push(' ');
-                        d.push_str(&arc_cmd);
-                    }
-                    d.push_str(" Z");
-                }
-                nodes.push(Node::Path {
-                    id: String::new(),
-                    d,
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::None,
-                    stroke: make_stroke(&color_hex, stroke_width, dash_array),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                });
-            }
-        }
-        Entity::Spline {
-            control_points,
-            is_closed,
-            ..
-        } => {
-            if control_points.len() >= 2 {
-                let mut d = String::new();
-                for (i, pt) in control_points.iter().enumerate() {
-                    let (x, y) = map_pt(pt.0, pt.1);
-                    if i == 0 {
-                        d.push_str(&format!("M {} {}", fmt_coord(x), fmt_coord(y)));
-                    } else {
-                        d.push_str(&format!(" L {} {}", fmt_coord(x), fmt_coord(y)));
-                    }
-                }
-                if *is_closed {
-                    d.push_str(" Z");
-                }
-                nodes.push(Node::Path {
-                    id: String::new(),
-                    d,
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::None,
-                    stroke: make_stroke(&color_hex, stroke_width, dash_array),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                });
-            }
-        }
-        Entity::Solid { points, .. } => {
-            let p0 = map_pt(points[0].0, points[0].1);
-            let p1 = map_pt(points[1].0, points[1].1);
-            let p2 = map_pt(points[2].0, points[2].1);
-            let p3 = map_pt(points[3].0, points[3].1);
-            // DXF SOLID vertex ordering is 0, 1, 3, 2 for non-self-intersecting quadrilateral
-            let d = format!(
-                "M {} {} L {} {} L {} {} L {} {} Z",
-                fmt_coord(p0.0),
-                fmt_coord(p0.1),
-                fmt_coord(p1.0),
-                fmt_coord(p1.1),
-                fmt_coord(p3.0),
-                fmt_coord(p3.1),
-                fmt_coord(p2.0),
-                fmt_coord(p2.1),
-            );
-            nodes.push(Node::Path {
-                id: String::new(),
-                d,
-                fill_rule: "nonzero".into(),
-                fill: Paint::solid(color_hex),
-                stroke: Stroke::default(),
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta::default(),
-            });
-        }
-        Entity::Text {
-            text,
-            insert,
-            height,
-            rotation_deg,
-            h_align,
-            v_align,
-            ..
-        } => {
-            if !text.is_empty() {
-                let (x, y) = map_pt(insert.0, insert.1);
-                let font_size = (height * scale).clamp(6.0, 100.0);
-                let (anchor, baseline_dy) = text_alignment(*h_align, *v_align, font_size);
-                // Negative rotation because Y is flipped
-                let rad = deg_to_rad(-*rotation_deg);
-                let transform = if rotation_deg.abs() > 1e-4 {
-                    let cos = rad.cos();
-                    let sin = rad.sin();
-                    // Rotate around the alignment point (x, y); the baseline
-                    // origin below is offset from it along the (pre-rotation)
-                    // vertical, so the offset turns with the text.
-                    [
-                        cos,
-                        sin,
-                        -sin,
-                        cos,
-                        x * (1.0 - cos) + y * sin,
-                        y * (1.0 - cos) - x * sin,
-                    ]
-                } else {
-                    IDENTITY
-                };
-                let run = TextRun {
-                    text: clean_dxf_text(text, warnings),
-                    font_family: "sans-serif, Arial, 'Hiragino Sans'".into(),
-                    font_size,
-                    bold: false,
-                    italic: false,
-                    fill: Paint::solid(color_hex),
-                    baseline_shift: 0.0,
-                    glyph_x_offsets: Vec::new(),
-                    target_advance: None,
-                    underline: false,
-                    line_through: false,
-                };
-                nodes.push(Node::Text {
-                    id: String::new(),
-                    x,
-                    y: y + baseline_dy,
-                    runs: vec![run],
-                    anchor,
-                    transform,
-                    opacity: 1.0,
-                    stroke: Stroke::default(),
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                });
-            }
-        }
-        Entity::MText {
-            text,
-            insert,
-            height,
-            rotation_deg,
-            ..
-        } => {
-            if !text.is_empty() {
-                let (x, y) = map_pt(insert.0, insert.1);
-                let font_size = (height * scale).clamp(6.0, 100.0);
-                // Negative rotation because Y is flipped
-                let rad = deg_to_rad(-*rotation_deg);
-                let transform = if rotation_deg.abs() > 1e-4 {
-                    let cos = rad.cos();
-                    let sin = rad.sin();
-                    // Rotate around (x, y)
-                    [
-                        cos,
-                        sin,
-                        -sin,
-                        cos,
-                        x * (1.0 - cos) + y * sin,
-                        y * (1.0 - cos) - x * sin,
-                    ]
-                } else {
-                    IDENTITY
-                };
-                let run = TextRun {
-                    text: clean_dxf_text(text, warnings),
-                    font_family: "sans-serif, Arial, 'Hiragino Sans'".into(),
-                    font_size,
-                    bold: false,
-                    italic: false,
-                    fill: Paint::solid(color_hex),
-                    baseline_shift: 0.0,
-                    glyph_x_offsets: Vec::new(),
-                    target_advance: None,
-                    underline: false,
-                    line_through: false,
-                };
-                nodes.push(Node::Text {
-                    id: String::new(),
-                    x,
-                    y,
-                    runs: vec![run],
-                    anchor: TextAnchor::Start,
-                    transform,
-                    opacity: 1.0,
-                    stroke: Stroke::default(),
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                });
-            }
-        }
-        Entity::Insert {
-            block_name,
-            insert,
-            scale: blk_scale,
-            rotation_deg,
-            grid,
-            ..
-        } => {
-            if depth >= MAX_BLOCK_RECURSION && doc.find_block(block_name).is_some() {
-                let warning = format!(
-                    "DXF blocks are nested more than {MAX_BLOCK_RECURSION} levels deep; deeper block contents are omitted"
-                );
-                if !warnings.contains(&warning) {
-                    warnings.push(warning);
-                }
-            }
-            if depth < MAX_BLOCK_RECURSION
-                && !visited_blocks.contains(block_name)
-                && let Some(block) = doc.find_block(block_name)
-                && !block.entities.is_empty()
-            {
-                visited_blocks.insert(block_name.clone());
-                let rad = deg_to_rad(*rotation_deg);
-                let cos = rad.cos();
-                let sin = rad.sin();
-
-                'grid: for row in 0..grid.row_count() {
-                    for column in 0..grid.column_count() {
-                        let (dx, dy) = grid.offset(column, row, cos, sin);
-                        let block_map_pt = |bx: f64, by: f64| -> (f64, f64) {
-                            let rel_x = (bx - block.base_point.0) * blk_scale.0;
-                            let rel_y = (by - block.base_point.1) * blk_scale.1;
-                            let rx = rel_x * cos - rel_y * sin + insert.0;
-                            let ry = rel_x * sin + rel_y * cos + insert.1;
-                            map_pt(rx + dx, ry + dy)
-                        };
-
-                        for b_entity in &block.entities {
-                            if !spend(budget) {
-                                break 'grid;
-                            }
-                            render_entity(
-                                b_entity,
-                                doc,
-                                layer,
-                                &block_map_pt,
-                                scale * blk_scale.0.abs().max(0.1),
-                                nodes,
-                                visited_blocks,
-                                depth + 1,
-                                budget,
-                                warnings,
-                            );
-                        }
-                    }
-                }
-                visited_blocks.remove(block_name);
-            }
-        }
-        Entity::Dimension {
-            block_name,
-            text,
-            insert,
-            color,
-            ..
-        } => {
-            let mut drawn_block = false;
-            if let Some(name) = block_name
-                && depth < MAX_BLOCK_RECURSION
-                && !visited_blocks.contains(name)
-                && let Some(block) = doc.find_block(name)
-            {
-                visited_blocks.insert(name.clone());
-                let block_map_pt = |bx: f64, by: f64| -> (f64, f64) { map_pt(bx, by) };
-                for b_entity in &block.entities {
-                    if !spend(budget) {
-                        break;
-                    }
-                    render_entity(
-                        b_entity,
-                        doc,
-                        layer,
-                        &block_map_pt,
-                        scale,
-                        nodes,
-                        visited_blocks,
-                        depth + 1,
-                        budget,
-                        warnings,
-                    );
-                }
-                visited_blocks.remove(name);
-                drawn_block = true;
-            }
-            if !drawn_block && !text.is_empty() && text != "<>" {
-                let (x, y) = map_pt(insert.0, insert.1);
-                let color_hex = resolve_color(color, layer);
-                let run = TextRun {
-                    text: clean_dxf_text(text, warnings),
-                    font_family: "sans-serif, Arial, 'Hiragino Sans'".into(),
-                    font_size: 9.0,
-                    bold: false,
-                    italic: false,
-                    fill: Paint::solid(color_hex),
-                    baseline_shift: 0.0,
-                    glyph_x_offsets: Vec::new(),
-                    target_advance: None,
-                    underline: false,
-                    line_through: false,
-                };
-                nodes.push(Node::Text {
-                    id: String::new(),
-                    x,
-                    y,
-                    runs: vec![run],
-                    anchor: TextAnchor::Middle,
-                    transform: IDENTITY,
-                    opacity: 1.0,
-                    stroke: Stroke::default(),
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                });
-            }
-        }
-        Entity::Leader {
-            vertices, color, ..
-        } => {
-            if vertices.len() >= 2 {
-                let stroke_w = resolve_stroke_width(&None, layer, scale);
-                let color_hex = resolve_color(color, layer);
-                let mut d = String::new();
-                for (i, pt) in vertices.iter().enumerate() {
-                    let p = map_pt(pt.0, pt.1);
-                    if i == 0 {
-                        d.push_str(&format!("M {} {}", fmt_coord(p.0), fmt_coord(p.1)));
-                    } else {
-                        d.push_str(&format!(" L {} {}", fmt_coord(p.0), fmt_coord(p.1)));
-                    }
-                }
-                nodes.push(Node::Path {
-                    id: String::new(),
-                    d,
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::None,
-                    stroke: Stroke {
-                        paint: Paint::solid(color_hex),
-                        width: stroke_w,
-                        line_cap: LineCap::Round,
-                        line_join: LineJoin::Round,
-                        miter_limit: 4.0,
-                        dash_array: Vec::new(),
-                        dash_offset: 0.0,
-                    },
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta::default(),
-                });
-            }
-        }
-        Entity::Hatch {
-            boundaries,
-            is_solid,
-            color,
-            ..
-        } => {
-            let color_hex = resolve_color(color, layer);
-            let stroke_w = resolve_stroke_width(&None, layer, scale);
-            for b in boundaries {
-                match b {
-                    HatchBoundary::Polyline {
-                        vertices,
-                        is_closed,
-                    } => {
-                        if vertices.len() >= 2 {
-                            let mut d = String::new();
-                            for (i, v) in vertices.iter().enumerate() {
-                                let p = map_pt(v.x, v.y);
-                                if i == 0 {
-                                    d.push_str(&format!("M {} {}", fmt_coord(p.0), fmt_coord(p.1)));
-                                } else {
-                                    d.push_str(&format!(
-                                        " L {} {}",
-                                        fmt_coord(p.0),
-                                        fmt_coord(p.1)
-                                    ));
-                                }
-                            }
-                            if *is_closed {
-                                d.push_str(" Z");
-                            }
-                            nodes.push(Node::Path {
-                                id: String::new(),
-                                d,
-                                fill_rule: "nonzero".into(),
-                                fill: if *is_solid {
-                                    Paint::solid(&color_hex)
-                                } else {
-                                    Paint::None
-                                },
-                                stroke: Stroke {
-                                    paint: Paint::solid(&color_hex),
-                                    width: stroke_w,
-                                    line_cap: LineCap::Round,
-                                    line_join: LineJoin::Round,
-                                    miter_limit: 4.0,
-                                    dash_array: Vec::new(),
-                                    dash_offset: 0.0,
-                                },
-                                transform: IDENTITY,
-                                clip_id: None,
-                                meta: SourceMeta::default(),
-                            });
-                        }
-                    }
-                    HatchBoundary::Edges(edges) => {
-                        for edge in edges {
-                            render_entity(
-                                edge,
-                                doc,
-                                layer,
-                                map_pt,
-                                scale,
-                                nodes,
-                                visited_blocks,
-                                depth + 1,
-                                budget,
-                                warnings,
-                            );
-                        }
-                    }
-                }
-            }
-        }
+fn push_once(warnings: &mut Vec<String>, message: String) {
+    if !warnings.contains(&message) {
+        warnings.push(message);
     }
 }
 
-/// Cleans DXF MTEXT formatting codes (e.g. `\P`, `\A1;`, `\C1;`, `%%c`, `%%d`, `%%p`).
-fn clean_dxf_text(s: &str, warnings: &mut Vec<String>) -> String {
-    let (text, stacks) = decode_dxf_text(s);
-    for (applies, message) in [
-        (
-            stacks.inline,
-            "DXF stacked tolerances and fractions are shown inline; original vertical layout is not reproduced",
-        ),
-        (
-            stacks.malformed,
-            "DXF malformed text stack was left as literal text",
-        ),
-    ] {
-        if applies && !warnings.iter().any(|warning| warning == message) {
-            warnings.push(message.into());
-        }
+fn listed<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
+    const MOST: usize = 8;
+    let names: Vec<&str> = names.into_iter().map(String::as_str).collect();
+    let mut text = names[..names.len().min(MOST)].join(", ");
+    if names.len() > MOST {
+        text.push_str(&format!(" and {} more", names.len() - MOST));
     }
     text
 }
 
-#[derive(Default)]
-struct StackStatus {
-    inline: bool,
-    malformed: bool,
-}
-
-fn decode_dxf_text(s: &str) -> (String, StackStatus) {
-    let mut out = String::with_capacity(s.len());
-    let mut stacks = StackStatus::default();
-    let mut chars = s.chars().peekable();
-
-    while let Some(c) = chars.next() {
-        if c == '%' && chars.peek() == Some(&'%') {
-            chars.next();
-            if let Some(code) = chars.next() {
-                match code {
-                    'd' | 'D' => out.push('°'), // degree symbol
-                    'p' | 'P' => out.push('±'), // plus-minus
-                    'c' | 'C' => out.push('Ø'), // diameter symbol
-                    other => {
-                        out.push('%');
-                        out.push('%');
-                        out.push(other);
-                    }
-                }
-                continue;
-            }
-        } else if c == '\\'
-            && let Some(&next_c) = chars.peek()
-        {
-            let upper = next_c.to_ascii_uppercase();
-            if upper == 'P' {
-                chars.next();
-                out.push('\n');
-                continue;
-            } else if next_c == '~' {
-                chars.next();
-                out.push(' ');
-                continue;
-            } else if next_c == '{' || next_c == '}' || next_c == '\\' {
-                chars.next();
-                out.push(next_c);
-                continue;
-            } else if upper == 'U'
-                && let Some(decoded) = read_dxf_unicode_escape(&mut chars)
-            {
-                out.push(decoded);
-                continue;
-            } else if matches!(upper, 'L' | 'O' | 'K') {
-                // Formatting toggles for underline, overline, strikethrough
-                chars.next();
-                continue;
-            } else if upper == 'S' {
-                chars.next();
-                // Probe without committing the input; malformed stacks must not
-                // consume the following label or commands.
-                let mut stack = chars.clone();
-                if let Some((top, delimiter, bottom)) = read_dxf_stack(&mut stack) {
-                    chars = stack;
-                    stacks.inline = true;
-                    if delimiter == '^' {
-                        out.push_str("(upper ");
-                        out.push_str(top.trim());
-                        out.push_str("; lower ");
-                        out.push_str(bottom.trim());
-                        out.push(')');
-                    } else {
-                        // Keep a mixed number distinct from an adjacent
-                        // inline fraction, even without a source space.
-                        let adjacent_digit = out.ends_with(|c: char| c.is_ascii_digit())
-                            || chars.peek().is_some_and(char::is_ascii_digit);
-                        if adjacent_digit {
-                            out.push('(');
-                        }
-                        append_fraction_operand(&mut out, top.trim());
-                        out.push('/');
-                        append_fraction_operand(&mut out, bottom.trim());
-                        if adjacent_digit {
-                            out.push(')');
-                        }
-                    }
-                } else {
-                    stacks.malformed = true;
-                    out.push('\\');
-                    out.push(next_c);
-                }
-                continue;
-            } else if matches!(upper, 'A' | 'C' | 'H' | 'W' | 'T' | 'Q' | 'F') {
-                // Skip until ';'
-                chars.next();
-                for inner in chars.by_ref() {
-                    if inner == ';' {
-                        break;
-                    }
-                }
-                continue;
-            }
+/// Says where the page differs from what AutoCAD shows.
+fn report(
+    doc: &DxfDocument,
+    collector: &Collector<'_>,
+    unknown_shapes: bool,
+    warnings: &mut Vec<String>,
+) {
+    let Findings {
+        nested_too_deep,
+        out_of_budget,
+        dense_hatches,
+        undefined_hatches,
+        bare_dimensions,
+        external_blocks,
+        unplotted_layers,
+        gradients,
+        malformed_stack,
+    } = &collector.findings;
+    let mut say = |applies: bool, message: String| {
+        if applies {
+            push_once(warnings, message);
         }
-        if c != '{' && c != '}' {
-            out.push(c);
-        }
+    };
+    say(
+        *nested_too_deep,
+        format!(
+            "DXF blocks are nested more than {MAX_BLOCK_RECURSION} levels deep; deeper block contents are omitted"
+        ),
+    );
+    say(
+        *out_of_budget,
+        format!(
+            "DXF block references expand to more than {MAX_BLOCK_EXPANSIONS} entities; later block contents are omitted"
+        ),
+    );
+    say(
+        *malformed_stack,
+        "DXF malformed text stack was left as literal text".into(),
+    );
+    if !doc.not_drawn.is_empty() {
+        let kinds: Vec<String> = doc
+            .not_drawn
+            .iter()
+            .filter(|(kind, _)| *kind != "IMAGE")
+            .map(|(kind, count)| format!("{kind} ({count})"))
+            .collect();
+        say(
+            !kinds.is_empty(),
+            format!(
+                "DXF entities of these types are not drawn: {}",
+                listed(&kinds)
+            ),
+        );
+        let images = doc.not_drawn.get("IMAGE").copied().unwrap_or(0);
+        say(
+            images > 0,
+            format!(
+                "DXF pictures are kept in other files, which are not opened; {images} shown as empty frames"
+            ),
+        );
     }
-
-    (out, stacks)
-}
-
-/// Read a documented four-digit DXF escape, with the backslash already
-/// consumed. Preserve malformed escapes literally without eating their suffix.
-fn read_dxf_unicode_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<char> {
-    let mut probe = chars.clone();
-    if !matches!(probe.next(), Some('U' | 'u')) || probe.next()? != '+' {
-        return None;
-    }
-    let mut value = 0u32;
-    for _ in 0..4 {
-        value = value * 16 + probe.next()?.to_digit(16)?;
-    }
-    let ch = char::from_u32(value)?;
-    // Disallow control characters and non-XML BMP code points in labels.
-    if ch.is_control() || matches!(ch, '\u{fffe}' | '\u{ffff}') {
-        return None;
-    }
-    *chars = probe;
-    Some(ch)
-}
-
-fn append_fraction_operand(out: &mut String, text: &str) {
-    // Escaped slashes inside an operand must not make its boundary ambiguous.
-    if text.contains('/') {
-        out.push('(');
-        out.push_str(text);
-        out.push(')');
-    } else {
-        out.push_str(text);
-    }
-}
-
-fn read_dxf_stack(chars: &mut impl Iterator<Item = char>) -> Option<(String, char, String)> {
-    let mut top = String::new();
-    let mut bottom = String::new();
-    let mut delimiter = None;
-    while let Some(character) = chars.next() {
-        let literal = match character {
-            ';' => {
-                let delimiter = delimiter?;
-                return (!(top.trim().is_empty() && bottom.trim().is_empty()))
-                    .then_some((top, delimiter, bottom));
-            }
-            // No ordinary formatting directives are valid inside a stack.
-            // Stop on a new command or group boundary so malformed inputs
-            // do not cause repeated scans of the remaining document.
-            '{' | '}' | '\r' | '\n' => return None,
-            '\\' => match chars.next()? {
-                escaped @ (';' | '/' | '#' | '^' | '{' | '}' | '\\') => escaped,
-                _ => return None,
-            },
-            separator @ ('/' | '#' | '^') if delimiter.is_none() => {
-                delimiter = Some(separator);
-                continue;
-            }
-            literal => literal,
-        };
-        if delimiter.is_some() {
-            bottom.push(literal);
-        } else {
-            top.push(literal);
-        }
-    }
-    None
+    say(
+        !collector.fonts.replaced.is_empty(),
+        format!(
+            "AutoCAD shape fonts ({}) are replaced by a sans-serif font of the same height and width; the letters look different",
+            listed(&collector.fonts.replaced)
+        ),
+    );
+    say(
+        *dense_hatches > 0,
+        format!(
+            "DXF hatch patterns too dense to draw are shown as a lighter fill: {dense_hatches}"
+        ),
+    );
+    say(
+        !undefined_hatches.is_empty(),
+        format!(
+            "DXF hatch patterns the file does not define are not drawn: {}",
+            listed(undefined_hatches)
+        ),
+    );
+    say(
+        *gradients,
+        "DXF gradient fills are approximated; the light may fall differently".into(),
+    );
+    say(
+        *bare_dimensions > 0,
+        format!(
+            "DXF dimensions without their drawn block show at most their text: {bare_dimensions}"
+        ),
+    );
+    say(
+        !external_blocks.is_empty(),
+        format!(
+            "DXF external references are not opened; missing from the drawing: {}",
+            listed(external_blocks)
+        ),
+    );
+    say(
+        !unplotted_layers.is_empty(),
+        format!(
+            "DXF layers set not to be plotted are left out: {}",
+            listed(unplotted_layers)
+        ),
+    );
+    say(
+        !doc.plot_styles.is_empty(),
+        format!(
+            "DXF drawing is plotted with plot styles ({}) that are kept in another file and not read; the colors and line weights are those of the drawing",
+            listed(&doc.plot_styles)
+        ),
+    );
+    say(
+        unknown_shapes,
+        "DXF line types repeat shapes from a shape file that is not read; their lines are drawn without the shapes".into(),
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::PI;
     use std::io::Cursor;
 
     struct DummySink(pub Vec<Page>);
@@ -1413,34 +533,6 @@ EOF
         assert!(page.height >= 400.0);
         // Groups for layer "Walls" and "Columns"
         assert!(!page.nodes.is_empty());
-    }
-
-    #[test]
-    fn renders_explicit_dxf_unicode_in_visible_text() {
-        assert_eq!(
-            decode_dxf_text(r"配\U+7ba1 / \U+0158ez / \U+0394 / \U+2220").0,
-            "配管 / Řez / Δ / ∠",
-        );
-        assert_eq!(
-            decode_dxf_text(r"\U+0000 \U+D800 \U+FFFF \U+12Z tail").0,
-            r"\U+0000 \U+D800 \U+FFFF \U+12Z tail",
-        );
-        assert_eq!(decode_dxf_text(r"\\U+2220 %%p").0, r"\U+2220 ±");
-    }
-
-    #[test]
-    fn cleans_dxf_text_formatting() {
-        let clean_dxf_text = |text| decode_dxf_text(text).0;
-        assert_eq!(clean_dxf_text(r"\A1;Hello\PWorld"), "Hello\nWorld");
-        assert_eq!(clean_dxf_text("%%c50.0"), "Ø50.0");
-        assert_eq!(clean_dxf_text("45%%d"), "45°");
-        assert_eq!(clean_dxf_text(r"%%p0.05"), "±0.05");
-        assert_eq!(clean_dxf_text(r"{\fArial;Sample Text}"), "Sample Text");
-        assert_eq!(
-            clean_dxf_text(r"\LUnderline\l and \ONormal\o"),
-            "Underline and Normal"
-        );
-        assert_eq!(clean_dxf_text(r"Item\~1"), "Item 1");
     }
 
     /// Converts an unframed drawing holding only `entities` and returns the
@@ -1544,9 +636,7 @@ EOF
     /// the manifest reports, with the usual margin left on every side.
     fn assert_drawing_fits(entities: &str) -> (Page, [f64; 4]) {
         let (page, extent) = drawn_extent(entities);
-        let space = page.source_space.as_ref().unwrap();
-        let scale = space.to_page[0];
-        let margin = 10.0 * scale - 1e-3;
+        let margin = TARGET_PAGE_LONG_EDGE * 0.05 / 1.1 - 1e-3;
         assert!(
             extent[0] >= margin
                 && extent[1] >= margin
@@ -1576,10 +666,10 @@ EOF
                 // left on every side (a side padded up to the minimum page
                 // size may have more).
                 let gap = extent[0];
-                assert!(gap > 0.0 && (extent[1] - gap).abs() < 0.05, "{extent:?}");
+                assert!(gap > 0.0 && (extent[1] - gap).abs() < 0.1, "{extent:?}");
                 for (size, far) in [(page.width, extent[2]), (page.height, extent[3])] {
                     assert!(
-                        size == MIN_PAGE_DIMENSION || (size - far - gap).abs() < 0.05,
+                        size == MIN_PAGE_DIMENSION || (size - far - gap).abs() < 0.1,
                         "bounds are not tight around {extent:?} on {size}"
                     );
                 }

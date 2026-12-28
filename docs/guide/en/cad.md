@@ -35,7 +35,7 @@ docsvg samples/source/sample.gbr --output out/board
 
 ## DXF and DWG {#dxf}
 
-DXF is read in full: lines, arcs, circles, polylines, splines, hatches, text with its justification, blocks (`INSERT`) and dimensions, in their layer colours and line types. Frozen and hidden layers are left out.
+DXF drawings are drawn as AutoCAD plots them, as far as [the comparison below](#autocad) says: lines, curves, hatches, text, blocks, dimensions, leaders and tables, in their colours, line types and weights. Frozen and hidden layers, and layers set not to be plotted, are left out.
 
 Each layer becomes its own SVG group, so a web page can show or hide layers with CSS:
 
@@ -49,6 +49,36 @@ Each layer becomes its own SVG group, so a web page can show or hide layers with
 The group's `id` is `layer-` plus the layer name, and `data-semantic-role` holds `cad:layer:` plus the name.
 
 DWG is read for real geometry only in the Release 11/12 (`AC1009`) format: lines, arcs, circles, polylines, solids, text, blocks and dimensions. Other DWG versions get a preview of the file's header information instead of the drawing. Save as DXF from your CAD tool for a full view.
+
+### How close it is to AutoCAD {#autocad}
+
+The rules for line weights, dashes, text and hatches were measured on 14 drawings that AutoCAD 2020, 2021 and 2026 plotted to PDF. Of the lines and letters in those PDFs, 1.6% on average are missing or out of place in the converted page; before the rules it was 16.6%, with no warning.
+
+| What | In the converted page |
+|---|---|
+| Line types | The file's own patterns at `LTSCALE` and the object's scale, fitted to each line as AutoCAD does: a dash at both ends, and a line shorter than one pattern drawn solid. Words and AutoCAD's own shapes in the line are drawn |
+| Line weights | Millimetres of paper, so they do not grow with the drawing. Wide and tapered polylines have their width |
+| Text | Capitals as high as the text height, lines five thirds apart, wrapped at the box, with stacked tolerances, frames and backgrounds |
+| Hatches and fills | The pattern lines the file defines, with islands left open; solid fills and gradients |
+| Tables, dimensions, leaders | The picture that AutoCAD saved for a table or a dimension; multileaders with their arrow, text, block and frame |
+| Blocks | Colours, line types and layers by block and by layer, attributes, grids |
+| Sheets | Model space is the first page. Each layout with something of its own on it is a page after that, with its viewports |
+
+Some things still look different. Each is named in `conversion.json` when a drawing has it, unless the table says otherwise:
+
+| What differs | Why, and what to do |
+|---|---|
+| Letters of AutoCAD's shape fonts (`txt.shx`, `romans.shx`, `bigfont.shx`) | The font files are not in the drawing and not read. A sans-serif font of the same height and width stands in, so text keeps its place but not its look |
+| TrueType fonts that the reader's computer lacks | The browser takes another font, stretched to the width the text should have. No warning, as only the reader's computer can tell. [Fonts in Office files](office.md#fonts) has the ways round it |
+| Plot styles (`monochrome.ctb` and others) | They are files of their own. Colours and weights are those of the drawing, so a drawing plotted in black shows its layer colours |
+| Line weights on a sheet the file does not name | Taken as if plotted on A3; lines look thinner or thicker than on another size. No warning |
+| 3D solids, surfaces, meshes (`MESH`), PDF underlays, OLE objects | Not drawn; the warning counts them by type |
+| Pictures and external references | Never opened; a picture is an empty frame |
+| Gradients | Two colours in the nearest SVG gradient |
+| What lies over what | Objects are grouped by layer, so where layers cross, one layer lies wholly over the other. No warning |
+| Views in a layout that are not seen from straight above | Left out |
+
+For a drawing that has to look exactly as plotted, plot it to PDF and convert the PDF.
 
 ## STEP and IGES {#step}
 

@@ -90,7 +90,7 @@ use crate::cad::color::aci_to_hex;
 use crate::cad::dxf::polyline::{ClassicPolyline, ClassicVertex, expand_classic_polyline};
 use crate::cad::dxf::reader::{MAX_VERTICES_PER_POLYLINE, text_anchor_point};
 use crate::cad::dxf::render_dxf_to_page;
-use crate::cad::dxf::types::{Block, DxfDocument, Entity, Layer, LineType, LwVertex};
+use crate::cad::dxf::types::{BY_BLOCK, Block, DxfDocument, Entity, Layer, LineType, LwVertex};
 use crate::convert::PageConsumer;
 use crate::error::{Error, Result};
 use crate::ir::Page;
@@ -165,6 +165,7 @@ pub(crate) fn convert(bytes: &[u8], sink: &mut dyn PageConsumer) -> Result<Optio
                 name: key,
                 description: row.description.clone(),
                 pattern: row.pattern.clone(),
+                symbols: Vec::new(),
             },
         );
     }
@@ -178,6 +179,7 @@ pub(crate) fn convert(bytes: &[u8], sink: &mut dyn PageConsumer) -> Result<Optio
                     .unwrap_or_else(|| "CONTINUOUS".into()),
                 is_off: row.is_off,
                 is_frozen: row.is_frozen,
+                is_not_plotted: false,
                 line_weight: None,
             },
         );
@@ -224,6 +226,15 @@ pub(crate) fn convert(bytes: &[u8], sink: &mut dyn PageConsumer) -> Result<Optio
     page.title = "AutoCAD DWG (R11/R12) drawing".into();
     sink.consume(page)?;
     Ok(Some(warnings))
+}
+
+/// An entity's color index; 0 takes the color of the block reference.
+fn entity_color(index: i16) -> Option<String> {
+    match index {
+        0 => Some(BY_BLOCK.into()),
+        256 => None,
+        index => Some(aci_to_hex(index.abs())),
+    }
 }
 
 /// Tests the `n`-th (1-based) bit of `byte` in the declaration order used
@@ -551,6 +562,7 @@ fn finalize_open_block(state: &mut WalkState) {
                 name: open.name,
                 base_point: open.base_point,
                 entities: open.entities,
+                external_path: None,
             },
         );
     }
@@ -798,9 +810,10 @@ fn decode_entity(
                 start: ocs_point_to_world_xy(x1, y1, z1, extrusion),
                 end: ocs_point_to_world_xy(x2, y2, z2, extrusion),
                 layer: layer.into(),
-                color: pre.color_aci.map(aci_to_hex),
+                color: pre.color_aci.and_then(entity_color),
                 line_weight: None,
                 linetype: resolve_linetype(linetype_names, pre.linetype_index),
+                linetype_scale: 1.0,
             });
             DecodeOutcome::Ok
         }
@@ -831,7 +844,7 @@ fn decode_entity(
             entities_out.push(Entity::Point {
                 pt: ocs_point_to_world_xy(x, y, z, extrusion),
                 layer: layer.into(),
-                color: pre.color_aci.map(aci_to_hex),
+                color: pre.color_aci.and_then(entity_color),
             });
             DecodeOutcome::Ok
         }
@@ -864,9 +877,10 @@ fn decode_entity(
                         start_param: 0.0,
                         end_param: std::f64::consts::TAU,
                         layer: layer.into(),
-                        color: pre.color_aci.map(aci_to_hex),
+                        color: pre.color_aci.and_then(entity_color),
                         line_weight: None,
                         linetype: resolve_linetype(linetype_names, pre.linetype_index),
+                        linetype_scale: 1.0,
                     });
                 }
                 None => {
@@ -874,9 +888,10 @@ fn decode_entity(
                         center,
                         radius,
                         layer: layer.into(),
-                        color: pre.color_aci.map(aci_to_hex),
+                        color: pre.color_aci.and_then(entity_color),
                         line_weight: None,
                         linetype: resolve_linetype(linetype_names, pre.linetype_index),
+                        linetype_scale: 1.0,
                     });
                 }
             }
@@ -911,9 +926,10 @@ fn decode_entity(
                 start_deg: a1.to_degrees(),
                 end_deg: a2.to_degrees(),
                 layer: layer.into(),
-                color: pre.color_aci.map(aci_to_hex),
+                color: pre.color_aci.and_then(entity_color),
                 line_weight: None,
                 linetype: resolve_linetype(linetype_names, pre.linetype_index),
+                linetype_scale: 1.0,
             });
             DecodeOutcome::Ok
         }
@@ -938,7 +954,7 @@ fn decode_entity(
             entities_out.push(Entity::Solid {
                 points,
                 layer: layer.into(),
-                color: pre.color_aci.map(aci_to_hex),
+                color: pre.color_aci.and_then(entity_color),
             });
             DecodeOutcome::Ok
         }
@@ -953,7 +969,7 @@ fn decode_entity(
             entities_out.push(Entity::Solid {
                 points,
                 layer: layer.into(),
-                color: pre.color_aci.map(aci_to_hex),
+                color: pre.color_aci.and_then(entity_color),
             });
             DecodeOutcome::Ok
         }
@@ -1028,9 +1044,10 @@ fn decode_entity(
                     height,
                     rotation_deg,
                     layer: layer.into(),
-                    color: pre.color_aci.map(aci_to_hex),
+                    color: pre.color_aci.and_then(entity_color),
                     h_align,
                     v_align,
+                    format: Default::default(),
                 });
             }
             DecodeOutcome::Ok
@@ -1079,9 +1096,10 @@ fn decode_entity(
                     height,
                     rotation_deg,
                     layer: layer.into(),
-                    color: pre.color_aci.map(aci_to_hex),
+                    color: pre.color_aci.and_then(entity_color),
                     h_align: 0,
                     v_align: 0,
+                    format: Default::default(),
                 });
             }
             DecodeOutcome::Ok
@@ -1125,9 +1143,10 @@ fn decode_entity(
                     height,
                     rotation_deg,
                     layer: layer.into(),
-                    color: pre.color_aci.map(aci_to_hex),
+                    color: pre.color_aci.and_then(entity_color),
                     h_align: 0,
                     v_align: 0,
+                    format: Default::default(),
                 });
             }
             DecodeOutcome::Ok
@@ -1192,9 +1211,11 @@ fn decode_entity(
                     n_count,
                     vertices: Vec::new(),
                     layer: layer.into(),
-                    color: pre.color_aci.map(aci_to_hex),
+                    color: pre.color_aci.and_then(entity_color),
                     line_weight: None,
                     linetype: resolve_linetype(linetype_names, pre.linetype_index),
+                    linetype_scale: 1.0,
+                    widths: Vec::new(),
                 },
                 elevation: pre.elevation,
                 extrusion,
@@ -1322,7 +1343,7 @@ fn decode_entity(
                     (xs[3], ys[3]),
                 ],
                 layer: layer.into(),
-                color: pre.color_aci.map(aci_to_hex),
+                color: pre.color_aci.and_then(entity_color),
             });
             DecodeOutcome::Ok
         }
@@ -1330,6 +1351,7 @@ fn decode_entity(
             // INSERT: block reference. `block_index` is a 0-based index
             // into the BLOCK table, resolved to a name here so the shared
             // DXF renderer can look it up in `DxfDocument::blocks`.
+            // The line type index is stepped over with the prefix.
             let Some(pre) = read_insert_prefix(cur, mode) else {
                 return DecodeOutcome::Malformed;
             };
@@ -1373,8 +1395,9 @@ fn decode_entity(
                         rotation_deg,
                         grid: Default::default(),
                         layer: layer.into(),
-                        color: pre.color_aci.map(aci_to_hex),
+                        color: pre.color_aci.and_then(entity_color),
                         line_weight: None,
+                        linetype: None,
                     });
                     DecodeOutcome::Insert
                 }
@@ -1404,8 +1427,9 @@ fn decode_entity(
                         rotation_deg: 0.0,
                         grid: Default::default(),
                         layer: layer.into(),
-                        color: pre.color_aci.map(aci_to_hex),
+                        color: pre.color_aci.and_then(entity_color),
                         line_weight: None,
+                        linetype: resolve_linetype(linetype_names, pre.linetype_index),
                     });
                     DecodeOutcome::Insert
                 }
@@ -1452,9 +1476,12 @@ fn decode_entity(
                     ],
                     is_closed: true,
                     layer: layer.into(),
-                    color: pre.color_aci.map(aci_to_hex),
+                    color: pre.color_aci.and_then(entity_color),
                     line_weight: None,
                     linetype: resolve_linetype(linetype_names, pre.linetype_index),
+                    linetype_scale: 1.0,
+                    widths: Vec::new(),
+                    continuous_linetype: false,
                 });
             }
             DecodeOutcome::Ok
