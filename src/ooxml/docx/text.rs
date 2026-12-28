@@ -89,7 +89,15 @@ impl LineRoom<'_> {
 impl Glyphs {
     /// `extra` is what the section's character grid adds to each full-width
     /// character; `compressed` sets punctuation next to punctuation closer.
-    pub(super) fn new(runs: &[Run], objects: &[Object], extra: f64, compressed: bool) -> Self {
+    /// `apart` tells whether kana and kanji stand apart from Latin letters,
+    /// and from digits.
+    pub(super) fn new(
+        runs: &[Run],
+        objects: &[Object],
+        extra: f64,
+        compressed: bool,
+        apart: (bool, bool),
+    ) -> Self {
         let mut result = Self {
             runs: Vec::with_capacity(runs.len()),
             list: Vec::new(),
@@ -127,10 +135,9 @@ impl Glyphs {
         if compressed {
             result.compress_punctuation();
         }
-        if extra != 0.0 {
-            for run in &mut result.runs {
-                run.grid_space = extra;
-            }
+        for run in &mut result.runs {
+            run.grid_space = extra;
+            run.apart = apart;
         }
         result
     }
@@ -148,6 +155,35 @@ impl Glyphs {
                 self.runs[before.run].compressed = true;
             }
         }
+    }
+
+    /// The room that Word leaves before the glyph at `index`, a quarter of
+    /// an em where Japanese or Chinese meets Latin letters or digits.
+    fn seam(&self, index: usize) -> f64 {
+        let Some(before) = index.checked_sub(1).map(|index| self.list[index]) else {
+            return 0.0;
+        };
+        let after = self.list[index];
+        let run = &self.runs[before.run];
+        if !stand_apart(before.character, after.character, run.apart) {
+            return 0.0;
+        }
+        let run = if is_ideograph(before.character) {
+            run
+        } else {
+            &self.runs[after.run]
+        };
+        run.font_size * SEAM
+    }
+
+    /// The width of the text of some glyphs, set on one line.
+    fn width(&self, range: Range<usize>) -> f64 {
+        let first = range.start;
+        range
+            .map(|index| {
+                self.list[index].width + if index > first { self.seam(index) } else { 0.0 }
+            })
+            .sum()
     }
 
     pub(super) fn len(&self) -> usize {
@@ -213,7 +249,8 @@ impl Glyphs {
                     chance = Some((index, index));
                 }
             }
-            if cursor + glyph.width > limit
+            let seam = if index > from { self.seam(index) } else { 0.0 };
+            if cursor + seam + glyph.width > limit
                 && index > from
                 && !(room.hangs && hangs(glyph.character) && cursor <= limit)
             {
@@ -233,7 +270,7 @@ impl Glyphs {
                 let (end, next) = chance.unwrap_or((index, index));
                 return (line(end, LineEnd::Full), next);
             }
-            cursor += glyph.width;
+            cursor += seam + glyph.width;
             index += 1;
         }
         (line(index, LineEnd::Paragraph), index)
@@ -246,7 +283,6 @@ impl Glyphs {
     /// starts at `end`.
     fn narrowed(&self, from: usize, end: usize, index: usize, width: f64) -> Option<usize> {
         let space = |glyph: &Glyph| glyph.character == ' ';
-        let sum = |glyphs: &[Glyph]| glyphs.iter().map(|glyph| glyph.width).sum::<f64>();
         let spaces = |glyphs: &[Glyph]| {
             glyphs
                 .iter()
@@ -257,7 +293,7 @@ impl Glyphs {
         let trimmed = |end: usize| {
             let glyphs = &self.list[from..end];
             let last = glyphs.iter().rposition(|glyph| !space(glyph));
-            &glyphs[..last.map_or(0, |last| last + 1)]
+            from..from + last.map_or(0, |last| last + 1)
         };
         let word_end = (index + 1..self.list.len())
             .find(|&next| {
@@ -268,12 +304,12 @@ impl Glyphs {
             })
             .unwrap_or(self.list.len());
         let (short, long) = (trimmed(end), trimmed(word_end));
-        if long.iter().any(|glyph| is_tab(glyph.character)) {
+        let glyphs = &self.list[long.clone()];
+        if glyphs.iter().any(|glyph| is_tab(glyph.character)) {
             return None;
         }
-        let room = spaces(long);
-        let loss = (sum(long) - width) / room;
-        let gain = (width - sum(short)) / spaces(short);
+        let loss = (self.width(long) - width) / spaces(glyphs);
+        let gain = (width - self.width(short.clone())) / spaces(&self.list[short]);
         // `gain` is infinite for a line of one word.
         if !(loss <= 0.25 && gain > loss * 1.9) {
             return None;
@@ -289,14 +325,14 @@ impl Glyphs {
     /// the text ends at, that stop from the start of the line.
     fn tab(&self, index: usize, cursor: f64, room: &LineRoom<'_>) -> (f64, Option<f64>) {
         let following = || -> f64 {
-            self.list[index + 1..]
+            let count = self.list[index + 1..]
                 .iter()
                 .take_while(|glyph| {
                     !is_tab(glyph.character)
                         && !matches!(glyph.character, '\n' | PAGE_BREAK | COLUMN_BREAK)
                 })
-                .map(|glyph| glyph.width)
-                .sum()
+                .count();
+            self.width(index + 1..index + 1 + count)
         };
         let (stop, kind) = match self.list[index].character {
             CENTER_TAB => (room.width / 2.0, TabKind::Center),
@@ -324,6 +360,7 @@ impl Glyphs {
     /// The runs of a line. Spaces where the text wrapped are left out.
     pub(super) fn runs(&self, line: &Line) -> Vec<Run> {
         let mut glyphs = &self.list[line.range.clone()];
+        let mut start = line.range.start;
         if matches!(line.end, LineEnd::Full) {
             while let Some((last, rest)) = glyphs.split_last()
                 && last.character.is_whitespace()
@@ -340,11 +377,12 @@ impl Glyphs {
                 && first.character == ' '
             {
                 glyphs = rest;
+                start += 1;
             }
         }
         let mut runs = Vec::<Run>::new();
         let mut last = usize::MAX;
-        for glyph in glyphs {
+        for (index, glyph) in (start..).zip(glyphs) {
             if glyph.run != last {
                 last = glyph.run;
                 let next = &self.runs[glyph.run];
@@ -352,6 +390,11 @@ impl Glyphs {
                     .last()
                     .is_some_and(|run| run.object.is_none() && next.same_look(run))
                 {
+                    if index > start
+                        && let Some(run) = runs.last_mut()
+                    {
+                        run.seam = self.seam(index);
+                    }
                     runs.push(next.clone());
                 }
             }
@@ -397,6 +440,42 @@ impl Glyphs {
     }
 }
 
+/// What parts Japanese and Chinese from Latin text, in ems.
+const SEAM: f64 = 0.25;
+
+/// A kana or a kanji.
+fn is_ideograph(character: char) -> bool {
+    matches!(character,
+        '\u{3041}'..='\u{3096}'
+        | '\u{30a1}'..='\u{30fa}'
+        | '\u{3005}'..='\u{3007}'
+        | '\u{3400}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}'
+        | '\u{20000}'..='\u{3ffff}')
+}
+
+/// Whether one of two neighbours is a kana or a kanji and the other a Latin
+/// letter or a digit that it stands `apart` from.
+fn stand_apart(before: char, after: char, (letters, digits): (bool, bool)) -> bool {
+    let other = match (is_ideograph(before), is_ideograph(after)) {
+        (true, false) => after,
+        (false, true) => before,
+        _ => return false,
+    };
+    if other.is_ascii_digit() {
+        digits
+    } else {
+        letters && other < '\u{530}' && other.is_alphabetic()
+    }
+}
+
+fn has_seam(run: &Run) -> bool {
+    run.text
+        .chars()
+        .zip(run.text.chars().skip(1))
+        .any(|(before, after)| stand_apart(before, after, run.apart))
+}
+
 fn is_tab(character: char) -> bool {
     matches!(character, '\t' | CENTER_TAB | RIGHT_TAB)
 }
@@ -421,7 +500,6 @@ fn opens(character: char) -> bool {
 pub(super) fn line_metrics(
     spacing: LineSpacing,
     (natural, ascent): (f64, f64),
-    size: f64,
     grid: Option<f64>,
 ) -> (f64, f64) {
     if let (Some(pitch), LineSpacing::Multiple(_) | LineSpacing::AtLeast(_)) = (grid, spacing) {
@@ -514,6 +592,18 @@ fn character_widths(run: &Run) -> Vec<f64> {
             }
         })
         .collect::<Vec<_>>();
+    if run.apart != (false, false) {
+        let mut before = None;
+        for (index, after) in run.text.chars().enumerate() {
+            if before.is_some_and(|before| stand_apart(before, after, run.apart)) {
+                widths[index - 1] += run.font_size * SEAM;
+            }
+            before = Some(after);
+        }
+        if let Some(last) = widths.last_mut() {
+            *last += run.seam;
+        }
+    }
     if run.compressed {
         let characters = run.text.chars().collect::<Vec<_>>();
         for index in 1..characters.len() {
@@ -553,7 +643,9 @@ fn split_runs_at_tabs(runs: Vec<Run>) -> Vec<(char, Vec<Run>)> {
         if !text.is_empty()
             && let Some((_, piece)) = pieces.last_mut()
         {
-            piece.push(run.with_text(text));
+            let mut last = run.with_text(text);
+            last.seam = run.seam;
+            piece.push(last);
         }
     }
     pieces
@@ -825,6 +917,8 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         run.measure().is_spaced()
             || run.grid_space != 0.0
             || run.compressed
+            || run.seam != 0.0
+            || has_seam(run)
             || (run.gap != 0.0 && run.text.chars().any(is_east_asian))
     });
     if !spaced {

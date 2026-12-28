@@ -952,33 +952,35 @@ impl Layout<'_> {
                 .as_ref()
                 .map_or(0.0, |(_, space)| *space)
         };
+        let half = |side: usize| {
+            setup.borders[side]
+                .as_ref()
+                .map_or(0.0, |(line, _)| line.extent() / 2.0)
+        };
+        // The space is what lies between the line and the edge of the page
+        // or the text.
         let (left, top, right, bottom) = if setup.borders_from_page {
             (
-                space(1),
-                space(0),
-                setup.width - space(3),
-                setup.height - space(2),
+                space(1) + half(1),
+                space(0) + half(0),
+                setup.width - space(3) - half(3),
+                setup.height - space(2) - half(2),
             )
         } else {
             (
-                setup.margin_left - space(1),
-                setup.margin_top - space(0),
-                setup.width - setup.margin_right + space(3),
-                setup.height - setup.margin_bottom + space(2),
+                setup.margin_left - space(1) - half(1),
+                setup.margin_top - space(0) - half(0),
+                setup.width - setup.margin_right + space(3) + half(3),
+                setup.height - setup.margin_bottom + space(2) + half(2),
             )
         };
-        for (side, border) in setup.borders.iter().enumerate() {
-            let Some((line, _)) = border else {
-                continue;
-            };
-            let ends = match side {
-                0 => (left, top, right, top),
-                1 => (left, top, left, bottom),
-                2 => (left, bottom, right, bottom),
-                _ => (right, top, right, bottom),
-            };
-            self.rule(ends, line, "page-border", "");
-        }
+        let line = |side: usize| setup.borders[side].as_ref().map(|(line, _)| line.clone());
+        self.push_edges(
+            [line(0), line(3), line(2), line(1)],
+            [left, top, right - left, bottom - top],
+            "page-border",
+            "",
+        );
     }
 
     // Notes.
@@ -1315,19 +1317,24 @@ impl Layout<'_> {
             .filter(|_| grid && style.snap_to_grid != Some(false))
     }
 
-    fn glyphs(&self, runs: &[Run], objects: &[Object]) -> Glyphs {
+    fn glyphs(&self, runs: &[Run], paragraph: &Paragraph) -> Glyphs {
+        let style = &paragraph.style;
         Glyphs::new(
             runs,
-            objects,
+            &paragraph.objects,
             self.physical.character_space,
             self.settings.compressed_punctuation,
+            (
+                style.apart_from_letters.unwrap_or(true),
+                style.apart_from_digits.unwrap_or(true),
+            ),
         )
     }
 
     /// How tall a paragraph's lines will be, without its number.
     fn line_heights(&self, paragraph: &Paragraph) -> Vec<f64> {
         let style = &paragraph.style;
-        let glyphs = self.glyphs(&paragraph.runs, &paragraph.objects);
+        let glyphs = self.glyphs(&paragraph.runs, paragraph);
         if glyphs.is_empty() {
             return vec![self.blank_line(paragraph).0];
         }
@@ -1361,7 +1368,6 @@ impl Layout<'_> {
         let style = &paragraph.style;
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let (mut above, mut below) = (0.0f64, 0.0f64);
-        let mut size = 0.0f64;
         let mut object = 0.0f64;
         for (run, character) in glyphs.heights(line) {
             if let Some((index, _)) = run.object {
@@ -1381,7 +1387,6 @@ impl Layout<'_> {
             let (height, ascent) = run.line_height(run.fonts.draws_east_asian(character));
             above = above.max(ascent);
             below = below.max(height - ascent);
-            size = size.max(run.font_size);
         }
         // A multiple of the line spacing adds a share of the text's height, not
         // of the picture's.
@@ -1393,7 +1398,6 @@ impl Layout<'_> {
             let run = glyphs.run_at(line).unwrap_or(&paragraph.mark);
             let (height, ascent) = run.line_height(false);
             (above, below) = (ascent, height - ascent);
-            size = run.font_size;
             if object > height && !matches!(spacing, LineSpacing::Exact(_)) {
                 // A picture with a line to itself is as high as the line.
                 return (object + extra(height), object);
@@ -1403,11 +1407,11 @@ impl Layout<'_> {
             // A picture stands on the baseline, and the line grows with it.
             // An exact line cuts it off.
             if let LineSpacing::Exact(_) = spacing {
-                return line_metrics(spacing, (above + below, above), size, None);
+                return line_metrics(spacing, (above + below, above), None);
             }
             return (object + below + extra(above + below), object);
         }
-        line_metrics(spacing, (above + below, above), size, self.grid(style))
+        line_metrics(spacing, (above + below, above), self.grid(style))
     }
 
     /// The height of an empty paragraph's line.
@@ -1418,7 +1422,6 @@ impl Layout<'_> {
         line_metrics(
             style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
             mark.line_height(japanese),
-            mark.font_size,
             self.grid(style),
         )
     }
@@ -1480,7 +1483,7 @@ impl Layout<'_> {
         let style = &paragraph.style;
         let runs = self.numbered_runs(paragraph);
         let runs = self.materialize_fields(&runs);
-        let glyphs = self.glyphs(&runs, &paragraph.objects);
+        let glyphs = self.glyphs(&runs, paragraph);
         // Word leaves the space before a paragraph out at the top of a page
         // that the text runs on to.
         let continued = std::mem::take(&mut self.continued) && self.at_top();
@@ -2041,9 +2044,22 @@ impl Layout<'_> {
         let sides = band.style.borders.sides();
         let space = |side: usize| sides[side].map_or(0.0, |(_, space)| space);
         let (left, right) = band.style.decorated_indents();
-        let x = band.left + left - space(1);
-        let end = band.left + band.width - right + space(3);
-        let (width, height) = ((end - x).max(1.0), bottom - top);
+        // The space lies between the text and the line, all of which stands
+        // outside of it.
+        let half = |side: usize| sides[side].map_or(0.0, |(line, _)| line.extent() / 2.0);
+        let x = band.left + left - space(1) - half(1);
+        let end = band.left + band.width - right + space(3) + half(3);
+        let top = if band.first && !band.joined.0 {
+            top + half(0)
+        } else {
+            top
+        };
+        let bottom = if last && !band.joined.1 {
+            bottom - half(2)
+        } else {
+            bottom
+        };
+        let (width, height) = ((end - x).max(1.0), (bottom - top).max(0.0));
         let start = self.page.nodes.len();
         if let Some(Some(fill)) = &band.style.shading {
             let id = self.next_id();
@@ -2098,9 +2114,22 @@ impl Layout<'_> {
             (x, y + height, x + width, y + height),
             (x, y, x, y + height),
         ];
-        for (edge, ends) in edges.into_iter().zip(ends) {
+        let compound = |side: usize| {
+            edges[side]
+                .as_ref()
+                .is_some_and(|line| line.stripes().len() > 1)
+        };
+        // The sides that each one meets at its ends, and which way is in.
+        let corners = [
+            (compound(3), compound(1), 1.0),
+            (compound(0), compound(2), -1.0),
+            (compound(3), compound(1), -1.0),
+            (compound(0), compound(2), 1.0),
+        ];
+        for ((edge, ends), (start, end, inward)) in edges.iter().zip(ends).zip(corners) {
             if let Some(line) = edge {
-                self.rule(ends, &line, kind, source_id);
+                let sign = |meets: bool| if meets { inward } else { 0.0 };
+                self.stripes(ends, line, (sign(start), sign(end)), kind, source_id);
             }
         }
     }
@@ -2108,8 +2137,22 @@ impl Layout<'_> {
     /// Draws a border line from one point to another.
     pub(super) fn rule(
         &mut self,
+        ends: (f64, f64, f64, f64),
+        line: &BorderLine,
+        kind: &str,
+        source_id: &str,
+    ) {
+        self.stripes(ends, line, (0.0, 0.0), kind, source_id);
+    }
+
+    /// Draws a border line whose parts, where it is one of several, meet
+    /// those of the lines at its ends: the further in, by `corners`, the
+    /// shorter.
+    fn stripes(
+        &mut self,
         (x1, y1, x2, y2): (f64, f64, f64, f64),
         line: &BorderLine,
+        corners: (f64, f64),
         kind: &str,
         source_id: &str,
     ) {
@@ -2122,49 +2165,70 @@ impl Layout<'_> {
                 format!("M {} {} L {} {}", fmt(x1), fmt(y1), fmt(x2), fmt(y2))
             }
         };
-        let d = if line.kind == BorderKind::Double {
-            // Two lines with a gap as wide as each of them.
-            let length = (x2 - x1).hypot(y2 - y1).max(1e-9);
-            let (across, down) = (
-                -(y2 - y1) / length * line.width,
-                (x2 - x1) / length * line.width,
-            );
-            format!(
-                "{} {}",
-                straight(x1 - across, y1 - down, x2 - across, y2 - down),
-                straight(x1 + across, y1 + down, x2 + across, y2 + down)
-            )
+        // One path for the lines of each width.
+        let mut paths = Vec::<(f64, String)>::new();
+        let length = (x2 - x1).hypot(y2 - y1).max(1e-9);
+        let along = ((x2 - x1) / length, (y2 - y1) / length);
+        // To the right of an upright line, or below any other.
+        let across = if (x1 - x2).abs() < 1e-9 {
+            (1.0, 0.0)
         } else {
-            straight(x1, y1, x2, y2)
+            (-along.1, along.0)
         };
+        let mut offset = -line.extent() / 2.0;
+        for (index, width) in line.stripes().into_iter().enumerate() {
+            if index % 2 == 0 {
+                let middle = offset + width / 2.0;
+                let (start, end) = (middle * corners.0, middle * corners.1);
+                let d = straight(
+                    x1 + across.0 * middle + along.0 * start,
+                    y1 + across.1 * middle + along.1 * start,
+                    x2 + across.0 * middle - along.0 * end,
+                    y2 + across.1 * middle - along.1 * end,
+                );
+                match paths
+                    .iter_mut()
+                    .find(|(known, _)| (known - width).abs() < 1e-9)
+                {
+                    Some((_, path)) => {
+                        path.push(' ');
+                        path.push_str(&d);
+                    }
+                    None => paths.push((width, d)),
+                }
+            }
+            offset += width;
+        }
         let dashes = line.dashes();
-        let id = self.next_id();
-        self.push(Node::Path {
-            id: format!("docx-{kind}-{id}"),
-            d,
-            fill_rule: "nonzero".into(),
-            fill: Paint::None,
-            stroke: Stroke {
-                paint: Paint::solid(&line.color),
-                width: line.width,
-                line_cap: if dashes.is_empty() {
-                    LineCap::Square
-                } else {
-                    LineCap::Butt
+        for (width, d) in paths {
+            let id = self.next_id();
+            self.push(Node::Path {
+                id: format!("docx-{kind}-{id}"),
+                d,
+                fill_rule: "nonzero".into(),
+                fill: Paint::None,
+                stroke: Stroke {
+                    paint: Paint::solid(&line.color),
+                    width,
+                    line_cap: if dashes.is_empty() {
+                        LineCap::Square
+                    } else {
+                        LineCap::Butt
+                    },
+                    miter_limit: 10.0,
+                    dash_array: dashes.clone(),
+                    ..Stroke::default()
                 },
-                miter_limit: 10.0,
-                dash_array: dashes,
-                ..Stroke::default()
-            },
-            transform: IDENTITY,
-            clip_id: None,
-            meta: SourceMeta {
-                kind: kind.into(),
-                source_id: source_id.into(),
-                semantic_role: "cell-border".into(),
-                ..SourceMeta::default()
-            },
-        });
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: kind.into(),
+                    source_id: source_id.into(),
+                    semantic_role: "cell-border".into(),
+                    ..SourceMeta::default()
+                },
+            });
+        }
     }
 
     // Pictures, charts and shapes.
@@ -2629,7 +2693,7 @@ impl Layout<'_> {
     /// The width of a paragraph's longest line where none is wrapped.
     pub(super) fn natural_width(&self, paragraph: &Paragraph) -> f64 {
         let style = &paragraph.style;
-        let glyphs = self.glyphs(&paragraph.runs, &paragraph.objects);
+        let glyphs = self.glyphs(&paragraph.runs, paragraph);
         let indents =
             style.left_indent.unwrap_or(0.0).max(0.0) + style.right_indent.unwrap_or(0.0).max(0.0);
         let mut widest = 0.0f64;

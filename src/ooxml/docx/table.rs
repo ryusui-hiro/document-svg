@@ -285,8 +285,14 @@ impl Layout<'_> {
             self.mark(top);
             self.note_use();
         }
-        // The paragraph after a table starts at its bottom border; its own
-        // spacing before is the only gap.
+        // The text after a table starts under its bottom border.
+        self.y += rows.last().map_or(0.0, |row| {
+            row.cells
+                .iter()
+                .filter_map(|place| place.edges[2].as_ref())
+                .map(BorderLine::extent)
+                .fold(0.0, f64::max)
+        });
         Ok(())
     }
 
@@ -341,15 +347,11 @@ impl Layout<'_> {
                 .fold(LEAST_ROW, f64::max);
             row.height = match row.row.height {
                 Some((height, true)) => height,
-                // The line over the row comes on top of the height.
+                // The line over the row and the margins of its cells come on
+                // top of the height.
                 Some((height, false)) => {
-                    let line = row
-                        .cells
-                        .iter()
-                        .filter_map(|place| place.edges[0].as_ref())
-                        .map(BorderLine::extent)
-                        .fold(0.0, f64::max);
-                    content.max(height + line)
+                    let around = row.cells.iter().map(Place::padding).fold(0.0, f64::max);
+                    content.max(height + around)
                 }
                 None => content,
             };
@@ -501,7 +503,16 @@ impl Layout<'_> {
             if place.goes_on && index + 1 < rows.len() {
                 edges[2] = None;
             }
-            self.push_edges(edges, [x, y, place.width, height], &border_kind, &source_id);
+            // The lines over and under a row stand below its edges.
+            let half =
+                |edge: &Option<BorderLine>| edge.as_ref().map_or(0.0, |line| line.extent() / 2.0);
+            let (over, under) = (half(&edges[0]), half(&edges[2]));
+            self.push_edges(
+                edges,
+                [x, y + over, place.width, height + under - over],
+                &border_kind,
+                &source_id,
+            );
             let borders = &place.cell.borders;
             for (line, ends) in [
                 (&borders.falling, (x, y, x + place.width, y + height)),

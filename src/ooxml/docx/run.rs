@@ -266,6 +266,12 @@ pub(super) struct Run {
     pub(super) grid_space: f64,
     /// Punctuation next to punctuation in the run is set closer.
     pub(super) compressed: bool,
+    /// Whether kana and kanji stand apart from Latin letters, and from
+    /// digits.
+    pub(super) apart: (bool, bool),
+    /// The room between the run and the next one where the two are such
+    /// neighbours.
+    pub(super) seam: f64,
     /// What a justified line adds to each of its spaces and, in Japanese, to
     /// each character.
     pub(super) gap: f64,
@@ -426,6 +432,7 @@ impl Run {
             fonts: self.fonts.clone(),
             look: self.look.clone(),
             note: self.note.clone(),
+            seam: 0.0,
             ..*self
         };
         run.text = text.into();

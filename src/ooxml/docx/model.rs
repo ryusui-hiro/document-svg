@@ -440,10 +440,25 @@ pub(super) enum BorderKind {
     #[default]
     Single,
     Double,
+    Triple,
+    /// Lines of which one is thick: the thin ones that stand before and
+    /// after it, from the left or the top, and how far off.
+    Thick {
+        before: bool,
+        after: bool,
+        gap: Gap,
+    },
     Dotted,
     Dashed,
     DotDash,
     DotDotDash,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Gap {
+    Small,
+    Medium,
+    Large,
 }
 
 impl BorderLine {
@@ -451,7 +466,10 @@ impl BorderLine {
     pub(super) fn dashes(&self) -> Vec<f64> {
         let unit = self.width.max(0.5);
         match self.kind {
-            BorderKind::Single | BorderKind::Double => Vec::new(),
+            BorderKind::Single
+            | BorderKind::Double
+            | BorderKind::Triple
+            | BorderKind::Thick { .. } => Vec::new(),
             BorderKind::Dotted => vec![unit, unit],
             BorderKind::Dashed => vec![unit * 4.0, unit * 3.0],
             BorderKind::DotDash => vec![unit * 4.0, unit * 2.0, unit, unit * 2.0],
@@ -463,10 +481,36 @@ impl BorderLine {
 
     /// How much room the line takes across.
     pub(super) fn extent(&self) -> f64 {
-        if self.kind == BorderKind::Double {
-            self.width * 3.0
-        } else {
-            self.width
+        self.stripes().iter().sum()
+    }
+
+    /// The widths of the lines side by side and of the gaps between them, in
+    /// turn, from the left or the top.
+    pub(super) fn stripes(&self) -> Vec<f64> {
+        /// The thin lines and small gaps of a compound line keep their width
+        /// whatever its size.
+        const THIN: f64 = 0.75;
+        let width = self.width;
+        match self.kind {
+            BorderKind::Double => vec![width; 3],
+            BorderKind::Triple => vec![width; 5],
+            BorderKind::Thick { before, after, gap } => {
+                let (thick, gap, thin) = match gap {
+                    Gap::Small => (width, THIN, THIN),
+                    Gap::Medium => (width, width / 2.0, width / 2.0),
+                    Gap::Large => (THIN * 2.0, width, THIN),
+                };
+                let mut stripes = Vec::with_capacity(5);
+                if before {
+                    stripes.extend([thin, gap]);
+                }
+                stripes.push(thick);
+                if after {
+                    stripes.extend([gap, thin]);
+                }
+                stripes
+            }
+            _ => vec![width],
         }
     }
 }
@@ -486,30 +530,23 @@ pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
     // `sz` is in eighths of a point; Word draws at least a quarter.
     let width = (parse_f64(attribute(start, b"sz"), 4.0) / 8.0).clamp(0.25, 12.0);
     let kind = match value.as_str() {
-        "double"
-        | "triple"
-        | "doubleWave"
-        | "thinThickSmallGap"
-        | "thickThinSmallGap"
-        | "thinThickMediumGap"
-        | "thickThinMediumGap"
-        | "thinThickLargeGap"
-        | "thickThinLargeGap"
-        | "thinThickThinSmallGap"
-        | "thinThickThinMediumGap"
-        | "thinThickThinLargeGap" => BorderKind::Double,
+        "double" | "doubleWave" => BorderKind::Double,
+        "triple" => BorderKind::Triple,
+        compound if compound.starts_with("thi") && compound.ends_with("Gap") => BorderKind::Thick {
+            // Word sets the thick line of `thinThick` first.
+            before: compound.starts_with("thickThin") || compound.starts_with("thinThickThin"),
+            after: compound.starts_with("thinThick"),
+            gap: match compound {
+                _ if compound.ends_with("SmallGap") => Gap::Small,
+                _ if compound.ends_with("LargeGap") => Gap::Large,
+                _ => Gap::Medium,
+            },
+        },
         "dotted" => BorderKind::Dotted,
         "dashed" | "dashSmallGap" | "dashDotStroked" => BorderKind::Dashed,
         "dotDash" => BorderKind::DotDash,
         "dotDotDash" => BorderKind::DotDotDash,
         _ => BorderKind::Single,
-    };
-    // The width of a compound line is that of its thick part; two thin
-    // lines stand for the whole of it.
-    let width = if kind == BorderKind::Double && value != "double" {
-        width / 3.0
-    } else {
-        width
     };
     Some(BorderLine { color, width, kind })
 }

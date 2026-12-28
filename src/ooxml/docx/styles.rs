@@ -89,6 +89,10 @@ pub(super) struct ParagraphStyle {
     pub(super) widow_control: Option<bool>,
     /// `<w:contextualSpacing>`: no space between paragraphs of one style.
     pub(super) contextual_spacing: Option<bool>,
+    /// `<w:autoSpaceDE>` and `<w:autoSpaceDN>`: whether kana and kanji stand
+    /// apart from Latin letters, and from digits.
+    pub(super) apart_from_letters: Option<bool>,
+    pub(super) apart_from_digits: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,6 +271,8 @@ impl ParagraphStyle {
         inherit!(keep_lines);
         inherit!(widow_control);
         inherit!(contextual_spacing);
+        inherit!(apart_from_letters);
+        inherit!(apart_from_digits);
         self.borders.merge(&other.borders);
         // An indent in characters and one in points replace each other.
         for (points, characters, other_points, other_characters) in [
@@ -1392,6 +1398,8 @@ pub(super) fn apply_style_property(
         "contextualSpacing" if stack.last().is_some_and(|item| item == "pPr") => {
             style.contextual_spacing = Some(toggle_value(start));
         }
+        "autoSpaceDE" => style.apart_from_letters = Some(toggle_value(start)),
+        "autoSpaceDN" => style.apart_from_digits = Some(toggle_value(start)),
         "snapToGrid" if stack.last().is_some_and(|item| item == "pPr") => {
             style.snap_to_grid = Some(toggle_value(start));
         }
