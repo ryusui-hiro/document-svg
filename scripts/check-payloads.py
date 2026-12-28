@@ -31,6 +31,9 @@ import zipfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from npm_loader import unpublished_names  # noqa: E402
+
 TARGETS = json.loads((ROOT / 'scripts/release-targets.json').read_text(encoding='utf-8'))
 LICENSES = {'LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_LICENSES.txt'}
 
@@ -248,6 +251,9 @@ def check_npm(path, contents):
     optional = {} if target or name == BROWSER else {f'{scope}document-svg-{item["tag"]}': version for item in TARGETS}
     if package.get('optionalDependencies', {}) != optional:
         problems.append(f'{path.name}: optionalDependencies are not this release\'s own native packages')
+    strangers = unpublished_names(contents.get('package/native.js', b'').decode('utf-8', 'replace'),
+                                  {item['tag'] for item in TARGETS})
+    problems += [f'{path.name}: native.js would load {name}, which this project does not publish' for name in strangers]
     present = {member.removeprefix('package/') for member in contents}
     expected = expected_npm_files(name, target)
     problems += [f'{path.name}: unexpected file {file}' for file in sorted(present - expected)]

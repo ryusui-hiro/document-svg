@@ -31,6 +31,11 @@ import sys
 import tarfile
 import zipfile
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from npm_loader import published_only  # noqa: E402
+
+TAGS = {target['tag'] for target in json.loads((ROOT / 'scripts/release-targets.json').read_text(encoding='utf-8'))}
 REPOSITORY = 'ryusui-hiro/document-svg'
 WORKFLOW = 'build-release.yml'
 # Written while the release is put together, and checked by check-payloads.py.
@@ -111,11 +116,14 @@ def compare_npm(path, built, source):
                 if built.get(name) != hashlib.sha256(data).hexdigest():
                     problems.append(f'{path.name}: {name} is not the file the workflow built')
             elif source:
-                if name == 'native.js' and path.name.startswith('ryusui-hiro-'):
-                    # The GitHub Packages mirror asks for its own scoped packages.
-                    data = data.replace(b'@ryusui-hiro/document-svg-', b'document-svg-')
                 original = (source if name in LICENSES else source / 'bindings/node') / name
-                if not original.is_file() or original.read_bytes() != data:
+                expected = original.read_bytes() if original.is_file() else None
+                if name == 'native.js' and expected is not None:
+                    # The loader of the generated file, asking only for this
+                    # project's packages; on GitHub Packages under its scope.
+                    data = data.replace(b'@ryusui-hiro/document-svg-', b'document-svg-')
+                    expected = published_only(expected.decode(), TAGS).encode()
+                if expected != data:
                     problems.append(f'{path.name}: {name} differs from the tagged commit')
     return problems
 

@@ -204,3 +204,37 @@ def test_every_publishing_workflow_checks_the_files_first():
     for text, publishing in ((publish, "'npm', 'publish'"), (pypi, "gh-action-pypi-publish")):
         for script in ("check-payloads.py", "verify-release-build.py"):
             assert text.index(script) < text.index(publishing), script
+
+
+def test_the_released_loader_asks_only_for_packages_of_this_project(tmp_path):
+    import shutil
+    import subprocess
+
+    loader = load("npm_loader")
+    tags = {target["tag"] for target in payloads.TARGETS}
+    generated = (ROOT / "bindings/node/native.js").read_text(encoding="utf-8")
+    released = loader.published_only(generated, tags)
+    assert "document-svg-freebsd-x64" in loader.unpublished_names(generated, tags)
+    assert loader.unpublished_names(released, tags) == []
+    assert loader.published_only(released, tags) == released
+    for tag in tags:
+        assert released.count(f"require('document-svg-{tag}')") == 1, tag
+
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    (tmp_path / "native.js").write_text(released, encoding="utf-8")
+    for name in ("index.js", "load-error.js", "package.json"):
+        shutil.copy2(ROOT / "bindings/node" / name, tmp_path / name)
+    # A package under a name this project never published must stay unloaded.
+    for name in ("document-svg-freebsd-x64", "document-svg-linux-x64-gnu", "document-svg-wasm32-wasi"):
+        package = tmp_path / "node_modules" / name
+        package.mkdir(parents=True)
+        (package / "index.js").write_text(f"module.exports = {{ loaded: {name!r} }}", encoding="utf-8")
+        (package / "package.json").write_text(json.dumps({"name": name, "version": "0.0.1"}), encoding="utf-8")
+    script = ("Object.defineProperty(process, 'platform', { value: process.argv[1] });"
+              "Object.defineProperty(process, 'arch', { value: 'x64' });"
+              "try { console.log(require('./index.js').loaded) } catch (error) { console.log(error.message) }")
+    answers = {system: subprocess.run(["node", "-e", script, system], cwd=tmp_path, capture_output=True,
+                                      text=True, check=True).stdout for system in ("freebsd", "linux")}
+    assert "no ready-made build for freebsd-x64" in answers["freebsd"], answers
+    assert "document-svg-linux-x64" in answers["linux"] or "Cannot find" in answers["linux"], answers

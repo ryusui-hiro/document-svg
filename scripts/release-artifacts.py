@@ -16,6 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import native_requirements  # noqa: E402
+from npm_loader import published_only  # noqa: E402
 
 TARGETS = json.loads((ROOT / 'scripts/release-targets.json').read_text())
 LICENSES = ['LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_LICENSES.txt']
@@ -139,6 +140,8 @@ def loader_package(package, optional, source_config):
     package.mkdir()
     for name in NODE_FILES:
         shutil.copy2(ROOT / 'bindings/node' / name, package / name)
+    native = package / 'native.js'
+    native.write_text(published_only(native.read_text(), {target['tag'] for target in TARGETS}))
     for name in ['docs', 'examples']:
         shutil.copytree(ROOT / 'bindings/node' / name, package / name)
     copy_licenses(package)
