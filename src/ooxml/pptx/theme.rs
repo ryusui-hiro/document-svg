@@ -11,8 +11,8 @@ use super::text::Bullet;
 use super::{
     BulletSize, EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow,
     apply_glow_color_transform, apply_paint_event, auto_number, drawingml_glow,
-    drawingml_outer_shadow, office_font_stack, run_typeface, text_level, transformed_alpha,
-    transformed_drawingml_color,
+    drawingml_outer_shadow, letter_spacing, office_font_stack, run_typeface, text_level,
+    transformed_alpha, transformed_drawingml_color,
 };
 use crate::error::{Error, Result};
 use crate::ir::{GlowEffect, TextAnchor};
@@ -471,6 +471,7 @@ fn apply_master_text_style_event(
                 attribute(start, b"b").is_some_and(|value| value == "1" || value == "true");
             style.italic =
                 attribute(start, b"i").is_some_and(|value| value == "1" || value == "true");
+            style.letter_spacing = letter_spacing(start);
         }
         "latin" => style.latin = run_typeface(name, start, theme).or(style.latin.take()),
         "ea" => style.east_asian = run_typeface(name, start, theme).or(style.east_asian.take()),

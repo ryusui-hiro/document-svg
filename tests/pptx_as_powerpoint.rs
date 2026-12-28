@@ -326,3 +326,62 @@ fn distributed_text_stays_on_its_line() {
     assert!(text.contains(r#"x="50 230""#), "{text}");
     assert!(!text.contains(r#"y="0""#), "{text}");
 }
+
+/// Where each character of the run that holds `text` starts.
+fn places(svg: &str, text: &str) -> Vec<f64> {
+    let element = element(svg, text);
+    let run = &element[element.rfind("<tspan ").unwrap()..];
+    attribute(run, "x")
+        .unwrap_or_else(|| panic!("{run}"))
+        .split(' ')
+        .map(|x| x.parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn letters_are_as_far_apart_as_the_slide_says() {
+    let body = |properties: &str, paragraph: &str, text: &str| {
+        format!(
+            r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/>{properties}<a:p><a:pPr {paragraph}/><a:r><a:rPr sz="2000" {text}/><a:t>会議の資料</a:t></a:r></a:p>"#
+        )
+    };
+    let frame = [100.0, 100.0, 200.0, 40.0];
+    // Six points after each of the five characters.
+    let svg = slide(&shape(frame, "", &body("", "", r#"spc="600""#)));
+    assert_eq!(
+        places(&svg, "会議の資料"),
+        [100.0, 126.0, 152.0, 178.0, 204.0]
+    );
+    assert!(!svg.contains("textLength"), "{svg}");
+    // Condensed, and in the middle of what it takes.
+    let svg = slide(&shape(
+        frame,
+        "",
+        &body("", r#"algn="ctr""#, r#"spc="-200""#),
+    ));
+    assert_eq!(
+        places(&svg, "会議の資料"),
+        [155.0, 173.0, 191.0, 209.0, 227.0]
+    );
+    // From the list style of the shape, unless the run sets its own.
+    let style = r#"<a:lstStyle><a:lvl1pPr><a:defRPr spc="300"/></a:lvl1pPr></a:lstStyle>"#;
+    let svg = slide(&shape(frame, "", &body(style, "", "")));
+    assert_eq!(
+        places(&svg, "会議の資料"),
+        [100.0, 123.0, 146.0, 169.0, 192.0]
+    );
+    let svg = slide(&shape(frame, "", &body(style, "", r#"spc="0""#)));
+    assert!(position(&svg, "会議の資料").0 == 100.0);
+}
+
+#[test]
+fn spaced_letters_break_the_line_where_they_fill_it() {
+    let svg = slide(&shape(
+        [100.0, 100.0, 100.0, 100.0],
+        "",
+        r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/><a:p><a:r><a:rPr sz="2000" spc="500"/><a:t>一二三四五</a:t></a:r></a:p>"#,
+    ));
+    // Four characters of 25 points in 100, where five would fit unspaced.
+    assert_eq!(places(&svg, "一二三四"), [100.0, 125.0, 150.0, 175.0]);
+    assert_eq!(places(&svg, "五"), [100.0]);
+}

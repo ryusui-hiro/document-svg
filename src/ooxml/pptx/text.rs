@@ -32,6 +32,8 @@ pub(super) struct Run {
     pub(super) capitals: Option<String>,
     /// `baseline`: how far the run is raised, as a share of its size.
     pub(super) raised: f64,
+    /// `spc`: points added after each character.
+    pub(super) spacing: Option<f64>,
     pub(super) highlight: Option<Paint>,
 }
 
@@ -50,6 +52,7 @@ impl Default for Run {
             italic: None,
             capitals: None,
             raised: 0.0,
+            spacing: None,
             highlight: None,
         }
     }
@@ -103,6 +106,8 @@ struct Line {
 #[derive(Clone, Debug)]
 struct StyledRun {
     run: TextRun,
+    /// Points added after each character.
+    spacing: f64,
     highlight: Option<Paint>,
     width: f64,
 }
@@ -347,6 +352,7 @@ fn style_run(
     }
     let styled = |run: TextRun| StyledRun {
         run,
+        spacing: source.spacing.or(style.letter_spacing).unwrap_or(0.0),
         highlight: source.highlight.clone(),
         width: 0.0,
     };
@@ -532,7 +538,7 @@ impl<'a> Wrapper<'a> {
                         let glyph = Glyph {
                             character,
                             run,
-                            width: source.run.font_size * self.metrics[run].advance(character),
+                            width: advance(source, self.metrics[run], character),
                         };
                         if character.is_whitespace() && character != '\u{3000}' {
                             self.place_word(&mut word);
@@ -709,6 +715,7 @@ fn merge_runs(runs: Vec<StyledRun>) -> Vec<StyledRun> {
     for next in runs {
         if let Some(last) = merged.last_mut()
             && last.highlight == next.highlight
+            && (last.spacing - next.spacing).abs() < 1e-9
             && last.run.font_family == next.run.font_family
             && (last.run.font_size - next.run.font_size).abs() < 1e-9
             && last.run.bold == next.run.bold
@@ -842,22 +849,27 @@ pub(super) fn draw_text(
                 if runs.is_empty() && tabbed {
                     continue;
                 }
-                let mut runs = runs.into_iter().map(|run| run.run).collect::<Vec<_>>();
+                let mut runs = runs;
                 if frame.upright {
                     for run in &mut runs {
-                        run.target_advance = None;
+                        run.run.target_advance = None;
                     }
                 }
-                let (x, anchor) = if tabbed {
-                    (start + offset, TextAnchor::Start)
-                } else if paragraph.distributed {
+                let spaced = runs.iter().any(|run| run.spacing != 0.0);
+                let (x, anchor) = if paragraph.distributed && !tabbed {
                     let left = left + if first { paragraph.first_offset } else { 0.0 };
                     let right = frame.left + text.width;
                     distribute(&mut runs, left + shift_x, right + shift_x);
                     (left, TextAnchor::Start)
+                } else if spaced {
+                    place_characters(&mut runs, start + offset + shift_x, 0.0);
+                    (start + offset, TextAnchor::Start)
+                } else if tabbed {
+                    (start + offset, TextAnchor::Start)
                 } else {
                     (x, paragraph.anchor)
                 };
+                let runs = runs.into_iter().map(|run| run.run).collect();
                 counter += 1;
                 let id = format!("{}-text-{}-{counter}", frame.id, paragraph.index + 1);
                 let node = node(id, x, runs, anchor, frame.kind);
@@ -873,35 +885,50 @@ pub(super) fn draw_text(
 
 /// `algn="dist"`: spreads the characters of a line over its whole width, as
 /// Japanese forms do with names in a column.
-fn distribute(runs: &mut [TextRun], left: f64, right: f64) {
-    let advances = runs
+fn distribute(runs: &mut [StyledRun], left: f64, right: f64) {
+    let count = runs
         .iter()
-        .map(|run| {
-            let metrics = FontMetrics::of(&run.font_family);
-            run.text
-                .chars()
-                .map(|character| run.font_size * metrics.advance(character))
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
-    let count = advances.iter().map(Vec::len).sum::<usize>();
-    let natural = advances.iter().flatten().sum::<f64>();
-    if count < 2 || natural >= right - left {
-        return;
+        .map(|run| run.run.text.chars().count())
+        .sum::<usize>();
+    let natural = runs.iter().map(|run| run.width).sum::<f64>();
+    let gap = if count < 2 || natural >= right - left {
+        0.0
+    } else {
+        #[allow(clippy::cast_precision_loss)]
+        let gap = (right - left - natural) / (count - 1) as f64;
+        gap
+    };
+    if gap > 0.0 || runs.iter().any(|run| run.spacing != 0.0) {
+        place_characters(runs, left, gap);
     }
-    #[allow(clippy::cast_precision_loss)]
-    let gap = (right - left - natural) / (count - 1) as f64;
-    let mut x = left;
-    for (run, advances) in runs.iter_mut().zip(advances) {
-        run.target_advance = None;
-        run.glyph_x_offsets = advances
-            .into_iter()
-            .map(|advance| {
+}
+
+/// Gives each character of a line that starts at `x` a place of its own,
+/// `gap` further from the one before it than it would be.
+fn place_characters(runs: &mut [StyledRun], mut x: f64, gap: f64) {
+    for run in runs {
+        let metrics = FontMetrics::of(&run.run.font_family);
+        run.run.target_advance = None;
+        run.run.glyph_x_offsets = run
+            .run
+            .text
+            .chars()
+            .map(|character| {
                 let origin = x;
-                x += advance + gap;
+                x += advance(run, metrics, character) + gap;
                 origin
             })
             .collect();
+    }
+}
+
+/// How far a character moves the one after it.
+fn advance(run: &StyledRun, metrics: FontMetrics, character: char) -> f64 {
+    let natural = run.run.font_size * metrics.advance(character);
+    if natural <= 0.0 {
+        0.0
+    } else {
+        (natural + run.spacing).max(0.0)
     }
 }
 

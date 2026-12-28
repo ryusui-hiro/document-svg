@@ -11,9 +11,9 @@ use super::{
 use crate::ir::{Node, Paint, Stroke, TextAnchor};
 
 pub(super) const TICK_FONT: f64 = 7.0;
-const TITLE_FONT: f64 = 8.0;
-const GRID_COLOR: &str = "#D9D9D9";
-const AXIS_COLOR: &str = "#666666";
+pub(super) const TITLE_FONT: f64 = 8.0;
+pub(super) const GRID_COLOR: &str = "#D9D9D9";
+pub(super) const AXIS_COLOR: &str = "#666666";
 
 /// A value axis's range and the distance between its ticks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,6 +50,29 @@ pub(super) fn scale_for(
     length: f64,
     spacing: f64,
 ) -> Scale {
+    scale_with(low, high, axis, length, spacing, 0.05)
+}
+
+/// The axis of a chart with depth ends at the first tick that takes in the
+/// values, without the headroom of a flat one.
+pub(super) fn scale_with_depth(
+    low: f64,
+    high: f64,
+    axis: Option<&ChartAxis>,
+    length: f64,
+    spacing: f64,
+) -> Scale {
+    scale_with(low, high, axis, length, spacing, 0.0)
+}
+
+fn scale_with(
+    low: f64,
+    high: f64,
+    axis: Option<&ChartAxis>,
+    length: f64,
+    spacing: f64,
+    headroom: f64,
+) -> Scale {
     let fixed_minimum = axis.and_then(|axis| axis.minimum);
     let fixed_maximum = axis.and_then(|axis| axis.maximum);
     let (mut low, mut high) = (low.min(high), low.max(high));
@@ -73,10 +96,10 @@ pub(super) fn scale_for(
     }
     let range = high - low;
     if high > 0.0 && fixed_maximum.is_none() {
-        high += range * 0.05;
+        high += range * headroom;
     }
     if low < 0.0 && fixed_minimum.is_none() {
-        low -= range * 0.05;
+        low -= range * headroom;
     }
     let low = fixed_minimum.unwrap_or(low);
     let high = fixed_maximum.unwrap_or(high).max(low + 1e-9);
@@ -218,7 +241,7 @@ fn groups_of(chart: &ChartData) -> Vec<ChartGroup> {
     }
 }
 
-fn find_axis<'a>(chart: &'a ChartData, id: Option<&String>) -> Option<&'a ChartAxis> {
+pub(super) fn find_axis<'a>(chart: &'a ChartData, id: Option<&String>) -> Option<&'a ChartAxis> {
     id.and_then(|id| chart.axes.iter().find(|axis| &axis.id == id))
 }
 
@@ -226,11 +249,11 @@ fn shown(axis: Option<&ChartAxis>) -> bool {
     axis.is_none_or(|axis| !axis.deleted)
 }
 
-fn tick_labels_shown(axis: Option<&ChartAxis>) -> bool {
+pub(super) fn tick_labels_shown(axis: Option<&ChartAxis>) -> bool {
     axis.is_none_or(|axis| !axis.deleted && axis.tick_labels)
 }
 
-fn title_of(axis: Option<&ChartAxis>) -> &str {
+pub(super) fn title_of(axis: Option<&ChartAxis>) -> &str {
     axis.filter(|axis| !axis.deleted)
         .map_or("", |axis| axis.title.trim())
 }
@@ -257,7 +280,7 @@ fn raw_domain(layer: &ChartData) -> (f64, f64) {
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
                 (low.min(value), high.max(value))
             }),
-        ChartKind::Line | ChartKind::Stock => layer
+        ChartKind::Line | ChartKind::Stock | ChartKind::Surface => layer
             .series
             .iter()
             .flat_map(|series| series.values.iter().flatten())
@@ -307,7 +330,7 @@ fn stroke(color: &str, width: f64) -> Stroke {
 }
 
 /// Puts each line of a stacked line chart on top of the one before.
-fn stack_lines(series: &mut [ChartSeries], grouping: BarGrouping) {
+pub(super) fn stack_lines(series: &mut [ChartSeries], grouping: BarGrouping) {
     let points = series
         .iter()
         .map(|series| series.values.len())
@@ -953,7 +976,7 @@ fn spaced_scale(
 
 /// A title turned by `angle` degrees (negative is counter-clockwise) about
 /// the point it is centred on.
-fn push_vertical_title(
+pub(super) fn push_vertical_title(
     nodes: &mut Vec<Node>,
     id: String,
     cx: f64,
