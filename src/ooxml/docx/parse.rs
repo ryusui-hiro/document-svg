@@ -1237,11 +1237,6 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         (_, "pgSz") => {
             page.width = twips(b"w", 12_240);
             page.height = twips(b"h", 15_840);
-            if attribute(start, b"orient").as_deref() == Some("landscape")
-                && page.width < page.height
-            {
-                std::mem::swap(&mut page.width, &mut page.height);
-            }
         }
         (_, "pgMar") => {
             page.margin_top = twips(b"top", 1_440);

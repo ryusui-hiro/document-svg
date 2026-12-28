@@ -636,6 +636,20 @@ pub(super) struct TableRow {
     pub(super) skipped: usize,
 }
 
+impl TableRow {
+    /// Whether the row is kept on the page of the one after it, as the text
+    /// of its first cell says.
+    pub(super) fn stays_with_next(&self) -> bool {
+        self.cells
+            .first()
+            .and_then(|cell| cell.blocks.first())
+            .is_some_and(|block| {
+                matches!(block, Block::Paragraph(paragraph)
+                    if paragraph.style.keep_next == Some(true))
+            })
+    }
+}
+
 /// `<w:vMerge>`: a cell merged with the cells below it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum VerticalMerge {

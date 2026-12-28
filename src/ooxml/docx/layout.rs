@@ -320,6 +320,8 @@ pub(super) struct Layout<'a> {
     pending_notes: Vec<NoteReference>,
     depth: usize,
     pages_emitted: usize,
+    /// The section is one empty paragraph, and the next goes on below it.
+    goes_on: bool,
 }
 
 /// What laying text out counts, to do it once more.
@@ -390,6 +392,7 @@ pub(super) fn render_document(
         pending_notes: Vec::new(),
         depth: 0,
         pages_emitted: 0,
+        goes_on: false,
         setup,
     };
     layout.page.description = "DOCX page approximated with deterministic Rust layout".into();
@@ -408,6 +411,7 @@ pub(super) fn render_document(
             .section_ranges
             .get(index + 1)
             .is_some_and(|next| next.setup.continuous && next.setup.same_paper(&section.setup));
+        layout.goes_on = continues && blocks.len() == 1;
         if continues && layout.columns.len() > 1 {
             layout.balance_columns(blocks)?;
         }
@@ -1312,10 +1316,14 @@ impl Layout<'_> {
         }
         let mut height = 0.0;
         for (index, block) in blocks[..=kept].iter().enumerate() {
-            let Block::Paragraph(paragraph) = block else {
-                // The first row of a table: a line of it is enough.
-                height += 14.0;
-                continue;
+            let paragraph = match block {
+                Block::Paragraph(paragraph) => paragraph,
+                Block::Table(table) => {
+                    if table.anchor.is_none() {
+                        height += self.table_start(table)?;
+                    }
+                    continue;
+                }
             };
             if paragraph.page_break_before {
                 return Ok(());
@@ -1323,7 +1331,14 @@ impl Layout<'_> {
             let lines = self.line_heights(paragraph);
             height += paragraph.style.space_before.unwrap_or(0.0);
             if index == kept {
-                height += lines.first().copied().unwrap_or(0.0);
+                // As many lines as may stand alone at the foot of a page.
+                let count = match lines.len() {
+                    count if paragraph.style.keep_lines == Some(true) => count,
+                    _ if paragraph.style.widow_control == Some(false) => 1,
+                    count if count <= 3 => count,
+                    _ => 2,
+                };
+                height += lines.iter().take(count).sum::<f64>();
             } else {
                 height += lines.iter().sum::<f64>() + paragraph.style.space_after.unwrap_or(0.0);
             }
@@ -1541,8 +1556,12 @@ impl Layout<'_> {
                 height - extra
             }
         };
-        // The mark of a section break takes no line of its own.
-        if blank && (paragraph.hidden || paragraph.ends_section) && paragraph.floating.is_empty() {
+        // The mark of a section break takes no line of its own, unless it
+        // is all there is of a section that the next one goes on below.
+        if blank
+            && (paragraph.hidden || (paragraph.ends_section && !self.goes_on))
+            && paragraph.floating.is_empty()
+        {
             return Ok(());
         }
         // An empty paragraph at the very end does not make a page of its own.

@@ -151,6 +151,26 @@ impl Layout<'_> {
         Ok(true)
     }
 
+    /// The height that a table needs on a page for the text above to stay
+    /// with it.
+    pub(super) fn table_start(&mut self, table: &Table) -> Result<f64> {
+        let count = table
+            .rows
+            .iter()
+            .take_while(|row| row.stays_with_next())
+            .count();
+        let head = Table {
+            rows: table.rows.iter().take(count + 1).cloned().collect(),
+            ..table.clone()
+        };
+        let widths = column_widths(table, self.region.width);
+        let counters = self.save_counters();
+        let rows = self.lay_out_rows(&head, &widths)?;
+        let height = kept_height(&rows);
+        self.restore_counters(counters);
+        Ok(height)
+    }
+
     /// Lays out the rows of a table from where the text is, `left` from the
     /// left edge of its room.
     fn table_rows(&mut self, table: &Table, widths: &[f64], left: Option<f64>) -> Result<()> {
@@ -202,6 +222,17 @@ impl Layout<'_> {
                 .collect::<Vec<_>>();
             let mut height = rows[index].height;
             let mut moved = false;
+            // "Keep with next" on a row holds it whole, on the page of the
+            // rows after it.
+            let kept = if rows[index].row.stays_with_next() {
+                kept_height(&rows[index..])
+            } else {
+                0.0
+            };
+            let mut pushed = self.region.breaks
+                && !self.at_top()
+                && kept <= self.page_room()
+                && self.y + kept > self.bottom() + 0.05;
             loop {
                 let mut notes = 0.0;
                 if self.region.breaks {
@@ -210,13 +241,14 @@ impl Layout<'_> {
                     }
                 }
                 let room = self.bottom() - self.y - notes;
-                if height <= room + 0.05 {
+                if height <= room + 0.05 && !pushed {
                     break;
                 }
                 let place = &rows[index];
                 // Word splits a row between its lines unless it is told not
                 // to, and then only where every cell has a line above.
-                let splits = !place.is_exact()
+                let splits = !pushed
+                    && !place.is_exact()
                     && (!place.row.whole || height > self.page_room())
                     && place.cells.iter().all(|cell| !cell.turned());
                 let fits = splits
@@ -254,6 +286,7 @@ impl Layout<'_> {
                 } else if self.at_top() || moved || !self.region.breaks {
                     break;
                 }
+                pushed = false;
                 self.next_column()?;
                 self.clear_continued();
                 // Header rows taller than the page are not repeated, as in
@@ -831,6 +864,33 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
             }
         })
         .collect()
+}
+
+/// How much of a page some rows take that start with ones to keep with the
+/// next: up to the first line of the first other one.
+fn kept_height(rows: &[Row<'_>]) -> f64 {
+    let mut height = 0.0;
+    for row in rows {
+        let whole = row.row.stays_with_next()
+            || row.row.whole
+            || row.is_exact()
+            || row.cells.iter().any(Place::turned);
+        if whole {
+            height += row.height;
+        } else {
+            height += row
+                .cells
+                .iter()
+                .filter(|place| place.rows > 0 && !place.text.is_empty())
+                .map(|place| place.text.first_height() + place.padding())
+                .fold(0.0, f64::max)
+                .min(row.height);
+        }
+        if !row.row.stays_with_next() {
+            break;
+        }
+    }
+    height
 }
 
 fn wider(one: Option<BorderLine>, other: Option<BorderLine>) -> Option<BorderLine> {
