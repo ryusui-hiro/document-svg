@@ -29,6 +29,7 @@ struct Face {
     others: HashMap<char, f64>,
     /// The ascent, the descent and the external leading of a line.
     line: (f64, f64, f64),
+    units: f64,
 }
 
 /// The faces of one font: regular, bold, italic and bold italic.
@@ -73,6 +74,7 @@ impl Face {
                 })
                 .collect(),
             line: (next(), next(), next()),
+            units,
         }
     }
 
@@ -185,10 +187,15 @@ pub(crate) fn is_east_asian(character: char) -> bool {
 pub(crate) fn line_of(font_family: &str) -> (f64, f64) {
     let name = plain_name(font_family.split(',').next().unwrap_or_default());
     if let Some(family) = family(&name) {
-        let (ascent, descent, leading) = family.face(false, false).line;
+        let face = family.face(false, false);
+        let (ascent, descent, leading) = face.line;
         return if family.east_asian {
             let height = ascent + descent;
-            (height * 1.3, ascent + height * 0.15)
+            // Word rounds it down to a unit of the font.
+            (
+                (height * 1.3 * face.units + 1e-6).floor() / face.units,
+                ascent + height * 0.15,
+            )
         } else {
             // The external leading stands above the text.
             (ascent + descent + leading, ascent + leading)

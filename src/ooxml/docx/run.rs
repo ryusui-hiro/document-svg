@@ -275,6 +275,9 @@ pub(super) struct Run {
     /// What a justified line adds to each of its spaces and, in Japanese, to
     /// each character.
     pub(super) gap: f64,
+    /// What a line with one more character than it has room for takes from
+    /// each of its full-width punctuation marks.
+    pub(super) squeeze: f64,
     /// The run is the number of this note.
     pub(super) note: Option<NoteReference>,
     vertical_alignment: VerticalAlignment,

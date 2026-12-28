@@ -1833,7 +1833,12 @@ impl Layout<'_> {
                         LineEnd::Break => self.settings.loose_line_breaks,
                         _ => true,
                     };
-                    justify(&mut segments, left + width, last);
+                    justify(
+                        &mut segments,
+                        left + width,
+                        last,
+                        self.settings.compressed_punctuation,
+                    );
                 }
                 Some(Justified::All) => distribute(&mut segments, room),
                 _ => {}

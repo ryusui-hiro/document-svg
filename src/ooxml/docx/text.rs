@@ -72,6 +72,8 @@ pub(super) struct LineRoom<'a> {
     pub(super) hangs: bool,
     /// The spaces of a justified line may shrink to take one more word.
     pub(super) narrows: bool,
+    /// Its full-width punctuation may, to take one more character.
+    pub(super) squeezes: bool,
 }
 
 impl LineRoom<'_> {
@@ -82,6 +84,7 @@ impl LineRoom<'_> {
             tabs: None,
             hangs: false,
             narrows: false,
+            squeezes: false,
         }
     }
 }
@@ -258,6 +261,8 @@ impl Glyphs {
             if cursor + seam + glyph.width > limit
                 && index > from
                 && !(room.hangs && hangs(glyph.character) && cursor <= limit)
+                && !(room.squeezes
+                    && self.squeezed(from, index, cursor + seam + glyph.width - limit))
             {
                 let chance = chance.filter(|(end, _)| *end > from);
                 if room.narrows
@@ -279,6 +284,27 @@ impl Glyphs {
             index += 1;
         }
         (line(index, LineEnd::Paragraph), index)
+    }
+
+    /// Whether a line takes the glyph at `index` too, `over` past its end, by
+    /// setting its punctuation closer. Word takes up to a quarter of an em
+    /// from each mark, and all of its empty half where the glyph may not
+    /// start a line.
+    fn squeezed(&self, from: usize, index: usize, over: f64) -> bool {
+        let share = if closes(self.list[index].character) {
+            0.5
+        } else {
+            0.26
+        };
+        let spare = self.list[from..=index]
+            .iter()
+            .filter(|glyph| {
+                is_squeezable(glyph.character)
+                    && glyph.width >= self.runs[glyph.run].font_size * 0.75
+            })
+            .map(|glyph| self.runs[glyph.run].font_size * share)
+            .sum::<f64>();
+        over <= spare
     }
 
     /// Where a justified line ends that takes the word around `index` too,
@@ -497,6 +523,11 @@ fn closes(character: char) -> bool {
     )
 }
 
+/// A full-width mark that leaves half of its em empty.
+fn is_squeezable(character: char) -> bool {
+    closes(character) || opens(character)
+}
+
 fn opens(character: char) -> bool {
     matches!(
         character,
@@ -595,8 +626,13 @@ fn character_widths(run: &Run) -> Vec<f64> {
         .map(|character| {
             let width = measure.advance(character);
             let width = on_grid(width, character, &measure, run.grid_space);
-            if run.gap != 0.0 && takes_gap(character) {
+            let width = if run.gap != 0.0 && takes_gap(character) {
                 width + run.gap
+            } else {
+                width
+            };
+            if run.squeeze != 0.0 && is_squeezable(character) {
+                width - run.squeeze
             } else {
                 width
             }
@@ -857,7 +893,7 @@ pub(super) fn left_edge(segment: &LineSegment) -> f64 {
 /// Makes a line end at `end`, as `w:jc="both"` does: the spaces share the
 /// difference and, in a line of Japanese, the gaps after its characters too.
 /// The last line of a paragraph is only ever made shorter.
-pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool) {
+pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeezes: bool) {
     let after_tab = segments.len() > 1;
     let Some(segment) = segments.last_mut() else {
         return;
@@ -876,6 +912,18 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool) {
         .iter()
         .flat_map(|run| run.text.chars())
         .collect::<Vec<_>>();
+    #[allow(clippy::cast_precision_loss)]
+    let marks = characters
+        .iter()
+        .filter(|&&character| is_squeezable(character))
+        .count() as f64;
+    let size = segment.runs.last().map_or(0.0, |run| run.font_size);
+    if squeezes && missing < 0.0 && -missing <= marks * size * 0.5 {
+        for run in &mut segment.runs {
+            run.squeeze = -missing / marks;
+        }
+        return;
+    }
     let count = characters.len().saturating_sub(1);
     let gaps = characters[..count]
         .iter()
@@ -927,6 +975,7 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         run.measure().is_spaced()
             || run.grid_space != 0.0
             || run.compressed
+            || run.squeeze != 0.0
             || run.seam != 0.0
             || has_seam(run)
             // `word-spacing` would widen no-break spaces too, which Word
@@ -1005,6 +1054,7 @@ pub(super) fn line_room<'a>(
             settings.default_tab,
         )),
         hangs: style.justified.is_some(),
+        squeezes: settings.compressed_punctuation && style.justified == Some(Justified::AllButLast),
         narrows: settings.compatibility_mode >= 15
             && style.justified == Some(Justified::AllButLast),
     }
