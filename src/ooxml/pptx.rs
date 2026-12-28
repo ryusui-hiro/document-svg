@@ -822,6 +822,25 @@ enum CustomGeometryCommand {
     Close,
 }
 
+/// The outline of a preset shape in the box `[x, y, width, height]`, or
+/// `None` for one that is not known.
+pub(super) fn preset_outline(
+    preset: &str,
+    adjustments: &HashMap<String, f64>,
+    [x, y, width, height]: [f64; 4],
+) -> Option<String> {
+    let (path, known) = preset_path(&Shape {
+        preset: preset.to_owned(),
+        preset_adjustments: adjustments.clone(),
+        x,
+        y,
+        width,
+        height,
+        ..Shape::default()
+    });
+    known.then_some(path)
+}
+
 #[derive(Clone, Debug, Default)]
 struct ShapeGeometry {
     x: f64,

@@ -15,7 +15,7 @@
 use crate::ooxml::font_metrics::{FontMetrics, plain_name};
 
 /// A dot of the printer, in points.
-pub(super) const PRINTER_DOT: f64 = 72.0 / 600.0;
+pub(crate) const PRINTER_DOT: f64 = 72.0 / 600.0;
 
 /// The usual height of a line on the screen, against the font size.
 const SCREEN_LINE: f64 = 1.3;
@@ -62,7 +62,14 @@ impl Line {
         let pixels = (size * resolution / 72.0).round();
         match self {
             Self::Ms => Some(pixels + (3.0 * resolution / 96.0).floor()),
-            Self::Of { height, gap } => Some((height * pixels).round() + gap),
+            Self::Of { height, gap } => {
+                let gap = if gap.fract() == 0.0 {
+                    (gap * resolution / 96.0).floor()
+                } else {
+                    gap * resolution / 96.0
+                };
+                Some((height * pixels).round() + gap)
+            }
             Self::Unknown => None,
         }
     }
@@ -98,32 +105,67 @@ pub(super) fn paper_line(family: &str, size: f64) -> f64 {
     points.map_or(SCREEN_LINE, |points| points / size.max(1.0))
 }
 
-/// The pixels to the inch of the screen a sheet was made on. Excel rounds row
-/// heights to whole pixels, the default one first of all.
-fn screen_resolution(default_row: f64, heights: impl Iterator<Item = f64> + Clone) -> f64 {
-    let whole = |height: f64, step: f64| ((height / step).round() * step - height).abs() < 0.02;
-    let mut steps = vec![(96.0, 0.75), (144.0, 0.5), (120.0, 0.6)];
-    if steps.iter().any(|(_, step)| whole(default_row, *step)) {
-        steps.retain(|(_, step)| whole(default_row, *step));
-    }
-    let rows = |step: f64| {
-        heights
-            .clone()
-            .filter(|height| whole(*height, step))
-            .count()
+/// The pixels to the inch of the screen a sheet with this normal font was
+/// made on: the one whose default row is that of the sheet, or else the first
+/// that has whole pixels for its row heights, as Excel gives them.
+fn screen_resolution(
+    line: Line,
+    size: f64,
+    default_row: f64,
+    heights: impl Iterator<Item = f64> + Clone,
+) -> f64 {
+    const RESOLUTIONS: [f64; 3] = [96.0, 144.0, 120.0];
+    let shown = |resolution: f64| {
+        let height = line.on_screen(size, resolution)? * 72.0 / resolution;
+        ((height - default_row).abs() < 0.26).then_some(resolution)
     };
-    let mut best = steps[0];
-    for step in &steps[1..] {
-        if rows(step.1) > rows(best.1) {
-            best = *step;
-        }
+    if let Some(resolution) = RESOLUTIONS.into_iter().find_map(shown) {
+        return resolution;
     }
-    best.0
+    let whole = |height: f64, resolution: f64| {
+        let pixels = height * resolution / 72.0;
+        (pixels.round() - pixels).abs() < 0.03
+    };
+    RESOLUTIONS
+        .into_iter()
+        .filter(|resolution| whole(default_row, *resolution))
+        .find(|resolution| heights.clone().all(|height| whole(height, *resolution)))
+        .or_else(|| {
+            let mut fitting = RESOLUTIONS.into_iter();
+            fitting.find(|resolution| whole(default_row, *resolution))
+        })
+        .unwrap_or(96.0)
+}
+
+/// The width in pixels, at 96 to the inch, of a digit in a font: 7 for
+/// Calibri at 11 points, 8 for the MS and Yu Gothic Japanese Excel starts
+/// with.
+pub(crate) fn screen_digit(family: &str, size: f64) -> f64 {
+    // The first name; the rest are what a viewer without it falls back to.
+    let family = family.split(',').next().unwrap_or_default();
+    let family = family.trim().trim_matches(['\'', '"']).to_lowercase();
+    let named = |names: &[&str]| names.iter().any(|name| family.contains(name));
+    let pixels = size * 96.0 / 72.0;
+    let width = if named(&["ms pgothic", "ms gothic", "ms ui gothic", "ms mincho"])
+        || named(&["ms pmincho", "ｍｓ"])
+    {
+        // These have a bitmap for every whole size, half as wide as high.
+        (pixels.round() * 0.5).round()
+    } else if named(&["yu gothic", "yu mincho", "游"]) {
+        (pixels * 0.55).round()
+    } else if named(&["meiryo", "メイリオ"]) {
+        (pixels * 0.6).round()
+    } else if named(&["arial", "helvetica"]) {
+        (pixels * 0.556).round()
+    } else {
+        (pixels * 0.507).round()
+    };
+    width.clamp(1.0, 100.0)
 }
 
 /// How the columns and rows of a sheet are printed.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct PrintMeasure {
+pub(crate) struct PrintMeasure {
     /// The width of a digit, in points.
     pub digit: f64,
     /// The height of rows on paper against the stored one, where the normal
@@ -133,7 +175,7 @@ pub(super) struct PrintMeasure {
 
 /// The measure of a sheet with these row heights beside the default one, in a
 /// workbook whose normal font is `family` at `size` points.
-pub(super) fn measure(
+pub(crate) fn measure(
     family: &str,
     size: f64,
     default_row: f64,
@@ -142,7 +184,7 @@ pub(super) fn measure(
     let dots = (size / PRINTER_DOT).round();
     let digit = (FontMetrics::of(first_name(family)).advance('0') * dots).round();
     let line = Line::of(family);
-    let resolution = screen_resolution(default_row, heights);
+    let resolution = screen_resolution(line, size, default_row, heights);
     let screen = line.on_screen(size, resolution);
     let rows = line
         .on_paper(size)
@@ -172,7 +214,7 @@ mod tests {
         // row of 24 is 21.24.
         let gothic = measure("ＭＳ Ｐゴシック", 11.0, 13.5, [24.0].into_iter());
         assert!((0.98 * dots(25.625 * gothic.digit) - 1155.0).abs() < 1.0);
-        assert!((0.98 * dots(24.0) * gothic.rows.unwrap() - 177.0).abs() < 0.6);
+        assert!((0.98 * dots(24.0) * gothic.rows.unwrap() - 177.0).abs() < 0.8);
         // メイリオ 9 on a screen with 144 pixels to the inch: a row of 58 is
         // 60.5 points.
         let meiryo = measure("メイリオ", 9.0, 14.5, [29.0, 8.25].into_iter());

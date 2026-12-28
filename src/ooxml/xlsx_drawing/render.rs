@@ -6,6 +6,10 @@ use crate::ir::{
     ClipPath, IDENTITY, Matrix, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
 };
 use crate::ooxml::chart::render_chart;
+use crate::ooxml::line_end::end_shapes;
+use crate::ooxml::pptx::preset_outline;
+
+const MIN_LINE_END_WIDTH: f64 = 2.0;
 
 /// `translate(c) · rotate(θ) · scale(sx, sy) · translate(−c)`.
 pub(super) fn about_centre(
@@ -181,9 +185,16 @@ pub(in crate::ooxml) fn render_object(
             });
         }
         DrawingContent::Shape(shape) => {
+            let outline = shape_outline(shape, x, y, width, height).unwrap_or_else(|| {
+                page.warn(format!(
+                    "preset geometry {} ({}) is approximated by its bounding box",
+                    object.name, shape.preset
+                ));
+                rectangle_path([x, y, width, height])
+            });
             nodes.push(Node::Path {
                 id: id.into(),
-                d: shape_outline(shape, x, y, width, height),
+                d: outline.clone(),
                 fill_rule: "nonzero".into(),
                 fill: place_paint(&shape.fill, x, y, width, height),
                 stroke: shape.stroke.clone(),
@@ -196,39 +207,25 @@ pub(in crate::ooxml) fn render_object(
                     ..SourceMeta::default()
                 },
             });
-            if shape.preset == "line" && shape.arrows.iter().any(|arrow| *arrow) {
-                let length = (shape.stroke.width * 3.0).max(4.5);
-                let span = width.hypot(height).max(1e-9);
-                let (unit_x, unit_y) = (width / span, height / span);
-                let mut d = String::new();
-                for (index, (tip_x, tip_y, direction)) in
-                    [(x, y, -1.0), (x + width, y + height, 1.0)]
-                        .into_iter()
-                        .enumerate()
-                {
-                    if !shape.arrows[index] {
-                        continue;
-                    }
-                    let (along_x, along_y) = (unit_x * direction, unit_y * direction);
-                    let base_x = tip_x - along_x * length;
-                    let base_y = tip_y - along_y * length;
-                    let half = length / 2.0;
-                    d.push_str(&format!(
-                        "M {} {} L {} {} L {} {} Z ",
-                        fmt(tip_x),
-                        fmt(tip_y),
-                        fmt(base_x - along_y * half),
-                        fmt(base_y + along_x * half),
-                        fmt(base_x + along_y * half),
-                        fmt(base_y - along_x * half)
-                    ));
+            // Excel gives the ends of a thin line the size of those of one two
+            // points wide.
+            let stroke = Stroke {
+                width: shape.stroke.width.max(MIN_LINE_END_WIDTH),
+                ..shape.stroke.clone()
+            };
+            let [head, tail] = &shape.line_ends;
+            let ends = end_shapes(&outline, &stroke, head.as_ref(), tail.as_ref());
+            for (index, end) in ends.into_iter().enumerate() {
+                let mut end_stroke = end.stroke;
+                if !matches!(end_stroke.paint, Paint::None) {
+                    end_stroke.width = shape.stroke.width;
                 }
                 nodes.push(Node::Path {
-                    id: format!("{id}-arrowheads"),
-                    d: d.trim_end().into(),
+                    id: format!("{id}-arrowhead-{}", index + 1),
+                    d: end.d,
                     fill_rule: "nonzero".into(),
-                    fill: shape.stroke.paint.clone(),
-                    stroke: Stroke::default(),
+                    fill: end.fill,
+                    stroke: end_stroke,
                     transform: flip,
                     clip_id: None,
                     meta: SourceMeta {
@@ -297,9 +294,9 @@ pub(in crate::ooxml) fn render_object(
     nodes
 }
 
-/// A shape's outline: its custom geometry, a rounded rectangle with its own
-/// corner adjustment, or its preset. Flips are the caller's transform.
-fn shape_outline(shape: &ShapeContent, x: f64, y: f64, width: f64, height: f64) -> String {
+/// A shape's outline: its custom geometry or its preset, `None` where that is
+/// not known. Flips are the caller's transform.
+fn shape_outline(shape: &ShapeContent, x: f64, y: f64, width: f64, height: f64) -> Option<String> {
     if !shape.custom.is_empty() {
         let mut path = String::new();
         for (command, points) in &shape.custom {
@@ -315,139 +312,10 @@ fn shape_outline(shape: &ShapeContent, x: f64, y: f64, width: f64, height: f64) 
             }
         }
         if !path.is_empty() {
-            return path;
+            return Some(path);
         }
     }
-    if shape.preset == "roundRect"
-        && let Some(adjust) = shape.adjust
-    {
-        let radius = width.min(height) * adjust.clamp(0.0, 50_000.0) / 100_000.0;
-        return rounded_rectangle_path(x, y, width, height, radius);
-    }
-    shape_path(&shape.preset, x, y, width, height)
-}
-
-fn rounded_rectangle_path(x: f64, y: f64, width: f64, height: f64, radius: f64) -> String {
-    format!(
-        "M {} {} H {} A {r} {r} 0 0 1 {} {} V {} A {r} {r} 0 0 1 {} {} H {} A {r} {r} 0 0 1 {} {} V {} A {r} {r} 0 0 1 {} {} Z",
-        fmt(x + radius),
-        fmt(y),
-        fmt(x + width - radius),
-        fmt(x + width),
-        fmt(y + radius),
-        fmt(y + height - radius),
-        fmt(x + width - radius),
-        fmt(y + height),
-        fmt(x + radius),
-        fmt(x),
-        fmt(y + height - radius),
-        fmt(y + radius),
-        fmt(x + radius),
-        fmt(y),
-        r = fmt(radius),
-    )
-}
-
-pub(super) fn shape_path(preset: &str, x: f64, y: f64, width: f64, height: f64) -> String {
-    match preset {
-        "line" => format!(
-            "M {} {} L {} {}",
-            fmt(x),
-            fmt(y),
-            fmt(x + width),
-            fmt(y + height)
-        ),
-        "rightBrace" => format!(
-            "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {}",
-            fmt(x),
-            fmt(y),
-            fmt(x + width * 0.7),
-            fmt(y),
-            fmt(x + width * 0.7),
-            fmt(y + height * 0.35),
-            fmt(x + width),
-            fmt(y + height / 2.0),
-            fmt(x + width * 0.7),
-            fmt(y + height * 0.65),
-            fmt(x + width * 0.7),
-            fmt(y + height),
-            fmt(x),
-            fmt(y + height)
-        ),
-        "leftBrace" => format!(
-            "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {}",
-            fmt(x + width),
-            fmt(y),
-            fmt(x + width * 0.3),
-            fmt(y),
-            fmt(x + width * 0.3),
-            fmt(y + height * 0.35),
-            fmt(x),
-            fmt(y + height / 2.0),
-            fmt(x + width * 0.3),
-            fmt(y + height * 0.65),
-            fmt(x + width * 0.3),
-            fmt(y + height),
-            fmt(x + width),
-            fmt(y + height)
-        ),
-        "ellipse" => format!(
-            "M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z",
-            fmt(x),
-            fmt(y + height / 2.0),
-            fmt(width / 2.0),
-            fmt(height / 2.0),
-            fmt(x + width),
-            fmt(y + height / 2.0),
-            fmt(width / 2.0),
-            fmt(height / 2.0),
-            fmt(x),
-            fmt(y + height / 2.0)
-        ),
-        "roundRect" => {
-            let radius = width.min(height) * 0.166_67;
-            format!(
-                "M {} {} H {} A {r} {r} 0 0 1 {} {} V {} A {r} {r} 0 0 1 {} {} H {} A {r} {r} 0 0 1 {} {} V {} A {r} {r} 0 0 1 {} {} Z",
-                fmt(x + radius),
-                fmt(y),
-                fmt(x + width - radius),
-                fmt(x + width),
-                fmt(y + radius),
-                fmt(y + height - radius),
-                fmt(x + width - radius),
-                fmt(y + height),
-                fmt(x + radius),
-                fmt(x),
-                fmt(y + height - radius),
-                fmt(y + radius),
-                fmt(x + radius),
-                fmt(y),
-                r = fmt(radius),
-            )
-        }
-        "triangle" => format!(
-            "M {} {} L {} {} H {} Z",
-            fmt(x + width / 2.0),
-            fmt(y),
-            fmt(x + width),
-            fmt(y + height),
-            fmt(x)
-        ),
-        "rightArrow" => format!(
-            "M {} {} H {} V {} L {} {} L {} {} V {} H {} Z",
-            fmt(x),
-            fmt(y + height * 0.25),
-            fmt(x + width * 0.6),
-            fmt(y),
-            fmt(x + width),
-            fmt(y + height * 0.5),
-            fmt(x + width * 0.6),
-            fmt(y + height),
-            fmt(y + height * 0.75),
-            fmt(x),
-        ),
-        _ => rectangle_path([x, y, width, height]),
-    }
+    preset_outline(&shape.preset, &shape.adjustments, [x, y, width, height])
 }
 
 pub(super) fn fmt(value: f64) -> String {

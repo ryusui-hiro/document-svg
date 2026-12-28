@@ -21,6 +21,7 @@ use crate::ir::{
     Stroke, TextAnchor, TextRun,
 };
 use crate::ooxml::chart::{ChartData, parse_chart};
+use crate::ooxml::line_end::LineEnd;
 use crate::ooxml::pptx::transformed_drawingml_color;
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
@@ -215,8 +216,8 @@ pub(super) struct ShapeContent {
     pub preset: String,
     /// A `custGeom` outline, drawn in place of the preset when present.
     pub custom: Vec<GeometryCommand>,
-    /// The `roundRect` corner adjustment, in 100000ths of the shorter side.
-    pub adjust: Option<f64>,
+    /// `<a:gd fmla="val n">` of the preset, by name.
+    pub adjustments: HashMap<String, f64>,
     pub fill: Paint,
     pub stroke: Stroke,
     /// Each paragraph's runs, each in its own style, and its alignment.
@@ -229,8 +230,8 @@ pub(super) struct ShapeContent {
     pub text_fill: Paint,
     /// Left, top, right and bottom text insets in points.
     pub insets: [f64; 4],
-    /// `<a:headEnd>` and `<a:tailEnd>` of a line: whether each end has an arrowhead.
-    pub arrows: [bool; 2],
+    /// `<a:headEnd>` and `<a:tailEnd>` of a line.
+    pub line_ends: [Option<LineEnd>; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -280,7 +281,11 @@ impl DrawingObject {
     }
 
     pub fn is_line(&self) -> bool {
-        matches!(&self.content, DrawingContent::Shape(shape) if shape.preset == "line")
+        let DrawingContent::Shape(shape) = &self.content else {
+            return false;
+        };
+        let line = ["line", "bentConnector", "curvedConnector"];
+        line.iter().any(|name| shape.preset.starts_with(name))
     }
 }
 
@@ -372,7 +377,7 @@ struct ObjectBuilder {
     /// A `custGeom` path drawn without its fill.
     unfilled: bool,
     /// `<a:gd fmla="val n">` of the preset geometry.
-    adjust: Option<f64>,
+    adjustments: HashMap<String, f64>,
     dash: Vec<f64>,
     line_cap: LineCap,
     vertical: TextAnchor,
@@ -386,7 +391,7 @@ struct ObjectBuilder {
     crop: Option<[f64; 4]>,
     chart_relationship: String,
     graphic_uri: String,
-    arrows: [bool; 2],
+    line_ends: [Option<LineEnd>; 2],
     gradient: Option<GradientBuilder>,
     /// Recolouring of a picture's `a:blip`: duotone, greyscale,
     /// brightness and contrast, and a colour made transparent.
@@ -424,7 +429,7 @@ impl ObjectBuilder {
             custom_points: 0,
             path_size: (1.0, 1.0),
             unfilled: false,
-            adjust: None,
+            adjustments: HashMap::new(),
             dash: Vec::new(),
             line_cap: LineCap::Butt,
             vertical: TextAnchor::Start,
@@ -438,7 +443,7 @@ impl ObjectBuilder {
             crop: None,
             chart_relationship: String::new(),
             graphic_uri: String::new(),
-            arrows: [false; 2],
+            line_ends: [None, None],
             gradient: None,
             image_effects: Vec::new(),
             duotone_colors: 0,
@@ -839,26 +844,25 @@ fn handle_start(
         }
         "off" | "ext" if parent == "xfrm" => read_xfrm_child(start, name, &mut object.transform),
         "prstGeom" if parent == "spPr" => {
-            let preset = attribute(start, b"prst").unwrap_or_else(|| "rect".into());
-            object.preset = if preset.starts_with("straightConnector")
-                || preset.starts_with("bentConnector")
-                || preset.starts_with("curvedConnector")
-            {
-                "line".into()
-            } else {
-                preset
+            object.preset = match attribute(start, b"prst") {
+                Some(preset) if preset == "straightConnector1" => "line".into(),
+                Some(preset) => preset,
+                None => "rect".into(),
             };
         }
         "custGeom" if parent == "spPr" && object.preset.is_empty() => {
             object.preset = "rect".into();
         }
         "gd" if stack.iter().any(|item| item == "prstGeom") => {
+            let name = attribute(start, b"name").unwrap_or_default();
             if let Some(value) = attribute(start, b"fmla")
                 .and_then(|formula| formula.strip_prefix("val ").map(str::to_owned))
                 .and_then(|value| value.trim().parse::<f64>().ok())
                 .filter(|value| value.is_finite())
             {
-                object.adjust = Some(value);
+                if object.adjustments.len() < 64 {
+                    object.adjustments.insert(name, value);
+                }
             }
         }
         "path" if parent == "pathLst" => {
@@ -918,8 +922,11 @@ fn handle_start(
             }
         }
         "headEnd" | "tailEnd" if parent == "ln" => {
-            let arrow = attribute(start, b"type").is_some_and(|value| value != "none");
-            object.arrows[usize::from(name == "tailEnd")] = arrow;
+            object.line_ends[usize::from(name == "tailEnd")] = LineEnd::read(
+                attribute(start, b"type"),
+                attribute(start, b"w"),
+                attribute(start, b"len"),
+            );
         }
         "lnRef" if parent == "style" => {
             if attribute(start, b"idx").as_deref() == Some("0") {
@@ -1727,7 +1734,7 @@ fn finish_object(
                     finished.preset
                 },
                 custom: finished.custom,
-                adjust: finished.adjust,
+                adjustments: finished.adjustments,
                 fill: if finished.unfilled { Paint::None } else { fill },
                 stroke: Stroke {
                     paint: stroke_paint,
@@ -1745,7 +1752,7 @@ fn finish_object(
                 lines,
                 vertical: finished.vertical,
                 insets: finished.insets,
-                arrows: finished.arrows,
+                line_ends: finished.line_ends,
             }))
         }
     };

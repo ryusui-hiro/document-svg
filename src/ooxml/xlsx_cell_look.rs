@@ -132,7 +132,8 @@ impl CellBorder {
     /// The border of merged cells: each cell on the edge has its own lines
     /// there, as in Excel. `columns` and `rows` are where the cells begin,
     /// with the end of the last one, and `border` is that of a cell in the
-    /// file. A cell that is not in it goes with the first one.
+    /// file. A cell that is not in it has none, unless the file has the first
+    /// one alone, whose lines then go around them all.
     pub(super) fn draw_merged<'a>(
         &'a self,
         page: &mut Page,
@@ -145,7 +146,19 @@ impl CellBorder {
             return;
         };
         let (last_row, last_column) = (row + rows.len() - 2, column + columns.len() - 2);
-        let of = |row, column| border(row, column).unwrap_or(self);
+        let none = Self::default();
+        let sides = (row..=last_row).flat_map(|row| [(row, column), (row, last_column)]);
+        let ends = (column..=last_column).flat_map(|column| [(row, column), (last_row, column)]);
+        let alone = !sides
+            .chain(ends)
+            .any(|cell| cell != (row, column) && border(cell.0, cell.1).is_some());
+        let of = |at_row: usize, at_column: usize| {
+            if alone || (at_row, at_column) == (row, column) {
+                self
+            } else {
+                border(at_row, at_column).unwrap_or(&none)
+            }
+        };
         for index in 0..4 {
             let positions = if index < 2 { rows } else { columns };
             let cell = |step: usize| match index {

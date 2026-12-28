@@ -30,7 +30,7 @@ use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
-use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_line};
+use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_digit, screen_line};
 use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::{
@@ -1834,26 +1834,7 @@ impl Styles {
     /// points, 8 for the MS and Yu Gothic Japanese Excel starts with.
     fn digit_width(&self) -> f64 {
         let font = self.font(0);
-        // The first name; the rest are what a viewer without it falls back to.
-        let family = font.family.split(',').next().unwrap_or_default();
-        let family = family.trim().trim_matches(['\'', '"']).to_lowercase();
-        let named = |names: &[&str]| names.iter().any(|name| family.contains(name));
-        let pixels = font.size * 96.0 / 72.0;
-        let width = if named(&["ms pgothic", "ms gothic", "ms ui gothic", "ms mincho"])
-            || named(&["ms pmincho", "ｍｓ"])
-        {
-            // These have a bitmap for every whole size, half as wide as high.
-            (pixels.round() * 0.5).round()
-        } else if named(&["yu gothic", "yu mincho", "游"]) {
-            (pixels * 0.55).round()
-        } else if named(&["meiryo", "メイリオ"]) {
-            (pixels * 0.6).round()
-        } else if named(&["arial", "helvetica"]) {
-            (pixels * 0.556).round()
-        } else {
-            (pixels * 0.507).round()
-        };
-        width.clamp(1.0, 100.0)
+        screen_digit(&font.family, font.size)
     }
 
     fn cell_style(&self, id: usize) -> &CellStyle {
