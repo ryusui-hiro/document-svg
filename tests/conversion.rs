@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 
 use base64::Engine;
@@ -1741,7 +1741,7 @@ fn fills_a_path_with_a_function_based_shading_pattern() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("<pattern"), "{svg}");
     assert!(
-        svg.contains("data-content-kind=\"function-shading-cell\""),
+        svg.contains("data-content-kind=\"function-shading\""),
         "{svg}"
     );
     assert!(svg.contains("fill=\"url(#"), "{svg}");
@@ -10183,6 +10183,10 @@ fn undoes_png_predictors_including_the_average_row_filter() {
         }
     }
 
+    let mut deflated = Vec::new();
+    flate2::read::ZlibEncoder::new(&filtered[..], flate2::Compression::default())
+        .read_to_end(&mut deflated)
+        .unwrap();
     let mut document = Document::with_version("1.7");
     let parameters = document.add_object(dictionary! {
         "Predictor" => 15,
@@ -10201,9 +10205,11 @@ fn undoes_png_predictors_including_the_average_row_filter() {
             // Referenced, not inline: the form that was being ignored.
             "DecodeParms" => Object::Reference(parameters),
         },
-        filtered,
+        deflated,
     );
-    image.compress().unwrap();
+    // Too little data for lopdf to compress by itself; a predictor belongs
+    // to the filter and means nothing without one.
+    image.dict.set("Filter", "FlateDecode");
     let image_id = document.add_object(image);
     let resources_id = document.add_object(dictionary! {
         "XObject" => dictionary! { "Predicted" => Object::Reference(image_id) },
@@ -18338,6 +18344,23 @@ fn draws_a_3mf_part_standing_on_the_build_plate_without_its_hidden_faces() {
     assert_eq!(svg.matches("<path").count(), 6);
 }
 
+/// The picture that a function shading too fine for shapes is drawn as.
+fn function_shading_picture(svg: &str) -> image::GrayImage {
+    let tag = svg
+        .split("<image ")
+        .find(|tag| tag.contains("data-content-kind=\"function-shading\""))
+        .unwrap_or_else(|| panic!("no picture of a function shading: {svg}"));
+    let encoded = tag
+        .split("base64,")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("image data URI");
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .unwrap();
+    image::load_from_memory(&png).unwrap().to_luma8()
+}
+
 #[test]
 fn covers_the_full_domain_for_a_radially_symmetric_function_shading() {
     // Real-world regression: a function shading computing distance from
@@ -18397,33 +18420,15 @@ fn covers_the_full_domain_for_a_radially_symmetric_function_shading() {
         report.pages[0].warnings
     );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    let xs: Vec<f64> = common::absolute(&svg)
-        .split("<path ")
-        .skip(1)
-        .filter(|tag| tag.contains("data-content-kind=\"function-shading-cell\""))
-        .filter_map(|tag| {
-            // Search for " d=\"" (with the leading space): "id=\"" also
-            // contains the bare substring "d=\"", one character in.
-            let d_start = tag.find(" d=\"")? + 4;
-            let d_end = tag[d_start..].find('"')? + d_start;
-            tag[d_start..d_end]
-                .split_ascii_whitespace()
-                .nth(1)?
-                .parse::<f64>()
-                .ok()
-        })
-        .collect();
-    assert!(xs.len() > 100, "too few cells: {}", xs.len());
-    let min_x = xs.iter().cloned().fold(f64::INFINITY, f64::min);
-    let max_x = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    // A starved tessellation collapses to a sliver near the domain's left
-    // edge (x=30); a healthy one spans close to the full 30..200 BBox.
-    assert!(
-        max_x - min_x > 100.0,
-        "cells span only {:.3} of the ~170-wide domain (min={min_x:.3}, max={max_x:.3}); \
-         the shading was starved to one edge instead of covering it",
-        max_x - min_x
-    );
+    // Dark at the centre and lighter towards every corner, as the distance
+    // from the centre is: a starved tessellation left all but a sliver blank.
+    let picture = function_shading_picture(&svg);
+    let (width, height) = (picture.width() - 1, picture.height() - 1);
+    assert!(picture.get_pixel(width / 2, height / 2).0[0] < 10);
+    for (x, y) in [(0, 0), (width, 0), (0, height), (width, height)] {
+        let corner = picture.get_pixel(x, y).0[0];
+        assert!((174..=184).contains(&corner), "{x},{y}: {corner}");
+    }
 }
 
 #[test]
@@ -18434,8 +18439,8 @@ fn degrades_gracefully_instead_of_failing_a_page_with_a_high_frequency_function_
     // about 1/458th of that domain can ever land within tessellation
     // tolerance -- exhausting the adaptive tessellator's cell budget is
     // expected here, not just on a pathological input. That used to be a
-    // hard error that failed the whole page; it must instead degrade to a
-    // warning and a lower-resolution rendering of just that shading.
+    // hard error that failed the whole page, and then coarser shapes with a
+    // warning; it is now a picture with every ring in it.
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("high-frequency-function-shading.pdf");
     let mut document = Document::with_version("1.7");
@@ -18473,19 +18478,23 @@ fn degrades_gracefully_instead_of_failing_a_page_with_a_high_frequency_function_
     let output = temporary.path().join("out");
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
     assert_eq!(report.page_count, 1);
+    // Rings too fine for shapes are drawn as a picture, with nothing lost.
     assert!(
-        report.pages[0]
-            .warnings
-            .iter()
-            .any(|warning| warning.contains("lower-resolution approximation")),
+        report.pages[0].warnings.is_empty(),
         "{:?}",
         report.pages[0].warnings
     );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(
-        svg.contains("data-content-kind=\"function-shading-cell\""),
-        "{svg}"
-    );
+    let picture = function_shading_picture(&svg);
+    let count = |wanted: std::ops::Range<u8>| {
+        picture
+            .pixels()
+            .filter(|pixel| wanted.contains(&pixel.0[0]))
+            .count()
+    };
+    let all = (picture.width() * picture.height()) as usize;
+    assert!(count(0..40) > all / 10, "dark rings");
+    assert!(count(215..255) > all / 10, "light rings");
 }
 
 #[test]

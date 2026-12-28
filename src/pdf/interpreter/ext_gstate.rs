@@ -13,8 +13,9 @@ use crate::pdf::blend::{gray_luminosity_mask_colours, known_pdf_blend_mode, pdf_
 use crate::pdf::codec::soft_mask_transfer_values;
 use crate::pdf::color::components_to_color;
 use crate::pdf::document::page_resource_dicts;
-use crate::pdf::font::build_resource_font_decoders;
+use crate::pdf::font::{build_font_decoder, build_resource_font_decoders};
 use crate::pdf::form::set_paint_opacity;
+use crate::pdf::transfer::Transfer;
 use crate::pdf::{
     GraphicsState, Interpreter, NESTED_CONTENT_COST, PathBuilder, TextState, integer,
     matrix_operands, number, numbers, rectangle_path,
@@ -37,6 +38,7 @@ impl Interpreter<'_, '_> {
 
     pub(in crate::pdf) fn apply_ext_gstate(&mut self, name: &[u8]) -> Result<()> {
         let mut soft_mask = None::<Object>;
+        let mut font = None::<Vec<Object>>;
         for resources in self
             .resources
             .iter()
@@ -122,13 +124,74 @@ impl Interpreter<'_, '_> {
                     self.state.blend_mode = blend;
                 }
             }
+            // /TR2 says the same as /TR and wins over it.
+            if let Some(transfer) = [b"TR2".as_slice(), b"TR"]
+                .into_iter()
+                .find_map(|key| dictionary.get(key).ok())
+            {
+                self.state.transfer = Transfer::of(self.document, transfer).map(Rc::new);
+            }
             soft_mask = dictionary.get(b"SMask").ok().cloned();
+            font = dictionary
+                .get_deref(b"Font", self.document)
+                .and_then(Object::as_array)
+                .ok()
+                .cloned();
             break;
+        }
+        if let Some(font) = font {
+            self.set_font(name, &font);
         }
         if let Some(soft_mask) = soft_mask {
             self.apply_soft_mask(&soft_mask)?;
         }
         Ok(())
+    }
+
+    /// The colour to fill with, after the transfer functions.
+    pub(in crate::pdf) fn shown_fill(&self) -> Paint {
+        self.shown(&self.state.fill)
+    }
+
+    /// The colour to stroke with, after the transfer functions.
+    pub(in crate::pdf) fn shown_stroke(&self) -> Paint {
+        self.shown(&self.state.stroke)
+    }
+
+    pub(in crate::pdf) fn shown(&self, paint: &Paint) -> Paint {
+        match &self.state.transfer {
+            Some(transfer) => transfer.paint(paint),
+            None => paint.clone(),
+        }
+    }
+
+    /// `/Font [font size]`: what `Tf` sets, with the font itself in place of
+    /// its name.
+    fn set_font(&mut self, state_name: &[u8], font: &[Object]) {
+        let Some(dictionary) = font
+            .first()
+            .and_then(|font| self.document.dereference(font).ok())
+            .and_then(|(_, font)| font.as_dict().ok())
+        else {
+            return;
+        };
+        // A resource name cannot hold a zero byte, so this meets no other.
+        let mut key = b"\0gs/".to_vec();
+        key.extend_from_slice(state_name);
+        if !self.fonts.contains_key(&key) {
+            let decoder = build_font_decoder(
+                self.document,
+                state_name,
+                dictionary,
+                self.content_limit,
+                self.page,
+            );
+            self.fonts.insert(key.clone(), decoder);
+        }
+        self.text.font_name = key;
+        let size = number(font.get(1)).unwrap_or(12.0);
+        self.text.font_size = size.abs();
+        self.text.font_size_negative = size < 0.0;
     }
 
     fn apply_soft_mask(&mut self, object: &Object) -> Result<()> {

@@ -136,6 +136,54 @@ pub(super) fn stable_pdf_symbol_fallback<'a>(family: &str, text: &'a str) -> Opt
     }
 }
 
+/// Whether text drawn one glyph at a time can be left to another font. The
+/// letters of joining and stacking scripts change shape with their
+/// neighbours, which a browser cannot do across glyphs that each have their
+/// own place; private characters and controls mean nothing outside the font.
+pub(super) fn needs_embedded_glyphs(text: &str) -> bool {
+    text.chars().any(|character| {
+        character.is_control() && !character.is_whitespace()
+            || matches!(u32::from(character),
+                // Combining marks.
+                0x0300..=0x036F
+                // Hebrew, Arabic, Syriac, Thaana, N'Ko and the scripts of
+                // India and South East Asia, with Tibetan and Burmese.
+                | 0x0590..=0x109F
+                // Khmer and Mongolian.
+                | 0x1780..=0x18AF
+                // Presentation forms.
+                | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFC
+                // Private use.
+                | 0xE000..=0xF8FF | 0xF0000..=0x10FFFF)
+    })
+}
+
+/// Text as a reader's font should show it. A soft hyphen in a PDF is a
+/// hyphen the page shows, and browsers show nothing for it.
+pub(super) fn displayed_text(text: &str) -> Cow<'_, str> {
+    if text.contains('\u{ad}') {
+        Cow::Owned(text.replace('\u{ad}', "-"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// A CSS font list that ends in a generic family, if one is known.
+pub(super) fn with_generic_family(stack: String, generic: Option<&str>) -> String {
+    const GENERIC: [&str; 3] = ["sans-serif", "serif", "monospace"];
+    let last = stack.rsplit(',').next().unwrap_or_default().trim();
+    match generic {
+        Some(generic) if !GENERIC.contains(&last) => {
+            if stack.contains(',') || stack.starts_with('\'') {
+                format!("{stack}, {generic}")
+            } else {
+                format!("'{}', {generic}", stack.replace('\'', ""))
+            }
+        }
+        _ => stack,
+    }
+}
+
 pub(super) fn should_outline_pdf_text(
     requires_outline: bool,
     has_embedded_font: bool,
@@ -244,6 +292,37 @@ fn is_font_style_word(word: &str) -> bool {
 
 pub(super) fn is_browser_font_family(family: &str) -> bool {
     let family = family.to_ascii_lowercase();
+    // A face of the family that a reader does not have under its name, or
+    // that CSS cannot ask for: Arial Narrow drawn as Arial has its letters
+    // run into each other, and Cambria Math has glyphs Cambria has not.
+    const FACES_OF_THEIR_OWN: [&str; 15] = [
+        "narrow",
+        "condensed",
+        "compressed",
+        "extended",
+        "expanded",
+        "black",
+        "heavy",
+        "ultra",
+        "demi",
+        "rounded",
+        "unicode",
+        "math",
+        "inserat",
+        "smallcap",
+        "small cap",
+    ];
+    if FACES_OF_THEIR_OWN.iter().any(|face| family.contains(face))
+        || family
+            .split_whitespace()
+            .any(|word| matches!(word, "cond" | "sc" | "cyr" | "ce" | "greek" | "tur") || word.ends_with("cn"))
+        // Weights that a browser has no other font for. The Japanese system
+        // fonts do come in them.
+        || ["arial", "helvetica", "times", "courier"].iter().any(|known| family.contains(known))
+            && ["medium", "light", "thin"].iter().any(|weight| family.contains(weight))
+    {
+        return false;
+    }
     // "symbol" and "zapfdingbats" are deliberately absent: this list only
     // ever matters for an *embedded* font (`requires_outline` is already
     // false for a non-embedded reference), and an embedded font merely

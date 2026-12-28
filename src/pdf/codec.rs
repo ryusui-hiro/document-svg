@@ -4,13 +4,14 @@
 //! masks with their transfer functions.
 
 use crate::pdf::content::decoded_content;
-use lopdf::content::Content;
+
 use lopdf::{Dictionary, Document, Object, Stream};
 
 use super::color::pdf_color_component_count;
 use super::function::evaluate_pdf_function;
-use super::image::{cmyk_samples_to_rgb, decode_predicted_content};
-use super::{decode_ascii_hex, is_pdf_delimiter, numbers};
+use super::image::cmyk_samples_to_rgb;
+use super::syntax::Syntax;
+use super::{is_pdf_delimiter, numbers};
 use crate::error::{Error, Result};
 use crate::ir::Matrix;
 
@@ -64,21 +65,16 @@ pub(super) struct InlineImageSpec {
     pub(super) dictionary: Dictionary,
 }
 
-/// Parses the key/value pairs between `BI` and `ID` with lopdf's own object
-/// parser, so arrays (`/F [/AHx /Fl]`, `/D [1 0]`, `/CS [/I /RGB 1 <...>]`)
-/// and nested dictionaries (`/DP << ... >>`) come out whole.
+/// Parses the key/value pairs between `BI` and `ID`.
 fn parse_inline_image_dictionary(data: &[u8]) -> Dictionary {
-    let mut wrapped = Vec::with_capacity(data.len() + 32);
+    let mut wrapped = Vec::with_capacity(data.len() + 6);
     wrapped.extend_from_slice(b"<< ");
     wrapped.extend_from_slice(data);
-    wrapped.extend_from_slice(b" >> DocsvgInlineImage");
-    Content::decode(&wrapped)
-        .ok()
-        .and_then(|content| content.operations.into_iter().next())
-        .and_then(|operation| operation.operands.into_iter().next())
-        .and_then(|operand| operand.as_dict().ok().cloned())
-        .map(expand_inline_image_dictionary)
-        .unwrap_or_default()
+    wrapped.extend_from_slice(b" >>");
+    match Syntax::of_content(&wrapped).object() {
+        Some(Object::Dictionary(dictionary)) => expand_inline_image_dictionary(dictionary),
+        _ => Dictionary::new(),
+    }
 }
 
 /// PDF32000 Table 91 and 92: the abbreviated keys, colour-space and filter
@@ -97,9 +93,8 @@ fn expand_inline_image_dictionary(mut dictionary: Dictionary) -> Dictionary {
         (b"L", b"Length"),
     ];
     for (short, long) in keys {
-        if let Some(value) = dictionary.remove(short)
-            && !dictionary.has(long)
-        {
+        // Where both are there, viewers go by the abbreviation.
+        if let Some(value) = dictionary.remove(short) {
             dictionary.set(long, value);
         }
     }
@@ -268,18 +263,13 @@ impl InlineImageSpec {
                     ccitt = true;
                 }
                 "DCTDecode" if last => dct = true,
-                "ASCIIHexDecode" => pixels = decode_ascii_hex(&pixels),
-                "LZWDecode" | "FlateDecode" | "RunLengthDecode" | "ASCII85Decode" => {
-                    let mut dictionary = Dictionary::new();
-                    dictionary.set("Filter", Object::Name(filter.as_bytes().to_vec()));
-                    if let Some(Object::Dictionary(filter_parameters)) = filter_parameters {
-                        dictionary.set("DecodeParms", Object::Dictionary(filter_parameters));
-                    }
-                    pixels = Stream::new(dictionary, pixels)
-                        .decompressed_content_with_limit(content_limit)
-                        .ok()?;
+                name => {
+                    let own = filter_parameters
+                        .as_ref()
+                        .and_then(|parameters| parameters.as_dict().ok());
+                    pixels =
+                        super::filters::undo(name.as_bytes(), own, &pixels, content_limit).ok()?;
                 }
-                _ => return None,
             }
             if pixels.len() > content_limit {
                 return None;
@@ -752,7 +742,7 @@ pub(super) fn image_codec_content(stream: &Stream, content_limit: usize) -> Resu
                 .collect(),
         ),
     );
-    Ok(decoded_content(&leading, content_limit)?)
+    decoded_content(&leading, content_limit)
 }
 
 pub(super) fn decode_pdf_jpeg_content(
@@ -898,7 +888,7 @@ pub(super) fn decode_soft_mask_content(
         .ok_or_else(|| Error::InvalidInput("cannot decode PDF JBIG2 mask".into()));
     }
     if !filters.iter().any(|filter| *filter == b"DCTDecode") {
-        return decode_predicted_content(document, mask, content_limit);
+        return decoded_content(mask, content_limit);
     }
     let content = image_codec_content(mask, content_limit)?;
     if content.len() > content_limit {

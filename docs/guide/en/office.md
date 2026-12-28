@@ -40,7 +40,7 @@ Each page is drawn from its own content: paths, text, images, clipping, transpar
 - **Large files.** `-j 4` (`jobs` in the bindings) draws up to four pages at once. Pages still come out in order.
 - **Exact glyph shapes.** `--outline-embedded-pdf-text` draws text in embedded fonts as outlines. The page then looks exactly like the PDF on any machine, but the text can no longer be selected.
 - **Forms.** Filled fields are shown as they would print. Password fields are masked. Nothing is submitted and no script runs.
-- **Password-protected files** that need a password to open are rejected with an error; docsvg does not try to get around access controls. Encrypted files that open without one are converted, including those that leave pages and text unencrypted, as Acrobat's "encrypt only attachments" option does.
+- **Password-protected files** that need a password to open are converted when you give it with `--password` (`password` in the Rust `ConvertOptions`), and rejected with an error otherwise; docsvg does not guess passwords or try to get around access controls. A password on a command line can be seen by other users of the same machine while the command runs. Encrypted files that open without one are converted, including those that leave pages and text unencrypted, as Acrobat's "encrypt only attachments" option does.
 - **Damaged files.** A file whose cross-reference table is missing, unreadable or points at the wrong bytes is rebuilt by scanning it for objects, and the page warnings say so. A stream whose recorded length is wrong, or that has no `endstream`, is read up to where it really ends, as PDF viewers read it, with a warning. A broken part of a page, such as an unreadable stretch of content or a form that draws itself, is left out with a warning and the rest of the page is drawn.
 - **Limits.** A page draws at most 10 million content operations (nested forms and Type3 glyphs included) and 2 million bytes of text, and content nested more than 32 levels deep is skipped; each is named in a page warning. A document that would draw more than 10 million elements, or run 100 million operations, in all stops with an error, so a small hostile file cannot run for hours or fill a disk.
 - **Scanned PDFs** come out as the page images they contain, including the JBIG2 and CCITT fax compression scanners use. docsvg does not run OCR, so there is no text layer to search. A scan's invisible OCR text, if it has one, stays invisible and selectable.
@@ -129,7 +129,7 @@ Every page in the report has a `warnings` list. Office files usually produce few
 > **Formulas are not recalculated.** An Excel cell shows the value Excel saved with the file.
 
 > [!WARNING]
-> **Password-protected files are rejected.** A PDF that needs a password to open, and an encrypted `.doc` or `.ppt`, fail with an error.
+> **Password-protected files are rejected.** A PDF that needs a password to open fails with an error unless you give the password with `--password`. An encrypted `.doc` or `.ppt` always fails.
 
 > [!WARNING]
 > **Scanned PDFs have no text layer.** docsvg does not run OCR, so the page images cannot be searched.

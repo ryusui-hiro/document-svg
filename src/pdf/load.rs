@@ -10,6 +10,8 @@ use std::path::Path;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use super::is_pdf_delimiter;
+use super::owner_password::user_password_from_owners;
+use super::salvage::{add_missing_objects, has_references, salvage};
 #[cfg(test)]
 use crate::convert::read_limited_file;
 use crate::error::{Error, Result};
@@ -34,17 +36,107 @@ pub(super) fn load_document(
     max_input_bytes: u64,
 ) -> Result<(Document, Vec<String>)> {
     let bytes = read_limited_file(path, max_input_bytes, "PDF input")?;
-    load_document_bytes(&bytes, max_stream_bytes, max_input_bytes)
+    load_document_bytes(&bytes, "", max_stream_bytes, max_input_bytes)
 }
 
+/// Loads a PDF with the password the caller gives, which is empty for a file
+/// that opens without one.
 pub(super) fn load_document_bytes(
     bytes: &[u8],
+    password: &str,
     max_stream_bytes: u64,
     max_input_bytes: u64,
 ) -> Result<(Document, Vec<String>)> {
-    let (mut document, warnings) = load_repaired(bytes, max_stream_bytes, max_input_bytes)?;
+    let mut loaded = load_repaired(bytes, password, max_stream_bytes, max_input_bytes);
+    let users = loaded
+        .as_ref()
+        .ok()
+        .and_then(|(document, _)| users_password(bytes, document, password));
+    if let Some(users) = &users {
+        loaded = load_repaired(bytes, users, max_stream_bytes, max_input_bytes);
+    }
+    let password = users.as_deref().unwrap_or(password);
+    let unreadable = match &loaded {
+        Ok((document, _)) => {
+            document.get_pages().is_empty()
+                || document.was_encrypted()
+                    && encryption_dictionary(bytes, document)
+                        .is_some_and(|dictionary| has_references(&dictionary))
+        }
+        Err(Error::LimitExceeded(_)) => false,
+        Err(_) => true,
+    };
+    let salvaged = unreadable
+        .then(|| {
+            let limit = usize::try_from(max_stream_bytes).unwrap_or(usize::MAX);
+            salvage(bytes, password, limit)
+        })
+        .flatten()
+        .map(|document| {
+            let note = "PDF structure is damaged; the document was put together from the objects found in the file";
+            (document, vec![note.to_owned()])
+        });
+    let (mut document, warnings) = match salvaged {
+        Some(salvaged) => salvaged,
+        None => loaded?,
+    };
+    resolve_plain_references(&mut document);
     resolve_stream_filters(&mut document);
     Ok((document, warnings))
+}
+
+/// Put numbers, names and truth values, and short arrays of them, in place
+/// of references to them. The standard allows a reference anywhere a value
+/// may stand, and some writers use one for a width in the middle of an array
+/// of them.
+fn resolve_plain_references(document: &mut Document) {
+    const LONGEST_ARRAY: usize = 64;
+    let single = |object: &Object| {
+        matches!(
+            object,
+            Object::Integer(_) | Object::Real(_) | Object::Name(_) | Object::Boolean(_)
+        )
+    };
+    replace_references(document, single);
+    replace_references(document, |object| {
+        object.as_array().is_ok_and(|items| {
+            items.len() <= LONGEST_ARRAY
+                && items
+                    .iter()
+                    .all(|item| single(item) || matches!(item, Object::Reference(_)))
+        })
+    });
+}
+
+/// Put every object that `chosen` picks in place of the references to it.
+fn replace_references(document: &mut Document, chosen: impl Fn(&Object) -> bool) {
+    let plain = document
+        .objects
+        .iter()
+        .filter(|(_, object)| chosen(object))
+        .map(|(id, object)| (*id, object.clone()))
+        .collect::<HashMap<_, _>>();
+    if plain.is_empty() {
+        return;
+    }
+    let mut waiting = document.objects.values_mut().collect::<Vec<_>>();
+    while let Some(object) = waiting.pop() {
+        match object {
+            Object::Reference(id) => {
+                if let Some(value) = plain.get(id) {
+                    *object = value.clone();
+                }
+            }
+            Object::Array(items) => waiting.extend(items),
+            Object::Dictionary(dictionary) => {
+                waiting.extend(dictionary.iter_mut().map(|(_, value)| value));
+            }
+            Object::Stream(stream) => {
+                waiting.extend(stream.dict.iter_mut().map(|(_, value)| value));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Put the filters of streams and their parameters in place of references to
@@ -91,6 +183,7 @@ fn resolve_stream_filters(document: &mut Document) {
 
 fn load_repaired(
     bytes: &[u8],
+    password: &str,
     max_stream_bytes: u64,
     max_input_bytes: u64,
 ) -> Result<(Document, Vec<String>)> {
@@ -101,6 +194,7 @@ fn load_repaired(
     }
     let options = lopdf::LoadOptions {
         max_decompressed_size: usize::try_from(max_stream_bytes).ok(),
+        password: (!password.is_empty()).then(|| password.to_owned()),
         ..Default::default()
     };
     let (mut document, warning, loaded_bytes) =
@@ -126,12 +220,16 @@ fn load_repaired(
     if contains_pdf_name(loaded_bytes, b"Encrypt") {
         return Ok((document, warnings));
     }
-    let Some((repaired, count)) = repair_stream_lengths(loaded_bytes, &document) else {
+    let repaired =
+        repair_stream_lengths(loaded_bytes, &document).and_then(|(repaired_bytes, count)| {
+            let repaired = Document::load_mem_with_options(&repaired_bytes, options).ok()?;
+            Some((repaired, repaired_bytes, count))
+        });
+    let Some((mut repaired, repaired_bytes, count)) = repaired else {
+        add_missing_objects(loaded_bytes, &mut document);
         return Ok((document, warnings));
     };
-    let Ok(repaired) = Document::load_mem_with_options(&repaired, options) else {
-        return Ok((document, warnings));
-    };
+    add_missing_objects(&repaired_bytes, &mut repaired);
     let note = format!(
         "PDF has {count} stream{} whose /Length does not match its data; {} read up to endstream",
         if count == 1 { "" } else { "s" },
@@ -278,7 +376,9 @@ fn undo_identity_crypt_filters(
     if let Ok(id) = document.trailer.get(b"ID") {
         keyed.trailer.set("ID", id.clone());
     }
-    let Ok(state) = lopdf::EncryptionState::decode(&keyed, "") else {
+    let Ok(state) =
+        lopdf::EncryptionState::decode(&keyed, options.password.as_deref().unwrap_or(""))
+    else {
         return;
     };
     // Only objects read directly from the file went through the decryption
@@ -466,6 +566,23 @@ fn parse_standalone_object(object: &[u8]) -> Option<Object> {
             .as_bytes(),
     );
     Document::load_mem(&file).ok()?.objects.remove(&(1, 0))
+}
+
+/// The user password of a file that was opened with its owner's, where the
+/// file has to be read again with that one.
+fn users_password(bytes: &[u8], document: &Document, password: &str) -> Option<String> {
+    if password.is_empty() || !document.was_encrypted() {
+        return None;
+    }
+    let mut keyed = Document::with_version("1.7");
+    let dictionary = keyed.add_object(encryption_dictionary(bytes, document)?);
+    keyed.trailer.set("Encrypt", Object::Reference(dictionary));
+    if let Ok(id) = document.trailer.get(b"ID") {
+        keyed
+            .trailer
+            .set("ID", document.dereference(id).ok()?.1.clone());
+    }
+    user_password_from_owners(&keyed, password)
 }
 
 /// Read the /Encrypt dictionary of an encrypted file that lopdf has already

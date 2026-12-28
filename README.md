@@ -401,8 +401,8 @@ and a comment lists how many pages and warnings each one has. More in the
 
 - Files are never uploaded, and macros, scripts and external links are never
   run or fetched.
-- A PDF that needs a password to open is refused, not cracked. A PDF whose only
-  restriction is an owner password (such as "no printing") opens as it would in
+- A PDF that needs a password to open is refused unless you give its password
+  (`--password`); it is never guessed. A PDF whose only restriction is an owner password (such as "no printing") opens as it would in
   any viewer; those flags are not enforced.
 - Input size, archive contents and page count have limits. Don't raise them
   just to push a difficult file through.

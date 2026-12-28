@@ -3520,5 +3520,12 @@ fn a_wave_is_not_taken_for_a_plain_colour() {
         "",
         "",
     ));
-    assert!(converted.svg.matches("pdf-function-cell").count() > 100);
+    // The wave needs more cells than are drawn as shapes: it is a picture.
+    let picture = first_png(&converted.svg).to_luma8();
+    let (dark, light) = picture
+        .pixels()
+        .fold((u8::MAX, u8::MIN), |(low, high), pixel| {
+            (low.min(pixel.0[0]), high.max(pixel.0[0]))
+        });
+    assert!(dark < 20 && light > 235, "{dark}..{light}");
 }

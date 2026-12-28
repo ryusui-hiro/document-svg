@@ -46,6 +46,7 @@ docsvg formats "visio" --lang ja
 | `--stencils shapes.xml` | A draw.io diagram uses a custom shape library. Without the library, such shapes are drawn as labelled boxes. |
 | `--embed-drawio-source` | You want to open the SVG in draw.io again as an editable diagram. |
 | `--outline-embedded-pdf-text` | A PDF's embedded fonts must look exactly right and the text need not be selectable. Check that the font license allows this. |
+| `--password PASSWORD` | A PDF needs a password to open. Other users of the same machine can see the command line while it runs. |
 
 The safety limits (`--max-input-mib`, `--max-entry-mib`, `--max-xml-events`) stop oversized or hostile files. Lower them for untrusted uploads; do not raise them just to push one difficult file through.
 

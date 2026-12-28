@@ -4,15 +4,17 @@
 //! XObjects go on to `image.rs`.
 
 use crate::pdf::content::decoded_content;
-use lopdf::{Object, ObjectId, Stream};
+use lopdf::{Dictionary, Object, ObjectId, Stream};
 
 use crate::error::Result;
-use crate::ir::{IDENTITY, Node, SourceMeta, compose};
+use crate::ir::{IDENTITY, Node, SourceMeta, compose, transform_point};
 use crate::pdf::blend::{apply_path_knockout_masks, children_are_opaque_normal};
 use crate::pdf::document::page_resource_dicts;
 use crate::pdf::font::build_resource_font_decoders;
 use crate::pdf::form::set_paint_opacity;
-use crate::pdf::{Interpreter, NESTED_CONTENT_COST, matrix_operands, numbers, rectangle_path};
+use crate::pdf::{
+    Interpreter, NESTED_CONTENT_COST, inverse_matrix, matrix_operands, numbers, rectangle_path,
+};
 
 impl Interpreter<'_, '_> {
     pub(in crate::pdf) fn draw_xobject(&mut self, name: &[u8], depth: usize) -> Result<()> {
@@ -75,6 +77,9 @@ impl Interpreter<'_, '_> {
                 set_paint_opacity(&mut self.state.fill, 1.0);
                 set_paint_opacity(&mut self.state.stroke, 1.0);
             }
+            if group.is_none() {
+                self.clip_to_form_box(&stream.dict);
+            }
             let form_resources = stream
                 .dict
                 .get_deref(b"Resources", self.document)
@@ -116,7 +121,12 @@ impl Interpreter<'_, '_> {
             let outer_stack = std::mem::take(&mut self.stack);
             let outer_unsaved = std::mem::take(&mut self.unsaved_states);
             let outer_text = self.text.saved_parameters();
+            // A path or a clip the form starts and never paints ends with it.
+            let previous_path = std::mem::take(&mut self.path);
+            let previous_clip_rule = self.pending_clip_rule.take();
             let interpret_result = self.interpret_content(&content, depth + 1);
+            self.path = previous_path;
+            self.pending_clip_rule = previous_clip_rule;
             self.stack = outer_stack;
             self.unsaved_states = outer_unsaved;
             self.text.restore_parameters(outer_text);
@@ -232,5 +242,43 @@ impl Interpreter<'_, '_> {
             }
         }
         None
+    }
+
+    /// Clips what follows to the `/BBox` of a form (ISO 32000-1 8.10.1). A
+    /// box with the whole page in it needs no clip.
+    pub(super) fn clip_to_form_box(&mut self, dictionary: &Dictionary) {
+        let Some(bbox) = dictionary
+            .get(b"BBox")
+            .and_then(Object::as_array)
+            .ok()
+            .map(|values| numbers(values, 4))
+            .filter(|values| values.len() == 4)
+        else {
+            return;
+        };
+        let transform = compose(self.page_matrix, self.state.ctm);
+        if let Some(inverse) = inverse_matrix(transform) {
+            let (left, right) = (bbox[0].min(bbox[2]), bbox[0].max(bbox[2]));
+            let (bottom, top) = (bbox[1].min(bbox[3]), bbox[1].max(bbox[3]));
+            let (width, height) = (self.page.width, self.page.height);
+            let inside = [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)]
+                .into_iter()
+                .map(|(x, y)| transform_point(inverse, x, y))
+                .all(|(x, y)| x >= left && x <= right && y >= bottom && y <= top);
+            if inside {
+                return;
+            }
+        }
+        self.clip_counter += 1;
+        let id = format!("pdf-clip-{}-{}", self.page.number, self.clip_counter);
+        self.page.clips.push(crate::ir::ClipPath {
+            id: id.clone(),
+            d: rectangle_path(bbox[0], bbox[1], bbox[2] - bbox[0], bbox[3] - bbox[1]),
+            transform,
+            fill_rule: "nonzero".into(),
+            parent_id: self.state.clip_id.take(),
+            additional_paths: Vec::new(),
+        });
+        self.state.clip_id = Some(id);
     }
 }

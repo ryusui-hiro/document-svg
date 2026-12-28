@@ -6137,6 +6137,9 @@ pub struct ConvertOptions {
     /// substitute-font text. This improves fidelity but requires the caller to
     /// verify the source font's outline/embedding rights.
     pub outline_embedded_pdf_text: bool,
+    /// The password of an encrypted PDF: the one that opens it or the one of
+    /// its owner. A PDF that opens without a password needs none here.
+    pub password: Option<String>,
     /// draw.io shape libraries to draw `shape=mxgraph.<library>.<name>` with.
     ///
     /// Each entry is a stencil XML file or a directory of them, as shipped in
@@ -6184,6 +6187,7 @@ impl Default for ConvertOptions {
             precision: 5,
             jobs: 1,
             outline_embedded_pdf_text: false,
+            password: None,
             stencil_paths: Vec::new(),
             embed_drawio_source: false,
             raster_tones: 8,
