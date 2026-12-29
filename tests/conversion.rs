@@ -27363,10 +27363,7 @@ fn lays_out_docx_exact_line_spacing_and_tab_stops() {
     assert!((x - (72.0 + 360.0)).abs() < 0.01, "{x}");
     assert!(tag.contains("text-anchor=\"end\""), "{tag}");
     assert!((label_y - value_y).abs() < 0.01);
-    assert!(
-        (label_y - (96.0 + 12.0 * 0.8)).abs() < 0.05,
-        "{label_y}"
-    );
+    assert!((label_y - (96.0 + 12.0 * 0.8)).abs() < 0.05, "{label_y}");
 }
 
 #[test]
