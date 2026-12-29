@@ -36,6 +36,8 @@ pub(super) struct Run {
     pub(super) capitals: Option<String>,
     /// `baseline`: how far the run is raised, as a share of its size.
     pub(super) raised: f64,
+    /// `spc`: points added after each character.
+    pub(super) spacing: Option<f64>,
     pub(super) highlight: Option<Paint>,
 }
 
@@ -56,6 +58,7 @@ impl Default for Run {
             symbol_font: None,
             capitals: None,
             raised: 0.0,
+            spacing: None,
             highlight: None,
         }
     }
@@ -138,6 +141,8 @@ impl Line {
 #[derive(Clone, Debug)]
 struct StyledRun {
     run: TextRun,
+    /// Points added after each character.
+    spacing: f64,
     highlight: Option<Paint>,
     width: f64,
 }
@@ -427,6 +432,7 @@ fn style_run(
     }
     let styled = |run: TextRun| StyledRun {
         run,
+        spacing: source.spacing.or(style.letter_spacing).unwrap_or(0.0),
         highlight: source.highlight.clone(),
         width: 0.0,
     };
@@ -649,7 +655,7 @@ impl<'a> Wrapper<'a> {
                         let glyph = Glyph {
                             character,
                             run,
-                            width: source.run.font_size * self.metrics[run].advance(character),
+                            width: advance(source, self.metrics[run], character),
                         };
                         if character.is_whitespace() && character != '\u{3000}' {
                             self.place_word(&mut word);
@@ -859,6 +865,7 @@ fn merge_runs(runs: Vec<StyledRun>) -> Vec<StyledRun> {
     for next in runs {
         if let Some(last) = merged.last_mut()
             && last.highlight == next.highlight
+            && (last.spacing - next.spacing).abs() < 1e-9
             && last.run.font_family == next.run.font_family
             && (last.run.font_size - next.run.font_size).abs() < 1e-9
             && last.run.bold == next.run.bold
@@ -953,31 +960,38 @@ pub(super) fn draw_text(
                     continue;
                 }
                 let mut at = start + offset + shift_x;
-                let mut runs = runs
-                    .into_iter()
-                    .map(|StyledRun { mut run, width, .. }| {
-                        let size = run.font_size;
-                        place_gradient(&mut run.fill, [at, y - size * 0.9, width, size * 1.15]);
-                        at += width;
-                        run
-                    })
-                    .collect::<Vec<_>>();
+                let mut runs = runs;
+                for StyledRun { run, width, .. } in &mut runs {
+                    let size = run.font_size;
+                    place_gradient(&mut run.fill, [at, y - size * 0.9, *width, size * 1.15]);
+                    at += *width;
+                }
                 if frame.upright {
                     for run in &mut runs {
-                        run.target_advance = None;
+                        run.run.target_advance = None;
                     }
                 }
-                let (x, anchor) = if tabbed {
-                    (start + offset, TextAnchor::Start)
-                } else if let Some(spread) = paragraph
+                let spaced = runs.iter().any(|run| run.spacing != 0.0);
+                let spread = paragraph
                     .spread
-                    .filter(|spread| *spread == Spread::Distributed || line.runs_on)
-                {
+                    .filter(|spread| *spread == Spread::Distributed || line.runs_on);
+                let (x, anchor) = if let Some(spread) = spread.filter(|_| !tabbed) {
                     distribute(&mut runs, line_left + shift_x, right + shift_x, spread);
                     (line_left, TextAnchor::Start)
+                } else if spaced {
+                    place_characters(
+                        &mut runs,
+                        start + offset + shift_x,
+                        0.0,
+                        Spread::Distributed,
+                    );
+                    (start + offset, TextAnchor::Start)
+                } else if tabbed {
+                    (start + offset, TextAnchor::Start)
                 } else {
                     (x, paragraph.anchor)
                 };
+                let runs = runs.into_iter().map(|run| run.run).collect();
                 counter += 1;
                 let id = format!("{}-text-{}-{counter}", frame.id, paragraph.index + 1);
                 let node = node(id, x, runs, anchor, frame.kind);
@@ -1021,50 +1035,67 @@ fn place_gradient(paint: &mut Paint, [x, y, width, height]: [f64; 4]) {
 ///
 /// `algn="just"` widens only the spaces, and the joints between characters of
 /// scripts that are written without them.
-fn distribute(runs: &mut [TextRun], left: f64, right: f64, spread: Spread) {
-    let advances = runs
+fn distribute(runs: &mut [StyledRun], left: f64, right: f64, spread: Spread) {
+    let count = joints(runs, spread).filter(|joint| *joint).count();
+    let natural = runs.iter().map(|run| run.width).sum::<f64>();
+    let gap = if count == 0 || natural >= right - left {
+        0.0
+    } else {
+        #[allow(clippy::cast_precision_loss)]
+        let gap = (right - left - natural) / count as f64;
+        gap
+    };
+    if gap > 0.0 || runs.iter().any(|run| run.spacing != 0.0) {
+        place_characters(runs, left, gap, spread);
+    }
+}
+
+/// For each character of a line, whether the one after it can be moved away.
+fn joints(runs: &[StyledRun], spread: Spread) -> impl Iterator<Item = bool> + use<> {
+    let characters = runs
         .iter()
-        .map(|run| {
-            let metrics = metrics_of(run);
-            run.text
-                .chars()
-                .map(|character| run.font_size * metrics.advance(character))
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|run| run.run.text.chars())
         .collect::<Vec<_>>();
-    let mut characters = runs.iter().flat_map(|run| run.text.chars()).peekable();
-    let mut joints = Vec::new();
-    while let Some(character) = characters.next() {
-        joints.push(match characters.peek() {
-            None => false,
-            Some(_) if spread == Spread::Distributed => true,
-            Some(next) => character == ' ' || (*next != ' ' && breaks_between(character, *next)),
-        });
-    }
-    let count = joints.iter().filter(|joint| **joint).count();
-    let natural = advances.iter().flatten().sum::<f64>();
-    if count == 0 || natural >= right - left {
-        return;
-    }
-    #[allow(clippy::cast_precision_loss)]
-    let gap = (right - left - natural) / count as f64;
-    let mut joints = joints.into_iter();
-    let mut x = left;
-    for (run, advances) in runs.iter_mut().zip(advances) {
-        run.target_advance = None;
-        run.glyph_x_offsets = advances
-            .into_iter()
-            .map(|advance| {
+    (0..characters.len()).map(move |at| match characters.get(at + 1) {
+        None => false,
+        Some(_) if spread == Spread::Distributed => true,
+        Some(next) => {
+            characters[at] == ' ' || (*next != ' ' && breaks_between(characters[at], *next))
+        }
+    })
+}
+
+/// Gives each character of a line that starts at `x` a place of its own,
+/// `gap` further from the one before it than it would be, where the text is
+/// spread.
+fn place_characters(runs: &mut [StyledRun], mut x: f64, gap: f64, spread: Spread) {
+    let mut joints = joints(runs, spread);
+    for run in runs {
+        let metrics = metrics_of(&run.run);
+        run.run.target_advance = None;
+        run.run.glyph_x_offsets = run
+            .run
+            .text
+            .chars()
+            .map(|character| {
                 let origin = x;
-                x += advance
-                    + if joints.next() == Some(true) {
-                        gap
-                    } else {
-                        0.0
-                    };
+                x += advance(run, metrics, character);
+                if joints.next() == Some(true) {
+                    x += gap;
+                }
                 origin
             })
             .collect();
+    }
+}
+
+/// How far a character moves the one after it.
+fn advance(run: &StyledRun, metrics: FontMetrics, character: char) -> f64 {
+    let natural = run.run.font_size * metrics.advance(character);
+    if natural <= 0.0 {
+        0.0
+    } else {
+        (natural + run.spacing).max(0.0)
     }
 }
 

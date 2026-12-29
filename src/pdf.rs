@@ -31,6 +31,8 @@ mod function;
 mod image;
 mod interpreter;
 mod japan1;
+#[cfg(not(target_arch = "wasm32"))]
+mod jpx;
 pub(crate) mod labels;
 mod load;
 mod mesh;

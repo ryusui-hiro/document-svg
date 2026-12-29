@@ -10,6 +10,8 @@ use lopdf::{Dictionary, Document, Object, Stream};
 use super::color::pdf_color_component_count;
 use super::function::evaluate_pdf_function;
 use super::image::{cmyk_samples_to_rgb, decode_predicted_content};
+#[cfg(not(target_arch = "wasm32"))]
+use super::jpx::decode_jpx;
 use super::{decode_ascii_hex, is_pdf_delimiter, numbers};
 use crate::error::{Error, Result};
 use crate::ir::Matrix;
@@ -896,6 +898,33 @@ pub(super) fn decode_soft_mask_content(
             content_limit,
         )
         .ok_or_else(|| Error::InvalidInput("cannot decode PDF JBIG2 mask".into()));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if filters.iter().any(|filter| *filter == b"JPXDecode") {
+        let image = decode_jpx(
+            &image_codec_content(mask, content_limit)?,
+            content_limit,
+            false,
+        )?
+        .ok_or_else(|| Error::InvalidInput("cannot decode PDF JPX mask".into()))?;
+        let alpha = image.bytes(0);
+        if (image.width, image.height) == (expected_width, expected_height) {
+            return Ok(alpha);
+        }
+        // The size that counts is the file's; the caller goes by the
+        // dictionary's.
+        if expected_width.saturating_mul(expected_height) > content_limit {
+            return Err(Error::LimitExceeded(format!(
+                "PDF JPX mask exceeds {content_limit} bytes"
+            )));
+        }
+        return Ok((0..expected_height)
+            .flat_map(|row| {
+                let start = row * image.height / expected_height * image.width;
+                let alpha = &alpha[start..start + image.width];
+                (0..expected_width).map(|column| alpha[column * alpha.len() / expected_width])
+            })
+            .collect());
     }
     if !filters.iter().any(|filter| *filter == b"DCTDecode") {
         return decode_predicted_content(document, mask, content_limit);

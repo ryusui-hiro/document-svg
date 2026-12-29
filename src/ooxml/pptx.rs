@@ -1120,6 +1120,7 @@ struct LevelOverride {
     bullet_color: Option<Paint>,
     bullet_size: Option<BulletSize>,
     spacing: ParagraphSpacing,
+    letter_spacing: Option<f64>,
 }
 
 impl LevelOverride {
@@ -1171,6 +1172,7 @@ impl LevelOverride {
             self.bullet_color.clone_from(&base.bullet_color);
         }
         self.spacing = self.spacing.or(base.spacing);
+        self.letter_spacing = self.letter_spacing.or(base.letter_spacing);
     }
 
     fn apply_to(&self, style: &mut PptxTextStyle) {
@@ -1221,6 +1223,7 @@ impl LevelOverride {
             style.bullet_color.clone_from(&self.bullet_color);
         }
         style.spacing = self.spacing.or(style.spacing);
+        style.letter_spacing = self.letter_spacing.or(style.letter_spacing);
     }
 }
 
@@ -1408,6 +1411,7 @@ struct PptxTextStyle {
     bullet_color: Option<Paint>,
     bullet_size: Option<BulletSize>,
     spacing: ParagraphSpacing,
+    letter_spacing: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2846,6 +2850,7 @@ fn apply_start(
                 if let Some(capitals) = attribute(start, b"cap") {
                     run.capitals = Some(capitals);
                 }
+                run.spacing = letter_spacing(start).or(run.spacing);
                 if let Some(raised) = attribute(start, b"baseline") {
                     run.raised =
                         parse_i64(Some(raised), 0).clamp(-100_000, 100_000) as f64 / 100_000.0;
@@ -3455,6 +3460,18 @@ impl BulletSize {
     }
 }
 
+/// `spc` of `<a:rPr>` or `<a:defRPr>`: points added after each character.
+/// It is in hundredths of a point, or has its unit with it.
+fn letter_spacing(start: &quick_xml::events::BytesStart<'_>) -> Option<f64> {
+    let value = attribute(start, b"spc")?;
+    let points = match value.parse::<f64>() {
+        Ok(hundredths) => hundredths / 100.0,
+        Err(_) => value.strip_suffix("pt")?.trim().parse::<f64>().ok()?,
+    };
+    // The range of ST_TextPoint.
+    points.is_finite().then(|| points.clamp(-4_000.0, 4_000.0))
+}
+
 /// `<a:buAutoNum type startAt>`.
 fn auto_number(start: &quick_xml::events::BytesStart<'_>) -> Bullet {
     Bullet::Number {
@@ -3526,6 +3543,7 @@ fn apply_list_style_event(
                 style.italic = Some(italic == "1" || italic == "true");
             }
             style.capitals = attribute(start, b"cap").or(style.capitals.take());
+            style.letter_spacing = letter_spacing(start).or(style.letter_spacing);
         }
         _ => {
             let paint = if stack.iter().any(|item| item == "buClr") {

@@ -33,32 +33,85 @@ pub(super) fn decode_ascii_hex(input: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// The data of a stream with its filters undone. lopdf has no decoder for
-/// `ASCIIHexDecode`, so a leading one is undone here first.
-pub(super) fn decoded_content(stream: &Stream, limit: usize) -> lopdf::Result<Vec<u8>> {
-    let filters = stream.filters().unwrap_or_default();
-    if filters.first() != Some(&b"ASCIIHexDecode".as_slice()) {
-        return stream.decompressed_content_with_limit(limit);
-    }
-    let content = decode_ascii_hex(&stream.content);
-    if filters.len() == 1 {
-        return Ok(content);
-    }
-    let mut rest = stream.clone();
-    let names = filters[1..]
-        .iter()
-        .map(|filter| Object::Name(filter.to_vec()))
-        .collect();
-    rest.dict.set("Filter", Object::Array(names));
-    for key in [b"DecodeParms".as_slice(), b"DP"] {
-        if let Ok(Object::Array(parameters)) = rest.dict.get_mut(key)
-            && !parameters.is_empty()
-        {
-            parameters.remove(0);
+/// Decodes `RunLengthDecode` (PDF32000 §7.4.5): a length byte under 128 is
+/// followed by that many bytes and one more to copy, one over 128 by a byte to
+/// repeat 257 minus it times, and 128 ends the data. `None` is more than
+/// `limit` bytes.
+fn decode_run_lengths(input: &[u8], limit: usize) -> Option<Vec<u8>> {
+    let mut output = Vec::new();
+    let mut position = 0;
+    while let Some(&length) = input.get(position) {
+        let length = usize::from(length);
+        position += 1;
+        if length < 128 {
+            let end = (position + length + 1).min(input.len());
+            output.extend_from_slice(&input[position..end]);
+            position = end;
+        } else if length > 128 {
+            let Some(&byte) = input.get(position) else {
+                break;
+            };
+            output.resize(output.len() + 257 - length, byte);
+            position += 1;
+        } else {
+            break;
+        }
+        if output.len() > limit {
+            return None;
         }
     }
-    rest.content = content;
-    rest.decompressed_content_with_limit(limit)
+    Some(output)
+}
+
+/// The data of a stream with its filters undone. lopdf has no decoder for
+/// `ASCIIHexDecode` and `RunLengthDecode`, which are undone here, between
+/// the filters it has one for.
+pub(super) fn decoded_content(stream: &Stream, limit: usize) -> lopdf::Result<Vec<u8>> {
+    let is_own = |filter: &[u8]| matches!(filter, b"ASCIIHexDecode" | b"RunLengthDecode");
+    let filters = stream.filters().unwrap_or_default();
+    if !filters.iter().any(|filter| is_own(filter)) {
+        return stream.decompressed_content_with_limit(limit);
+    }
+    let parameters = [b"DecodeParms".as_slice(), b"DP"]
+        .into_iter()
+        .find_map(|key| stream.dict.get(key).ok());
+    let mut content = stream.content.clone();
+    let mut from = 0;
+    while from < filters.len() {
+        if is_own(filters[from]) {
+            let decoded = if filters[from] == b"ASCIIHexDecode" {
+                Some(decode_ascii_hex(&content)).filter(|content| content.len() <= limit)
+            } else {
+                decode_run_lengths(&content, limit)
+            };
+            content = decoded.ok_or(lopdf::DecompressError::MemoryLimitExceeded { limit })?;
+            from += 1;
+            continue;
+        }
+        let to = filters[from..]
+            .iter()
+            .position(|filter| is_own(filter))
+            .map_or(filters.len(), |length| from + length);
+        let mut part = Stream::new(lopdf::Dictionary::new(), content);
+        part.dict.set(
+            "Filter",
+            filters[from..to]
+                .iter()
+                .map(|filter| Object::Name(filter.to_vec()))
+                .collect::<Vec<_>>(),
+        );
+        match parameters {
+            Some(Object::Array(values)) => {
+                let values = values.get(from..to.min(values.len())).unwrap_or_default();
+                part.dict.set("DecodeParms", values.to_vec());
+            }
+            Some(value) => part.dict.set("DecodeParms", value.clone()),
+            None => {}
+        }
+        content = part.decompressed_content_with_limit(limit)?;
+        from = to;
+    }
+    Ok(content)
 }
 
 /// Decodes a stream the same way `Document::get_page_content_with_limit`
@@ -74,7 +127,7 @@ fn decode_stream_leniently(
     remaining: usize,
     content_limit: usize,
 ) -> Result<Vec<u8>> {
-    match stream.decompressed_content_with_limit(remaining) {
+    match decoded_content(stream, remaining) {
         Ok(data) => Ok(data),
         Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded { .. })) => {
             Err(Error::LimitExceeded(format!(
@@ -92,14 +145,9 @@ fn decode_stream_leniently(
     }
 }
 
-/// Like `Document::get_page_content_with_limit`, but also decodes an
-/// `ASCIIHexDecode`-filtered content stream ourselves. lopdf's own stream
-/// decoder only implements `FlateDecode`/`LZWDecode`/`ASCII85Decode`, and on
-/// any other filter it silently falls back to the RAW, still-encoded stream
-/// bytes rather than propagating an error -- so an ASCIIHexDecode content
-/// stream's literal hex-digit text would otherwise be fed straight into the
-/// content-operator tokenizer as garbage. We peel a leading ASCIIHexDecode
-/// layer off ourselves and let lopdf decode whatever filters remain.
+/// Like `Document::get_page_content_with_limit`, but also decodes content
+/// streams filtered with `ASCIIHexDecode` or `RunLengthDecode`, which lopdf
+/// would hand on still encoded, to be read as garbage operators.
 pub(super) fn page_content_with_limit(
     document: &Document,
     page_id: ObjectId,
@@ -111,33 +159,7 @@ pub(super) fn page_content_with_limit(
             continue;
         };
         let remaining = content_limit.saturating_sub(content.len());
-        let filters = stream.filters().unwrap_or_default();
-        let data = if filters.first() == Some(&b"ASCIIHexDecode".as_slice()) {
-            let decoded = decode_ascii_hex(&stream.content);
-            if filters.len() == 1 {
-                if decoded.len() > remaining {
-                    return Err(Error::LimitExceeded(format!(
-                        "PDF page content stream exceeds {content_limit} bytes"
-                    )));
-                }
-                decoded
-            } else {
-                let mut rest = stream.clone();
-                rest.dict.set(
-                    "Filter",
-                    Object::Array(
-                        filters[1..]
-                            .iter()
-                            .map(|filter| Object::Name(filter.to_vec()))
-                            .collect(),
-                    ),
-                );
-                rest.content = decoded;
-                decode_stream_leniently(&rest, remaining, content_limit)?
-            }
-        } else {
-            decode_stream_leniently(stream, remaining, content_limit)?
-        };
+        let data = decode_stream_leniently(stream, remaining, content_limit)?;
         content.extend_from_slice(&data);
         content.push(b'\n');
     }
@@ -538,4 +560,33 @@ fn find_pdf_token(data: &[u8], start: usize, token: &[u8]) -> Option<usize> {
 
 pub(super) fn is_pdf_delimiter(byte: u8) -> bool {
     byte.is_ascii_whitespace() || matches!(byte, b'[' | b']' | b'<' | b'>' | b'(' | b')' | b'/')
+}
+
+#[cfg(test)]
+mod tests {
+    use lopdf::dictionary;
+
+    use super::*;
+
+    #[test]
+    fn run_lengths_are_undone_alone_and_among_other_filters() {
+        let encoded = [2, b'a', b'b', b'c', 254, b'x', 128, b'?'];
+        assert_eq!(decode_run_lengths(&encoded, 100).unwrap(), b"abcxxx");
+        // Data that is cut short gives what is there.
+        assert_eq!(decode_run_lengths(&[4, b'a', b'b'], 100).unwrap(), b"ab");
+        assert!(decode_run_lengths(&[129, b'x'], 100).is_none());
+
+        let hex = encoded.map(|byte| format!("{byte:02x}")).concat();
+        let stream = Stream::new(
+            dictionary! {
+                "Filter" => vec![
+                    Object::Name(b"ASCIIHexDecode".to_vec()),
+                    Object::Name(b"RunLengthDecode".to_vec()),
+                ],
+            },
+            hex.into_bytes(),
+        );
+        assert_eq!(decoded_content(&stream, 100).unwrap(), b"abcxxx");
+        assert!(decoded_content(&stream, 5).is_err());
+    }
 }
