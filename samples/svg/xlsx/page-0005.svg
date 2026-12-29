@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="595.28pt" height="841.89pt" viewBox="0 0 595.28 841.89" data-source-format="xlsx" data-source-page="5" font-family="Arial" font-size="10">
+<svg xmlns="http://www.w3.org/2000/svg" width="595.28pt" height="841.89pt" viewBox="0 0 595.28 841.89" data-source-format="xlsx" data-source-page="5" font-family="Arial, sans-serif" font-size="10">
   <title>Q3 summary</title>
   <desc>Worksheet Q3 summary region A1:F33 rendered as an SVG grid</desc>
   <metadata id="docsvg-metadata">{"page":5,"nodes":3,"warnings":[]}</metadata>
@@ -30,8 +30,8 @@
   </defs>
   <g id="sheet-region-5" transform="translate(36 50.4)" data-content-kind="worksheet-region" data-source-id="Q3 summary!A1:F33">
     <path id="sheet-grid-5" d="M0 0v515M132.48 0v515M220.8 0v515M276 0v515M353.28 0v515M430.56 0v515M481.0286 0v515M0 0h481.0286M0 30h481.0286M0 45h481.0286M0 60h481.0286M0 80h481.0286M0 95h481.0286M0 110h481.0286M0 125h481.0286M0 140h481.0286M0 155h481.0286M0 170h481.0286M0 185h481.0286M0 200h481.0286M0 215h481.0286M0 230h481.0286M0 245h481.0286M0 260h481.0286M0 275h481.0286M0 290h481.0286M0 305h481.0286M0 320h481.0286M0 335h481.0286M0 350h481.0286M0 365h481.0286M0 380h481.0286M0 395h481.0286M0 410h481.0286M0 425h481.0286M0 440h481.0286M0 455h481.0286M0 470h481.0286M0 485h481.0286M0 500h481.0286M0 515h481.0286" fill="none" data-content-kind="hidden-grid" data-source-id="Q3 summary"/>
-    <path id="cell-fill-4-1" d="M0 60h132.48v20H0Z" fill="#0B2545" data-content-kind="cell"/>
-    <path id="cell-fill-4-2" d="M132.48 60h88.32v20h-88.32Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-1" d="M0 60h132.73v20H0Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-2" d="M132.48 60h88.57v20h-88.57Z" fill="#0B2545" data-content-kind="cell"/>
     <path id="cell-fill-4-3" d="M220.8 60H276v20h-55.2Z" fill="#0B2545" data-content-kind="cell"/>
     <path id="cell-border-5-1-3" d="M0 95h132.48" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A5"/>
     <path id="cell-border-5-2-3" d="M132.48 95h88.32" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B5"/>
@@ -45,10 +45,10 @@
     <path id="cell-border-8-1-3" d="M0 140h132.48" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A8"/>
     <path id="cell-border-8-2-3" d="M132.48 140h88.32" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B8"/>
     <path id="cell-border-8-3-3" d="M220.8 140H276" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C8"/>
-    <path id="cell-fill-9-1" d="M0 140h132.48v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-9-1" d="M0 140h132.73v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-9-1-2" d="M0 140h132.48" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A9"/>
     <path id="cell-border-9-1-3" d="M0 155h132.48" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A9"/>
-    <path id="cell-fill-9-2" d="M132.48 140h88.32v15h-88.32Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-9-2" d="M132.48 140h88.57v15h-88.57Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-9-2-2" d="M132.48 140h88.32" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B9"/>
     <path id="cell-border-9-2-3" d="M132.48 155h88.32" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B9"/>
     <path id="cell-fill-9-3" d="M220.8 140H276v15h-55.2Z" fill="#F2F5F8" data-content-kind="cell"/>

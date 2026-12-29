@@ -1,19 +1,21 @@
 //! Reads the parts of a Word document that hold text: `document.xml`, the
 //! headers and footers, and the notes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::io::{Read, Seek};
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::MAX_PAGE_POINTS;
+use super::layout::NOTE_SEPARATOR;
 use super::model::{
-    Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, OBJECT, PAGE_BREAK,
-    PageSetup, Paragraph, Position, SectionRange, StoryReferences, Table, TableBorders, TableCell,
-    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line,
+    Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join, OBJECT,
+    PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side, StoryReferences, Table,
+    TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap,
+    border_line,
 };
+use super::references::StyleField;
 use super::run::Run;
 use super::styles::{
     Numbering, ParagraphStyle, Styles, TablePart, apply_cell_margin, apply_style_property,
@@ -24,6 +26,7 @@ use super::{
     CENTER_TAB, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER, RIGHT_TAB,
     TWIPS_PER_POINT, toggle_value,
 };
+use super::{MAX_PAGE_POINTS, Settings};
 use crate::error::{Error, Result};
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::symbol_font::symbol_font_text;
@@ -40,6 +43,7 @@ pub(super) struct Parser<'a, R: Read + Seek> {
     pub(super) styles: &'a Styles,
     pub(super) numbering: &'a Numbering,
     pub(super) theme: &'a Theme,
+    pub(super) settings: &'a Settings,
     pub(super) relationships: &'a Relationships,
     pub(super) part: &'a str,
     pub(super) package: &'a mut ZipPackage<R>,
@@ -49,8 +53,13 @@ pub(super) struct Parser<'a, R: Read + Seek> {
     pub(super) text_box_depth: usize,
     /// Counts the drawings of the whole document, for their ids.
     pub(super) drawing_counter: &'a mut usize,
+    /// In a header or a footer: the styles whose text its fields show.
+    pub(super) referenced_styles: Option<Vec<String>>,
     pub(super) warnings: Vec<String>,
 }
+
+/// The space that Word leaves around a paragraph when it is left to it.
+const AUTOMATIC_SPACE: f64 = 14.0;
 
 /// A table being read, with the row and the cell that are open.
 #[derive(Default)]
@@ -83,6 +92,8 @@ struct Story {
     fields: FieldStack,
     /// A `<w:fldSimple w:instr="PAGE">` with a cached result inside it.
     simple_page_field: bool,
+    /// A `<w:fldSimple w:instr="STYLEREF …">` in a header.
+    simple_style_field: Option<StyleField>,
     /// A PAGE field's number is placed in the first run of its cached result,
     /// so it takes that run's formatting rather than the field code's.
     page_field_pending: bool,
@@ -131,8 +142,16 @@ impl<R: Read + Seek> Parser<'_, R> {
             blocks: story.blocks,
             section_ranges: story.sections,
             stories: HashMap::new(),
+            referenced_styles: HashSet::new(),
             warnings: std::mem::take(&mut self.warnings),
         })
+    }
+
+    /// Reads a header or a footer, and the styles that its fields refer to.
+    pub(super) fn page_story(&mut self, xml: &[u8]) -> Result<(Vec<Block>, Vec<String>)> {
+        self.referenced_styles = Some(Vec::new());
+        let blocks = self.blocks(xml)?;
+        Ok((blocks, self.referenced_styles.take().unwrap_or_default()))
     }
 
     /// Reads the paragraphs and tables of a header, a note or a text box.
@@ -163,10 +182,16 @@ impl<R: Read + Seek> Parser<'_, R> {
                     let to = usize::try_from(span.end)
                         .unwrap_or(usize::MAX)
                         .min(xml.len());
-                    if id.parse::<i64>().is_ok_and(|value| value >= 0) {
-                        let blocks = self.blocks(&xml[from.min(to)..to])?;
-                        notes.insert(id, blocks);
-                    }
+                    let id = match attribute(&start, b"type").as_deref() {
+                        Some("separator") => NOTE_SEPARATOR.into(),
+                        None | Some("normal") if id.parse::<u64>().is_ok() => id,
+                        _ => {
+                            buffer.clear();
+                            continue;
+                        }
+                    };
+                    let blocks = self.blocks(&xml[from.min(to)..to])?;
+                    notes.insert(id, blocks);
                 }
                 Event::Eof => return Ok(notes),
                 _ => {}
@@ -249,8 +274,74 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             buffer.clear();
         }
-        finish_blocks(&mut story.blocks);
+        self.finish_blocks(&mut story.blocks);
         Ok(story)
+    }
+
+    /// Marks the paragraphs next to one another that share their shading,
+    /// borders and indents, which Word draws as one block, and closes the space
+    /// between those of one style that ask for it.
+    fn finish_blocks(&self, blocks: &mut [Block]) {
+        // The space that HTML leaves around a paragraph is 14 points, but none
+        // at the end of a cell or a text box.
+        let last = blocks.len().saturating_sub(1);
+        for (index, block) in blocks.iter_mut().enumerate() {
+            if let Block::Paragraph(paragraph) = block {
+                let style = &mut paragraph.style;
+                if style.is_automatic(false) {
+                    style.space_before = Some(AUTOMATIC_SPACE);
+                }
+                if style.is_automatic(true) {
+                    style.space_after = Some(if index == last { 0.0 } else { AUTOMATIC_SPACE });
+                }
+            }
+        }
+
+        for index in 1..blocks.len() {
+            let (before, after) = blocks.split_at_mut(index);
+            let (Some(Block::Paragraph(above)), Some(Block::Paragraph(below))) =
+                (before.last_mut(), after.first_mut())
+            else {
+                continue;
+            };
+            if above.style.decorated()
+                && below.style.decorated()
+                && above.style.same_decoration(&below.style)
+            {
+                above.joined.1 = true;
+                below.joined.0 = true;
+            }
+            // There is none between the items of one list either.
+            if !above.numbering_id.is_empty()
+                && self
+                    .numbering
+                    .is_same_list(&above.numbering_id, &below.numbering_id)
+            {
+                if above.style.is_automatic(true) {
+                    above.style.space_after = Some(0.0);
+                }
+                if below.style.is_automatic(false) {
+                    below.style.space_before = Some(0.0);
+                }
+            }
+            if above.style_id == below.style_id {
+                if above.style.contextual_spacing == Some(true) {
+                    above.style.space_after = Some(0.0);
+                }
+                if below.style.contextual_spacing == Some(true) {
+                    below.style.space_before = Some(0.0);
+                }
+            }
+            if self.settings.spacing_adds_up {
+                continue;
+            }
+            // The space after one and the space before the next share their room:
+            // the larger of the two parts them.
+            let shared = above.style.space_after.unwrap_or(0.0);
+            if let Some(space) = &mut below.style.space_before {
+                *space = (*space - shared).max(0.0);
+            }
+        }
     }
 
     /// Whether an element is left unread: text that a revision took out, the
@@ -347,6 +438,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             && !(contents && self.styles.is_hyperlink(&id))
                         {
                             run.apply_style(&self.styles.character(&id));
+                            run.style_id = Some(id);
                         }
                     } else if let Some(run) = story.run.as_mut() {
                         run.apply(start, name);
@@ -383,6 +475,9 @@ impl<R: Read + Seek> Parser<'_, R> {
         }
         match name {
             "AlternateContent" => story.alternatives.push(false),
+            "altChunk" => self.warn(
+                "DOCX text stored as another document (altChunk), which Word reads in when it opens the file, is left out",
+            ),
             "sectPr" => {
                 story.page = story.page.next_section();
             }
@@ -421,6 +516,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                 story.style_id.clear();
             }
             "r" => {
+                // A `<w:br>` may stand between the runs.
+                self.end_run(story);
                 let mut run = self.new_run(story);
                 if story.is_inside("sub") {
                     run.set_vertical_alignment("subscript");
@@ -477,6 +574,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     story.simple_page_field = true;
                     story.page_field_pending = true;
                 }
+                story.simple_style_field = self.style_field(&instruction);
             }
             "footnoteReference" | "endnoteReference" | "commentReference" => {
                 let id = attribute(start, b"id").unwrap_or_default();
@@ -529,6 +627,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 table.width = table_width(start);
             }
             ("tblPr", "jc") => table.alignment = table_alignment(start),
+            ("tblPr", "bidiVisual") => table.right_to_left = toggle_value(start),
             ("tblPr", "tblInd") => table.indent = table_points(start),
             ("tblPr", "tblLook") => table.look = TableLook::read(start),
             ("tblPr", "tblLayout") => {
@@ -577,6 +676,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     }
                     (_, "shd") => cell.fill = Some(shading_fill(start)),
                     (_, "tcFitText") => cell.fitted = toggle_value(start),
+                    (_, "hideMark") => cell.hides_mark = toggle_value(start),
                     (_, "vAlign") => {
                         cell.vertical_align = match attribute(start, b"val").as_deref() {
                             Some("center") => CellAlign::Center,
@@ -612,6 +712,28 @@ impl<R: Read + Seek> Parser<'_, R> {
             .push(marker);
     }
 
+    fn style_field(&self, instruction: &str) -> Option<StyleField> {
+        self.referenced_styles.as_ref()?;
+        StyleField::read(instruction, |name| self.styles.id_of(name))
+    }
+
+    /// Puts a run into the text that stands for the field.
+    fn end_style_field(&mut self, field: StyleField, story: &mut Story) {
+        let run = match &field.run {
+            Some(run) => run.clone(),
+            None => story.run.clone().unwrap_or_else(|| self.new_run(story)),
+        };
+        self.end_run(story);
+        if let Some(paragraph) = story.paragraph.as_mut()
+            && !run.hidden
+        {
+            paragraph.runs.push(run.with_text(field.marker()));
+        }
+        if let Some(styles) = &mut self.referenced_styles {
+            styles.push(field.style);
+        }
+    }
+
     fn field_character(&mut self, start: &BytesStart<'_>, story: &mut Story) {
         let fields = &mut story.fields;
         match attribute(start, b"fldCharType")
@@ -633,6 +755,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 // The number goes into the first cached-result text, which
                 // carries the formatting Word shows; see the end of `t`.
                 if let Some(field) = fields.open.last_mut() {
+                    field.style = self.style_field(&field.instruction);
                     field.page = is_page_field(&field.instruction);
                     field.separated = true;
                     story.page_field_pending = field.page;
@@ -646,6 +769,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let Some(field) = fields.open.pop() else {
                     return;
                 };
+                let style = field.style.or_else(|| self.style_field(&field.instruction));
+                if let Some(style) = style {
+                    if !fields.hides_text() {
+                        self.end_style_field(style, story);
+                    }
+                    return;
+                }
                 // `separate` is optional: a field Word has never calculated
                 // runs begin, instrText, end with no cached result. A result
                 // that had no text leaves the number pending too.
@@ -677,6 +807,20 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             "t" => {
                 let text = std::mem::take(&mut story.text);
+                let field = match &mut story.simple_style_field {
+                    Some(field) => Some(field),
+                    None => story.fields.style_field(),
+                };
+                if let Some(field) = field {
+                    field.cached.push_str(&text);
+                    if field.run.is_none() {
+                        field.run = Some(match &story.run {
+                            Some(run) => run.clone(),
+                            None => Run::default(),
+                        });
+                    }
+                    return;
+                }
                 if !(story.simple_page_field || story.fields.hides_text()) {
                     self.open_run(story).text.push_str(&text);
                 } else if std::mem::take(&mut story.page_field_pending) {
@@ -693,6 +837,11 @@ impl<R: Read + Seek> Parser<'_, R> {
                     }
                 }
                 story.simple_page_field = false;
+                if let Some(field) = story.simple_style_field.take()
+                    && !story.fields.hides_text()
+                {
+                    self.end_style_field(field, story);
+                }
             }
             "r" => self.end_run(story),
             "ruby" => {
@@ -720,7 +869,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                 if let Some(open) = story.tables.last_mut() {
                     open.settle_part();
                     if let (Some(mut cell), Some(row)) = (open.cell.take(), open.row.as_mut()) {
-                        finish_blocks(&mut cell.blocks);
+                        self.finish_blocks(&mut cell.blocks);
+                        if cell.hides_mark
+                            && let Some(Block::Paragraph(last)) = cell.blocks.last_mut()
+                            && last.runs.is_empty()
+                        {
+                            last.hidden = true;
+                        }
                         row.cells.push(cell);
                     }
                     open.part = None;
@@ -728,8 +883,21 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             "tr" => {
                 if let Some(open) = story.tables.last_mut()
-                    && let Some(row) = open.row.take()
+                    && let Some(mut row) = open.row.take()
                 {
+                    // A first row with nothing in it is still a line tall.
+                    let empty = |cell: &TableCell| match cell.blocks.as_slice() {
+                        [Block::Paragraph(only)] => only.hidden && only.runs.is_empty(),
+                        [] => true,
+                        _ => false,
+                    };
+                    if open.table.rows.is_empty() && row.cells.iter().all(empty) {
+                        for cell in row.cells.iter_mut().filter(|cell| cell.hides_mark) {
+                            if let Some(Block::Paragraph(only)) = cell.blocks.first_mut() {
+                                only.hidden = false;
+                            }
+                        }
+                    }
                     open.table.rows.push(row);
                 }
             }
@@ -786,7 +954,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             resolved.settle_indents();
             let mut mark = Run::of(self.styles, &resolved);
             for (name, start) in story.mark.drain(..) {
-                if name == "rStyle" {
+                if matches!(name.as_str(), "del" | "moveFrom") {
+                    finished.joins = Some(Join::Deleted);
+                } else if name == "rStyle" {
                     if let Some(id) = attribute(&start, b"val") {
                         mark.apply_style(&self.styles.character(&id));
                     }
@@ -829,7 +999,10 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             finished.page_break_before =
                 resolved.page_break_before.unwrap_or(false) && story.tables.is_empty();
-            finished.hidden = mark.hidden;
+            finished.hidden = mark.hidden || story.fields.hides_text();
+            if finished.hidden {
+                finished.joins = Some(Join::Hidden);
+            }
             mark.settle(self.theme);
             finished.mark = mark;
             finished.style = resolved;
@@ -885,16 +1058,26 @@ impl Story {
 
     /// Puts a finished paragraph or table into the innermost open cell, or
     /// into the story.
-    fn push_block(&mut self, block: Block) {
-        match self
+    fn push_block(&mut self, mut block: Block) {
+        let blocks = match self
             .tables
             .iter_mut()
             .rev()
             .find_map(|table| table.cell.as_mut())
         {
-            Some(cell) => cell.blocks.push(block),
-            None => self.blocks.push(block),
+            Some(cell) => &mut cell.blocks,
+            None => &mut self.blocks,
+        };
+        if let Block::Paragraph(paragraph) = &mut block
+            && let Some(Block::Paragraph(first)) = blocks.last()
+            && let Some(join) = first.joins
+            && !first.ends_section
+            && (!first.runs.is_empty() || join == Join::Deleted)
+            && let Some(Block::Paragraph(first)) = blocks.pop()
+        {
+            paragraph.join(*first, join);
         }
+        blocks.push(block);
     }
 }
 
@@ -1094,7 +1277,8 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
             share: None,
         },
         behind: false,
-        wrap: Wrap::Square,
+        level: 0,
+        wrap: Wrap::Square(Side::Both),
         distance: [
             twips(b"topFromText"),
             twips(b"leftFromText"),
@@ -1151,7 +1335,13 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
             };
         }
         (_, "type") => {
-            page.continuous = attribute(start, b"val").as_deref() == Some("continuous");
+            let kind = attribute(start, b"val");
+            page.continuous = kind.as_deref() == Some("continuous");
+            page.starts_odd = match kind.as_deref() {
+                Some("oddPage") => Some(true),
+                Some("evenPage") => Some(false),
+                _ => None,
+            };
         }
         (_, "pgNumType") => {
             page.number_start = attribute(start, b"start").and_then(|value| value.parse().ok());
@@ -1160,11 +1350,6 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         (_, "pgSz") => {
             page.width = twips(b"w", 12_240);
             page.height = twips(b"h", 15_840);
-            if attribute(start, b"orient").as_deref() == Some("landscape")
-                && page.width < page.height
-            {
-                std::mem::swap(&mut page.width, &mut page.height);
-            }
         }
         (_, "pgMar") => {
             page.margin_top = twips(b"top", 1_440);
@@ -1180,6 +1365,7 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
             page.line_grid = matches!(kind, Some("lines" | "linesAndChars" | "snapToChars"))
                 .then(|| parse_f64(attribute(start, b"linePitch"), 0.0) / TWIPS_PER_POINT)
                 .filter(|pitch| pitch.is_finite() && (1.0..=200.0).contains(pitch));
+            page.grid_in_cells = kind == Some("snapToChars");
             if matches!(kind, Some("linesAndChars" | "snapToChars")) {
                 page.character_space =
                     (parse_f64(attribute(start, b"charSpace"), 0.0) / 4_096.0).clamp(-20.0, 50.0);
@@ -1214,35 +1400,6 @@ fn unknown_direction(value: &str, place: &str) -> String {
     format!(
         "DOCX {place} text direction {value} is not supported; its text is laid out horizontally"
     )
-}
-
-/// Marks the paragraphs next to one another that share their shading,
-/// borders and indents, which Word draws as one block, and closes the space
-/// between those of one style that ask for it.
-fn finish_blocks(blocks: &mut [Block]) {
-    for index in 1..blocks.len() {
-        let (before, after) = blocks.split_at_mut(index);
-        let (Some(Block::Paragraph(above)), Some(Block::Paragraph(below))) =
-            (before.last_mut(), after.first_mut())
-        else {
-            continue;
-        };
-        if above.style.decorated()
-            && below.style.decorated()
-            && above.style.same_decoration(&below.style)
-        {
-            above.joined.1 = true;
-            below.joined.0 = true;
-        }
-        if above.style_id == below.style_id {
-            if above.style.contextual_spacing == Some(true) {
-                above.style.space_after = Some(0.0);
-            }
-            if below.style.contextual_spacing == Some(true) {
-                below.style.space_before = Some(0.0);
-            }
-        }
-    }
 }
 
 fn push_section(
@@ -1282,6 +1439,7 @@ struct FieldStack {
 #[derive(Default)]
 struct ComplexField {
     instruction: String,
+    style: Option<StyleField>,
     separated: bool,
     page: bool,
 }
@@ -1298,6 +1456,14 @@ impl FieldStack {
     /// last calculated it: a table of contents, a cross-reference, a date.
     fn hides_text(&self) -> bool {
         self.overflow > 0 || self.open.iter().any(|field| !field.separated || field.page)
+    }
+
+    /// The outermost `STYLEREF` that text here is the result of.
+    fn style_field(&mut self) -> Option<&mut StyleField> {
+        if self.overflow > 0 || self.open.iter().any(|field| !field.separated) {
+            return None;
+        }
+        self.open.iter_mut().find_map(|field| field.style.as_mut())
     }
 
     /// Whether text here is in the result of a table of contents.

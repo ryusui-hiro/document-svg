@@ -108,6 +108,8 @@ pub(crate) struct ChartAxis {
     pub source_linked: bool,
     pub minimum: Option<f64>,
     pub maximum: Option<f64>,
+    /// `<c:majorUnit>`: the distance between two ticks.
+    pub step: Option<f64>,
     /// `<c:orientation val="maxMin"/>`.
     pub reversed: bool,
     /// `<c:crossBetween val="midCat"/>`: points sit on the category edges
@@ -793,6 +795,7 @@ fn read_axis_setting(axis: &mut ChartAxis, start: &quick_xml::events::BytesStart
         b"orientation" => axis.reversed = value.as_deref() == Some("maxMin"),
         b"min" => axis.minimum = number(),
         b"max" => axis.maximum = number(),
+        b"majorUnit" => axis.step = number().filter(|step| *step > 0.0),
         b"numFmt" => {
             axis.format = attribute(start, b"formatCode").filter(|code| !code.is_empty());
             axis.source_linked = attribute(start, b"sourceLinked")

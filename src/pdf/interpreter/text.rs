@@ -452,6 +452,7 @@ impl Interpreter<'_, '_> {
                     .then_some(target_advance),
                 underline: false,
                 line_through: false,
+                ..TextRun::default()
             }],
             anchor: TextAnchor::Start,
             transform,

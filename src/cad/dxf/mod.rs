@@ -861,6 +861,7 @@ fn render_entity(
                     target_advance: None,
                     underline: false,
                     line_through: false,
+                    ..TextRun::default()
                 };
                 nodes.push(Node::Text {
                     id: String::new(),
@@ -915,6 +916,7 @@ fn render_entity(
                     target_advance: None,
                     underline: false,
                     line_through: false,
+                    ..TextRun::default()
                 };
                 nodes.push(Node::Text {
                     id: String::new(),
@@ -1039,6 +1041,7 @@ fn render_entity(
                     target_advance: None,
                     underline: false,
                     line_through: false,
+                    ..TextRun::default()
                 };
                 nodes.push(Node::Text {
                     id: String::new(),

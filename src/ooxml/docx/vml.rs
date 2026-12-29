@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use super::EMU_PER_POINT;
 use super::element::Element;
-use super::model::{Anchor, Position, Wrap};
+use super::model::{Anchor, Position, Side, Wrap};
 
 /// The preset shape of each `_x0000_tNNN` shape type.
 const PRESETS: &[(usize, &str)] = &[
@@ -800,9 +800,17 @@ fn write_text(shape: &Element, style: &Style<'_>, place: &Place, unit: f64, xml:
         ("vertical", _) => "vert",
         _ => "horz",
     };
+    let wrap = match style.get("mso-wrap-style") {
+        Some("none") => "none",
+        _ => "square",
+    };
+    let fit = match flow.get("mso-fit-shape-to-text") {
+        Some("t" | "true") => "<a:spAutoFit/>",
+        _ => "",
+    };
     let _ = write!(
         xml,
-        r#"<{} n="{index}"/><p:bodyPr anchor="{anchor}" vert="{vertical}" lIns="{:.0}" tIns="{:.0}" rIns="{:.0}" bIns="{:.0}"/>"#,
+        r#"<{} n="{index}"/><p:bodyPr anchor="{anchor}" vert="{vertical}" wrap="{wrap}" lIns="{:.0}" tIns="{:.0}" rIns="{:.0}" bIns="{:.0}">{fit}</p:bodyPr>"#,
         crate::ooxml::pptx::embedded::TEXT_BOX_ELEMENT,
         insets[0] * EMU_PER_POINT,
         insets[1] * EMU_PER_POINT,
@@ -837,6 +845,10 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             .unwrap_or(default)
             .max(0.0)
     };
+    let level = style
+        .get("z-index")
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(0.0) as i64;
     Anchor {
         horizontal: Position {
             relative: relative("horizontal", "anchorx", "column"),
@@ -850,12 +862,10 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             align: align("vertical"),
             share: None,
         },
-        behind: style
-            .get("z-index")
-            .and_then(|value| value.parse::<f64>().ok())
-            .is_some_and(|value| value < 0.0),
+        behind: level < 0,
+        level,
         wrap: match wrap.and_then(|wrap| wrap.attribute("type")) {
-            Some("square" | "tight" | "through") => Wrap::Square,
+            Some("square" | "tight" | "through") => Wrap::Square(Side::Both),
             Some("topAndBottom") => Wrap::TopAndBottom,
             _ => Wrap::None,
         },

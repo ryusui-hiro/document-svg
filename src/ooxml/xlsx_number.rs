@@ -11,10 +11,15 @@ enum Piece {
     Digit(char),
     Point,
     Comma,
+    /// `*x`: as many of it as there is room for.
+    Fill(char),
     /// `General`, `G/標準` as Japanese Excel writes it, or the `@` that stands
     /// for the whole value.
     General,
 }
+
+/// Stands before the character that fills the cell; no format holds it.
+pub(super) const FILL: char = '\u{1c}';
 
 /// Which numerals `[DBNum1]` to `[DBNum3]` ask for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,16 +143,13 @@ fn pieces(section: &str) -> (Vec<Piece>, i32) {
                     .map(Piece::Text),
             ),
             '\\' => pieces.extend(characters.next().map(Piece::Text)),
-            // `_x` leaves the width of `x` blank; `*x` repeats `x` to fill
-            // the cell. Neither has a fixed width here, so both become a space
-            // and nothing respectively.
+            // `_x` leaves the width of `x` blank, here a space; `*x` repeats
+            // `x` to fill the cell.
             '_' => {
                 characters.next();
                 pieces.push(Piece::Text(' '));
             }
-            '*' => {
-                characters.next();
-            }
+            '*' => pieces.extend(characters.next().map(Piece::Fill)),
             '[' => {
                 let bracket = characters
                     .by_ref()
@@ -182,6 +184,19 @@ fn is_digit(piece: &Piece) -> bool {
 /// place of a `0`, `#` or `?`, and the text between them stays where it is,
 /// so 1234567 is 123-4567 in `000-0000`.
 pub(super) fn format_section(value: f64, section: &str) -> String {
+    let mut text = format_section_with_fill(value, section);
+    if let Some(at) = text.find(FILL) {
+        let character = text[at + FILL.len_utf8()..].chars().next();
+        let end = at + FILL.len_utf8() + character.map_or(0, char::len_utf8);
+        text.replace_range(at..end, "");
+    }
+    text
+}
+
+/// A number as [`format_section`] writes it, with [`FILL`] before the
+/// character that the format repeats to fill the cell, if it has one.
+pub(super) fn format_section_with_fill(value: f64, section: &str) -> String {
+    let fill = |character: char| [FILL, character];
     let (mut pieces, percent) = pieces(section);
     let numerals = Numerals::of(section);
     let general = || {
@@ -194,6 +209,7 @@ pub(super) fn format_section(value: f64, section: &str) -> String {
             .map(|piece| match piece {
                 Piece::Text(character) => character.to_string(),
                 Piece::General => general(),
+                Piece::Fill(character) => fill(*character).iter().collect(),
                 Piece::Point => ".".into(),
                 Piece::Comma => ",".into(),
                 Piece::Digit(_) => String::new(),
@@ -274,6 +290,7 @@ pub(super) fn format_section(value: f64, section: &str) -> String {
     for (index, piece) in pieces.iter().enumerate() {
         match piece {
             Piece::Text(character) => output.push(*character),
+            Piece::Fill(character) => output.extend(fill(*character)),
             Piece::General => output.push_str(&general()),
             Piece::Point if Some(index) == point => {
                 output.push(if numerals == Some(Numerals::FullWidth) {
@@ -316,6 +333,7 @@ pub(super) fn format_text(text: &str, sections: &[&str]) -> Option<String> {
             Piece::Digit(code) => output.push(*code),
             Piece::Point => output.push('.'),
             Piece::Comma => output.push(','),
+            Piece::Fill(_) => {}
         }
     }
     Some(output)

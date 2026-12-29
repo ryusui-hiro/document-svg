@@ -25,6 +25,48 @@ pub(super) struct RichRun {
     pub strike: Option<bool>,
 }
 
+/// The runs of a text as its `lines` break it, or nothing where the lines
+/// hold more than the text does. The spaces and breaks between two lines are
+/// in neither.
+pub(super) fn runs_of_lines(runs: &[RichRun], lines: &[String]) -> Option<Vec<Vec<RichRun>>> {
+    let mut source = runs
+        .iter()
+        .enumerate()
+        .flat_map(|(index, run)| run.text.chars().map(move |character| (index, character)))
+        .peekable();
+    let mut output = Vec::with_capacity(lines.len());
+    for line in lines {
+        let mut pieces = Vec::<(usize, String)>::new();
+        for (at, wanted) in line.chars().enumerate() {
+            let index = loop {
+                let (index, character) = source.next()?;
+                if character == wanted {
+                    break index;
+                }
+                if at > 0 || !character.is_whitespace() {
+                    return None;
+                }
+            };
+            match pieces.last_mut() {
+                Some((last, text)) if *last == index => text.push(wanted),
+                _ => pieces.push((index, wanted.to_string())),
+            }
+        }
+        output.push(
+            pieces
+                .into_iter()
+                .map(|(index, text)| RichRun {
+                    text,
+                    ..runs[index].clone()
+                })
+                .collect(),
+        );
+    }
+    source
+        .all(|(_, character)| character.is_whitespace())
+        .then_some(output)
+}
+
 impl RichRun {
     fn has_look_of(&self, other: &Self) -> bool {
         self.bold == other.bold
@@ -56,7 +98,17 @@ impl RunCollector {
         match name {
             b"r" => self.current = Some(RichRun::default()),
             b"rPh" => self.in_phonetic = true,
-            b"rPr" => self.in_properties = true,
+            b"rPr" => {
+                self.in_properties = true;
+                // A run with a font of its own has all of it: what it does not
+                // name is off, whatever the cell says.
+                if let Some(run) = self.current.as_mut() {
+                    run.bold = Some(false);
+                    run.italic = Some(false);
+                    run.underline = Some(false);
+                    run.strike = Some(false);
+                }
+            }
             b"t" if !self.in_phonetic => self.in_text = true,
             _ if self.in_properties => {
                 if let Some(run) = self.current.as_mut() {
@@ -128,7 +180,10 @@ fn apply_property(run: &mut RichRun, name: &[u8], start: &BytesStart<'_>, palett
         b"u" => run.underline = Some(attribute(start, b"val").as_deref() != Some("none")),
         b"strike" => run.strike = Some(on()),
         b"sz" => run.size = attribute(start, b"val").and_then(|value| value.parse().ok()),
-        b"rFont" => run.family = attribute(start, b"val"),
+        b"rFont" => {
+            run.family = attribute(start, b"val")
+                .map(|name| crate::ooxml::font_metrics::with_fallback(&name));
+        }
         b"color" => run.color = palette.color(start),
         _ => {}
     }

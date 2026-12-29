@@ -447,6 +447,7 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
         grid_lines: true,
         header_footer: None,
     };
+    let mut lead = String::new();
     let mut cell_ranges = Vec::<Range<usize>>::new();
     // The grid: vertical lines give the columns, horizontal ones the rows.
     let mut column_edges = Vec::new();
@@ -601,6 +602,10 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
                 style,
                 color: color.hex(),
             });
+        } else if id.starts_with("cell-lead-") {
+            // The left side of an accounting format; its cell comes next.
+            cell_ranges.push(node.range());
+            lead = cell_text(*node).0;
         } else if let Some(rest) = id.strip_prefix("cell-text-") {
             let Some((row, column)) = node
                 .attribute("data-source-id")
@@ -628,6 +633,7 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
                 rectangles.push((row, clip.3 - clip.1));
             }
             let (text, font, lines) = cell_text(*node);
+            let text = std::mem::take(&mut lead) + &text;
             let anchor = node.attribute("text-anchor").unwrap_or("start");
             let number = parse_display_number(&text);
             // The clip covers the cell, a merged range from it, or the empty

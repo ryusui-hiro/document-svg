@@ -18,6 +18,10 @@ pub(super) struct CellBorder {
     top: Option<BorderLine>,
     bottom: Option<BorderLine>,
     diagonal: Option<BorderLine>,
+    /// Between the rows and the columns of the part of a table that a table
+    /// style gives this border; a cell has none.
+    horizontal: Option<BorderLine>,
+    vertical: Option<BorderLine>,
     /// From the bottom left to the top right.
     rising: bool,
     /// From the top left to the bottom right.
@@ -84,6 +88,8 @@ impl CellBorder {
             "top" => Some(&mut self.top),
             "bottom" => Some(&mut self.bottom),
             "diagonal" => Some(&mut self.diagonal),
+            "horizontal" => Some(&mut self.horizontal),
+            "vertical" => Some(&mut self.vertical),
             _ => None,
         }
     }
@@ -91,6 +97,54 @@ impl CellBorder {
     pub(super) fn set_side(&mut self, name: &str, start: &BytesStart<'_>) {
         if let Some(side) = self.side(name) {
             *side = BorderLine::of(attribute(start, b"style").as_deref());
+        }
+    }
+
+    pub(super) fn set_line(&mut self, side: &str, style: &str, color: Option<String>) {
+        if let Some(side) = self.side(side) {
+            *side = BorderLine::of(Some(style)).map(|line| BorderLine {
+                color: color.unwrap_or(line.color),
+                ..line
+            });
+        }
+    }
+
+    pub(super) fn has(&self, side: &str) -> bool {
+        self.clone().side(side).is_some_and(|line| line.is_some())
+    }
+
+    pub(super) fn clear(&mut self, side: &str) {
+        if let Some(side) = self.side(side) {
+            *side = None;
+        }
+    }
+
+    /// The border that a cell of a part of a table has, given whether it is at
+    /// the left, right, top and bottom of that part.
+    pub(super) fn of_cell(&self, [left, right, top, bottom]: [bool; 4]) -> Self {
+        let pick = |at_edge: bool, edge: &Option<BorderLine>, inside: &Option<BorderLine>| {
+            if at_edge { edge } else { inside }.clone()
+        };
+        Self {
+            left: pick(left, &self.left, &self.vertical),
+            right: pick(right, &self.right, &self.vertical),
+            top: pick(top, &self.top, &self.horizontal),
+            bottom: pick(bottom, &self.bottom, &self.horizontal),
+            ..Self::default()
+        }
+    }
+
+    /// Takes the lines of another border on the sides that have none.
+    pub(super) fn add(&mut self, other: &Self) {
+        for (mine, theirs) in [
+            (&mut self.left, &other.left),
+            (&mut self.right, &other.right),
+            (&mut self.top, &other.top),
+            (&mut self.bottom, &other.bottom),
+        ] {
+            if mine.is_none() {
+                mine.clone_from(theirs);
+            }
         }
     }
 

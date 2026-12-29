@@ -1,6 +1,6 @@
 //! What the Word reader keeps of a document until it is laid out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
@@ -42,6 +42,9 @@ pub(super) struct PageSetup {
     /// `w:linePitch` of a `<w:docGrid>` that has lines, in points: the lines
     /// of the body stand on that grid, as Japanese documents have it.
     pub(super) line_grid: Option<f64>,
+    /// `<w:docGrid w:type="snapToChars">`, whose lines hold in table cells
+    /// too.
+    pub(super) grid_in_cells: bool,
     /// `w:charSpace` of a `<w:docGrid>` that has characters: points added to
     /// each full-width character.
     pub(super) character_space: f64,
@@ -49,6 +52,8 @@ pub(super) struct PageSetup {
     /// `<w:type w:val="continuous">`: the section goes on where the one
     /// before it ended.
     pub(super) continuous: bool,
+    /// `oddPage` and `evenPage`: whether the section starts on an odd page.
+    pub(super) starts_odd: Option<bool>,
     /// `<w:pgBorders>`: top, left, bottom, right, with their distance.
     pub(super) borders: [Option<(BorderLine, f64)>; 4],
     /// `w:offsetFrom="page"`: that distance is from the edge of the page,
@@ -179,9 +184,11 @@ impl Default for PageSetup {
             fixed_bottom: false,
             flow: TextFlow::Horizontal,
             line_grid: None,
+            grid_in_cells: false,
             character_space: 0.0,
             columns: Columns::default(),
             continuous: false,
+            starts_odd: None,
             borders: Default::default(),
             borders_from_page: false,
             number_start: None,
@@ -266,8 +273,48 @@ pub(super) struct Paragraph {
     pub(super) number: Option<Run>,
     /// The mark is hidden text: an empty paragraph takes no room.
     pub(super) hidden: bool,
+    /// The text goes on with that of the next paragraph.
+    pub(super) joins: Option<Join>,
+    /// The numbers of the paragraphs that were joined to this one, which
+    /// count and do not show.
+    pub(super) counted: Vec<(String, usize)>,
     /// The paragraph holds a section's properties.
     pub(super) ends_section: bool,
+}
+
+/// Why there is no line break between a paragraph and the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Join {
+    /// The mark between them is hidden, or in the code of a field. The two
+    /// are laid out as the first one is.
+    Hidden,
+    /// A revision took the mark out. The two are the second one.
+    Deleted,
+}
+
+impl Paragraph {
+    /// Puts the text of `first`, whose mark does not show, before this one's.
+    pub(super) fn join(&mut self, first: Self, join: Join) {
+        self.runs.splice(0..0, first.runs);
+        self.objects.splice(0..0, first.objects);
+        self.floating.splice(0..0, first.floating);
+        self.counted.splice(0..0, first.counted);
+        if join == Join::Deleted {
+            return;
+        }
+        let last = std::mem::replace(&mut self.style, first.style);
+        // Word takes what is below the text from the last of them.
+        self.style.line_spacing = last.line_spacing;
+        self.style.space_after = last.space_after;
+        self.style.automatic_after = last.automatic_after;
+        self.style.keep_next = last.keep_next;
+        self.style.keep_lines = last.keep_lines;
+        self.page_break_before = first.page_break_before;
+        self.number = first.number;
+        let level = std::mem::replace(&mut self.numbering_level, first.numbering_level);
+        let id = std::mem::replace(&mut self.numbering_id, first.numbering_id);
+        self.counted.push((id, level));
+    }
 }
 
 /// A picture, a chart or a drawing.
@@ -321,6 +368,8 @@ pub(super) struct Anchor {
     pub(super) vertical: Position,
     /// `behindDoc`: drawn under the text and the other drawings.
     pub(super) behind: bool,
+    /// `relativeHeight`: what stands on what among the drawings.
+    pub(super) level: i64,
     pub(super) wrap: Wrap,
     /// How far the text keeps away: top, left, bottom, right.
     pub(super) distance: [f64; 4],
@@ -337,13 +386,35 @@ pub(super) struct Position {
     pub(super) share: Option<f64>,
 }
 
+/// `wrapText`: where the text goes on beside a floating object.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Side {
+    #[default]
+    Both,
+    Left,
+    Right,
+    /// Where there is more room.
+    Largest,
+}
+
+impl Side {
+    pub(super) fn of(value: Option<&str>) -> Self {
+        match value {
+            Some("left") => Self::Left,
+            Some("right") => Self::Right,
+            Some("largest") => Self::Largest,
+            _ => Self::Both,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Wrap {
     /// The text takes no notice of the object.
     #[default]
     None,
     /// The text goes on beside it.
-    Square,
+    Square(Side),
     /// The text goes on below it.
     TopAndBottom,
 }
@@ -356,6 +427,8 @@ pub(super) struct Table {
     pub(super) style: TableStyle,
     /// The style is not in the package.
     pub(super) unknown_style: bool,
+    /// `<w:bidiVisual>`: the first column stands at the right.
+    pub(super) right_to_left: bool,
     /// Direct `<w:tblBorders>` while parsing; the resolved borders, style
     /// included, once the table has ended.
     pub(super) borders: TableBorders,
@@ -440,10 +513,25 @@ pub(super) enum BorderKind {
     #[default]
     Single,
     Double,
+    Triple,
+    /// Lines of which one is thick: the thin ones that stand before and
+    /// after it, from the left or the top, and how far off.
+    Thick {
+        before: bool,
+        after: bool,
+        gap: Gap,
+    },
     Dotted,
     Dashed,
     DotDash,
     DotDotDash,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Gap {
+    Small,
+    Medium,
+    Large,
 }
 
 impl BorderLine {
@@ -451,7 +539,10 @@ impl BorderLine {
     pub(super) fn dashes(&self) -> Vec<f64> {
         let unit = self.width.max(0.5);
         match self.kind {
-            BorderKind::Single | BorderKind::Double => Vec::new(),
+            BorderKind::Single
+            | BorderKind::Double
+            | BorderKind::Triple
+            | BorderKind::Thick { .. } => Vec::new(),
             BorderKind::Dotted => vec![unit, unit],
             BorderKind::Dashed => vec![unit * 4.0, unit * 3.0],
             BorderKind::DotDash => vec![unit * 4.0, unit * 2.0, unit, unit * 2.0],
@@ -463,10 +554,36 @@ impl BorderLine {
 
     /// How much room the line takes across.
     pub(super) fn extent(&self) -> f64 {
-        if self.kind == BorderKind::Double {
-            self.width * 3.0
-        } else {
-            self.width
+        self.stripes().iter().sum()
+    }
+
+    /// The widths of the lines side by side and of the gaps between them, in
+    /// turn, from the left or the top.
+    pub(super) fn stripes(&self) -> Vec<f64> {
+        /// The thin lines and small gaps of a compound line keep their width
+        /// whatever its size.
+        const THIN: f64 = 0.75;
+        let width = self.width;
+        match self.kind {
+            BorderKind::Double => vec![width; 3],
+            BorderKind::Triple => vec![width; 5],
+            BorderKind::Thick { before, after, gap } => {
+                let (thick, gap, thin) = match gap {
+                    Gap::Small => (width, THIN, THIN),
+                    Gap::Medium => (width, width / 2.0, width / 2.0),
+                    Gap::Large => (THIN * 2.0, width, THIN),
+                };
+                let mut stripes = Vec::with_capacity(5);
+                if before {
+                    stripes.extend([thin, gap]);
+                }
+                stripes.push(thick);
+                if after {
+                    stripes.extend([gap, thin]);
+                }
+                stripes
+            }
+            _ => vec![width],
         }
     }
 }
@@ -486,30 +603,23 @@ pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
     // `sz` is in eighths of a point; Word draws at least a quarter.
     let width = (parse_f64(attribute(start, b"sz"), 4.0) / 8.0).clamp(0.25, 12.0);
     let kind = match value.as_str() {
-        "double"
-        | "triple"
-        | "doubleWave"
-        | "thinThickSmallGap"
-        | "thickThinSmallGap"
-        | "thinThickMediumGap"
-        | "thickThinMediumGap"
-        | "thinThickLargeGap"
-        | "thickThinLargeGap"
-        | "thinThickThinSmallGap"
-        | "thinThickThinMediumGap"
-        | "thinThickThinLargeGap" => BorderKind::Double,
+        "double" | "doubleWave" => BorderKind::Double,
+        "triple" => BorderKind::Triple,
+        compound if compound.starts_with("thi") && compound.ends_with("Gap") => BorderKind::Thick {
+            // Word sets the thick line of `thinThick` first.
+            before: compound.starts_with("thickThin") || compound.starts_with("thinThickThin"),
+            after: compound.starts_with("thinThick"),
+            gap: match compound {
+                _ if compound.ends_with("SmallGap") => Gap::Small,
+                _ if compound.ends_with("LargeGap") => Gap::Large,
+                _ => Gap::Medium,
+            },
+        },
         "dotted" => BorderKind::Dotted,
         "dashed" | "dashSmallGap" | "dashDotStroked" => BorderKind::Dashed,
         "dotDash" => BorderKind::DotDash,
         "dotDotDash" => BorderKind::DotDotDash,
         _ => BorderKind::Single,
-    };
-    // The width of a compound line is that of its thick part; two thin
-    // lines stand for the whole of it.
-    let width = if kind == BorderKind::Double && value != "double" {
-        width / 3.0
-    } else {
-        width
     };
     Some(BorderLine { color, width, kind })
 }
@@ -599,6 +709,20 @@ pub(super) struct TableRow {
     pub(super) skipped: usize,
 }
 
+impl TableRow {
+    /// Whether the row is kept on the page of the one after it, as the text
+    /// of its first cell says.
+    pub(super) fn stays_with_next(&self) -> bool {
+        self.cells
+            .first()
+            .and_then(|cell| cell.blocks.first())
+            .is_some_and(|block| {
+                matches!(block, Block::Paragraph(paragraph)
+                    if paragraph.style.keep_next == Some(true))
+            })
+    }
+}
+
 /// `<w:vMerge>`: a cell merged with the cells below it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum VerticalMerge {
@@ -619,6 +743,9 @@ pub(super) enum CellAlign {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct TableCell {
+    /// `<w:hideMark>`: the mark at the end of the cell does not count for the
+    /// height of the row.
+    pub(super) hides_mark: bool,
     pub(super) blocks: Vec<Block>,
     pub(super) width: Option<f64>,
     /// `<w:shd>`: `Some(None)` takes the one of the table's style off.
@@ -741,6 +868,8 @@ pub(super) enum Block {
 
 #[derive(Clone, Debug)]
 pub(super) struct DocumentModel {
+    /// The styles that headers and footers show the text of.
+    pub(super) referenced_styles: HashSet<String>,
     pub(super) blocks: Vec<Block>,
     pub(super) section_ranges: Vec<SectionRange>,
     pub(super) stories: HashMap<String, Vec<Block>>,

@@ -5793,7 +5793,7 @@ fn formats_xlsx_dates_currency_and_percent_values() {
 
     assert!(report.warnings.is_empty());
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains(">1/1/04</tspan>"));
+    assert!(svg.contains(">1/1/1904</tspan>"));
     assert!(svg.contains(">¥12,345.60</tspan>"));
     assert!(svg.contains(">12.50%</tspan>"));
 }
@@ -27350,11 +27350,10 @@ fn lays_out_docx_exact_line_spacing_and_tab_stops() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // An exact 24 pt line set in 10 pt: the baseline sits the descent above
-    // the line's foot, at any font size, with no 11 pt floor.
+    // An exact line has its baseline 80% of the way down, at any font size.
     let (x, y, _) = text_origin(&svg, "Exact");
     assert!((x - 72.0).abs() < 0.01, "{svg}");
-    assert!((y - (72.0 + 24.0 - 10.0 * 0.212)).abs() < 0.05, "{y}");
+    assert!((y - (72.0 + 24.0 * 0.8)).abs() < 0.05, "{y}");
     // A leading tab moves the text to the first stop; the next tab to the
     // right-aligned stop, which ends the text there. The stop definitions
     // themselves add no tab characters.
@@ -27364,10 +27363,7 @@ fn lays_out_docx_exact_line_spacing_and_tab_stops() {
     assert!((x - (72.0 + 360.0)).abs() < 0.01, "{x}");
     assert!(tag.contains("text-anchor=\"end\""), "{tag}");
     assert!((label_y - value_y).abs() < 0.01);
-    assert!(
-        (label_y - (96.0 + 12.0 - 10.0 * 0.212)).abs() < 0.05,
-        "{label_y}"
-    );
+    assert!((label_y - (96.0 + 12.0 * 0.8)).abs() < 0.05, "{label_y}");
 }
 
 #[test]
@@ -27512,7 +27508,7 @@ fn places_docx_framed_paragraphs_at_their_frame() {
     // The frame's top is 50 pt down the page, 200 pt in.
     let (x, y, _) = text_origin(&svg, "Framed");
     assert!((x - 200.0).abs() < 0.01, "{x}");
-    assert!((y - (50.0 + 12.0 - 10.0 * 0.212)).abs() < 0.05, "{y}");
+    assert!((y - (50.0 + 12.0 * 0.8)).abs() < 0.05, "{y}");
     // The flow carries on below the first paragraph as if the frame were
     // not there.
     let (_, flow, _) = text_origin(&svg, "Flow");

@@ -274,6 +274,11 @@ impl<R: Read + Seek> ZipPackage<R> {
             return Err(total_exceeded(name, self.limits.total_bytes));
         }
         self.expanded_bytes = self.expanded_bytes.saturating_add(bytes.len() as u64);
+        // A byte order mark would shift the places that the readers of the
+        // XML parts are told of.
+        if bytes.starts_with(b"\xef\xbb\xbf") {
+            bytes.drain(..3);
+        }
         check_xml_depth(name, &bytes)?;
         Ok(Some(bytes))
     }

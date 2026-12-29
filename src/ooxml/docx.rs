@@ -3,6 +3,7 @@ mod element;
 mod layout;
 mod model;
 mod parse;
+mod references;
 mod run;
 mod styles;
 mod table;
@@ -36,6 +37,10 @@ const MAX_PAGE_POINTS: f64 = 14_400.0;
 /// Characters of a paragraph's text that stand for something else. XML has no
 /// such control characters, and the parser takes them out of the text.
 const PAGE_FIELD_MARKER: char = '\u{4}';
+/// A `STYLEREF` field: its style, and the text that Word left in the file.
+const STYLE_FIELD_START: char = '\u{12}';
+const STYLE_FIELD_PART: char = '\u{13}';
+const STYLE_FIELD_END: char = '\u{14}';
 const NOTE_FIELD_START: char = '\u{7}';
 const NOTE_FIELD_END: char = '\u{8}';
 /// `<w:footnoteRef/>`: the number of the note it stands in.
@@ -71,6 +76,7 @@ struct Document<'a, R: Read + Seek> {
     styles: &'a Styles,
     numbering: &'a Numbering,
     theme: &'a Theme,
+    settings: &'a Settings,
     max_events: usize,
     drawings: usize,
 }
@@ -88,6 +94,7 @@ impl<R: Read + Seek> Document<'_, R> {
             styles: self.styles,
             numbering: self.numbering,
             theme: self.theme,
+            settings: self.settings,
             relationships: &relationships,
             part,
             package: &mut *self.package,
@@ -96,6 +103,7 @@ impl<R: Read + Seek> Document<'_, R> {
             shape_types: Default::default(),
             text_box_depth: 0,
             drawing_counter: &mut self.drawings,
+            referenced_styles: None,
             warnings: Vec::new(),
         };
         let result = read(&mut parser, xml)?;
@@ -148,6 +156,10 @@ fn convert_package<R: Read + Seek>(
         .map(|xml| Settings::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
+    let mut styles = styles;
+    if settings.names_word {
+        styles.use_blank_document();
+    }
     let relationships = package.relationships(document_part, max_events)?;
     let theme = theme(&mut package, &settings, max_events)?;
     let document_xml = package.read(document_part)?;
@@ -156,6 +168,7 @@ fn convert_package<R: Read + Seek>(
         styles: &styles,
         numbering: &numbering,
         theme: &theme,
+        settings: &settings,
         max_events,
         drawings: 0,
     };
@@ -197,8 +210,11 @@ fn convert_package<R: Read + Seek>(
                 .push(format!("{story_kind} part {story_part} is missing"));
             continue;
         };
-        let (blocks, warnings) =
-            reading.part(&story_part, &story_xml, |parser, xml| parser.blocks(xml))?;
+        let ((blocks, styles), warnings) =
+            reading.part(&story_part, &story_xml, |parser, xml| {
+                parser.page_story(xml)
+            })?;
+        document.referenced_styles.extend(styles);
         document.warnings.extend(
             warnings
                 .into_iter()
@@ -227,8 +243,9 @@ fn theme<R: Read + Seek>(
         .map(|xml| Theme::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
-    if settings.japanese {
-        theme.use_japanese_fonts();
+    theme.use_complex_fonts();
+    if let Some(script) = settings.east_asian_script {
+        theme.use_east_asian_fonts(script);
     }
     Ok(theme)
 }
@@ -238,11 +255,13 @@ struct Settings {
     /// `<w:defaultTabStop>`, in points.
     default_tab: f64,
     even_and_odd_headers: bool,
-    /// `<w:themeFontLang w:eastAsia="ja-JP">`.
-    japanese: bool,
+    /// The script of `<w:themeFontLang w:eastAsia="ja-JP">`.
+    east_asian_script: Option<&'static str>,
     /// The version of Word whose layout the file asks for: 15 for Word 2013
     /// and later.
     compatibility_mode: u32,
+    /// The file says which version that is.
+    names_word: bool,
     /// `<w:adjustLineHeightInTable>`: the lines in table cells stand on the
     /// line grid of the page too.
     grid_in_tables: bool,
@@ -252,6 +271,12 @@ struct Settings {
     /// `<w:splitPgBreakAndParaMark>`: the mark of a paragraph that ends in a
     /// page break makes a line on the next page.
     break_before_mark: bool,
+    /// `<w:doNotExpandShiftReturn>`: a justified line that ends in a line
+    /// break is not spread.
+    loose_line_breaks: bool,
+    /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
+    /// the space before the next add up, where the larger one is enough.
+    spacing_adds_up: bool,
     /// The form of the numbers of footnotes and endnotes.
     footnote_format: String,
     endnote_format: String,
@@ -262,11 +287,14 @@ impl Default for Settings {
         Self {
             default_tab: DEFAULT_TAB_STOP,
             even_and_odd_headers: false,
-            japanese: false,
+            east_asian_script: None,
             compatibility_mode: 12,
+            names_word: false,
             grid_in_tables: false,
             compressed_punctuation: false,
             break_before_mark: false,
+            loose_line_breaks: false,
+            spacing_adds_up: false,
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
         }
@@ -305,14 +333,28 @@ impl Settings {
                             settings.even_and_odd_headers = toggle_value(&start)
                         }
                         b"themeFontLang" => {
-                            settings.japanese = attribute(&start, b"eastAsia")
-                                .is_some_and(|language| language.starts_with("ja"));
+                            settings.east_asian_script =
+                                attribute(&start, b"eastAsia").and_then(|language| {
+                                    Some(match language.to_ascii_lowercase().as_str() {
+                                        "zh-tw" | "zh-hk" | "zh-mo" => "Hant",
+                                        name if name.starts_with("ja") => "Jpan",
+                                        name if name.starts_with("zh") => "Hans",
+                                        name if name.starts_with("ko") => "Hang",
+                                        _ => return None,
+                                    })
+                                });
                         }
                         b"adjustLineHeightInTable" => {
                             settings.grid_in_tables = toggle_value(&start)
                         }
                         b"splitPgBreakAndParaMark" => {
                             settings.break_before_mark = toggle_value(&start);
+                        }
+                        b"doNotExpandShiftReturn" => {
+                            settings.loose_line_breaks = toggle_value(&start);
+                        }
+                        b"doNotUseHTMLParagraphAutoSpacing" => {
+                            settings.spacing_adds_up = toggle_value(&start);
                         }
                         b"characterSpacingControl" => {
                             settings.compressed_punctuation =
@@ -322,6 +364,7 @@ impl Settings {
                             if attribute(&start, b"name").as_deref()
                                 == Some("compatibilityMode") =>
                         {
+                            settings.names_word = true;
                             settings.compatibility_mode =
                                 value.and_then(|value| value.parse().ok()).unwrap_or(12);
                         }

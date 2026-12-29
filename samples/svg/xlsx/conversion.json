@@ -7,7 +7,7 @@
   "elapsed_ms": 0,
   "input_bytes": 14426,
   "page_count": 5,
-  "largest_page_ir_bytes": 806625,
+  "largest_page_ir_bytes": 811187,
   "pages": [
     {
       "number": 1,
@@ -17,7 +17,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 157462
+      "estimated_ir_bytes": 158614
     },
     {
       "number": 2,
@@ -29,7 +29,7 @@
       "warnings": [
         "worksheet Q3 sales: how high Excel prints rows in the workbook's normal font Arial is not known; they have the height the file gives, so pages may end a few rows earlier or later than in Excel"
       ],
-      "estimated_ir_bytes": 504831
+      "estimated_ir_bytes": 509033
     },
     {
       "number": 3,
@@ -39,7 +39,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 806625
+      "estimated_ir_bytes": 811187
     },
     {
       "number": 4,
@@ -49,7 +49,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 608576
+      "estimated_ir_bytes": 611892
     },
     {
       "number": 5,
@@ -59,7 +59,7 @@
       "node_count": 3,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 46827
+      "estimated_ir_bytes": 47105
     }
   ],
   "warnings": [

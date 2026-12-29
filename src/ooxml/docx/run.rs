@@ -9,7 +9,10 @@ use super::layout::NoteReference;
 use super::styles::{ParagraphStyle, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
-use crate::ooxml::font_metrics::{FontMetrics, line_of, with_fallback};
+use crate::ooxml::font_metrics::{
+    FontMetrics, face_name, is_east_asian, is_known, is_latin_only, is_shared_mark, line_of,
+    with_fallback,
+};
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
 
@@ -22,6 +25,11 @@ const DEFAULT_FONTS: &str = "Calibri, Arial, 'Hiragino Sans', 'Yu Gothic', sans-
 pub(super) struct Fonts {
     pub(super) latin: Option<String>,
     pub(super) east_asian: Option<String>,
+    /// The font of Arabic, Hebrew and other scripts.
+    pub(super) complex: Option<String>,
+    /// `w:hint="eastAsia"`: the East Asian font draws the marks that both
+    /// fonts have, such as “ and ….
+    pub(super) prefers_east_asian: Option<bool>,
 }
 
 impl Fonts {
@@ -36,25 +44,32 @@ impl Fonts {
                     };
                     let script = if place.ends_with("EastAsia") {
                         "ea"
+                    } else if place.ends_with("Bidi") {
+                        "cs"
                     } else {
                         "lt"
                     };
                     format!("{part}-{script}")
                 })
                 .or_else(|| attribute(start, name))
+                .map(|name| match name.split_once(';') {
+                    // LibreOffice writes a list, the best font first.
+                    Some((first, _)) => name
+                        .split(';')
+                        .find(|name| is_known(name))
+                        .unwrap_or(first)
+                        .to_owned(),
+                    None => name,
+                })
                 .filter(|name| !name.trim().is_empty())
         };
         let latin = named(b"asciiTheme", b"ascii").or_else(|| named(b"hAnsiTheme", b"hAnsi"));
         let east_asian = named(b"eastAsiaTheme", b"eastAsia");
         Self {
-            latin: latin.or_else(|| {
-                // A font for other scripts alone is better than none.
-                east_asian
-                    .is_none()
-                    .then(|| named(b"cstheme", b"cs"))
-                    .flatten()
-            }),
+            latin,
             east_asian,
+            complex: named(b"cstheme", b"cs"),
+            prefers_east_asian: attribute(start, b"hint").map(|hint| hint == "eastAsia"),
         }
     }
 
@@ -64,6 +79,12 @@ impl Fonts {
         }
         if other.east_asian.is_some() {
             self.east_asian.clone_from(&other.east_asian);
+        }
+        if other.complex.is_some() {
+            self.complex.clone_from(&other.complex);
+        }
+        if other.prefers_east_asian.is_some() {
+            self.prefers_east_asian = other.prefers_east_asian;
         }
     }
 
@@ -76,6 +97,8 @@ impl Fonts {
                 "+mn-lt" => &theme.minor_font,
                 "+mj-ea" => &theme.major_east_asian_font,
                 "+mn-ea" => &theme.minor_east_asian_font,
+                "+mj-cs" => &theme.major_complex_font,
+                "+mn-cs" => &theme.minor_complex_font,
                 _ => return Some(font.to_owned()),
             };
             (!named.is_empty()).then(|| named.clone())
@@ -83,6 +106,17 @@ impl Fonts {
         Self {
             latin: name(&self.latin),
             east_asian: name(&self.east_asian),
+            complex: name(&self.complex),
+            prefers_east_asian: self.prefers_east_asian,
+        }
+    }
+
+    /// Whether the East Asian font draws `character`.
+    pub(super) fn draws_east_asian(&self, character: char) -> bool {
+        if is_shared_mark(character) {
+            self.prefers_east_asian == Some(true)
+        } else {
+            is_east_asian(character)
         }
     }
 
@@ -90,10 +124,18 @@ impl Fonts {
     /// and others of its kind.
     pub(super) fn stack(&self) -> String {
         match (&self.latin, &self.east_asian) {
-            (None, None) => DEFAULT_FONTS.into(),
+            // A font for other scripts alone is better than none.
+            (None, None) => self
+                .complex
+                .as_deref()
+                .map_or_else(|| DEFAULT_FONTS.into(), with_fallback),
             (Some(latin), None) => with_fallback(latin),
             (None, Some(east_asian)) => with_fallback(east_asian),
-            (Some(latin), Some(east_asian)) if latin.eq_ignore_ascii_case(east_asian) => {
+            // “Times New Roman” for East Asian text is no font for it, and
+            // would come before the fonts that look like the Latin one.
+            (Some(latin), Some(east_asian))
+                if latin.eq_ignore_ascii_case(east_asian) || is_latin_only(east_asian) =>
+            {
                 with_fallback(latin)
             }
             (Some(latin), Some(east_asian)) => {
@@ -124,6 +166,13 @@ pub(super) struct Look {
     pub(super) scale: Option<f64>,
     /// `<w:position>`: how far the text is raised, in points.
     pub(super) raised: Option<f64>,
+    /// `<w:rtl>` or `<w:cs>`: the text is of a script such as Arabic, and has
+    /// the font for complex scripts and the size and style that follow.
+    pub(super) complex: Option<bool>,
+    /// `<w:szCs>`, `<w:bCs>` and `<w:iCs>`.
+    pub(super) complex_size: Option<f64>,
+    pub(super) complex_bold: Option<bool>,
+    pub(super) complex_italic: Option<bool>,
 }
 
 impl Look {
@@ -136,12 +185,20 @@ impl Look {
             };
         }
         inherit!(highlight, shading, border, emphasis, spacing, scale, raised);
+        inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
     /// Reads a child of `<w:rPr>`. Returns whether it is one of these.
     pub(super) fn apply(&mut self, start: &BytesStart<'_>, name: &str) -> bool {
         let value = || attribute(start, b"val").unwrap_or_default();
         match name {
+            "rtl" | "cs" => self.complex = Some(toggle_value(start)),
+            "szCs" => {
+                let size = parse_f64(attribute(start, b"val"), 20.0) / 2.0;
+                self.complex_size = Some(size.clamp(0.5, 1_638.0));
+            }
+            "bCs" => self.complex_bold = Some(toggle_value(start)),
+            "iCs" => self.complex_italic = Some(toggle_value(start)),
             "highlight" => self.highlight = Some(highlight_color(&value())),
             "shd" => self.shading = Some(shading_fill(start)),
             "bdr" => self.border = Some(border_line(start)),
@@ -231,6 +288,8 @@ pub(super) struct Run {
     /// The text names no colour: it is black, or white on a dark ground.
     pub(super) automatic_color: bool,
     pub(super) hidden: bool,
+    /// `<w:rStyle>`.
+    pub(super) style_id: Option<String>,
     pub(super) capitals: bool,
     /// `<w:eastAsianLayout w:vert="1">`: 縦中横, the run set horizontally in
     /// one em of vertical text.
@@ -242,8 +301,18 @@ pub(super) struct Run {
     pub(super) grid_space: f64,
     /// Punctuation next to punctuation in the run is set closer.
     pub(super) compressed: bool,
-    /// How much wider than its own width the run is set on its line.
-    pub(super) stretch: Option<f64>,
+    /// Whether kana and kanji stand apart from Latin letters, and from
+    /// digits.
+    pub(super) apart: (bool, bool),
+    /// The room between the run and the next one where the two are such
+    /// neighbours.
+    pub(super) seam: f64,
+    /// What a justified line adds to each of its spaces and, in Japanese, to
+    /// each character.
+    pub(super) gap: f64,
+    /// What a line with one more character than it has room for takes from
+    /// each of its full-width punctuation marks.
+    pub(super) squeeze: f64,
     /// The run is the number of this note.
     pub(super) note: Option<NoteReference>,
     vertical_alignment: VerticalAlignment,
@@ -374,6 +443,23 @@ impl Run {
     /// them are known.
     pub(super) fn settle(&mut self, theme: &Theme) {
         self.fonts = self.fonts.settled(theme);
+        if self.look.complex == Some(true) || is_complex(&self.text) {
+            if self.fonts.complex.is_some() {
+                self.fonts.latin.clone_from(&self.fonts.complex);
+            }
+            if let Some(size) = self.look.complex_size {
+                self.font_size = size;
+            }
+            self.bold = self.look.complex_bold.unwrap_or(false);
+            self.italic = self.look.complex_italic.unwrap_or(false);
+        }
+        let face = self.fonts.latin.as_deref().and_then(face_name);
+        if let Some((family, bold, italic)) = face {
+            let family = family.to_owned();
+            self.bold |= bold;
+            self.italic |= italic;
+            self.fonts.latin = Some(family);
+        }
         self.font_family = self.fonts.stack();
         let size = self.font_size;
         match std::mem::take(&mut self.vertical_alignment) {
@@ -401,6 +487,8 @@ impl Run {
             fonts: self.fonts.clone(),
             look: self.look.clone(),
             note: self.note.clone(),
+            style_id: self.style_id.clone(),
+            seam: 0.0,
             ..*self
         };
         run.text = text.into();
@@ -436,10 +524,13 @@ impl Run {
     /// Measures the characters of the run.
     pub(super) fn measure(&self) -> Measure {
         Measure {
-            metrics: FontMetrics::of(&self.font_family).bold(self.bold),
+            metrics: FontMetrics::of(&self.font_family)
+                .bold(self.bold)
+                .italic(self.italic),
             size: self.font_size,
             scale: self.look.scale.unwrap_or(1.0),
             spacing: self.look.spacing.unwrap_or(0.0),
+            prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
         }
     }
 
@@ -463,11 +554,17 @@ pub(super) struct Measure {
     size: f64,
     scale: f64,
     spacing: f64,
+    prefers_east_asian: bool,
 }
 
 impl Measure {
     pub(super) fn advance(&self, character: char) -> f64 {
-        let natural = self.size * self.metrics.advance(character) * self.scale;
+        let share = if is_shared_mark(character) {
+            self.metrics.advance_in(character, self.prefers_east_asian)
+        } else {
+            self.metrics.advance(character)
+        };
+        let natural = self.size * share * self.scale;
         if natural <= 0.0 {
             0.0
         } else {
@@ -489,10 +586,23 @@ impl Measure {
     }
 
     pub(super) fn fills_an_em(&self, character: char) -> bool {
-        self.metrics.advance(character) > 0.99
+        self.advance(character) > 0.99 * self.size
     }
 
     pub(super) fn is_spaced(&self) -> bool {
         self.spacing.abs() > 1e-6
     }
+}
+
+/// Whether all the letters of a text are of a script that Word calls complex:
+/// Hebrew, Arabic, the scripts of India, Thai and others.
+fn is_complex(text: &str) -> bool {
+    let mut letters = text
+        .chars()
+        .filter(|character| character.is_alphabetic())
+        .peekable();
+    letters.peek().is_some()
+        && letters.all(|character| {
+            matches!(character, '\u{590}'..='\u{8ff}' | '\u{900}'..='\u{eff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
+        })
 }

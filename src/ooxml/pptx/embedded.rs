@@ -52,6 +52,8 @@ pub(crate) struct TextBoxPlace {
     pub(crate) name: String,
     /// The lines are as long as their text.
     pub(crate) no_wrap: bool,
+    /// The box is as tall as its text, and with `no_wrap` as wide.
+    pub(crate) fits_text: bool,
 }
 
 pub(super) fn text_box_place(
@@ -73,6 +75,7 @@ pub(super) fn text_box_place(
         },
         name: shape.name.clone(),
         no_wrap: shape.no_wrap,
+        fits_text: shape.fits_text,
     };
     Node::Group {
         id: format!("{}-text-box", shape.id),
@@ -89,6 +92,13 @@ pub(super) fn text_box_place(
 }
 
 impl TextBoxPlace {
+    /// Writes this place back to the node that [`Self::of`] read it from.
+    pub(crate) fn mark(&self, node: &mut Node) {
+        if let Node::Group { meta, .. } = node {
+            meta.source_id = serde_json::to_string(self).unwrap_or_default();
+        }
+    }
+
     /// The place a node of a drawing marks, if it marks one.
     pub(crate) fn of(node: &Node) -> Option<(Self, Matrix)> {
         match node {

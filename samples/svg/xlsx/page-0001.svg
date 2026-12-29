@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="841.89pt" height="595.28pt" viewBox="0 0 841.89 595.28" data-source-format="xlsx" data-source-page="1" font-family="Arial" font-size="10">
+<svg xmlns="http://www.w3.org/2000/svg" width="841.89pt" height="595.28pt" viewBox="0 0 841.89 595.28" data-source-format="xlsx" data-source-page="1" font-family="Arial, sans-serif" font-size="10">
   <title>Income statement</title>
   <desc>Worksheet Income statement region A1:G23 rendered as an SVG grid</desc>
   <metadata id="docsvg-metadata">{"page":1,"nodes":1,"warnings":[]}</metadata>
@@ -104,12 +104,12 @@
   </defs>
   <g id="sheet-region-1" transform="translate(120.105 50.4)" data-content-kind="worksheet-region" data-source-id="Income statement!A1:G23">
     <path id="sheet-grid-1" d="M0 0v359M176.64 0v359M242.88 0v359M309.12 0v359M375.36 0v359m82.8-359v359M529.92 0v359M601.68 0v359M0 0h601.68M0 24h601.68M0 39h601.68M0 54h601.68M0 74h601.68M0 89h601.68M0 104h601.68M0 119h601.68M0 134h601.68M0 149h601.68M0 164h601.68M0 179h601.68M0 194h601.68M0 209h601.68M0 224h601.68M0 239h601.68M0 254h601.68M0 269h601.68M0 284h601.68M0 299h601.68M0 314h601.68M0 329h601.68M0 344h601.68M0 359h601.68" fill="none" data-content-kind="hidden-grid" data-source-id="Income statement"/>
-    <path id="cell-fill-4-1" d="M0 54h176.64v20H0Z" fill="#0B2545" data-content-kind="cell"/>
-    <path id="cell-fill-4-2" d="M176.64 54h66.24v20h-66.24Z" fill="#0B2545" data-content-kind="cell"/>
-    <path id="cell-fill-4-3" d="M242.88 54h66.24v20h-66.24Z" fill="#0B2545" data-content-kind="cell"/>
-    <path id="cell-fill-4-4" d="M309.12 54h66.24v20h-66.24Z" fill="#0B2545" data-content-kind="cell"/>
-    <path id="cell-fill-4-5" d="M375.36 54h82.8v20h-82.8Z" fill="#0B2545" data-content-kind="cell"/>
-    <path id="cell-fill-4-6" d="M458.16 54h71.76v20h-71.76Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-1" d="M0 54h176.89v20H0Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-2" d="M176.64 54h66.49v20h-66.49Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-3" d="M242.88 54h66.49v20h-66.49Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-4" d="M309.12 54h66.49v20h-66.49Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-5" d="M375.36 54h83.05v20h-83.05Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-6" d="M458.16 54h72.01v20h-72.01Z" fill="#0B2545" data-content-kind="cell"/>
     <path id="cell-fill-4-7" d="M529.92 54h71.76v20h-71.76Z" fill="#0B2545" data-content-kind="cell"/>
     <path id="cell-border-6-1-3" d="M0 104h176.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A6"/>
     <path id="cell-border-6-2-3" d="M176.64 104h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B6"/>
@@ -125,22 +125,22 @@
     <path id="cell-border-7-5-3" d="M375.36 119h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E7"/>
     <path id="cell-border-7-6-3" d="M458.16 119h71.76" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F7"/>
     <path id="cell-border-7-7-3" d="M529.92 119h71.76" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G7"/>
-    <path id="cell-fill-8-1" d="M0 119h176.64v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-8-1" d="M0 119h176.89v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-8-1-2" d="M0 119h176.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A8"/>
     <path id="cell-border-8-1-3" d="M0 134h176.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A8"/>
-    <path id="cell-fill-8-2" d="M176.64 119h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-8-2" d="M176.64 119h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-8-2-2" d="M176.64 119h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B8"/>
     <path id="cell-border-8-2-3" d="M176.64 134h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B8"/>
-    <path id="cell-fill-8-3" d="M242.88 119h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-8-3" d="M242.88 119h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-8-3-2" d="M242.88 119h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C8"/>
     <path id="cell-border-8-3-3" d="M242.88 134h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C8"/>
-    <path id="cell-fill-8-4" d="M309.12 119h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-8-4" d="M309.12 119h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-8-4-2" d="M309.12 119h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D8"/>
     <path id="cell-border-8-4-3" d="M309.12 134h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D8"/>
-    <path id="cell-fill-8-5" d="M375.36 119h82.8v15h-82.8Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-8-5" d="M375.36 119h83.05v15h-83.05Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-8-5-2" d="M375.36 119h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E8"/>
     <path id="cell-border-8-5-3" d="M375.36 134h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E8"/>
-    <path id="cell-fill-8-6" d="M458.16 119h71.76v15h-71.76Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-8-6" d="M458.16 119h72.01v15h-72.01Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-8-6-2" d="M458.16 119h71.76" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F8"/>
     <path id="cell-border-8-6-3" d="M458.16 134h71.76" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F8"/>
     <path id="cell-fill-8-7" d="M529.92 119h71.76v15h-71.76Z" fill="#F2F5F8" data-content-kind="cell"/>
@@ -153,22 +153,22 @@
     <path id="cell-border-10-5-3" d="M375.36 164h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E10"/>
     <path id="cell-border-10-6-3" d="M458.16 164h71.76" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F10"/>
     <path id="cell-border-10-7-3" d="M529.92 164h71.76" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G10"/>
-    <path id="cell-fill-11-1" d="M0 164h176.64v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-11-1" d="M0 164h176.89v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-11-1-2" d="M0 164h176.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A11"/>
     <path id="cell-border-11-1-3" d="M0 179h176.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A11"/>
-    <path id="cell-fill-11-2" d="M176.64 164h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-11-2" d="M176.64 164h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-11-2-2" d="M176.64 164h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B11"/>
     <path id="cell-border-11-2-3" d="M176.64 179h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B11"/>
-    <path id="cell-fill-11-3" d="M242.88 164h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-11-3" d="M242.88 164h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-11-3-2" d="M242.88 164h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C11"/>
     <path id="cell-border-11-3-3" d="M242.88 179h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C11"/>
-    <path id="cell-fill-11-4" d="M309.12 164h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-11-4" d="M309.12 164h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-11-4-2" d="M309.12 164h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D11"/>
     <path id="cell-border-11-4-3" d="M309.12 179h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D11"/>
-    <path id="cell-fill-11-5" d="M375.36 164h82.8v15h-82.8Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-11-5" d="M375.36 164h83.05v15h-83.05Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-11-5-2" d="M375.36 164h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E11"/>
     <path id="cell-border-11-5-3" d="M375.36 179h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E11"/>
-    <path id="cell-fill-11-6" d="M458.16 164h71.76v15h-71.76Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-11-6" d="M458.16 164h72.01v15h-72.01Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-11-6-2" d="M458.16 164h71.76" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F11"/>
     <path id="cell-border-11-6-3" d="M458.16 179h71.76" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F11"/>
     <path id="cell-fill-11-7" d="M529.92 164h71.76v15h-71.76Z" fill="#F2F5F8" data-content-kind="cell"/>
@@ -202,33 +202,33 @@
     <path id="cell-border-17-5-3" d="M375.36 269h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E17"/>
     <path id="cell-border-17-6-3" d="M458.16 269h71.76" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F17"/>
     <path id="cell-border-17-7-3" d="M529.92 269h71.76" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G17"/>
-    <path id="cell-fill-18-1" d="M0 269h176.64v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-18-1" d="M0 269h176.89v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-18-1-2" d="M0 269h176.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A18"/>
     <path id="cell-border-18-1-3" d="M0 284h176.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A18"/>
-    <path id="cell-fill-18-2" d="M176.64 269h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-18-2" d="M176.64 269h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-18-2-2" d="M176.64 269h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B18"/>
     <path id="cell-border-18-2-3" d="M176.64 284h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B18"/>
-    <path id="cell-fill-18-3" d="M242.88 269h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-18-3" d="M242.88 269h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-18-3-2" d="M242.88 269h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C18"/>
     <path id="cell-border-18-3-3" d="M242.88 284h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C18"/>
-    <path id="cell-fill-18-4" d="M309.12 269h66.24v15h-66.24Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-18-4" d="M309.12 269h66.49v15h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-18-4-2" d="M309.12 269h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D18"/>
     <path id="cell-border-18-4-3" d="M309.12 284h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D18"/>
-    <path id="cell-fill-18-5" d="M375.36 269h82.8v15h-82.8Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-18-5" d="M375.36 269h83.05v15h-83.05Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-18-5-2" d="M375.36 269h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E18"/>
     <path id="cell-border-18-5-3" d="M375.36 284h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E18"/>
-    <path id="cell-fill-18-6" d="M458.16 269h71.76v15h-71.76Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-fill-18-6" d="M458.16 269h72.01v15h-72.01Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-18-6-2" d="M458.16 269h71.76" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F18"/>
     <path id="cell-border-18-6-3" d="M458.16 284h71.76" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F18"/>
     <path id="cell-fill-18-7" d="M529.92 269h71.76v15h-71.76Z" fill="#F2F5F8" data-content-kind="cell"/>
     <path id="cell-border-18-7-2" d="M529.92 269h71.76" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G18"/>
     <path id="cell-border-18-7-3" d="M529.92 284h71.76" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G18"/>
-    <path id="cell-fill-20-1" d="M0 299h176.64v15H0Z" fill="#13807A" data-content-kind="cell"/>
-    <path id="cell-fill-20-2" d="M176.64 299h66.24v15h-66.24Z" fill="#13807A" data-content-kind="cell"/>
-    <path id="cell-fill-20-3" d="M242.88 299h66.24v15h-66.24Z" fill="#13807A" data-content-kind="cell"/>
-    <path id="cell-fill-20-4" d="M309.12 299h66.24v15h-66.24Z" fill="#13807A" data-content-kind="cell"/>
-    <path id="cell-fill-20-5" d="M375.36 299h82.8v15h-82.8Z" fill="#13807A" data-content-kind="cell"/>
-    <path id="cell-fill-20-6" d="M458.16 299h71.76v15h-71.76Z" fill="#13807A" data-content-kind="cell"/>
+    <path id="cell-fill-20-1" d="M0 299h176.89v15H0Z" fill="#13807A" data-content-kind="cell"/>
+    <path id="cell-fill-20-2" d="M176.64 299h66.49v15h-66.49Z" fill="#13807A" data-content-kind="cell"/>
+    <path id="cell-fill-20-3" d="M242.88 299h66.49v15h-66.49Z" fill="#13807A" data-content-kind="cell"/>
+    <path id="cell-fill-20-4" d="M309.12 299h66.49v15h-66.49Z" fill="#13807A" data-content-kind="cell"/>
+    <path id="cell-fill-20-5" d="M375.36 299h83.05v15h-83.05Z" fill="#13807A" data-content-kind="cell"/>
+    <path id="cell-fill-20-6" d="M458.16 299h72.01v15h-72.01Z" fill="#13807A" data-content-kind="cell"/>
     <path id="cell-fill-20-7" d="M529.92 299h71.76v15h-71.76Z" fill="#13807A" data-content-kind="cell"/>
     <path id="cell-border-21-1-3" d="M0 329h176.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A21"/>
     <path id="cell-border-21-2-3" d="M176.64 329h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B21"/>

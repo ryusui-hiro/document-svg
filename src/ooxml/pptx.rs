@@ -703,6 +703,8 @@ struct Shape {
     centered_block: bool,
     /// `<a:bodyPr wrap="none">`.
     no_wrap: bool,
+    /// `<a:spAutoFit>`: the shape is as tall as its text.
+    fits_text: bool,
     /// `numCol` and `spcCol` of `<a:bodyPr>`.
     text_columns: Option<(usize, f64)>,
     /// The text box of a Word document that this shape holds, laid out by the
@@ -2144,6 +2146,11 @@ fn apply_start(
                     let gap = parse_i64(attribute(start, b"spcCol"), 0).max(0);
                     (columns, gap as f64 / EMU_PER_POINT)
                 });
+            }
+        }
+        "spAutoFit" => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.fits_text = true;
             }
         }
         "normAutofit" => {

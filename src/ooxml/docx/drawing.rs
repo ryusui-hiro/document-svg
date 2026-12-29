@@ -10,7 +10,7 @@ use quick_xml::events::Event;
 
 use super::EMU_PER_POINT;
 use super::element::Element;
-use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, TextBox, Wrap};
+use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, Side, TextBox, Wrap};
 use super::parse::Parser;
 use crate::error::Result;
 use crate::ir::{Matrix, Node, compose};
@@ -185,6 +185,9 @@ impl<R: Read + Seek> Parser<'_, R> {
         } else {
             None
         };
+        // What is not drawn still takes its room in the text.
+        let content =
+            content.or_else(|| (frame.name == "inline").then(|| Content::Drawing(Box::default())));
         let properties = frame.child("docPr");
         Ok(content.map(|content| Object {
             content,
@@ -464,13 +467,14 @@ fn anchor(frame: &Element) -> Anchor {
         horizontal,
         vertical,
         behind: is_on("behindDoc"),
+        level: frame.number("relativeHeight").unwrap_or(0.0) as i64,
         wrap: if frame.child("wrapTopAndBottom").is_some() {
             Wrap::TopAndBottom
-        } else if ["wrapSquare", "wrapTight", "wrapThrough"]
+        } else if let Some(square) = ["wrapSquare", "wrapTight", "wrapThrough"]
             .iter()
-            .any(|name| frame.child(name).is_some())
+            .find_map(|name| frame.child(name))
         {
-            Wrap::Square
+            Wrap::Square(Side::of(square.attribute("wrapText")))
         } else {
             Wrap::None
         },

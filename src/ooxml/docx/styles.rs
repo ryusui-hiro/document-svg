@@ -37,6 +37,10 @@ pub(super) struct ParagraphStyle {
     pub(super) justified: Option<Justified>,
     pub(super) space_before: Option<f64>,
     pub(super) space_after: Option<f64>,
+    /// `w:beforeAutospacing` and `w:afterAutospacing`: the space is left to
+    /// Word, which goes by the rules of HTML.
+    pub(super) automatic_before: Option<bool>,
+    pub(super) automatic_after: Option<bool>,
     pub(super) line_spacing: Option<LineSpacing>,
     pub(super) left_indent: Option<f64>,
     pub(super) right_indent: Option<f64>,
@@ -85,6 +89,10 @@ pub(super) struct ParagraphStyle {
     pub(super) widow_control: Option<bool>,
     /// `<w:contextualSpacing>`: no space between paragraphs of one style.
     pub(super) contextual_spacing: Option<bool>,
+    /// `<w:autoSpaceDE>` and `<w:autoSpaceDN>`: whether kana and kanji stand
+    /// apart from Latin letters, and from digits.
+    pub(super) apart_from_letters: Option<bool>,
+    pub(super) apart_from_digits: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +218,16 @@ impl ParagraphStyle {
         }
     }
 
+    /// Whether Word sets the space before, or after, the paragraph.
+    pub(super) fn is_automatic(&self, after: bool) -> bool {
+        let automatic = if after {
+            self.automatic_after
+        } else {
+            self.automatic_before
+        };
+        automatic == Some(true)
+    }
+
     pub(super) fn right_to_left(&self) -> bool {
         self.bidi == Some(true)
     }
@@ -235,6 +253,8 @@ impl ParagraphStyle {
         inherit!(justified);
         inherit!(space_before);
         inherit!(space_after);
+        inherit!(automatic_before);
+        inherit!(automatic_after);
         inherit!(line_spacing);
         inherit!(frame);
         inherit!(hidden);
@@ -251,6 +271,8 @@ impl ParagraphStyle {
         inherit!(keep_lines);
         inherit!(widow_control);
         inherit!(contextual_spacing);
+        inherit!(apart_from_letters);
+        inherit!(apart_from_digits);
         self.borders.merge(&other.borders);
         // An indent in characters and one in points replace each other.
         for (points, characters, other_points, other_characters) in [
@@ -368,6 +390,8 @@ pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<
 pub(super) struct Styles {
     pub(super) default: ParagraphStyle,
     by_id: HashMap<String, ParagraphStyle>,
+    /// The ids by the names, in lower case.
+    ids: HashMap<String, String>,
     /// The id of the "Hyperlink" character style.
     hyperlink: Option<String>,
     /// The paragraph style marked `w:default`, usually Normal, which a
@@ -377,6 +401,8 @@ pub(super) struct Styles {
     tables: HashMap<String, TableStyle>,
     /// The table style marked `w:default`, usually Normal Table.
     default_table: Option<String>,
+    /// The file has a `<w:pPrDefault>`.
+    spaced: bool,
 }
 
 /// What a `<w:style w:type="table">` gives a table, over what it says of
@@ -517,16 +543,28 @@ impl Default for Styles {
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
+            ids: HashMap::new(),
             hyperlink: None,
             default_paragraph: None,
             based_on: HashMap::new(),
             tables: HashMap::new(),
             default_table: None,
+            spaced: false,
         }
     }
 }
 
 impl Styles {
+    /// Gives paragraphs the spacing of today's blank document, 8 points
+    /// after them and lines 1.16 times as tall. Word starts from it where the
+    /// file says which Word it is for and names no `<w:pPrDefault>`.
+    pub(super) fn use_blank_document(&mut self) {
+        if !self.spaced {
+            self.default.space_after = Some(8.0);
+            self.default.line_spacing = Some(LineSpacing::Multiple(278.0 / 240.0));
+        }
+    }
+
     pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut styles = Self::default();
         let mut reader = Reader::from_reader(xml);
@@ -575,11 +613,22 @@ impl Styles {
                             styles.default.font_size = Some(10.0);
                             styles.default.space_after = Some(0.0);
                         }
+                        "pPrDefault" => styles.spaced = true,
                         "name"
                             if attribute(&start, b"val")
                                 .is_some_and(|name| name.eq_ignore_ascii_case("hyperlink")) =>
                         {
                             styles.hyperlink.clone_from(&current_id);
+                        }
+                        "name" | "aliases" => {
+                            if let (Some(id), Some(names)) =
+                                (&current_id, attribute(&start, b"val"))
+                            {
+                                for name in names.split(',') {
+                                    let name = name.trim().to_lowercase();
+                                    styles.ids.entry(name).or_insert_with(|| id.clone());
+                                }
+                            }
                         }
                         "basedOn" if current_id.is_some() => {
                             current_based_on = attribute(&start, b"val");
@@ -697,6 +746,16 @@ impl Styles {
     }
 
     /// What a character style and the ones it is based on give a run.
+    /// The id of the style that a field calls `name`: a number means a
+    /// heading of that level.
+    pub(super) fn id_of(&self, name: &str) -> Option<String> {
+        let name = match name.parse::<u8>() {
+            Ok(level) => format!("heading {level}"),
+            Err(_) => name.to_lowercase(),
+        };
+        self.ids.get(&name).cloned()
+    }
+
     pub(super) fn character(&self, id: &str) -> ParagraphStyle {
         let mut chain = Vec::new();
         let mut current = id;
@@ -725,6 +784,8 @@ impl Styles {
 pub(super) struct Numbering {
     instances: HashMap<String, String>,
     levels: HashMap<(String, usize), NumberLevel>,
+    /// `<w:lvlOverride><w:lvl>` of a `<w:num>`: levels of its own.
+    own_levels: HashMap<(String, usize), NumberLevel>,
     /// `<w:startOverride>` of a `<w:num>`, by number and level.
     restarts: HashMap<(String, usize), usize>,
     /// `<w:pStyle>` of a level: the level a style's `<w:numPr>` stands for
@@ -899,12 +960,12 @@ impl Numbering {
                 Event::End(end) => match local_name(end.name().as_ref()) {
                     b"rPr" => in_run_properties = false,
                     b"lvl" => {
-                        if let (Some(abstract_id), Some((level_index, level))) =
-                            (abstract_id.as_ref(), level.take())
-                        {
-                            result
-                                .levels
-                                .insert((abstract_id.clone(), level_index), level);
+                        if let Some((index, level)) = level.take() {
+                            if let Some(id) = &abstract_id {
+                                result.levels.insert((id.clone(), index), level);
+                            } else if let Some(id) = &number_id {
+                                result.own_levels.insert((id.clone(), index), level);
+                            }
                         }
                     }
                     b"abstractNum" => abstract_id = None,
@@ -919,10 +980,17 @@ impl Numbering {
         Ok(result)
     }
 
+    /// Whether two numbers count in the same list.
+    pub(super) fn is_same_list(&self, one: &str, other: &str) -> bool {
+        let list = |id: &str| self.instances.get(id);
+        list(one).is_some() && list(one) == list(other)
+    }
+
     pub(super) fn level(&self, number_id: &str, level: usize) -> Option<&NumberLevel> {
         let abstract_id = self.instances.get(number_id)?;
-        self.levels
-            .get(&(abstract_id.clone(), level))
+        self.own_levels
+            .get(&(number_id.to_owned(), level))
+            .or_else(|| self.levels.get(&(abstract_id.clone(), level)))
             .or_else(|| self.levels.get(&(abstract_id.clone(), 0)))
     }
 
@@ -1281,22 +1349,23 @@ pub(super) fn apply_style_property(
             }
         }
         "spacing" => {
-            // With the space left to Word, it is the 14 points of HTML.
-            let space = |automatic: &[u8], key: &[u8]| {
-                if toggle_attribute(attribute(start, automatic).as_deref()) {
-                    return Some(14.0);
-                }
+            let space = |key: &[u8]| {
                 attribute(start, key)
                     .and_then(|value| value.parse::<f64>().ok())
                     .filter(|value| value.is_finite())
                     .map(|value| (value / TWIPS_PER_POINT).clamp(0.0, 1_584.0))
             };
-            if let Some(space) = space(b"beforeAutospacing", b"before") {
+            if let Some(space) = space(b"before") {
                 style.space_before = Some(space);
             }
-            if let Some(space) = space(b"afterAutospacing", b"after") {
+            if let Some(space) = space(b"after") {
                 style.space_after = Some(space);
             }
+            let automatic = |key: &[u8]| {
+                attribute(start, key).map(|value| toggle_attribute(Some(value.as_str())))
+            };
+            style.automatic_before = automatic(b"beforeAutospacing").or(style.automatic_before);
+            style.automatic_after = automatic(b"afterAutospacing").or(style.automatic_after);
             let rule = attribute(start, b"lineRule");
             let line = attribute(start, b"line")
                 .and_then(|value| value.parse::<f64>().ok())
@@ -1321,7 +1390,7 @@ pub(super) fn apply_style_property(
                     .filter(|value| value.is_finite())
                     .map_or(0.0, |value| value / TWIPS_PER_POINT)
             };
-            style.frame = Some(Frame {
+            let frame = Frame {
                 x: twips(b"x"),
                 y: twips(b"y"),
                 width: twips(b"w"),
@@ -1342,7 +1411,18 @@ pub(super) fn apply_style_property(
                     Some("drop" | "margin")
                 )
                 .then(|| parse_i64(attribute(start, b"lines"), 1).clamp(1, 10) as f64),
-            });
+            };
+            // Pages writes one that names no place and no size into the
+            // defaults of its documents.
+            let names_nothing = frame.x == 0.0
+                && frame.y == 0.0
+                && frame.width == 0.0
+                && frame.height.is_none()
+                && frame.drop_cap.is_none()
+                && attribute(start, b"wrap").is_none()
+                && matches!(frame.horizontal_align.as_deref(), None | Some("left"))
+                && frame.vertical_align.is_none();
+            style.frame = (!names_nothing).then_some(frame);
         }
         "numId" if stack.last().is_some_and(|item| item == "numPr") => {
             style.numbering_id = attribute(start, b"val");
@@ -1369,6 +1449,8 @@ pub(super) fn apply_style_property(
         "contextualSpacing" if stack.last().is_some_and(|item| item == "pPr") => {
             style.contextual_spacing = Some(toggle_value(start));
         }
+        "autoSpaceDE" => style.apart_from_letters = Some(toggle_value(start)),
+        "autoSpaceDN" => style.apart_from_digits = Some(toggle_value(start)),
         "snapToGrid" if stack.last().is_some_and(|item| item == "pPr") => {
             style.snap_to_grid = Some(toggle_value(start));
         }

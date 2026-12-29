@@ -174,12 +174,21 @@ pub struct TextRun {
     /// browser fallback font. SVG `textLength` keeps the editable text aligned
     /// to the source document without forcing all text to outlines.
     pub target_advance: Option<f64>,
+    /// What each space is wider by (`word-spacing`), as in a line whose words
+    /// are spread to fill it. `target_advance` counts it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub word_spacing: f64,
     /// Draws a line under the run (`text-decoration: underline`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub underline: bool,
     /// Draws a line through the run (`text-decoration: line-through`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub line_through: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 impl Default for TextRun {
@@ -194,6 +203,7 @@ impl Default for TextRun {
             baseline_shift: 0.0,
             glyph_x_offsets: Vec::new(),
             target_advance: None,
+            word_spacing: 0.0,
             underline: false,
             line_through: false,
         }
