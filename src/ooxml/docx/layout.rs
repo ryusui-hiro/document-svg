@@ -1721,7 +1721,9 @@ impl Layout<'_> {
         } else {
             self.lines(paragraph, &glyphs, &mut band)?;
             if self.region.breaks && self.at_top() {
-                // It ended in a page break, and its mark stayed there.
+                // It ended in a page break, and its mark stayed there. The
+                // next one starts at the top as if the text ran on to it.
+                self.continued = true;
                 return Ok(());
             }
         }
