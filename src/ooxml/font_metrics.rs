@@ -207,6 +207,20 @@ pub(crate) fn line_of(font_family: &str) -> (f64, f64) {
     }
 }
 
+/// How far a font reaches above the baseline and below it, as shares of the
+/// font size.
+pub(crate) fn reach_of(font_family: &str) -> (f64, f64) {
+    let name = plain_name(font_family.split(',').next().unwrap_or_default());
+    match family(&name) {
+        Some(family) => {
+            let (ascent, descent, _) = family.face(false, false).line;
+            (ascent, descent)
+        }
+        _ if is_japanese(&name) || is_chinese_or_korean(&name) => (0.859, 0.141),
+        _ => (0.905, 0.212),
+    }
+}
+
 /// Whether a font, by its [`plain_name`], is a Chinese or a Korean one.
 fn is_chinese_or_korean(name: &str) -> bool {
     [

@@ -5,12 +5,12 @@
 use std::ops::{Deref, DerefMut};
 
 use super::{
-    BulletSize, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_ASCENT, PPTX_LINE_HEIGHT, PptxTextStyle,
+    BulletSize, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle,
     PresentationTextStyles, Shape, TextSpacing, Theme, rectangle_path,
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::FontMetrics;
+use crate::ooxml::font_metrics::{FontMetrics, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::symbol_font_bullet;
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
@@ -97,7 +97,31 @@ struct Line {
     width: f64,
     /// The size of its largest text, or of the break that ends it empty.
     size: f64,
+    top: f64,
     baseline: f64,
+}
+
+impl Line {
+    /// How far below its top the baseline of the line sits, as a share of
+    /// its height. PowerPoint makes a line 1.2 times as high as its text
+    /// whatever the font, and divides that as the font divides its own
+    /// height; a wider spacing leaves a quarter of it below the baseline.
+    fn rise(&self, spacing: Option<TextSpacing>, style: &PptxTextStyle) -> f64 {
+        if let Some(TextSpacing::Percent(share)) = spacing
+            && share > 1.0 + 1e-6
+        {
+            return 0.75;
+        }
+        let runs = self.parts.iter().flat_map(|(_, runs)| runs);
+        let (ascent, descent) = runs
+            .map(|run| {
+                let (ascent, descent) = reach_of(&run.run.font_family);
+                (ascent * run.run.font_size, descent * run.run.font_size)
+            })
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .unwrap_or_else(|| reach_of(style.latin.as_deref().unwrap_or_default()));
+        ascent / (ascent + descent)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -283,10 +307,8 @@ pub(super) fn lay_out_text(
                 result.height += spacing(paragraph_spacing.before, line.size);
             }
             let height = line_height(line.size);
-            // The room a line spacing adds or takes away comes off the top
-            // of the line; the descent below the baseline stays.
-            line.baseline =
-                result.height + height - line.size * (PPTX_LINE_HEIGHT - PPTX_LINE_ASCENT);
+            line.top = result.height;
+            line.baseline = line.top + height * line.rise(line_spacing, &style);
             result.height += height;
         }
         let last_size = lines.last().map_or(style.font_size, |line| line.size);
@@ -696,6 +718,7 @@ impl<'a> Wrapper<'a> {
                 parts,
                 width: end,
                 size: if size > 0.0 { size } else { fallback.max(1.0) },
+                top: 0.0,
                 baseline: 0.0,
             });
         }
@@ -750,7 +773,7 @@ pub(super) fn draw_text(
             {
                 column += 1;
                 shift_x += text.width + gap;
-                shift_y = line.size * PPTX_LINE_ASCENT - line.baseline;
+                shift_y = -line.top;
             }
             let y = frame.top + line.baseline + shift_y;
             let node = |id: String, x: f64, runs: Vec<TextRun>, anchor: TextAnchor, kind: &str| {

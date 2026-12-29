@@ -1020,10 +1020,7 @@ struct Paragraph {
     end_font_size: Option<f64>,
 }
 
-/// Where a single-spaced line's baseline sits below its top, and how tall
-/// the line is, as fractions of the font size. These are the metrics
-/// LibreOffice lays PowerPoint text out with.
-const PPTX_LINE_ASCENT: f64 = 1.0;
+/// How tall a single-spaced line is, as a fraction of the font size.
 const PPTX_LINE_HEIGHT: f64 = 1.2;
 
 /// One `<a:spcPct>` or `<a:spcPts>` value.
