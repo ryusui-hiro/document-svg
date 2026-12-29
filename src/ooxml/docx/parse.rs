@@ -627,6 +627,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 table.width = table_width(start);
             }
             ("tblPr", "jc") => table.alignment = table_alignment(start),
+            ("tblPr", "bidiVisual") => table.right_to_left = toggle_value(start),
             ("tblPr", "tblInd") => table.indent = table_points(start),
             ("tblPr", "tblLook") => table.look = TableLook::read(start),
             ("tblPr", "tblLayout") => {

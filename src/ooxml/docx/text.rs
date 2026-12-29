@@ -556,7 +556,7 @@ fn is_space(character: char) -> bool {
     character.is_whitespace() && !matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}')
 }
 
-fn is_tab(character: char) -> bool {
+pub(super) fn is_tab(character: char) -> bool {
     matches!(character, '\t' | CENTER_TAB | RIGHT_TAB)
 }
 
@@ -779,6 +779,22 @@ fn next_tab_stop(
 }
 
 /// Where a line goes: its anchor and the stops of its tabs.
+impl LineSegment {
+    /// Puts the piece as far from the right of a line as it is from the left
+    /// now. `across` is the sum of the places of the two ends.
+    pub(super) fn mirror(&mut self, across: f64) {
+        self.x = across - self.x;
+        self.anchor = match self.anchor {
+            TextAnchor::Start => TextAnchor::End,
+            TextAnchor::Middle => TextAnchor::Middle,
+            TextAnchor::End => TextAnchor::Start,
+        };
+        if let Some((start, end, _, _)) = &mut self.leader {
+            (*start, *end) = (across - *end, across - *start);
+        }
+    }
+}
+
 pub(super) struct LinePlace<'a> {
     pub(super) x: f64,
     pub(super) anchor: TextAnchor,
@@ -942,12 +958,16 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     let Some(segment) = segments.last_mut() else {
         return;
     };
-    if segment.anchor != TextAnchor::Start
-        || (after_tab && segment.runs.iter().any(|run| run.object.is_some()))
-    {
+    if after_tab && segment.runs.iter().any(|run| run.object.is_some()) {
         return;
     }
-    let missing = end - segment.x - runs_width(&segment.runs);
+    let room = match segment.anchor {
+        TextAnchor::Start => end - segment.x,
+        // Right-to-left text starts at the right.
+        TextAnchor::End if !after_tab => segment.x - end,
+        _ => return,
+    };
+    let missing = room - runs_width(&segment.runs);
     if missing.abs() < 0.01 || (last && missing > 0.0) {
         return;
     }

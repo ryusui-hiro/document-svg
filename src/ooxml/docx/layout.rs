@@ -16,7 +16,7 @@ use super::styles::{
 };
 use super::text::{
     Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute, embed_right_to_left,
-    justify, line_metrics, line_room, place_line, run_width, runs_width, text_runs,
+    is_tab, justify, line_metrics, line_room, place_line, run_width, runs_width, text_runs,
 };
 use super::{
     MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER,
@@ -330,6 +330,8 @@ pub(super) struct Layout<'a> {
     pages_emitted: usize,
     /// The section is one empty paragraph, and the next goes on below it.
     goes_on: bool,
+    /// The table row drawn last, and where it ended.
+    pub(super) drawn_row: Option<(usize, f64)>,
 }
 
 /// What laying text out counts, to do it once more.
@@ -404,6 +406,7 @@ pub(super) fn render_document(
         depth: 0,
         pages_emitted: 0,
         goes_on: false,
+        drawn_row: None,
         setup,
     };
     layout.page.description = "DOCX page approximated with deterministic Rust layout".into();
@@ -1960,21 +1963,35 @@ impl Layout<'_> {
             TextAnchor::End if style.right_to_left() => left + width - first_indent,
             TextAnchor::End => left + width,
         };
+        let backwards = anchor == TextAnchor::End && style.right_to_left();
+        let mirrored = backwards && runs.iter().any(|run| run.text.contains(is_tab));
+        let across = 2.0 * self.region.left + self.region.width;
+        let (x, anchor_here, start) = if mirrored {
+            // Tab stops are measured from the right.
+            (across - x, TextAnchor::Start, across - left - width)
+        } else {
+            (x, anchor, left)
+        };
         let mut segments = place_line(
             runs,
             &LinePlace {
                 x,
-                anchor,
-                span: (left, left + width),
+                anchor: anchor_here,
+                span: (start, start + width),
                 origin: self.region.left,
                 stops: &style.tabs,
                 // A hanging indent is also a tab stop for the first line,
                 // which is how a list number's tab reaches the text column.
-                hanging: (first_indent < 0.0).then_some(left),
+                hanging: (first_indent < 0.0).then_some(start),
                 default_tab: self.settings.default_tab,
             },
         );
-        if anchor == TextAnchor::Start && !style.right_to_left() {
+        if mirrored {
+            for segment in &mut segments {
+                segment.mirror(across);
+            }
+        }
+        if backwards || (anchor == TextAnchor::Start && !style.right_to_left()) {
             let room = width - first_indent;
             match style.justified {
                 Some(Justified::AllButLast) => {
@@ -1985,12 +2002,12 @@ impl Layout<'_> {
                     };
                     justify(
                         &mut segments,
-                        left + width,
+                        if backwards { left } else { left + width },
                         last,
                         self.settings.compressed_punctuation,
                     );
                 }
-                Some(Justified::All) => distribute(&mut segments, room),
+                Some(Justified::All) if !backwards => distribute(&mut segments, room),
                 _ => {}
             }
         }

@@ -166,6 +166,13 @@ pub(super) struct Look {
     pub(super) scale: Option<f64>,
     /// `<w:position>`: how far the text is raised, in points.
     pub(super) raised: Option<f64>,
+    /// `<w:rtl>` or `<w:cs>`: the text is of a script such as Arabic, and has
+    /// the font for complex scripts and the size and style that follow.
+    pub(super) complex: Option<bool>,
+    /// `<w:szCs>`, `<w:bCs>` and `<w:iCs>`.
+    pub(super) complex_size: Option<f64>,
+    pub(super) complex_bold: Option<bool>,
+    pub(super) complex_italic: Option<bool>,
 }
 
 impl Look {
@@ -178,12 +185,20 @@ impl Look {
             };
         }
         inherit!(highlight, shading, border, emphasis, spacing, scale, raised);
+        inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
     /// Reads a child of `<w:rPr>`. Returns whether it is one of these.
     pub(super) fn apply(&mut self, start: &BytesStart<'_>, name: &str) -> bool {
         let value = || attribute(start, b"val").unwrap_or_default();
         match name {
+            "rtl" | "cs" => self.complex = Some(toggle_value(start)),
+            "szCs" => {
+                let size = parse_f64(attribute(start, b"val"), 20.0) / 2.0;
+                self.complex_size = Some(size.clamp(0.5, 1_638.0));
+            }
+            "bCs" => self.complex_bold = Some(toggle_value(start)),
+            "iCs" => self.complex_italic = Some(toggle_value(start)),
             "highlight" => self.highlight = Some(highlight_color(&value())),
             "shd" => self.shading = Some(shading_fill(start)),
             "bdr" => self.border = Some(border_line(start)),
@@ -428,6 +443,16 @@ impl Run {
     /// them are known.
     pub(super) fn settle(&mut self, theme: &Theme) {
         self.fonts = self.fonts.settled(theme);
+        if self.look.complex == Some(true) || is_complex(&self.text) {
+            if self.fonts.complex.is_some() {
+                self.fonts.latin.clone_from(&self.fonts.complex);
+            }
+            if let Some(size) = self.look.complex_size {
+                self.font_size = size;
+            }
+            self.bold = self.look.complex_bold.unwrap_or(false);
+            self.italic = self.look.complex_italic.unwrap_or(false);
+        }
         let face = self.fonts.latin.as_deref().and_then(face_name);
         if let Some((family, bold, italic)) = face {
             let family = family.to_owned();
@@ -567,4 +592,17 @@ impl Measure {
     pub(super) fn is_spaced(&self) -> bool {
         self.spacing.abs() > 1e-6
     }
+}
+
+/// Whether all the letters of a text are of a script that Word calls complex:
+/// Hebrew, Arabic, the scripts of India, Thai and others.
+fn is_complex(text: &str) -> bool {
+    let mut letters = text
+        .chars()
+        .filter(|character| character.is_alphabetic())
+        .peekable();
+    letters.peek().is_some()
+        && letters.all(|character| {
+            matches!(character, '\u{590}'..='\u{8ff}' | '\u{900}'..='\u{eff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
+        })
 }

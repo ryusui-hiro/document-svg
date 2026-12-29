@@ -179,6 +179,14 @@ impl Layout<'_> {
         let total = widths.iter().sum::<f64>();
         let left = left.unwrap_or_else(|| {
             let free = self.region.width - total;
+            if table.right_to_left {
+                // Left and right change places.
+                return match table.alignment {
+                    Some(TextAnchor::Middle) => free / 2.0,
+                    Some(TextAnchor::End) => 0.0,
+                    _ => free - table.indent.unwrap_or(0.0),
+                };
+            }
             match table.alignment {
                 Some(TextAnchor::Middle) => free / 2.0,
                 Some(TextAnchor::End) => free,
@@ -486,10 +494,11 @@ impl Layout<'_> {
         let prefix = story.map_or_else(String::new, |story| format!("{story}-"));
         let row = &rows[index];
         let (x0, y) = (self.region.left + left, self.y);
-        let last_column = row
+        let end = row
             .cells
-            .last()
-            .map_or(0, |place| place.column + place.span);
+            .iter()
+            .map(|place| place.left + place.width)
+            .fold(0.0, f64::max);
         for place in &row.cells {
             let id = self.next_id();
             let source_id = format!("R{}C{}", index + 1, place.column + 1);
@@ -505,7 +514,7 @@ impl Layout<'_> {
                 d: rectangle(
                     x0 + place.left,
                     y,
-                    place.width + over(place.column + place.span < last_column),
+                    place.width + over(place.left + place.width < end - 0.01),
                     height + over(index + 1 < rows.len()),
                 ),
                 fill_rule: "nonzero".into(),
@@ -527,10 +536,40 @@ impl Layout<'_> {
             });
         }
         let border_kind = format!("{prefix}table-border");
+        // Two cells share the line between them, and the row above has drawn
+        // the one between the rows.
+        let above = index
+            .checked_sub(1)
+            .filter(|above| {
+                self.drawn_row
+                    .is_some_and(|(drawn, end)| drawn == *above && (end - y).abs() < 0.01)
+            })
+            .map(|above| &rows[above]);
+        let drawn_above = |place: &Place<'_>| {
+            above.is_some_and(|row| {
+                row.cells.iter().any(|cell| {
+                    cell.edges[2].is_some()
+                        && !cell.goes_on
+                        && cell.left <= place.left + 0.01
+                        && cell.left + cell.width >= place.left + place.width - 0.01
+                })
+            })
+        };
+        let first_left = row
+            .cells
+            .iter()
+            .map(|place| place.left)
+            .fold(f64::INFINITY, f64::min);
         for place in &row.cells {
             let source_id = format!("R{}C{}", index + 1, place.column + 1);
             let x = x0 + place.left;
             let mut edges = place.edges.clone();
+            if place.left > first_left + 0.01 {
+                edges[3] = None;
+            }
+            if drawn_above(place) {
+                edges[0] = None;
+            }
             // Cells merged down several rows draw no line between them.
             if place.rows == 0 && !self.at_top() {
                 edges[0] = None;
@@ -541,7 +580,7 @@ impl Layout<'_> {
             // The lines over and under a row stand below its edges.
             let half =
                 |edge: &Option<BorderLine>| edge.as_ref().map_or(0.0, |line| line.extent() / 2.0);
-            let (over, under) = (half(&edges[0]), half(&edges[2]));
+            let (over, under) = (half(&place.edges[0]), half(&edges[2]));
             self.push_edges(
                 edges,
                 [x, y + over, place.width, height + under - over],
@@ -558,6 +597,7 @@ impl Layout<'_> {
                 }
             }
         }
+        self.drawn_row = Some((index, y + height));
         for (place, text) in row.cells.iter().zip(texts) {
             let mut text = text;
             if place.rows == 0 {
@@ -795,6 +835,7 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                     .flatten()
             })
     };
+    let total = widths.iter().sum::<f64>();
     let mut merged = HashMap::<usize, Option<String>>::new();
     table
         .rows
@@ -839,12 +880,19 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                         merged.insert(column, fill.clone());
                         fill
                     };
+                    let width = widths[column..column + span].iter().sum::<f64>();
+                    let mut left = widths[..column].iter().sum::<f64>();
+                    if table.right_to_left {
+                        left = total - left - width;
+                        own.swap(1, 3);
+                        margins.swap(1, 3);
+                    }
                     Place {
                         cell,
                         column,
                         span,
-                        left: widths[..column].iter().sum(),
-                        width: widths[column..column + span].iter().sum(),
+                        left,
+                        width,
                         rows: spans[index][cell_index],
                         goes_on,
                         flow: if vertical_section {

@@ -427,6 +427,8 @@ pub(super) struct Table {
     pub(super) style: TableStyle,
     /// The style is not in the package.
     pub(super) unknown_style: bool,
+    /// `<w:bidiVisual>`: the first column stands at the right.
+    pub(super) right_to_left: bool,
     /// Direct `<w:tblBorders>` while parsing; the resolved borders, style
     /// included, once the table has ended.
     pub(super) borders: TableBorders,
