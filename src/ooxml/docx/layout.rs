@@ -1624,8 +1624,9 @@ impl Layout<'_> {
         self.y += band.room(0);
         if blank {
             self.used |= self.region.kind == Kind::Body;
-            let top = self.y;
             let (height, _) = self.blank_line(paragraph);
+            self.y = self.free_spans(self.y, height, self.text_span(style)).0;
+            let top = self.y;
             let bottom = self.bottom();
             self.y = if carried {
                 self.y + height
@@ -2337,7 +2338,72 @@ impl Layout<'_> {
 
     // Pictures, charts and shapes.
 
+    /// A text box that is as large as its text, where the file gives it
+    /// another size. Word measures it anew.
+    fn fitted_to_text(&mut self, object: &Object) -> Option<Object> {
+        let Content::Drawing(drawing) = &object.content else {
+            return None;
+        };
+        let [text] = drawing.boxes.as_slice() else {
+            return None;
+        };
+        let (index, mut place) = drawing.nodes.iter().enumerate().find_map(|(index, node)| {
+            let (place, matrix) = TextBoxPlace::of(node)?;
+            (place.fits_text && !place.upright && matrix[..4] == IDENTITY[..4])
+                .then_some((index, place))
+        })?;
+        let [_, _, width, height] = place.frame;
+        let insets = place.insets;
+        let mut room = (width - insets[0] - insets[2]).max(6.0);
+        if place.no_wrap {
+            room = text
+                .blocks
+                .iter()
+                .map(|block| match block {
+                    Block::Paragraph(paragraph) => self.natural_width(paragraph) + 0.1,
+                    _ => room,
+                })
+                .fold(0.0, f64::max);
+        }
+        let region = Region {
+            left: 0.0,
+            width: room,
+            kind: Kind::TextBox,
+            breaks: false,
+        };
+        let counters = self.save_counters();
+        let buffer = self.capture(region, |layout| layout.blocks(&text.blocks));
+        self.restore_counters(counters);
+        let size = (
+            room + insets[0] + insets[2],
+            buffer.ok()?.height + insets[1] + insets[3],
+        );
+        let more = (size.0 - width, size.1 - height);
+        if more.0.abs() < 1.0 && more.1.abs() < 1.0 {
+            return None;
+        }
+        place.frame[2] = size.0;
+        place.frame[3] = size.1;
+        let mut object = object.clone();
+        object.width += more.0;
+        object.height += more.1;
+        if let Content::Drawing(drawing) = &mut object.content {
+            place.mark(&mut drawing.nodes[index]);
+            let outline = rectangle(0.0, 0.0, width, height);
+            for node in &mut drawing.nodes {
+                if let Node::Path { d, .. } = node
+                    && *d == outline
+                {
+                    *d = rectangle(0.0, 0.0, size.0, size.1);
+                }
+            }
+        }
+        Some(object)
+    }
+
     fn floating_object(&mut self, anchor: &Anchor, object: &Object) -> Result<()> {
+        let fitted = self.fitted_to_text(object);
+        let object = fitted.as_ref().unwrap_or(object);
         let vertical = self.physical.vertical() && self.region.kind == Kind::Body;
         let size = (object.width, object.height);
         let (x, y) = if vertical {
@@ -2796,7 +2862,13 @@ impl Layout<'_> {
     /// The width of a paragraph's longest line where none is wrapped.
     pub(super) fn natural_width(&self, paragraph: &Paragraph) -> f64 {
         let style = &paragraph.style;
-        let glyphs = self.glyphs(&paragraph.runs, paragraph);
+        let mut runs = paragraph.runs.clone();
+        for run in &mut runs {
+            if run.text.contains(PAGE_FIELD_MARKER) {
+                run.text = run.text.replace(PAGE_FIELD_MARKER, &self.page_label(0));
+            }
+        }
+        let glyphs = self.glyphs(&runs, paragraph);
         let indents =
             style.left_indent.unwrap_or(0.0).max(0.0) + style.right_indent.unwrap_or(0.0).max(0.0);
         let mut widest = 0.0f64;
@@ -2819,6 +2891,15 @@ impl Layout<'_> {
     // Numbers and fields.
 
     fn numbered_runs(&mut self, paragraph: &Paragraph) -> Vec<Run> {
+        let runs = self.numbered(paragraph);
+        for (id, level) in &paragraph.counted {
+            self.numbering
+                .marker(id, *level, &mut self.numbering_counters);
+        }
+        runs
+    }
+
+    fn numbered(&mut self, paragraph: &Paragraph) -> Vec<Run> {
         if paragraph.numbering_id.is_empty() || paragraph.numbering_id == "0" {
             return paragraph.runs.clone();
         }

@@ -800,9 +800,17 @@ fn write_text(shape: &Element, style: &Style<'_>, place: &Place, unit: f64, xml:
         ("vertical", _) => "vert",
         _ => "horz",
     };
+    let wrap = match style.get("mso-wrap-style") {
+        Some("none") => "none",
+        _ => "square",
+    };
+    let fit = match flow.get("mso-fit-shape-to-text") {
+        Some("t" | "true") => "<a:spAutoFit/>",
+        _ => "",
+    };
     let _ = write!(
         xml,
-        r#"<{} n="{index}"/><p:bodyPr anchor="{anchor}" vert="{vertical}" lIns="{:.0}" tIns="{:.0}" rIns="{:.0}" bIns="{:.0}"/>"#,
+        r#"<{} n="{index}"/><p:bodyPr anchor="{anchor}" vert="{vertical}" wrap="{wrap}" lIns="{:.0}" tIns="{:.0}" rIns="{:.0}" bIns="{:.0}">{fit}</p:bodyPr>"#,
         crate::ooxml::pptx::embedded::TEXT_BOX_ELEMENT,
         insets[0] * EMU_PER_POINT,
         insets[1] * EMU_PER_POINT,

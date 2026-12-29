@@ -266,8 +266,48 @@ pub(super) struct Paragraph {
     pub(super) number: Option<Run>,
     /// The mark is hidden text: an empty paragraph takes no room.
     pub(super) hidden: bool,
+    /// The text goes on with that of the next paragraph.
+    pub(super) joins: Option<Join>,
+    /// The numbers of the paragraphs that were joined to this one, which
+    /// count and do not show.
+    pub(super) counted: Vec<(String, usize)>,
     /// The paragraph holds a section's properties.
     pub(super) ends_section: bool,
+}
+
+/// Why there is no line break between a paragraph and the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Join {
+    /// The mark between them is hidden, or in the code of a field. The two
+    /// are laid out as the first one is.
+    Hidden,
+    /// A revision took the mark out. The two are the second one.
+    Deleted,
+}
+
+impl Paragraph {
+    /// Puts the text of `first`, whose mark does not show, before this one's.
+    pub(super) fn join(&mut self, first: Self, join: Join) {
+        self.runs.splice(0..0, first.runs);
+        self.objects.splice(0..0, first.objects);
+        self.floating.splice(0..0, first.floating);
+        self.counted.splice(0..0, first.counted);
+        if join == Join::Deleted {
+            return;
+        }
+        let last = std::mem::replace(&mut self.style, first.style);
+        // Word takes what is below the text from the last of them.
+        self.style.line_spacing = last.line_spacing;
+        self.style.space_after = last.space_after;
+        self.style.automatic_after = last.automatic_after;
+        self.style.keep_next = last.keep_next;
+        self.style.keep_lines = last.keep_lines;
+        self.page_break_before = first.page_break_before;
+        self.number = first.number;
+        let level = std::mem::replace(&mut self.numbering_level, first.numbering_level);
+        let id = std::mem::replace(&mut self.numbering_id, first.numbering_id);
+        self.counted.push((id, level));
+    }
 }
 
 /// A picture, a chart or a drawing.

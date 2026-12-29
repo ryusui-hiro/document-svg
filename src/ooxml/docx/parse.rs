@@ -10,9 +10,10 @@ use quick_xml::events::{BytesStart, Event};
 
 use super::layout::NOTE_SEPARATOR;
 use super::model::{
-    Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, OBJECT, PAGE_BREAK,
-    PageSetup, Paragraph, Position, SectionRange, Side, StoryReferences, Table, TableBorders,
-    TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line,
+    Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join, OBJECT,
+    PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side, StoryReferences, Table,
+    TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap,
+    border_line,
 };
 use super::run::Run;
 use super::styles::{
@@ -868,7 +869,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             resolved.settle_indents();
             let mut mark = Run::of(self.styles, &resolved);
             for (name, start) in story.mark.drain(..) {
-                if name == "rStyle" {
+                if matches!(name.as_str(), "del" | "moveFrom") {
+                    finished.joins = Some(Join::Deleted);
+                } else if name == "rStyle" {
                     if let Some(id) = attribute(&start, b"val") {
                         mark.apply_style(&self.styles.character(&id));
                     }
@@ -911,7 +914,10 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             finished.page_break_before =
                 resolved.page_break_before.unwrap_or(false) && story.tables.is_empty();
-            finished.hidden = mark.hidden;
+            finished.hidden = mark.hidden || story.fields.hides_text();
+            if finished.hidden {
+                finished.joins = Some(Join::Hidden);
+            }
             mark.settle(self.theme);
             finished.mark = mark;
             finished.style = resolved;
@@ -967,16 +973,26 @@ impl Story {
 
     /// Puts a finished paragraph or table into the innermost open cell, or
     /// into the story.
-    fn push_block(&mut self, block: Block) {
-        match self
+    fn push_block(&mut self, mut block: Block) {
+        let blocks = match self
             .tables
             .iter_mut()
             .rev()
             .find_map(|table| table.cell.as_mut())
         {
-            Some(cell) => cell.blocks.push(block),
-            None => self.blocks.push(block),
+            Some(cell) => &mut cell.blocks,
+            None => &mut self.blocks,
+        };
+        if let Block::Paragraph(paragraph) = &mut block
+            && let Some(Block::Paragraph(first)) = blocks.last()
+            && let Some(join) = first.joins
+            && !first.ends_section
+            && (!first.runs.is_empty() || join == Join::Deleted)
+            && let Some(Block::Paragraph(first)) = blocks.pop()
+        {
+            paragraph.join(*first, join);
         }
+        blocks.push(block);
     }
 }
 

@@ -110,6 +110,9 @@ impl Layout<'_> {
         }
         if let Some(anchor) = &table.anchor
             && !self.physical.vertical()
+            // In a cell, only a table that hangs on the text floats.
+            && !(matches!(self.region.kind, Kind::Cell { .. })
+                && matches!(anchor.vertical.relative.as_str(), "page" | "margin"))
             && self.floating_table(table, anchor, &widths)?
         {
             return Ok(());
