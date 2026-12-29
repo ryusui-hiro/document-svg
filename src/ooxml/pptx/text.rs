@@ -5,7 +5,7 @@
 use std::ops::{Deref, DerefMut};
 
 use super::{
-    BulletSize, GradientFill, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle,
+    GradientFill, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle,
     PresentationTextStyles, Shape, Spread, TabStops, TextSpacing, Theme, rectangle_path,
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
@@ -148,13 +148,14 @@ struct LaidOutParagraph {
     margin_left: f64,
     /// Where the first line starts, from `margin_left`.
     first_offset: f64,
-    indent: f64,
-    bullet: String,
-    bullet_fill: Paint,
-    bullet_size: Option<BulletSize>,
-    bullet_scale: f64,
-    style: PptxTextStyle,
+    bullet: Option<LaidOutBullet>,
     lines: Vec<Line>,
+}
+
+struct LaidOutBullet {
+    run: TextRun,
+    /// How far before the text it starts.
+    room: f64,
 }
 
 /// Text laid out from the top of its box, which is not placed yet.
@@ -297,11 +298,46 @@ pub(super) fn lay_out_text(
             .unwrap_or(TextAnchor::Start);
         let margin_left = paragraph.margin_left.unwrap_or(style.margin_left);
         let indent = paragraph.indent.unwrap_or(style.indent);
+        let bullet = (!bullet.is_empty()).then(|| {
+            let first = runs.iter().find(|run| !run.run.text.is_empty());
+            let size = first.map_or(style.font_size, |run| run.run.font_size);
+            let size = paragraph
+                .bullet_size
+                .or(style.bullet_size)
+                .map_or(size, |share| share.points(size));
+            let run = TextRun {
+                font_family: first.map_or_else(String::new, |run| run.run.font_family.clone()),
+                font_size: size * bullet_scale,
+                // On the middle of the line all the same.
+                baseline_shift: size * (1.0 - bullet_scale) * 0.38,
+                bold: style.bold,
+                italic: style.italic,
+                fill: paragraph
+                    .bullet_color
+                    .clone()
+                    .or_else(|| style.bullet_color.clone())
+                    .or_else(|| first.map(|run| run.run.fill.clone()))
+                    .unwrap_or_else(|| Paint::solid("#000000")),
+                text: bullet,
+                ..TextRun::default()
+            };
+            let metrics = FontMetrics::of(&run.font_family);
+            let width = run.font_size
+                * run
+                    .text
+                    .chars()
+                    .map(|character| metrics.advance(character))
+                    .sum::<f64>();
+            LaidOutBullet {
+                run,
+                // A number wider than its indent pushes the text on.
+                room: indent.abs().max(width),
+            }
+        });
         // A bullet hangs in the indent; without one the first line does.
-        let first_offset = if bullet.is_empty() && anchor == TextAnchor::Start {
-            indent.max(-margin_left)
-        } else {
-            0.0
+        let first_offset = match &bullet {
+            Some(bullet) => (margin_left + indent.min(0.0)).max(0.0) + bullet.room - margin_left,
+            None => indent.max(-margin_left),
         };
         let available = (width - margin_left).max(6.0);
         let mut tabs = paragraph.tabs.clone();
@@ -325,12 +361,6 @@ pub(super) fn lay_out_text(
         }
         let last_size = lines.last().map_or(style.font_size, |line| line.size);
         result.height += spacing(paragraph_spacing.after, last_size);
-        let bullet_fill = paragraph
-            .bullet_color
-            .clone()
-            .or_else(|| style.bullet_color.clone())
-            .or_else(|| runs.first().map(|run| run.run.fill.clone()))
-            .unwrap_or_else(|| Paint::solid("#000000"));
         result.paragraphs.push(LaidOutParagraph {
             index,
             anchor,
@@ -340,12 +370,7 @@ pub(super) fn lay_out_text(
             },
             margin_left,
             first_offset,
-            indent,
             bullet,
-            bullet_fill,
-            bullet_size: paragraph.bullet_size.or(style.bullet_size),
-            bullet_scale,
-            style,
             lines,
         });
     }
@@ -678,6 +703,8 @@ impl<'a> Wrapper<'a> {
             .flatten()
             .copied()
             .filter(|(stop, _)| *stop > from + 0.5)
+            // The text of a paragraph whose first line hangs is a stop too.
+            .chain((self.margin_left > from + 0.5).then_some((self.margin_left, TextAnchor::Start)))
             .min_by(|(one, _), (other, _)| one.total_cmp(other))
             .unwrap_or_else(|| {
                 let next = if every > 0.0 {
@@ -872,71 +899,26 @@ pub(super) fn draw_text(
                 }
             };
             let first = line_index == 0;
-            let mut line_left = left + if first { paragraph.first_offset } else { 0.0 };
-            let mut bullet = None;
-            if first && !paragraph.bullet.is_empty() {
-                let size = paragraph
-                    .bullet_size
-                    .map_or(line.size, |size| size.points(line.size));
-                let scale = paragraph.bullet_scale;
-                let run = TextRun {
-                    text: paragraph.bullet.clone(),
-                    font_family: line
-                        .parts
-                        .iter()
-                        .find_map(|(_, runs)| runs.first())
-                        .map_or_else(String::new, |run| run.run.font_family.clone()),
-                    font_size: size * scale,
-                    // On the middle of the line all the same.
-                    baseline_shift: size * (1.0 - scale) * 0.38,
-                    bold: paragraph.style.bold,
-                    italic: paragraph.style.italic,
-                    fill: {
-                        let mut fill = paragraph.bullet_fill.clone();
-                        let left = line_left + paragraph.indent + shift_x;
-                        place_gradient(&mut fill, [left, y - size, size, size]);
-                        fill
-                    },
-                    ..TextRun::default()
-                };
-                let metrics = FontMetrics::of(&run.font_family);
-                let width = run.font_size
-                    * paragraph
-                        .bullet
-                        .chars()
-                        .map(|character| metrics.advance(character))
-                        .sum::<f64>();
-                if paragraph.anchor == TextAnchor::Start {
-                    let x = frame.left + (paragraph.margin_left + paragraph.indent).max(0.0);
-                    // A number wider than its indent pushes the text on.
-                    line_left = line_left.max(x + width + line.size * 0.1);
-                    bullet = Some((x, run));
-                } else {
-                    let x = match paragraph.anchor {
-                        TextAnchor::Middle => {
-                            left + (text.width - paragraph.margin_left - line.width) / 2.0
-                        }
-                        _ => frame.left + text.width - line.width,
-                    };
-                    bullet = Some((x - width - line.size * 0.3, run));
+            let line_left = left + if first { paragraph.first_offset } else { 0.0 };
+            let bullet = paragraph.bullet.as_ref().filter(|_| first);
+            let right = frame.left + text.width;
+            let (x, start) = match paragraph.anchor {
+                TextAnchor::Start => (line_left, line_left),
+                TextAnchor::Middle => {
+                    let x = (line_left + right) / 2.0;
+                    (x, x - line.width / 2.0)
                 }
-            }
-            if let Some((x, run)) = bullet {
+                TextAnchor::End => (right, right - line.width),
+            };
+            if let Some(bullet) = bullet {
+                let x = start - bullet.room;
+                let mut run = bullet.run.clone();
+                let size = run.font_size;
+                place_gradient(&mut run.fill, [x + shift_x, y - size, size, size]);
                 counter += 1;
                 let id = format!("{}-bullet-{}-{counter}", frame.id, paragraph.index + 1);
                 nodes.push(node(id, x, vec![run], TextAnchor::Start, "bullet"));
             }
-            let (x, start) = match paragraph.anchor {
-                TextAnchor::Start => (line_left, line_left),
-                TextAnchor::Middle => {
-                    let x = left + (text.width - paragraph.margin_left) / 2.0;
-                    (x, x - line.width / 2.0)
-                }
-                TextAnchor::End => {
-                    let x = frame.left + text.width;
-                    (x, x - line.width)
-                }
-            };
             for highlight in highlights(&line.parts, start + shift_x, y, frame, meta) {
                 counter += 1;
                 nodes.push(highlight.with_id(&frame.id, counter));
@@ -969,7 +951,6 @@ pub(super) fn draw_text(
                     .spread
                     .filter(|spread| *spread == Spread::Distributed || line.runs_on)
                 {
-                    let right = frame.left + text.width;
                     distribute(&mut runs, line_left + shift_x, right + shift_x, spread);
                     (line_left, TextAnchor::Start)
                 } else {
