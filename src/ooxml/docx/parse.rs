@@ -1274,6 +1274,7 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
             page.line_grid = matches!(kind, Some("lines" | "linesAndChars" | "snapToChars"))
                 .then(|| parse_f64(attribute(start, b"linePitch"), 0.0) / TWIPS_PER_POINT)
                 .filter(|pitch| pitch.is_finite() && (1.0..=200.0).contains(pitch));
+            page.grid_in_cells = kind == Some("snapToChars");
             if matches!(kind, Some("linesAndChars" | "snapToChars")) {
                 page.character_space =
                     (parse_f64(attribute(start, b"charSpace"), 0.0) / 4_096.0).clamp(-20.0, 50.0);

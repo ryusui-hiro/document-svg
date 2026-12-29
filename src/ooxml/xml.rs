@@ -72,7 +72,14 @@ pub(crate) fn relationship_attribute(
 pub(crate) fn parse_i64(value: Option<String>, default: i64) -> i64 {
     value
         .as_deref()
-        .and_then(|value| value.parse().ok())
+        .and_then(|value| {
+            // Some programs write fractions where the format has whole
+            // numbers, and Office takes them.
+            value.parse().ok().or_else(|| {
+                let number = value.parse::<f64>().ok()?;
+                (value.contains('.') && number.abs() < 1e15).then_some(number.round() as i64)
+            })
+        })
         .unwrap_or(default)
 }
 

@@ -1366,9 +1366,7 @@ impl Layout<'_> {
     fn grid(&self, style: &ParagraphStyle) -> Option<f64> {
         let grid = match self.region.kind {
             Kind::Body => true,
-            Kind::Cell { story: None } => {
-                self.settings.grid_in_tables || self.settings.compatibility_mode >= 15
-            }
+            Kind::Cell { story: None } => self.settings.grid_in_tables || self.setup.grid_in_cells,
             _ => false,
         };
         self.setup
@@ -1636,6 +1634,10 @@ impl Layout<'_> {
             self.mark(top);
         } else {
             self.lines(paragraph, &glyphs, &mut band)?;
+            if self.region.breaks && self.at_top() {
+                // It ended in a page break, and its mark stayed there.
+                return Ok(());
+            }
         }
         self.y += band.room(2);
         let text_end = self.y;

@@ -42,6 +42,9 @@ pub(super) struct PageSetup {
     /// `w:linePitch` of a `<w:docGrid>` that has lines, in points: the lines
     /// of the body stand on that grid, as Japanese documents have it.
     pub(super) line_grid: Option<f64>,
+    /// `<w:docGrid w:type="snapToChars">`, whose lines hold in table cells
+    /// too.
+    pub(super) grid_in_cells: bool,
     /// `w:charSpace` of a `<w:docGrid>` that has characters: points added to
     /// each full-width character.
     pub(super) character_space: f64,
@@ -179,6 +182,7 @@ impl Default for PageSetup {
             fixed_bottom: false,
             flow: TextFlow::Horizontal,
             line_grid: None,
+            grid_in_cells: false,
             character_space: 0.0,
             columns: Columns::default(),
             continuous: false,

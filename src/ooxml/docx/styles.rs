@@ -399,6 +399,8 @@ pub(super) struct Styles {
     tables: HashMap<String, TableStyle>,
     /// The table style marked `w:default`, usually Normal Table.
     default_table: Option<String>,
+    /// The file has a `<w:pPrDefault>`.
+    spaced: bool,
 }
 
 /// What a `<w:style w:type="table">` gives a table, over what it says of
@@ -544,11 +546,22 @@ impl Default for Styles {
             based_on: HashMap::new(),
             tables: HashMap::new(),
             default_table: None,
+            spaced: false,
         }
     }
 }
 
 impl Styles {
+    /// Gives paragraphs the spacing of today's blank document, 8 points
+    /// after them and lines 1.16 times as tall. Word starts from it where the
+    /// file says which Word it is for and names no `<w:pPrDefault>`.
+    pub(super) fn use_blank_document(&mut self) {
+        if !self.spaced {
+            self.default.space_after = Some(8.0);
+            self.default.line_spacing = Some(LineSpacing::Multiple(278.0 / 240.0));
+        }
+    }
+
     pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut styles = Self::default();
         let mut reader = Reader::from_reader(xml);
@@ -597,6 +610,7 @@ impl Styles {
                             styles.default.font_size = Some(10.0);
                             styles.default.space_after = Some(0.0);
                         }
+                        "pPrDefault" => styles.spaced = true,
                         "name"
                             if attribute(&start, b"val")
                                 .is_some_and(|name| name.eq_ignore_ascii_case("hyperlink")) =>
@@ -747,6 +761,8 @@ impl Styles {
 pub(super) struct Numbering {
     instances: HashMap<String, String>,
     levels: HashMap<(String, usize), NumberLevel>,
+    /// `<w:lvlOverride><w:lvl>` of a `<w:num>`: levels of its own.
+    own_levels: HashMap<(String, usize), NumberLevel>,
     /// `<w:startOverride>` of a `<w:num>`, by number and level.
     restarts: HashMap<(String, usize), usize>,
     /// `<w:pStyle>` of a level: the level a style's `<w:numPr>` stands for
@@ -921,12 +937,12 @@ impl Numbering {
                 Event::End(end) => match local_name(end.name().as_ref()) {
                     b"rPr" => in_run_properties = false,
                     b"lvl" => {
-                        if let (Some(abstract_id), Some((level_index, level))) =
-                            (abstract_id.as_ref(), level.take())
-                        {
-                            result
-                                .levels
-                                .insert((abstract_id.clone(), level_index), level);
+                        if let Some((index, level)) = level.take() {
+                            if let Some(id) = &abstract_id {
+                                result.levels.insert((id.clone(), index), level);
+                            } else if let Some(id) = &number_id {
+                                result.own_levels.insert((id.clone(), index), level);
+                            }
                         }
                     }
                     b"abstractNum" => abstract_id = None,
@@ -949,8 +965,9 @@ impl Numbering {
 
     pub(super) fn level(&self, number_id: &str, level: usize) -> Option<&NumberLevel> {
         let abstract_id = self.instances.get(number_id)?;
-        self.levels
-            .get(&(abstract_id.clone(), level))
+        self.own_levels
+            .get(&(number_id.to_owned(), level))
+            .or_else(|| self.levels.get(&(abstract_id.clone(), level)))
             .or_else(|| self.levels.get(&(abstract_id.clone(), 0)))
     }
 
