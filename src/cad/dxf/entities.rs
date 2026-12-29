@@ -660,6 +660,7 @@ fn decode_text(
             upside_down: generation & 4 != 0,
             span: span.map(|(dx, dy)| dx.hypot(dy)),
         },
+        line_weight: common.line_weight,
     })
 }
 
@@ -739,6 +740,7 @@ fn decode_mtext(record: &[DxfPair], out: &mut Vec<Entity>) {
         width: first(record, 41).unwrap_or(0.0).max(0.0),
         line_spacing: first(record, 44).filter(|s| *s > 0.0).unwrap_or(1.0),
         text_box,
+        line_weight: common.line_weight,
     });
 }
 
@@ -1410,6 +1412,7 @@ fn decode_multileader(record: &[DxfPair], context: &mut Context, out: &mut Vec<E
                 has_frame: true,
                 margin: first(content, 145).unwrap_or(0.0).max(0.0),
             }),
+            line_weight: common.line_weight,
         });
     }
     if flag(content, 296) != 0
@@ -1622,6 +1625,7 @@ fn decode_tolerance(record: &[DxfPair], context: &mut Context, out: &mut Vec<Ent
                 width: 0.0,
                 line_spacing: 1.0,
                 text_box: None,
+                line_weight: common.line_weight,
             });
             left += width;
         }

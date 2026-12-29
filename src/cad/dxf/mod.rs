@@ -17,6 +17,7 @@ mod order;
 pub mod plot_style;
 pub(crate) mod polyline;
 pub mod reader;
+pub mod shape_file;
 mod sheet;
 mod text;
 pub mod types;

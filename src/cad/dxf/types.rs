@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use super::plot_style::PlotTable;
+use super::shape_file::ShapeFile;
 
 /// The color (and line type) name of an entity that takes the one of the
 /// block reference it is drawn through.
@@ -352,6 +353,7 @@ pub enum Entity {
         h_align: u8,
         v_align: u8,
         format: TextFormat,
+        line_weight: Option<f64>,
     },
     MText {
         text: String,
@@ -367,6 +369,7 @@ pub enum Entity {
         /// The line distance against the usual one (group 44).
         line_spacing: f64,
         text_box: Option<TextBox>,
+        line_weight: Option<f64>,
     },
     Insert {
         block_name: String,
@@ -571,6 +574,11 @@ pub struct DxfDocument {
     pub plot_tables: BTreeMap<String, Option<PlotTable>>,
     /// Picture files, by the handle of their definition.
     pub pictures: HashMap<String, PictureFile>,
+    /// The shape fonts that were found, by the lower-case name of their
+    /// file without its ending.
+    pub shape_files: HashMap<String, Arc<ShapeFile>>,
+    /// The code page of the drawing, which the numbers of a big font follow.
+    pub code_page: Option<&'static encoding_rs::Encoding>,
     /// Clipped block references, by the handle of their dictionary.
     pub block_clips: HashMap<String, BlockClip>,
     /// Pictures, and areas that hide what is below, are printed with a
@@ -603,6 +611,8 @@ impl Default for DxfDocument {
             plot_style: None,
             plot_tables: BTreeMap::new(),
             pictures: HashMap::new(),
+            shape_files: HashMap::new(),
+            code_page: None,
             block_clips: HashMap::new(),
             image_frames: true,
             wipeout_frames: false,

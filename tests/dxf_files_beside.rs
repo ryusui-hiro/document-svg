@@ -309,3 +309,131 @@ fn an_area_hides_what_was_drawn_before_it_and_nothing_later() {
     assert!(!page.contains("layer-A.2"));
     assert!(page.find("id=\"layer-A\"") < page.find("id=\"layer-B\""));
 }
+
+/// A shape font of the older kind, with capitals 8 units high.
+fn shape_font(shapes: &[(u16, &[u8])]) -> Vec<u8> {
+    let mut font = b"AutoCAD-86 shapes V1.0\r\n\x1a".to_vec();
+    let word = |number: u16| number.to_le_bytes();
+    let header: &[u8] = b"TEST\0\x08\x02\x00\x00";
+    let mut records = vec![(0, header.to_vec())];
+    for (number, program) in shapes {
+        records.push((*number, [b"\0", *program, b"\0"].concat()));
+    }
+    font.extend(word(0));
+    font.extend(word(records.last().unwrap().0));
+    font.extend(word(records.len() as u16));
+    for (number, record) in &records {
+        font.extend(word(*number));
+        font.extend(word(record.len() as u16));
+    }
+    for (_, record) in records {
+        font.extend(record);
+    }
+    font.extend(b"EOF");
+    font
+}
+
+/// A big font, whose numbers are the two bytes of Shift JIS.
+fn big_font(number: u16, program: &[u8]) -> Vec<u8> {
+    let mut font = b"AutoCAD-86 bigfont 1.0\r\n\x1a".to_vec();
+    let start = (font.len() + 6 + 4 + 16) as u32;
+    let header: &[u8] = b"BIG\0\x0a\x00\x00\x00";
+    let glyph = [b"\0", program, b"\0"].concat();
+    for number in [8_u16, 2, 1, 0x81, 0x9f] {
+        font.extend(number.to_le_bytes());
+    }
+    for (number, size, offset) in [
+        (0, header.len(), start),
+        (number, glyph.len(), start + header.len() as u32),
+    ] {
+        font.extend(number.to_le_bytes());
+        font.extend((size as u16).to_le_bytes());
+        font.extend(offset.to_le_bytes());
+    }
+    font.extend(header);
+    font.extend(glyph);
+    font
+}
+
+#[test]
+fn letters_are_drawn_with_the_strokes_of_a_shape_font_beside_the_drawing() {
+    let folder = TempDir::new().unwrap();
+    let source = drawing(
+        "0 LAYER; 2 T; 70 0; 62 5; 6 CONTINUOUS",
+        "",
+        &format!("{FRAME}; 0 TEXT; 8 T; 370 50; 10 10; 20 20; 40 16; 1 LO山; 7 JP"),
+        "",
+    )
+    .replace(
+        "0\nTABLE\n2\nLAYER\n",
+        &(pairs("0 TABLE; 2 STYLE; 0 STYLE; 2 JP; 3 simplex.shx; 4 bigfont.shx; 0 ENDTAB")
+            + "0\nTABLE\n2\nLAYER\n"),
+    );
+    let (page, warnings) = convert(folder.path(), &source);
+    assert!(!page.contains("cad:letters"));
+    assert!(warnings.iter().any(|w| w.contains("simplex.shx")));
+
+    // L is 8 up, back, 5 to the right and on by 2. O is an arc of four
+    // eighths and one drawn with a bulge. Mountain is a single stroke.
+    let up = [2, 0x84, 1, 0x8c, 0x50, 2, 0x20];
+    let round = [
+        2, 0x40, 1, 10, 4, 0x64, 2, 8, 0, 0xf8, 1, 12, 0, 8, 127, 2, 0x80,
+    ];
+    let font = shape_font(&[(76, &up), (79, &round)]);
+    fs::write(folder.path().join("SIMPLEX.SHX"), font).unwrap();
+    let kanji = big_font(0x8e52, &[0xa4, 2, 0xa0]);
+    fs::write(folder.path().join("bigfont.shx"), kanji).unwrap();
+    let (page, warnings) = convert(folder.path(), &source);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let letters: Vec<Vec<f64>> = page
+        .split("data-semantic-role=\"cad:letters\"")
+        .zip(page.split("data-semantic-role=\"cad:letters\"").skip(1))
+        .map(|(before, after)| {
+            let from = before.rfind("<path").unwrap();
+            let to = after.find('>').unwrap();
+            let element = format!("{}{}", &before[from..], &after[..to]);
+            assert!(element.contains("#0000ff"), "{element}");
+            let d = element.split(" d=\"").nth(1).unwrap();
+            d.split('"')
+                .next()
+                .unwrap()
+                .split(|c: char| c.is_ascii_alphabetic() || c == ' ' || c == ',')
+                .filter_map(|number| number.parse().ok())
+                .collect()
+        })
+        .collect();
+    assert_eq!(letters.len(), 2, "{page}");
+    // The top left of the L, 16 above the baseline at 20.
+    let unit = 1200.0 / 110.0;
+    let (x, y) = (letters[0][0], letters[0][1]);
+    assert!((x - 15.0 * unit).abs() < 0.05, "{x}");
+    assert!((y - (105.0 - 36.0) * unit).abs() < 0.05, "{y}");
+    // The letters can still be found, though they are not seen.
+    let text = page.split("<text").nth(1).unwrap();
+    assert!(
+        text.contains("LO") && text.contains("fill-opacity=\"0\""),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_damaged_shape_font_leaves_the_text_as_it_was() {
+    let folder = TempDir::new().unwrap();
+    let source = drawing(
+        "",
+        "",
+        &format!("{FRAME}; 0 TEXT; 8 0; 10 10; 20 20; 40 16; 1 LOOP"),
+        "",
+    );
+    let (plain, _) = convert(folder.path(), &source);
+    let font = shape_font(&[(76, &[7, 76]), (79, &[6, 0x10]), (80, &[11, 1])]);
+    for length in 0..font.len() {
+        fs::write(folder.path().join("txt.shx"), &font[..length]).unwrap();
+        let (page, _) = convert(folder.path(), &source);
+        assert!(!page.contains("cad:letters"));
+        assert_eq!(page, plain);
+    }
+    // None of its programs can be followed to the end.
+    fs::write(folder.path().join("txt.shx"), &font).unwrap();
+    assert!(!convert(folder.path(), &source).0.contains("cad:letters"));
+}

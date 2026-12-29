@@ -17,6 +17,8 @@ use base64::Engine as _;
 use super::binary;
 use super::plot_style::PlotTable;
 use super::reader;
+use super::shape_file::ShapeFile;
+use super::text::file_stem;
 use super::types::{BY_BLOCK, DxfDocument, Entity, Layer};
 use crate::local_resource::resolve_relative_file;
 
@@ -26,6 +28,7 @@ const MAX_DEPTH: usize = 4;
 const MAX_FILES: usize = 256;
 const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_SHAPE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_PLOT_STYLE_BYTES: u64 = 1024 * 1024;
 /// The entries looked through for a name in other letter case.
 const MAX_FOLDER_ENTRIES: usize = 10_000;
@@ -123,6 +126,7 @@ pub(super) fn load(
         MAX_DEPTH,
         warnings,
     );
+    load_shape_files(document, &mut folder);
     // In a fixed order, so that the same ones are read each time.
     let mut keys: Vec<String> = document.pictures.keys().cloned().collect();
     keys.sort();
@@ -143,6 +147,34 @@ pub(super) fn load(
                     .map(Arc::from)
             })
             .clone();
+    }
+}
+
+/// Reads the shape fonts of the text styles.
+fn load_shape_files(document: &mut DxfDocument, folder: &mut Folder<'_>) {
+    let mut stems: Vec<String> = document
+        .text_styles
+        .values()
+        .filter(|style| style.family.is_empty())
+        .flat_map(|style| [&style.font, &style.big_font])
+        .filter(|file| {
+            let file = file.to_ascii_lowercase();
+            !file.trim().is_empty() && (file.ends_with(".shx") || !file.contains('.'))
+        })
+        .map(|file| file_stem(file))
+        .collect();
+    // What AutoCAD takes for a style that names no font.
+    stems.push("txt".into());
+    stems.sort();
+    stems.dedup();
+    for stem in stems {
+        if let Some(file) = folder
+            .find(&format!("{stem}.shx"))
+            .and_then(|path| folder.read(&path, MAX_SHAPE_FILE_BYTES))
+            .and_then(|bytes| ShapeFile::read(&bytes))
+        {
+            document.shape_files.insert(stem, Arc::new(file));
+        }
     }
 }
 

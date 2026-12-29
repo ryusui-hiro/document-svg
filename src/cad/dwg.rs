@@ -1049,6 +1049,7 @@ fn decode_entity(
                     h_align,
                     v_align,
                     format: Default::default(),
+                    line_weight: None,
                 });
             }
             DecodeOutcome::Ok
@@ -1101,6 +1102,7 @@ fn decode_entity(
                     h_align: 0,
                     v_align: 0,
                     format: Default::default(),
+                    line_weight: None,
                 });
             }
             DecodeOutcome::Ok
@@ -1148,6 +1150,7 @@ fn decode_entity(
                     h_align: 0,
                     v_align: 0,
                     format: Default::default(),
+                    line_weight: None,
                 });
             }
             DecodeOutcome::Ok

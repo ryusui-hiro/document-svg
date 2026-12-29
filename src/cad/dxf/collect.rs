@@ -64,6 +64,8 @@ pub(super) enum Shape {
         layout: Layout,
         /// From the text's own axes to drawing units.
         matrix: Matrix,
+        /// Of the strokes of a shape font.
+        weight: f64,
     },
     Marker {
         at: Point,
@@ -151,7 +153,7 @@ impl Item {
                     bbox.update(end.0, end.1);
                 }
             }
-            Shape::Text { layout, matrix } => {
+            Shape::Text { layout, matrix, .. } => {
                 let [left, bottom, right, top] = layout.bounds;
                 for (x, y) in [(left, bottom), (right, bottom), (right, top), (left, top)] {
                     let (x, y) = transform_point(*matrix, x, y);
@@ -195,7 +197,8 @@ impl Item {
                     color.truncate(split_index(color).0.len());
                 }
             }
-            Shape::Text { layout, .. } => {
+            Shape::Text { layout, weight, .. } => {
+                *weight = own_weight.unwrap_or(*weight);
                 for run in layout.pieces.iter_mut().flat_map(|piece| &mut piece.runs) {
                     if let Some(color) = &mut run.color {
                         *color = printed(table, color).0;
@@ -699,6 +702,7 @@ impl<'a> Collector<'a> {
                 h_align,
                 v_align,
                 format,
+                line_weight,
                 ..
             } => {
                 let font = self.fonts.of_style(&format.style);
@@ -718,6 +722,7 @@ impl<'a> Collector<'a> {
                 self.push_text(
                     layout,
                     compose(frame.matrix, compose(place, shape)),
+                    weight_of(line_weight),
                     layer.clone(),
                     color_of(color),
                     frame.clip.clone(),
@@ -734,6 +739,7 @@ impl<'a> Collector<'a> {
                 width,
                 line_spacing,
                 text_box,
+                line_weight,
                 ..
             } => {
                 let font = self.fonts.of_style(style);
@@ -772,6 +778,7 @@ impl<'a> Collector<'a> {
                 self.push_text(
                     layout,
                     compose(frame.matrix, place),
+                    weight_of(line_weight),
                     layer.clone(),
                     color_of(color),
                     frame.clip.clone(),
@@ -868,6 +875,7 @@ impl<'a> Collector<'a> {
                         self.push_text(
                             layout,
                             compose(frame.matrix, place),
+                            weight_of(&None),
                             layer.clone(),
                             color_of(color),
                             frame.clip.clone(),
@@ -907,10 +915,12 @@ impl<'a> Collector<'a> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push_text(
         &mut self,
         layout: Layout,
         matrix: Matrix,
+        weight: f64,
         layer: Rc<str>,
         color: Rc<str>,
         clip: Option<Rc<Clip>>,
@@ -920,7 +930,11 @@ impl<'a> Collector<'a> {
             self.items.push(Item {
                 layer,
                 color,
-                shape: Shape::Text { layout, matrix },
+                shape: Shape::Text {
+                    layout,
+                    matrix,
+                    weight,
+                },
                 clip,
             });
         }

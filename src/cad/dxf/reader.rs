@@ -425,6 +425,7 @@ fn parse_header<R: BufRead>(
         } else if current_var == "$DWGCODEPAGE" && pair.code == 3 {
             reader.names_code_page = true;
             code_page = declared_encoding(&pair.value);
+            doc.code_page = code_page;
         } else if current_var == "$EXTMIN" {
             if pair.code == 10 {
                 x_val = parse_f64(&pair.value);

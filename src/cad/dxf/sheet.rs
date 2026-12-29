@@ -8,7 +8,7 @@ use super::curve::{Point, Subpath};
 use super::geometry::{BBox, circle_path, fmt_coord};
 use super::linetype::{self, Dashes};
 use super::order::{self, LayerGroup};
-use super::text::{Fonts, Layout, Run};
+use super::text::{Fonts, Layout, Piece, Run};
 use super::types::{DxfDocument, HatchGradient, LineType};
 use crate::ir::{
     ClipPath, GradientStop, IDENTITY, LineCap, LineJoin, LinearGradient, Matrix, Node, Paint,
@@ -284,8 +284,12 @@ impl<'a> Painter<'a, '_> {
                 let stroke = self.stroke(&item.color, Width::Weight(*weight), scale);
                 nodes.push(node_path(d, Paint::None, stroke));
             }
-            Shape::Text { layout, matrix } => {
-                push_text(layout, *matrix, &item.color, scale, nodes);
+            Shape::Text {
+                layout,
+                matrix,
+                weight,
+            } => {
+                push_text(layout, *matrix, &item.color, *weight, scale, nodes);
             }
             Shape::Picture {
                 href,
@@ -519,7 +523,7 @@ impl<'a> Painter<'a, '_> {
                         point_size: 0.0,
                         frame: [0.0; 4],
                     };
-                    push_text(&layout, matrix, &color, &scale, nodes);
+                    push_text(&layout, matrix, &color, stroke.width, &scale, nodes);
                 } else if let Some(outline) = standard_shape(symbol.shape) {
                     let matrix = [
                         direction.0 * size,
@@ -730,7 +734,18 @@ fn gradient_paint(gradient: &HatchGradient, bbox: &BBox) -> Paint {
 
 /// Writes the pieces of a text. `matrix` takes the text's own axes, with y
 /// up, to drawing units.
-fn push_text(layout: &Layout, matrix: Matrix, color: &str, scale: &Scale, nodes: &mut Vec<Node>) {
+///
+/// The letters of a shape font are drawn as its strokes, of the line weight
+/// `weight`. The text itself lies over them unseen, so that it can still be
+/// found and copied.
+fn push_text(
+    layout: &Layout,
+    matrix: Matrix,
+    color: &str,
+    weight: f64,
+    scale: &Scale,
+    nodes: &mut Vec<Node>,
+) {
     let whole = compose(scale.matrix, matrix);
     // To the right along the baseline, and down from it.
     let right = (whole[0], whole[1]);
@@ -752,6 +767,7 @@ fn push_text(layout: &Layout, matrix: Matrix, color: &str, scale: &Scale, nodes:
         .zip([1.0, 0.0, 0.0, 1.0])
         .all(|(a, b)| (a - b).abs() < 1e-6);
     for piece in &layout.pieces {
+        push_strokes(piece, whole, color, weight, scale, nodes);
         let (x, y) = transform_point(whole, piece.x, piece.y);
         let [a, b, c, d] = linear;
         let transform = if is_plain {
@@ -782,6 +798,47 @@ fn push_text(layout: &Layout, matrix: Matrix, color: &str, scale: &Scale, nodes:
     }
 }
 
+fn push_strokes(
+    piece: &Piece,
+    whole: Matrix,
+    color: &str,
+    weight: f64,
+    scale: &Scale,
+    nodes: &mut Vec<Node>,
+) {
+    let width_of = |run: &Run| run.advance.unwrap_or(0.0);
+    let total: f64 = piece.runs.iter().map(width_of).sum();
+    let mut at = piece.x - total * f64::from(piece.anchor) / 2.0;
+    for run in &piece.runs {
+        let start = at;
+        at += width_of(run);
+        let Some(strokes) = &run.strokes else {
+            continue;
+        };
+        let height = run.size * run.font.capital_height();
+        let line = |y: f64| Subpath::line((0.0, y * height), (width_of(run), y * height));
+        let lines = [
+            run.underline.then(|| line(-0.2)),
+            run.line_through.then(|| line(0.5)),
+        ];
+        let place = compose(whole, [1.0, 0.0, 0.0, 1.0, start, piece.y + run.shift]);
+        let mut d = String::new();
+        for path in strokes.iter().chain(lines.iter().flatten()) {
+            path.transformed(place).write(&mut d);
+        }
+        if d.is_empty() {
+            continue;
+        }
+        let color = run.color.as_deref().unwrap_or(color);
+        let stroke = round_stroke(color, (weight * scale.weight).max(THINNEST));
+        let mut node = node_path(d, Paint::None, stroke);
+        if let Node::Path { meta, .. } = &mut node {
+            meta.semantic_role = "cad:letters".into();
+        }
+        nodes.push(node);
+    }
+}
+
 fn text_run(run: &Run, size: f64, color: &str) -> TextRun {
     TextRun {
         text: run.text.clone(),
@@ -789,7 +846,10 @@ fn text_run(run: &Run, size: f64, color: &str) -> TextRun {
         font_size: run.size * size,
         bold: run.font.bold,
         italic: run.font.italic,
-        fill: Paint::solid(run.color.as_deref().unwrap_or(color)),
+        fill: Paint::Solid {
+            color: run.color.as_deref().unwrap_or(color).to_owned(),
+            opacity: if run.strokes.is_some() { 0.0 } else { 1.0 },
+        },
         baseline_shift: run.shift * size,
         glyph_x_offsets: Vec::new(),
         target_advance: run.advance.map(|advance| advance * size),
