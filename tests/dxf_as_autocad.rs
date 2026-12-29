@@ -465,7 +465,7 @@ fn every_sheet_with_a_viewport_is_a_page_of_its_own() {
         + "0\nTEXT\n8\n0\n67\n1\n10\n10\n20\n5\n40\n5\n1\nSHEET 1\n";
     let layout = record(&[(0, "LAYOUT"), (5, "A1"), (100, "AcDbPlotSettings")])
         + &record(&[(2, "none_device"), (44, "297"), (45, "210"), (70, "32")])
-        + &record(&[(7, "monochrome.ctb"), (100, "AcDbLayout"), (1, "Plan")])
+        + &record(&[(7, "office.ctb"), (100, "AcDbLayout"), (1, "Plan")])
         + &record(&[(71, "1"), (10, "0"), (20, "0"), (11, "297"), (21, "210")]);
     let drawn = convert(&drawing(
         &[],
@@ -477,7 +477,7 @@ fn every_sheet_with_a_viewport_is_a_page_of_its_own() {
     let sheet = &drawn.pages[1];
     assert!(sheet.contains(">SHEET 1<") && sheet.contains("cad:layer:PIPE"));
     assert!(
-        drawn.warns(&["plot styles", "monochrome.ctb"]),
+        drawn.warns(&["plot styles", "office.ctb"]),
         "{:?}",
         drawn.warnings
     );

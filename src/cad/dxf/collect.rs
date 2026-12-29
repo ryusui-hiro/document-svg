@@ -5,14 +5,16 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::f64::consts::TAU;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::curve::{Point, Segment, Subpath, bulge_segment};
 use super::geometry::{BBox, deg_to_rad};
 use super::hatch;
+use super::plot_style::{PlotTable, printed, split_index};
 use super::text::{Fonts, Layout, Setting, layout_mtext, layout_text};
 use super::types::{
-    BY_BLOCK, DxfDocument, Entity, HatchBoundary, HatchGradient, HatchLine, LINE_WEIGHT_BY_BLOCK,
-    Layer, LwVertex, Viewport,
+    BY_BLOCK, BlockClip, DxfDocument, Entity, HatchBoundary, HatchGradient, HatchLine,
+    LINE_WEIGHT_BY_BLOCK, Layer, LwVertex, Viewport,
 };
 use crate::cad::nurbs::{NurbsCurve, Point3};
 use crate::ir::{IDENTITY, Matrix, compose, transform_point};
@@ -62,10 +64,20 @@ pub(super) enum Shape {
         layout: Layout,
         /// From the text's own axes to drawing units.
         matrix: Matrix,
+        /// Of the strokes of a shape font.
+        weight: f64,
     },
     Marker {
         at: Point,
         weight: f64,
+    },
+    Picture {
+        href: Arc<str>,
+        /// In pixels.
+        size: (f64, f64),
+        /// From pixels, with y down, to drawing units.
+        matrix: Matrix,
+        opacity: f64,
     },
     Ray {
         start: Point,
@@ -76,14 +88,57 @@ pub(super) enum Shape {
     },
 }
 
+/// The part of a block reference or of a picture that is shown.
+pub(super) struct Clip {
+    /// In drawing units. What lies in an odd number of them is shown.
+    pub paths: Vec<Subpath>,
+    /// Cuts away more.
+    pub parent: Option<Rc<Clip>>,
+}
+
+impl Clip {
+    fn narrow(&self, bbox: &mut BBox) {
+        let mut own = BBox::new();
+        for path in &self.paths {
+            path.add_to(&mut own);
+        }
+        bbox.min_x = bbox.min_x.max(own.min_x);
+        bbox.min_y = bbox.min_y.max(own.min_y);
+        bbox.max_x = bbox.max_x.min(own.max_x);
+        bbox.max_y = bbox.max_y.min(own.max_y);
+        if let Some(parent) = &self.parent {
+            parent.narrow(bbox);
+        }
+    }
+}
+
 pub(super) struct Item {
     pub layer: Rc<str>,
     pub color: Rc<str>,
     pub shape: Shape,
+    pub clip: Option<Rc<Clip>>,
 }
 
 impl Item {
+    /// Where the item shows, in drawing units; not valid when it does not.
+    pub(super) fn bounds(&self) -> BBox {
+        let mut bbox = BBox::new();
+        self.add_shape_to(&mut bbox);
+        if let Some(clip) = &self.clip {
+            clip.narrow(&mut bbox);
+        }
+        bbox
+    }
+
     pub(super) fn add_to(&self, bbox: &mut BBox) {
+        let own = self.bounds();
+        if own.is_valid() {
+            bbox.update(own.min_x, own.min_y);
+            bbox.update(own.max_x, own.max_y);
+        }
+    }
+
+    fn add_shape_to(&self, bbox: &mut BBox) {
         match &self.shape {
             Shape::Stroke { paths, .. } | Shape::Fill { paths, .. } => {
                 for path in paths {
@@ -98,9 +153,15 @@ impl Item {
                     bbox.update(end.0, end.1);
                 }
             }
-            Shape::Text { layout, matrix } => {
+            Shape::Text { layout, matrix, .. } => {
                 let [left, bottom, right, top] = layout.bounds;
                 for (x, y) in [(left, bottom), (right, bottom), (right, top), (left, top)] {
+                    let (x, y) = transform_point(*matrix, x, y);
+                    bbox.update(x, y);
+                }
+            }
+            Shape::Picture { size, matrix, .. } => {
+                for (x, y) in [(0.0, 0.0), (size.0, 0.0), *size, (0.0, size.1)] {
                     let (x, y) = transform_point(*matrix, x, y);
                     bbox.update(x, y);
                 }
@@ -111,7 +172,41 @@ impl Item {
     }
 
     pub(super) fn is_area(&self) -> bool {
-        matches!(self.shape, Shape::Fill { .. })
+        matches!(self.shape, Shape::Fill { .. } | Shape::Picture { .. })
+    }
+
+    /// Gives the item the color and the weight it is printed with.
+    fn print(&mut self, table: Option<&PlotTable>) {
+        let (color, own_weight) = printed(table, &self.color);
+        if *color != *self.color {
+            self.color = color.into();
+        }
+        match &mut self.shape {
+            Shape::Stroke {
+                width: Width::Weight(weight),
+                ..
+            }
+            | Shape::Hatch { weight, .. }
+            | Shape::Marker { weight, .. }
+            | Shape::Ray { weight, .. } => *weight = own_weight.unwrap_or(*weight),
+            Shape::Fill {
+                gradient: Some(gradient),
+                ..
+            } => {
+                for color in &mut gradient.colors {
+                    color.truncate(split_index(color).0.len());
+                }
+            }
+            Shape::Text { layout, weight, .. } => {
+                *weight = own_weight.unwrap_or(*weight);
+                for run in layout.pieces.iter_mut().flat_map(|piece| &mut piece.runs) {
+                    if let Some(color) = &mut run.color {
+                        *color = printed(table, color).0;
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -124,6 +219,7 @@ struct Frame {
     color: Rc<str>,
     weight: f64,
     linetype: Option<Rc<str>>,
+    clip: Option<Rc<Clip>>,
     depth: usize,
 }
 
@@ -143,6 +239,7 @@ pub(super) struct Findings {
     pub undefined_hatches: BTreeSet<String>,
     pub bare_dimensions: usize,
     pub external_blocks: BTreeSet<String>,
+    pub missing_pictures: BTreeSet<String>,
     pub unplotted_layers: BTreeSet<String>,
     pub gradients: bool,
     pub malformed_stack: bool,
@@ -156,6 +253,8 @@ pub(super) struct Collector<'a> {
     hidden: HashSet<String>,
     open_blocks: Vec<String>,
     budget: usize,
+    /// The plot styles the page is printed with.
+    plot_table: Option<&'a PlotTable>,
     pub findings: Findings,
     pub items: Vec<Item>,
 }
@@ -165,8 +264,11 @@ fn linetype_name(name: &str) -> Option<Rc<str>> {
 }
 
 impl<'a> Collector<'a> {
-    pub(super) fn new(document: &'a DxfDocument) -> Self {
+    pub(super) fn new(document: &'a DxfDocument, plot_style: Option<&str>) -> Self {
         Self {
+            plot_table: plot_style
+                .and_then(|name| document.plot_tables.get(name))
+                .and_then(Option::as_ref),
             document,
             fonts: Fonts::new(document),
             layers: HashMap::new(),
@@ -186,10 +288,15 @@ impl<'a> Collector<'a> {
             color: "#000000".into(),
             weight: DEFAULT_LINE_WEIGHT,
             linetype: None,
+            clip: None,
             depth: 0,
         };
+        let before = self.items.len();
         for entity in entities {
             self.entity(entity, &frame);
+        }
+        for item in &mut self.items[before..] {
+            item.print(self.plot_table);
         }
     }
 
@@ -291,6 +398,7 @@ impl<'a> Collector<'a> {
                 line,
                 through_corners: false,
             },
+            clip: frame.clip.clone(),
         };
         let fill = |paths: Vec<Subpath>, color: Rc<str>| Item {
             layer: layer.clone(),
@@ -303,6 +411,7 @@ impl<'a> Collector<'a> {
                 opacity: 1.0,
                 gradient: None,
             },
+            clip: frame.clip.clone(),
         };
         match entity {
             Entity::Line {
@@ -447,9 +556,87 @@ impl<'a> Collector<'a> {
                 let area = Subpath::polygon(&[a, b, d, c], true);
                 self.items.push(fill(vec![area], color_of(color)));
             }
-            Entity::Wipeout { vertices, .. } => {
-                let area = Subpath::polygon(vertices, true);
-                self.items.push(fill(vec![area], "#ffffff".into()));
+            Entity::Wipeout {
+                vertices, color, ..
+            } => {
+                let area = || vec![Subpath::polygon(vertices, true)];
+                // The color of the paper, which no pen changes.
+                self.items.push(fill(area(), "#ffffff@0".into()));
+                if self.document.wipeout_frames {
+                    let item = stroke(area(), color, &None, None);
+                    self.items.push(item);
+                }
+            }
+            Entity::Image {
+                definition,
+                insert,
+                u,
+                v,
+                size,
+                outline,
+                is_inverted,
+                opacity,
+                color,
+                line_weight,
+                ..
+            } => {
+                let document = self.document;
+                let file = document.pictures.get(definition);
+                let place = [
+                    u.0,
+                    u.1,
+                    -v.0,
+                    -v.1,
+                    insert.0 + v.0 * size.1,
+                    insert.1 + v.1 * size.1,
+                ];
+                if let Some(href) = file.and_then(|file| file.href.clone()) {
+                    let corners = [(0.0, 0.0), (size.0, 0.0), *size, (0.0, size.1)]
+                        .map(|(x, y)| transform_point(place, x, y));
+                    let is_whole = outline.len() == 4
+                        && corners.iter().all(|corner| {
+                            outline.iter().any(|point| {
+                                (point.0 - corner.0).hypot(point.1 - corner.1)
+                                    < 1e-3 * (u.0.hypot(u.1) + v.0.hypot(v.1))
+                            })
+                        });
+                    let mut paths = vec![Subpath::polygon(outline, true)];
+                    if *is_inverted {
+                        paths.push(Subpath::polygon(&corners, true));
+                    }
+                    let clip = if is_whole {
+                        frame.clip.clone()
+                    } else {
+                        Some(Rc::new(Clip {
+                            paths: paths
+                                .iter()
+                                .map(|path| path.transformed(frame.matrix))
+                                .collect(),
+                            parent: frame.clip.clone(),
+                        }))
+                    };
+                    self.items.push(Item {
+                        layer: layer.clone(),
+                        color: "#000000@0".into(),
+                        shape: Shape::Picture {
+                            href,
+                            size: *size,
+                            matrix: compose(frame.matrix, place),
+                            opacity: *opacity,
+                        },
+                        clip,
+                    });
+                } else if !definition.is_empty() {
+                    self.findings.missing_pictures.insert(match file {
+                        Some(file) if !file.path.is_empty() => file.path.clone(),
+                        _ => definition.clone(),
+                    });
+                }
+                if document.image_frames {
+                    let frame = vec![Subpath::polygon(outline, true)];
+                    let item = stroke(frame, color, line_weight, None);
+                    self.items.push(item);
+                }
             }
             Entity::Point { pt, color, .. } => {
                 let at = transform_point(frame.matrix, pt.0, pt.1);
@@ -460,6 +647,7 @@ impl<'a> Collector<'a> {
                         at,
                         weight: weight_of(&None),
                     },
+                    clip: frame.clip.clone(),
                 });
             }
             Entity::Ray {
@@ -484,6 +672,7 @@ impl<'a> Collector<'a> {
                         weight: weight_of(line_weight),
                         line: style_of(linetype, 1.0),
                     },
+                    clip: frame.clip.clone(),
                 });
             }
             Entity::Annotation { parts, .. } => {
@@ -513,6 +702,7 @@ impl<'a> Collector<'a> {
                 h_align,
                 v_align,
                 format,
+                line_weight,
                 ..
             } => {
                 let font = self.fonts.of_style(&format.style);
@@ -532,8 +722,10 @@ impl<'a> Collector<'a> {
                 self.push_text(
                     layout,
                     compose(frame.matrix, compose(place, shape)),
+                    weight_of(line_weight),
                     layer.clone(),
                     color_of(color),
+                    frame.clip.clone(),
                 );
             }
             Entity::MText {
@@ -547,6 +739,7 @@ impl<'a> Collector<'a> {
                 width,
                 line_spacing,
                 text_box,
+                line_weight,
                 ..
             } => {
                 let font = self.fonts.of_style(style);
@@ -585,8 +778,10 @@ impl<'a> Collector<'a> {
                 self.push_text(
                     layout,
                     compose(frame.matrix, place),
+                    weight_of(line_weight),
                     layer.clone(),
                     color_of(color),
+                    frame.clip.clone(),
                 );
             }
             Entity::Insert {
@@ -598,14 +793,20 @@ impl<'a> Collector<'a> {
                 color,
                 line_weight,
                 linetype,
+                dictionary,
                 ..
             } => {
                 let (sin, cos) = deg_to_rad(*rotation_deg).sin_cos();
+                let document = self.document;
+                let block_clip = dictionary
+                    .as_ref()
+                    .and_then(|handle| document.block_clips.get(handle));
                 let inner = Frame {
                     matrix: IDENTITY,
                     color: color_of(color),
                     weight: weight_of(line_weight),
                     linetype: line_of(linetype),
+                    clip: frame.clip.clone(),
                     layer: Some(info.clone()),
                     depth: frame.depth + 1,
                 };
@@ -626,7 +827,7 @@ impl<'a> Collector<'a> {
                         }
                     }
                 }
-                self.block(block_name, inner, &places, |base, (dx, dy)| {
+                self.block(block_name, inner, &places, block_clip, |base, (dx, dy)| {
                     let mut place = placement;
                     place[4] += dx;
                     place[5] += dy;
@@ -648,11 +849,12 @@ impl<'a> Collector<'a> {
                     color: color_of(color),
                     weight: weight_of(&None),
                     linetype: line_of(&None),
+                    clip: frame.clip.clone(),
                     layer: Some(info.clone()),
                     depth: frame.depth + 1,
                 };
                 let drawn = block_name.as_ref().is_some_and(|name| {
-                    self.block(name, inner, &[(0.0, 0.0)], |_, _| frame.matrix)
+                    self.block(name, inner, &[(0.0, 0.0)], None, |_, _| frame.matrix)
                 });
                 if !drawn {
                     self.findings.bare_dimensions += 1;
@@ -673,8 +875,10 @@ impl<'a> Collector<'a> {
                         self.push_text(
                             layout,
                             compose(frame.matrix, place),
+                            weight_of(&None),
                             layer.clone(),
                             color_of(color),
+                            frame.clip.clone(),
                         );
                     }
                 }
@@ -704,19 +908,34 @@ impl<'a> Collector<'a> {
                         at: (0.0, 0.0),
                         weight: weight_of(&None),
                     },
+                    clip: frame.clip.clone(),
                 };
                 self.hatch(&area, item, frame.matrix);
             }
         }
     }
 
-    fn push_text(&mut self, layout: Layout, matrix: Matrix, layer: Rc<str>, color: Rc<str>) {
+    #[allow(clippy::too_many_arguments)]
+    fn push_text(
+        &mut self,
+        layout: Layout,
+        matrix: Matrix,
+        weight: f64,
+        layer: Rc<str>,
+        color: Rc<str>,
+        clip: Option<Rc<Clip>>,
+    ) {
         self.findings.malformed_stack |= layout.malformed_stack;
         if !layout.pieces.is_empty() {
             self.items.push(Item {
                 layer,
                 color,
-                shape: Shape::Text { layout, matrix },
+                shape: Shape::Text {
+                    layout,
+                    matrix,
+                    weight,
+                },
+                clip,
             });
         }
     }
@@ -727,6 +946,7 @@ impl<'a> Collector<'a> {
         name: &str,
         frame: Frame,
         places: &[Point],
+        clip: Option<&BlockClip>,
         matrix: impl Fn(Point, Point) -> Matrix,
     ) -> bool {
         let document = self.document;
@@ -749,8 +969,16 @@ impl<'a> Collector<'a> {
         }
         self.open_blocks.push(block.name.clone());
         'places: for place in places {
+            let matrix = matrix(block.base_point, *place);
+            let clip = clip.map(|clip| {
+                Rc::new(Clip {
+                    paths: vec![Subpath::polygon(&clip.outline, true).transformed(matrix)],
+                    parent: frame.clip.clone(),
+                })
+            });
             let frame = Frame {
-                matrix: matrix(block.base_point, *place),
+                matrix,
+                clip: clip.or_else(|| frame.clip.clone()),
                 ..frame.clone()
             };
             for entity in &block.entities {

@@ -615,6 +615,7 @@ fn read_entity(document: &DxfDocument, index: usize, entity: &Entity, outline: &
         Entity::Annotation { kind, .. } => kind,
         Entity::Face { .. } => "3DFACE",
         Entity::Wipeout { .. } => "WIPEOUT",
+        Entity::Image { .. } => "IMAGE",
         Entity::Viewport { .. } => "VIEWPORT",
         Entity::Ray { .. } => "RAY",
     };
@@ -804,6 +805,7 @@ fn read_entity(document: &DxfDocument, index: usize, entity: &Entity, outline: &
         | Entity::Leader { .. }
         | Entity::Annotation { .. }
         | Entity::Wipeout { .. }
+        | Entity::Image { .. }
         | Entity::Viewport { .. }
         | Entity::Ray { .. }
         | Entity::Point { .. } => ignore(outline, "an annotation, not an outline", true),

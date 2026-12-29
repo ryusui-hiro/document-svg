@@ -1,9 +1,18 @@
 //! Data structures representing parsed DXF elements and drawing hierarchy.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use super::plot_style::PlotTable;
+use super::shape_file::ShapeFile;
 
 /// The color (and line type) name of an entity that takes the one of the
 /// block reference it is drawn through.
+///
+/// Every other color is written `#rrggbb`. Plot styles go by the number of
+/// a color, so its number follows (`#ff0000@10`) where the color alone would
+/// stand for a lower one, and `@0` marks a color given in full that looks
+/// like a numbered one.
 pub const BY_BLOCK: &str = "BYBLOCK";
 /// The line weight of an entity that takes the one of its block reference.
 pub const LINE_WEIGHT_BY_BLOCK: f64 = -2.0;
@@ -178,6 +187,9 @@ pub struct Layout {
     pub limits: Option<[f64; 4]>,
     /// The paper is measured in inches, not in millimetres.
     pub inches: bool,
+    /// The plot style table it is printed with, unless it is printed as it
+    /// is drawn.
+    pub plot_style: Option<String>,
     pub entities: Vec<Entity>,
 }
 
@@ -341,6 +353,7 @@ pub enum Entity {
         h_align: u8,
         v_align: u8,
         format: TextFormat,
+        line_weight: Option<f64>,
     },
     MText {
         text: String,
@@ -356,6 +369,7 @@ pub enum Entity {
         /// The line distance against the usual one (group 44).
         line_spacing: f64,
         text_box: Option<TextBox>,
+        line_weight: Option<f64>,
     },
     Insert {
         block_name: String,
@@ -367,6 +381,9 @@ pub enum Entity {
         color: Option<String>,
         line_weight: Option<f64>,
         linetype: Option<String>,
+        /// The handle of its extension dictionary, by which
+        /// [`DxfDocument::block_clips`] knows what is cut away.
+        dictionary: Option<String>,
     },
     Hatch {
         boundaries: Vec<HatchBoundary>,
@@ -405,10 +422,30 @@ pub enum Entity {
     Wipeout {
         vertices: Vec<(f64, f64)>,
         layer: String,
+        color: Option<String>,
+    },
+    /// A picture kept in a file of its own.
+    Image {
+        /// The key of its file in [`DxfDocument::pictures`].
+        definition: String,
+        insert: (f64, f64),
+        /// One pixel to the right, and one up.
+        u: (f64, f64),
+        v: (f64, f64),
+        /// In pixels.
+        size: (f64, f64),
+        /// What is shown of it, in drawing units.
+        outline: Vec<(f64, f64)>,
+        /// The outline cuts a hole instead.
+        is_inverted: bool,
+        opacity: f64,
+        layer: String,
+        color: Option<String>,
+        line_weight: Option<f64>,
     },
     /// The lines, arrowheads and texts of an entity that explains the
     /// drawing and is no part of its outlines: a leader, a multileader, a
-    /// geometric tolerance, the frame of a picture.
+    /// geometric tolerance.
     Annotation {
         kind: &'static str,
         parts: Vec<Entity>,
@@ -448,9 +485,35 @@ impl Entity {
             | Self::Leader { layer, .. }
             | Self::Face { layer, .. }
             | Self::Wipeout { layer, .. }
+            | Self::Image { layer, .. }
             | Self::Annotation { layer, .. }
             | Self::Viewport { layer, .. }
             | Self::Ray { layer, .. } => layer.as_str(),
+        }
+    }
+
+    pub(super) fn layer_mut(&mut self) -> &mut String {
+        match self {
+            Self::Line { layer, .. }
+            | Self::Point { layer, .. }
+            | Self::Circle { layer, .. }
+            | Self::Arc { layer, .. }
+            | Self::Ellipse { layer, .. }
+            | Self::LwPolyline { layer, .. }
+            | Self::Spline { layer, .. }
+            | Self::Solid { layer, .. }
+            | Self::Text { layer, .. }
+            | Self::MText { layer, .. }
+            | Self::Insert { layer, .. }
+            | Self::Hatch { layer, .. }
+            | Self::Dimension { layer, .. }
+            | Self::Leader { layer, .. }
+            | Self::Face { layer, .. }
+            | Self::Wipeout { layer, .. }
+            | Self::Image { layer, .. }
+            | Self::Annotation { layer, .. }
+            | Self::Viewport { layer, .. }
+            | Self::Ray { layer, .. } => layer,
         }
     }
 }
@@ -460,8 +523,25 @@ pub struct Block {
     pub name: String,
     pub base_point: (f64, f64),
     pub entities: Vec<Entity>,
-    /// The file an external reference is kept in, which is never opened.
+    /// The file an external reference is kept in, until it has been read.
     pub external_path: Option<String>,
+    /// An external reference that is not taken along when the drawing is
+    /// itself referenced.
+    pub is_overlay: bool,
+}
+
+/// What is shown of a block reference (XCLIP), in the units of the block.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BlockClip {
+    pub outline: Vec<(f64, f64)>,
+}
+
+/// The file of a picture.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PictureFile {
+    pub path: String,
+    /// The picture as a data URI, once the file has been read.
+    pub href: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug)]
@@ -487,13 +567,31 @@ pub struct DxfDocument {
     /// The longer side of the paper model space is plotted on, in
     /// millimetres, where the file names a plotter.
     pub plot_paper: Option<f64>,
-    /// The plot style tables, other than AutoCAD's usual one, that the
-    /// drawing is plotted with. They are files of their own.
-    pub plot_styles: Vec<String>,
+    /// The plot style table model space is printed with.
+    pub plot_style: Option<String>,
+    /// The plot style tables the drawing is printed with, by name; `None`
+    /// for one that is not known. They are files of their own.
+    pub plot_tables: BTreeMap<String, Option<PlotTable>>,
+    /// Picture files, by the handle of their definition.
+    pub pictures: HashMap<String, PictureFile>,
+    /// The shape fonts that were found, by the lower-case name of their
+    /// file without its ending.
+    pub shape_files: HashMap<String, Arc<ShapeFile>>,
+    /// The code page of the drawing, which the numbers of a big font follow.
+    pub code_page: Option<&'static encoding_rs::Encoding>,
+    /// Clipped block references, by the handle of their dictionary.
+    pub block_clips: HashMap<String, BlockClip>,
+    /// Pictures, and areas that hide what is below, are printed with a
+    /// line around them.
+    pub image_frames: bool,
+    pub wipeout_frames: bool,
     /// Paper space sheets, in the order of their tabs.
     pub layouts: Vec<Layout>,
     /// Entities that are not drawn, by type, with how many there are.
     pub not_drawn: BTreeMap<String, usize>,
+    /// The shapes in use: the block that stands for each, its upper-case
+    /// name and how often it is used.
+    pub shapes: BTreeMap<String, (String, usize)>,
 }
 
 impl Default for DxfDocument {
@@ -513,9 +611,17 @@ impl Default for DxfDocument {
             text_styles: HashMap::new(),
             layer_handles: HashMap::new(),
             plot_paper: None,
-            plot_styles: Vec::new(),
+            plot_style: None,
+            plot_tables: BTreeMap::new(),
+            pictures: HashMap::new(),
+            shape_files: HashMap::new(),
+            code_page: None,
+            block_clips: HashMap::new(),
+            image_frames: true,
+            wipeout_frames: false,
             layouts: Vec::new(),
             not_drawn: BTreeMap::new(),
+            shapes: BTreeMap::new(),
         }
     }
 }

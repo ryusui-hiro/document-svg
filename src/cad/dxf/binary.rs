@@ -1,6 +1,7 @@
 //! Bounded decoder for Autodesk's binary DXF pair representation.
 
 use std::io::{BufReader, Cursor, Read};
+use std::path::Path;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
@@ -24,6 +25,7 @@ enum ValueKind {
 
 pub(crate) fn convert<R: Read>(
     input: R,
+    folder: Option<&Path>,
     options: &ConvertOptions,
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
@@ -36,7 +38,7 @@ pub(crate) fn convert<R: Read>(
         )));
     }
     let ascii = decode(&bytes)?;
-    super::convert(BufReader::new(Cursor::new(ascii)), options, sink)
+    super::convert(BufReader::new(Cursor::new(ascii)), folder, options, sink)
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<Vec<u8>> {

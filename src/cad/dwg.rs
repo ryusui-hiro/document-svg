@@ -563,6 +563,7 @@ fn finalize_open_block(state: &mut WalkState) {
                 base_point: open.base_point,
                 entities: open.entities,
                 external_path: None,
+                is_overlay: false,
             },
         );
     }
@@ -1048,6 +1049,7 @@ fn decode_entity(
                     h_align,
                     v_align,
                     format: Default::default(),
+                    line_weight: None,
                 });
             }
             DecodeOutcome::Ok
@@ -1100,6 +1102,7 @@ fn decode_entity(
                     h_align: 0,
                     v_align: 0,
                     format: Default::default(),
+                    line_weight: None,
                 });
             }
             DecodeOutcome::Ok
@@ -1147,6 +1150,7 @@ fn decode_entity(
                     h_align: 0,
                     v_align: 0,
                     format: Default::default(),
+                    line_weight: None,
                 });
             }
             DecodeOutcome::Ok
@@ -1398,6 +1402,7 @@ fn decode_entity(
                         color: pre.color_aci.and_then(entity_color),
                         line_weight: None,
                         linetype: None,
+                        dictionary: None,
                     });
                     DecodeOutcome::Insert
                 }
@@ -1430,6 +1435,7 @@ fn decode_entity(
                         color: pre.color_aci.and_then(entity_color),
                         line_weight: None,
                         linetype: resolve_linetype(linetype_names, pre.linetype_index),
+                        dictionary: None,
                     });
                     DecodeOutcome::Insert
                 }

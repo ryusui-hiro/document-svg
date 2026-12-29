@@ -6,9 +6,14 @@
 //! capitals the same height, and each run is told how wide AutoCAD sets it.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
-use crate::cad::color::{aci_to_hex, truecolor_to_hex};
-use crate::cad::dxf::geometry::parse_cad_float;
+use encoding_rs::SHIFT_JIS;
+
+use crate::cad::dxf::curve::Subpath;
+use crate::cad::dxf::geometry::{BBox, parse_cad_float};
+use crate::cad::dxf::plot_style::{full_color, numbered_color};
+use crate::cad::dxf::shape_file::{Glyph, ShapeFile};
 use crate::cad::dxf::types::{DxfDocument, TextStyle};
 use crate::ooxml::font_metrics::{FontMetrics, is_east_asian, with_fallback};
 use crate::ooxml::text_advance_factor;
@@ -67,6 +72,10 @@ pub(super) struct Font {
     widths: Widths,
     /// How much wider than usual the text style sets its letters.
     pub width_factor: f64,
+    /// The shape files that draw the letters, where they were found.
+    letters: Option<Arc<ShapeFile>>,
+    big_letters: Option<Arc<ShapeFile>>,
+    code_page: Option<&'static encoding_rs::Encoding>,
 }
 
 impl Font {
@@ -83,6 +92,9 @@ impl Font {
                 Widths::Shape
             },
             width_factor: 1.0,
+            letters: None,
+            big_letters: None,
+            code_page: None,
         }
     }
 
@@ -123,7 +135,34 @@ impl Font {
             bold,
             italic,
             width_factor: 1.0,
+            letters: None,
+            big_letters: None,
+            code_page: None,
         }
+    }
+
+    /// A character as its shape file draws it, and the size of its units at
+    /// text height 1.
+    fn glyph(&self, character: char) -> Option<(Glyph, f64)> {
+        let (file, glyph) = if self.is_of_big_font(character) {
+            let file = self.big_letters.as_deref()?;
+            let mut buffer = [0; 4];
+            let text = character.encode_utf8(&mut buffer);
+            let glyph = [self.code_page.unwrap_or(SHIFT_JIS), SHIFT_JIS]
+                .into_iter()
+                .find_map(|code_page| {
+                    let (bytes, _, failed) = code_page.encode(text);
+                    match (&*bytes, failed) {
+                        ([lead, trail], false) => file.glyph(u16::from_be_bytes([*lead, *trail])),
+                        _ => None,
+                    }
+                })?;
+            (file, glyph)
+        } else {
+            let file = self.letters.as_deref()?;
+            (file, file.letter(character)?)
+        };
+        Some((glyph, 1.0 / file.capitals()))
     }
 
     fn is_shape(&self) -> bool {
@@ -134,6 +173,10 @@ impl Font {
     /// degree and plus-minus signs are the shape font's own.
     fn is_of_big_font(&self, character: char) -> bool {
         self.is_shape() && character >= '\u{1100}' && is_east_asian(character)
+    }
+
+    pub(super) fn capital_height(&self) -> f64 {
+        self.capital_height
     }
 
     /// The font size at which this character has the text height 1.
@@ -151,6 +194,9 @@ impl Font {
         if general <= 0.0 {
             return 0.0;
         }
+        if let Some((glyph, unit)) = self.glyph(character) {
+            return glyph.advance * unit;
+        }
         match self.widths {
             Widths::PlainShape | Widths::Shape if self.is_of_big_font(character) => {
                 BIG_FONT_SIZE * general
@@ -167,7 +213,18 @@ impl Font {
 
     /// The blank a character of a shape font ends with. AutoCAD does not
     /// count that of the last letter when it centers a line.
-    fn trailing_blank(&self) -> f64 {
+    fn trailing_blank(&self, character: char) -> f64 {
+        if let Some((glyph, unit)) = self.glyph(character) {
+            let mut bbox = BBox::new();
+            for path in &glyph.paths {
+                path.add_to(&mut bbox);
+            }
+            return if bbox.is_valid() {
+                ((glyph.advance - bbox.max_x) * unit).max(0.0)
+            } else {
+                0.0
+            };
+        }
         match self.widths {
             Widths::PlainShape => 1.0 / 3.0,
             Widths::Shape => 0.2,
@@ -210,7 +267,7 @@ fn capital_height(family: &str) -> f64 {
     }
 }
 
-fn file_stem(file: &str) -> String {
+pub(super) fn file_stem(file: &str) -> String {
     let name = file.rsplit(['/', '\\']).next().unwrap_or(file).trim();
     let name = name.to_ascii_lowercase();
     name.rsplit_once('.')
@@ -285,21 +342,25 @@ impl<'a> Fonts<'a> {
         if let Some(font) = self.known.get(&key) {
             return font.clone();
         }
-        let style = self
-            .document
-            .text_styles
-            .get(if key.is_empty() { "STANDARD" } else { &key })
-            .or_else(|| self.by_handle.get(name.trim()).copied());
-        let font = match style {
+        let font = match self.style(name) {
             Some(style) => {
                 let mut font = self.of_file(&style.font, &style.family, style.bold, style.italic);
-                if font.is_shape() && !style.big_font.is_empty() {
+                if font.is_shape() && !style.big_font.is_empty() && !self.is_found(&style.big_font)
+                {
                     self.replaced.insert(shape_file_name(&style.big_font));
+                }
+                if font.is_shape() {
+                    font.big_letters = self
+                        .document
+                        .shape_files
+                        .get(&file_stem(&style.big_font))
+                        .filter(|file| file.is_big_font())
+                        .cloned();
                 }
                 font.width_factor = style.width_factor;
                 font
             }
-            None => Font::shape(""),
+            None => self.shape(""),
         };
         self.known.insert(key, font.clone());
         font
@@ -320,10 +381,46 @@ impl<'a> Fonts<'a> {
                 None => Font::true_type(&stem, bold, italic),
             };
         }
-        if !stem.is_empty() {
+        if !stem.is_empty() && !self.is_found(file) {
             self.replaced.insert(shape_file_name(file));
         }
-        Font::shape(file)
+        self.shape(file)
+    }
+
+    /// The outline of a numbered shape of the file of a style.
+    pub(super) fn symbol(&self, style: &str, number: i32) -> Option<Vec<Subpath>> {
+        let file = &self.style(style)?.font;
+        let shapes = self.document.shape_files.get(&file_stem(file))?;
+        let glyph = shapes.glyph(u16::try_from(number).ok()?)?;
+        Some(glyph.paths)
+    }
+
+    fn style(&self, name: &str) -> Option<&'a TextStyle> {
+        let key = name.trim().to_ascii_uppercase();
+        self.document
+            .text_styles
+            .get(if key.is_empty() { "STANDARD" } else { &key })
+            .or_else(|| self.by_handle.get(name.trim()).copied())
+    }
+
+    fn is_found(&self, file: &str) -> bool {
+        self.document.shape_files.contains_key(&file_stem(file))
+    }
+
+    /// A shape font, with the file that draws it if it was found.
+    fn shape(&self, file: &str) -> Font {
+        let stem = file_stem(file);
+        let stem = if stem.is_empty() { "txt" } else { &stem };
+        Font {
+            letters: self
+                .document
+                .shape_files
+                .get(stem)
+                .filter(|file| file.is_font() && !file.is_big_font())
+                .cloned(),
+            code_page: self.document.code_page,
+            ..Font::shape(file)
+        }
     }
 
     /// The font an inline `\f` or `\F` names: a TrueType family with its
@@ -367,6 +464,9 @@ pub(super) struct Run {
     pub line_through: bool,
     /// How far its baseline is raised.
     pub shift: f64,
+    /// The letters as the shape font draws them, from the start of the run
+    /// on its baseline, in drawing units with y up.
+    pub strokes: Option<Vec<Subpath>>,
 }
 
 /// A piece of a line, set at a place of its own.
@@ -915,7 +1015,7 @@ fn read_code(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, reader: &mut 
             reader.change(|look| {
                 look.color = index
                     .filter(|index| (1..=255).contains(index))
-                    .map(aci_to_hex);
+                    .map(numbered_color);
             });
         }
         'c' => {
@@ -923,9 +1023,8 @@ fn read_code(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, reader: &mut 
             let value = read_until_semicolon(chars).trim().parse::<u32>().ok();
             // Inline colors are stored with blue first.
             reader.change(|look| {
-                look.color = value.map(|bgr| {
-                    truecolor_to_hex((bgr & 0xff) << 16 | bgr & 0xff00 | bgr >> 16 & 0xff)
-                });
+                look.color = value
+                    .map(|bgr| full_color((bgr & 0xff) << 16 | bgr & 0xff00 | bgr >> 16 & 0xff));
             });
         }
         'H' | 'h' => {
@@ -993,7 +1092,7 @@ fn item_width(item: &Item, looks: &[Look], height: f64) -> (f64, f64) {
             let scale = look.height * look.width * height;
             (
                 look.font.advance(*character) * scale,
-                look.font.trailing_blank() * scale,
+                look.font.trailing_blank(*character) * scale,
             )
         }
         Item::Stack(top, bottom, look) => {
@@ -1293,7 +1392,9 @@ fn place_line(
 struct RunBuilder<'a> {
     looks: &'a [Look],
     height: f64,
-    runs: Vec<(usize, bool, Run)>,
+    /// Each with its look, and whether it is of the big font and drawn by
+    /// its shape file.
+    runs: Vec<(usize, (bool, bool), Run)>,
 }
 
 impl<'a> RunBuilder<'a> {
@@ -1312,21 +1413,31 @@ impl<'a> RunBuilder<'a> {
     fn push(&mut self, character: char, look_index: usize) {
         let look = &self.looks[look_index];
         // The big characters of a shape font have a size of their own.
-        let is_big = look.font.is_of_big_font(character);
+        let glyph = look.font.glyph(character);
+        let kind = (look.font.is_of_big_font(character), glyph.is_some());
         let scale = look.height * self.height;
         let advance = look.font.advance(character) * scale * look.width;
         let measured = look.font.is_measured() || (look.width - 1.0).abs() > 1e-6;
-        if let Some((last, big, run)) = self.runs.last_mut()
+        let strokes = glyph.map(|(glyph, unit)| (glyph.paths, unit * scale));
+        let place = |(paths, unit): (Vec<Subpath>, f64), at: f64| {
+            paths
+                .into_iter()
+                .map(move |path| path.transformed([unit * look.width, 0.0, 0.0, unit, at, 0.0]))
+        };
+        if let Some((last, before, run)) = self.runs.last_mut()
             && *last == look_index
-            && *big == is_big
+            && *before == kind
         {
             run.text.push(character);
+            if let (Some(all), Some(strokes)) = (&mut run.strokes, strokes) {
+                all.extend(place(strokes, run.advance.unwrap_or(0.0)));
+            }
             run.advance = run.advance.map(|sum| sum + advance);
             return;
         }
         self.runs.push((
             look_index,
-            is_big,
+            kind,
             Run {
                 text: character.into(),
                 size: look.font.size_of(character) * scale,
@@ -1336,6 +1447,7 @@ impl<'a> RunBuilder<'a> {
                 underline: look.underline,
                 line_through: look.line_through,
                 shift: look.shift * self.height,
+                strokes: strokes.map(|strokes| place(strokes, 0.0).collect()),
             },
         ));
     }
@@ -1344,7 +1456,8 @@ impl<'a> RunBuilder<'a> {
         let mut runs: Vec<Run> = self.runs.drain(..).map(|(_, _, run)| run).collect();
         if let Some(last) = runs.last_mut() {
             // Not the blank after the last letter.
-            let blank = last.font.trailing_blank() * last.size * last.font.capital_height;
+            let letter = last.text.chars().next_back().unwrap_or(' ');
+            let blank = last.font.trailing_blank(letter) * last.size * last.font.capital_height;
             last.advance = last.advance.map(|sum| (sum - blank).max(sum * 0.3));
         }
         runs
@@ -1455,6 +1568,9 @@ pub(super) fn layout_text(
                     run.text.chars().map(|c| run.font.advance(c)).sum::<f64>() * scale
                 });
                 run.advance = Some(measured * stretch);
+                for path in run.strokes.iter_mut().flatten() {
+                    *path = path.transformed([stretch, 0.0, 0.0, 1.0, 0.0, 0.0]);
+                }
             }
         }
     }

@@ -7,9 +7,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::cad::color::{aci_to_hex, truecolor_to_hex};
+use crate::cad::dxf::acis;
 use crate::cad::dxf::geometry::parse_cad_float;
+use crate::cad::dxf::plot_style::{full_color, numbered_color};
 use crate::cad::dxf::polyline::{ClassicPolyline, ClassicVertex, expand_classic_polyline};
+use crate::cad::dxf::proxy;
 use crate::cad::dxf::reader::{DxfPair, MAX_VERTICES_PER_POLYLINE, text_anchor_point};
 use crate::cad::dxf::types::{
     BY_BLOCK, Entity, HatchBoundary, HatchGradient, HatchLine, InsertGrid, LINE_WEIGHT_BY_BLOCK,
@@ -30,6 +32,12 @@ pub(super) struct Context {
     pub text_sizes: HashMap<String, f64>,
     /// The attribute definitions of blocks, by handle.
     pub attribute_definitions: HashMap<String, Entity>,
+    pub names: proxy::Names,
+    /// Solids, regions and surfaces by handle: their type, and their edges
+    /// once known.
+    pub bodies: BTreeMap<String, (String, Option<Vec<Entity>>)>,
+    /// How often each shape is used, by its upper-case name.
+    pub shapes: BTreeMap<String, usize>,
     pub not_drawn: BTreeMap<String, usize>,
     pub warnings: Vec<String>,
     /// Inside a block definition rather than among the entities.
@@ -84,7 +92,7 @@ impl Common {
                 8 => common.layer.clone_from(&pair.value),
                 62 => common.color = indexed_color(integer(pair)),
                 420 => {
-                    true_color = u32::try_from(integer(pair)).ok().map(truecolor_to_hex);
+                    true_color = u32::try_from(integer(pair)).ok().map(full_color);
                 }
                 370 => {
                     common.line_weight = match integer(pair) {
@@ -115,7 +123,9 @@ fn indexed_color(index: i64) -> Option<String> {
     match index {
         0 => Some(BY_BLOCK.into()),
         256 | 257 => None,
-        index => Some(aci_to_hex(i16::try_from(index.unsigned_abs()).unwrap_or(7))),
+        index => Some(numbered_color(
+            i16::try_from(index.unsigned_abs()).unwrap_or(7),
+        )),
     }
 }
 
@@ -124,7 +134,7 @@ fn packed_color(value: i64, entity: &Option<String>) -> Option<String> {
     let value = value as u32;
     match value >> 24 {
         0xc0 => None,
-        0xc2 => Some(truecolor_to_hex(value & 0x00ff_ffff)),
+        0xc2 => Some(full_color(value & 0x00ff_ffff)),
         0xc3 => indexed_color(i64::from(value & 0xff)),
         // "By block" on an entity that stands on its own means its color.
         _ => entity.clone(),
@@ -173,7 +183,7 @@ impl Extrusion {
 }
 
 /// The first value of a group code, as a number.
-fn first(record: &[DxfPair], code: i32) -> Option<f64> {
+pub(super) fn first(record: &[DxfPair], code: i32) -> Option<f64> {
     record
         .iter()
         .find(|pair| pair.code == code)
@@ -188,14 +198,14 @@ fn last(record: &[DxfPair], code: i32) -> Option<f64> {
         .and_then(|pair| parse_cad_float(&pair.value))
 }
 
-fn flag(record: &[DxfPair], code: i32) -> i64 {
+pub(super) fn flag(record: &[DxfPair], code: i32) -> i64 {
     record
         .iter()
         .find(|pair| pair.code == code)
         .map_or(0, integer)
 }
 
-fn text_of(record: &[DxfPair], code: i32) -> Option<&str> {
+pub(super) fn text_of(record: &[DxfPair], code: i32) -> Option<&str> {
     record
         .iter()
         .find(|pair| pair.code == code)
@@ -210,7 +220,7 @@ fn point(record: &[DxfPair], code: i32) -> Option<(f64, f64)> {
 }
 
 /// Every point of a group code, in order.
-fn points(record: &[DxfPair], code: i32) -> Vec<(f64, f64)> {
+pub(super) fn points(record: &[DxfPair], code: i32) -> Vec<(f64, f64)> {
     let mut result = Vec::new();
     let mut x = None;
     for pair in record {
@@ -293,10 +303,12 @@ pub(super) fn decode(
             decode_tolerance(record, context, out);
         }),
         "WIPEOUT" => decode_wipeout(record, out),
-        "IMAGE" => {
-            context.skip("IMAGE");
-            annotation("IMAGE", record, out, |out| decode_image_frame(record, out));
+        "IMAGE" => decode_image(record, out),
+        "3DSOLID" | "BODY" | "REGION" | "SURFACE" | "EXTRUDEDSURFACE" | "LOFTEDSURFACE"
+        | "NURBSURFACE" | "PLANESURFACE" | "REVOLVEDSURFACE" | "SWEPTSURFACE" => {
+            decode_body(kind, record, context, out);
         }
+        "SHAPE" => decode_shape(record, context, out),
         "VIEWPORT" => decode_viewport(record, out),
         "RAY" | "XLINE" => {
             let common = Common::read(record, false);
@@ -313,7 +325,105 @@ pub(super) fn decode(
             }
         }
         kind if draws_nothing(kind) => {}
-        kind => context.skip(kind),
+        kind => decode_unknown(kind, record, context, out),
+    }
+}
+
+/// A solid, a region or a surface: a reference to a block of its edges,
+/// which the newer files give only at their end.
+fn decode_body(kind: &str, record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity>) {
+    let common = Common::read(record, true);
+    let Some(handle) = text_of(record, 5) else {
+        context.skip(kind);
+        return;
+    };
+    let handle = handle.trim().to_ascii_uppercase();
+    let edges = acis::text_of(record)
+        .as_deref()
+        .and_then(|text| acis::edges(acis::Source::Text(text)));
+    out.push(Entity::Insert {
+        block_name: body_block(&handle),
+        insert: (0.0, 0.0),
+        scale: (1.0, 1.0),
+        rotation_deg: 0.0,
+        grid: InsertGrid::default(),
+        layer: common.layer,
+        color: common.color,
+        line_weight: common.line_weight,
+        linetype: common.linetype,
+        dictionary: None,
+    });
+    context.bodies.insert(handle, (kind.to_owned(), edges));
+}
+
+/// A symbol of a shape file, drawn by a block that is filled once the file
+/// has been read.
+fn decode_shape(record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity>) {
+    let common = Common::read(record, false);
+    let (Some(name), Some(insert)) = (text_of(record, 2), point(record, 10)) else {
+        context.skip("SHAPE");
+        return;
+    };
+    let name = name.trim().to_uppercase();
+    let size = first(record, 40).unwrap_or(1.0);
+    out.push(Entity::Insert {
+        block_name: shape_block(&name),
+        insert,
+        scale: (size * first(record, 41).unwrap_or(1.0), size),
+        rotation_deg: first(record, 50).unwrap_or(0.0),
+        grid: InsertGrid::default(),
+        layer: common.layer,
+        color: common.color,
+        line_weight: common.line_weight,
+        linetype: common.linetype,
+        dictionary: None,
+    });
+    *context.shapes.entry(name).or_default() += 1;
+}
+
+/// The name of the block of a shape.
+pub(super) fn shape_block(name: &str) -> String {
+    format!("*SHAPE {name}")
+}
+
+/// The name of the block of the edges of a body. No drawing has such a name.
+pub(super) fn body_block(handle: &str) -> String {
+    format!("*BODY {handle}")
+}
+
+/// An object of another program, or one that is not known here: drawn by the
+/// picture it leaves in the file, if there is one.
+fn decode_unknown(kind: &str, record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity>) {
+    let common = Common::read(record, true);
+    let mut parts = proxy::picture(record).map_or_else(Vec::new, |bytes| {
+        proxy::decode(
+            &bytes,
+            &context.names,
+            &common.layer,
+            &common.color,
+            common.line_weight,
+        )
+    });
+    if parts.is_empty() && kind == "MESH" {
+        let edges = proxy::mesh_edges(record);
+        parts.extend(edges.into_iter().map(|(start, end)| Entity::Line {
+            start,
+            end,
+            layer: common.layer.clone(),
+            color: common.color.clone(),
+            line_weight: common.line_weight,
+            linetype: common.linetype.clone(),
+            linetype_scale: common.linetype_scale,
+        }));
+    }
+    if parts.is_empty() {
+        context.skip(kind);
+    } else {
+        out.push(Entity::Annotation {
+            kind: "PICTURE",
+            parts,
+            layer: common.layer,
+        });
     }
 }
 
@@ -661,6 +771,7 @@ fn decode_text(
             upside_down: generation & 4 != 0,
             span: span.map(|(dx, dy)| dx.hypot(dy)),
         },
+        line_weight: common.line_weight,
     })
 }
 
@@ -720,10 +831,10 @@ fn decode_mtext(record: &[DxfPair], out: &mut Vec<Entity>) {
         fill: if kinds & 1 != 0 {
             let own = record.iter().find(|pair| pair.code == 421);
             own.and_then(|pair| u32::try_from(integer(pair)).ok())
-                .map(truecolor_to_hex)
+                .map(full_color)
                 .or_else(|| indexed_color(flag(record, 63)))
         } else {
-            (kinds & 2 != 0).then(|| "#ffffff".to_owned())
+            (kinds & 2 != 0).then(|| full_color(0x00ff_ffff))
         },
         has_frame: kinds & 16 != 0,
         margin: (first(record, 45).unwrap_or(1.5).clamp(1.0, 5.0) - 1.0) * height,
@@ -740,6 +851,7 @@ fn decode_mtext(record: &[DxfPair], out: &mut Vec<Entity>) {
         width: first(record, 41).unwrap_or(0.0).max(0.0),
         line_spacing: first(record, 44).filter(|s| *s > 0.0).unwrap_or(1.0),
         text_box,
+        line_weight: common.line_weight,
     });
 }
 
@@ -785,7 +897,20 @@ fn decode_insert(record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity
         color: common.color,
         line_weight: common.line_weight,
         linetype: common.linetype,
+        dictionary: extension_dictionary(record),
     });
+}
+
+/// The handle of the dictionary that holds what else is known of an entity.
+fn extension_dictionary(record: &[DxfPair]) -> Option<String> {
+    let start = record
+        .iter()
+        .position(|pair| pair.code == 102 && pair.value.trim() == "{ACAD_XDICTIONARY")?;
+    record[start..]
+        .iter()
+        .take_while(|pair| pair.code != 102 || pair.value.trim() != "}")
+        .find(|pair| pair.code == 360)
+        .map(|pair| pair.value.trim().to_owned())
 }
 
 fn decode_spline(record: &[DxfPair], out: &mut Vec<Entity>) {
@@ -1061,7 +1186,7 @@ fn decode_hatch(record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity>
             .iter()
             .filter(|pair| pair.code == 421)
             .filter_map(|pair| u32::try_from(integer(pair)).ok())
-            .map(truecolor_to_hex)
+            .map(full_color)
             .collect();
         if colors.is_empty() {
             colors = tail
@@ -1398,6 +1523,7 @@ fn decode_multileader(record: &[DxfPair], context: &mut Context, out: &mut Vec<E
                 has_frame: true,
                 margin: first(content, 145).unwrap_or(0.0).max(0.0),
             }),
+            line_weight: common.line_weight,
         });
     }
     if flag(content, 296) != 0
@@ -1421,6 +1547,7 @@ fn decode_multileader(record: &[DxfPair], context: &mut Context, out: &mut Vec<E
             color: common.color.clone(),
             line_weight: common.line_weight,
             linetype: common.linetype.clone(),
+            dictionary: None,
         });
         decode_leader_attributes(tail, insert, scale, rotation, context, out);
     }
@@ -1547,6 +1674,7 @@ fn decode_table(record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity>
         color: common.color,
         line_weight: common.line_weight,
         linetype: common.linetype,
+        dictionary: None,
     });
 }
 
@@ -1608,6 +1736,7 @@ fn decode_tolerance(record: &[DxfPair], context: &mut Context, out: &mut Vec<Ent
                 width: 0.0,
                 line_spacing: 1.0,
                 text_box: None,
+                line_weight: common.line_weight,
             });
             left += width;
         }
@@ -1640,31 +1769,45 @@ fn image_outline(record: &[DxfPair]) -> Option<Vec<(f64, f64)>> {
 
 fn decode_wipeout(record: &[DxfPair], out: &mut Vec<Entity>) {
     if let Some(vertices) = image_outline(record) {
+        let common = Common::read(record, false);
         out.push(Entity::Wipeout {
             vertices,
-            layer: Common::read(record, false).layer,
+            layer: common.layer,
+            color: common.color,
         });
     }
 }
 
-fn decode_image_frame(record: &[DxfPair], out: &mut Vec<Entity>) {
+fn decode_image(record: &[DxfPair], out: &mut Vec<Entity>) {
     let common = Common::read(record, false);
-    if let Some(corners) = image_outline(record) {
-        out.push(Entity::LwPolyline {
-            vertices: corners
-                .into_iter()
-                .map(|(x, y)| LwVertex { x, y, bulge: 0.0 })
-                .collect(),
-            is_closed: true,
-            layer: common.layer,
-            color: common.color,
-            line_weight: common.line_weight,
-            linetype: None,
-            linetype_scale: 1.0,
-            widths: Vec::new(),
-            continuous_linetype: false,
-        });
-    }
+    let (Some(outline), Some(insert), Some(u), Some(v), Some(size)) = (
+        image_outline(record),
+        point(record, 10),
+        point(record, 11),
+        point(record, 12),
+        point(record, 13),
+    ) else {
+        return;
+    };
+    let is_shown = first(record, 70).is_none() || flag(record, 70) & 1 != 0;
+    out.push(Entity::Image {
+        definition: if is_shown {
+            text_of(record, 340).unwrap_or_default().trim().to_owned()
+        } else {
+            String::new()
+        },
+        insert,
+        u,
+        v,
+        size,
+        outline,
+        is_inverted: flag(record, 280) != 0 && flag(record, 290) != 0,
+        // Fading lets the paper through.
+        opacity: 1.0 - flag(record, 283).clamp(0, 100) as f64 / 100.0,
+        layer: common.layer,
+        color: common.color,
+        line_weight: common.line_weight,
+    });
 }
 
 fn decode_viewport(record: &[DxfPair], out: &mut Vec<Entity>) {
