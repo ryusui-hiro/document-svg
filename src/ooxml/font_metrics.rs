@@ -281,6 +281,29 @@ fn is_japanese(name: &str) -> bool {
         || name.starts_with("biz")
 }
 
+/// Whether the widths of a font are known.
+pub(crate) fn is_known(name: &str) -> bool {
+    metrics(name).is_some()
+}
+
+/// The family of a font that is named by one of its faces, as in “Arial
+/// Bold”, and whether that face is bold and slanted.
+pub(crate) fn face_name(name: &str) -> Option<(&str, bool, bool)> {
+    if name.contains(',') || is_known(name) {
+        return None;
+    }
+    let cut = |name: &'_ str, end: &str| {
+        let at = name.len().checked_sub(end.len())?;
+        (name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(end)).then_some(at)
+    };
+    let (rest, italic) = [" italic", " oblique"]
+        .iter()
+        .find_map(|end| cut(name, end))
+        .map_or((name, false), |at| (&name[..at], true));
+    let (rest, bold) = cut(rest, " bold").map_or((rest, false), |at| (&rest[..at], true));
+    ((bold || italic) && is_known(rest)).then_some((rest, bold, italic))
+}
+
 /// Whether a font is known to hold no East Asian characters.
 pub(crate) fn is_latin_only(font_family: &str) -> bool {
     let name = plain_name(font_family.split(',').next().unwrap_or_default());

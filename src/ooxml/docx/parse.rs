@@ -1250,7 +1250,13 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
             };
         }
         (_, "type") => {
-            page.continuous = attribute(start, b"val").as_deref() == Some("continuous");
+            let kind = attribute(start, b"val");
+            page.continuous = kind.as_deref() == Some("continuous");
+            page.starts_odd = match kind.as_deref() {
+                Some("oddPage") => Some(true),
+                Some("evenPage") => Some(false),
+                _ => None,
+            };
         }
         (_, "pgNumType") => {
             page.number_start = attribute(start, b"start").and_then(|value| value.parse().ok());

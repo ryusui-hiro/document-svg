@@ -52,6 +52,8 @@ pub(super) struct PageSetup {
     /// `<w:type w:val="continuous">`: the section goes on where the one
     /// before it ended.
     pub(super) continuous: bool,
+    /// `oddPage` and `evenPage`: whether the section starts on an odd page.
+    pub(super) starts_odd: Option<bool>,
     /// `<w:pgBorders>`: top, left, bottom, right, with their distance.
     pub(super) borders: [Option<(BorderLine, f64)>; 4],
     /// `w:offsetFrom="page"`: that distance is from the edge of the page,
@@ -186,6 +188,7 @@ impl Default for PageSetup {
             character_space: 0.0,
             columns: Columns::default(),
             continuous: false,
+            starts_odd: None,
             borders: Default::default(),
             borders_from_page: false,
             number_start: None,

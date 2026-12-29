@@ -10,7 +10,8 @@ use super::styles::{ParagraphStyle, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
-    FontMetrics, is_east_asian, is_latin_only, is_shared_mark, line_of, with_fallback,
+    FontMetrics, face_name, is_east_asian, is_known, is_latin_only, is_shared_mark, line_of,
+    with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
@@ -51,6 +52,15 @@ impl Fonts {
                     format!("{part}-{script}")
                 })
                 .or_else(|| attribute(start, name))
+                .map(|name| match name.split_once(';') {
+                    // LibreOffice writes a list, the best font first.
+                    Some((first, _)) => name
+                        .split(';')
+                        .find(|name| is_known(name))
+                        .unwrap_or(first)
+                        .to_owned(),
+                    None => name,
+                })
                 .filter(|name| !name.trim().is_empty())
         };
         let latin = named(b"asciiTheme", b"ascii").or_else(|| named(b"hAnsiTheme", b"hAnsi"));
@@ -416,6 +426,13 @@ impl Run {
     /// them are known.
     pub(super) fn settle(&mut self, theme: &Theme) {
         self.fonts = self.fonts.settled(theme);
+        let face = self.fonts.latin.as_deref().and_then(face_name);
+        if let Some((family, bold, italic)) = face {
+            let family = family.to_owned();
+            self.bold |= bold;
+            self.italic |= italic;
+            self.fonts.latin = Some(family);
+        }
         self.font_family = self.fonts.stack();
         let size = self.font_size;
         match std::mem::take(&mut self.vertical_alignment) {

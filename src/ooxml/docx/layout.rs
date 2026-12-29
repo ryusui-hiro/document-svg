@@ -848,6 +848,20 @@ impl Layout<'_> {
             return Ok(());
         }
         self.flush_page()?;
+        // Where odd and even pages have headers of their own, two odd pages
+        // do not follow one another: Word leaves the back of the sheet
+        // between them blank.
+        let last = isize::try_from(self.page.number).unwrap_or(0) - 1 + self.page_offset;
+        let odd = match setup.number_start {
+            Some(start) => self
+                .settings
+                .even_and_odd_headers
+                .then_some(!start.is_multiple_of(2)),
+            None => setup.starts_odd,
+        };
+        if self.pages_emitted > 0 && odd == Some(last.rem_euclid(2) == 1) {
+            self.blank_page()?;
+        }
         let page_number = self.page.number;
         self.setup = setup.flow();
         self.physical = setup.clone();
@@ -894,12 +908,7 @@ impl Layout<'_> {
     }
 
     fn emit_page(&mut self, create_next: bool) -> Result<()> {
-        if self.page.number > self.max_pages {
-            return Err(Error::LimitExceeded(format!(
-                "DOCX pagination exceeds {} pages",
-                self.max_pages
-            )));
-        }
+        self.within_limit()?;
         self.column_separators();
         self.add_page_notes();
         self.turn_page();
@@ -933,6 +942,33 @@ impl Layout<'_> {
         self.pages_emitted += 1;
         if create_next {
             self.start_page()?;
+        }
+        Ok(())
+    }
+
+    /// Writes a page with nothing on it, no header either.
+    fn blank_page(&mut self) -> Result<()> {
+        self.page.nodes.clear();
+        self.page.clips.clear();
+        self.within_limit()?;
+        self.page.warnings.clone_from(&self.warnings);
+        let next = Page::new(
+            self.page.number + 1,
+            self.physical.width,
+            self.physical.height,
+            "docx",
+        );
+        self.sink.consume(std::mem::replace(&mut self.page, next))?;
+        self.pages_emitted += 1;
+        Ok(())
+    }
+
+    fn within_limit(&self) -> Result<()> {
+        if self.page.number > self.max_pages {
+            return Err(Error::LimitExceeded(format!(
+                "DOCX pagination exceeds {} pages",
+                self.max_pages
+            )));
         }
         Ok(())
     }
