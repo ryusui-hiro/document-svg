@@ -419,7 +419,12 @@ impl FontMetrics {
     /// Whether the widths of this font differ enough from those of the fonts
     /// shown in its place that its text should be given its width.
     pub(crate) fn is_particular(self) -> bool {
-        self.is_proportional() || matches!(self.latin, Some(Metrics::Latin(_)))
+        let letters_apart = |family: &Family| {
+            let face = family.face(false, false);
+            family.east_asian && face.advance('i') != face.advance('m')
+        };
+        self.is_proportional()
+            || matches!(self.latin, Some(Metrics::Known(family)) if letters_apart(family))
     }
 
     /// The width of `text` at a font size of 1.
