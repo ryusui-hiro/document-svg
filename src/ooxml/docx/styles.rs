@@ -1350,7 +1350,7 @@ pub(super) fn apply_style_property(
                     .filter(|value| value.is_finite())
                     .map_or(0.0, |value| value / TWIPS_PER_POINT)
             };
-            style.frame = Some(Frame {
+            let frame = Frame {
                 x: twips(b"x"),
                 y: twips(b"y"),
                 width: twips(b"w"),
@@ -1371,7 +1371,18 @@ pub(super) fn apply_style_property(
                     Some("drop" | "margin")
                 )
                 .then(|| parse_i64(attribute(start, b"lines"), 1).clamp(1, 10) as f64),
-            });
+            };
+            // Pages writes one that names no place and no size into the
+            // defaults of its documents.
+            let names_nothing = frame.x == 0.0
+                && frame.y == 0.0
+                && frame.width == 0.0
+                && frame.height.is_none()
+                && frame.drop_cap.is_none()
+                && attribute(start, b"wrap").is_none()
+                && matches!(frame.horizontal_align.as_deref(), None | Some("left"))
+                && frame.vertical_align.is_none();
+            style.frame = (!names_nothing).then_some(frame);
         }
         "numId" if stack.last().is_some_and(|item| item == "numPr") => {
             style.numbering_id = attribute(start, b"val");

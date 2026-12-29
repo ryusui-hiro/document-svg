@@ -11,8 +11,8 @@ use quick_xml::events::{BytesStart, Event};
 use super::layout::NOTE_SEPARATOR;
 use super::model::{
     Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, OBJECT, PAGE_BREAK,
-    PageSetup, Paragraph, Position, SectionRange, StoryReferences, Table, TableBorders, TableCell,
-    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line,
+    PageSetup, Paragraph, Position, SectionRange, Side, StoryReferences, Table, TableBorders,
+    TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line,
 };
 use super::run::Run;
 use super::styles::{
@@ -498,6 +498,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                 story.style_id.clear();
             }
             "r" => {
+                // A `<w:br>` may stand between the runs.
+                self.end_run(story);
                 let mut run = self.new_run(story);
                 if story.is_inside("sub") {
                     run.set_vertical_alignment("subscript");
@@ -1171,7 +1173,7 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
             share: None,
         },
         behind: false,
-        wrap: Wrap::Square,
+        wrap: Wrap::Square(Side::Both),
         distance: [
             twips(b"topFromText"),
             twips(b"leftFromText"),

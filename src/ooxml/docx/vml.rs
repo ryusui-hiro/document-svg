@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use super::EMU_PER_POINT;
 use super::element::Element;
-use super::model::{Anchor, Position, Wrap};
+use super::model::{Anchor, Position, Side, Wrap};
 
 /// The preset shape of each `_x0000_tNNN` shape type.
 const PRESETS: &[(usize, &str)] = &[
@@ -855,7 +855,7 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             .and_then(|value| value.parse::<f64>().ok())
             .is_some_and(|value| value < 0.0),
         wrap: match wrap.and_then(|wrap| wrap.attribute("type")) {
-            Some("square" | "tight" | "through") => Wrap::Square,
+            Some("square" | "tight" | "through") => Wrap::Square(Side::Both),
             Some("topAndBottom") => Wrap::TopAndBottom,
             _ => Wrap::None,
         },

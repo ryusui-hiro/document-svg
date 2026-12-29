@@ -337,13 +337,35 @@ pub(super) struct Position {
     pub(super) share: Option<f64>,
 }
 
+/// `wrapText`: where the text goes on beside a floating object.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Side {
+    #[default]
+    Both,
+    Left,
+    Right,
+    /// Where there is more room.
+    Largest,
+}
+
+impl Side {
+    pub(super) fn of(value: Option<&str>) -> Self {
+        match value {
+            Some("left") => Self::Left,
+            Some("right") => Self::Right,
+            Some("largest") => Self::Largest,
+            _ => Self::Both,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Wrap {
     /// The text takes no notice of the object.
     #[default]
     None,
     /// The text goes on beside it.
-    Square,
+    Square(Side),
     /// The text goes on below it.
     TopAndBottom,
 }

@@ -10,7 +10,7 @@ use quick_xml::events::Event;
 
 use super::EMU_PER_POINT;
 use super::element::Element;
-use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, TextBox, Wrap};
+use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, Side, TextBox, Wrap};
 use super::parse::Parser;
 use crate::error::Result;
 use crate::ir::{Matrix, Node, compose};
@@ -469,11 +469,11 @@ fn anchor(frame: &Element) -> Anchor {
         behind: is_on("behindDoc"),
         wrap: if frame.child("wrapTopAndBottom").is_some() {
             Wrap::TopAndBottom
-        } else if ["wrapSquare", "wrapTight", "wrapThrough"]
+        } else if let Some(square) = ["wrapSquare", "wrapTight", "wrapThrough"]
             .iter()
-            .any(|name| frame.child(name).is_some())
+            .find_map(|name| frame.child(name))
         {
-            Wrap::Square
+            Wrap::Square(Side::of(square.attribute("wrapText")))
         } else {
             Wrap::None
         },

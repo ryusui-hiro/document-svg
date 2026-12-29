@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use super::layout::{Buffer, Kind, Layout, Region, rectangle};
 use super::model::{
-    Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TableWidth,
-    TextFlow, VerticalMerge,
+    Anchor, Block, BorderLine, CellAlign, Side, Table, TableBorders, TableCell, TableRow,
+    TableWidth, TextFlow, VerticalMerge, Wrap,
 };
 use crate::error::Result;
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
@@ -146,7 +146,7 @@ impl Layout<'_> {
         let [top, left, bottom, right] = anchor.distance;
         self.exclude(
             [x - left, y - top, x + width + right, y + height + bottom],
-            false,
+            Wrap::Square(Side::Both),
         );
         Ok(true)
     }

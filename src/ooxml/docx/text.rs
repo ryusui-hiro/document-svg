@@ -193,6 +193,16 @@ impl Glyphs {
         self.list.len()
     }
 
+    /// Whether a line that ends before the glyph at `index` splits a word.
+    pub(super) fn breaks_word(&self, index: usize) -> bool {
+        let letter = |index: usize| {
+            self.list.get(index).is_some_and(|glyph| {
+                glyph.character.is_alphanumeric() && !is_east_asian(glyph.character)
+            })
+        };
+        index > 0 && letter(index - 1) && letter(index)
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.list.is_empty()
     }

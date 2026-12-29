@@ -6,7 +6,7 @@ use std::ops::Range;
 use super::drawing::shift_node;
 use super::model::{
     Anchor, Block, BorderKind, BorderLine, Content, DocumentModel, Drawing, LineSpacing, Object,
-    PAGE_BREAK, PageSetup, Paragraph, Position, StoryReferences, TextFlow, Wrap,
+    PAGE_BREAK, PageSetup, Paragraph, Position, Side, StoryReferences, TextFlow, Wrap,
 };
 use super::run::Run;
 use super::styles::{
@@ -160,8 +160,7 @@ struct Exclusion {
     top: f64,
     right: f64,
     bottom: f64,
-    /// No text goes beside it.
-    whole_line: bool,
+    wrap: Wrap,
 }
 
 /// What was laid out apart from the page, from (0, 0) on.
@@ -1480,9 +1479,10 @@ impl Layout<'_> {
         )
     }
 
-    /// The gap between floating objects that a line `height` tall at `y` goes
-    /// into, and the `y` at which there is one.
-    fn free_span(&self, y: f64, height: f64, (left, width): (f64, f64)) -> (f64, (f64, f64)) {
+    /// The gaps between floating objects that a line `height` tall at `y`
+    /// goes on through, from left to right, and the `y` at which there are
+    /// any.
+    fn free_spans(&self, y: f64, height: f64, (left, width): (f64, f64)) -> (f64, Vec<(f64, f64)>) {
         let mut y = y;
         for _ in 0..64 {
             let near = self.exclusions.iter().filter(|exclusion| {
@@ -1495,38 +1495,41 @@ impl Layout<'_> {
             let mut next = f64::INFINITY;
             for exclusion in near {
                 next = next.min(exclusion.bottom);
-                if exclusion.whole_line {
+                let Wrap::Square(side) = exclusion.wrap else {
                     gaps.clear();
                     continue;
-                }
+                };
+                let more_on_the_left = exclusion.left - left >= left + width - exclusion.right;
+                let (before, after) = match side {
+                    Side::Both => (true, true),
+                    Side::Left => (true, false),
+                    Side::Right => (false, true),
+                    Side::Largest => (more_on_the_left, !more_on_the_left),
+                };
                 gaps = gaps
                     .into_iter()
                     .flat_map(|(from, to)| {
                         [
-                            (from, to.min(exclusion.left)),
-                            (from.max(exclusion.right), to),
+                            before.then_some((from, to.min(exclusion.left))),
+                            after.then_some((from.max(exclusion.right), to)),
                         ]
                     })
+                    .flatten()
                     .filter(|(from, to)| to > from)
                     .collect();
             }
             if next.is_infinite() {
-                return (y, (left, width));
+                return (y, vec![(left, width)]);
             }
-            let widest = gaps
-                .into_iter()
-                .fold(None::<(f64, f64)>, |best, gap| match best {
-                    Some(best) if best.1 - best.0 >= gap.1 - gap.0 - 0.01 => Some(best),
-                    _ => Some(gap),
-                });
-            if let Some((from, to)) = widest
-                && to - from >= NARROWEST_GAP.min(width)
-            {
-                return (y, (from, to - from));
+            gaps.retain(|(from, to)| to - from >= NARROWEST_GAP.min(width));
+            if !gaps.is_empty() {
+                gaps.sort_by(|one, other| one.0.total_cmp(&other.0));
+                let spans = gaps.iter().map(|(from, to)| (*from, to - from));
+                return (y, spans.collect());
             }
             y = next + 0.01;
         }
-        (y, (left, width))
+        (y, vec![(left, width)])
     }
 
     fn paragraph(&mut self, paragraph: &Paragraph, last: bool) -> Result<()> {
@@ -1769,13 +1772,36 @@ impl Layout<'_> {
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
             if !self.exclusions.is_empty() {
-                let (free_y, free) = self.free_span(y, size.0, span);
-                if free_y != y || free != span {
-                    (top, place) = (free_y, free);
-                    room = line_room(style, place.1, at == 0, self.settings);
-                    room.start += place.0 - span.0;
-                    (line, next) = glyphs.line(at, &room);
-                    size = self.line_size(glyphs, &line, paragraph);
+                let (free_y, spans) = self.free_spans(y, size.0, span);
+                if free_y != y || spans[0] != span {
+                    top = free_y;
+                    // The text goes on past an object on the same line. The
+                    // last piece is the one that the code below ends with.
+                    let count = spans.len();
+                    for (index, free) in spans.into_iter().enumerate() {
+                        place = free;
+                        room = line_room(style, place.1, at == 0, self.settings);
+                        room.start += place.0 - span.0;
+                        (line, next) = glyphs.line(at, &room);
+                        size = self.line_size(glyphs, &line, paragraph);
+                        if index + 1 == count || line.end != LineEnd::Full {
+                            break;
+                        }
+                        if glyphs.breaks_word(next) {
+                            // The first word is too long for the gap.
+                            continue;
+                        }
+                        planned.push(Planned {
+                            line: line.clone(),
+                            span: place,
+                            top,
+                            height: size.0,
+                            least: size.0 - size.2,
+                            ascent: size.1,
+                            next,
+                        });
+                        at = next;
+                    }
                 }
             }
             let end = line.end;
@@ -2327,19 +2353,19 @@ impl Layout<'_> {
             let [top, left, bottom, right] = anchor.distance;
             self.exclude(
                 [x - left, y - top, x + size.0 + right, y + size.1 + bottom],
-                anchor.wrap == Wrap::TopAndBottom,
+                anchor.wrap,
             );
         }
         Ok(())
     }
 
-    pub(super) fn exclude(&mut self, [left, top, right, bottom]: [f64; 4], whole_line: bool) {
+    pub(super) fn exclude(&mut self, [left, top, right, bottom]: [f64; 4], wrap: Wrap) {
         self.exclusions.push(Exclusion {
             left,
             top,
             right,
             bottom,
-            whole_line,
+            wrap,
         });
     }
 
@@ -2749,7 +2775,7 @@ impl Layout<'_> {
                     x + width + beside,
                     y + height + above,
                 ],
-                false,
+                Wrap::Square(Side::Both),
             );
         }
         Ok(())
