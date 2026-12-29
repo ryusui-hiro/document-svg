@@ -5,8 +5,8 @@
 use std::ops::{Deref, DerefMut};
 
 use super::{
-    BulletSize, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle,
-    PresentationTextStyles, Shape, TextSpacing, Theme, rectangle_path,
+    BulletSize, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle, PresentationTextStyles,
+    Shape, TextSpacing, Theme, rectangle_path,
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
@@ -107,12 +107,7 @@ impl Line {
     /// font, and divides that as the font divides its own height. A wider
     /// spacing leaves a quarter of it below the baseline; a closer one is
     /// taken off the top.
-    fn rise(
-        &self,
-        height: f64,
-        spacing: Option<TextSpacing>,
-        style: &PptxTextStyle,
-    ) -> f64 {
+    fn rise(&self, height: f64, spacing: Option<TextSpacing>, style: &PptxTextStyle) -> f64 {
         let share = match spacing {
             Some(TextSpacing::Percent(share)) => share,
             _ => 1.0,

@@ -122,6 +122,14 @@ pub(super) fn apply_shape_style(shape: &mut Shape, theme: &Theme) {
         && let Some(reference) = shape.style.fill.clone()
     {
         apply_theme_fill(shape, &reference, theme);
+    } else if !shape.gradient_stops.is_empty()
+        && shape.gradient_kind.is_empty()
+        && let Some(reference) = &shape.style.fill
+        && let Some(StyleFill::Gradient { angle, kind, .. }) = theme.format.fill(reference.index)
+    {
+        // Colours without a direction run as those of the style do.
+        shape.gradient_angle = *angle;
+        shape.gradient_kind.clone_from(kind);
     }
     let Some(reference) = shape.style.line.clone() else {
         return;
