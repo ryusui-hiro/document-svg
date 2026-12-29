@@ -12,7 +12,7 @@ use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
 use crate::ooxml::font_metrics::{FontMetrics, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
-use crate::ooxml::symbol_font::symbol_font_bullet;
+use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
 
 /// The distance of the tab stops a paragraph does not set itself.
@@ -29,6 +29,8 @@ pub(super) struct Run {
     pub(super) east_asian: Option<String>,
     pub(super) bold: Option<bool>,
     pub(super) italic: Option<bool>,
+    /// `<a:sym>`: the font of the codes from U+F020 to U+F0FF.
+    pub(super) symbol_font: Option<String>,
     /// `cap`: `all` or `small`.
     pub(super) capitals: Option<String>,
     /// `baseline`: how far the run is raised, as a share of its size.
@@ -50,6 +52,7 @@ impl Default for Run {
             east_asian: None,
             bold: None,
             italic: None,
+            symbol_font: None,
             capitals: None,
             raised: 0.0,
             highlight: None,
@@ -381,7 +384,29 @@ fn style_run(
         highlight: source.highlight.clone(),
         width: 0.0,
     };
-    match source.capitals.as_deref() {
+    // Text set in Wingdings or Symbol is pictures; other text has them where
+    // it uses the codes such fonts keep for themselves.
+    let name = source.latin.as_deref().unwrap_or_default();
+    if let Some(text) = symbol_font_text(name.split(',').next().unwrap_or_default(), &run.text) {
+        run.text = text;
+    } else if let Some(font) = &source.symbol_font {
+        run.text = run
+            .text
+            .split_inclusive(|_| true)
+            .map(|character| {
+                let code = character.chars().next().map_or(0, u32::from);
+                symbol_font_text(font, character)
+                    .filter(|_| (0xf020..=0xf0ff).contains(&code))
+                    .unwrap_or_else(|| character.to_owned())
+            })
+            .collect();
+    }
+    match source
+        .capitals
+        .as_ref()
+        .or(style.capitals.as_ref())
+        .map(String::as_str)
+    {
         Some("all") => {
             run.text = run.text.to_uppercase();
             vec![styled(run)]

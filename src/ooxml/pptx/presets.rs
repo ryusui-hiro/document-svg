@@ -830,9 +830,95 @@ pub(super) fn defined_preset_path(shape: &Shape) -> Option<String> {
     })
 }
 
+/// The parts of a preset that are lighter or darker than its fill.
+const SHADES: &[(&str, f64, &str)] = &[
+    ("can", 0.4, "M l y1 A wd2 y1 cd2 21600000 Z"),
+    ("cube", 0.2, "M l y1 L y1 t L r t L x4 y1 Z"),
+    ("cube", -0.2, "M x4 y1 L r t L r y4 L x4 b Z"),
+    ("bevel", 0.2, "M l t L r t L x2 x1 L x1 x1 Z"),
+    ("bevel", -0.2, "M l b L x1 y2 L x2 y2 L r b Z"),
+    ("bevel", 0.4, "M l t L x1 x1 L x1 y2 L l b Z"),
+    ("bevel", -0.4, "M r t L r b L x2 y2 L x2 x1 Z"),
+    ("foldedCorner", -0.2, "M x1 b L x2 y1 L r y2 Z"),
+    (
+        "smileyFace",
+        -0.2,
+        "M x2 y1 A wr hr cd2 21600000 Z M x3 y1 A wr hr cd2 21600000 Z",
+    ),
+];
+
+/// A shape whose paths are not all filled and outlined alike.
+#[derive(Default)]
+pub(super) struct ShapeLayers {
+    /// What is filled, and what is outlined, where that is not the whole.
+    pub(super) filled: Option<String>,
+    pub(super) outline: Option<String>,
+    /// What is lighter or darker than the fill, and how much.
+    pub(super) shades: Vec<(String, f64)>,
+}
+
+pub(super) fn shape_layers(shape: &Shape) -> ShapeLayers {
+    if shape.custom_geometry {
+        let paths = &shape.custom_paths;
+        if paths
+            .iter()
+            .all(|path| !path.unfilled && !path.unstroked && path.shade == 0.0)
+        {
+            return ShapeLayers::default();
+        }
+        let outline = |paths: Vec<CustomGeometryPath>| {
+            custom_geometry_path(&Shape {
+                custom_paths: paths,
+                custom_guides: shape.custom_guides.clone(),
+                x: shape.x,
+                y: shape.y,
+                width: shape.width,
+                height: shape.height,
+                ..Shape::default()
+            })
+            .unwrap_or_default()
+        };
+        let those = |keep: &dyn Fn(&CustomGeometryPath) -> bool| {
+            outline(paths.iter().filter(|path| keep(path)).cloned().collect())
+        };
+        return ShapeLayers {
+            filled: Some(those(&|path| !path.unfilled)),
+            outline: Some(those(&|path| !path.unstroked)),
+            shades: paths
+                .iter()
+                .filter(|path| path.shade != 0.0)
+                .map(|path| (outline(vec![path.clone()]), path.shade))
+                .collect(),
+        };
+    }
+    let guides = resolved_guides(preset_guides(&shape.preset), shape);
+    let shades = SHADES
+        .iter()
+        .filter(|(name, ..)| *name == shape.preset)
+        .filter_map(|(_, shade, path)| {
+            let d = custom_geometry_path(&Shape {
+                custom_paths: parse_path(path),
+                custom_guides: guides.clone(),
+                x: shape.x,
+                y: shape.y,
+                width: shape.width,
+                height: shape.height,
+                ..Shape::default()
+            })?;
+            Some((d, *shade))
+        })
+        .collect();
+    ShapeLayers {
+        shades,
+        ..ShapeLayers::default()
+    }
+}
+
 fn parse_path(source: &str) -> Vec<CustomGeometryPath> {
     let mut path = CustomGeometryPath {
         unfilled: false,
+        unstroked: false,
+        shade: 0.0,
         width: 0.0,
         height: 0.0,
         commands: Vec::new(),

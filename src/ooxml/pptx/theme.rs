@@ -485,6 +485,7 @@ fn apply_master_text_style_event(
                 attribute(start, b"b").is_some_and(|value| value == "1" || value == "true");
             style.italic =
                 attribute(start, b"i").is_some_and(|value| value == "1" || value == "true");
+            style.capitals = attribute(start, b"cap");
         }
         "latin" => style.latin = run_typeface(name, start, theme).or(style.latin.take()),
         "ea" => style.east_asian = run_typeface(name, start, theme).or(style.east_asian.take()),

@@ -12,7 +12,7 @@ mod theme;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
-use std::io::{Read, Seek};
+use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -40,6 +40,7 @@ use color::{
 };
 use frames::{parse_pptx_chart_frames, parse_pptx_embedded_frames, parse_pptx_smartart_frames};
 use geometry::{custom_geometry_path, preset_path, rectangle_path};
+use presets::shape_layers;
 use style::{
     ShapeStyle, StyleReference, apply_shape_style, apply_shape_style_event, apply_theme_fill,
     drawingml_color, transform_color,
@@ -733,12 +734,133 @@ struct Shape {
     /// What a table's style gives the text of the cell this stands for.
     cell_text: Option<CellText>,
     image_crop: Option<ImageCrop>,
+    image_tile: Option<ImageTile>,
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
     duotone_color_index: usize,
     /// The line's `a:headEnd` and `a:tailEnd`.
     head_end: Option<LineEnd>,
     tail_end: Option<LineEnd>,
+}
+
+/// `<a:tile>`: a picture that is repeated rather than stretched.
+#[derive(Clone, Debug)]
+struct ImageTile {
+    /// How far the first one is moved, in points.
+    shift: (f64, f64),
+    scale: (f64, f64),
+    /// The corner, side or middle of the shape the tiles are laid from.
+    align: String,
+}
+
+impl ImageTile {
+    fn read(start: &quick_xml::events::BytesStart<'_>) -> Self {
+        let points = |name| parse_i64(attribute(start, name), 0) as f64 / EMU_PER_POINT;
+        let share = |name| {
+            let value = parse_i64(attribute(start, name), 100_000) as f64 / 100_000.0;
+            if value > 0.0 { value } else { 1.0 }
+        };
+        Self {
+            shift: (points(b"tx"), points(b"ty")),
+            scale: (share(b"sx"), share(b"sy")),
+            align: attribute(start, b"algn").unwrap_or_else(|| "tl".into()),
+        }
+    }
+
+    /// Fills `shape` with a picture of `width` by `height` points at 100 %.
+    fn fill(&self, page: &mut Page, shape: &mut Shape, href: String, (width, height): (f64, f64)) {
+        let (width, height) = (width * self.scale.0, height * self.scale.1);
+        // Smaller tiles would take a viewer minutes.
+        let (width, height) = (width.max(0.5), height.max(0.5));
+        let along = |low: &str, high: &str, room: f64| {
+            if self.align == "ctr" || !self.align.contains([low, high].map(char_of)) {
+                room / 2.0
+            } else if self.align.contains(high) {
+                room
+            } else {
+                0.0
+            }
+        };
+        let x = shape.x + self.shift.0 + along("l", "r", shape.width - width);
+        let y = shape.y + self.shift.1 + along("t", "b", shape.height - height);
+        let id = format!("pptx-tile-{}-{}", shape.id, page.patterns.len() + 1);
+        page.patterns.push(TilingPatternDefinition {
+            id: id.clone(),
+            x,
+            y,
+            width,
+            height,
+            transform: IDENTITY,
+            nodes: vec![Node::Image {
+                id: format!("{id}-image"),
+                href,
+                x: 0.0,
+                y: 0.0,
+                width,
+                height,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "shape-image".into(),
+                    source_id: shape.name.clone(),
+                    ..SourceMeta::default()
+                },
+            }],
+        });
+        shape.fill = Paint::PatternRef { id, opacity: 1.0 };
+    }
+}
+
+fn char_of(text: &str) -> char {
+    text.chars().next().unwrap_or(' ')
+}
+
+/// The size a picture is printed at, in points: by the resolution it states,
+/// or 96 dots to the inch.
+fn printed_size(bytes: &[u8]) -> Option<(f64, f64)> {
+    let (width, height) = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    let (across, down) = stated_resolution(bytes)
+        .filter(|(across, down)| *across >= 1.0 && *down >= 1.0)
+        .unwrap_or((96.0, 96.0));
+    Some((
+        f64::from(width) * 72.0 / across,
+        f64::from(height) * 72.0 / down,
+    ))
+}
+
+/// The dots to the inch a PNG (`pHYs`) or a JPEG (`JFIF`) states.
+fn stated_resolution(bytes: &[u8]) -> Option<(f64, f64)> {
+    let find = |needle: &[u8]| {
+        let head = &bytes[..bytes.len().min(4096)];
+        let at = head.windows(needle.len()).position(|part| part == needle)?;
+        bytes.get(at + needle.len()..)
+    };
+    if bytes.starts_with(b"\x89PNG") {
+        let data = find(b"pHYs")?;
+        let number = |at: usize| {
+            let part = data.get(at..at + 4)?;
+            Some(f64::from(u32::from_be_bytes(part.try_into().ok()?)))
+        };
+        return (*data.get(8)? == 1).then_some((number(0)? * 0.0254, number(4)? * 0.0254));
+    }
+    let data = find(b"JFIF\0")?;
+    let number = |at: usize| {
+        Some(f64::from(u16::from_be_bytes([
+            *data.get(at)?,
+            *data.get(at + 1)?,
+        ])))
+    };
+    let inches = match data.get(2)? {
+        1 => 1.0,
+        2 => 2.54,
+        _ => return None,
+    };
+    Some((number(3)? * inches, number(5)? * inches))
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -905,6 +1027,11 @@ struct CustomGeometryPath {
     height: f64,
     /// `fill="none"`: drawn as a line only.
     unfilled: bool,
+    /// `stroke="0"`: drawn without a line.
+    unstroked: bool,
+    /// How much lighter than the fill of the shape it is, or below zero
+    /// how much darker.
+    shade: f64,
     commands: Vec<CustomGeometryCommand>,
 }
 
@@ -973,6 +1100,7 @@ struct LevelOverride {
     font_size: Option<f64>,
     bold: Option<bool>,
     italic: Option<bool>,
+    capitals: Option<String>,
     indent: Option<f64>,
     latin: Option<String>,
     east_asian: Option<String>,
@@ -1004,6 +1132,9 @@ impl LevelOverride {
         }
         if self.italic.is_none() {
             self.italic = base.italic;
+        }
+        if self.capitals.is_none() {
+            self.capitals.clone_from(&base.capitals);
         }
         if self.indent.is_none() {
             self.indent = base.indent;
@@ -1047,6 +1178,9 @@ impl LevelOverride {
         }
         if let Some(italic) = self.italic {
             style.italic = italic;
+        }
+        if self.capitals.is_some() {
+            style.capitals.clone_from(&self.capitals);
         }
         if let Some(indent) = self.indent {
             style.indent = indent;
@@ -1189,6 +1323,8 @@ struct PptxTextStyle {
     font_size: f64,
     bold: bool,
     italic: bool,
+    /// `cap`: `all` or `small`.
+    capitals: Option<String>,
     fill: Option<Paint>,
     alignment: Option<TextAnchor>,
     margin_left: f64,
@@ -2145,6 +2281,15 @@ fn apply_start(
                         .and_then(|value| value.parse().ok())
                         .unwrap_or(0.0),
                     unfilled: attribute(start, b"fill").as_deref() == Some("none"),
+                    unstroked: attribute(start, b"stroke")
+                        .is_some_and(|value| value == "0" || value == "false"),
+                    shade: match attribute(start, b"fill").as_deref() {
+                        Some("darken") => -0.4,
+                        Some("darkenLess") => -0.2,
+                        Some("lightenLess") => 0.2,
+                        Some("lighten") => 0.4,
+                        _ => 0.0,
+                    },
                     commands: Vec::new(),
                 });
             }
@@ -2626,6 +2771,11 @@ fn apply_start(
                 }
             }
         }
+        "tile" if parent == "blipFill" && target == PaintTarget::ShapeFill => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.image_tile = Some(ImageTile::read(start));
+            }
+        }
         "duotone" if stack.iter().any(|item| item == "blip") => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.image_effects.push(ImageColorEffect::Duotone {
@@ -2713,6 +2863,11 @@ fn apply_start(
                         parse_i64(Some(raised), 0).clamp(-100_000, 100_000) as f64 / 100_000.0;
                 }
                 apply_drawingml_text_lines(run, start);
+            }
+        }
+        "sym" => {
+            if let Some(run) = current_run {
+                run.symbol_font = attribute(start, b"typeface");
             }
         }
         "latin" | "ea" | "cs" => {
@@ -2976,6 +3131,15 @@ fn append_gradient_stop(gradient: Option<&mut GradientFill>, color: String) {
         color,
         opacity: 1.0,
     });
+}
+
+/// How opaque a fill is.
+fn fill_opacity(fill: &Paint) -> f64 {
+    match fill {
+        Paint::None => 0.0,
+        Paint::Solid { opacity, .. } | Paint::PatternRef { opacity, .. } => *opacity,
+        Paint::LinearGradient(_) | Paint::RadialGradient(_) => 1.0,
+    }
 }
 
 fn finalize_shape_gradient(shape: &mut Shape) {
@@ -3375,6 +3539,7 @@ fn apply_list_style_event(
             if let Some(italic) = attribute(start, b"i") {
                 style.italic = Some(italic == "1" || italic == "true");
             }
+            style.capitals = attribute(start, b"cap").or(style.capitals.take());
         }
         _ => {
             let paint = if stack.iter().any(|item| item == "buClr") {
@@ -3983,7 +4148,15 @@ fn append_shape(
     }
     if !shape.picture_relationship_id.is_empty() {
         if let Some(part) = relationships.target(&shape.picture_relationship_id, slide_part) {
-            if let Some(bytes) = package.read_optional(&part)? {
+            let bytes = package.read_optional(&part)?;
+            let tile = shape
+                .image_tile
+                .take()
+                .zip(bytes.as_deref().and_then(printed_size));
+            if let (Some((tile, size)), Some(bytes)) = (tile, bytes.clone()) {
+                let href = browser_image(&part, bytes);
+                tile.fill(page, &mut shape, href, size);
+            } else if let Some(bytes) = bytes {
                 let (clip_path, geometry_supported) = if shape.custom_geometry {
                     custom_geometry_path(&shape).map_or_else(
                         || {
@@ -4107,16 +4280,51 @@ fn append_shape(
             shape.head_end.as_ref(),
             shape.tail_end.as_ref(),
         );
-        page.nodes.push(Node::Path {
-            id: shape.id.clone(),
-            d: path_data,
+        let node = |id: String, d: String, fill: Paint, stroke: Stroke| Node::Path {
+            id,
+            d,
             fill_rule: "nonzero".into(),
-            fill: shape.fill.clone(),
-            stroke: shape.stroke.clone(),
+            fill,
+            stroke,
             transform,
             clip_id: None,
             meta: meta.clone(),
-        });
+        };
+        let layers = shape_layers(&shape);
+        if layers.outline.is_none() && layers.shades.is_empty() {
+            page.nodes.push(node(
+                shape.id.clone(),
+                path_data,
+                shape.fill.clone(),
+                shape.stroke.clone(),
+            ));
+        } else {
+            page.nodes.push(node(
+                shape.id.clone(),
+                layers.filled.unwrap_or_else(|| path_data.clone()),
+                shape.fill.clone(),
+                Stroke::default(),
+            ));
+            if !matches!(shape.fill, Paint::None) {
+                for (index, (d, shade)) in layers.shades.into_iter().enumerate() {
+                    let color = if shade < 0.0 { "#000000" } else { "#FFFFFF" };
+                    let fill = Paint::Solid {
+                        color: color.into(),
+                        opacity: shade.abs() * fill_opacity(&shape.fill),
+                    };
+                    let id = format!("{}-shade-{}", shape.id, index + 1);
+                    page.nodes.push(node(id, d, fill, Stroke::default()));
+                }
+            }
+            if !matches!(shape.stroke.paint, Paint::None) {
+                page.nodes.push(node(
+                    format!("{}-outline", shape.id),
+                    layers.outline.unwrap_or(path_data),
+                    Paint::None,
+                    shape.stroke.clone(),
+                ));
+            }
+        }
         for (index, end) in ends.into_iter().enumerate() {
             page.nodes.push(Node::Path {
                 id: format!("{}-end-{}", shape.id, index + 1),
