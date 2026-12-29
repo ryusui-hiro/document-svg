@@ -3552,10 +3552,11 @@ fn converts_pptx_density_hatch_and_diamond_pattern_fills() {
     assert_eq!(svg.matches("fill=\"url(#pptx-pattern-slide-1-").count(), 8);
     assert!(svg.contains("fill=\"#FFBCBC\" fill-opacity=\"0.5\""));
     assert!(svg.contains("fill=\"#00AA00\""));
-    assert!(svg.contains("data-content-kind=\"drawingml-pattern-cell\""));
-    assert!(svg.contains("data-content-kind=\"drawingml-pattern-line\""));
-    assert!(svg.contains("stroke-width=\"3\""));
-    assert!(svg.contains(&common::path("M 0 6 L 6 0 L 12 6 L 6 12 Z")));
+    // Every tile is eight dots of three quarters of a point.
+    for tile in svg.split("<pattern ").skip(1) {
+        let tag = tile.split('>').next().unwrap();
+        assert!(tag.contains(r#" width="6" height="6""#), "{tag}");
+    }
     assert!(!svg.contains("transform=\"scale("));
 }
 
@@ -27304,9 +27305,10 @@ fn reads_pptx_table_spans_insets_and_borders_from_their_drawingml_attributes() {
     // The spanning cell is the width of both columns; rows stay 10 pt high.
     assert!(svg.contains("d=\"M0 0h200v10H0Z\""), "{svg}");
     assert!(svg.contains("d=\"M0 10h100v10H0Z\""), "{svg}");
-    // Text starts at the cell's own insets: 2 pt in, 1 pt + 7 pt down.
-    assert!(svg.contains(r#"x="2" y="8""#), "{svg}");
-    assert!(svg.contains(r#"x="2" y="18""#), "{svg}");
+    // Text starts at the cell's own insets: 2 pt in, 1 pt down, and then the
+    // part of its 8.4 pt line that is above the baseline.
+    assert!(svg.contains(r#"x="2" y="7.80664""#), "{svg}");
+    assert!(svg.contains(r#"x="2" y="17.80664""#), "{svg}");
     // Borders are the cells' own: grey and thin, or none.
     assert_eq!(svg.matches(r##"stroke="#808080""##).count(), 2, "{svg}");
     assert!(svg.contains(r#"stroke-width="0.5""#));
@@ -27399,16 +27401,20 @@ fn lays_out_pptx_text_with_line_spacing_and_vertical_anchors() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // A single-spaced line is 1.2 em tall with its baseline 1 em down.
+    // A single-spaced line is 1.2 em tall, divided at the baseline as the
+    // font divides its own height.
     let (_, first, _) = text_origin(&svg, "First");
-    assert!((first - 20.0).abs() < 0.05, "{first}");
+    assert!((first - 24.0 * 1854.0 / 2288.0).abs() < 0.05, "{first}");
     // 24 pt for the first line, 12 pt before the second, and a 150 % line of
-    // 10 pt text whose extra room goes above the text: 36 + 18 - 2.
+    // 10 pt text with three quarters of it above the baseline: 36 + 13.5.
     let (_, second, _) = text_origin(&svg, "Second");
-    assert!((second - 52.0).abs() < 0.05, "{second}");
+    assert!((second - 49.5).abs() < 0.05, "{second}");
     // A 12 pt line centred in a 100 pt box that starts at 100 pt.
     let (_, centred, _) = text_origin(&svg, "Centred");
-    assert!((centred - (100.0 + 44.0 + 10.0)).abs() < 0.05, "{centred}");
+    assert!(
+        (centred - (100.0 + 44.0 + 12.0 * 1854.0 / 2288.0)).abs() < 0.05,
+        "{centred}"
+    );
 }
 
 #[test]

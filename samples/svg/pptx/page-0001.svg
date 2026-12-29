@@ -8,12 +8,12 @@
   <path id="pptx-slide-1-3" d="M556 0h164v405H556Z" fill="#123A63" data-content-kind="vector" data-source-id="Band 1"/>
   <path id="pptx-slide-1-4" d="M620 0h100v405H620Z" fill="#1A4C7C" data-content-kind="vector" data-source-id="Band 2"/>
   <path id="pptx-slide-1-5" d="M676 0h44v405h-44Z" fill="#13807A" data-content-kind="vector" data-source-id="Band 3"/>
-  <text id="pptx-slide-1-6-text-1-1" x="56" y="77" data-content-kind="text" data-source-id="Company"><tspan font-size="13" font-weight="700" fill="#7FD1C7">NORTHWIND ANALYTICS</tspan></text>
-  <text id="pptx-slide-1-7-text-1-1" x="56" y="152" data-content-kind="text" data-source-id="Title"><tspan font-weight="700" fill="#FFFFFF">Q3 FY2026 Quarterly</tspan></text>
-  <text id="pptx-slide-1-7-text-2-2" x="56" y="192.8" data-content-kind="text" data-source-id="Title"><tspan font-weight="700" fill="#FFFFFF">Business Review</tspan></text>
-  <text id="pptx-slide-1-8-text-1-1" x="56" y="238" data-content-kind="text" data-source-id="Subtitle"><tspan font-size="16" fill="#C9D6E3">Revenue, retention and the plan for Q4</tspan></text>
+  <text id="pptx-slide-1-6-text-1-1" x="56" y="76.64091" data-content-kind="text" data-source-id="Company"><tspan font-size="13" font-weight="700" fill="#7FD1C7">NORTHWIND ANALYTICS</tspan></text>
+  <text id="pptx-slide-1-7-text-1-1" x="56" y="151.06084" data-content-kind="text" data-source-id="Title"><tspan font-weight="700" fill="#FFFFFF">Q3 FY2026 Quarterly</tspan></text>
+  <text id="pptx-slide-1-7-text-2-2" x="56" y="191.86084" data-content-kind="text" data-source-id="Title"><tspan font-weight="700" fill="#FFFFFF">Business Review</tspan></text>
+  <text id="pptx-slide-1-8-text-1-1" x="56" y="237.55804" data-content-kind="text" data-source-id="Subtitle"><tspan font-size="16" fill="#C9D6E3">Revenue, retention and the plan for Q4</tspan></text>
   <path id="pptx-slide-1-9" d="M56 270h64v3H56Z" fill="#13807A" data-content-kind="vector" data-source-id="Rule"/>
-  <text id="pptx-slide-1-10-text-1-1" x="56" y="302" data-content-kind="text" data-source-id="Presenter"><tspan font-size="14" font-weight="700" fill="#FFFFFF">Maya Okafor</tspan></text>
-  <text id="pptx-slide-1-10-text-2-2" x="56" y="316.8" data-content-kind="text" data-source-id="Presenter"><tspan font-size="12" fill="#C9D6E3">VP, Revenue Operations</tspan></text>
-  <text id="pptx-slide-1-11-text-1-1" x="56" y="372" data-content-kind="text" data-source-id="Footer"><tspan xml:space="preserve" font-size="10" fill="#8FA6BE">Board session  |  14 October 2026  |  Confidential</tspan></text>
+  <text id="pptx-slide-1-10-text-1-1" x="56" y="301.61329" data-content-kind="text" data-source-id="Presenter"><tspan font-size="14" font-weight="700" fill="#FFFFFF">Maya Okafor</tspan></text>
+  <text id="pptx-slide-1-10-text-2-2" x="56" y="316.46853" data-content-kind="text" data-source-id="Presenter"><tspan font-size="12" fill="#C9D6E3">VP, Revenue Operations</tspan></text>
+  <text id="pptx-slide-1-11-text-1-1" x="56" y="371.72378" data-content-kind="text" data-source-id="Footer"><tspan xml:space="preserve" font-size="10" fill="#8FA6BE">Board session  |  14 October 2026  |  Confidential</tspan></text>
 </svg>

@@ -131,8 +131,8 @@ The table compares pages with the PDFs that Word, Excel and PowerPoint exported 
 | | Lines in place | Files with as many pages | What still differs, and why |
 | --- | --- | --- | --- |
 | Excel | 91% | 41 of 41 | Rows of a workbook in a font that was not measured (Yu Gothic among them) have the height the file gives, and a warning says so when they fill more than a page. MS Gothic and MS Mincho with their P and UI forms, HG fonts, Meiryo, Meiryo UI and Calibri were measured. Excel fits a printout to the printer and the screen, so another computer can give another result in Excel itself. |
-| PowerPoint | 98% | 8 of 8 | Fonts that are not on the reader's computer. |
-| Word | 66% on average over 274 documents | 246 of 274 | Word does not say in the file where lines end, and docsvg works it out from the widths of some 80 fonts. In a font whose widths it does not know a line can end elsewhere, and a warning names the font. Once a page break has moved, everything after it moves with it. Equations, WordArt bent to an outline, and fields such as `IF`, of which only the last result is in the file, also differ, as do PDFs that Word itself exported with a substitute for a missing font. |
+| PowerPoint | 94% (93% within 1 point) | 9 of 9 | Fonts whose measures it does not know, text inside charts and SmartArt, paragraphs that run from right to left, shapes turned in depth (3-D rotation), and gradients that spread as a rectangle, which are drawn as circles. In 25 published decks in English and Chinese it was 90% (83% within 1 point). |
+| Word | 66% on average over 274 documents | 246 of 274 | Word does not say in the file where lines end, and docsvg works it out from the widths of some 120 fonts. In a font whose widths it does not know a line can end elsewhere, and a warning names the font. Once a page break has moved, everything after it moves with it. Equations, WordArt bent to an outline, and fields such as `IF`, of which only the last result is in the file, also differ, as do PDFs that Word itself exported with a substitute for a missing font. |
 
 What to do when it matters:
 

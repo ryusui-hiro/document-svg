@@ -116,7 +116,8 @@ pub(super) fn apply_drawingml_color_transform(
     in_gradient: bool,
 ) {
     if in_gradient {
-        if let Some(stop) = shape.and_then(|shape| shape.gradient_stops.last_mut()) {
+        let gradient = super::active_gradient(shape, run, target);
+        if let Some(stop) = gradient.and_then(|gradient| gradient.stops.last_mut()) {
             if matches!(operation, "alphaOff" | "alphaMod") {
                 stop.opacity = transformed_alpha(stop.opacity, operation, raw_value);
             } else {

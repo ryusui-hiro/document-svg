@@ -12,7 +12,7 @@ mod theme;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
-use std::io::{Read, Seek};
+use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -28,6 +28,7 @@ use crate::ir::{
     TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
 use crate::ooxml::font_metrics::with_fallback;
+use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::{LineEnd, end_shapes};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
@@ -40,6 +41,7 @@ use color::{
 };
 use frames::{parse_pptx_chart_frames, parse_pptx_embedded_frames, parse_pptx_smartart_frames};
 use geometry::{custom_geometry_path, preset_path, rectangle_path};
+use presets::shape_layers;
 use style::{
     ShapeStyle, StyleReference, apply_shape_style, apply_shape_style_event, apply_theme_fill,
     drawingml_color, transform_color,
@@ -174,6 +176,8 @@ fn convert_package<R: Read + Seek>(
         let mut master_page = None::<Page>;
         let mut layout_page = None::<Page>;
         let mut inherited_placeholders = HashMap::new();
+        // The parts whose colours are read anew where a slide maps them.
+        let (mut slide_layout_xml, mut slide_master_xml) = (None, None);
         let mut text_styles = PresentationTextStyles::default();
         let mut slide_theme = theme.clone();
         if let Some(layout_part) =
@@ -213,7 +217,7 @@ fn convert_package<R: Read + Seek>(
                     parse_master_text_styles(&master_xml, &slide_theme, options.max_xml_events)?;
                 master_placeholders = parse_placeholder_geometries(
                     &master_xml,
-                    &empty_placeholders,
+                    None,
                     &slide_theme,
                     options.max_xml_events,
                 )?;
@@ -234,12 +238,13 @@ fn convert_package<R: Read + Seek>(
                 )?;
                 remove_placeholder_nodes(&mut parsed_master);
                 master_page = Some(parsed_master);
+                slide_master_xml = Some(master_xml);
             }
             let mut layout_theme = slide_theme.clone();
             layout_theme.map_colors(&layout_xml, "overrideClrMapping");
             inherited_placeholders = parse_placeholder_geometries(
                 &layout_xml,
-                &master_placeholders,
+                Some(&master_placeholders),
                 &layout_theme,
                 options.max_xml_events,
             )?;
@@ -260,8 +265,26 @@ fn convert_package<R: Read + Seek>(
             )?;
             remove_placeholder_nodes(&mut parsed_layout);
             layout_page = Some(parsed_layout);
+            slide_layout_xml = Some(layout_xml);
         }
-        slide_theme.map_colors(&slide_xml, "overrideClrMapping");
+        if slide_theme.map_colors(&slide_xml, "overrideClrMapping")
+            && let (Some(layout_xml), Some(master_xml)) = (slide_layout_xml, slide_master_xml)
+        {
+            text_styles =
+                parse_master_text_styles(&master_xml, &slide_theme, options.max_xml_events)?;
+            let master_placeholders = parse_placeholder_geometries(
+                &master_xml,
+                None,
+                &slide_theme,
+                options.max_xml_events,
+            )?;
+            inherited_placeholders = parse_placeholder_geometries(
+                &layout_xml,
+                Some(&master_placeholders),
+                &slide_theme,
+                options.max_xml_events,
+            )?;
+        }
         let mut frame_slots = Vec::new();
         let mut slide_page = parse_slide(
             &slide_xml,
@@ -673,10 +696,8 @@ struct Shape {
     vertical_anchor: String,
     /// `<a:bodyPr vert>`: `vert`, `vert270` or `eaVert` for vertical text.
     text_vertical: String,
-    gradient_stops: Vec<GradientStop>,
-    gradient_current_offset: Option<f64>,
-    gradient_angle: f64,
-    gradient_kind: String,
+    gradient: GradientFill,
+    line_gradient: GradientFill,
     group_transform: Option<Matrix>,
     outer_shadow: Option<ShapeShadow>,
     text_outer_shadow: Option<OuterShadow>,
@@ -700,12 +721,13 @@ struct Shape {
     text_scale: Option<f64>,
     line_spacing_reduction: f64,
     /// `<a:bodyPr anchorCtr="1">`: the text as a block stands in the middle.
-    centered_block: bool,
+    centered_block: Option<bool>,
     /// `<a:bodyPr wrap="none">`.
-    no_wrap: bool,
+    no_wrap: Option<bool>,
     /// `<a:spAutoFit>`: the shape is as tall as its text.
     fits_text: bool,
-    /// `numCol` and `spcCol` of `<a:bodyPr>`.
+    /// `numCol` and `spcCol` of `<a:bodyPr>`; one column is said too, as it
+    /// overrides those of a layout.
     text_columns: Option<(usize, f64)>,
     /// The text box of a Word document that this shape holds, laid out by the
     /// Word reader: see [`embedded`].
@@ -713,6 +735,7 @@ struct Shape {
     /// What a table's style gives the text of the cell this stands for.
     cell_text: Option<CellText>,
     image_crop: Option<ImageCrop>,
+    image_tile: Option<ImageTile>,
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
     duotone_color_index: usize,
@@ -721,12 +744,217 @@ struct Shape {
     tail_end: Option<LineEnd>,
 }
 
+/// `<a:tile>`: a picture that is repeated rather than stretched.
+#[derive(Clone, Debug)]
+struct ImageTile {
+    /// How far the first one is moved, in points.
+    shift: (f64, f64),
+    scale: (f64, f64),
+    /// The corner, side or middle of the shape the tiles are laid from.
+    align: String,
+}
+
+impl ImageTile {
+    fn read(start: &quick_xml::events::BytesStart<'_>) -> Self {
+        let points = |name| parse_i64(attribute(start, name), 0) as f64 / EMU_PER_POINT;
+        let share = |name| {
+            let value = parse_i64(attribute(start, name), 100_000) as f64 / 100_000.0;
+            if value > 0.0 { value } else { 1.0 }
+        };
+        Self {
+            shift: (points(b"tx"), points(b"ty")),
+            scale: (share(b"sx"), share(b"sy")),
+            align: attribute(start, b"algn").unwrap_or_else(|| "tl".into()),
+        }
+    }
+
+    /// Fills `shape` with a picture of `width` by `height` points at 100 %.
+    fn fill(&self, page: &mut Page, shape: &mut Shape, href: String, (width, height): (f64, f64)) {
+        let (width, height) = (width * self.scale.0, height * self.scale.1);
+        // Smaller tiles would take a viewer minutes.
+        let (width, height) = (width.max(0.5), height.max(0.5));
+        let along = |low: &str, high: &str, room: f64| {
+            if self.align == "ctr" || !self.align.contains([low, high].map(char_of)) {
+                room / 2.0
+            } else if self.align.contains(high) {
+                room
+            } else {
+                0.0
+            }
+        };
+        let x = shape.x + self.shift.0 + along("l", "r", shape.width - width);
+        let y = shape.y + self.shift.1 + along("t", "b", shape.height - height);
+        let id = format!("pptx-tile-{}-{}", shape.id, page.patterns.len() + 1);
+        page.patterns.push(TilingPatternDefinition {
+            id: id.clone(),
+            x,
+            y,
+            width,
+            height,
+            transform: IDENTITY,
+            nodes: vec![Node::Image {
+                id: format!("{id}-image"),
+                href,
+                x: 0.0,
+                y: 0.0,
+                width,
+                height,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "shape-image".into(),
+                    source_id: shape.name.clone(),
+                    ..SourceMeta::default()
+                },
+            }],
+        });
+        shape.fill = Paint::PatternRef { id, opacity: 1.0 };
+    }
+}
+
+fn char_of(text: &str) -> char {
+    text.chars().next().unwrap_or(' ')
+}
+
+/// The size a picture is printed at, in points: by the resolution it states,
+/// or 96 dots to the inch.
+fn printed_size(bytes: &[u8]) -> Option<(f64, f64)> {
+    let (width, height) = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    let (across, down) = stated_resolution(bytes)
+        .filter(|(across, down)| *across >= 1.0 && *down >= 1.0)
+        .unwrap_or((96.0, 96.0));
+    Some((
+        f64::from(width) * 72.0 / across,
+        f64::from(height) * 72.0 / down,
+    ))
+}
+
+/// The dots to the inch a PNG (`pHYs`) or a JPEG (`JFIF`) states.
+fn stated_resolution(bytes: &[u8]) -> Option<(f64, f64)> {
+    let find = |needle: &[u8]| {
+        let head = &bytes[..bytes.len().min(4096)];
+        let at = head.windows(needle.len()).position(|part| part == needle)?;
+        bytes.get(at + needle.len()..)
+    };
+    if bytes.starts_with(b"\x89PNG") {
+        let data = find(b"pHYs")?;
+        let number = |at: usize| {
+            let part = data.get(at..at + 4)?;
+            Some(f64::from(u32::from_be_bytes(part.try_into().ok()?)))
+        };
+        return (*data.get(8)? == 1).then_some((number(0)? * 0.0254, number(4)? * 0.0254));
+    }
+    let data = find(b"JFIF\0")?;
+    let number = |at: usize| {
+        Some(f64::from(u16::from_be_bytes([
+            *data.get(at)?,
+            *data.get(at + 1)?,
+        ])))
+    };
+    let inches = match data.get(2)? {
+        1 => 1.0,
+        2 => 2.54,
+        _ => return None,
+    };
+    Some((number(3)? * inches, number(5)? * inches))
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct ImageCrop {
     left: f64,
     top: f64,
     right: f64,
     bottom: f64,
+}
+
+/// An `<a:gradFill>` as it is read.
+#[derive(Clone, Debug, Default)]
+struct GradientFill {
+    stops: Vec<GradientStop>,
+    /// Where the colour that is read next stands.
+    offset: Option<f64>,
+    angle: f64,
+    /// `scaled="1"`: the angle is that of a square stretched to the shape.
+    scaled: bool,
+    /// `linear`, or the `path` of a gradient that runs outwards.
+    kind: String,
+    /// The middle of `<a:fillToRect>`, as shares of the width and height.
+    center: Option<(f64, f64)>,
+}
+
+impl GradientFill {
+    /// The paint of the box at `x` and `y`; `None` without any colour.
+    fn paint(&mut self, [x, y, width, height]: [f64; 4]) -> Option<Paint> {
+        if self.stops.is_empty() {
+            return None;
+        }
+        let mut stops = std::mem::take(&mut self.stops);
+        stops.sort_by(|left, right| left.offset.total_cmp(&right.offset));
+        if stops.len() == 1 {
+            let mut second = stops[0].clone();
+            second.offset = 1.0;
+            stops.push(second);
+        }
+        let stops = blended_stops(stops);
+        if matches!(self.kind.as_str(), "circle" | "rect" | "shape") {
+            let (across, down) = self.center.unwrap_or((0.5, 0.5));
+            let (cx, cy) = (x + width * across, y + height * down);
+            let reach = (
+                width * across.max(1.0 - across),
+                height * down.max(1.0 - down),
+            );
+            // A circle ends in the farthest corner, a rectangle at the sides.
+            let radius = if self.kind == "circle" {
+                reach.0.hypot(reach.1)
+            } else {
+                reach.0.max(reach.1)
+            };
+            return Some(Paint::RadialGradient(Box::new(RadialGradient {
+                fx: cx,
+                fy: cy,
+                fr: 0.0,
+                cx,
+                cy,
+                radius,
+                transform: IDENTITY,
+                stops,
+            })));
+        }
+        let (mut down, mut across) = self.angle.to_radians().sin_cos();
+        if self.scaled && width > 0.0 && height > 0.0 {
+            (down, across) = (down * width, across * height);
+            let length = down.hypot(across);
+            (down, across) = (down / length, across / length);
+        }
+        let half = across.abs() * width / 2.0 + down.abs() * height / 2.0;
+        let (center_x, center_y) = (x + width / 2.0, y + height / 2.0);
+        Some(Paint::LinearGradient(Box::new(LinearGradient {
+            x1: center_x - across * half,
+            y1: center_y - down * half,
+            x2: center_x + across * half,
+            y2: center_y + down * half,
+            stops,
+        })))
+    }
+}
+
+/// The gradient that the event at hand is a part of.
+fn active_gradient<'a>(
+    shape: Option<&'a mut Shape>,
+    run: Option<&'a mut Run>,
+    target: PaintTarget,
+) -> Option<&'a mut GradientFill> {
+    match target {
+        PaintTarget::ShapeFill => shape.map(|shape| &mut shape.gradient),
+        PaintTarget::ShapeStroke => shape.map(|shape| &mut shape.line_gradient),
+        PaintTarget::Text => run.map(|run| &mut run.gradient),
+        PaintTarget::TextOutline => None,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -808,6 +1036,11 @@ struct CustomGeometryPath {
     height: f64,
     /// `fill="none"`: drawn as a line only.
     unfilled: bool,
+    /// `stroke="0"`: drawn without a line.
+    unstroked: bool,
+    /// How much lighter than the fill of the shape it is, or below zero
+    /// how much darker.
+    shade: f64,
     commands: Vec<CustomGeometryCommand>,
 }
 
@@ -857,6 +1090,9 @@ struct ShapeGeometry {
     text_vertical: String,
     /// `lIns`, `rIns`, `tIns` and `bIns`.
     text_margins: [Option<f64>; 4],
+    centered_block: Option<bool>,
+    no_wrap: Option<bool>,
+    text_columns: Option<(usize, f64)>,
     list_style: Vec<LevelOverride>,
     /// The fill and the line of its `<p:spPr>`.
     look: Option<Arc<Shape>>,
@@ -868,11 +1104,14 @@ struct ShapeGeometry {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct LevelOverride {
     alignment: Option<TextAnchor>,
+    spread: Option<Spread>,
+    tabs: TabStops,
     margin_left: Option<f64>,
     bullet: Option<Bullet>,
     font_size: Option<f64>,
     bold: Option<bool>,
     italic: Option<bool>,
+    capitals: Option<String>,
     indent: Option<f64>,
     latin: Option<String>,
     east_asian: Option<String>,
@@ -889,7 +1128,9 @@ impl LevelOverride {
     fn inherit(&mut self, base: &LevelOverride) {
         if self.alignment.is_none() {
             self.alignment = base.alignment;
+            self.spread = base.spread;
         }
+        self.tabs.inherit(&base.tabs);
         if self.margin_left.is_none() {
             self.margin_left = base.margin_left;
         }
@@ -904,6 +1145,9 @@ impl LevelOverride {
         }
         if self.italic.is_none() {
             self.italic = base.italic;
+        }
+        if self.capitals.is_none() {
+            self.capitals.clone_from(&base.capitals);
         }
         if self.indent.is_none() {
             self.indent = base.indent;
@@ -932,7 +1176,11 @@ impl LevelOverride {
     fn apply_to(&self, style: &mut PptxTextStyle) {
         if self.alignment.is_some() {
             style.alignment = self.alignment;
+            style.spread = self.spread;
         }
+        let mut tabs = self.tabs.clone();
+        tabs.inherit(&style.tabs);
+        style.tabs = tabs;
         if let Some(margin_left) = self.margin_left {
             style.margin_left = margin_left;
         }
@@ -947,6 +1195,9 @@ impl LevelOverride {
         }
         if let Some(italic) = self.italic {
             style.italic = italic;
+        }
+        if self.capitals.is_some() {
+            style.capitals.clone_from(&self.capitals);
         }
         if let Some(indent) = self.indent {
             style.indent = indent;
@@ -994,10 +1245,8 @@ enum ShapeKind {
 struct Paragraph {
     runs: Vec<Run>,
     alignment: Option<TextAnchor>,
-    /// `algn="dist"`: the characters spread over the whole line.
-    distributed: bool,
-    /// The `<a:tabLst>`, in points from the edge of the text.
-    tabs: Vec<f64>,
+    spread: Option<Spread>,
+    tabs: TabStops,
     level: usize,
     /// `<a:buChar>`, `<a:buAutoNum>` or `<a:buNone>` written on the paragraph
     /// itself, which overrides whatever the master's text style for this
@@ -1020,10 +1269,62 @@ struct Paragraph {
     end_font_size: Option<f64>,
 }
 
-/// Where a single-spaced line's baseline sits below its top, and how tall
-/// the line is, as fractions of the font size. These are the metrics
-/// LibreOffice lays PowerPoint text out with.
-const PPTX_LINE_ASCENT: f64 = 1.0;
+/// How the text of a line is spread over its width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spread {
+    /// `algn="just"`: the lines that run on into the next one are filled.
+    Justified,
+    /// `algn="dist"`: every line is filled, between all its characters.
+    Distributed,
+}
+
+impl Spread {
+    fn read(start: &quick_xml::events::BytesStart<'_>) -> Option<Self> {
+        match attribute(start, b"algn").as_deref() {
+            Some("just" | "justLow") => Some(Self::Justified),
+            Some("dist" | "thaiDist") => Some(Self::Distributed),
+            _ => None,
+        }
+    }
+}
+
+/// `<a:tabLst>` and `defTabSz`, in points from the edge of the text.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct TabStops {
+    stops: Option<Vec<(f64, TextAnchor)>>,
+    /// The distance of the stops after the last one of the list.
+    every: Option<f64>,
+}
+
+impl TabStops {
+    fn read_every(&mut self, start: &quick_xml::events::BytesStart<'_>) {
+        if let Some(size) = attribute(start, b"defTabSz") {
+            self.every = Some(parse_i64(Some(size), 914_400).max(0) as f64 / EMU_PER_POINT);
+        }
+    }
+
+    fn push(&mut self, start: &quick_xml::events::BytesStart<'_>) {
+        let stops = self.stops.get_or_insert_default();
+        if stops.len() < MAX_TAB_STOPS {
+            let anchor = match attribute(start, b"algn").as_deref() {
+                Some("ctr") => TextAnchor::Middle,
+                Some("r" | "dec") => TextAnchor::End,
+                _ => TextAnchor::Start,
+            };
+            let position = parse_i64(attribute(start, b"pos"), 0) as f64 / EMU_PER_POINT;
+            stops.push((position, anchor));
+        }
+    }
+
+    fn inherit(&mut self, base: &Self) {
+        if self.stops.is_none() {
+            self.stops.clone_from(&base.stops);
+        }
+        self.every = self.every.or(base.every);
+    }
+}
+
+/// How tall a single-spaced line is, as a fraction of the font size.
 const PPTX_LINE_HEIGHT: f64 = 1.2;
 
 /// One `<a:spcPct>` or `<a:spcPts>` value.
@@ -1092,8 +1393,12 @@ struct PptxTextStyle {
     font_size: f64,
     bold: bool,
     italic: bool,
+    /// `cap`: `all` or `small`.
+    capitals: Option<String>,
     fill: Option<Paint>,
     alignment: Option<TextAnchor>,
+    spread: Option<Spread>,
+    tabs: TabStops,
     margin_left: f64,
     /// `indent`: the first line's offset from `margin_left`.
     indent: f64,
@@ -1177,38 +1482,6 @@ fn parse_slide(
     frame_slots: &mut Vec<usize>,
 ) -> Result<Page> {
     let mut page = Page::new(page_number, width, height, "pptx");
-    if let Some(background_picture) = parse_background_picture(xml, max_events, page_number)? {
-        let mut background_shape = Shape {
-            kind: ShapeKind::Picture,
-            id: format!("pptx-{id_namespace}-{page_number}-background-image"),
-            name: "Slide background image".into(),
-            x: 0.0,
-            y: 0.0,
-            width,
-            height,
-            picture_relationship_id: background_picture.relationship_id,
-            image_crop: background_picture.crop,
-            has_explicit_transform: true,
-            ..Shape::default()
-        };
-        background_shape.alt_text = "Slide background image".into();
-        append_shape(
-            &mut page,
-            background_shape,
-            relationships,
-            slide_part,
-            package,
-            theme,
-            text_styles,
-            id_namespace,
-        )?;
-        if let Some(node) = page.nodes.last_mut() {
-            let meta = node_meta_mut(node);
-            meta.kind = "background".into();
-            meta.semantic_role = "background".into();
-            meta.source_id = slide_part.into();
-        }
-    }
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
@@ -1509,7 +1782,7 @@ fn parse_slide(
                     }
                     "gradFill" => {
                         if let Some(shape) = shape.as_mut() {
-                            shape.gradient_current_offset = None;
+                            shape.gradient.offset = None;
                         }
                     }
                     "sp" | "pic" | "cxnSp" => {
@@ -1564,6 +1837,41 @@ fn parse_slide(
         apply_theme_fill(&mut background_shape, reference, theme);
         if let Paint::Solid { color, .. } = &background_shape.fill {
             background = Some(color.clone());
+        }
+    }
+    if !background_shape.picture_relationship_id.is_empty()
+        || background_shape.pattern_fill.is_some()
+    {
+        let before = page.nodes.len();
+        background_shape.id = format!("pptx-{id_namespace}-{page_number}-background");
+        background_shape.name = "Slide background image".into();
+        background_shape.alt_text = background_shape.name.clone();
+        background_shape.has_explicit_transform = true;
+        if background_shape.image_tile.is_none() && background_shape.pattern_fill.is_none() {
+            background_shape.id.push_str("-image");
+            background_shape.kind = ShapeKind::Picture;
+        }
+        append_shape(
+            &mut page,
+            std::mem::take(&mut background_shape),
+            relationships,
+            slide_part,
+            package,
+            theme,
+            text_styles,
+            id_namespace,
+        )?;
+        let drawn = page.nodes.split_off(before).into_iter().next();
+        if let Some(mut node) = drawn {
+            let meta = node_meta_mut(&mut node);
+            meta.kind = "background".into();
+            meta.semantic_role = "background".into();
+            meta.source_id = slide_part.into();
+            for slot in frame_slots.iter_mut() {
+                *slot += 1;
+            }
+            page.nodes.insert(0, node);
+            background = None;
         }
     }
     finalize_shape_gradient(&mut background_shape);
@@ -1721,9 +2029,7 @@ fn take_group_fill(shape: &mut Shape, groups: &[GroupTransform]) {
         return;
     };
     shape.fill = group.fill.clone();
-    shape.gradient_stops.clone_from(&group.gradient_stops);
-    shape.gradient_angle = group.gradient_angle;
-    shape.gradient_kind.clone_from(&group.gradient_kind);
+    shape.gradient.clone_from(&group.gradient);
     shape.pattern_fill.clone_from(&group.pattern_fill);
 }
 
@@ -1741,94 +2047,6 @@ fn note_background_style(
         && stack.iter().any(|item| item == "bgRef")
     {
         reference.apply(start, name, theme);
-    }
-}
-
-#[derive(Clone, Debug)]
-struct BackgroundPicture {
-    relationship_id: String,
-    crop: Option<ImageCrop>,
-}
-
-fn parse_background_picture(
-    xml: &[u8],
-    max_events: usize,
-    page_number: usize,
-) -> Result<Option<BackgroundPicture>> {
-    let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
-    let mut buffer = Vec::new();
-    let mut stack = Vec::<String>::new();
-    let mut relationship_id = None::<String>;
-    let mut crop = None::<ImageCrop>;
-    let mut events = 0usize;
-    loop {
-        events += 1;
-        if events > max_events {
-            return Err(Error::LimitExceeded(format!(
-                "slide {page_number} background exceeds {max_events} XML events"
-            )));
-        }
-        match reader.read_event_into(&mut buffer)? {
-            Event::Start(start) => {
-                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                if stack.iter().any(|item| item == "bg") {
-                    collect_background_picture_event(
-                        &start,
-                        &name,
-                        &stack,
-                        &mut relationship_id,
-                        &mut crop,
-                    );
-                }
-                stack.push(name);
-            }
-            Event::Empty(start) => {
-                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                if stack.iter().any(|item| item == "bg") {
-                    collect_background_picture_event(
-                        &start,
-                        &name,
-                        &stack,
-                        &mut relationship_id,
-                        &mut crop,
-                    );
-                }
-            }
-            Event::End(_) => {
-                stack.pop();
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buffer.clear();
-    }
-    Ok(relationship_id.map(|relationship_id| BackgroundPicture {
-        relationship_id,
-        crop,
-    }))
-}
-
-fn collect_background_picture_event(
-    start: &quick_xml::events::BytesStart<'_>,
-    name: &str,
-    stack: &[String],
-    relationship_id: &mut Option<String>,
-    crop: &mut Option<ImageCrop>,
-) {
-    if matches!(name, "blip" | "svgBlip")
-        && stack.iter().any(|item| item == "blipFill")
-        && let Some(value) = attribute(start, b"embed").or_else(|| attribute(start, b"link"))
-        && !value.is_empty()
-    {
-        *relationship_id = Some(value);
-    } else if name == "srcRect" && stack.iter().any(|item| item == "blipFill") {
-        *crop = Some(ImageCrop {
-            left: parse_i64(attribute(start, b"l"), 0) as f64 / 100_000.0,
-            top: parse_i64(attribute(start, b"t"), 0) as f64 / 100_000.0,
-            right: parse_i64(attribute(start, b"r"), 0) as f64 / 100_000.0,
-            bottom: parse_i64(attribute(start, b"b"), 0) as f64 / 100_000.0,
-        });
     }
 }
 
@@ -2050,6 +2268,15 @@ fn apply_start(
                         .and_then(|value| value.parse().ok())
                         .unwrap_or(0.0),
                     unfilled: attribute(start, b"fill").as_deref() == Some("none"),
+                    unstroked: attribute(start, b"stroke")
+                        .is_some_and(|value| value == "0" || value == "false"),
+                    shade: match attribute(start, b"fill").as_deref() {
+                        Some("darken") => -0.4,
+                        Some("darkenLess") => -0.2,
+                        Some("lightenLess") => 0.2,
+                        Some("lighten") => 0.4,
+                        _ => 0.0,
+                    },
                     commands: Vec::new(),
                 });
             }
@@ -2139,13 +2366,7 @@ fn apply_start(
                 shape.text_margin_right = right;
                 shape.text_margin_top = top;
                 shape.text_margin_bottom = bottom;
-                shape.no_wrap = attribute(start, b"wrap").as_deref() == Some("none");
-                shape.centered_block = is_true(attribute(start, b"anchorCtr"));
-                let columns = parse_i64(attribute(start, b"numCol"), 1).clamp(1, 16) as usize;
-                shape.text_columns = (columns > 1).then(|| {
-                    let gap = parse_i64(attribute(start, b"spcCol"), 0).max(0);
-                    (columns, gap as f64 / EMU_PER_POINT)
-                });
+                read_text_flow(shape, start);
             }
         }
         "spAutoFit" => {
@@ -2276,7 +2497,7 @@ fn apply_start(
                 shape.stroke.line_join = LineJoin::Bevel;
             }
         }
-        "pattFill" => {
+        "pattFill" if target == PaintTarget::ShapeFill => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.pattern_fill = Some(DrawingPatternFill::new(
                     attribute(start, b"prst").unwrap_or_default(),
@@ -2284,20 +2505,29 @@ fn apply_start(
             }
         }
         "gs" if stack.iter().any(|item| item == "gradFill") => {
-            if let Some(shape) = shape.as_deref_mut() {
-                shape.gradient_current_offset =
-                    Some(parse_i64(attribute(start, b"pos"), 0) as f64 / 100_000.0);
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                gradient.offset = Some(parse_i64(attribute(start, b"pos"), 0) as f64 / 100_000.0);
             }
         }
         "lin" if stack.iter().any(|item| item == "gradFill") => {
-            if let Some(shape) = shape.as_deref_mut() {
-                shape.gradient_angle = parse_i64(attribute(start, b"ang"), 0) as f64 / 60_000.0;
-                shape.gradient_kind = "linear".into();
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                gradient.scaled = is_true(attribute(start, b"scaled"));
+                gradient.angle = parse_i64(attribute(start, b"ang"), 0) as f64 / 60_000.0;
+                gradient.kind = "linear".into();
             }
         }
         "path" if stack.iter().any(|item| item == "gradFill") => {
-            if let Some(shape) = shape.as_deref_mut() {
-                shape.gradient_kind = attribute(start, b"path").unwrap_or_else(|| "circle".into());
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                gradient.kind = attribute(start, b"path").unwrap_or_else(|| "circle".into());
+            }
+        }
+        "fillToRect" if stack.iter().any(|item| item == "gradFill") => {
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                let [left, top, right, bottom] = [&b"l"[..], b"t", b"r", b"b"].map(|side| {
+                    (parse_i64(attribute(start, side), 0) as f64 / 100_000.0).clamp(0.0, 1.0)
+                });
+                let middle = |low: f64, high: f64| ((low + 1.0 - high) / 2.0).clamp(0.0, 1.0);
+                gradient.center = Some((middle(left, right), middle(top, bottom)));
             }
         }
         "alpha"
@@ -2314,8 +2544,8 @@ fn apply_start(
             }
         }
         "alpha" if stack.iter().any(|item| item == "gradFill") => {
-            if let Some(shape) = shape.as_deref_mut()
-                && let Some(stop) = shape.gradient_stops.last_mut()
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target)
+                && let Some(stop) = gradient.stops.last_mut()
             {
                 stop.opacity = parse_i64(attribute(start, b"val"), 100_000) as f64 / 100_000.0;
             }
@@ -2506,7 +2736,10 @@ fn apply_start(
                 return;
             };
             if stack.iter().any(|item| item == "gradFill") {
-                append_gradient_stop(shape.as_deref_mut(), color.clone());
+                append_gradient_stop(
+                    active_gradient(shape.as_deref_mut(), current_run, target),
+                    color.clone(),
+                );
             } else {
                 apply_color(shape.as_deref_mut(), current_run, target, color.clone());
             }
@@ -2520,10 +2753,15 @@ fn apply_start(
                     PaintTarget::ShapeStroke => shape.stroke.paint = Paint::None,
                     PaintTarget::ShapeFill => {
                         shape.fill = Paint::None;
-                        shape.gradient_stops.clear();
+                        shape.gradient.stops.clear();
                     }
                     PaintTarget::Text | PaintTarget::TextOutline => {}
                 }
+            }
+        }
+        "tile" if parent == "blipFill" && target == PaintTarget::ShapeFill => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.image_tile = Some(ImageTile::read(start));
             }
         }
         "duotone" if stack.iter().any(|item| item == "blip") => {
@@ -2615,6 +2853,11 @@ fn apply_start(
                 apply_drawingml_text_lines(run, start);
             }
         }
+        "sym" => {
+            if let Some(run) = current_run {
+                run.symbol_font = attribute(start, b"typeface");
+            }
+        }
         "latin" | "ea" | "cs" => {
             if let Some(run) = current_run
                 && let Some(font_family) = run_typeface(name, start, theme)
@@ -2635,10 +2878,8 @@ fn apply_start(
                         "r" => TextAnchor::End,
                         _ => TextAnchor::Start,
                     });
-                paragraph.distributed = matches!(
-                    attribute(start, b"algn").as_deref(),
-                    Some("dist" | "thaiDist")
-                );
+                paragraph.spread = Spread::read(start);
+                paragraph.tabs.read_every(start);
                 paragraph.margin_left = attribute(start, b"marL")
                     .and_then(|value| value.parse::<f64>().ok())
                     .map(|value| value / EMU_PER_POINT);
@@ -2660,11 +2901,8 @@ fn apply_start(
             }
         }
         "tab" if parent == "tabLst" => {
-            if let Some(paragraph) = current_paragraph
-                && paragraph.tabs.len() < MAX_TAB_STOPS
-            {
-                let position = parse_i64(attribute(start, b"pos"), 0) as f64;
-                paragraph.tabs.push(position / EMU_PER_POINT);
+            if let Some(paragraph) = current_paragraph {
+                paragraph.tabs.push(start);
             }
         }
         "buFont" if stack.iter().any(|item| item == "pPr") => {
@@ -2867,59 +3105,119 @@ fn push_custom_geometry_command(shape: Option<&mut Shape>, command: CustomGeomet
     }
 }
 
-fn append_gradient_stop(shape: Option<&mut Shape>, color: String) {
-    let Some(shape) = shape else {
+fn append_gradient_stop(gradient: Option<&mut GradientFill>, color: String) {
+    let Some(gradient) = gradient else {
         return;
     };
-    shape.gradient_stops.push(GradientStop {
-        offset: shape.gradient_current_offset.unwrap_or(0.0).clamp(0.0, 1.0),
+    gradient.stops.push(GradientStop {
+        offset: gradient.offset.unwrap_or(0.0).clamp(0.0, 1.0),
         color,
         opacity: 1.0,
     });
 }
 
+/// How opaque a fill is.
+fn fill_opacity(fill: &Paint) -> f64 {
+    match fill {
+        Paint::None => 0.0,
+        Paint::Solid { opacity, .. } | Paint::PatternRef { opacity, .. } => *opacity,
+        Paint::LinearGradient(_) | Paint::RadialGradient(_) => 1.0,
+    }
+}
+
 fn finalize_shape_gradient(shape: &mut Shape) {
-    if shape.gradient_stops.is_empty() {
-        return;
+    let bounds = [shape.x, shape.y, shape.width, shape.height];
+    if let Some(paint) = shape.gradient.paint(bounds) {
+        shape.fill = paint;
     }
-    shape.gradient_stops.sort_by(|left, right| {
-        left.offset
-            .partial_cmp(&right.offset)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    if shape.gradient_stops.len() == 1 {
-        let mut second = shape.gradient_stops[0].clone();
-        second.offset = 1.0;
-        shape.gradient_stops.push(second);
+    if let Some(paint) = shape.line_gradient.paint(bounds) {
+        shape.stroke.paint = paint;
     }
-    let stops = std::mem::take(&mut shape.gradient_stops);
-    if shape.gradient_kind == "circle" || shape.gradient_kind == "rect" {
-        shape.fill = Paint::RadialGradient(Box::new(RadialGradient {
-            fx: shape.x + shape.width / 2.0,
-            fy: shape.y + shape.height / 2.0,
-            fr: 0.0,
-            cx: shape.x + shape.width / 2.0,
-            cy: shape.y + shape.height / 2.0,
-            radius: shape.width.max(shape.height) / 2.0,
-            transform: IDENTITY,
-            stops,
-        }));
-        return;
+}
+
+/// The preset patterns: rows of eight dots, of which the set ones have the
+/// foreground colour. They are the hatches of Windows, in which PowerPoint
+/// prints them with three quarters of a point to a dot.
+const PATTERNS: &[(&str, u64)] = &[
+    ("pct5", 0x8000_0000_0800_0000),
+    ("pct10", 0x8000_0800_8000_0800),
+    ("pct20", 0x8800_2200_8800_2200),
+    ("pct25", 0x8822_8822_8822_8822),
+    ("pct30", 0xaa44_aa11_aa44_aa11),
+    ("pct40", 0xaa55_aa51_aa55_aa15),
+    ("pct50", 0xaa55_aa55_aa55_aa55),
+    ("pct60", 0xee55_bb55_ee55_bb55),
+    ("pct70", 0x77dd_77dd_77dd_77dd),
+    ("pct75", 0x77ff_ddff_77ff_ddff),
+    ("pct80", 0xefff_feff_efff_feff),
+    ("pct90", 0xffff_fff7_ffff_ff7f),
+    ("horz", 0xff00_0000_0000_0000),
+    ("vert", 0x8080_8080_8080_8080),
+    ("ltHorz", 0xff00_0000_ff00_0000),
+    ("ltVert", 0x8888_8888_8888_8888),
+    ("dkHorz", 0xffff_0000_ffff_0000),
+    ("dkVert", 0xcccc_cccc_cccc_cccc),
+    ("narHorz", 0xff00_ff00_ff00_ff00),
+    ("narVert", 0xaaaa_aaaa_aaaa_aaaa),
+    ("dashHorz", 0xf000_0000_0f00_0000),
+    ("dashVert", 0x8080_8080_0808_0808),
+    ("cross", 0xff80_8080_8080_8080),
+    ("dnDiag", 0x8040_2010_0804_0201),
+    ("upDiag", 0x0102_0408_1020_4080),
+    ("ltDnDiag", 0x8844_2211_8844_2211),
+    ("ltUpDiag", 0x1122_4488_1122_4488),
+    ("dkDnDiag", 0xcc66_3399_cc66_3399),
+    ("dkUpDiag", 0x3366_cc99_3366_cc99),
+    ("wdDnDiag", 0xc1e0_7038_1c0e_0783),
+    ("wdUpDiag", 0xc183_070e_1c38_70e0),
+    ("dashDnDiag", 0x0000_8844_2211_0000),
+    ("dashUpDiag", 0x0000_1122_4488_0000),
+    ("diagCross", 0x8142_2418_1824_4281),
+    ("smCheck", 0x9966_6699_9966_6699),
+    ("lgCheck", 0xf0f0_f0f0_0f0f_0f0f),
+    ("smGrid", 0xff88_8888_ff88_8888),
+    ("lgGrid", 0xff80_8080_8080_8080),
+    ("dotGrid", 0xaa00_8000_8000_8000),
+    ("smConfetti", 0x8008_4002_1001_2004),
+    ("lgConfetti", 0xb130_031b_d8c0_0c8d),
+    ("horzBrick", 0xff80_8080_ff08_0808),
+    ("diagBrick", 0x0102_0408_1824_4281),
+    ("solidDmnd", 0x1038_7cfe_7c38_1000),
+    ("openDmnd", 0x8244_2810_2844_8201),
+    ("dotDmnd", 0x8000_2200_0800_2200),
+    ("plaid", 0xaa55_aa55_f0f0_f0f0),
+    ("sphere", 0x7789_8f8f_7798_f8f8),
+    ("weave", 0x8854_2245_8814_2251),
+    ("divot", 0x0010_0810_0080_0180),
+    ("shingle", 0x0384_4830_0c02_0101),
+    ("wave", 0x0018_a403_0018_a403),
+    ("trellis", 0xff66_ff99_ff66_ff99),
+    ("zigZag", 0x8142_2418_8142_2418),
+];
+
+/// The size of a dot of a preset pattern.
+const PATTERN_DOT: f64 = 0.75;
+
+/// The outline of the set dots of a pattern, row by row.
+fn pattern_dots(rows: u64) -> String {
+    let mut d = String::new();
+    for (y, row) in rows.to_be_bytes().into_iter().enumerate() {
+        let mut x = 0u32;
+        while x < 8 {
+            let rest = row << x;
+            let gap = rest.leading_zeros();
+            if gap >= 8 - x {
+                break;
+            }
+            let length = (rest << gap).leading_ones();
+            x += gap;
+            let [left, top] = [f64::from(x), y as f64].map(|at| at * PATTERN_DOT);
+            let (right, bottom) = (left + f64::from(length) * PATTERN_DOT, top + PATTERN_DOT);
+            d.push_str(&format!("M {left} {top} H {right} V {bottom} H {left} Z "));
+            x += length;
+        }
     }
-    let radians = shape.gradient_angle * PI / 180.0;
-    let direction_x = radians.cos();
-    let direction_y = radians.sin();
-    let half_length =
-        direction_x.abs() * shape.width / 2.0 + direction_y.abs() * shape.height / 2.0;
-    let center_x = shape.x + shape.width / 2.0;
-    let center_y = shape.y + shape.height / 2.0;
-    shape.fill = Paint::LinearGradient(Box::new(LinearGradient {
-        x1: center_x - direction_x * half_length,
-        y1: center_y - direction_y * half_length,
-        x2: center_x + direction_x * half_length,
-        y2: center_y + direction_y * half_length,
-        stops,
-    }));
+    d
 }
 
 fn finalize_shape_pattern(page: &mut Page, shape: &mut Shape, id_namespace: &str) {
@@ -2940,137 +3238,26 @@ fn finalize_shape_pattern(page: &mut Page, shape: &mut Shape, id_namespace: &str
         color: pattern.background.color,
         opacity: pattern.background.opacity.clamp(0.0, 1.0),
     };
-    let (width, height, mut nodes) = match pattern.preset.as_str() {
-        "pct5" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 8 V 8 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_fill_node(
-                &pattern_id,
-                2,
-                "M 0 0 H 1.8 V 1.8 H 0 Z".into(),
-                foreground,
-            ));
-            (8.0, 8.0, nodes)
-        }
-        "pct90" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 8 V 8 H 0 Z".into(),
-                foreground,
-            )];
-            nodes.push(pattern_fill_node(
-                &pattern_id,
-                2,
-                "M 0 0 H 2.53 V 2.53 H 0 Z".into(),
-                background,
-            ));
-            (8.0, 8.0, nodes)
-        }
-        "narHorz" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 2 V 2 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_fill_node(
-                &pattern_id,
-                2,
-                "M 0 0 H 2 V 0.4 H 0 Z".into(),
-                foreground,
-            ));
-            (2.0, 2.0, nodes)
-        }
-        "narVert" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 1.5 V 1.5 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_fill_node(
-                &pattern_id,
-                2,
-                "M 0 0 H 0.3 V 1.5 H 0 Z".into(),
-                foreground,
-            ));
-            (1.5, 1.5, nodes)
-        }
-        "wdUpDiag" | "dkUpDiag" => {
-            let tile = if pattern.preset == "dkUpDiag" {
-                8.0
-            } else {
-                12.0
-            };
-            let stroke_width = if pattern.preset == "dkUpDiag" {
-                3.0
-            } else {
-                2.0
-            };
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                format!("M 0 0 H {tile} V {tile} H 0 Z"),
-                background,
-            )];
-            nodes.push(pattern_stroke_node(
-                &pattern_id,
-                2,
-                format!(
-                    "M -2 {tile} L {tile} -2 M 0 {} L {} 0",
-                    tile + 2.0,
-                    tile + 2.0
-                ),
-                foreground,
-                stroke_width,
-            ));
-            (tile, tile, nodes)
-        }
-        "wdDnDiag" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 12 V 12 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_stroke_node(
-                &pattern_id,
-                2,
-                "M -2 0 L 12 14 M 0 -2 L 14 12".into(),
-                foreground,
-                2.0,
-            ));
-            (12.0, 12.0, nodes)
-        }
-        "openDmnd" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 12 V 12 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_stroke_node(
-                &pattern_id,
-                2,
-                "M 0 6 L 6 0 L 12 6 L 6 12 Z".into(),
-                foreground,
-                1.0,
-            ));
-            (12.0, 12.0, nodes)
-        }
-        unsupported => {
-            page.warn(format!(
-                "PPTX pattern preset {unsupported} is approximated by its background color"
-            ));
-            shape.fill = background;
-            return;
-        }
+    let known = PATTERNS.iter().find(|(name, _)| *name == pattern.preset);
+    let Some((_, rows)) = known else {
+        page.warn(format!(
+            "PPTX pattern preset {} is approximated by its background color",
+            pattern.preset
+        ));
+        shape.fill = background;
+        return;
     };
+    let size = 8.0 * PATTERN_DOT;
+    let mut nodes = vec![
+        pattern_fill_node(
+            &pattern_id,
+            1,
+            format!("M 0 0 H {size} V {size} H 0 Z"),
+            background,
+        ),
+        pattern_fill_node(&pattern_id, 2, pattern_dots(*rows), foreground),
+    ];
+    let (width, height) = (size, size);
     for node in &mut nodes {
         match node {
             Node::Path { meta, .. }
@@ -3112,27 +3299,6 @@ fn pattern_fill_node(id: &str, index: usize, d: String, fill: Paint) -> Node {
     }
 }
 
-fn pattern_stroke_node(id: &str, index: usize, d: String, paint: Paint, width: f64) -> Node {
-    Node::Path {
-        id: format!("{id}-line-{index}"),
-        d,
-        fill_rule: "nonzero".into(),
-        fill: Paint::None,
-        stroke: Stroke {
-            paint,
-            width,
-            miter_limit: 10.0,
-            ..Stroke::default()
-        },
-        transform: IDENTITY,
-        clip_id: None,
-        meta: SourceMeta {
-            kind: "drawingml-pattern-line".into(),
-            ..SourceMeta::default()
-        },
-    }
-}
-
 fn placeholder_key(start: &quick_xml::events::BytesStart<'_>) -> String {
     if let Some(index) = attribute(start, b"idx")
         && !index.is_empty()
@@ -3143,6 +3309,17 @@ fn placeholder_key(start: &quick_xml::events::BytesStart<'_>) -> String {
         "type:{}",
         attribute(start, b"type").unwrap_or_else(|| "body".into())
     )
+}
+
+/// The one of the five placeholders a master can have that a placeholder of
+/// a layout takes after, whatever the numbers of the two are.
+fn master_placeholder_key(placeholder_type: &str) -> String {
+    let own = match placeholder_type {
+        "title" | "ctrTitle" => "title",
+        "dt" | "ftr" | "sldNum" => placeholder_type,
+        _ => "body",
+    };
+    format!("master:{own}")
 }
 
 fn inherit_shape_geometry(
@@ -3162,9 +3339,12 @@ fn inherit_shape_geometry(
             .then(|| inherited_placeholders.get(&format!("type:{}", shape.placeholder_type)))
             .flatten()
         });
-    let Some(geometry) = geometry else {
-        return;
-    };
+    if let Some(geometry) = geometry {
+        inherit_from(shape, geometry);
+    }
+}
+
+fn inherit_from(shape: &mut Shape, geometry: &ShapeGeometry) {
     if !shape.has_explicit_transform {
         shape.x = geometry.x;
         shape.y = geometry.y;
@@ -3193,6 +3373,9 @@ fn inherit_shape_geometry(
     shape.text_margin_right = shape.text_margin_right.or(right);
     shape.text_margin_top = shape.text_margin_top.or(top);
     shape.text_margin_bottom = shape.text_margin_bottom.or(bottom);
+    shape.centered_block = shape.centered_block.or(geometry.centered_block);
+    shape.no_wrap = shape.no_wrap.or(geometry.no_wrap);
+    shape.text_columns = shape.text_columns.or(geometry.text_columns);
     inherit_list_style(&mut shape.list_style, &geometry.list_style);
     let Some(look) = &geometry.look else {
         return;
@@ -3200,14 +3383,13 @@ fn inherit_shape_geometry(
     if look.has_direct_fill && !shape.has_direct_fill {
         shape.has_direct_fill = true;
         shape.fill = look.fill.clone();
-        shape.gradient_stops.clone_from(&look.gradient_stops);
-        shape.gradient_angle = look.gradient_angle;
-        shape.gradient_kind.clone_from(&look.gradient_kind);
+        shape.gradient.clone_from(&look.gradient);
         shape.pattern_fill.clone_from(&look.pattern_fill);
     }
     if look.has_direct_line_paint && !shape.has_direct_line_paint {
         shape.has_direct_line_paint = true;
         shape.stroke.paint = look.stroke.paint.clone();
+        shape.line_gradient.clone_from(&look.line_gradient);
     }
     if look.has_direct_line_width && !shape.has_direct_line_width {
         shape.has_direct_line_width = true;
@@ -3227,6 +3409,18 @@ fn text_margins(start: &quick_xml::events::BytesStart<'_>) -> [Option<f64>; 4] {
             .filter(|value| value.is_finite())
             .map(|value| value / EMU_PER_POINT)
     })
+}
+
+/// `wrap`, `anchorCtr`, `numCol` and `spcCol` of an `<a:bodyPr>`.
+fn read_text_flow(shape: &mut Shape, start: &quick_xml::events::BytesStart<'_>) {
+    shape.no_wrap = attribute(start, b"wrap").map(|wrap| wrap == "none");
+    let centered = attribute(start, b"anchorCtr");
+    shape.centered_block = centered.map(|value| is_true(Some(value)));
+    shape.text_columns = attribute(start, b"numCol").map(|columns| {
+        let columns = parse_i64(Some(columns), 1).clamp(1, 16) as usize;
+        let gap = parse_i64(attribute(start, b"spcCol"), 0).max(0);
+        (columns, gap as f64 / EMU_PER_POINT)
+    });
 }
 
 /// `<a:buSzPct>` as a share of the text's size, or `<a:buSzPts>`.
@@ -3293,7 +3487,9 @@ fn apply_list_style_event(
                 "r" => TextAnchor::End,
                 _ => TextAnchor::Start,
             });
+            style.spread = Spread::read(start);
         }
+        style.tabs.read_every(start);
         if let Some(margin_left) = attribute(start, b"marL") {
             style.margin_left = Some(parse_i64(Some(margin_left), 0) as f64 / EMU_PER_POINT);
         }
@@ -3310,6 +3506,7 @@ fn apply_list_style_event(
         return;
     }
     match name {
+        "tab" => style.tabs.push(start),
         "latin" => style.latin = run_typeface(name, start, theme).or(style.latin.take()),
         "ea" => style.east_asian = run_typeface(name, start, theme).or(style.east_asian.take()),
         "buFont" => style.bullet_font = attribute(start, b"typeface"),
@@ -3328,6 +3525,7 @@ fn apply_list_style_event(
             if let Some(italic) = attribute(start, b"i") {
                 style.italic = Some(italic == "1" || italic == "true");
             }
+            style.capitals = attribute(start, b"cap").or(style.capitals.take());
         }
         _ => {
             let paint = if stack.iter().any(|item| item == "buClr") {
@@ -3377,9 +3575,11 @@ fn preset_dash(name: Option<&str>, width: f64) -> Vec<f64> {
     pattern.iter().map(|part| part * width.max(0.25)).collect()
 }
 
+/// The placeholders of a master, or those of a layout with what they take
+/// after its `master`.
 fn parse_placeholder_geometries(
     xml: &[u8],
-    inherited: &HashMap<String, ShapeGeometry>,
+    master: Option<&HashMap<String, ShapeGeometry>>,
     theme: &Theme,
     max_events: usize,
 ) -> Result<HashMap<String, ShapeGeometry>> {
@@ -3388,7 +3588,7 @@ fn parse_placeholder_geometries(
     let mut buffer = Vec::new();
     let mut stack = Vec::<String>::new();
     let mut current = None::<Shape>;
-    let mut result = inherited.clone();
+    let mut result = master.cloned().unwrap_or_default();
     let mut events = 0usize;
     loop {
         events += 1;
@@ -3422,7 +3622,10 @@ fn parse_placeholder_geometries(
                     && let Some(mut shape) = current.take()
                     && !shape.placeholder_key.is_empty()
                 {
-                    inherit_shape_geometry(&mut shape, inherited);
+                    let master_key = master_placeholder_key(&shape.placeholder_type);
+                    if let Some(geometry) = master.and_then(|master| master.get(&master_key)) {
+                        inherit_from(&mut shape, geometry);
+                    }
                     let (placeholder_key, placeholder_type) = (
                         shape.placeholder_key.clone(),
                         shape.placeholder_type.clone(),
@@ -3442,6 +3645,9 @@ fn parse_placeholder_geometries(
                             shape.text_margin_top,
                             shape.text_margin_bottom,
                         ],
+                        centered_block: shape.centered_block,
+                        no_wrap: shape.no_wrap,
+                        text_columns: shape.text_columns,
                         list_style: std::mem::take(&mut shape.list_style),
                         look: (shape.has_direct_fill
                             || shape.has_direct_line_paint
@@ -3458,7 +3664,12 @@ fn parse_placeholder_geometries(
                             .entry(format!("type:{placeholder_type}"))
                             .or_insert_with(|| geometry.clone());
                     }
-                    result.insert(placeholder_key, geometry);
+                    let key = if master.is_none() {
+                        master_key
+                    } else {
+                        placeholder_key
+                    };
+                    result.insert(key, geometry);
                 }
                 stack.pop();
             }
@@ -3523,6 +3734,7 @@ fn apply_placeholder_geometry_event(
             shape.text_margin_right = right;
             shape.text_margin_top = top;
             shape.text_margin_bottom = bottom;
+            read_text_flow(shape, start);
         }
         _ if stack.iter().any(|item| item == "lstStyle") => {
             apply_list_style_event(start, name, stack, &mut shape.list_style, theme);
@@ -3922,7 +4134,15 @@ fn append_shape(
     }
     if !shape.picture_relationship_id.is_empty() {
         if let Some(part) = relationships.target(&shape.picture_relationship_id, slide_part) {
-            if let Some(bytes) = package.read_optional(&part)? {
+            let bytes = package.read_optional(&part)?;
+            let tile = shape
+                .image_tile
+                .take()
+                .zip(bytes.as_deref().and_then(printed_size));
+            if let (Some((tile, size)), Some(bytes)) = (tile, bytes.clone()) {
+                let href = browser_image(&part, bytes);
+                tile.fill(page, &mut shape, href, size);
+            } else if let Some(bytes) = bytes {
                 let (clip_path, geometry_supported) = if shape.custom_geometry {
                     custom_geometry_path(&shape).map_or_else(
                         || {
@@ -4046,16 +4266,65 @@ fn append_shape(
             shape.head_end.as_ref(),
             shape.tail_end.as_ref(),
         );
-        page.nodes.push(Node::Path {
-            id: shape.id.clone(),
-            d: path_data,
+        // The parts of one shape: its body, what is lighter or darker, and an
+        // outline that is not that of the body.
+        let node = |part: &str, d: String, fill: Paint, stroke: Stroke| Node::Path {
+            id: format!("{}{part}", shape.id),
+            d,
             fill_rule: "nonzero".into(),
-            fill: shape.fill.clone(),
-            stroke: shape.stroke.clone(),
+            fill,
+            stroke,
             transform,
             clip_id: None,
-            meta: meta.clone(),
-        });
+            meta: SourceMeta {
+                kind: if part.is_empty() {
+                    meta.kind.clone()
+                } else {
+                    "shape-part".into()
+                },
+                ..meta.clone()
+            },
+        };
+        let mut layers = shape_layers(&shape);
+        if layers.filled.as_deref() == Some("") {
+            shape.fill = Paint::None;
+        }
+        if layers.shades.is_empty()
+            && (layers.outline.is_none() || matches!(shape.fill, Paint::None))
+        {
+            page.nodes.push(node(
+                "",
+                layers.outline.take().unwrap_or(path_data),
+                shape.fill.clone(),
+                shape.stroke.clone(),
+            ));
+        } else {
+            page.nodes.push(node(
+                "",
+                layers.filled.unwrap_or_else(|| path_data.clone()),
+                shape.fill.clone(),
+                Stroke::default(),
+            ));
+            if !matches!(shape.fill, Paint::None) {
+                for (index, (d, shade)) in layers.shades.into_iter().enumerate() {
+                    let color = if shade < 0.0 { "#000000" } else { "#FFFFFF" };
+                    let fill = Paint::Solid {
+                        color: color.into(),
+                        opacity: shade.abs() * fill_opacity(&shape.fill),
+                    };
+                    let part = format!("-shade-{}", index + 1);
+                    page.nodes.push(node(&part, d, fill, Stroke::default()));
+                }
+            }
+            if !matches!(shape.stroke.paint, Paint::None) {
+                page.nodes.push(node(
+                    "-outline",
+                    layers.outline.unwrap_or(path_data),
+                    Paint::None,
+                    shape.stroke.clone(),
+                ));
+            }
+        }
         for (index, end) in ends.into_iter().enumerate() {
             page.nodes.push(Node::Path {
                 id: format!("{}-end-{}", shape.id, index + 1),
@@ -4123,7 +4392,8 @@ fn append_shape(
         return Ok(());
     }
     let mut width = (text_width - left_inset - right_inset).max(6.0);
-    let columns = shape.text_columns.map(|(columns, gap)| {
+    let columns = shape.text_columns.filter(|(columns, _)| *columns > 1);
+    let columns = columns.map(|(columns, gap)| {
         #[allow(clippy::cast_precision_loss)]
         let count = columns as f64;
         width = ((width - gap * (count - 1.0)) / count).max(6.0);
@@ -4142,7 +4412,7 @@ fn append_shape(
         ));
     }
     let mut left = text_x + left_inset;
-    if shape.centered_block && columns.is_none() {
+    if shape.centered_block == Some(true) && columns.is_none() {
         left += text.gather() / 2.0;
     }
     let room = text_height - top_inset - bottom_inset;

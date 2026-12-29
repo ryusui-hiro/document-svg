@@ -207,6 +207,20 @@ pub(crate) fn line_of(font_family: &str) -> (f64, f64) {
     }
 }
 
+/// How far a font reaches above the baseline and below it, as shares of the
+/// font size.
+pub(crate) fn reach_of(font_family: &str) -> (f64, f64) {
+    let name = plain_name(font_family.split(',').next().unwrap_or_default());
+    match family(&name) {
+        Some(family) => {
+            let (ascent, descent, _) = family.face(false, false).line;
+            (ascent, descent)
+        }
+        _ if is_japanese(&name) || is_chinese_or_korean(&name) => (0.859, 0.141),
+        _ => (0.905, 0.212),
+    }
+}
+
 /// Whether a font, by its [`plain_name`], is a Chinese or a Korean one.
 fn is_chinese_or_korean(name: &str) -> bool {
     [
@@ -474,26 +488,57 @@ pub(crate) fn with_fallback(name: &str) -> String {
     } else if japanese_sans {
         "'Hiragino Sans', 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', sans-serif"
     } else if has(&[
-        "arial",
-        "calibri",
-        "aptos",
-        "segoe",
-        "verdana",
-        "tahoma",
-        "helvetica",
-        "trebuchet",
-        "century gothic",
-        "franklin gothic",
-        "corbel",
-        "candara",
-        "gill sans",
-        "open sans",
-        "roboto",
-        "noto sans",
+        "consolas",
+        "courier",
+        "mono",
+        "menlo",
+        "inconsolata",
+        "source code",
+        "fira code",
+        "cascadia",
+        "lucida console",
     ]) {
-        "sans-serif"
+        "monospace"
+    } else if has(&[
+        "times",
+        "garamond",
+        "georgia",
+        "cambria",
+        "antiqua",
+        "palatino",
+        "constantia",
+        "bookman",
+        "baskerville",
+        "bodoni",
+        "didot",
+        "minion",
+        "caslon",
+        "rockwell",
+        "century",
+        "charter",
+        "merriweather",
+        "playfair",
+        "lora",
+        "tinos",
+        "slab",
+        "roman",
+        "serif",
+        "simsun",
+        "宋",
+        "仿",
+        "楷",
+        "kaiti",
+        "mingliu",
+        "明體",
+        "batang",
+        "바탕",
+        "gungsuh",
+        "궁서",
+    ]) && !has(&["sans", "century gothic"])
+    {
+        "serif"
     } else {
-        return name.to_owned();
+        "sans-serif"
     };
     format!("{name}, {fallback}")
 }
@@ -543,6 +588,12 @@ mod tests {
             ("ＭＳ 明朝", ", serif"),
             ("Yu Mincho", ", serif"),
             ("Calibri", ", sans-serif"),
+            ("Century Gothic", ", sans-serif"),
+            ("Merriweather Sans", ", sans-serif"),
+            ("Kreon", ", sans-serif"),
+            ("Garamond", ", serif"),
+            ("宋体", ", serif"),
+            ("Courier New", ", monospace"),
         ] {
             let stack = with_fallback(name);
             assert!(
@@ -550,7 +601,6 @@ mod tests {
                 "{stack}"
             );
         }
-        assert_eq!(with_fallback("Garamond"), "Garamond");
         assert_eq!(with_fallback("Arial, serif"), "Arial, serif");
     }
 }

@@ -143,7 +143,13 @@ fn pptx_applies_space_before_after_and_line_spacing() {
     // 12 pt text on PowerPoint's single line of 1.2 x the size (14.4 pt):
     // 18 pt before "Two", then 6 pt after it and a 150 % line (21.6 pt).
     assert!(close(two - one, 18.0 + 14.4), "{one} {two}");
-    assert!(close(three - two, 6.0 + 21.6), "{two} {three}");
+    // The wider line has its baseline three quarters down, the single one
+    // where Arial has it.
+    let single = 14.4 * 1854.0 / 2288.0;
+    assert!(
+        close(three - two, 14.4 - single + 6.0 + 21.6 * 0.75),
+        "{two} {three}"
+    );
 }
 
 #[test]
@@ -166,9 +172,9 @@ fn pptx_complex_script_font_does_not_replace_the_latin_font() {
     let svg = pptx(
         r#"<a:p><a:r><a:rPr sz="1200"><a:latin typeface="Georgia"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Theme</a:t></a:r><a:r><a:rPr sz="1200"><a:latin typeface="Georgia"/><a:cs typeface="Arial"/></a:rPr><a:t> named</a:t></a:r></a:p>"#,
     );
-    assert!(svg.contains(r#"font-family="Georgia""#), "{svg}");
+    assert!(svg.contains(r#"font-family="Georgia, serif""#), "{svg}");
     assert!(!svg.contains("+mn-cs"), "{svg}");
-    assert!(!svg.contains(r#"font-family="Arial""#), "{svg}");
+    assert!(!svg.contains(r#"font-family="Arial"#), "{svg}");
 }
 
 #[test]
@@ -1053,6 +1059,100 @@ fn pptx_shape_style_gives_fill_line_and_text_colour_through_the_colour_map() {
         ),
     );
     assert!(!svg.contains("#0000AA"), "{svg}");
+}
+
+/// A box of the layout follows the master's box of its type whatever its
+/// number is, and the slide follows the layout's box of its number.
+#[test]
+fn pptx_placeholders_of_a_layout_follow_the_type_of_the_master() {
+    let holder = |id: u32, kind: &str, frame: &str, list_style: &str, text: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="h{id}"/><p:nvPr><p:ph {kind}/></p:nvPr></p:nvSpPr><p:spPr>{frame}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle>{list_style}</a:lstStyle><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"#
+        )
+    };
+    let frame = |x: i64| {
+        format!(
+            r#"<a:xfrm><a:off x="{x}" y="1270000"/><a:ext cx="3810000" cy="1270000"/></a:xfrm>"#
+        )
+    };
+    let size = |size: u32, more: &str| {
+        format!(r#"<a:lvl1pPr><a:defRPr sz="{size}00"{more}/></a:lvl1pPr>"#)
+    };
+    let master = format!(
+        "<p:cSld><p:spTree>{}{}</p:spTree></p:cSld>",
+        holder(2, r#"type="body" idx="1""#, &frame(0), &size(30, ""), "m"),
+        holder(3, r#"type="dt" idx="13""#, &frame(0), &size(7, ""), "d"),
+    );
+    let layout = format!(
+        "{}{}",
+        holder(
+            4,
+            r#"type="body" idx="13""#,
+            &frame(2_540_000),
+            &size(30, r#" cap="all""#),
+            "l"
+        ),
+        holder(5, r#"type="body" idx="14""#, &frame(5_080_000), "", "l"),
+    );
+    let svg = themed_page(
+        &master,
+        &layout,
+        &format!(
+            "{}{}",
+            holder(6, r#"idx="13""#, "", "", "first"),
+            holder(7, r#"idx="14""#, "", "", "second"),
+        ),
+    );
+    let text = |text: &str| {
+        let at = svg
+            .find(&format!(">{text}</tspan>"))
+            .unwrap_or_else(|| panic!("no {text} in {svg}"));
+        svg[svg[..at].rfind("<text ").unwrap()..at].to_owned()
+    };
+    // Capitals and the place come from the layout's own box 13.
+    assert!(text("FIRST").contains(r#"x="207.2""#), "{svg}");
+    let rise = 100.0 + 3.6 + 36.0 * 1854.0 / 2288.0;
+    let y = |text: String| {
+        let rest = text.split(" y=\"").nth(1).unwrap().to_owned();
+        rest.split('"').next().unwrap().parse::<f64>().unwrap()
+    };
+    assert!((y(text("FIRST")) - rise).abs() < 0.01, "{svg}");
+    // Box 14 has the size of the master's body, not that of its date.
+    assert!((y(text("second")) - rise).abs() < 0.01, "{svg}");
+}
+
+/// A slide that maps the colours anew has the text of the new ones.
+#[test]
+fn pptx_slide_can_map_the_colours_of_its_theme_anew() {
+    let page = |mapping: &str| {
+        let mut deck = themed_deck(
+            "",
+            "",
+            &shape(
+                "s",
+                "rect",
+                (2_540_000, 1_270_000),
+                "",
+                r#"<p:txBody><a:bodyPr/><a:p><a:r><a:t>t</a:t></a:r></a:p></p:txBody>"#,
+            ),
+        );
+        let slide = &mut deck[2].1;
+        *slide = slide.replace("</p:sld>", &format!("{mapping}</p:sld>"));
+        let entries = deck
+            .iter()
+            .map(|(name, content)| (*name, content.as_str()))
+            .collect::<Vec<_>>();
+        first_page("deck.pptx", &entries)
+    };
+    let own = page("<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>");
+    assert!(own.contains(r##"fill="#101010""##), "{own}");
+    let dark = page(
+        r#"<p:clrMapOvr><a:overrideClrMapping bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:clrMapOvr>"#,
+    );
+    assert!(
+        dark.to_uppercase().contains(r##"FILL="#FFFFFF""##),
+        "{dark}"
+    );
 }
 
 #[test]

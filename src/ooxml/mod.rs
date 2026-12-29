@@ -1,6 +1,7 @@
 pub(crate) mod chart;
 pub(crate) mod docx;
 pub(crate) mod font_metrics;
+mod gradient;
 mod line_break;
 mod line_end;
 mod package;

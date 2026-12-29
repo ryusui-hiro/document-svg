@@ -21,6 +21,7 @@ use crate::ir::{
     Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, parse_chart};
+use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::LineEnd;
 use crate::ooxml::pptx::embedded::draw_sheet_shape;
 use crate::ooxml::pptx::{Theme, transformed_drawingml_color};
@@ -1340,7 +1341,7 @@ fn gradient_paint(mut gradient: GradientBuilder) -> Option<Paint> {
             cy: 0.5,
             radius: 0.5,
             transform: IDENTITY,
-            stops: gradient.stops,
+            stops: blended_stops(gradient.stops),
         })));
     }
     let radians = gradient.angle.to_radians();
@@ -1353,7 +1354,7 @@ fn gradient_paint(mut gradient: GradientBuilder) -> Option<Paint> {
         y1: 0.5 - direction_y * half,
         x2: 0.5 + direction_x * half,
         y2: 0.5 + direction_y * half,
-        stops: gradient.stops,
+        stops: blended_stops(gradient.stops),
     })))
 }
 

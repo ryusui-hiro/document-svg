@@ -122,6 +122,14 @@ pub(super) fn apply_shape_style(shape: &mut Shape, theme: &Theme) {
         && let Some(reference) = shape.style.fill.clone()
     {
         apply_theme_fill(shape, &reference, theme);
+    } else if !shape.gradient.stops.is_empty()
+        && shape.gradient.kind.is_empty()
+        && let Some(reference) = &shape.style.fill
+        && let Some(StyleFill::Gradient { angle, kind, .. }) = theme.format.fill(reference.index)
+    {
+        // Colours without a direction run as those of the style do.
+        shape.gradient.angle = *angle;
+        shape.gradient.kind.clone_from(kind);
     }
     let Some(reference) = shape.style.line.clone() else {
         return;
@@ -166,7 +174,7 @@ pub(super) fn apply_theme_fill(shape: &mut Shape, reference: &StyleReference, th
             };
         }
         Some(StyleFill::Gradient { stops, angle, kind }) => {
-            shape.gradient_stops = stops
+            shape.gradient.stops = stops
                 .iter()
                 .filter_map(|(offset, color)| {
                     let (color, opacity) = color.resolve(reference, theme)?;
@@ -177,8 +185,8 @@ pub(super) fn apply_theme_fill(shape: &mut Shape, reference: &StyleReference, th
                     })
                 })
                 .collect();
-            shape.gradient_angle = *angle;
-            shape.gradient_kind.clone_from(kind);
+            shape.gradient.angle = *angle;
+            shape.gradient.kind.clone_from(kind);
         }
     }
 }

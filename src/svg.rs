@@ -891,16 +891,20 @@ fn write_node<W: Write>(
     // The innermost clip goes on the element itself when that means the same:
     // with no transform of its own the element's user space is the wrapper's,
     // and with no mask or blend wrapper nothing sits between them. One cell of
-    // a worksheet then needs no group of its own.
+    // a worksheet then needs no group of its own. A `<use>` is moved by its
+    // `x` and `y`, and browsers move its clip along with it.
     let own_transform = match node {
         Node::Path { transform, .. }
         | Node::Text { transform, .. }
         | Node::Image { transform, .. }
         | Node::Group { transform, .. } => *transform,
     };
-    let own_clip = (!has_effect_wrapper && compact::writes_as_identity(own_transform, precision))
-        .then(|| parent_clips.pop())
-        .flatten();
+    let is_use = matches!(node, Node::Image { href, width, height, .. }
+        if context.images.id_for(href, *width, *height).is_some());
+    let own_clip =
+        (!has_effect_wrapper && !is_use && compact::writes_as_identity(own_transform, precision))
+            .then(|| parent_clips.pop())
+            .flatten();
     let own_clip = own_clip.as_deref();
     for (index, parent_clip) in parent_clips.iter().enumerate() {
         write_indent(output, depth + index)?;
