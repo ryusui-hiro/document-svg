@@ -8,7 +8,7 @@ use std::io::BufRead;
 use encoding_rs::{Encoding, SHIFT_JIS};
 
 use crate::cad::dxf::acis;
-use crate::cad::dxf::entities::{Context, body_block, decode};
+use crate::cad::dxf::entities::{Context, body_block, decode, shape_block};
 use crate::cad::dxf::geometry::parse_cad_float;
 use crate::cad::dxf::objects::{MODEL_SPACE, Objects, PAPER_SPACE, Records};
 use crate::cad::dxf::plot_style::{PlotTable, full_color, numbered_color};
@@ -259,6 +259,10 @@ pub(super) fn parse_with_warnings<R: BufRead>(
     finish_bodies(&mut doc, &mut state);
     finish_layouts(&mut doc, &mut state);
     doc.not_drawn = std::mem::take(&mut state.context.not_drawn);
+    doc.shapes = std::mem::take(&mut state.context.shapes)
+        .into_iter()
+        .map(|(name, count)| (shape_block(&name), (name, count)))
+        .collect();
     for warning in state.context.warnings {
         if !warnings.contains(&warning) {
             warnings.push(warning);

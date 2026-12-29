@@ -437,3 +437,84 @@ fn a_damaged_shape_font_leaves_the_text_as_it_was() {
     fs::write(folder.path().join("txt.shx"), &font).unwrap();
     assert!(!convert(folder.path(), &source).0.contains("cad:letters"));
 }
+
+fn weight(page: &str, layer_name: &str) -> f64 {
+    let group = layer(page, layer_name);
+    let start = group.find("stroke-width=\"").unwrap() + 14;
+    group[start..].split('"').next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn a_border_of_the_size_of_a_sheet_tells_how_wide_lines_are() {
+    let framed = |right: f64, top: f64| {
+        let line = format!("0 LINE; 8 0; 10 0; 20 0; 11 {right}; 21 {top}; 370 50");
+        let folder = TempDir::new().unwrap();
+        let (page, _) = convert(folder.path(), &drawing("", "", &line, ""));
+        let width: f64 = page
+            .split("viewBox=\"0 0 ")
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next())
+            .unwrap()
+            .parse()
+            .unwrap();
+        weight(&page, "0") / width
+    };
+    // Half a millimetre is a larger part of an A4 sheet than of an A1.
+    let (a4, a1) = (framed(297.0, 210.0), framed(8410.0, 5940.0));
+    assert!((a4 / a1 - 841.0 / 297.0).abs() < 0.01, "{a4} {a1}");
+    // Neither the size of a sheet nor of one at a scale: taken as an A3.
+    let other = framed(300.0, 200.0);
+    assert!((a4 / other - 420.0 / 297.0).abs() < 0.02, "{a4} {other}");
+}
+
+#[test]
+fn a_shape_is_drawn_from_its_file_and_named_without_it() {
+    let folder = TempDir::new().unwrap();
+    let shapes = "0 SHAPE; 8 S; 10 20; 20 20; 40 2; 2 VALVE; 50 90; \
+                  0 SHAPE; 8 B; 10 50; 20 50; 40 3; 2 BOX; 0 LINE; 8 W; 6 PIPE; 10 0; 20 80; 11 100; 21 80";
+    let source = drawing("", "", &format!("{FRAME}; {shapes}"), "").replace(
+        "0\nTABLE\n2\nLAYER\n",
+        &(pairs(
+            "0 TABLE; 2 STYLE; 0 STYLE; 5 9A; 2; 70 1; 3 pipes.shx; 0 ENDTAB
+             0 TABLE; 2 LTYPE; 0 LTYPE; 2 PIPE; 70 0; 73 2; 40 25; 49 20; 74 0; 49 -5; 74 4; \
+             75 7; 340 9A; 46 1; 50 0; 44 -2.5; 45 0; 0 ENDTAB",
+        ) + "0\nTABLE\n2\nLAYER\n"),
+    );
+    let (page, warnings) = convert(folder.path(), &source);
+    assert!(
+        warnings.iter().any(|w| w.contains("SHAPE (1)")),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.iter().any(|w| w.contains("line types")),
+        "{warnings:?}"
+    );
+    // A box of AutoCAD's own needs no file.
+    assert!(page.contains("layer-B\"") && !page.contains("layer-S\""));
+    let plain = layer(&page, "W").matches("<path").count();
+
+    // One line, five to the right: up on the page, once turned. A file of
+    // symbols has no record of its own size.
+    let mut file = b"AutoCAD-86 shapes V1.0\r\n\x1a\x07\0\x07\0\x01\0\x07\0\x08\0".to_vec();
+    file.extend(b"VALVE\0\x50\0EOF");
+    fs::write(folder.path().join("pipes.shx"), file).unwrap();
+    let (page, warnings) = convert(folder.path(), &source);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let shape = layer(&page, "S");
+    let d = shape
+        .split(" d=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let unit = 1200.0 / 110.0;
+    let ends: Vec<f64> = d
+        .split(|c: char| c.is_ascii_alphabetic() || c == ' ' || c == ',')
+        .filter_map(|number| number.parse().ok())
+        .collect();
+    assert!((ends[0] - 25.0 * unit).abs() < 0.05, "{d}");
+    assert!((ends[1] - ends[2] - 10.0 * unit).abs() < 0.05, "{d}");
+    assert!(d.contains('V'), "{d}");
+    assert_eq!(layer(&page, "W").matches("<path").count(), plain + 1);
+}

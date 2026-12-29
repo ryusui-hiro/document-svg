@@ -57,6 +57,7 @@ pub(crate) fn convert<R: BufRead>(
     if let Some(folder) = folder {
         beside::load(&mut doc, folder, options.max_input_bytes, &mut warnings);
     }
+    beside::fill_shapes(&mut doc);
 
     sink.consume(render_dxf_to_page(&doc, &mut warnings)?)?;
     let mut number = 1;

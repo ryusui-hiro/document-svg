@@ -589,6 +589,9 @@ pub struct DxfDocument {
     pub layouts: Vec<Layout>,
     /// Entities that are not drawn, by type, with how many there are.
     pub not_drawn: BTreeMap<String, usize>,
+    /// The shapes in use: the block that stands for each, its upper-case
+    /// name and how often it is used.
+    pub shapes: BTreeMap<String, (String, usize)>,
 }
 
 impl Default for DxfDocument {
@@ -618,6 +621,7 @@ impl Default for DxfDocument {
             wipeout_frames: false,
             layouts: Vec::new(),
             not_drawn: BTreeMap::new(),
+            shapes: BTreeMap::new(),
         }
     }
 }

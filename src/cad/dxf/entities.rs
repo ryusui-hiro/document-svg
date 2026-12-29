@@ -36,6 +36,8 @@ pub(super) struct Context {
     /// Solids, regions and surfaces by handle: their type, and their edges
     /// once known.
     pub bodies: BTreeMap<String, (String, Option<Vec<Entity>>)>,
+    /// How often each shape is used, by its upper-case name.
+    pub shapes: BTreeMap<String, usize>,
     pub not_drawn: BTreeMap<String, usize>,
     pub warnings: Vec<String>,
     /// Inside a block definition rather than among the entities.
@@ -306,6 +308,7 @@ pub(super) fn decode(
         | "NURBSURFACE" | "PLANESURFACE" | "REVOLVEDSURFACE" | "SWEPTSURFACE" => {
             decode_body(kind, record, context, out);
         }
+        "SHAPE" => decode_shape(record, context, out),
         "VIEWPORT" => decode_viewport(record, out),
         "RAY" | "XLINE" => {
             let common = Common::read(record, false);
@@ -351,6 +354,36 @@ fn decode_body(kind: &str, record: &[DxfPair], context: &mut Context, out: &mut 
         dictionary: None,
     });
     context.bodies.insert(handle, (kind.to_owned(), edges));
+}
+
+/// A symbol of a shape file, drawn by a block that is filled once the file
+/// has been read.
+fn decode_shape(record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity>) {
+    let common = Common::read(record, false);
+    let (Some(name), Some(insert)) = (text_of(record, 2), point(record, 10)) else {
+        context.skip("SHAPE");
+        return;
+    };
+    let name = name.trim().to_uppercase();
+    let size = first(record, 40).unwrap_or(1.0);
+    out.push(Entity::Insert {
+        block_name: shape_block(&name),
+        insert,
+        scale: (size * first(record, 41).unwrap_or(1.0), size),
+        rotation_deg: first(record, 50).unwrap_or(0.0),
+        grid: InsertGrid::default(),
+        layer: common.layer,
+        color: common.color,
+        line_weight: common.line_weight,
+        linetype: common.linetype,
+        dictionary: None,
+    });
+    *context.shapes.entry(name).or_default() += 1;
+}
+
+/// The name of the block of a shape.
+pub(super) fn shape_block(name: &str) -> String {
+    format!("*SHAPE {name}")
 }
 
 /// The name of the block of the edges of a body. No drawing has such a name.

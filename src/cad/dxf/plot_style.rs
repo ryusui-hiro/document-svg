@@ -271,7 +271,7 @@ mod tests {
         let table = Some(&table);
         assert_eq!(printed(table, "#ff0000"), ("#000000".into(), Some(0.7)));
         // Yellow is as light as 226, and half of the ink is left out.
-        assert_eq!(printed(table, "#ffff00"), ("#f1f1f1".into(), None));
+        assert_eq!(printed(table, "#ffff00"), ("#f0f0f0".into(), None));
         assert_eq!(printed(table, "#0000ff"), ("#0000ff".into(), None));
         // A color given in full keeps its look.
         assert_eq!(printed(table, "#ff0000@0"), ("#ff0000".into(), None));

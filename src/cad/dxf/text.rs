@@ -342,12 +342,7 @@ impl<'a> Fonts<'a> {
         if let Some(font) = self.known.get(&key) {
             return font.clone();
         }
-        let style = self
-            .document
-            .text_styles
-            .get(if key.is_empty() { "STANDARD" } else { &key })
-            .or_else(|| self.by_handle.get(name.trim()).copied());
-        let font = match style {
+        let font = match self.style(name) {
             Some(style) => {
                 let mut font = self.of_file(&style.font, &style.family, style.bold, style.italic);
                 if font.is_shape() && !style.big_font.is_empty() && !self.is_found(&style.big_font)
@@ -392,6 +387,22 @@ impl<'a> Fonts<'a> {
         self.shape(file)
     }
 
+    /// The outline of a numbered shape of the file of a style.
+    pub(super) fn symbol(&self, style: &str, number: i32) -> Option<Vec<Subpath>> {
+        let file = &self.style(style)?.font;
+        let shapes = self.document.shape_files.get(&file_stem(file))?;
+        let glyph = shapes.glyph(u16::try_from(number).ok()?)?;
+        Some(glyph.paths)
+    }
+
+    fn style(&self, name: &str) -> Option<&'a TextStyle> {
+        let key = name.trim().to_ascii_uppercase();
+        self.document
+            .text_styles
+            .get(if key.is_empty() { "STANDARD" } else { &key })
+            .or_else(|| self.by_handle.get(name.trim()).copied())
+    }
+
     fn is_found(&self, file: &str) -> bool {
         self.document.shape_files.contains_key(&file_stem(file))
     }
@@ -405,7 +416,7 @@ impl<'a> Fonts<'a> {
                 .document
                 .shape_files
                 .get(stem)
-                .filter(|file| !file.is_big_font())
+                .filter(|file| file.is_font() && !file.is_big_font())
                 .cloned(),
             code_page: self.document.code_page,
             ..Font::shape(file)

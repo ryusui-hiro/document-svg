@@ -15,11 +15,13 @@ use std::sync::Arc;
 use base64::Engine as _;
 
 use super::binary;
+use super::curve::Subpath;
 use super::plot_style::PlotTable;
 use super::reader;
 use super::shape_file::ShapeFile;
+use super::sheet::standard_shape;
 use super::text::file_stem;
-use super::types::{BY_BLOCK, DxfDocument, Entity, Layer};
+use super::types::{BY_BLOCK, Block, DxfDocument, Entity, LINE_WEIGHT_BY_BLOCK, Layer, LwVertex};
 use crate::local_resource::resolve_relative_file;
 
 /// How deep drawings may refer to drawings.
@@ -178,6 +180,72 @@ fn load_shape_files(document: &mut DxfDocument, folder: &mut Folder<'_>) {
     }
 }
 
+/// Fills the blocks that stand for shapes, from the files that were found
+/// or with AutoCAD's own; counts those that stay unknown.
+pub(super) fn fill_shapes(document: &mut DxfDocument) {
+    let mut stems: Vec<&String> = document.shape_files.keys().collect();
+    stems.sort();
+    let mut blocks = Vec::new();
+    let mut unknown = 0;
+    for (block, (name, count)) in &document.shapes {
+        let outline = stems
+            .iter()
+            .find_map(|stem| document.shape_files[*stem].symbol(name))
+            .or_else(|| standard_shape(standard_number(name)?));
+        let Some(outline) = outline else {
+            unknown += count;
+            continue;
+        };
+        let entities = outline.iter().map(shape_line).collect();
+        blocks.push(Block {
+            name: block.clone(),
+            base_point: (0.0, 0.0),
+            entities,
+            external_path: None,
+            is_overlay: false,
+        });
+    }
+    for block in blocks {
+        document.blocks.insert(block.name.clone(), block);
+    }
+    if unknown > 0 {
+        *document.not_drawn.entry("SHAPE".into()).or_default() += unknown;
+    }
+}
+
+/// The number of a shape of AutoCAD's `ltypeshp.shx`.
+fn standard_number(name: &str) -> Option<i32> {
+    Some(match name {
+        "TRACK1" => 130,
+        "ZIG" => 131,
+        "BOX" => 132,
+        "CIRC1" => 133,
+        "BAT" => 134,
+        _ => return None,
+    })
+}
+
+fn shape_line(path: &Subpath) -> Entity {
+    let mut points = path.flattened();
+    if path.closed {
+        points.extend(points.first().copied());
+    }
+    Entity::LwPolyline {
+        vertices: points
+            .into_iter()
+            .map(|(x, y)| LwVertex { x, y, bulge: 0.0 })
+            .collect(),
+        is_closed: false,
+        layer: "0".into(),
+        color: Some(BY_BLOCK.into()),
+        line_weight: Some(LINE_WEIGHT_BY_BLOCK),
+        linetype: Some(BY_BLOCK.into()),
+        linetype_scale: 1.0,
+        widths: Vec::new(),
+        continuous_linetype: false,
+    }
+}
+
 /// A picture as viewers can show it.
 fn data_uri(bytes: &[u8]) -> Option<String> {
     let encode = |kind: &str, bytes: &[u8]| {
@@ -323,6 +391,9 @@ fn merge(outer: &mut DxfDocument, name: &str, mut inner: DxfDocument) {
     }
     for (key, clip) in inner.block_clips {
         outer.block_clips.insert(own(&key), clip);
+    }
+    for (block, shape) in inner.shapes {
+        outer.shapes.insert(own(&block), shape);
     }
     for (kind, count) in inner.not_drawn {
         *outer.not_drawn.entry(kind).or_default() += count;

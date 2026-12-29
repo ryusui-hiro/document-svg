@@ -524,7 +524,11 @@ impl<'a> Painter<'a, '_> {
                         frame: [0.0; 4],
                     };
                     push_text(&layout, matrix, &color, stroke.width, &scale, nodes);
-                } else if let Some(outline) = standard_shape(symbol.shape) {
+                } else if let Some(outline) = self
+                    .fonts
+                    .symbol(&symbol.style, symbol.shape)
+                    .or_else(|| standard_shape(symbol.shape))
+                {
                     let matrix = [
                         direction.0 * size,
                         direction.1 * size,
@@ -649,7 +653,7 @@ fn point_along(points: &[Point], distance: f64) -> Option<(Point, Point)> {
 /// The shapes of AutoCAD's `ltypeshp.shx`, which its own complex line types
 /// use, at size 1 with y up: a tick across the line, a zigzag, a box, a
 /// circle and the loop of batting insulation.
-fn standard_shape(number: i32) -> Option<Vec<Subpath>> {
+pub(super) fn standard_shape(number: i32) -> Option<Vec<Subpath>> {
     use std::f64::consts::{PI, TAU};
     Some(match number {
         130 => vec![Subpath::line((0.0, -1.0), (0.0, 1.0))],

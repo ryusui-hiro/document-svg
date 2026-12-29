@@ -30,6 +30,8 @@ pub struct ShapeFile {
     kind: Kind,
     /// The height of a capital, in the units of the shapes.
     capitals: f64,
+    /// The shapes that have a name, by its upper-case form.
+    names: HashMap<String, u16>,
     /// Holds instructions that count only in vertical text.
     shapes: HashMap<u16, Vec<u8>>,
 }
@@ -69,10 +71,14 @@ impl<'a> Bytes<'a> {
     }
 }
 
-/// What follows the name a record begins with.
-fn after_name(record: &[u8]) -> Option<&[u8]> {
+/// The name a record begins with, and what follows it.
+fn named(record: &[u8]) -> Option<(&[u8], &[u8])> {
     let end = record.iter().position(|byte| *byte == 0)?;
-    record.get(end + 1..)
+    Some((&record[..end], record.get(end + 1..)?))
+}
+
+fn after_name(record: &[u8]) -> Option<&[u8]> {
+    named(record).map(|(_, program)| program)
 }
 
 impl ShapeFile {
@@ -101,16 +107,27 @@ impl ShapeFile {
             sizes.push((rest.word()?, rest.word()?));
         }
         let mut shapes = HashMap::new();
+        let mut names = HashMap::new();
         let mut capitals = 0.0;
         for (number, size) in sizes {
-            let program = after_name(rest.take(usize::from(size))?)?;
+            let (name, program) = named(rest.take(usize::from(size))?)?;
+            if number != 0 && !name.is_empty() {
+                let name = String::from_utf8_lossy(name).to_uppercase();
+                names.insert(name, number);
+            }
             if number == 0 {
                 capitals = f64::from(*program.first()?);
             } else {
                 shapes.insert(number, program.to_vec());
             }
         }
-        Self::with(Kind::Shapes, capitals, shapes)
+        // A file of symbols has no size of its own.
+        (!shapes.is_empty()).then_some(Self {
+            kind: Kind::Shapes,
+            capitals,
+            names,
+            shapes,
+        })
     }
 
     fn read_unicode(mut rest: Bytes<'_>) -> Option<Self> {
@@ -161,6 +178,7 @@ impl ShapeFile {
         (capitals > 0.0 && !shapes.is_empty()).then_some(Self {
             kind,
             capitals,
+            names: HashMap::new(),
             shapes,
         })
     }
@@ -168,6 +186,17 @@ impl ShapeFile {
     #[must_use]
     pub fn is_big_font(&self) -> bool {
         self.kind == Kind::Big
+    }
+
+    /// Whether the file has letters, rather than symbols.
+    pub(super) fn is_font(&self) -> bool {
+        self.capitals > 0.0
+    }
+
+    /// The outline of a symbol, by its upper-case name.
+    pub(super) fn symbol(&self, name: &str) -> Option<Vec<Subpath>> {
+        let glyph = self.glyph(*self.names.get(name)?)?;
+        Some(glyph.paths)
     }
 
     /// The height of a capital, in the units of the glyphs.
