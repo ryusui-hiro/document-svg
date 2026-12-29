@@ -741,6 +741,9 @@ pub(super) enum CellAlign {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct TableCell {
+    /// `<w:hideMark>`: the mark at the end of the cell does not count for the
+    /// height of the row.
+    pub(super) hides_mark: bool,
     pub(super) blocks: Vec<Block>,
     pub(super) width: Option<f64>,
     /// `<w:shd>`: `Some(None)` takes the one of the table's style off.

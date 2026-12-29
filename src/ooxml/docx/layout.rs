@@ -5,8 +5,9 @@ use std::ops::Range;
 
 use super::drawing::shift_node;
 use super::model::{
-    Anchor, Block, BorderKind, BorderLine, Content, DocumentModel, Drawing, LineSpacing, Object,
-    PAGE_BREAK, PageSetup, Paragraph, Position, Side, StoryReferences, TextFlow, Wrap,
+    Anchor, Block, BorderKind, BorderLine, COLUMN_BREAK, Content, DocumentModel, Drawing,
+    LineSpacing, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Side, StoryReferences,
+    TextFlow, Wrap,
 };
 use super::references::StyleTexts;
 use super::run::Run;
@@ -1457,6 +1458,21 @@ impl Layout<'_> {
 
     fn glyphs(&self, runs: &[Run], paragraph: &Paragraph) -> Glyphs {
         let style = &paragraph.style;
+        let kept;
+        let runs = if self.region.breaks
+            || !runs
+                .iter()
+                .any(|run| run.text.contains([PAGE_BREAK, COLUMN_BREAK]))
+        {
+            runs
+        } else {
+            // A page does not break in a cell or a text box, nor does a line.
+            kept = runs
+                .iter()
+                .map(|run| run.with_text(run.text.replace([PAGE_BREAK, COLUMN_BREAK], "")))
+                .collect::<Vec<_>>();
+            &kept
+        };
         Glyphs::new(
             runs,
             &paragraph.objects,

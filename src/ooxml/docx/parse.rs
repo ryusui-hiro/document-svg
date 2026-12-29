@@ -675,6 +675,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     }
                     (_, "shd") => cell.fill = Some(shading_fill(start)),
                     (_, "tcFitText") => cell.fitted = toggle_value(start),
+                    (_, "hideMark") => cell.hides_mark = toggle_value(start),
                     (_, "vAlign") => {
                         cell.vertical_align = match attribute(start, b"val").as_deref() {
                             Some("center") => CellAlign::Center,
@@ -868,6 +869,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                     open.settle_part();
                     if let (Some(mut cell), Some(row)) = (open.cell.take(), open.row.as_mut()) {
                         self.finish_blocks(&mut cell.blocks);
+                        if cell.hides_mark
+                            && let Some(Block::Paragraph(last)) = cell.blocks.last_mut()
+                            && last.runs.is_empty()
+                        {
+                            last.hidden = true;
+                        }
                         row.cells.push(cell);
                     }
                     open.part = None;
@@ -875,8 +882,21 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             "tr" => {
                 if let Some(open) = story.tables.last_mut()
-                    && let Some(row) = open.row.take()
+                    && let Some(mut row) = open.row.take()
                 {
+                    // A first row with nothing in it is still a line tall.
+                    let empty = |cell: &TableCell| match cell.blocks.as_slice() {
+                        [Block::Paragraph(only)] => only.hidden && only.runs.is_empty(),
+                        [] => true,
+                        _ => false,
+                    };
+                    if open.table.rows.is_empty() && row.cells.iter().all(empty) {
+                        for cell in row.cells.iter_mut().filter(|cell| cell.hides_mark) {
+                            if let Some(Block::Paragraph(only)) = cell.blocks.first_mut() {
+                                only.hidden = false;
+                            }
+                        }
+                    }
                     open.table.rows.push(row);
                 }
             }
