@@ -4,6 +4,7 @@
 //! expands the block references and settles the color, line type and weight
 //! of everything; `sheet` draws the result on a page.
 
+mod acis;
 mod beside;
 pub(crate) mod binary;
 mod collect;
@@ -16,6 +17,7 @@ mod objects;
 mod order;
 pub mod plot_style;
 pub(crate) mod polyline;
+mod proxy;
 pub mod reader;
 pub mod shape_file;
 mod sheet;
@@ -560,7 +562,8 @@ EOF
 "#;
         let options = ConvertOptions::default();
         let mut sink = DummySink(Vec::new());
-        let warnings = convert(Cursor::new(dxf_content), &options, &mut sink).expect("convert DXF");
+        let warnings =
+            convert(Cursor::new(dxf_content), None, &options, &mut sink).expect("convert DXF");
         assert!(warnings.is_empty() || warnings.iter().all(|w| !w.is_empty()));
         assert_eq!(sink.0.len(), 1);
         let page = &sink.0[0];
@@ -577,7 +580,13 @@ EOF
     fn drawn_extent(entities: &str) -> (Page, [f64; 4]) {
         let source = format!("0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n");
         let mut sink = DummySink(Vec::new());
-        let warnings = convert(Cursor::new(source), &ConvertOptions::default(), &mut sink).unwrap();
+        let warnings = convert(
+            Cursor::new(source),
+            None,
+            &ConvertOptions::default(),
+            &mut sink,
+        )
+        .unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         let page = sink.0.pop().unwrap();
         let mut extent = [
@@ -771,7 +780,13 @@ EOF
         );
         let mut sink = DummySink(Vec::new());
         let source = format!("0\nSECTION\n2\nENTITIES\n{tiny}0\nENDSEC\n0\nEOF\n");
-        convert(Cursor::new(source), &ConvertOptions::default(), &mut sink).unwrap();
+        convert(
+            Cursor::new(source),
+            None,
+            &ConvertOptions::default(),
+            &mut sink,
+        )
+        .unwrap();
         assert_eq!(sink.0[0].source_space, page.source_space);
     }
 }

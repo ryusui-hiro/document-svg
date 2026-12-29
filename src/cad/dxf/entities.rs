@@ -7,9 +7,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::cad::dxf::acis;
 use crate::cad::dxf::geometry::parse_cad_float;
 use crate::cad::dxf::plot_style::{full_color, numbered_color};
 use crate::cad::dxf::polyline::{ClassicPolyline, ClassicVertex, expand_classic_polyline};
+use crate::cad::dxf::proxy;
 use crate::cad::dxf::reader::{DxfPair, MAX_VERTICES_PER_POLYLINE, text_anchor_point};
 use crate::cad::dxf::types::{
     BY_BLOCK, Entity, HatchBoundary, HatchGradient, HatchLine, InsertGrid, LINE_WEIGHT_BY_BLOCK,
@@ -30,6 +32,10 @@ pub(super) struct Context {
     pub text_sizes: HashMap<String, f64>,
     /// The attribute definitions of blocks, by handle.
     pub attribute_definitions: HashMap<String, Entity>,
+    pub names: proxy::Names,
+    /// Solids, regions and surfaces by handle: their type, and their edges
+    /// once known.
+    pub bodies: BTreeMap<String, (String, Option<Vec<Entity>>)>,
     pub not_drawn: BTreeMap<String, usize>,
     pub warnings: Vec<String>,
     /// Inside a block definition rather than among the entities.
@@ -296,6 +302,10 @@ pub(super) fn decode(
         }),
         "WIPEOUT" => decode_wipeout(record, out),
         "IMAGE" => decode_image(record, out),
+        "3DSOLID" | "BODY" | "REGION" | "SURFACE" | "EXTRUDEDSURFACE" | "LOFTEDSURFACE"
+        | "NURBSURFACE" | "PLANESURFACE" | "REVOLVEDSURFACE" | "SWEPTSURFACE" => {
+            decode_body(kind, record, context, out);
+        }
         "VIEWPORT" => decode_viewport(record, out),
         "RAY" | "XLINE" => {
             let common = Common::read(record, false);
@@ -312,7 +322,75 @@ pub(super) fn decode(
             }
         }
         kind if draws_nothing(kind) => {}
-        kind => context.skip(kind),
+        kind => decode_unknown(kind, record, context, out),
+    }
+}
+
+/// A solid, a region or a surface: a reference to a block of its edges,
+/// which the newer files give only at their end.
+fn decode_body(kind: &str, record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity>) {
+    let common = Common::read(record, true);
+    let Some(handle) = text_of(record, 5) else {
+        context.skip(kind);
+        return;
+    };
+    let handle = handle.trim().to_ascii_uppercase();
+    let edges = acis::text_of(record)
+        .as_deref()
+        .and_then(|text| acis::edges(acis::Source::Text(text)));
+    out.push(Entity::Insert {
+        block_name: body_block(&handle),
+        insert: (0.0, 0.0),
+        scale: (1.0, 1.0),
+        rotation_deg: 0.0,
+        grid: InsertGrid::default(),
+        layer: common.layer,
+        color: common.color,
+        line_weight: common.line_weight,
+        linetype: common.linetype,
+        dictionary: None,
+    });
+    context.bodies.insert(handle, (kind.to_owned(), edges));
+}
+
+/// The name of the block of the edges of a body. No drawing has such a name.
+pub(super) fn body_block(handle: &str) -> String {
+    format!("*BODY {handle}")
+}
+
+/// An object of another program, or one that is not known here: drawn by the
+/// picture it leaves in the file, if there is one.
+fn decode_unknown(kind: &str, record: &[DxfPair], context: &mut Context, out: &mut Vec<Entity>) {
+    let common = Common::read(record, true);
+    let mut parts = proxy::picture(record).map_or_else(Vec::new, |bytes| {
+        proxy::decode(
+            &bytes,
+            &context.names,
+            &common.layer,
+            &common.color,
+            common.line_weight,
+        )
+    });
+    if parts.is_empty() && kind == "MESH" {
+        let edges = proxy::mesh_edges(record);
+        parts.extend(edges.into_iter().map(|(start, end)| Entity::Line {
+            start,
+            end,
+            layer: common.layer.clone(),
+            color: common.color.clone(),
+            line_weight: common.line_weight,
+            linetype: common.linetype.clone(),
+            linetype_scale: common.linetype_scale,
+        }));
+    }
+    if parts.is_empty() {
+        context.skip(kind);
+    } else {
+        out.push(Entity::Annotation {
+            kind: "PICTURE",
+            parts,
+            layer: common.layer,
+        });
     }
 }
 

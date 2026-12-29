@@ -7,10 +7,12 @@ use std::io::BufRead;
 
 use encoding_rs::{Encoding, SHIFT_JIS};
 
-use crate::cad::dxf::entities::{Context, decode};
+use crate::cad::dxf::acis;
+use crate::cad::dxf::entities::{Context, body_block, decode};
 use crate::cad::dxf::geometry::parse_cad_float;
 use crate::cad::dxf::objects::{MODEL_SPACE, Objects, PAPER_SPACE, Records};
 use crate::cad::dxf::plot_style::{PlotTable, full_color, numbered_color};
+use crate::cad::dxf::proxy;
 use crate::cad::dxf::types::{
     Block, DxfDocument, Entity, Layer, Layout, LineType, LineTypeSymbol, TextStyle,
 };
@@ -254,6 +256,7 @@ pub(super) fn parse_with_warnings<R: BufRead>(
         }
     }
 
+    finish_bodies(&mut doc, &mut state);
     finish_layouts(&mut doc, &mut state);
     doc.not_drawn = std::mem::take(&mut state.context.not_drawn);
     for warning in state.context.warnings {
@@ -373,6 +376,9 @@ fn parse_section<R: BufRead>(
         }
         "OBJECTS" => {
             next_pair = parse_objects(reader, doc, state, next_pair)?;
+        }
+        "ACDSDATA" => {
+            next_pair = parse_body_data(reader, state, next_pair)?;
         }
         _ => {
             // Skip unknown section until ENDSEC or EOF
@@ -502,10 +508,10 @@ fn parse_table<R: BufRead>(
         }
         if pair.code == 0 {
             if table_type == "LAYER" && pair.value.eq_ignore_ascii_case("LAYER") {
-                current_pair = parse_layer_record(reader, doc)?;
+                current_pair = parse_layer_record(reader, doc, state)?;
                 continue;
             } else if table_type == "LTYPE" && pair.value.eq_ignore_ascii_case("LTYPE") {
-                current_pair = parse_ltype_record(reader, doc)?;
+                current_pair = parse_ltype_record(reader, doc, state)?;
                 continue;
             } else if matches!(table_type, "STYLE" | "DIMSTYLE" | "BLOCK_RECORD")
                 && pair.value.eq_ignore_ascii_case(table_type)
@@ -627,6 +633,61 @@ fn parse_objects<R: BufRead>(
     Ok(None)
 }
 
+/// Reads the edges of bodies from the section that keeps their geometry
+/// since the files of 2013.
+fn parse_body_data<R: BufRead>(
+    reader: &mut DxfReader<R>,
+    state: &mut State,
+    mut current_pair: Option<DxfPair>,
+) -> Result<Option<DxfPair>> {
+    while let Some(pair) = current_pair {
+        if pair.code == 0
+            && (pair.value.eq_ignore_ascii_case("ENDSEC") || pair.value.eq_ignore_ascii_case("EOF"))
+        {
+            return reader.next_pair();
+        }
+        if pair.code == 0 && pair.value.eq_ignore_ascii_case("ACDSRECORD") {
+            let (record, next) = read_record(reader)?;
+            current_pair = next;
+            let Some(handle) = record.iter().find(|pair| pair.code == 320) else {
+                continue;
+            };
+            let handle = handle.value.trim().to_ascii_uppercase();
+            let start = record.iter().position(|pair| pair.code == 310);
+            if let (Some((_, edges)), Some(start)) = (state.context.bodies.get_mut(&handle), start)
+                && edges.is_none()
+            {
+                *edges = proxy::chunks(&record[start..])
+                    .and_then(|bytes| acis::edges(acis::Source::Binary(&bytes)));
+            }
+        } else {
+            current_pair = reader.next_pair()?;
+        }
+    }
+    Ok(None)
+}
+
+/// Gives the bodies that could be read the blocks their references name.
+fn finish_bodies(doc: &mut DxfDocument, state: &mut State) {
+    for (handle, (kind, edges)) in std::mem::take(&mut state.context.bodies) {
+        let Some(entities) = edges else {
+            state.context.skip(&kind);
+            continue;
+        };
+        let name = body_block(&handle);
+        doc.blocks.insert(
+            name.clone(),
+            Block {
+                name,
+                base_point: (0.0, 0.0),
+                entities,
+                external_path: None,
+                is_overlay: false,
+            },
+        );
+    }
+}
+
 fn read_layout(record: &[DxfPair]) -> LayoutRecord {
     let mut result = LayoutRecord::default();
     let mut limits = [0.0; 4];
@@ -664,6 +725,7 @@ fn read_layout(record: &[DxfPair]) -> LayoutRecord {
 fn parse_layer_record<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
+    state: &mut State,
 ) -> Result<Option<DxfPair>> {
     let mut layer = Layer::default();
     let mut handle = String::new();
@@ -703,6 +765,7 @@ fn parse_layer_record<R: BufRead>(
         if !handle.is_empty() {
             doc.layer_handles.insert(handle, layer.name.clone());
         }
+        state.context.names.layers.push(layer.name.clone());
         doc.layers.insert(layer.name.clone(), layer);
     }
     Ok(next)
@@ -711,6 +774,7 @@ fn parse_layer_record<R: BufRead>(
 fn parse_ltype_record<R: BufRead>(
     reader: &mut DxfReader<R>,
     doc: &mut DxfDocument,
+    state: &mut State,
 ) -> Result<Option<DxfPair>> {
     let mut ltype = LineType {
         name: String::new(),
@@ -763,7 +827,11 @@ fn parse_ltype_record<R: BufRead>(
     }
 
     if !ltype.name.is_empty() {
-        doc.linetypes.insert(ltype.name.to_ascii_uppercase(), ltype);
+        let name = ltype.name.to_ascii_uppercase();
+        if !matches!(name.as_str(), "BYLAYER" | "BYBLOCK") {
+            state.context.names.linetypes.push(name.clone());
+        }
+        doc.linetypes.insert(name, ltype);
     }
     Ok(next)
 }
