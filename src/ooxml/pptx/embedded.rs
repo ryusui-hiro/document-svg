@@ -74,7 +74,7 @@ pub(super) fn text_box_place(
             _ => None,
         },
         name: shape.name.clone(),
-        no_wrap: shape.no_wrap,
+        no_wrap: shape.no_wrap == Some(true),
         fits_text: shape.fits_text,
     };
     Node::Group {

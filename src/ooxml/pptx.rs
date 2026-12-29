@@ -213,7 +213,7 @@ fn convert_package<R: Read + Seek>(
                     parse_master_text_styles(&master_xml, &slide_theme, options.max_xml_events)?;
                 master_placeholders = parse_placeholder_geometries(
                     &master_xml,
-                    &empty_placeholders,
+                    None,
                     &slide_theme,
                     options.max_xml_events,
                 )?;
@@ -239,7 +239,7 @@ fn convert_package<R: Read + Seek>(
             layout_theme.map_colors(&layout_xml, "overrideClrMapping");
             inherited_placeholders = parse_placeholder_geometries(
                 &layout_xml,
-                &master_placeholders,
+                Some(&master_placeholders),
                 &layout_theme,
                 options.max_xml_events,
             )?;
@@ -700,12 +700,13 @@ struct Shape {
     text_scale: Option<f64>,
     line_spacing_reduction: f64,
     /// `<a:bodyPr anchorCtr="1">`: the text as a block stands in the middle.
-    centered_block: bool,
+    centered_block: Option<bool>,
     /// `<a:bodyPr wrap="none">`.
-    no_wrap: bool,
+    no_wrap: Option<bool>,
     /// `<a:spAutoFit>`: the shape is as tall as its text.
     fits_text: bool,
-    /// `numCol` and `spcCol` of `<a:bodyPr>`.
+    /// `numCol` and `spcCol` of `<a:bodyPr>`; one column is said too, as it
+    /// overrides those of a layout.
     text_columns: Option<(usize, f64)>,
     /// The text box of a Word document that this shape holds, laid out by the
     /// Word reader: see [`embedded`].
@@ -857,6 +858,9 @@ struct ShapeGeometry {
     text_vertical: String,
     /// `lIns`, `rIns`, `tIns` and `bIns`.
     text_margins: [Option<f64>; 4],
+    centered_block: Option<bool>,
+    no_wrap: Option<bool>,
+    text_columns: Option<(usize, f64)>,
     list_style: Vec<LevelOverride>,
     /// The fill and the line of its `<p:spPr>`.
     look: Option<Arc<Shape>>,
@@ -2136,13 +2140,7 @@ fn apply_start(
                 shape.text_margin_right = right;
                 shape.text_margin_top = top;
                 shape.text_margin_bottom = bottom;
-                shape.no_wrap = attribute(start, b"wrap").as_deref() == Some("none");
-                shape.centered_block = is_true(attribute(start, b"anchorCtr"));
-                let columns = parse_i64(attribute(start, b"numCol"), 1).clamp(1, 16) as usize;
-                shape.text_columns = (columns > 1).then(|| {
-                    let gap = parse_i64(attribute(start, b"spcCol"), 0).max(0);
-                    (columns, gap as f64 / EMU_PER_POINT)
-                });
+                read_text_flow(shape, start);
             }
         }
         "spAutoFit" => {
@@ -3142,6 +3140,17 @@ fn placeholder_key(start: &quick_xml::events::BytesStart<'_>) -> String {
     )
 }
 
+/// The one of the five placeholders a master can have that a placeholder of
+/// a layout takes after, whatever the numbers of the two are.
+fn master_placeholder_key(placeholder_type: &str) -> String {
+    let own = match placeholder_type {
+        "title" | "ctrTitle" => "title",
+        "dt" | "ftr" | "sldNum" => placeholder_type,
+        _ => "body",
+    };
+    format!("master:{own}")
+}
+
 fn inherit_shape_geometry(
     shape: &mut Shape,
     inherited_placeholders: &HashMap<String, ShapeGeometry>,
@@ -3159,9 +3168,12 @@ fn inherit_shape_geometry(
             .then(|| inherited_placeholders.get(&format!("type:{}", shape.placeholder_type)))
             .flatten()
         });
-    let Some(geometry) = geometry else {
-        return;
-    };
+    if let Some(geometry) = geometry {
+        inherit_from(shape, geometry);
+    }
+}
+
+fn inherit_from(shape: &mut Shape, geometry: &ShapeGeometry) {
     if !shape.has_explicit_transform {
         shape.x = geometry.x;
         shape.y = geometry.y;
@@ -3190,6 +3202,9 @@ fn inherit_shape_geometry(
     shape.text_margin_right = shape.text_margin_right.or(right);
     shape.text_margin_top = shape.text_margin_top.or(top);
     shape.text_margin_bottom = shape.text_margin_bottom.or(bottom);
+    shape.centered_block = shape.centered_block.or(geometry.centered_block);
+    shape.no_wrap = shape.no_wrap.or(geometry.no_wrap);
+    shape.text_columns = shape.text_columns.or(geometry.text_columns);
     inherit_list_style(&mut shape.list_style, &geometry.list_style);
     let Some(look) = &geometry.look else {
         return;
@@ -3224,6 +3239,18 @@ fn text_margins(start: &quick_xml::events::BytesStart<'_>) -> [Option<f64>; 4] {
             .filter(|value| value.is_finite())
             .map(|value| value / EMU_PER_POINT)
     })
+}
+
+/// `wrap`, `anchorCtr`, `numCol` and `spcCol` of an `<a:bodyPr>`.
+fn read_text_flow(shape: &mut Shape, start: &quick_xml::events::BytesStart<'_>) {
+    shape.no_wrap = attribute(start, b"wrap").map(|wrap| wrap == "none");
+    let centered = attribute(start, b"anchorCtr");
+    shape.centered_block = centered.map(|value| is_true(Some(value)));
+    shape.text_columns = attribute(start, b"numCol").map(|columns| {
+        let columns = parse_i64(Some(columns), 1).clamp(1, 16) as usize;
+        let gap = parse_i64(attribute(start, b"spcCol"), 0).max(0);
+        (columns, gap as f64 / EMU_PER_POINT)
+    });
 }
 
 /// `<a:buSzPct>` as a share of the text's size, or `<a:buSzPts>`.
@@ -3374,9 +3401,11 @@ fn preset_dash(name: Option<&str>, width: f64) -> Vec<f64> {
     pattern.iter().map(|part| part * width.max(0.25)).collect()
 }
 
+/// The placeholders of a master, or those of a layout with what they take
+/// after its `master`.
 fn parse_placeholder_geometries(
     xml: &[u8],
-    inherited: &HashMap<String, ShapeGeometry>,
+    master: Option<&HashMap<String, ShapeGeometry>>,
     theme: &Theme,
     max_events: usize,
 ) -> Result<HashMap<String, ShapeGeometry>> {
@@ -3385,7 +3414,7 @@ fn parse_placeholder_geometries(
     let mut buffer = Vec::new();
     let mut stack = Vec::<String>::new();
     let mut current = None::<Shape>;
-    let mut result = inherited.clone();
+    let mut result = master.cloned().unwrap_or_default();
     let mut events = 0usize;
     loop {
         events += 1;
@@ -3419,7 +3448,10 @@ fn parse_placeholder_geometries(
                     && let Some(mut shape) = current.take()
                     && !shape.placeholder_key.is_empty()
                 {
-                    inherit_shape_geometry(&mut shape, inherited);
+                    let master_key = master_placeholder_key(&shape.placeholder_type);
+                    if let Some(geometry) = master.and_then(|master| master.get(&master_key)) {
+                        inherit_from(&mut shape, geometry);
+                    }
                     let (placeholder_key, placeholder_type) = (
                         shape.placeholder_key.clone(),
                         shape.placeholder_type.clone(),
@@ -3439,6 +3471,9 @@ fn parse_placeholder_geometries(
                             shape.text_margin_top,
                             shape.text_margin_bottom,
                         ],
+                        centered_block: shape.centered_block,
+                        no_wrap: shape.no_wrap,
+                        text_columns: shape.text_columns,
                         list_style: std::mem::take(&mut shape.list_style),
                         look: (shape.has_direct_fill
                             || shape.has_direct_line_paint
@@ -3455,7 +3490,12 @@ fn parse_placeholder_geometries(
                             .entry(format!("type:{placeholder_type}"))
                             .or_insert_with(|| geometry.clone());
                     }
-                    result.insert(placeholder_key, geometry);
+                    let key = if master.is_none() {
+                        master_key
+                    } else {
+                        placeholder_key
+                    };
+                    result.insert(key, geometry);
                 }
                 stack.pop();
             }
@@ -3520,6 +3560,7 @@ fn apply_placeholder_geometry_event(
             shape.text_margin_right = right;
             shape.text_margin_top = top;
             shape.text_margin_bottom = bottom;
+            read_text_flow(shape, start);
         }
         _ if stack.iter().any(|item| item == "lstStyle") => {
             apply_list_style_event(start, name, stack, &mut shape.list_style, theme);
@@ -4120,7 +4161,8 @@ fn append_shape(
         return Ok(());
     }
     let mut width = (text_width - left_inset - right_inset).max(6.0);
-    let columns = shape.text_columns.map(|(columns, gap)| {
+    let columns = shape.text_columns.filter(|(columns, _)| *columns > 1);
+    let columns = columns.map(|(columns, gap)| {
         #[allow(clippy::cast_precision_loss)]
         let count = columns as f64;
         width = ((width - gap * (count - 1.0)) / count).max(6.0);
@@ -4139,7 +4181,7 @@ fn append_shape(
         ));
     }
     let mut left = text_x + left_inset;
-    if shape.centered_block && columns.is_none() {
+    if shape.centered_block == Some(true) && columns.is_none() {
         left += text.gather() / 2.0;
     }
     let room = text_height - top_inset - bottom_inset;

@@ -102,15 +102,23 @@ struct Line {
 }
 
 impl Line {
-    /// How far below its top the baseline of the line sits, as a share of
-    /// its height. PowerPoint makes a line 1.2 times as high as its text
-    /// whatever the font, and divides that as the font divides its own
-    /// height; a wider spacing leaves a quarter of it below the baseline.
-    fn rise(&self, spacing: Option<TextSpacing>, style: &PptxTextStyle) -> f64 {
-        if let Some(TextSpacing::Percent(share)) = spacing
-            && share > 1.0 + 1e-6
-        {
-            return 0.75;
+    /// How far below its top the baseline of a line of this `height` sits.
+    /// PowerPoint makes a line 1.2 times as high as its text whatever the
+    /// font, and divides that as the font divides its own height. A wider
+    /// spacing leaves a quarter of it below the baseline; a closer one is
+    /// taken off the top.
+    fn rise(
+        &self,
+        height: f64,
+        spacing: Option<TextSpacing>,
+        style: &PptxTextStyle,
+    ) -> f64 {
+        let share = match spacing {
+            Some(TextSpacing::Percent(share)) => share,
+            _ => 1.0,
+        };
+        if share > 1.0 + 1e-6 {
+            return height * 0.75;
         }
         let runs = self.parts.iter().flat_map(|(_, runs)| runs);
         let (ascent, descent) = runs
@@ -120,7 +128,7 @@ impl Line {
             })
             .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
             .unwrap_or_else(|| reach_of(style.latin.as_deref().unwrap_or_default()));
-        ascent / (ascent + descent)
+        height - height / share * descent / (ascent + descent)
     }
 }
 
@@ -295,7 +303,7 @@ pub(super) fn lay_out_text(
         };
         let available = (width - margin_left).max(6.0);
         let mut lines = Wrapper::new(&runs, available, first_offset, margin_left, &paragraph.tabs)
-            .wrap(shape.no_wrap);
+            .wrap(shape.no_wrap == Some(true));
         if lines.len() > MAX_PPTX_PARAGRAPH_LINES {
             lines.truncate(MAX_PPTX_PARAGRAPH_LINES);
             result.truncated = true;
@@ -308,7 +316,7 @@ pub(super) fn lay_out_text(
             }
             let height = line_height(line.size);
             line.top = result.height;
-            line.baseline = line.top + height * line.rise(line_spacing, &style);
+            line.baseline = line.top + line.rise(height, line_spacing, &style);
             result.height += height;
         }
         let last_size = lines.last().map_or(style.font_size, |line| line.size);
