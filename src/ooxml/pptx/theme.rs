@@ -261,8 +261,8 @@ impl Theme {
 
     /// Takes over the colour mapping of the `element` in `xml`: a master's
     /// `clrMap`, or the `overrideClrMapping` of a layout or slide. Without
-    /// one the mapping stays as it is.
-    pub(super) fn map_colors(&mut self, xml: &[u8], element: &str) {
+    /// one the mapping stays as it is. Says whether there was one.
+    pub(super) fn map_colors(&mut self, xml: &[u8], element: &str) -> bool {
         let mut reader = Reader::from_reader(xml);
         let mut buffer = Vec::new();
         loop {
@@ -278,9 +278,9 @@ impl Theme {
                             self.color_map.insert(name.into(), target);
                         }
                     }
-                    return;
+                    return true;
                 }
-                Ok(Event::Eof) | Err(_) => return,
+                Ok(Event::Eof) | Err(_) => return false,
                 _ => buffer.clear(),
             }
         }

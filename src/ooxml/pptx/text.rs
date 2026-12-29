@@ -5,8 +5,8 @@
 use std::ops::{Deref, DerefMut};
 
 use super::{
-    BulletSize, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle, PresentationTextStyles,
-    Shape, TextSpacing, Theme, rectangle_path,
+    BulletSize, GradientFill, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle,
+    PresentationTextStyles, Shape, TextSpacing, Theme, rectangle_path,
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
@@ -23,6 +23,7 @@ const DEFAULT_TAB: f64 = 72.0;
 #[derive(Clone, Debug)]
 pub(super) struct Run {
     text: TextRun,
+    pub(super) gradient: GradientFill,
     /// `<a:latin>` and `<a:ea>`.
     pub(super) latin: Option<String>,
     pub(super) east_asian: Option<String>,
@@ -44,6 +45,7 @@ impl Default for Run {
                 fill: Paint::None,
                 ..TextRun::default()
             },
+            gradient: GradientFill::default(),
             latin: None,
             east_asian: None,
             bold: None,
@@ -358,11 +360,15 @@ fn style_run(
         latin.unwrap_or(&theme.minor_font),
         east_asian.unwrap_or(&theme.minor_east_asian_font),
     );
+    // In a box of size 1, until the run has its place on a line.
+    if let Some(paint) = source.gradient.clone().paint([0.0, 0.0, 1.0, 1.0]) {
+        run.fill = paint;
+    }
     if matches!(run.fill, Paint::None) {
         run.fill = style
             .fill
             .clone()
-            .unwrap_or_else(|| Paint::solid("#000000"));
+            .unwrap_or_else(|| Paint::solid(theme.color("tx1")));
     }
     run.bold = source.bold.unwrap_or(style.bold);
     run.italic = source.italic.unwrap_or(style.italic);
@@ -816,7 +822,12 @@ pub(super) fn draw_text(
                     baseline_shift: size * (1.0 - scale) * 0.38,
                     bold: paragraph.style.bold,
                     italic: paragraph.style.italic,
-                    fill: paragraph.bullet_fill.clone(),
+                    fill: {
+                        let mut fill = paragraph.bullet_fill.clone();
+                        let left = line_left + paragraph.indent + shift_x;
+                        place_gradient(&mut fill, [left, y - size, size, size]);
+                        fill
+                    },
                     ..TextRun::default()
                 };
                 let metrics = FontMetrics::of(&run.font_family);
@@ -868,7 +879,16 @@ pub(super) fn draw_text(
                 if runs.is_empty() && tabbed {
                     continue;
                 }
-                let mut runs = runs.into_iter().map(|run| run.run).collect::<Vec<_>>();
+                let mut at = start + offset + shift_x;
+                let mut runs = runs
+                    .into_iter()
+                    .map(|StyledRun { mut run, width, .. }| {
+                        let size = run.font_size;
+                        place_gradient(&mut run.fill, [at, y - size * 0.9, width, size * 1.15]);
+                        at += width;
+                        run
+                    })
+                    .collect::<Vec<_>>();
                 if frame.upright {
                     for run in &mut runs {
                         run.target_advance = None;
@@ -894,6 +914,25 @@ pub(super) fn draw_text(
                 }
             }
         }
+    }
+}
+
+/// Moves a gradient from a box of size 1 to the box of a run.
+fn place_gradient(paint: &mut Paint, [x, y, width, height]: [f64; 4]) {
+    match paint {
+        Paint::LinearGradient(gradient) => {
+            gradient.x1 = x + gradient.x1 * width;
+            gradient.x2 = x + gradient.x2 * width;
+            gradient.y1 = y + gradient.y1 * height;
+            gradient.y2 = y + gradient.y2 * height;
+        }
+        Paint::RadialGradient(gradient) => {
+            gradient.cx = x + gradient.cx * width;
+            gradient.cy = y + gradient.cy * height;
+            (gradient.fx, gradient.fy) = (gradient.cx, gradient.cy);
+            gradient.radius *= width.max(height);
+        }
+        _ => {}
     }
 }
 

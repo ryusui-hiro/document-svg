@@ -174,6 +174,8 @@ fn convert_package<R: Read + Seek>(
         let mut master_page = None::<Page>;
         let mut layout_page = None::<Page>;
         let mut inherited_placeholders = HashMap::new();
+        // The parts whose colours are read anew where a slide maps them.
+        let (mut slide_layout_xml, mut slide_master_xml) = (None, None);
         let mut text_styles = PresentationTextStyles::default();
         let mut slide_theme = theme.clone();
         if let Some(layout_part) =
@@ -234,6 +236,7 @@ fn convert_package<R: Read + Seek>(
                 )?;
                 remove_placeholder_nodes(&mut parsed_master);
                 master_page = Some(parsed_master);
+                slide_master_xml = Some(master_xml);
             }
             let mut layout_theme = slide_theme.clone();
             layout_theme.map_colors(&layout_xml, "overrideClrMapping");
@@ -260,8 +263,26 @@ fn convert_package<R: Read + Seek>(
             )?;
             remove_placeholder_nodes(&mut parsed_layout);
             layout_page = Some(parsed_layout);
+            slide_layout_xml = Some(layout_xml);
         }
-        slide_theme.map_colors(&slide_xml, "overrideClrMapping");
+        if slide_theme.map_colors(&slide_xml, "overrideClrMapping")
+            && let (Some(layout_xml), Some(master_xml)) = (slide_layout_xml, slide_master_xml)
+        {
+            text_styles =
+                parse_master_text_styles(&master_xml, &slide_theme, options.max_xml_events)?;
+            let master_placeholders = parse_placeholder_geometries(
+                &master_xml,
+                None,
+                &slide_theme,
+                options.max_xml_events,
+            )?;
+            inherited_placeholders = parse_placeholder_geometries(
+                &layout_xml,
+                Some(&master_placeholders),
+                &slide_theme,
+                options.max_xml_events,
+            )?;
+        }
         let mut frame_slots = Vec::new();
         let mut slide_page = parse_slide(
             &slide_xml,
@@ -673,10 +694,8 @@ struct Shape {
     vertical_anchor: String,
     /// `<a:bodyPr vert>`: `vert`, `vert270` or `eaVert` for vertical text.
     text_vertical: String,
-    gradient_stops: Vec<GradientStop>,
-    gradient_current_offset: Option<f64>,
-    gradient_angle: f64,
-    gradient_kind: String,
+    gradient: GradientFill,
+    line_gradient: GradientFill,
     group_transform: Option<Matrix>,
     outer_shadow: Option<ShapeShadow>,
     text_outer_shadow: Option<OuterShadow>,
@@ -728,6 +747,83 @@ struct ImageCrop {
     top: f64,
     right: f64,
     bottom: f64,
+}
+
+/// An `<a:gradFill>` as it is read.
+#[derive(Clone, Debug, Default)]
+struct GradientFill {
+    stops: Vec<GradientStop>,
+    /// Where the colour that is read next stands.
+    offset: Option<f64>,
+    angle: f64,
+    /// `linear`, or the `path` of a gradient that runs outwards.
+    kind: String,
+    /// The middle of `<a:fillToRect>`, as shares of the width and height.
+    center: Option<(f64, f64)>,
+}
+
+impl GradientFill {
+    /// The paint of the box at `x` and `y`; `None` without any colour.
+    fn paint(&mut self, [x, y, width, height]: [f64; 4]) -> Option<Paint> {
+        if self.stops.is_empty() {
+            return None;
+        }
+        let mut stops = std::mem::take(&mut self.stops);
+        stops.sort_by(|left, right| left.offset.total_cmp(&right.offset));
+        if stops.len() == 1 {
+            let mut second = stops[0].clone();
+            second.offset = 1.0;
+            stops.push(second);
+        }
+        if matches!(self.kind.as_str(), "circle" | "rect" | "shape") {
+            let (across, down) = self.center.unwrap_or((0.5, 0.5));
+            let (cx, cy) = (x + width * across, y + height * down);
+            let reach = (
+                width * across.max(1.0 - across),
+                height * down.max(1.0 - down),
+            );
+            // A circle ends in the farthest corner, a rectangle at the sides.
+            let radius = if self.kind == "circle" {
+                reach.0.hypot(reach.1)
+            } else {
+                reach.0.max(reach.1)
+            };
+            return Some(Paint::RadialGradient(Box::new(RadialGradient {
+                fx: cx,
+                fy: cy,
+                fr: 0.0,
+                cx,
+                cy,
+                radius,
+                transform: IDENTITY,
+                stops,
+            })));
+        }
+        let (down, across) = self.angle.to_radians().sin_cos();
+        let half = across.abs() * width / 2.0 + down.abs() * height / 2.0;
+        let (center_x, center_y) = (x + width / 2.0, y + height / 2.0);
+        Some(Paint::LinearGradient(Box::new(LinearGradient {
+            x1: center_x - across * half,
+            y1: center_y - down * half,
+            x2: center_x + across * half,
+            y2: center_y + down * half,
+            stops,
+        })))
+    }
+}
+
+/// The gradient that the event at hand is a part of.
+fn active_gradient<'a>(
+    shape: Option<&'a mut Shape>,
+    run: Option<&'a mut Run>,
+    target: PaintTarget,
+) -> Option<&'a mut GradientFill> {
+    match target {
+        PaintTarget::ShapeFill => shape.map(|shape| &mut shape.gradient),
+        PaintTarget::ShapeStroke => shape.map(|shape| &mut shape.line_gradient),
+        PaintTarget::Text => run.map(|run| &mut run.gradient),
+        PaintTarget::TextOutline => None,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1510,7 +1606,7 @@ fn parse_slide(
                     }
                     "gradFill" => {
                         if let Some(shape) = shape.as_mut() {
-                            shape.gradient_current_offset = None;
+                            shape.gradient.offset = None;
                         }
                     }
                     "sp" | "pic" | "cxnSp" => {
@@ -1722,9 +1818,7 @@ fn take_group_fill(shape: &mut Shape, groups: &[GroupTransform]) {
         return;
     };
     shape.fill = group.fill.clone();
-    shape.gradient_stops.clone_from(&group.gradient_stops);
-    shape.gradient_angle = group.gradient_angle;
-    shape.gradient_kind.clone_from(&group.gradient_kind);
+    shape.gradient.clone_from(&group.gradient);
     shape.pattern_fill.clone_from(&group.pattern_fill);
 }
 
@@ -2271,7 +2365,7 @@ fn apply_start(
                 shape.stroke.line_join = LineJoin::Bevel;
             }
         }
-        "pattFill" => {
+        "pattFill" if target == PaintTarget::ShapeFill => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.pattern_fill = Some(DrawingPatternFill::new(
                     attribute(start, b"prst").unwrap_or_default(),
@@ -2279,20 +2373,28 @@ fn apply_start(
             }
         }
         "gs" if stack.iter().any(|item| item == "gradFill") => {
-            if let Some(shape) = shape.as_deref_mut() {
-                shape.gradient_current_offset =
-                    Some(parse_i64(attribute(start, b"pos"), 0) as f64 / 100_000.0);
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                gradient.offset = Some(parse_i64(attribute(start, b"pos"), 0) as f64 / 100_000.0);
             }
         }
         "lin" if stack.iter().any(|item| item == "gradFill") => {
-            if let Some(shape) = shape.as_deref_mut() {
-                shape.gradient_angle = parse_i64(attribute(start, b"ang"), 0) as f64 / 60_000.0;
-                shape.gradient_kind = "linear".into();
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                gradient.angle = parse_i64(attribute(start, b"ang"), 0) as f64 / 60_000.0;
+                gradient.kind = "linear".into();
             }
         }
         "path" if stack.iter().any(|item| item == "gradFill") => {
-            if let Some(shape) = shape.as_deref_mut() {
-                shape.gradient_kind = attribute(start, b"path").unwrap_or_else(|| "circle".into());
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                gradient.kind = attribute(start, b"path").unwrap_or_else(|| "circle".into());
+            }
+        }
+        "fillToRect" if stack.iter().any(|item| item == "gradFill") => {
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                let [left, top, right, bottom] = [&b"l"[..], b"t", b"r", b"b"].map(|side| {
+                    (parse_i64(attribute(start, side), 0) as f64 / 100_000.0).clamp(0.0, 1.0)
+                });
+                let middle = |low: f64, high: f64| ((low + 1.0 - high) / 2.0).clamp(0.0, 1.0);
+                gradient.center = Some((middle(left, right), middle(top, bottom)));
             }
         }
         "alpha"
@@ -2309,8 +2411,8 @@ fn apply_start(
             }
         }
         "alpha" if stack.iter().any(|item| item == "gradFill") => {
-            if let Some(shape) = shape.as_deref_mut()
-                && let Some(stop) = shape.gradient_stops.last_mut()
+            if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target)
+                && let Some(stop) = gradient.stops.last_mut()
             {
                 stop.opacity = parse_i64(attribute(start, b"val"), 100_000) as f64 / 100_000.0;
             }
@@ -2501,7 +2603,10 @@ fn apply_start(
                 return;
             };
             if stack.iter().any(|item| item == "gradFill") {
-                append_gradient_stop(shape.as_deref_mut(), color.clone());
+                append_gradient_stop(
+                    active_gradient(shape.as_deref_mut(), current_run, target),
+                    color.clone(),
+                );
             } else {
                 apply_color(shape.as_deref_mut(), current_run, target, color.clone());
             }
@@ -2515,7 +2620,7 @@ fn apply_start(
                     PaintTarget::ShapeStroke => shape.stroke.paint = Paint::None,
                     PaintTarget::ShapeFill => {
                         shape.fill = Paint::None;
-                        shape.gradient_stops.clear();
+                        shape.gradient.stops.clear();
                     }
                     PaintTarget::Text | PaintTarget::TextOutline => {}
                 }
@@ -2862,59 +2967,110 @@ fn push_custom_geometry_command(shape: Option<&mut Shape>, command: CustomGeomet
     }
 }
 
-fn append_gradient_stop(shape: Option<&mut Shape>, color: String) {
-    let Some(shape) = shape else {
+fn append_gradient_stop(gradient: Option<&mut GradientFill>, color: String) {
+    let Some(gradient) = gradient else {
         return;
     };
-    shape.gradient_stops.push(GradientStop {
-        offset: shape.gradient_current_offset.unwrap_or(0.0).clamp(0.0, 1.0),
+    gradient.stops.push(GradientStop {
+        offset: gradient.offset.unwrap_or(0.0).clamp(0.0, 1.0),
         color,
         opacity: 1.0,
     });
 }
 
 fn finalize_shape_gradient(shape: &mut Shape) {
-    if shape.gradient_stops.is_empty() {
-        return;
+    let bounds = [shape.x, shape.y, shape.width, shape.height];
+    if let Some(paint) = shape.gradient.paint(bounds) {
+        shape.fill = paint;
     }
-    shape.gradient_stops.sort_by(|left, right| {
-        left.offset
-            .partial_cmp(&right.offset)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    if shape.gradient_stops.len() == 1 {
-        let mut second = shape.gradient_stops[0].clone();
-        second.offset = 1.0;
-        shape.gradient_stops.push(second);
+    if let Some(paint) = shape.line_gradient.paint(bounds) {
+        shape.stroke.paint = paint;
     }
-    let stops = std::mem::take(&mut shape.gradient_stops);
-    if shape.gradient_kind == "circle" || shape.gradient_kind == "rect" {
-        shape.fill = Paint::RadialGradient(Box::new(RadialGradient {
-            fx: shape.x + shape.width / 2.0,
-            fy: shape.y + shape.height / 2.0,
-            fr: 0.0,
-            cx: shape.x + shape.width / 2.0,
-            cy: shape.y + shape.height / 2.0,
-            radius: shape.width.max(shape.height) / 2.0,
-            transform: IDENTITY,
-            stops,
-        }));
-        return;
+}
+
+/// The preset patterns: rows of eight dots, of which the set ones have the
+/// foreground colour. They are the hatches of Windows, in which PowerPoint
+/// prints them with three quarters of a point to a dot.
+const PATTERNS: &[(&str, u64)] = &[
+    ("pct5", 0x8000_0000_0800_0000),
+    ("pct10", 0x8000_0800_8000_0800),
+    ("pct20", 0x8800_2200_8800_2200),
+    ("pct25", 0x8822_8822_8822_8822),
+    ("pct30", 0xaa44_aa11_aa44_aa11),
+    ("pct40", 0xaa55_aa51_aa55_aa15),
+    ("pct50", 0xaa55_aa55_aa55_aa55),
+    ("pct60", 0xee55_bb55_ee55_bb55),
+    ("pct70", 0x77dd_77dd_77dd_77dd),
+    ("pct75", 0x77ff_ddff_77ff_ddff),
+    ("pct80", 0xefff_feff_efff_feff),
+    ("pct90", 0xffff_fff7_ffff_ff7f),
+    ("horz", 0xff00_0000_0000_0000),
+    ("vert", 0x8080_8080_8080_8080),
+    ("ltHorz", 0xff00_0000_ff00_0000),
+    ("ltVert", 0x8888_8888_8888_8888),
+    ("dkHorz", 0xffff_0000_ffff_0000),
+    ("dkVert", 0xcccc_cccc_cccc_cccc),
+    ("narHorz", 0xff00_ff00_ff00_ff00),
+    ("narVert", 0xaaaa_aaaa_aaaa_aaaa),
+    ("dashHorz", 0xf000_0000_0f00_0000),
+    ("dashVert", 0x8080_8080_0808_0808),
+    ("cross", 0xff80_8080_8080_8080),
+    ("dnDiag", 0x8040_2010_0804_0201),
+    ("upDiag", 0x0102_0408_1020_4080),
+    ("ltDnDiag", 0x8844_2211_8844_2211),
+    ("ltUpDiag", 0x1122_4488_1122_4488),
+    ("dkDnDiag", 0xcc66_3399_cc66_3399),
+    ("dkUpDiag", 0x3366_cc99_3366_cc99),
+    ("wdDnDiag", 0xc1e0_7038_1c0e_0783),
+    ("wdUpDiag", 0xc183_070e_1c38_70e0),
+    ("dashDnDiag", 0x0000_8844_2211_0000),
+    ("dashUpDiag", 0x0000_1122_4488_0000),
+    ("diagCross", 0x8142_2418_1824_4281),
+    ("smCheck", 0x9966_6699_9966_6699),
+    ("lgCheck", 0xf0f0_f0f0_0f0f_0f0f),
+    ("smGrid", 0xff88_8888_ff88_8888),
+    ("lgGrid", 0xff80_8080_8080_8080),
+    ("dotGrid", 0xaa00_8000_8000_8000),
+    ("smConfetti", 0x8008_4002_1001_2004),
+    ("lgConfetti", 0xb130_031b_d8c0_0c8d),
+    ("horzBrick", 0xff80_8080_ff08_0808),
+    ("diagBrick", 0x0102_0408_1824_4281),
+    ("solidDmnd", 0x1038_7cfe_7c38_1000),
+    ("openDmnd", 0x8244_2810_2844_8201),
+    ("dotDmnd", 0x8000_2200_0800_2200),
+    ("plaid", 0xaa55_aa55_f0f0_f0f0),
+    ("sphere", 0x7789_8f8f_7798_f8f8),
+    ("weave", 0x8854_2245_8814_2251),
+    ("divot", 0x0010_0810_0080_0180),
+    ("shingle", 0x0384_4830_0c02_0101),
+    ("wave", 0x0018_a403_0018_a403),
+    ("trellis", 0xff66_ff99_ff66_ff99),
+    ("zigZag", 0x8142_2418_8142_2418),
+];
+
+/// The size of a dot of a preset pattern.
+const PATTERN_DOT: f64 = 0.75;
+
+/// The outline of the set dots of a pattern, row by row.
+fn pattern_dots(rows: u64) -> String {
+    let mut d = String::new();
+    for (y, row) in rows.to_be_bytes().into_iter().enumerate() {
+        let mut x = 0u32;
+        while x < 8 {
+            let rest = row << x;
+            let gap = rest.leading_zeros();
+            if gap >= 8 - x {
+                break;
+            }
+            let length = (rest << gap).leading_ones();
+            x += gap;
+            let [left, top] = [f64::from(x), y as f64].map(|at| at * PATTERN_DOT);
+            let (right, bottom) = (left + f64::from(length) * PATTERN_DOT, top + PATTERN_DOT);
+            d.push_str(&format!("M {left} {top} H {right} V {bottom} H {left} Z "));
+            x += length;
+        }
     }
-    let radians = shape.gradient_angle * PI / 180.0;
-    let direction_x = radians.cos();
-    let direction_y = radians.sin();
-    let half_length =
-        direction_x.abs() * shape.width / 2.0 + direction_y.abs() * shape.height / 2.0;
-    let center_x = shape.x + shape.width / 2.0;
-    let center_y = shape.y + shape.height / 2.0;
-    shape.fill = Paint::LinearGradient(Box::new(LinearGradient {
-        x1: center_x - direction_x * half_length,
-        y1: center_y - direction_y * half_length,
-        x2: center_x + direction_x * half_length,
-        y2: center_y + direction_y * half_length,
-        stops,
-    }));
+    d
 }
 
 fn finalize_shape_pattern(page: &mut Page, shape: &mut Shape, id_namespace: &str) {
@@ -2935,137 +3091,26 @@ fn finalize_shape_pattern(page: &mut Page, shape: &mut Shape, id_namespace: &str
         color: pattern.background.color,
         opacity: pattern.background.opacity.clamp(0.0, 1.0),
     };
-    let (width, height, mut nodes) = match pattern.preset.as_str() {
-        "pct5" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 8 V 8 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_fill_node(
-                &pattern_id,
-                2,
-                "M 0 0 H 1.8 V 1.8 H 0 Z".into(),
-                foreground,
-            ));
-            (8.0, 8.0, nodes)
-        }
-        "pct90" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 8 V 8 H 0 Z".into(),
-                foreground,
-            )];
-            nodes.push(pattern_fill_node(
-                &pattern_id,
-                2,
-                "M 0 0 H 2.53 V 2.53 H 0 Z".into(),
-                background,
-            ));
-            (8.0, 8.0, nodes)
-        }
-        "narHorz" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 2 V 2 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_fill_node(
-                &pattern_id,
-                2,
-                "M 0 0 H 2 V 0.4 H 0 Z".into(),
-                foreground,
-            ));
-            (2.0, 2.0, nodes)
-        }
-        "narVert" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 1.5 V 1.5 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_fill_node(
-                &pattern_id,
-                2,
-                "M 0 0 H 0.3 V 1.5 H 0 Z".into(),
-                foreground,
-            ));
-            (1.5, 1.5, nodes)
-        }
-        "wdUpDiag" | "dkUpDiag" => {
-            let tile = if pattern.preset == "dkUpDiag" {
-                8.0
-            } else {
-                12.0
-            };
-            let stroke_width = if pattern.preset == "dkUpDiag" {
-                3.0
-            } else {
-                2.0
-            };
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                format!("M 0 0 H {tile} V {tile} H 0 Z"),
-                background,
-            )];
-            nodes.push(pattern_stroke_node(
-                &pattern_id,
-                2,
-                format!(
-                    "M -2 {tile} L {tile} -2 M 0 {} L {} 0",
-                    tile + 2.0,
-                    tile + 2.0
-                ),
-                foreground,
-                stroke_width,
-            ));
-            (tile, tile, nodes)
-        }
-        "wdDnDiag" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 12 V 12 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_stroke_node(
-                &pattern_id,
-                2,
-                "M -2 0 L 12 14 M 0 -2 L 14 12".into(),
-                foreground,
-                2.0,
-            ));
-            (12.0, 12.0, nodes)
-        }
-        "openDmnd" => {
-            let mut nodes = vec![pattern_fill_node(
-                &pattern_id,
-                1,
-                "M 0 0 H 12 V 12 H 0 Z".into(),
-                background,
-            )];
-            nodes.push(pattern_stroke_node(
-                &pattern_id,
-                2,
-                "M 0 6 L 6 0 L 12 6 L 6 12 Z".into(),
-                foreground,
-                1.0,
-            ));
-            (12.0, 12.0, nodes)
-        }
-        unsupported => {
-            page.warn(format!(
-                "PPTX pattern preset {unsupported} is approximated by its background color"
-            ));
-            shape.fill = background;
-            return;
-        }
+    let known = PATTERNS.iter().find(|(name, _)| *name == pattern.preset);
+    let Some((_, rows)) = known else {
+        page.warn(format!(
+            "PPTX pattern preset {} is approximated by its background color",
+            pattern.preset
+        ));
+        shape.fill = background;
+        return;
     };
+    let size = 8.0 * PATTERN_DOT;
+    let mut nodes = vec![
+        pattern_fill_node(
+            &pattern_id,
+            1,
+            format!("M 0 0 H {size} V {size} H 0 Z"),
+            background,
+        ),
+        pattern_fill_node(&pattern_id, 2, pattern_dots(*rows), foreground),
+    ];
+    let (width, height) = (size, size);
     for node in &mut nodes {
         match node {
             Node::Path { meta, .. }
@@ -3102,27 +3147,6 @@ fn pattern_fill_node(id: &str, index: usize, d: String, fill: Paint) -> Node {
         clip_id: None,
         meta: SourceMeta {
             kind: "drawingml-pattern-cell".into(),
-            ..SourceMeta::default()
-        },
-    }
-}
-
-fn pattern_stroke_node(id: &str, index: usize, d: String, paint: Paint, width: f64) -> Node {
-    Node::Path {
-        id: format!("{id}-line-{index}"),
-        d,
-        fill_rule: "nonzero".into(),
-        fill: Paint::None,
-        stroke: Stroke {
-            paint,
-            width,
-            miter_limit: 10.0,
-            ..Stroke::default()
-        },
-        transform: IDENTITY,
-        clip_id: None,
-        meta: SourceMeta {
-            kind: "drawingml-pattern-line".into(),
             ..SourceMeta::default()
         },
     }
@@ -3212,14 +3236,13 @@ fn inherit_from(shape: &mut Shape, geometry: &ShapeGeometry) {
     if look.has_direct_fill && !shape.has_direct_fill {
         shape.has_direct_fill = true;
         shape.fill = look.fill.clone();
-        shape.gradient_stops.clone_from(&look.gradient_stops);
-        shape.gradient_angle = look.gradient_angle;
-        shape.gradient_kind.clone_from(&look.gradient_kind);
+        shape.gradient.clone_from(&look.gradient);
         shape.pattern_fill.clone_from(&look.pattern_fill);
     }
     if look.has_direct_line_paint && !shape.has_direct_line_paint {
         shape.has_direct_line_paint = true;
         shape.stroke.paint = look.stroke.paint.clone();
+        shape.line_gradient.clone_from(&look.line_gradient);
     }
     if look.has_direct_line_width && !shape.has_direct_line_width {
         shape.has_direct_line_width = true;
