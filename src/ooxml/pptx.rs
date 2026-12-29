@@ -878,6 +878,8 @@ struct GradientFill {
     /// Where the colour that is read next stands.
     offset: Option<f64>,
     angle: f64,
+    /// `scaled="1"`: the angle is that of a square stretched to the shape.
+    scaled: bool,
     /// `linear`, or the `path` of a gradient that runs outwards.
     kind: String,
     /// The middle of `<a:fillToRect>`, as shares of the width and height.
@@ -921,7 +923,12 @@ impl GradientFill {
                 stops,
             })));
         }
-        let (down, across) = self.angle.to_radians().sin_cos();
+        let (mut down, mut across) = self.angle.to_radians().sin_cos();
+        if self.scaled && width > 0.0 && height > 0.0 {
+            (down, across) = (down * width, across * height);
+            let length = down.hypot(across);
+            (down, across) = (down / length, across / length);
+        }
         let half = across.abs() * width / 2.0 + down.abs() * height / 2.0;
         let (center_x, center_y) = (x + width / 2.0, y + height / 2.0);
         Some(Paint::LinearGradient(Box::new(LinearGradient {
@@ -1095,6 +1102,8 @@ struct ShapeGeometry {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct LevelOverride {
     alignment: Option<TextAnchor>,
+    spread: Option<Spread>,
+    tabs: TabStops,
     margin_left: Option<f64>,
     bullet: Option<Bullet>,
     font_size: Option<f64>,
@@ -1117,7 +1126,9 @@ impl LevelOverride {
     fn inherit(&mut self, base: &LevelOverride) {
         if self.alignment.is_none() {
             self.alignment = base.alignment;
+            self.spread = base.spread;
         }
+        self.tabs.inherit(&base.tabs);
         if self.margin_left.is_none() {
             self.margin_left = base.margin_left;
         }
@@ -1163,7 +1174,11 @@ impl LevelOverride {
     fn apply_to(&self, style: &mut PptxTextStyle) {
         if self.alignment.is_some() {
             style.alignment = self.alignment;
+            style.spread = self.spread;
         }
+        let mut tabs = self.tabs.clone();
+        tabs.inherit(&style.tabs);
+        style.tabs = tabs;
         if let Some(margin_left) = self.margin_left {
             style.margin_left = margin_left;
         }
@@ -1228,10 +1243,8 @@ enum ShapeKind {
 struct Paragraph {
     runs: Vec<Run>,
     alignment: Option<TextAnchor>,
-    /// `algn="dist"`: the characters spread over the whole line.
-    distributed: bool,
-    /// The `<a:tabLst>`, in points from the edge of the text.
-    tabs: Vec<f64>,
+    spread: Option<Spread>,
+    tabs: TabStops,
     level: usize,
     /// `<a:buChar>`, `<a:buAutoNum>` or `<a:buNone>` written on the paragraph
     /// itself, which overrides whatever the master's text style for this
@@ -1252,6 +1265,61 @@ struct Paragraph {
     spacing: ParagraphSpacing,
     /// `<a:endParaRPr sz>`: the size an empty paragraph's line is set in.
     end_font_size: Option<f64>,
+}
+
+/// How the text of a line is spread over its width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spread {
+    /// `algn="just"`: the lines that run on into the next one are filled.
+    Justified,
+    /// `algn="dist"`: every line is filled, between all its characters.
+    Distributed,
+}
+
+impl Spread {
+    fn read(start: &quick_xml::events::BytesStart<'_>) -> Option<Self> {
+        match attribute(start, b"algn").as_deref() {
+            Some("just" | "justLow") => Some(Self::Justified),
+            Some("dist" | "thaiDist") => Some(Self::Distributed),
+            _ => None,
+        }
+    }
+}
+
+/// `<a:tabLst>` and `defTabSz`, in points from the edge of the text.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct TabStops {
+    stops: Option<Vec<(f64, TextAnchor)>>,
+    /// The distance of the stops after the last one of the list.
+    every: Option<f64>,
+}
+
+impl TabStops {
+    fn read_every(&mut self, start: &quick_xml::events::BytesStart<'_>) {
+        if let Some(size) = attribute(start, b"defTabSz") {
+            self.every = Some(parse_i64(Some(size), 914_400).max(0) as f64 / EMU_PER_POINT);
+        }
+    }
+
+    fn push(&mut self, start: &quick_xml::events::BytesStart<'_>) {
+        let stops = self.stops.get_or_insert_default();
+        if stops.len() < MAX_TAB_STOPS {
+            let anchor = match attribute(start, b"algn").as_deref() {
+                Some("ctr") => TextAnchor::Middle,
+                Some("r" | "dec") => TextAnchor::End,
+                _ => TextAnchor::Start,
+            };
+            let position = parse_i64(attribute(start, b"pos"), 0) as f64 / EMU_PER_POINT;
+            stops.push((position, anchor));
+        }
+    }
+
+    fn inherit(&mut self, base: &Self) {
+        if self.stops.is_none() {
+            self.stops.clone_from(&base.stops);
+        }
+        self.every = self.every.or(base.every);
+    }
 }
 
 /// How tall a single-spaced line is, as a fraction of the font size.
@@ -1327,6 +1395,8 @@ struct PptxTextStyle {
     capitals: Option<String>,
     fill: Option<Paint>,
     alignment: Option<TextAnchor>,
+    spread: Option<Spread>,
+    tabs: TabStops,
     margin_left: f64,
     /// `indent`: the first line's offset from `margin_left`.
     indent: f64,
@@ -2524,6 +2594,7 @@ fn apply_start(
         }
         "lin" if stack.iter().any(|item| item == "gradFill") => {
             if let Some(gradient) = active_gradient(shape.as_deref_mut(), current_run, target) {
+                gradient.scaled = is_true(attribute(start, b"scaled"));
                 gradient.angle = parse_i64(attribute(start, b"ang"), 0) as f64 / 60_000.0;
                 gradient.kind = "linear".into();
             }
@@ -2890,10 +2961,8 @@ fn apply_start(
                         "r" => TextAnchor::End,
                         _ => TextAnchor::Start,
                     });
-                paragraph.distributed = matches!(
-                    attribute(start, b"algn").as_deref(),
-                    Some("dist" | "thaiDist")
-                );
+                paragraph.spread = Spread::read(start);
+                paragraph.tabs.read_every(start);
                 paragraph.margin_left = attribute(start, b"marL")
                     .and_then(|value| value.parse::<f64>().ok())
                     .map(|value| value / EMU_PER_POINT);
@@ -2915,11 +2984,8 @@ fn apply_start(
             }
         }
         "tab" if parent == "tabLst" => {
-            if let Some(paragraph) = current_paragraph
-                && paragraph.tabs.len() < MAX_TAB_STOPS
-            {
-                let position = parse_i64(attribute(start, b"pos"), 0) as f64;
-                paragraph.tabs.push(position / EMU_PER_POINT);
+            if let Some(paragraph) = current_paragraph {
+                paragraph.tabs.push(start);
             }
         }
         "buFont" if stack.iter().any(|item| item == "pPr") => {
@@ -3504,7 +3570,9 @@ fn apply_list_style_event(
                 "r" => TextAnchor::End,
                 _ => TextAnchor::Start,
             });
+            style.spread = Spread::read(start);
         }
+        style.tabs.read_every(start);
         if let Some(margin_left) = attribute(start, b"marL") {
             style.margin_left = Some(parse_i64(Some(margin_left), 0) as f64 / EMU_PER_POINT);
         }
@@ -3521,6 +3589,7 @@ fn apply_list_style_event(
         return;
     }
     match name {
+        "tab" => style.tabs.push(start),
         "latin" => style.latin = run_typeface(name, start, theme).or(style.latin.take()),
         "ea" => style.east_asian = run_typeface(name, start, theme).or(style.east_asian.take()),
         "buFont" => style.bullet_font = attribute(start, b"typeface"),

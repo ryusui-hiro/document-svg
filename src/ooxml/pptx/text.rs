@@ -6,7 +6,7 @@ use std::ops::{Deref, DerefMut};
 
 use super::{
     BulletSize, GradientFill, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle,
-    PresentationTextStyles, Shape, TextSpacing, Theme, rectangle_path,
+    PresentationTextStyles, Shape, Spread, TabStops, TextSpacing, Theme, rectangle_path,
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
@@ -100,6 +100,8 @@ pub(super) struct CellText {
 struct Line {
     parts: Vec<(f64, Vec<StyledRun>)>,
     width: f64,
+    /// The text runs on into the next line.
+    runs_on: bool,
     /// The size of its largest text, or of the break that ends it empty.
     size: f64,
     top: f64,
@@ -142,7 +144,7 @@ struct StyledRun {
 struct LaidOutParagraph {
     index: usize,
     anchor: TextAnchor,
-    distributed: bool,
+    spread: Option<Spread>,
     margin_left: f64,
     /// Where the first line starts, from `margin_left`.
     first_offset: f64,
@@ -302,7 +304,9 @@ pub(super) fn lay_out_text(
             0.0
         };
         let available = (width - margin_left).max(6.0);
-        let mut lines = Wrapper::new(&runs, available, first_offset, margin_left, &paragraph.tabs)
+        let mut tabs = paragraph.tabs.clone();
+        tabs.inherit(&style.tabs);
+        let mut lines = Wrapper::new(&runs, available, first_offset, margin_left, &tabs)
             .wrap(shape.no_wrap == Some(true));
         if lines.len() > MAX_PPTX_PARAGRAPH_LINES {
             lines.truncate(MAX_PPTX_PARAGRAPH_LINES);
@@ -330,7 +334,10 @@ pub(super) fn lay_out_text(
         result.paragraphs.push(LaidOutParagraph {
             index,
             anchor,
-            distributed: paragraph.distributed,
+            spread: match paragraph.alignment {
+                Some(_) => paragraph.spread,
+                None => style.spread,
+            },
             margin_left,
             first_offset,
             indent,
@@ -519,8 +526,12 @@ struct Wrapper<'a> {
     metrics: Vec<FontMetrics>,
     width: f64,
     margin_left: f64,
-    tabs: &'a [f64],
+    tabs: &'a TabStops,
+    /// The stop the text after the last tab ends at, or has its middle at.
+    open_stop: Option<(f64, TextAnchor)>,
     lines: Vec<Vec<(f64, Vec<Glyph>)>>,
+    /// The lines that end with a line break.
+    broken: Vec<usize>,
     sizes: Vec<f64>,
     /// Where the next glyph goes, from the paragraph's margin.
     position: f64,
@@ -536,7 +547,7 @@ impl<'a> Wrapper<'a> {
         width: f64,
         first_offset: f64,
         margin_left: f64,
-        tabs: &'a [f64],
+        tabs: &'a TabStops,
     ) -> Self {
         Self {
             runs,
@@ -547,7 +558,9 @@ impl<'a> Wrapper<'a> {
             width,
             margin_left,
             tabs,
+            open_stop: None,
             lines: vec![vec![(0.0, Vec::new())]],
+            broken: Vec::new(),
             sizes: vec![0.0],
             position: first_offset,
             hard_start: true,
@@ -576,6 +589,7 @@ impl<'a> Wrapper<'a> {
                         if let Some(size) = self.sizes.last_mut() {
                             *size = size.max(source.run.font_size);
                         }
+                        self.broken.push(self.lines.len() - 1);
                         self.new_line();
                         self.hard_start = true;
                     }
@@ -601,10 +615,25 @@ impl<'a> Wrapper<'a> {
             }
         }
         self.place_word(&mut word);
+        self.settle_tab();
         self.finish(first_offset)
     }
 
+    /// Moves the text after a tab so that it ends at its stop.
+    fn settle_tab(&mut self) {
+        let Some((stop, anchor)) = self.open_stop.take() else {
+            return;
+        };
+        if let Some((start, glyphs)) = self.lines.last_mut().and_then(|line| line.last_mut()) {
+            let width = glyphs.iter().map(|glyph| glyph.width).sum::<f64>();
+            let share = if anchor == TextAnchor::End { 1.0 } else { 0.5 };
+            *start = start.max(stop - width * share);
+            self.position = *start + width;
+        }
+    }
+
     fn new_line(&mut self) {
+        self.settle_tab();
         self.lines.push(vec![(0.0, Vec::new())]);
         self.sizes.push(0.0);
         self.position = 0.0;
@@ -638,18 +667,31 @@ impl<'a> Wrapper<'a> {
     }
 
     fn place_tab(&mut self) {
+        self.settle_tab();
         // Stops are measured from the edge of the text, not of the paragraph.
         let from = self.position + self.margin_left;
-        let stop = self
+        let every = self.tabs.every.unwrap_or(DEFAULT_TAB);
+        let (stop, anchor) = self
             .tabs
+            .stops
             .iter()
+            .flatten()
             .copied()
-            .filter(|stop| *stop > from + 0.5)
-            .fold(None, |nearest: Option<f64>, stop| {
-                Some(nearest.map_or(stop, |nearest| nearest.min(stop)))
-            })
-            .unwrap_or_else(|| ((from + 0.5) / DEFAULT_TAB).floor() * DEFAULT_TAB + DEFAULT_TAB);
-        self.position = stop - self.margin_left;
+            .filter(|(stop, _)| *stop > from + 0.5)
+            .min_by(|(one, _), (other, _)| one.total_cmp(other))
+            .unwrap_or_else(|| {
+                let next = if every > 0.0 {
+                    ((from + 0.5) / every).floor() * every + every
+                } else {
+                    from
+                };
+                (next, TextAnchor::Start)
+            });
+        if anchor == TextAnchor::Start {
+            self.position = stop - self.margin_left;
+        } else {
+            self.open_stop = Some((stop - self.margin_left, anchor));
+        }
         let start = self.position;
         if let Some(line) = self.lines.last_mut() {
             line.push((start, Vec::new()));
@@ -708,7 +750,8 @@ impl<'a> Wrapper<'a> {
 
     fn finish(self, first_offset: f64) -> Vec<Line> {
         let fallback = self.runs.last().map_or(1.0, |run| run.run.font_size);
-        let mut lines = Vec::with_capacity(self.lines.len());
+        let count = self.lines.len();
+        let mut lines = Vec::with_capacity(count);
         for (index, (parts, size)) in self.lines.into_iter().zip(self.sizes).enumerate() {
             let origin = if index == 0 { first_offset } else { 0.0 };
             let mut end = 0.0f64;
@@ -751,6 +794,7 @@ impl<'a> Wrapper<'a> {
             lines.push(Line {
                 parts,
                 width: end,
+                runs_on: index + 1 < count && !self.broken.contains(&index),
                 size: if size > 0.0 { size } else { fallback.max(1.0) },
                 top: 0.0,
                 baseline: 0.0,
@@ -921,11 +965,13 @@ pub(super) fn draw_text(
                 }
                 let (x, anchor) = if tabbed {
                     (start + offset, TextAnchor::Start)
-                } else if paragraph.distributed {
-                    let left = left + if first { paragraph.first_offset } else { 0.0 };
+                } else if let Some(spread) = paragraph
+                    .spread
+                    .filter(|spread| *spread == Spread::Distributed || line.runs_on)
+                {
                     let right = frame.left + text.width;
-                    distribute(&mut runs, left + shift_x, right + shift_x);
-                    (left, TextAnchor::Start)
+                    distribute(&mut runs, line_left + shift_x, right + shift_x, spread);
+                    (line_left, TextAnchor::Start)
                 } else {
                     (x, paragraph.anchor)
                 };
@@ -963,7 +1009,10 @@ fn place_gradient(paint: &mut Paint, [x, y, width, height]: [f64; 4]) {
 
 /// `algn="dist"`: spreads the characters of a line over its whole width, as
 /// Japanese forms do with names in a column.
-fn distribute(runs: &mut [TextRun], left: f64, right: f64) {
+///
+/// `algn="just"` widens only the spaces, and the joints between characters of
+/// scripts that are written without them.
+fn distribute(runs: &mut [TextRun], left: f64, right: f64, spread: Spread) {
     let advances = runs
         .iter()
         .map(|run| {
@@ -974,13 +1023,23 @@ fn distribute(runs: &mut [TextRun], left: f64, right: f64) {
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let count = advances.iter().map(Vec::len).sum::<usize>();
+    let mut characters = runs.iter().flat_map(|run| run.text.chars()).peekable();
+    let mut joints = Vec::new();
+    while let Some(character) = characters.next() {
+        joints.push(match characters.peek() {
+            None => false,
+            Some(_) if spread == Spread::Distributed => true,
+            Some(next) => character == ' ' || (*next != ' ' && breaks_between(character, *next)),
+        });
+    }
+    let count = joints.iter().filter(|joint| **joint).count();
     let natural = advances.iter().flatten().sum::<f64>();
-    if count < 2 || natural >= right - left {
+    if count == 0 || natural >= right - left {
         return;
     }
     #[allow(clippy::cast_precision_loss)]
-    let gap = (right - left - natural) / (count - 1) as f64;
+    let gap = (right - left - natural) / count as f64;
+    let mut joints = joints.into_iter();
     let mut x = left;
     for (run, advances) in runs.iter_mut().zip(advances) {
         run.target_advance = None;
@@ -988,7 +1047,12 @@ fn distribute(runs: &mut [TextRun], left: f64, right: f64) {
             .into_iter()
             .map(|advance| {
                 let origin = x;
-                x += advance + gap;
+                x += advance
+                    + if joints.next() == Some(true) {
+                        gap
+                    } else {
+                        0.0
+                    };
                 origin
             })
             .collect();

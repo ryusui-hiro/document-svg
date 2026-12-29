@@ -9,8 +9,8 @@ use quick_xml::events::Event;
 use super::style::FormatScheme;
 use super::text::Bullet;
 use super::{
-    BulletSize, EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow,
-    apply_glow_color_transform, apply_paint_event, auto_number, drawingml_glow,
+    BulletSize, EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow, Spread,
+    TabStops, apply_glow_color_transform, apply_paint_event, auto_number, drawingml_glow,
     drawingml_outer_shadow, office_font_stack, run_typeface, text_level, transformed_alpha,
     transformed_drawingml_color,
 };
@@ -458,9 +458,13 @@ fn apply_master_text_style_event(
     current: &mut Option<(usize, PptxTextStyle)>,
 ) {
     if let Some(level) = text_level(name) {
+        let mut tabs = TabStops::default();
+        tabs.read_every(start);
         *current = Some((
             level,
             PptxTextStyle {
+                spread: Spread::read(start),
+                tabs,
                 alignment: attribute(start, b"algn").map(|alignment| match alignment.as_str() {
                     "ctr" => TextAnchor::Middle,
                     "r" => TextAnchor::End,
@@ -487,6 +491,7 @@ fn apply_master_text_style_event(
                 attribute(start, b"i").is_some_and(|value| value == "1" || value == "true");
             style.capitals = attribute(start, b"cap");
         }
+        "tab" => style.tabs.push(start),
         "latin" => style.latin = run_typeface(name, start, theme).or(style.latin.take()),
         "ea" => style.east_asian = run_typeface(name, start, theme).or(style.east_asian.take()),
         "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),
