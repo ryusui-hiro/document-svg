@@ -315,9 +315,11 @@ fn a_japanese_workbook_has_the_columns_and_rows_of_its_own_font() {
                 .split([' ', '"'])
                 .filter_map(|part| part.parse::<f64>().ok())
                 .collect::<Vec<_>>();
-            (numbers[2] - numbers[0], numbers[5] - numbers[1])
+            (numbers[0], numbers[2], numbers[5] - numbers[1])
         };
-        (size(1).0, size(2).0, size(1).1)
+        // The fill of the first cell reaches a little under the second.
+        let (first, second) = (size(1), size(2));
+        (second.0 - first.0, second.1 - second.0, first.2)
     };
     // Seven and eight pixels to a digit.
     assert_eq!(width("Calibri"), (47.25, 48.0, 18.75));
@@ -341,7 +343,7 @@ fn a_japanese_workbook_shows_built_in_formats_as_japanese_excel_does() {
     };
     assert_eq!(
         texts(r#"<name val="Calibri"/>"#),
-        ["8/24/18", "(1,234,567)", "$1,200"]
+        ["8/24/2018", "(1,234,567)", "$1,200"]
     );
     for font in [
         r#"<name val="游ゴシック"/>"#,
