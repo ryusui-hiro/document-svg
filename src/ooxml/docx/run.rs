@@ -273,6 +273,8 @@ pub(super) struct Run {
     /// The text names no colour: it is black, or white on a dark ground.
     pub(super) automatic_color: bool,
     pub(super) hidden: bool,
+    /// `<w:rStyle>`.
+    pub(super) style_id: Option<String>,
     pub(super) capitals: bool,
     /// `<w:eastAsianLayout w:vert="1">`: 縦中横, the run set horizontally in
     /// one em of vertical text.
@@ -460,6 +462,7 @@ impl Run {
             fonts: self.fonts.clone(),
             look: self.look.clone(),
             note: self.note.clone(),
+            style_id: self.style_id.clone(),
             seam: 0.0,
             ..*self
         };

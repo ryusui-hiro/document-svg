@@ -8,6 +8,7 @@ use super::model::{
     Anchor, Block, BorderKind, BorderLine, Content, DocumentModel, Drawing, LineSpacing, Object,
     PAGE_BREAK, PageSetup, Paragraph, Position, Side, StoryReferences, TextFlow, Wrap,
 };
+use super::references::StyleTexts;
 use super::run::Run;
 use super::styles::{
     Frame, Justified, Numbering, NumberingCounters, ParagraphStyle, TabLeader, format_list_number,
@@ -17,8 +18,8 @@ use super::text::{
     justify, line_metrics, line_room, place_line, run_width, runs_width, text_runs,
 };
 use super::{
-    MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER, Settings,
-    deduplicate, fmt,
+    MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER,
+    STYLE_FIELD_START, Settings, deduplicate, fmt,
 };
 use crate::convert::PageConsumer;
 use crate::error::{Error, Result};
@@ -300,8 +301,12 @@ pub(super) struct Layout<'a> {
     /// How many nodes the header and the footer have. All of the body stands
     /// in front of them.
     story_nodes: usize,
+    /// How many clips, masks and patterns they have.
+    story_parts: [usize; 3],
     /// Something of the body is on the page.
     used: bool,
+    /// What `STYLEREF` fields in headers and footers show.
+    style_texts: StyleTexts,
     warnings: Vec<String>,
     node_counter: usize,
     numbering_counters: NumberingCounters,
@@ -377,7 +382,9 @@ pub(super) fn render_document(
         continued: false,
         layers: HashMap::new(),
         story_nodes: 0,
+        story_parts: [0; 3],
         used: false,
+        style_texts: StyleTexts::new(document.referenced_styles),
         warnings: document.warnings,
         node_counter: 0,
         numbering_counters: NumberingCounters::default(),
@@ -592,6 +599,11 @@ impl Layout<'_> {
         self.setup = flow;
         self.keep_upright(start);
         self.story_nodes = self.page.nodes.len();
+        self.story_parts = [
+            self.page.clips.len(),
+            self.page.masks.len(),
+            self.page.patterns.len(),
+        ];
         let (top, bottom) = result?;
         // In a vertical section the lines do not run towards them.
         self.body = if self.physical.vertical() {
@@ -772,6 +784,38 @@ impl Layout<'_> {
         Ok((top, bottom))
     }
 
+    /// Sets the header and the footer once more where they show text of the
+    /// page, now that the page is full.
+    fn refresh_stories(&mut self) -> Result<()> {
+        if !self.style_texts.is_wanted() || self.physical.vertical() {
+            return Ok(());
+        }
+        let nodes = self.page.nodes.split_off(self.story_nodes);
+        let [clips, masks, patterns] = self.story_parts;
+        let clips = self.page.clips.split_off(clips);
+        let masks = self.page.masks.split_off(masks);
+        let patterns = self.page.patterns.split_off(patterns);
+        self.page.nodes.clear();
+        self.page.clips.clear();
+        self.page.masks.clear();
+        self.page.patterns.clear();
+        let counters = self.save_counters();
+        let (region, y) = (self.region.clone(), self.y);
+        let notes = std::mem::take(&mut self.pending_notes);
+        self.add_page_stories()?;
+        self.restore_counters(counters);
+        self.pending_notes = notes;
+        self.region = region;
+        self.y = y;
+        self.story_nodes = self.page.nodes.len();
+        self.page.nodes.extend(nodes);
+        self.page.clips.extend(clips);
+        self.page.masks.extend(masks);
+        self.page.patterns.extend(patterns);
+        self.style_texts.end_page();
+        Ok(())
+    }
+
     /// Leaves the nodes from `start` on, placed on the printed page already,
     /// where they are when a vertical section turns the page.
     fn keep_upright(&mut self, start: usize) {
@@ -909,6 +953,7 @@ impl Layout<'_> {
 
     fn emit_page(&mut self, create_next: bool) -> Result<()> {
         self.within_limit()?;
+        self.refresh_stories()?;
         self.column_separators();
         self.add_page_notes();
         self.turn_page();
@@ -1583,6 +1628,7 @@ impl Layout<'_> {
         let paragraph = &*self.fitted(paragraph);
         let style = &paragraph.style;
         let runs = self.numbered_runs(paragraph);
+        let numbers = runs.len() - paragraph.runs.len();
         let runs = self.materialize_fields(&runs);
         let glyphs = self.glyphs(&runs, paragraph);
         // Word leaves the space before a paragraph out at the top of a page
@@ -1625,6 +1671,10 @@ impl Layout<'_> {
             self.next_column()?;
             self.continued = false;
             before = 0.0;
+        }
+        if self.region.kind == Kind::Body && self.marks.is_none() && self.style_texts.is_wanted() {
+            let number = (numbers > 0).then(|| runs[0].text.as_str());
+            self.style_texts.note(paragraph, number.unwrap_or_default());
         }
         let paragraph_top = self.y;
         self.y += before;
@@ -2979,6 +3029,9 @@ impl Layout<'_> {
         let mut ahead = 0usize;
         for source in runs {
             let mut source = source.clone();
+            if source.text.contains(STYLE_FIELD_START) {
+                source.text = self.style_texts.fill(&source.text);
+            }
             if source.text.contains([PAGE_FIELD_MARKER, PAGE_BREAK]) {
                 let mut text = String::with_capacity(source.text.len());
                 for character in source.text.chars() {

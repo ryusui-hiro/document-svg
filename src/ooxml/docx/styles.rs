@@ -390,6 +390,8 @@ pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<
 pub(super) struct Styles {
     pub(super) default: ParagraphStyle,
     by_id: HashMap<String, ParagraphStyle>,
+    /// The ids by the names, in lower case.
+    ids: HashMap<String, String>,
     /// The id of the "Hyperlink" character style.
     hyperlink: Option<String>,
     /// The paragraph style marked `w:default`, usually Normal, which a
@@ -541,6 +543,7 @@ impl Default for Styles {
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
+            ids: HashMap::new(),
             hyperlink: None,
             default_paragraph: None,
             based_on: HashMap::new(),
@@ -616,6 +619,16 @@ impl Styles {
                                 .is_some_and(|name| name.eq_ignore_ascii_case("hyperlink")) =>
                         {
                             styles.hyperlink.clone_from(&current_id);
+                        }
+                        "name" | "aliases" => {
+                            if let (Some(id), Some(names)) =
+                                (&current_id, attribute(&start, b"val"))
+                            {
+                                for name in names.split(',') {
+                                    let name = name.trim().to_lowercase();
+                                    styles.ids.entry(name).or_insert_with(|| id.clone());
+                                }
+                            }
                         }
                         "basedOn" if current_id.is_some() => {
                             current_based_on = attribute(&start, b"val");
@@ -733,6 +746,16 @@ impl Styles {
     }
 
     /// What a character style and the ones it is based on give a run.
+    /// The id of the style that a field calls `name`: a number means a
+    /// heading of that level.
+    pub(super) fn id_of(&self, name: &str) -> Option<String> {
+        let name = match name.parse::<u8>() {
+            Ok(level) => format!("heading {level}"),
+            Err(_) => name.to_lowercase(),
+        };
+        self.ids.get(&name).cloned()
+    }
+
     pub(super) fn character(&self, id: &str) -> ParagraphStyle {
         let mut chain = Vec::new();
         let mut current = id;

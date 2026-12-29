@@ -1,6 +1,6 @@
 //! What the Word reader keeps of a document until it is laid out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
@@ -863,6 +863,8 @@ pub(super) enum Block {
 
 #[derive(Clone, Debug)]
 pub(super) struct DocumentModel {
+    /// The styles that headers and footers show the text of.
+    pub(super) referenced_styles: HashSet<String>,
     pub(super) blocks: Vec<Block>,
     pub(super) section_ranges: Vec<SectionRange>,
     pub(super) stories: HashMap<String, Vec<Block>>,

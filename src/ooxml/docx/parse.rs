@@ -1,7 +1,7 @@
 //! Reads the parts of a Word document that hold text: `document.xml`, the
 //! headers and footers, and the notes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::io::{Read, Seek};
 
@@ -15,6 +15,7 @@ use super::model::{
     TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap,
     border_line,
 };
+use super::references::StyleField;
 use super::run::Run;
 use super::styles::{
     Numbering, ParagraphStyle, Styles, TablePart, apply_cell_margin, apply_style_property,
@@ -52,6 +53,8 @@ pub(super) struct Parser<'a, R: Read + Seek> {
     pub(super) text_box_depth: usize,
     /// Counts the drawings of the whole document, for their ids.
     pub(super) drawing_counter: &'a mut usize,
+    /// In a header or a footer: the styles whose text its fields show.
+    pub(super) referenced_styles: Option<Vec<String>>,
     pub(super) warnings: Vec<String>,
 }
 
@@ -89,6 +92,8 @@ struct Story {
     fields: FieldStack,
     /// A `<w:fldSimple w:instr="PAGE">` with a cached result inside it.
     simple_page_field: bool,
+    /// A `<w:fldSimple w:instr="STYLEREF …">` in a header.
+    simple_style_field: Option<StyleField>,
     /// A PAGE field's number is placed in the first run of its cached result,
     /// so it takes that run's formatting rather than the field code's.
     page_field_pending: bool,
@@ -137,8 +142,16 @@ impl<R: Read + Seek> Parser<'_, R> {
             blocks: story.blocks,
             section_ranges: story.sections,
             stories: HashMap::new(),
+            referenced_styles: HashSet::new(),
             warnings: std::mem::take(&mut self.warnings),
         })
+    }
+
+    /// Reads a header or a footer, and the styles that its fields refer to.
+    pub(super) fn page_story(&mut self, xml: &[u8]) -> Result<(Vec<Block>, Vec<String>)> {
+        self.referenced_styles = Some(Vec::new());
+        let blocks = self.blocks(xml)?;
+        Ok((blocks, self.referenced_styles.take().unwrap_or_default()))
     }
 
     /// Reads the paragraphs and tables of a header, a note or a text box.
@@ -425,6 +438,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             && !(contents && self.styles.is_hyperlink(&id))
                         {
                             run.apply_style(&self.styles.character(&id));
+                            run.style_id = Some(id);
                         }
                     } else if let Some(run) = story.run.as_mut() {
                         run.apply(start, name);
@@ -560,6 +574,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     story.simple_page_field = true;
                     story.page_field_pending = true;
                 }
+                story.simple_style_field = self.style_field(&instruction);
             }
             "footnoteReference" | "endnoteReference" | "commentReference" => {
                 let id = attribute(start, b"id").unwrap_or_default();
@@ -695,6 +710,28 @@ impl<R: Read + Seek> Parser<'_, R> {
             .push(marker);
     }
 
+    fn style_field(&self, instruction: &str) -> Option<StyleField> {
+        self.referenced_styles.as_ref()?;
+        StyleField::read(instruction, |name| self.styles.id_of(name))
+    }
+
+    /// Puts a run into the text that stands for the field.
+    fn end_style_field(&mut self, field: StyleField, story: &mut Story) {
+        let run = match &field.run {
+            Some(run) => run.clone(),
+            None => story.run.clone().unwrap_or_else(|| self.new_run(story)),
+        };
+        self.end_run(story);
+        if let Some(paragraph) = story.paragraph.as_mut()
+            && !run.hidden
+        {
+            paragraph.runs.push(run.with_text(field.marker()));
+        }
+        if let Some(styles) = &mut self.referenced_styles {
+            styles.push(field.style);
+        }
+    }
+
     fn field_character(&mut self, start: &BytesStart<'_>, story: &mut Story) {
         let fields = &mut story.fields;
         match attribute(start, b"fldCharType")
@@ -716,6 +753,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 // The number goes into the first cached-result text, which
                 // carries the formatting Word shows; see the end of `t`.
                 if let Some(field) = fields.open.last_mut() {
+                    field.style = self.style_field(&field.instruction);
                     field.page = is_page_field(&field.instruction);
                     field.separated = true;
                     story.page_field_pending = field.page;
@@ -729,6 +767,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let Some(field) = fields.open.pop() else {
                     return;
                 };
+                let style = field.style.or_else(|| self.style_field(&field.instruction));
+                if let Some(style) = style {
+                    if !fields.hides_text() {
+                        self.end_style_field(style, story);
+                    }
+                    return;
+                }
                 // `separate` is optional: a field Word has never calculated
                 // runs begin, instrText, end with no cached result. A result
                 // that had no text leaves the number pending too.
@@ -760,6 +805,20 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             "t" => {
                 let text = std::mem::take(&mut story.text);
+                let field = match &mut story.simple_style_field {
+                    Some(field) => Some(field),
+                    None => story.fields.style_field(),
+                };
+                if let Some(field) = field {
+                    field.cached.push_str(&text);
+                    if field.run.is_none() {
+                        field.run = Some(match &story.run {
+                            Some(run) => run.clone(),
+                            None => Run::default(),
+                        });
+                    }
+                    return;
+                }
                 if !(story.simple_page_field || story.fields.hides_text()) {
                     self.open_run(story).text.push_str(&text);
                 } else if std::mem::take(&mut story.page_field_pending) {
@@ -776,6 +835,11 @@ impl<R: Read + Seek> Parser<'_, R> {
                     }
                 }
                 story.simple_page_field = false;
+                if let Some(field) = story.simple_style_field.take()
+                    && !story.fields.hides_text()
+                {
+                    self.end_style_field(field, story);
+                }
             }
             "r" => self.end_run(story),
             "ruby" => {
@@ -1354,6 +1418,7 @@ struct FieldStack {
 #[derive(Default)]
 struct ComplexField {
     instruction: String,
+    style: Option<StyleField>,
     separated: bool,
     page: bool,
 }
@@ -1370,6 +1435,14 @@ impl FieldStack {
     /// last calculated it: a table of contents, a cross-reference, a date.
     fn hides_text(&self) -> bool {
         self.overflow > 0 || self.open.iter().any(|field| !field.separated || field.page)
+    }
+
+    /// The outermost `STYLEREF` that text here is the result of.
+    fn style_field(&mut self) -> Option<&mut StyleField> {
+        if self.overflow > 0 || self.open.iter().any(|field| !field.separated) {
+            return None;
+        }
+        self.open.iter_mut().find_map(|field| field.style.as_mut())
     }
 
     /// Whether text here is in the result of a table of contents.

@@ -3,6 +3,7 @@ mod element;
 mod layout;
 mod model;
 mod parse;
+mod references;
 mod run;
 mod styles;
 mod table;
@@ -36,6 +37,10 @@ const MAX_PAGE_POINTS: f64 = 14_400.0;
 /// Characters of a paragraph's text that stand for something else. XML has no
 /// such control characters, and the parser takes them out of the text.
 const PAGE_FIELD_MARKER: char = '\u{4}';
+/// A `STYLEREF` field: its style, and the text that Word left in the file.
+const STYLE_FIELD_START: char = '\u{12}';
+const STYLE_FIELD_PART: char = '\u{13}';
+const STYLE_FIELD_END: char = '\u{14}';
 const NOTE_FIELD_START: char = '\u{7}';
 const NOTE_FIELD_END: char = '\u{8}';
 /// `<w:footnoteRef/>`: the number of the note it stands in.
@@ -98,6 +103,7 @@ impl<R: Read + Seek> Document<'_, R> {
             shape_types: Default::default(),
             text_box_depth: 0,
             drawing_counter: &mut self.drawings,
+            referenced_styles: None,
             warnings: Vec::new(),
         };
         let result = read(&mut parser, xml)?;
@@ -204,8 +210,11 @@ fn convert_package<R: Read + Seek>(
                 .push(format!("{story_kind} part {story_part} is missing"));
             continue;
         };
-        let (blocks, warnings) =
-            reading.part(&story_part, &story_xml, |parser, xml| parser.blocks(xml))?;
+        let ((blocks, styles), warnings) =
+            reading.part(&story_part, &story_xml, |parser, xml| {
+                parser.page_story(xml)
+            })?;
+        document.referenced_styles.extend(styles);
         document.warnings.extend(
             warnings
                 .into_iter()
