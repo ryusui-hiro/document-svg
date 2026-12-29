@@ -520,3 +520,16 @@ fn a_right_to_left_justified_line_fills_its_room() {
     let spread = pages[0].matches(" word-spacing=").count();
     assert!(lines > 1 && spread == lines - 1, "{}", pages[0]);
 }
+
+#[test]
+fn a_font_of_unknown_widths_is_named_in_a_warning() {
+    let body = r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Made Up Sans" w:hAnsi="Made Up Sans"/></w:rPr><w:t>word</w:t></w:r></w:p>"#;
+    let pages = arial_pages(body, &[]);
+    assert!(
+        pages[0].contains("Made Up Sans\\\" is laid out"),
+        "{}",
+        pages[0]
+    );
+    let known = arial_pages(&paragraph("word"), &[]);
+    assert!(known[0].contains(r#""warnings":[]"#), "{}", known[0]);
+}

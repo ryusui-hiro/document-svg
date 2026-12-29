@@ -1,6 +1,6 @@
 //! Lays a Word document out on pages.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use super::drawing::shift_node;
@@ -28,6 +28,7 @@ use crate::ir::{
     ClipPath, IDENTITY, LineCap, MaskDefinition, Matrix, Node, Page, Paint, SourceMeta, Stroke,
     TextAnchor, TilingPatternDefinition, compose,
 };
+use crate::ooxml::font_metrics::{is_east_asian, is_known};
 use crate::ooxml::pptx::embedded::TextBoxPlace;
 use crate::ooxml::vertical_text::{
     HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical, turn_node,
@@ -975,6 +976,7 @@ impl Layout<'_> {
         }
         self.add_page_borders();
         self.settle_horizontal_in_vertical();
+        self.warn_of_fonts();
         self.page.warnings.clone_from(&self.warnings);
         let next_number = self.page.number + 1;
         let finished = std::mem::replace(
@@ -993,6 +995,31 @@ impl Layout<'_> {
             self.start_page()?;
         }
         Ok(())
+    }
+
+    /// Names the fonts of the page whose widths are not known, as the lines
+    /// of their text can end elsewhere than in Word.
+    fn warn_of_fonts(&mut self) {
+        let mut unknown = BTreeSet::new();
+        for node in &self.page.nodes {
+            let Node::Text { runs, .. } = node else {
+                continue;
+            };
+            for run in runs {
+                let name = run.font_family.split(',').next().unwrap_or_default();
+                let name = name.trim().trim_matches(['\'', '"']);
+                let letters =
+                    |character: char| character.is_alphanumeric() && !is_east_asian(character);
+                if run.text.chars().any(letters) && !name.is_empty() && !is_known(name) {
+                    unknown.insert(name.to_owned());
+                }
+            }
+        }
+        for name in unknown {
+            self.warn_once(format!(
+                "DOCX font {name:?} is laid out with the widths of common fonts, so its lines, and pages after them, can end elsewhere than in Word"
+            ));
+        }
     }
 
     /// Writes a page with nothing on it, no header either.

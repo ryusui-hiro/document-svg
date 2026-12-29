@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
@@ -12,6 +13,9 @@ use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Page, SourceMeta};
 use crate::ooxml::{attribute, local_name};
+
+/// The most memory that a bitmap inside a metafile may take when unpacked.
+const MAX_BITMAP_BYTES: u64 = 256 * 1024 * 1024;
 
 pub(crate) fn convert(
     path: &Path,
@@ -29,7 +33,7 @@ pub(crate) fn convert(
         .unwrap_or((612.0, 792.0));
 
     let mut page = Page::new(1, width, height, "metafile");
-    let base64_data = base64::engine::general_purpose::STANDARD.encode(&svg_bytes);
+    let base64_data = BASE64_STANDARD.encode(&svg_bytes);
 
     page.nodes.push(Node::Image {
         id: "metafile-0".into(),
@@ -61,6 +65,58 @@ pub(crate) fn metafile_to_svg(bytes: &[u8]) -> std::result::Result<Vec<u8>, Stri
     std::panic::catch_unwind(|| emf_core::converter::convert_to_svg(bytes))
         .map_err(|_| "the metafile converter rejected a malformed record".to_string())?
         .map_err(|error| error.to_string())
+        .map(with_png_pictures)
+}
+
+/// The SVG of a metafile with the bitmaps in it as PNG, which every program
+/// that shows SVG can read, and which takes a fraction of the room. One that
+/// cannot be read stays as it is.
+fn with_png_pictures(svg: Vec<u8>) -> Vec<u8> {
+    const BITMAP: &str = "data:image/bmp;base64,";
+    let Ok(text) = std::str::from_utf8(&svg) else {
+        return svg;
+    };
+    if !text.contains(BITMAP) {
+        return svg;
+    }
+    let mut parts = text.split(BITMAP);
+    let mut output = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(['"', '\'', ')']).unwrap_or(part.len());
+        let (data, rest) = part.split_at(end);
+        match png_of_bitmap(data) {
+            Some(png) => {
+                output.push_str("data:image/png;base64,");
+                output.push_str(&png);
+            }
+            None => {
+                output.push_str(BITMAP);
+                output.push_str(data);
+            }
+        }
+        output.push_str(rest);
+    }
+    output.into_bytes()
+}
+
+fn png_of_bitmap(data: &str) -> Option<String> {
+    let bytes = BASE64_STANDARD.decode(data.trim()).ok()?;
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Bmp);
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_BITMAP_BYTES);
+    reader.limits(limits);
+    let mut picture = reader.decode().ok()?;
+    // Windows leaves the fourth byte of a pixel at zero where it means
+    // nothing, and shows the picture.
+    if let image::DynamicImage::ImageRgba8(pixels) = &picture
+        && pixels.pixels().all(|pixel| pixel.0[3] == 0)
+    {
+        picture = image::DynamicImage::ImageRgb8(picture.to_rgb8());
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(BASE64_STANDARD.encode(png.into_inner()))
 }
 
 /// An EMF header (record type 1, ` EMF` at byte 40) gives its bounds as four
@@ -142,4 +198,33 @@ fn parse_length(s: &str) -> Option<f64> {
         _ => number,
     };
     Some(points)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bitmaps_in_a_metafile_become_png() {
+        // Two pixels of 32 bits, whose fourth byte says nothing.
+        let mut bitmap = b"BM".to_vec();
+        for value in [62u32, 0, 54, 40, 2, 1, 0x0020_0001, 0, 8, 0, 0, 0, 0] {
+            bitmap.extend(value.to_le_bytes());
+        }
+        bitmap.extend([255, 0, 0, 0, 0, 0, 255, 0]);
+        let svg = format!(
+            r#"<svg><image href="data:image/bmp;base64,{}" width="2"/><image href="data:image/bmp;base64,broken"/></svg>"#,
+            BASE64_STANDARD.encode(bitmap)
+        );
+        let output = String::from_utf8(with_png_pictures(svg.into_bytes())).unwrap();
+        let (_, rest) = output.split_once("data:image/png;base64,").unwrap();
+        let (data, rest) = rest.split_once('"').unwrap();
+        assert!(rest.starts_with(r#" width="2"/>"#), "{rest}");
+        assert!(rest.contains("data:image/bmp;base64,broken"));
+        let picture = image::load_from_memory(&BASE64_STANDARD.decode(data).unwrap()).unwrap();
+        assert_eq!(
+            picture.to_rgba8().into_raw(),
+            [0, 0, 255, 255, 255, 0, 0, 255]
+        );
+    }
 }

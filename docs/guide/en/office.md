@@ -102,7 +102,9 @@ Paragraphs are laid out onto pages using the document's page size, margins, styl
 - **Headings and lists** take their numbers from the document's numbering, also where a heading style carries the number, in the forms Japanese documents use (①, ア, 一, full-width figures) as well as letters and Roman numerals.
 - **Paragraphs** have the shading and borders of their style, first-line and hanging indents, given in points or in characters, and blank lines. Lines stand on the page's line grid where the document has one, as most Japanese ones do. A heading that is kept with its text moves to the next page with it.
 - **Japanese and Chinese lines** do not start with `。`, `）` or a small kana, nor end with an opening bracket.
-- **Not drawn**: shapes without text, such as a brace or a line, each kind named in a warning. Text does not flow around a picture; it goes on behind or in front of it.
+- **Pictures and shapes** lie over one another in the order the document gives, and text flows around their frame. A header that shows a heading (`STYLEREF`) has the one of its page.
+- **Right-to-left languages**: Arabic and Hebrew have the font, size and weight the document gives for them. The first column of such a table stands at the right, and tab stops count from there.
+- **Not drawn**: content kept inside the file in another format (`altChunk`), which a warning names.
 
 Line breaks are computed by docsvg rather than by Word, so a line can break at a different word and a page can end a line earlier or later. Check the report for anything else that was approximated.
 
@@ -122,13 +124,13 @@ The SVG names the fonts the document uses, such as Arial or Yu Gothic, and the b
 
 ## How close it is to Office {#office-match}
 
-The table compares pages with the PDFs that Word, Excel and PowerPoint exported from the same files: 59 Japanese documents that a company published with both. A line counts as in place when it starts within 3 points (1 mm) of where Office has it.
+The table compares pages with the PDFs that Word, Excel and PowerPoint exported from the same files: Japanese workbooks and decks that a company published with both, and published Word documents in some 30 languages. A line counts as in place when it starts within 3 points (1 mm) of where Office has it.
 
 | | Lines in place | Files with as many pages | What still differs, and why |
 | --- | --- | --- | --- |
-| Excel | 88% | 41 of 41 | Rows of a workbook in a font that was not measured (Yu Gothic among them) have the height the file gives, and a warning says so when they fill more than a page. MS Gothic and MS Mincho with their P and UI forms, HG fonts, Meiryo, Meiryo UI and Calibri were measured. Excel fits a printout to the printer and the screen, so another computer can give another result in Excel itself. |
+| Excel | 91% | 41 of 41 | Rows of a workbook in a font that was not measured (Yu Gothic among them) have the height the file gives, and a warning says so when they fill more than a page. MS Gothic and MS Mincho with their P and UI forms, HG fonts, Meiryo, Meiryo UI and Calibri were measured. Excel fits a printout to the printer and the screen, so another computer can give another result in Excel itself. |
 | PowerPoint | 98% | 8 of 8 | Fonts that are not on the reader's computer. |
-| Word | 87% to 96% in short documents, 33% in all | 7 of 10 | Word does not say in the file where lines end, and docsvg works it out from the widths of common fonts. In a long document a page break can move, and everything after it moves with it; three of 34 to 58 pages ended a page earlier or later. |
+| Word | 66% on average over 274 documents | 246 of 274 | Word does not say in the file where lines end, and docsvg works it out from the widths of some 80 fonts. In a font whose widths it does not know a line can end elsewhere, and a warning names the font. Once a page break has moved, everything after it moves with it. Equations, WordArt bent to an outline, and fields such as `IF`, of which only the last result is in the file, also differ, as do PDFs that Word itself exported with a substitute for a missing font. |
 
 What to do when it matters:
 
