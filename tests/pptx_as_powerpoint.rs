@@ -18,9 +18,16 @@ fn slide(shapes: &str) -> String {
 }
 
 fn slide_with(shapes: &str, extra: &[(&str, &[u8])]) -> String {
-    let slide = format!(
-        r#"<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:sld>"#
-    );
+    deck(
+        &format!(
+            r#"<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:sld>"#
+        ),
+        extra,
+    )
+}
+
+/// The SVG of a deck with this one slide.
+fn deck(slide: &str, extra: &[(&str, &[u8])]) -> String {
     let relationships = |entries: &str| format!("<Relationships>{entries}</Relationships>");
     let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     let presentation_relationships = relationships(&format!(
@@ -599,4 +606,30 @@ fn symbols_are_the_characters_that_their_font_draws() {
     ));
     assert!(svg.contains(">to \u{2192}</tspan>"), "{svg}");
     assert!(svg.contains(">\u{2713}</tspan>"), "{svg}");
+}
+
+#[test]
+fn a_background_picture_is_recoloured_and_a_background_can_be_a_pattern() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([90, 90, 90, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let with_background = |fill: &str| {
+        let slide = format!(
+            r#"<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:bg><p:bgPr>{fill}<a:effectLst/></p:bgPr></p:bg><p:spTree>{}</p:spTree></p:cSld></p:sld>"#,
+            shape([10.0, 10.0, 50.0, 20.0], "", "<a:bodyPr/><a:p/>")
+        );
+        deck(&slide, &[("ppt/media/image1.tiff", &png)])
+    };
+    let svg = with_background(
+        r#"<a:blipFill><a:blip r:embed="rId1"><a:duotone><a:srgbClr val="102030"/><a:srgbClr val="FFFFFF"/></a:duotone></a:blip><a:stretch><a:fillRect/></a:stretch></a:blipFill>"#,
+    );
+    let image = &svg[svg.find("<image").unwrap_or_else(|| panic!("{svg}"))..];
+    let image = &image[..image.find('>').unwrap()];
+    assert!(image.contains("-background-image"), "{image}");
+    assert!(image.contains("filter=\"url(#"), "{image}");
+    let svg = with_background(
+        r#"<a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="102030"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill>"#,
+    );
+    assert!(svg.contains("fill=\"url(#pptx-pattern-"), "{svg}");
 }

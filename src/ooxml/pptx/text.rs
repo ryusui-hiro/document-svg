@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::{FontMetrics, reach_of};
+use crate::ooxml::font_metrics::{FontMetrics, is_east_asian, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
@@ -564,6 +564,7 @@ struct Wrapper<'a> {
     runs: &'a [StyledRun],
     metrics: Vec<FontMetrics>,
     width: f64,
+    kerning: f64,
     margin_left: f64,
     tabs: &'a TabStops,
     /// The stop the text after the last tab ends at, or has its middle at.
@@ -592,6 +593,16 @@ impl<'a> Wrapper<'a> {
             runs,
             metrics: runs.iter().map(|run| metrics_of(&run.run)).collect(),
             width,
+            // Pairs of Latin letters stand closer than the sum of their widths,
+            // by a little more than half a hundredth in running text.
+            kerning: if runs
+                .iter()
+                .any(|run| run.run.text.chars().any(is_east_asian))
+            {
+                1.0
+            } else {
+                1.006
+            },
             margin_left,
             tabs,
             open_stop: None,
@@ -759,7 +770,7 @@ impl<'a> Wrapper<'a> {
         };
         let spaces = self.spaces.iter().map(|space| space.width).sum::<f64>();
         // Widths are added up in the order of the text: allow for rounding.
-        let limit = self.width + 0.01;
+        let limit = self.width * self.kerning + 0.01;
         if needed <= limit {
             if self.position + spaces + needed > limit && !self.line_is_empty() {
                 self.new_line();

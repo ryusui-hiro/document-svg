@@ -28,6 +28,7 @@ use crate::ir::{
     TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
 use crate::ooxml::font_metrics::with_fallback;
+use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::{LineEnd, end_shapes};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
@@ -899,6 +900,7 @@ impl GradientFill {
             second.offset = 1.0;
             stops.push(second);
         }
+        let stops = blended_stops(stops);
         if matches!(self.kind.as_str(), "circle" | "rect" | "shape") {
             let (across, down) = self.center.unwrap_or((0.5, 0.5));
             let (cx, cy) = (x + width * across, y + height * down);
@@ -1480,38 +1482,6 @@ fn parse_slide(
     frame_slots: &mut Vec<usize>,
 ) -> Result<Page> {
     let mut page = Page::new(page_number, width, height, "pptx");
-    if let Some(background_picture) = parse_background_picture(xml, max_events, page_number)? {
-        let mut background_shape = Shape {
-            kind: ShapeKind::Picture,
-            id: format!("pptx-{id_namespace}-{page_number}-background-image"),
-            name: "Slide background image".into(),
-            x: 0.0,
-            y: 0.0,
-            width,
-            height,
-            picture_relationship_id: background_picture.relationship_id,
-            image_crop: background_picture.crop,
-            has_explicit_transform: true,
-            ..Shape::default()
-        };
-        background_shape.alt_text = "Slide background image".into();
-        append_shape(
-            &mut page,
-            background_shape,
-            relationships,
-            slide_part,
-            package,
-            theme,
-            text_styles,
-            id_namespace,
-        )?;
-        if let Some(node) = page.nodes.last_mut() {
-            let meta = node_meta_mut(node);
-            meta.kind = "background".into();
-            meta.semantic_role = "background".into();
-            meta.source_id = slide_part.into();
-        }
-    }
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
@@ -1869,6 +1839,41 @@ fn parse_slide(
             background = Some(color.clone());
         }
     }
+    if !background_shape.picture_relationship_id.is_empty()
+        || background_shape.pattern_fill.is_some()
+    {
+        let before = page.nodes.len();
+        background_shape.id = format!("pptx-{id_namespace}-{page_number}-background");
+        background_shape.name = "Slide background image".into();
+        background_shape.alt_text = background_shape.name.clone();
+        background_shape.has_explicit_transform = true;
+        if background_shape.image_tile.is_none() && background_shape.pattern_fill.is_none() {
+            background_shape.id.push_str("-image");
+            background_shape.kind = ShapeKind::Picture;
+        }
+        append_shape(
+            &mut page,
+            std::mem::take(&mut background_shape),
+            relationships,
+            slide_part,
+            package,
+            theme,
+            text_styles,
+            id_namespace,
+        )?;
+        let drawn = page.nodes.split_off(before).into_iter().next();
+        if let Some(mut node) = drawn {
+            let meta = node_meta_mut(&mut node);
+            meta.kind = "background".into();
+            meta.semantic_role = "background".into();
+            meta.source_id = slide_part.into();
+            for slot in frame_slots.iter_mut() {
+                *slot += 1;
+            }
+            page.nodes.insert(0, node);
+            background = None;
+        }
+    }
     finalize_shape_gradient(&mut background_shape);
     let background_paint = match background_shape.fill {
         // A gradient survived; a lone solid colour is still tracked separately
@@ -2042,94 +2047,6 @@ fn note_background_style(
         && stack.iter().any(|item| item == "bgRef")
     {
         reference.apply(start, name, theme);
-    }
-}
-
-#[derive(Clone, Debug)]
-struct BackgroundPicture {
-    relationship_id: String,
-    crop: Option<ImageCrop>,
-}
-
-fn parse_background_picture(
-    xml: &[u8],
-    max_events: usize,
-    page_number: usize,
-) -> Result<Option<BackgroundPicture>> {
-    let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
-    let mut buffer = Vec::new();
-    let mut stack = Vec::<String>::new();
-    let mut relationship_id = None::<String>;
-    let mut crop = None::<ImageCrop>;
-    let mut events = 0usize;
-    loop {
-        events += 1;
-        if events > max_events {
-            return Err(Error::LimitExceeded(format!(
-                "slide {page_number} background exceeds {max_events} XML events"
-            )));
-        }
-        match reader.read_event_into(&mut buffer)? {
-            Event::Start(start) => {
-                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                if stack.iter().any(|item| item == "bg") {
-                    collect_background_picture_event(
-                        &start,
-                        &name,
-                        &stack,
-                        &mut relationship_id,
-                        &mut crop,
-                    );
-                }
-                stack.push(name);
-            }
-            Event::Empty(start) => {
-                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                if stack.iter().any(|item| item == "bg") {
-                    collect_background_picture_event(
-                        &start,
-                        &name,
-                        &stack,
-                        &mut relationship_id,
-                        &mut crop,
-                    );
-                }
-            }
-            Event::End(_) => {
-                stack.pop();
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buffer.clear();
-    }
-    Ok(relationship_id.map(|relationship_id| BackgroundPicture {
-        relationship_id,
-        crop,
-    }))
-}
-
-fn collect_background_picture_event(
-    start: &quick_xml::events::BytesStart<'_>,
-    name: &str,
-    stack: &[String],
-    relationship_id: &mut Option<String>,
-    crop: &mut Option<ImageCrop>,
-) {
-    if matches!(name, "blip" | "svgBlip")
-        && stack.iter().any(|item| item == "blipFill")
-        && let Some(value) = attribute(start, b"embed").or_else(|| attribute(start, b"link"))
-        && !value.is_empty()
-    {
-        *relationship_id = Some(value);
-    } else if name == "srcRect" && stack.iter().any(|item| item == "blipFill") {
-        *crop = Some(ImageCrop {
-            left: parse_i64(attribute(start, b"l"), 0) as f64 / 100_000.0,
-            top: parse_i64(attribute(start, b"t"), 0) as f64 / 100_000.0,
-            right: parse_i64(attribute(start, b"r"), 0) as f64 / 100_000.0,
-            bottom: parse_i64(attribute(start, b"b"), 0) as f64 / 100_000.0,
-        });
     }
 }
 
