@@ -6,7 +6,8 @@ use std::ops::{Deref, DerefMut};
 
 use super::{
     GradientFill, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle,
-    PresentationTextStyles, Shape, Spread, TabStops, TextSpacing, Theme, rectangle_path,
+    PresentationTextStyles, Shape, Spread, TabStops, TextSpacing, Theme, office_font_stack,
+    rectangle_path,
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
@@ -298,6 +299,17 @@ pub(super) fn lay_out_text(
             .unwrap_or(TextAnchor::Start);
         let margin_left = paragraph.margin_left.unwrap_or(style.margin_left);
         let indent = paragraph.indent.unwrap_or(style.indent);
+        let bullet_font = paragraph
+            .bullet_font
+            .as_deref()
+            .or(style.bullet_font.as_deref())
+            .and_then(|name| match name.trim() {
+                "" => None,
+                "+mj-lt" => Some(theme.major_font.clone()),
+                "+mn-lt" => Some(theme.minor_font.clone()),
+                name if name.starts_with('+') || symbol_font_text(name, "").is_some() => None,
+                name => Some(office_font_stack(name)),
+            });
         let bullet = (!bullet.is_empty()).then(|| {
             let first = runs.iter().find(|run| !run.run.text.is_empty());
             let size = first.map_or(style.font_size, |run| run.run.font_size);
@@ -306,7 +318,9 @@ pub(super) fn lay_out_text(
                 .or(style.bullet_size)
                 .map_or(size, |share| share.points(size));
             let run = TextRun {
-                font_family: first.map_or_else(String::new, |run| run.run.font_family.clone()),
+                font_family: bullet_font.unwrap_or_else(|| {
+                    first.map_or_else(String::new, |run| run.run.font_family.clone())
+                }),
                 font_size: size * bullet_scale,
                 // On the middle of the line all the same.
                 baseline_shift: size * (1.0 - bullet_scale) * 0.38,
@@ -321,7 +335,7 @@ pub(super) fn lay_out_text(
                 text: bullet,
                 ..TextRun::default()
             };
-            let metrics = FontMetrics::of(&run.font_family);
+            let metrics = metrics_of(&run);
             let width = run.font_size
                 * run
                     .text
@@ -576,10 +590,7 @@ impl<'a> Wrapper<'a> {
     ) -> Self {
         Self {
             runs,
-            metrics: runs
-                .iter()
-                .map(|run| FontMetrics::of(&run.run.font_family))
-                .collect(),
+            metrics: runs.iter().map(|run| metrics_of(&run.run)).collect(),
             width,
             margin_left,
             tabs,
@@ -969,6 +980,12 @@ pub(super) fn draw_text(
     }
 }
 
+fn metrics_of(run: &TextRun) -> FontMetrics {
+    FontMetrics::of(&run.font_family)
+        .bold(run.bold)
+        .italic(run.italic)
+}
+
 /// Moves a gradient from a box of size 1 to the box of a run.
 fn place_gradient(paint: &mut Paint, [x, y, width, height]: [f64; 4]) {
     match paint {
@@ -997,7 +1014,7 @@ fn distribute(runs: &mut [TextRun], left: f64, right: f64, spread: Spread) {
     let advances = runs
         .iter()
         .map(|run| {
-            let metrics = FontMetrics::of(&run.font_family);
+            let metrics = metrics_of(run);
             run.text
                 .chars()
                 .map(|character| run.font_size * metrics.advance(character))
