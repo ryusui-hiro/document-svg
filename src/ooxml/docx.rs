@@ -230,8 +230,9 @@ fn theme<R: Read + Seek>(
         .map(|xml| Theme::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
-    if settings.japanese {
-        theme.use_japanese_fonts();
+    theme.use_complex_fonts();
+    if let Some(script) = settings.east_asian_script {
+        theme.use_east_asian_fonts(script);
     }
     Ok(theme)
 }
@@ -241,8 +242,8 @@ struct Settings {
     /// `<w:defaultTabStop>`, in points.
     default_tab: f64,
     even_and_odd_headers: bool,
-    /// `<w:themeFontLang w:eastAsia="ja-JP">`.
-    japanese: bool,
+    /// The script of `<w:themeFontLang w:eastAsia="ja-JP">`.
+    east_asian_script: Option<&'static str>,
     /// The version of Word whose layout the file asks for: 15 for Word 2013
     /// and later.
     compatibility_mode: u32,
@@ -271,7 +272,7 @@ impl Default for Settings {
         Self {
             default_tab: DEFAULT_TAB_STOP,
             even_and_odd_headers: false,
-            japanese: false,
+            east_asian_script: None,
             compatibility_mode: 12,
             grid_in_tables: false,
             compressed_punctuation: false,
@@ -316,8 +317,16 @@ impl Settings {
                             settings.even_and_odd_headers = toggle_value(&start)
                         }
                         b"themeFontLang" => {
-                            settings.japanese = attribute(&start, b"eastAsia")
-                                .is_some_and(|language| language.starts_with("ja"));
+                            settings.east_asian_script =
+                                attribute(&start, b"eastAsia").and_then(|language| {
+                                    Some(match language.to_ascii_lowercase().as_str() {
+                                        "zh-tw" | "zh-hk" | "zh-mo" => "Hant",
+                                        name if name.starts_with("ja") => "Jpan",
+                                        name if name.starts_with("zh") => "Hans",
+                                        name if name.starts_with("ko") => "Hang",
+                                        _ => return None,
+                                    })
+                                });
                         }
                         b"adjustLineHeightInTable" => {
                             settings.grid_in_tables = toggle_value(&start)

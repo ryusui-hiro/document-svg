@@ -999,8 +999,15 @@ fn write_node<W: Write>(
                 {
                     write!(
                         output,
-                        " textLength=\"{}\" lengthAdjust=\"spacingAndGlyphs\"",
-                        number(target_advance, precision)
+                        " textLength=\"{}\" lengthAdjust=\"{}\"",
+                        number(target_advance, precision),
+                        // resvg measures the text without its word spacing
+                        // before it scales the glyphs, and with it after.
+                        if run.word_spacing == 0.0 {
+                            "spacingAndGlyphs"
+                        } else {
+                            "spacing"
+                        }
                     )?;
                 }
                 write_paint_attributes(output, &run.fill, gradient_index, precision, "fill")?;

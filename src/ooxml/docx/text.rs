@@ -1002,7 +1002,7 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
             .iter()
             .map(|run| {
                 let width = run_width(run);
-                let particular = run.measure().is_particular() || run.gap != 0.0;
+                let particular = run.measure().is_particular();
                 let mut text = run.clone().into_text_run();
                 if run.gap != 0.0 && text.text.contains(' ') {
                     text.word_spacing = run.gap;

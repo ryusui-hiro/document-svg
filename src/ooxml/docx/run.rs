@@ -43,6 +43,8 @@ impl Fonts {
                     };
                     let script = if place.ends_with("EastAsia") {
                         "ea"
+                    } else if place.ends_with("Bidi") {
+                        "cs"
                     } else {
                         "lt"
                     };
@@ -85,6 +87,8 @@ impl Fonts {
                 "+mn-lt" => &theme.minor_font,
                 "+mj-ea" => &theme.major_east_asian_font,
                 "+mn-ea" => &theme.minor_east_asian_font,
+                "+mj-cs" => &theme.major_complex_font,
+                "+mn-cs" => &theme.minor_complex_font,
                 _ => return Some(font.to_owned()),
             };
             (!named.is_empty()).then(|| named.clone())

@@ -31,8 +31,11 @@ pub(crate) struct Theme {
     /// find one.
     pub(crate) major_east_asian_font: String,
     pub(crate) minor_east_asian_font: String,
-    /// The major and minor font of `<a:font script="Jpan">`.
-    japanese_fonts: [String; 2],
+    /// The font of Arabic and Hebrew, `<a:cs>`.
+    pub(crate) major_complex_font: String,
+    pub(crate) minor_complex_font: String,
+    /// The major and minor font of each `<a:font script="Jpan">`.
+    script_fonts: HashMap<String, [String; 2]>,
     effect_styles: Vec<ThemeEffectStyle>,
 }
 
@@ -66,7 +69,9 @@ impl Default for Theme {
             minor_font: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
             major_east_asian_font: String::new(),
             minor_east_asian_font: String::new(),
-            japanese_fonts: Default::default(),
+            major_complex_font: String::new(),
+            minor_complex_font: String::new(),
+            script_fonts: HashMap::new(),
             effect_styles: Vec::new(),
         }
     }
@@ -188,8 +193,8 @@ impl Theme {
         Ok(theme)
     }
 
-    /// `<a:latin>`, `<a:ea>` and the `<a:font script="Jpan">` a theme names
-    /// for Japanese when its `<a:ea>` is empty.
+    /// `<a:latin>`, `<a:ea>`, `<a:cs>` and the `<a:font script="Jpan">` that
+    /// a theme names for a script when its `<a:ea>` or `<a:cs>` is empty.
     fn read_font(
         &mut self,
         start: &quick_xml::events::BytesStart<'_>,
@@ -210,8 +215,11 @@ impl Theme {
             ("latin", false) => &mut self.minor_font,
             ("ea", true) => &mut self.major_east_asian_font,
             ("ea", false) => &mut self.minor_east_asian_font,
-            ("font", _) if attribute(start, b"script").as_deref() == Some("Jpan") => {
-                &mut self.japanese_fonts[usize::from(!major)]
+            ("cs", true) => &mut self.major_complex_font,
+            ("cs", false) => &mut self.minor_complex_font,
+            ("font", _) if self.script_fonts.len() < 256 => {
+                let script = attribute(start, b"script").unwrap_or_default();
+                &mut self.script_fonts.entry(script).or_default()[usize::from(!major)]
             }
             _ => return,
         };
@@ -221,12 +229,30 @@ impl Theme {
     /// Takes the theme's own choice of Japanese fonts where it names no
     /// East Asian font, as Office does in a Japanese presentation.
     pub(crate) fn use_japanese_fonts(&mut self) {
-        let [major, minor] = self.japanese_fonts.clone();
+        self.use_east_asian_fonts("Jpan");
+    }
+
+    /// As [`Self::use_japanese_fonts`], for another script by its ISO code.
+    pub(crate) fn use_east_asian_fonts(&mut self, script: &str) {
+        let [major, minor] = self.script_fonts.get(script).cloned().unwrap_or_default();
         if self.major_east_asian_font.is_empty() {
             self.major_east_asian_font = major;
         }
         if self.minor_east_asian_font.is_empty() {
             self.minor_east_asian_font = minor;
+        }
+    }
+
+    /// Takes the theme's own choice of fonts for Arabic where it names none
+    /// for complex scripts, as Word does.
+    pub(crate) fn use_complex_fonts(&mut self) {
+        let [major, minor] = self.script_fonts.get("Arab").cloned().unwrap_or_default();
+        let or = |font: String, other: &str| if font.is_empty() { other.into() } else { font };
+        if self.major_complex_font.is_empty() {
+            self.major_complex_font = or(major, "Times New Roman");
+        }
+        if self.minor_complex_font.is_empty() {
+            self.minor_complex_font = or(minor, "Arial");
         }
     }
 
