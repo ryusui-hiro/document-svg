@@ -30,10 +30,12 @@ use crate::ooxml::{
 };
 
 mod cell_images;
+mod embedded;
 mod picture;
 mod render;
 
 pub(super) use cell_images::{CellImage, parse_cell_images};
+pub(super) use embedded::embedded_objects;
 pub(super) use picture::{LoadedPicture, PictureCache, picture_from_bytes};
 #[cfg(test)]
 use picture::{pixel_size, rgb_display_profile};

@@ -20,6 +20,7 @@ mod xlsx_page;
 pub(crate) mod xlsx_print;
 mod xlsx_rich;
 mod xlsx_sparkline;
+mod xlsx_table_style;
 mod xml;
 
 pub(crate) use package::{
