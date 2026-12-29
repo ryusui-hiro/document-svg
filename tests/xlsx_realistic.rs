@@ -93,6 +93,12 @@ fn horizontal_extent(svg: &str, id: &str) -> (f64, f64) {
     (values[0], values[2])
 }
 
+/// The two colours of a gradient, which Office blends in sixteen steps.
+fn ends(stops: &[String]) -> [&str; 2] {
+    assert_eq!(stops.len(), 17, "{stops:?}");
+    [&stops[0], &stops[16]]
+}
+
 /// The `<stop>` colours of the gradient an element's fill points at.
 fn gradient_stops(svg: &str, id: &str) -> Vec<String> {
     let fill = attribute(element(svg, id), "fill");
@@ -207,7 +213,7 @@ fn gradient_filled_shapes_keep_their_stops() {
     )[0];
     // The stops are sorted by position, whatever order the file lists them.
     assert_eq!(
-        gradient_stops(svg, "drawing-shape-1-1"),
+        ends(&gradient_stops(svg, "drawing-shape-1-1")),
         ["#FFC000", "#C55A11"]
     );
     // ang="5400000" runs top to bottom across the shape's box.
@@ -395,7 +401,7 @@ fn the_realistic_fixture_prints_its_invoice_dashboard_terms_and_ledger() {
     let (first_left, _) = horizontal_extent(dashboard, "cell-data-bar-2-2");
     assert_eq!(left, first_left);
     assert_eq!(
-        gradient_stops(&pages[2], "drawing-shape-3-4"),
+        ends(&gradient_stops(&pages[2], "drawing-shape-3-4")),
         ["#FFC000", "#C55A11"]
     );
 
