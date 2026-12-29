@@ -5793,7 +5793,7 @@ fn formats_xlsx_dates_currency_and_percent_values() {
 
     assert!(report.warnings.is_empty());
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains(">1/1/04</tspan>"));
+    assert!(svg.contains(">1/1/1904</tspan>"));
     assert!(svg.contains(">¥12,345.60</tspan>"));
     assert!(svg.contains(">12.50%</tspan>"));
 }

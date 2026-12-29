@@ -159,7 +159,7 @@ fn preset(name: &str, palette: &Palette) -> Option<Vec<Element>> {
     Some(elements.collect())
 }
 
-/// A table on a sheet, whose rows and columns count from 0.
+/// A table on a sheet.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Table {
     /// The first row and column, and the last.

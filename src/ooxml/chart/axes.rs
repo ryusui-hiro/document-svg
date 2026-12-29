@@ -81,7 +81,11 @@ pub(super) fn scale_for(
     let low = fixed_minimum.unwrap_or(low);
     let high = fixed_maximum.unwrap_or(high).max(low + 1e-9);
     let intervals = (length / spacing).clamp(2.0, 10.0);
-    let step = nice_step((high - low) / intervals);
+    // One that would draw thousands of ticks is not what the file meant.
+    let step = axis
+        .and_then(|axis| axis.step)
+        .filter(|step| (high - low) / step <= 200.0)
+        .unwrap_or_else(|| nice_step((high - low) / intervals));
     Scale {
         minimum: fixed_minimum.unwrap_or_else(|| clean((low / step).floor() * step)),
         maximum: fixed_maximum.unwrap_or_else(|| clean((high / step).ceil() * step)),
@@ -1014,6 +1018,14 @@ mod tests {
         // Values far from zero do not drag the axis down to it.
         let scale = scale_for(96.0, 104.0, None, 150.0, 22.0);
         assert!(scale.minimum > 90.0, "{scale:?}");
+        // The file's own distance between ticks goes before any other.
+        let axis = ChartAxis {
+            step: Some(300.0),
+            maximum: Some(900.0),
+            ..ChartAxis::default()
+        };
+        let scale = scale_for(0.0, 841.0, Some(&axis), 50.0, 22.0);
+        assert_eq!(scale.ticks(), [0.0, 300.0, 600.0, 900.0]);
         // Negative values get room below as well.
         let scale = scale_for(-5.0, 10.0, None, 150.0, 22.0);
         assert!(scale.minimum < -5.0 && scale.maximum > 10.0, "{scale:?}");

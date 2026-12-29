@@ -24,6 +24,14 @@ Adobe's [CMap Resources](https://github.com/adobe-type-tools/cmap-resources/tree
 (Copyright 1990-2023 Adobe, BSD-3-Clause). The licence is in
 [licenses/Adobe-CMap-Resources.txt](licenses/Adobe-CMap-Resources.txt) and the notice bundle.
 
+## Excel table styles
+
+`src/ooxml/xlsx_table_styles.txt` gives the colours and lines of the table and
+pivot table styles that come with Excel, taken from `presetTableStyles.xml` of
+ECMA-376, Office Open XML File Formats, 5th edition, Part 1 (© Ecma
+International), which its copyright notice allows for products that implement
+the standard.
+
 ## E57 reference test data
 
 `tests/fixtures/sample_e57_bunny.e57` is the `BunnyDouble.e57` XYZ reference file
