@@ -748,9 +748,13 @@ impl Layout<'_> {
         }
         if !footer.is_empty() {
             let counters = self.save_counters();
-            let height = self
-                .capture(region(true), |layout| layout.blocks(footer))?
-                .height;
+            // What floats has a place of its own and takes no room.
+            let mut height = 0.0;
+            self.capture(region(true), |layout| {
+                layout.blocks(footer)?;
+                height = layout.y;
+                Ok(())
+            })?;
             self.restore_counters(counters);
             self.region = region(true);
             self.y = setup.height - setup.footer - height;
