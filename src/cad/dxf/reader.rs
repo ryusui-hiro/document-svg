@@ -2,13 +2,15 @@
 
 #![allow(clippy::collapsible_if, clippy::unnecessary_unwrap)]
 
+use std::collections::HashMap;
 use std::io::BufRead;
 
 use encoding_rs::{Encoding, SHIFT_JIS};
 
-use crate::cad::color::{aci_to_hex, truecolor_to_hex};
 use crate::cad::dxf::entities::{Context, decode};
 use crate::cad::dxf::geometry::parse_cad_float;
+use crate::cad::dxf::objects::{MODEL_SPACE, Objects, PAPER_SPACE, Records};
+use crate::cad::dxf::plot_style::{PlotTable, full_color, numbered_color};
 use crate::cad::dxf::types::{
     Block, DxfDocument, Entity, Layer, Layout, LineType, LineTypeSymbol, TextStyle,
 };
@@ -269,6 +271,9 @@ struct State {
     /// The entities of the sheet that was open when the file was saved.
     paper_entities: Vec<Entity>,
     layouts: Vec<LayoutRecord>,
+    objects: Objects,
+    /// The records of each space and block, by upper-case name.
+    records: HashMap<String, Records>,
     /// `$DIMSCALE` times `$DIMASZ` and `$DIMTXT`, for styles not in the file.
     dimension_scale: f64,
     arrow_size: f64,
@@ -293,22 +298,30 @@ struct LayoutRecord {
 /// entities of the drawing, the others in blocks of their own.
 fn finish_layouts(doc: &mut DxfDocument, state: &mut State) {
     let mut paper = std::mem::take(&mut state.paper_entities);
+    std::mem::take(&mut state.objects).finish(
+        doc,
+        &mut paper,
+        &state.context.block_handles,
+        &state.records,
+    );
     for record in std::mem::take(&mut state.layouts) {
         let mut layout = record.layout;
-        let usual = ["", "acad.ctb", "acad.stb"];
-        if record.uses_plot_style
-            && !usual.contains(&record.plot_style.to_ascii_lowercase().as_str())
-            && !doc.plot_styles.contains(&record.plot_style)
-        {
-            doc.plot_styles.push(record.plot_style);
+        let style = Some(record.plot_style)
+            .filter(|name| record.uses_plot_style && !PlotTable::changes_nothing(name));
+        if let Some(name) = &style {
+            doc.plot_tables
+                .entry(name.clone())
+                .or_insert_with(|| PlotTable::standard(name));
         }
         if layout.name.eq_ignore_ascii_case("Model") {
             let long = record.paper.0.max(record.paper.1);
             let has_plotter =
                 !record.plotter.is_empty() && !record.plotter.eq_ignore_ascii_case("none_device");
+            doc.plot_style = style;
             doc.plot_paper = Some(long).filter(|long| has_plotter && *long > 0.0);
             continue;
         }
+        layout.plot_style = style;
         let Some(block) = state.context.block_handles.get(&record.block_handle) else {
             continue;
         };
@@ -359,7 +372,7 @@ fn parse_section<R: BufRead>(
             next_pair = parse_entities_section(reader, doc, state, next_pair)?;
         }
         "OBJECTS" => {
-            next_pair = parse_objects(reader, state, next_pair)?;
+            next_pair = parse_objects(reader, doc, state, next_pair)?;
         }
         _ => {
             // Skip unknown section until ENDSEC or EOF
@@ -588,6 +601,7 @@ fn read_block_record(record: &[DxfPair], state: &mut State) {
 
 fn parse_objects<R: BufRead>(
     reader: &mut DxfReader<R>,
+    doc: &mut DxfDocument,
     state: &mut State,
     mut current_pair: Option<DxfPair>,
 ) -> Result<Option<DxfPair>> {
@@ -600,6 +614,10 @@ fn parse_objects<R: BufRead>(
         if pair.code == 0 && pair.value.eq_ignore_ascii_case("LAYOUT") {
             let (record, next) = read_record(reader)?;
             state.layouts.push(read_layout(&record));
+            current_pair = next;
+        } else if pair.code == 0 && Objects::wants(&pair.value) {
+            let (record, next) = read_record(reader)?;
+            state.objects.read(&pair.value, &record, doc);
             current_pair = next;
         } else {
             current_pair = reader.next_pair()?;
@@ -662,11 +680,11 @@ fn parse_layer_record<R: BufRead>(
                 if aci < 0 {
                     layer.is_off = true;
                 }
-                layer.color_hex = aci_to_hex(aci.abs());
+                layer.color_hex = numbered_color(aci.abs());
             }
             420 => {
                 let tc: u32 = p.value.parse().unwrap_or(0);
-                layer.color_hex = truecolor_to_hex(tc);
+                layer.color_hex = full_color(tc);
             }
             6 => layer.linetype = p.value.trim().to_ascii_uppercase(),
             290 => layer.is_not_plotted = p.value.trim() == "0",
@@ -782,9 +800,11 @@ fn parse_single_block<R: BufRead>(
         base_point: (0.0, 0.0),
         entities: Vec::new(),
         external_path: None,
+        is_overlay: false,
     };
     let mut path = String::new();
     let mut is_external = false;
+    let mut records = Records::default();
 
     let (header, mut pair) = read_record(reader)?;
     for p in header {
@@ -792,7 +812,11 @@ fn parse_single_block<R: BufRead>(
             2 => block.name = p.value,
             1 => path = p.value.trim().to_owned(),
             // External references, plain or overlaid.
-            70 => is_external = p.value.trim().parse::<i32>().unwrap_or(0) & 12 != 0,
+            70 => {
+                let flags = p.value.trim().parse::<i32>().unwrap_or(0);
+                is_external = flags & 12 != 0;
+                block.is_overlay = flags & 8 != 0;
+            }
             10 => block.base_point.0 = parse_f64(&p.value),
             20 => block.base_point.1 = parse_f64(&p.value),
             _ => {}
@@ -805,12 +829,18 @@ fn parse_single_block<R: BufRead>(
     while let Some(p) = pair {
         if p.value.eq_ignore_ascii_case("ENDBLK") {
             if !block.name.is_empty() {
+                state
+                    .records
+                    .insert(block.name.to_ascii_uppercase(), records);
                 doc.blocks.insert(block.name.clone(), block);
             }
             return Ok(read_record(reader)?.1);
         }
         let (kind, record, vertices, next) = read_entity(reader, &p.value)?;
         check_entity_count(&block.entities)?;
+        if kind != "ATTRIB" {
+            records.push(&record, block.entities.len());
+        }
         decode(
             &kind,
             &record,
@@ -866,12 +896,15 @@ fn parse_entities_section<R: BufRead>(
     mut current_pair: Option<DxfPair>,
 ) -> Result<Option<DxfPair>> {
     let mut follows_paper = false;
+    let (mut model, mut paper) = (Records::default(), Records::default());
     while let Some(pair) = current_pair {
         if pair.code != 0 {
             current_pair = reader.next_pair()?;
             continue;
         }
         if pair.value.eq_ignore_ascii_case("ENDSEC") || pair.value.eq_ignore_ascii_case("EOF") {
+            state.records.insert(MODEL_SPACE.into(), model);
+            state.records.insert(PAPER_SPACE.into(), paper);
             return reader.next_pair();
         }
         let (kind, record, vertices, next) = read_entity(reader, &pair.value)?;
@@ -889,6 +922,10 @@ fn parse_entities_section<R: BufRead>(
             &mut doc.entities
         };
         check_entity_count(entities)?;
+        if !matches!(kind.as_str(), "ATTRIB" | "SEQEND") {
+            let records = if in_paper { &mut paper } else { &mut model };
+            records.push(&record, entities.len());
+        }
         decode(&kind, &record, &vertices, &mut state.context, entities);
         current_pair = next;
     }

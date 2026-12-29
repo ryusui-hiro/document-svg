@@ -1,17 +1,18 @@
 //! Draws collected items on a page.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::collect::{Item, LineStyle, Shape, Width, mean_scale};
+use super::collect::{Clip, Item, LineStyle, Shape, Width, mean_scale};
 use super::curve::{Point, Subpath};
 use super::geometry::{BBox, circle_path, fmt_coord};
 use super::linetype::{self, Dashes};
+use super::order::{self, LayerGroup};
 use super::text::{Fonts, Layout, Run};
 use super::types::{DxfDocument, HatchGradient, LineType};
 use crate::ir::{
-    GradientStop, IDENTITY, LineCap, LineJoin, LinearGradient, Matrix, Node, Paint, SourceMeta,
-    Stroke, TextAnchor, TextRun, compose, transform_point,
+    ClipPath, GradientStop, IDENTITY, LineCap, LineJoin, LinearGradient, Matrix, Node, Paint,
+    SourceMeta, Stroke, TextAnchor, TextRun, compose, transform_point,
 };
 
 /// A hairline, in points: AutoCAD draws weight 0 as thin as the device can.
@@ -39,6 +40,20 @@ pub(super) struct Painter<'a, 'f> {
     pub fonts: &'f mut Fonts<'a>,
     /// Shapes of line types that are not among those drawn here.
     pub unknown_shapes: bool,
+    pub clips: Vec<ClipPath>,
+    known_clips: Vec<(Rc<Clip>, String)>,
+}
+
+impl<'a, 'f> Painter<'a, 'f> {
+    pub(super) fn new(document: &'a DxfDocument, fonts: &'f mut Fonts<'a>) -> Self {
+        Self {
+            document,
+            fonts,
+            unknown_shapes: false,
+            clips: Vec::new(),
+            known_clips: Vec::new(),
+        }
+    }
 }
 
 fn node_path(d: String, fill: Paint, stroke: Stroke) -> Node {
@@ -66,57 +81,57 @@ fn round_stroke(color: &str, width: f64) -> Stroke {
     }
 }
 
-/// One group for each layer, named after it. `prefix` keeps the names of
-/// several drawings on one page apart.
+/// The items in groups named after their layers. `prefix` keeps the names
+/// of several drawings on one page apart.
 pub(super) fn layer_groups(
     items: &[Item],
     scale: &Scale,
     prefix: &str,
     painter: &mut Painter<'_, '_>,
 ) -> Vec<Node> {
-    #[derive(Default)]
-    struct Contents {
-        nodes: Vec<Node>,
-        places: Vec<usize>,
-        /// The places of its filled areas alone.
-        areas: Vec<usize>,
-    }
-    let mut layers: BTreeMap<Rc<str>, Contents> = BTreeMap::new();
-    for (place, item) in items.iter().enumerate() {
-        let layer = layers.entry(item.layer.clone()).or_default();
-        layer.places.push(place);
-        if item.is_area() {
-            layer.areas.push(place);
+    let mut parts: HashMap<Rc<str>, usize> = HashMap::new();
+    let mut nodes = Vec::new();
+    for LayerGroup { layer, items: own } in order::groups(items, mean_scale(scale.matrix)) {
+        let mut contents = Vec::new();
+        let mut clip: Option<(Rc<Clip>, Vec<Node>)> = None;
+        for item in own.into_iter().map(|index| &items[index]) {
+            // Items under one clip stay together.
+            let is_same = match (&clip, &item.clip) {
+                (Some((open, _)), Some(clip)) => Rc::ptr_eq(open, clip),
+                (None, None) => true,
+                _ => false,
+            };
+            if !is_same {
+                painter.close_clip(clip.take(), scale, prefix, &mut contents);
+                clip = item.clip.clone().map(|clip| (clip, Vec::new()));
+            }
+            let nodes = clip.as_mut().map_or(&mut contents, |(_, nodes)| nodes);
+            painter.item(item, scale, nodes);
         }
-        painter.item(item, scale, &mut layer.nodes);
-    }
-    // AutoCAD draws entity by entity, here it is layer by layer. A layer
-    // takes the place of its middle entity, or of its middle filled area,
-    // since what an area covers shows most.
-    let mut layers: Vec<(Rc<str>, Contents)> = layers.into_iter().collect();
-    layers.sort_by_key(|(_, layer)| {
-        let places = if layer.areas.is_empty() {
-            &layer.places
-        } else {
-            &layer.areas
-        };
-        places.get(places.len() / 2).copied()
-    });
-    layers
-        .into_iter()
-        .filter(|(_, layer)| !layer.nodes.is_empty())
-        .map(|(name, layer)| Node::Group {
-            id: format!("{prefix}layer-{}", sanitize_id(&name)),
-            nodes: layer.nodes,
+        painter.close_clip(clip, scale, prefix, &mut contents);
+        if contents.is_empty() {
+            continue;
+        }
+        let part = parts.entry(layer.clone()).or_default();
+        *part += 1;
+        let mut id = format!("{prefix}layer-{}", sanitize_id(&layer));
+        if *part > 1 {
+            // No layer has a dot in its name here.
+            id.push_str(&format!(".{part}"));
+        }
+        nodes.push(Node::Group {
+            id,
+            nodes: contents,
             transform: IDENTITY,
             opacity: 1.0,
             clip_id: None,
             meta: SourceMeta {
-                semantic_role: format!("cad:layer:{name}"),
+                semantic_role: format!("cad:layer:{layer}"),
                 ..Default::default()
             },
-        })
-        .collect()
+        });
+    }
+    nodes
 }
 
 fn sanitize_id(name: &str) -> String {
@@ -132,6 +147,57 @@ fn sanitize_id(name: &str) -> String {
 }
 
 impl<'a> Painter<'a, '_> {
+    /// Puts what was drawn under a clip in a group of its own.
+    fn close_clip(
+        &mut self,
+        clipped: Option<(Rc<Clip>, Vec<Node>)>,
+        scale: &Scale,
+        prefix: &str,
+        nodes: &mut Vec<Node>,
+    ) {
+        let Some((clip, contents)) = clipped.filter(|(_, contents)| !contents.is_empty()) else {
+            return;
+        };
+        let clip_id = self.clip(&clip, scale, prefix);
+        nodes.push(Node::Group {
+            id: String::new(),
+            nodes: contents,
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: Some(clip_id),
+            meta: SourceMeta::default(),
+        });
+    }
+
+    fn clip(&mut self, clip: &Rc<Clip>, scale: &Scale, prefix: &str) -> String {
+        if let Some((_, id)) = self
+            .known_clips
+            .iter()
+            .find(|(known, _)| Rc::ptr_eq(known, clip))
+        {
+            return id.clone();
+        }
+        let parent_id = clip
+            .parent
+            .as_ref()
+            .map(|parent| self.clip(parent, scale, prefix));
+        let mut d = String::new();
+        for path in &clip.paths {
+            path.transformed(scale.matrix).write(&mut d);
+        }
+        let id = format!("clip-{prefix}{}", self.known_clips.len() + 1);
+        self.known_clips.push((clip.clone(), id.clone()));
+        self.clips.push(ClipPath {
+            id: id.clone(),
+            d,
+            transform: IDENTITY,
+            fill_rule: "evenodd".into(),
+            parent_id,
+            additional_paths: Vec::new(),
+        });
+        id
+    }
+
     fn item(&mut self, item: &Item, scale: &Scale, nodes: &mut Vec<Node>) {
         match &item.shape {
             Shape::Stroke {
@@ -221,6 +287,17 @@ impl<'a> Painter<'a, '_> {
             Shape::Text { layout, matrix } => {
                 push_text(layout, *matrix, &item.color, scale, nodes);
             }
+            Shape::Picture {
+                href,
+                size,
+                matrix,
+                opacity,
+            } => nodes.push(picture(
+                href,
+                *size,
+                compose(scale.matrix, *matrix),
+                *opacity,
+            )),
             Shape::Marker { at, weight } => {
                 let at = transform_point(scale.matrix, at.0, at.1);
                 self.marker(at, &item.color, *weight, scale, nodes);
@@ -516,6 +593,34 @@ impl<'a> Painter<'a, '_> {
             let width = (weight * scale.weight).max(THINNEST);
             nodes.push(node_path(d, Paint::None, round_stroke(color, width)));
         }
+    }
+}
+
+/// A picture whose pixels, with y down, `matrix` puts on the page.
+fn picture(href: &str, (columns, rows): Point, matrix: Matrix, opacity: f64) -> Node {
+    let [a, b, c, d, e, f] = matrix;
+    let is_upright = a > 0.0 && d > 0.0 && (b.abs() + c.abs()) < 1e-6 * (a + d);
+    // An upright picture needs no transform, which every viewer and every
+    // way back to another format deals with.
+    let (x, y, width, height, transform) = if is_upright {
+        (e, f, a * columns, d * rows, IDENTITY)
+    } else {
+        (0.0, 0.0, columns, rows, matrix)
+    };
+    Node::Image {
+        id: String::new(),
+        href: href.to_owned(),
+        x,
+        y,
+        width,
+        height,
+        transform,
+        opacity,
+        clip_id: None,
+        meta: SourceMeta {
+            semantic_role: "cad:image".into(),
+            ..Default::default()
+        },
     }
 }
 

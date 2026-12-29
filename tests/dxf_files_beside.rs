@@ -1,0 +1,311 @@
+//! A DXF drawing keeps its pictures, the drawings it refers to and its plot
+//! styles in files of their own. Those lying beside it are used, and nothing
+//! outside its folder is opened.
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+
+use document_svg::{ConvertOptions, convert_path};
+use tempfile::TempDir;
+
+/// Group codes and values, one pair to a line.
+fn pairs(text: &str) -> String {
+    text.split(['\n', ';'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let (code, value) = line.split_once(' ').unwrap_or((line, ""));
+            format!("{code}\n{value}\n")
+        })
+        .collect()
+}
+
+fn drawing(layers: &str, blocks: &str, entities: &str, objects: &str) -> String {
+    pairs(&format!(
+        "0 SECTION; 2 HEADER; 9 $ACADVER; 1 AC1032; 0 ENDSEC
+         0 SECTION; 2 TABLES
+         0 TABLE; 2 BLOCK_RECORD; 0 BLOCK_RECORD; 5 1F; 2 *Model_Space; 0 ENDTAB
+         0 TABLE; 2 LAYER; {layers}; 0 ENDTAB; 0 ENDSEC
+         0 SECTION; 2 BLOCKS; {blocks}; 0 ENDSEC
+         0 SECTION; 2 ENTITIES; {entities}; 0 ENDSEC
+         0 SECTION; 2 OBJECTS; {objects}; 0 ENDSEC; 0 EOF"
+    ))
+}
+
+fn convert(folder: &Path, source: &str) -> (String, Vec<String>) {
+    let input = folder.join("drawing.dxf");
+    fs::write(&input, source).unwrap();
+    let output = TempDir::new().unwrap();
+    let output = output.path().join("out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let page = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    (page, report.warnings)
+}
+
+fn png() -> Vec<u8> {
+    let picture = image::RgbImage::from_pixel(4, 2, image::Rgb([10, 200, 30]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+const FRAME: &str = "0 LINE; 8 0; 10 0; 20 0; 11 100; 21 100";
+/// Four pixels by two, 10 units to a pixel, with its corner at 20, 30.
+const PICTURE: &str = "0 IMAGE; 5 A0; 8 PHOTO; 10 20; 20 30; 11 10; 21 0; 12 0; 22 10; 13 4; \
+                       23 2; 340 B0; 70 7; 280 0; 283 0; 71 1; 91 2; 14 -0.5; 24 -0.5; 14 3.5; 24 1.5";
+
+#[test]
+fn a_picture_beside_the_drawing_is_shown_in_its_place() {
+    let folder = TempDir::new().unwrap();
+    fs::create_dir(folder.path().join("Photos")).unwrap();
+    fs::write(folder.path().join("Photos/site.PNG"), png()).unwrap();
+    let source = drawing(
+        "",
+        "",
+        &format!("{FRAME}; {PICTURE}"),
+        r"0 IMAGEDEF; 5 B0; 1 .\photos\Site.png; 10 4; 20 2",
+    );
+    let (page, warnings) = convert(folder.path(), &source);
+    assert!(page.contains("data:image/png;base64,"), "{warnings:?}");
+    let image = page.split("<image").nth(1).unwrap();
+    let number = |name: &str| -> f64 {
+        let value = image.split(&format!(" {name}=\"")).nth(1).unwrap();
+        value.split('"').next().unwrap().parse().unwrap()
+    };
+    // Twice as wide as high, and 40 of the 100 units wide.
+    assert!((number("width") / number("height") - 2.0).abs() < 1e-3);
+    assert!((number("width") - 1200.0 / 1.1 * 0.4).abs() < 0.5);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn a_picture_shows_only_what_its_outline_leaves() {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("site.png"), png()).unwrap();
+    // A triangle.
+    let clipped = PICTURE.replace(
+        "280 0; 283 0; 71 1; 91 2; 14 -0.5; 24 -0.5; 14 3.5; 24 1.5",
+        "280 1; 283 40; 71 2; 91 3; 14 0; 24 0; 14 3; 24 0; 14 0; 24 1",
+    );
+    assert_ne!(clipped, PICTURE);
+    let source = drawing(
+        "",
+        "",
+        &format!("{FRAME}; {clipped}"),
+        r"0 IMAGEDEF; 5 B0; 1 D:\jobs\2026\site.png; 10 4; 20 2
+          0 RASTERVARIABLES; 5 C0; 70 0",
+    );
+    let (page, _) = convert(folder.path(), &source);
+    assert!(page.contains("<clipPath") && page.contains("clip-path=\"url(#clip-1)\""));
+    // Faded by 40 per cent, and without a frame.
+    assert!(page.contains("opacity=\"0.6\""), "{page}");
+    let photo = page.split("id=\"layer-PHOTO\"").nth(1).unwrap();
+    assert!(!photo.contains("<path"), "{photo}");
+}
+
+#[test]
+fn a_file_outside_the_folder_is_not_opened() {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("secret.png"), png()).unwrap();
+    let inside = folder.path().join("drawings");
+    fs::create_dir(&inside).unwrap();
+    for path in [
+        r"..\secret.png".to_owned(),
+        folder.path().join("secret.png").display().to_string(),
+        "%2e%2e/secret.png".to_owned(),
+        "https://example.invalid/secret.png".to_owned(),
+    ] {
+        let source = drawing(
+            "",
+            "",
+            &format!("{FRAME}; {PICTURE}"),
+            &format!("0 IMAGEDEF; 5 B0; 1 {path}; 10 4; 20 2"),
+        );
+        let (page, warnings) = convert(&inside, &source);
+        assert!(!page.contains("<image"), "{path}");
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("pictures were not found") && w.contains("secret.png")),
+            "{warnings:?}"
+        );
+    }
+}
+
+/// A circle on layer WALL, a line on layer 0 and a block of its own.
+fn site() -> String {
+    drawing(
+        "0 LAYER; 2 WALL; 70 0; 62 5; 6 CONTINUOUS; 0 LAYER; 2 HIDDEN; 70 0; 62 3; 6 CONTINUOUS",
+        "0 BLOCK; 8 0; 2 DOOR; 70 0; 10 0; 20 0; 0 CIRCLE; 8 0; 10 0; 20 0; 40 2; 0 ENDBLK; 8 0",
+        "0 CIRCLE; 8 WALL; 10 10; 20 10; 40 5
+         0 LINE; 8 0; 10 0; 20 0; 11 20; 21 0
+         0 CIRCLE; 8 HIDDEN; 10 10; 20 10; 40 1
+         0 INSERT; 8 WALL; 2 DOOR; 10 3; 20 3",
+        "",
+    )
+}
+
+#[test]
+fn a_drawing_referred_to_is_drawn_with_layers_named_after_it() {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("site.dxf"), site()).unwrap();
+    // The reference names the original format; its DXF lies beside. The
+    // outer drawing freezes one of its layers and refers to it twice.
+    let source = drawing(
+        "0 LAYER; 2 PLAN; 70 0; 62 1; 6 CONTINUOUS; 0 LAYER; 2 SITE|HIDDEN; 70 1; 62 3",
+        r"0 BLOCK; 8 0; 2 SITE; 70 4; 10 0; 20 0; 1 C:\plans\Site.dwg; 0 ENDBLK; 8 0",
+        "0 INSERT; 8 PLAN; 2 SITE; 10 0; 20 0; 0 INSERT; 8 PLAN; 2 SITE; 10 50; 20 0; 50 90",
+        "",
+    );
+    let (page, warnings) = convert(folder.path(), &source);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let group = |role: &str| {
+        page.split(&format!("data-semantic-role=\"cad:layer:{role}\""))
+            .nth(1)
+            .map(|rest| rest.split("</g>").next().unwrap().to_owned())
+    };
+    let wall = group("SITE|WALL").expect("the layer of the other drawing");
+    assert_eq!(wall.matches("<path").count(), 4, "{wall}");
+    assert!(wall.contains("#0000ff"));
+    // What lies on layer 0 there takes the layer of the reference.
+    assert!(group("PLAN").is_some_and(|plan| plan.contains("#ff0000")));
+    assert!(group("SITE|HIDDEN").is_none());
+}
+
+#[test]
+fn drawings_that_refer_to_each_other_come_to_an_end() {
+    let folder = TempDir::new().unwrap();
+    let refers = |name: &str| {
+        drawing(
+            "",
+            &format!("0 BLOCK; 8 0; 2 X{name}; 70 4; 10 0; 20 0; 1 {name}.dxf; 0 ENDBLK; 8 0"),
+            &format!("{FRAME}; 0 INSERT; 8 0; 2 X{name}; 10 5; 20 5"),
+            "",
+        )
+    };
+    fs::write(folder.path().join("a.dxf"), refers("b")).unwrap();
+    fs::write(folder.path().join("b.dxf"), refers("a")).unwrap();
+    let (page, _) = convert(folder.path(), &refers("a"));
+    assert_eq!(page.matches("<path").count(), 3, "{page}");
+}
+
+#[test]
+fn a_clipped_reference_shows_the_part_inside_its_outline() {
+    let folder = TempDir::new().unwrap();
+    let source = drawing(
+        "",
+        "0 BLOCK; 8 0; 2 GRID; 70 0; 10 0; 20 0; 0 LINE; 8 0; 10 -1000; 20 5; 11 1000; 21 5
+         0 ENDBLK; 8 0",
+        "0 LINE; 8 0; 10 0; 20 0; 11 100; 21 50
+         0 INSERT; 5 A1; 102 {ACAD_XDICTIONARY; 360 D1; 102 }; 8 0; 2 GRID; 10 10; 20 10; 41 2; 42 2",
+        "0 DICTIONARY; 5 D1; 3 ACAD_FILTER; 360 D2; 0 DICTIONARY; 5 D2; 3 SPATIAL; 360 D3
+         0 SPATIAL_FILTER; 5 D3; 100 AcDbFilter; 100 AcDbSpatialFilter; 70 2; 10 30; 20 14; 10 50
+         20 34; 210 0; 220 0; 230 1; 11 0; 21 0; 31 0; 71 1; 72 0; 73 0
+         40 0.5; 40 0; 40 0; 40 -5; 40 0; 40 0.5; 40 0; 40 -5; 40 0; 40 0; 40 0.5; 40 0
+         40 1; 40 0; 40 0; 40 0; 40 0; 40 1; 40 0; 40 0; 40 0; 40 0; 40 1; 40 0",
+    );
+    let (page, _) = convert(folder.path(), &source);
+    // The clip runs from 30 to 50, and the hidden rest of the line does not
+    // make the page any larger.
+    let clip = page.split("<clipPath").nth(1).expect("a clip");
+    let d = clip.split(" d=\"").nth(1).unwrap();
+    let unit = 1200.0 / 110.0;
+    let start: f64 = d[1..].split([' ', ',']).next().unwrap().parse().unwrap();
+    assert!((start - 35.0 * unit).abs() < 0.1, "{d}");
+}
+
+fn plot_table(pens: &str, weights: &str) -> Vec<u8> {
+    let text = format!(
+        "description=\"\naci_table_available=TRUE\nplot_style{{\n{pens}}}\n\
+         custom_lineweight_table{{\n{weights}}}\n"
+    );
+    let mut bytes = b"PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec".to_vec();
+    bytes.extend([0; 12]);
+    let mut encoder = flate2::write::ZlibEncoder::new(bytes, flate2::Compression::default());
+    encoder.write_all(text.as_bytes()).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// A red line, one of the same red given in full, and an area that hides.
+fn plotted_with(table: &str, flags: u32) -> String {
+    drawing(
+        "",
+        "",
+        "0 LINE; 8 A; 62 1; 370 30; 10 0; 20 0; 11 100; 21 100
+         0 LINE; 8 B; 420 16711680; 370 30; 10 0; 20 0; 11 100; 21 90
+         0 WIPEOUT; 8 C; 10 20; 20 20; 11 9; 21 0; 12 0; 22 9; 13 1; 23 1",
+        &format!(
+            "0 LAYOUT; 5 E1; 100 AcDbPlotSettings; 2 none_device; 70 {flags}; 7 {table}
+             100 AcDbLayout; 1 Model; 71 0"
+        ),
+    )
+}
+
+fn layer(page: &str, name: &str) -> String {
+    let rest = page.split(&format!("id=\"layer-{name}\"")).nth(1).unwrap();
+    rest.split("</g>").next().unwrap().to_owned()
+}
+
+#[test]
+fn a_drawing_plotted_in_monochrome_is_black() {
+    let folder = TempDir::new().unwrap();
+    let (page, warnings) = convert(folder.path(), &plotted_with("monochrome.ctb", 1712));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(layer(&page, "A").contains("#000000"));
+    // Plot styles go by the number of a color, which this one has not.
+    assert!(layer(&page, "B").contains("#ff0000"));
+    assert!(layer(&page, "C").contains("#ffffff"));
+    // A sheet that is not plotted with plot styles keeps its colors.
+    let (page, _) = convert(folder.path(), &plotted_with("monochrome.ctb", 0));
+    assert!(layer(&page, "A").contains("#ff0000"));
+}
+
+#[test]
+fn a_plot_style_table_beside_the_drawing_sets_colors_and_weights() {
+    let folder = TempDir::new().unwrap();
+    let pens = " 0{\n  name=\"Color_1\n  color=-1040187137\n  color_policy=1\n  screen=50\n  \
+                lineweight=2\n }\n";
+    let source = plotted_with("Office Style.ctb", 1712);
+    let (page, warnings) = convert(folder.path(), &source);
+    assert!(layer(&page, "A").contains("#ff0000"));
+    assert!(warnings.iter().any(|w| w.contains("Office Style.ctb")));
+
+    let table = plot_table(pens, " 0=0.0\n 1=0.05\n 2=0.6\n");
+    fs::write(folder.path().join("office style.CTB"), table).unwrap();
+    let (page, warnings) = convert(folder.path(), &source);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // Blue at half strength, and twice as heavy as the line of 0.3 mm.
+    let styled = layer(&page, "A");
+    assert!(styled.contains("#8080ff"), "{styled}");
+    let width = |group: &str| -> f64 {
+        let value = group.split("stroke-width=\"").nth(1).unwrap();
+        value.split('"').next().unwrap().parse().unwrap()
+    };
+    assert!((width(&styled) / width(&layer(&page, "B")) - 2.0).abs() < 0.01);
+}
+
+#[test]
+fn an_area_hides_what_was_drawn_before_it_and_nothing_later() {
+    let folder = TempDir::new().unwrap();
+    let area = "0 SOLID; 5 11; 8 B; 62 3; 10 0; 20 0; 11 100; 21 0; 12 0; 22 100; 13 100; 23 100";
+    let entities = format!(
+        "0 LINE; 5 10; 8 A; 62 1; 10 0; 20 50; 11 100; 21 50; {area}
+         0 LINE; 5 12; 8 A; 62 1; 10 50; 20 0; 11 50; 21 100"
+    );
+    let (page, _) = convert(folder.path(), &drawing("", "", &entities, ""));
+    let at = |text: &str| {
+        page.find(text)
+            .unwrap_or_else(|| panic!("{text} in {page}"))
+    };
+    assert!(at("id=\"layer-A\"") < at("id=\"layer-B\""));
+    assert!(at("id=\"layer-B\"") < at("id=\"layer-A.2\""));
+
+    // Brought to the front, the area hides both, and one group is enough.
+    let order = "0 SORTENTSTABLE; 5 F0; 330 E0; 100 AcDbSortentsTable; 330 1F; 331 11; 5 20";
+    let (page, _) = convert(folder.path(), &drawing("", "", &entities, order));
+    assert!(!page.contains("layer-A.2"));
+    assert!(page.find("id=\"layer-A\"") < page.find("id=\"layer-B\""));
+}

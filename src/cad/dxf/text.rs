@@ -7,8 +7,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::cad::color::{aci_to_hex, truecolor_to_hex};
 use crate::cad::dxf::geometry::parse_cad_float;
+use crate::cad::dxf::plot_style::{full_color, numbered_color};
 use crate::cad::dxf::types::{DxfDocument, TextStyle};
 use crate::ooxml::font_metrics::{FontMetrics, is_east_asian, with_fallback};
 use crate::ooxml::text_advance_factor;
@@ -915,7 +915,7 @@ fn read_code(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, reader: &mut 
             reader.change(|look| {
                 look.color = index
                     .filter(|index| (1..=255).contains(index))
-                    .map(aci_to_hex);
+                    .map(numbered_color);
             });
         }
         'c' => {
@@ -923,9 +923,8 @@ fn read_code(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, reader: &mut 
             let value = read_until_semicolon(chars).trim().parse::<u32>().ok();
             // Inline colors are stored with blue first.
             reader.change(|look| {
-                look.color = value.map(|bgr| {
-                    truecolor_to_hex((bgr & 0xff) << 16 | bgr & 0xff00 | bgr >> 16 & 0xff)
-                });
+                look.color = value
+                    .map(|bgr| full_color((bgr & 0xff) << 16 | bgr & 0xff00 | bgr >> 16 & 0xff));
             });
         }
         'H' | 'h' => {

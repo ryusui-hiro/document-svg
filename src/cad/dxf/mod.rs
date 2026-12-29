@@ -4,6 +4,7 @@
 //! expands the block references and settles the color, line type and weight
 //! of everything; `sheet` draws the result on a page.
 
+mod beside;
 pub(crate) mod binary;
 mod collect;
 mod curve;
@@ -11,6 +12,9 @@ mod entities;
 pub mod geometry;
 mod hatch;
 mod linetype;
+mod objects;
+mod order;
+pub mod plot_style;
 pub(crate) mod polyline;
 pub mod reader;
 mod sheet;
@@ -19,6 +23,7 @@ pub mod types;
 pub mod writer;
 
 use std::io::BufRead;
+use std::path::Path;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::Result;
@@ -40,11 +45,15 @@ const POINT_MARKER_SHARE: f64 = 0.05;
 
 pub(crate) fn convert<R: BufRead>(
     reader: R,
-    _options: &ConvertOptions,
+    folder: Option<&Path>,
+    options: &ConvertOptions,
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
-    let doc = reader::parse_with_warnings(reader, &mut warnings)?;
+    let mut doc = reader::parse_with_warnings(reader, &mut warnings)?;
+    if let Some(folder) = folder {
+        beside::load(&mut doc, folder, options.max_input_bytes, &mut warnings);
+    }
 
     sink.consume(render_dxf_to_page(&doc, &mut warnings)?)?;
     let mut number = 1;
@@ -61,7 +70,7 @@ pub(crate) fn convert<R: BufRead>(
 /// Renders a parsed DXF document into an IR [`Page`]: its model space, seen
 /// from above and fitted to the page.
 pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Result<Page> {
-    let mut collector = Collector::new(doc);
+    let mut collector = Collector::new(doc, doc.plot_style.as_deref());
     collector.collect(&doc.entities);
     let items = std::mem::take(&mut collector.items);
 
@@ -115,8 +124,12 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
     });
 
     // Line weights are millimetres of paper. The drawing stands for a sheet
-    // of the paper it is plotted on, or of A3 where the file names none.
-    let paper = doc.plot_paper.unwrap_or(A3_LONG_EDGE);
+    // of the paper it is plotted on, or of the size of its border, or of A3
+    // where nothing tells.
+    let paper = doc
+        .plot_paper
+        .or_else(|| drawn_paper(raw_w, raw_h))
+        .unwrap_or(A3_LONG_EDGE);
     let weight = ((TARGET_PAGE_LONG_EDGE - 2.0 * margin * scale) / paper).clamp(0.5, 12.0);
     let scale = Scale {
         matrix: to_page,
@@ -126,15 +139,36 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
         point_size: point_size(doc, scale, page_h),
         frame: [0.0, 0.0, page_w, page_h],
     };
-    let mut painter = Painter {
-        document: doc,
-        fonts: &mut collector.fonts,
-        unknown_shapes: false,
-    };
+    let mut painter = Painter::new(doc, &mut collector.fonts);
     page.nodes = layer_groups(&items, &scale, "", &mut painter);
+    page.clips.append(&mut painter.clips);
     let unknown_shapes = painter.unknown_shapes;
     report(doc, &collector, unknown_shapes, warnings);
     Ok(page)
+}
+
+/// The longer edge of the ISO sheet whose edges are drawn around the
+/// drawing, at one of the usual scales: 42000 by 29700 is an A3 at 1:100.
+/// `None` where two sheets fit, as an A4 at 1:100 and an A2 at 1:50 do.
+fn drawn_paper(width: f64, height: f64) -> Option<f64> {
+    const SHEETS: [(f64, f64); 5] = [
+        (1189.0, 841.0),
+        (841.0, 594.0),
+        (594.0, 420.0),
+        (420.0, 297.0),
+        (297.0, 210.0),
+    ];
+    let (long, short) = (width.max(height), width.min(height));
+    let is_near = |drawn: f64, sheet: f64| (drawn / sheet - 1.0).abs() < 5e-4;
+    let mut fitting = SHEETS.iter().filter(|(sheet_long, sheet_short)| {
+        (0..4)
+            .flat_map(|power| [1.0, 2.0, 2.5, 3.0, 5.0].map(|step| step * 10_f64.powi(power)))
+            .any(|scale| is_near(long, sheet_long * scale) && is_near(short, sheet_short * scale))
+    });
+    match (fitting.next(), fitting.next()) {
+        (Some((long, _)), None) => Some(*long),
+        _ => None,
+    }
 }
 
 fn point_size(doc: &DxfDocument, scale: f64, page_height: f64) -> f64 {
@@ -171,7 +205,7 @@ fn render_layout(
     if !has_own {
         return None;
     }
-    let mut collector = Collector::new(doc);
+    let mut collector = Collector::new(doc, layout.plot_style.as_deref());
     collector.collect(&layout.entities);
     let items = std::mem::take(&mut collector.items);
     let bbox = bounds(&items);
@@ -263,13 +297,10 @@ fn render_layout(
             point_size: point_size(doc, scale * zoom, page_h),
             frame: [0.0, 0.0, page_w, page_h],
         };
-        let mut painter = Painter {
-            document: doc,
-            fonts: &mut collector.fonts,
-            unknown_shapes: false,
-        };
+        let mut painter = Painter::new(doc, &mut collector.fonts);
         let name = format!("viewport-{}", index + 1);
         let nodes = layer_groups(&shown, &inside, &format!("{name}-"), &mut painter);
+        page.clips.append(&mut painter.clips);
         unknown_shapes |= painter.unknown_shapes;
         if nodes.is_empty() {
             continue;
@@ -306,14 +337,11 @@ fn render_layout(
             ),
         );
     }
-    let mut painter = Painter {
-        document: doc,
-        fonts: &mut collector.fonts,
-        unknown_shapes,
-    };
+    let mut painter = Painter::new(doc, &mut collector.fonts);
     page.nodes
         .extend(layer_groups(&items, &paper, "", &mut painter));
-    let unknown_shapes = painter.unknown_shapes;
+    page.clips.append(&mut painter.clips);
+    let unknown_shapes = unknown_shapes | painter.unknown_shapes;
     report(doc, &collector, unknown_shapes, warnings);
     Some(page)
 }
@@ -372,6 +400,7 @@ fn report(
         undefined_hatches,
         bare_dimensions,
         external_blocks,
+        missing_pictures,
         unplotted_layers,
         gradients,
         malformed_stack,
@@ -401,7 +430,6 @@ fn report(
         let kinds: Vec<String> = doc
             .not_drawn
             .iter()
-            .filter(|(kind, _)| *kind != "IMAGE")
             .map(|(kind, count)| format!("{kind} ({count})"))
             .collect();
         say(
@@ -411,14 +439,14 @@ fn report(
                 listed(&kinds)
             ),
         );
-        let images = doc.not_drawn.get("IMAGE").copied().unwrap_or(0);
-        say(
-            images > 0,
-            format!(
-                "DXF pictures are kept in other files, which are not opened; {images} shown as empty frames"
-            ),
-        );
     }
+    say(
+        !missing_pictures.is_empty(),
+        format!(
+            "DXF pictures were not found beside the drawing, or are of a kind that is not read, and are left out: {}",
+            listed(missing_pictures)
+        ),
+    );
     say(
         !collector.fonts.replaced.is_empty(),
         format!(
@@ -452,7 +480,7 @@ fn report(
     say(
         !external_blocks.is_empty(),
         format!(
-            "DXF external references are not opened; missing from the drawing: {}",
+            "DXF external references were not found beside the drawing as DXF files and are missing: {}",
             listed(external_blocks)
         ),
     );
@@ -463,11 +491,17 @@ fn report(
             listed(unplotted_layers)
         ),
     );
+    let unknown_tables = doc
+        .plot_tables
+        .iter()
+        .filter(|(_, table)| table.is_none())
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>();
     say(
-        !doc.plot_styles.is_empty(),
+        !unknown_tables.is_empty(),
         format!(
-            "DXF drawing is plotted with plot styles ({}) that are kept in another file and not read; the colors and line weights are those of the drawing",
-            listed(&doc.plot_styles)
+            "DXF drawing is plotted with plot styles that were not found beside it as .ctb files ({}); the colors and line weights are those of the drawing",
+            listed(unknown_tables.iter().copied())
         ),
     );
     say(
