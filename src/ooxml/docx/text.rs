@@ -398,6 +398,40 @@ impl Glyphs {
         )
     }
 
+    /// Where the text goes on after a line that ends at an object: the tabs
+    /// that stop before `to`, on the other side of it, are used up. Word lets
+    /// them run on under the object.
+    pub(super) fn past_tabs(
+        &self,
+        line: &Line,
+        next: usize,
+        room: &LineRoom<'_>,
+        to: f64,
+    ) -> usize {
+        let mut cursor = 0.0;
+        for index in line.range.start..next {
+            cursor += if is_tab(self.list[index].character) {
+                self.tab(index, cursor, room).0
+            } else {
+                self.list[index].width
+            };
+        }
+        let mut index = next;
+        while self
+            .list
+            .get(index)
+            .is_some_and(|glyph| is_tab(glyph.character))
+        {
+            let (width, held) = self.tab(index, cursor, room);
+            if held.is_some() || width <= 0.0 || room.start + cursor + width > to {
+                break;
+            }
+            cursor += width;
+            index += 1;
+        }
+        index
+    }
+
     /// The runs of a line. Spaces where the text wrapped are left out.
     pub(super) fn runs(&self, line: &Line) -> Vec<Run> {
         let mut glyphs = &self.list[line.range.clone()];

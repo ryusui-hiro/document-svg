@@ -467,6 +467,7 @@ fn anchor(frame: &Element) -> Anchor {
         horizontal,
         vertical,
         behind: is_on("behindDoc"),
+        level: frame.number("relativeHeight").unwrap_or(0.0) as i64,
         wrap: if frame.child("wrapTopAndBottom").is_some() {
             Wrap::TopAndBottom
         } else if let Some(square) = ["wrapSquare", "wrapTight", "wrapThrough"]

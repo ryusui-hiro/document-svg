@@ -10,7 +10,7 @@ use super::styles::{ParagraphStyle, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
-    FontMetrics, is_east_asian, is_shared_mark, line_of, with_fallback,
+    FontMetrics, is_east_asian, is_latin_only, is_shared_mark, line_of, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
@@ -121,7 +121,11 @@ impl Fonts {
                 .map_or_else(|| DEFAULT_FONTS.into(), with_fallback),
             (Some(latin), None) => with_fallback(latin),
             (None, Some(east_asian)) => with_fallback(east_asian),
-            (Some(latin), Some(east_asian)) if latin.eq_ignore_ascii_case(east_asian) => {
+            // “Times New Roman” for East Asian text is no font for it, and
+            // would come before the fonts that look like the Latin one.
+            (Some(latin), Some(east_asian))
+                if latin.eq_ignore_ascii_case(east_asian) || is_latin_only(east_asian) =>
+            {
                 with_fallback(latin)
             }
             (Some(latin), Some(east_asian)) => {

@@ -110,7 +110,6 @@ impl Layout<'_> {
         }
         if let Some(anchor) = &table.anchor
             && !self.physical.vertical()
-            && !matches!(self.region.kind, Kind::Cell { .. })
             && self.floating_table(table, anchor, &widths)?
         {
             return Ok(());
@@ -133,7 +132,7 @@ impl Layout<'_> {
         let setup = self.setup.clone();
         let (x, mut y) = self.float_place(anchor, (width, height), &setup, self.y);
         let hangs = !matches!(anchor.vertical.relative.as_str(), "page" | "margin");
-        if hangs && y + height > self.bottom() {
+        if hangs && self.region.breaks && y + height > self.bottom() {
             if self.at_top() || height > self.page_room() {
                 self.restore_counters(counters);
                 return Ok(false);

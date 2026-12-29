@@ -321,6 +321,8 @@ pub(super) struct Anchor {
     pub(super) vertical: Position,
     /// `behindDoc`: drawn under the text and the other drawings.
     pub(super) behind: bool,
+    /// `relativeHeight`: what stands on what among the drawings.
+    pub(super) level: i64,
     pub(super) wrap: Wrap,
     /// How far the text keeps away: top, left, bottom, right.
     pub(super) distance: [f64; 4],

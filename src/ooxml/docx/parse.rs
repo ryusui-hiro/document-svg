@@ -1176,6 +1176,7 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
             share: None,
         },
         behind: false,
+        level: 0,
         wrap: Wrap::Square(Side::Both),
         distance: [
             twips(b"topFromText"),

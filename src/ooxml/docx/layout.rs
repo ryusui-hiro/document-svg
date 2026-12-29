@@ -1,6 +1,6 @@
 //! Lays a Word document out on pages.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::drawing::shift_node;
@@ -294,9 +294,12 @@ pub(super) struct Layout<'a> {
     exclusions: Vec<Exclusion>,
     /// Text goes on at the top of a page it was not told to start on.
     continued: bool,
-    /// The nodes of drawings in front of the text, which goes under them
-    /// also where it follows.
-    front: HashSet<String>,
+    /// The nodes of floating drawings, which stand in front of all the text
+    /// or behind it, and in which order.
+    layers: HashMap<String, (bool, i64)>,
+    /// How many nodes the header and the footer have. All of the body stands
+    /// in front of them.
+    story_nodes: usize,
     /// Something of the body is on the page.
     used: bool,
     warnings: Vec<String>,
@@ -372,7 +375,8 @@ pub(super) fn render_document(
         body: (0.0, 0.0),
         exclusions: Vec::new(),
         continued: false,
-        front: HashSet::new(),
+        layers: HashMap::new(),
+        story_nodes: 0,
         used: false,
         warnings: document.warnings,
         node_counter: 0,
@@ -587,6 +591,7 @@ impl Layout<'_> {
         let result = self.add_page_stories();
         self.setup = flow;
         self.keep_upright(start);
+        self.story_nodes = self.page.nodes.len();
         let (top, bottom) = result?;
         // In a vertical section the lines do not run towards them.
         self.body = if self.physical.vertical() {
@@ -898,12 +903,17 @@ impl Layout<'_> {
         self.column_separators();
         self.add_page_notes();
         self.turn_page();
-        if !self.front.is_empty() {
-            let (front, mut nodes) = std::mem::take(&mut self.page.nodes)
-                .into_iter()
-                .partition::<Vec<_>, _>(|node| self.front.contains(node_id(node)));
-            nodes.extend(front);
-            self.page.nodes = nodes;
+        if !self.layers.is_empty() {
+            let level = |node: &Node| match self.layers.get(node_id(node)) {
+                Some((true, level)) => (0, *level),
+                None => (1, 0),
+                Some((false, level)) => (2, *level),
+            };
+            let nodes = &mut self.page.nodes;
+            let own = self.story_nodes.min(nodes.len());
+            let (stories, body) = nodes.split_at_mut(own);
+            stories.sort_by_key(level);
+            body.sort_by_key(level);
         }
         self.add_page_borders();
         self.settle_horizontal_in_vertical();
@@ -1777,20 +1787,23 @@ impl Layout<'_> {
                     top = free_y;
                     // The text goes on past an object on the same line. The
                     // last piece is the one that the code below ends with.
-                    let count = spans.len();
-                    for (index, free) in spans.into_iter().enumerate() {
-                        place = free;
+                    for (index, free) in spans.iter().enumerate() {
+                        place = *free;
                         room = line_room(style, place.1, at == 0, self.settings);
                         room.start += place.0 - span.0;
                         (line, next) = glyphs.line(at, &room);
                         size = self.line_size(glyphs, &line, paragraph);
-                        if index + 1 == count || line.end != LineEnd::Full {
+                        let Some(beyond) = spans.get(index + 1) else {
+                            break;
+                        };
+                        if line.end != LineEnd::Full {
                             break;
                         }
                         if glyphs.breaks_word(next) {
                             // The first word is too long for the gap.
                             continue;
                         }
+                        next = glyphs.past_tabs(&line, next, &room, beyond.0 - span.0);
                         planned.push(Planned {
                             line: line.clone(),
                             span: place,
@@ -2337,13 +2350,12 @@ impl Layout<'_> {
         };
         let start = self.page.nodes.len();
         self.object(object, x, y, Some(anchor));
-        if !anchor.behind && self.region.kind.story().is_none() {
-            self.front.extend(
-                self.page.nodes[start..]
-                    .iter()
-                    .map(|node| node_id(node).to_owned()),
-            );
-        }
+        let layer = (anchor.behind, anchor.level);
+        self.layers.extend(
+            self.page.nodes[start..]
+                .iter()
+                .map(|node| (node_id(node).to_owned(), layer)),
+        );
         self.used |= self.region.kind == Kind::Body;
         if vertical {
             self.keep_upright(start);

@@ -281,6 +281,12 @@ fn is_japanese(name: &str) -> bool {
         || name.starts_with("biz")
 }
 
+/// Whether a font is known to hold no East Asian characters.
+pub(crate) fn is_latin_only(font_family: &str) -> bool {
+    let name = plain_name(font_family.split(',').next().unwrap_or_default());
+    family(&name).is_some() && !is_japanese(&name) && !is_chinese_or_korean(&name)
+}
+
 /// A font name in lower case, without spaces, quotes and full-width letters.
 fn plain_name(name: &str) -> String {
     name.trim()

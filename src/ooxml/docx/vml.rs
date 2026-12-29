@@ -837,6 +837,10 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             .unwrap_or(default)
             .max(0.0)
     };
+    let level = style
+        .get("z-index")
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(0.0) as i64;
     Anchor {
         horizontal: Position {
             relative: relative("horizontal", "anchorx", "column"),
@@ -850,10 +854,8 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             align: align("vertical"),
             share: None,
         },
-        behind: style
-            .get("z-index")
-            .and_then(|value| value.parse::<f64>().ok())
-            .is_some_and(|value| value < 0.0),
+        behind: level < 0,
+        level,
         wrap: match wrap.and_then(|wrap| wrap.attribute("type")) {
             Some("square" | "tight" | "through") => Wrap::Square(Side::Both),
             Some("topAndBottom") => Wrap::TopAndBottom,
