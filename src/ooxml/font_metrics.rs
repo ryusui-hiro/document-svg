@@ -311,7 +311,7 @@ pub(crate) fn is_latin_only(font_family: &str) -> bool {
 }
 
 /// A font name in lower case, without spaces, quotes and full-width letters.
-fn plain_name(name: &str) -> String {
+pub(crate) fn plain_name(name: &str) -> String {
     name.trim()
         .trim_matches(['\'', '"'])
         .chars()
@@ -414,6 +414,17 @@ impl FontMetrics {
             }
             _ => general,
         })
+    }
+
+    /// Whether the widths of this font differ enough from those of the fonts
+    /// shown in its place that its text should be given its width.
+    pub(crate) fn is_particular(self) -> bool {
+        self.is_proportional() || matches!(self.latin, Some(Metrics::Latin(_)))
+    }
+
+    /// The width of `text` at a font size of 1.
+    pub(crate) fn width(self, text: &str) -> f64 {
+        text.chars().map(|character| self.advance(character)).sum()
     }
 
     /// Whether Japanese text in this font is narrower than in the font a

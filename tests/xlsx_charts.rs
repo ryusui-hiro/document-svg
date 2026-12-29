@@ -392,28 +392,30 @@ fn the_business_fixture_prints_its_outline_comments_charts_and_drawings() {
     assert!(!charts.contains("not supported"));
     // Drawings: the picture fills the merged range B3:D8 from its offset,
     // and the group's members are scaled from 480 by 320 child units into
-    // F3:I13.
-    let drawings = pages.last().unwrap();
+    // F3:I13. On paper a column of 48 points is 51.6 and a row of 15 is 14.4.
+    let drawings = &pages[7];
+    let (across, down) = (51.6 / 48.0, 0.96);
     let picture = element(drawings, "drawing-image-8-1");
     let box_of = |tag: &str| ["x", "y", "width", "height"].map(|name| number(tag, name));
     let [x, y, width, height] = box_of(picture);
     assert!(
-        (x - 52.0).abs() < 0.01 && (y - 34.0).abs() < 0.01,
+        (x - 52.0 * across).abs() < 0.01 && (y - 34.0 * down).abs() < 0.01,
         "{x} {y}"
     );
-    assert!((x + width - 192.0).abs() < 0.01 && (y + height - 120.0).abs() < 0.01);
+    assert!((x + width - 192.0 * across).abs() < 0.01);
+    assert!((y + height - 120.0 * down).abs() < 0.01);
     let header = numbers(&path_data(element(drawings, "drawing-shape-8-2")));
-    assert!((header[1] - 30.0).abs() < 0.01);
+    assert!((header[1] - 30.0 * down).abs() < 0.01);
     let ellipse = numbers(&path_data(element(drawings, "drawing-shape-8-4")));
     // `M left cy A rx ry ...`: 260 child units in, 220 wide.
     assert!(
-        (ellipse[0] - (240.0 + 260.0 * 192.0 / 480.0)).abs() < 0.01,
+        (ellipse[0] - (240.0 + 260.0 * 192.0 / 480.0) * across).abs() < 0.01,
         "{ellipse:?}"
     );
-    assert!((ellipse[2] - 220.0 * 192.0 / 480.0 / 2.0).abs() < 0.01);
+    assert!((ellipse[2] - 220.0 * 192.0 / 480.0 / 2.0 * across).abs() < 0.01);
     let grouped = box_of(element(drawings, "drawing-image-8-3"));
     assert!(
-        (grouped[2] - 220.0 * 192.0 / 480.0).abs() < 0.01,
+        (grouped[2] - 220.0 * 192.0 / 480.0 * across).abs() < 0.01,
         "{grouped:?}"
     );
 }
