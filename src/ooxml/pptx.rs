@@ -4349,27 +4349,41 @@ fn append_shape(
             shape.head_end.as_ref(),
             shape.tail_end.as_ref(),
         );
-        let node = |id: String, d: String, fill: Paint, stroke: Stroke| Node::Path {
-            id,
+        // The parts of one shape: its body, what is lighter or darker, and an
+        // outline that is not that of the body.
+        let node = |part: &str, d: String, fill: Paint, stroke: Stroke| Node::Path {
+            id: format!("{}{part}", shape.id),
             d,
             fill_rule: "nonzero".into(),
             fill,
             stroke,
             transform,
             clip_id: None,
-            meta: meta.clone(),
+            meta: SourceMeta {
+                kind: if part.is_empty() {
+                    meta.kind.clone()
+                } else {
+                    "shape-part".into()
+                },
+                ..meta.clone()
+            },
         };
-        let layers = shape_layers(&shape);
-        if layers.outline.is_none() && layers.shades.is_empty() {
+        let mut layers = shape_layers(&shape);
+        if layers.filled.as_deref() == Some("") {
+            shape.fill = Paint::None;
+        }
+        if layers.shades.is_empty()
+            && (layers.outline.is_none() || matches!(shape.fill, Paint::None))
+        {
             page.nodes.push(node(
-                shape.id.clone(),
-                path_data,
+                "",
+                layers.outline.take().unwrap_or(path_data),
                 shape.fill.clone(),
                 shape.stroke.clone(),
             ));
         } else {
             page.nodes.push(node(
-                shape.id.clone(),
+                "",
                 layers.filled.unwrap_or_else(|| path_data.clone()),
                 shape.fill.clone(),
                 Stroke::default(),
@@ -4381,13 +4395,13 @@ fn append_shape(
                         color: color.into(),
                         opacity: shade.abs() * fill_opacity(&shape.fill),
                     };
-                    let id = format!("{}-shade-{}", shape.id, index + 1);
-                    page.nodes.push(node(id, d, fill, Stroke::default()));
+                    let part = format!("-shade-{}", index + 1);
+                    page.nodes.push(node(&part, d, fill, Stroke::default()));
                 }
             }
             if !matches!(shape.stroke.paint, Paint::None) {
                 page.nodes.push(node(
-                    format!("{}-outline", shape.id),
+                    "-outline",
                     layers.outline.unwrap_or(path_data),
                     Paint::None,
                     shape.stroke.clone(),

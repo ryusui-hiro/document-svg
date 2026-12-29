@@ -17,11 +17,8 @@ use super::{
     picture_slide, render_svg_fallback, write_pptx_package,
 };
 use crate::error::Result;
+use crate::ooxml::font_metrics::reach_of;
 
-/// Where the first baseline sits below the top of a text box, as a fraction
-/// of the font size, with single line spacing and no insets: LibreOffice's
-/// layout, which docsvg's PPTX reader follows.
-const BASELINE_OFFSET: f64 = 1.0;
 /// The height of one single-spaced line, as a fraction of the font size.
 const LINE_HEIGHT: f64 = 1.2;
 
@@ -256,14 +253,14 @@ impl Slide<'_, '_> {
             Anchor::Middle => -width / 2.0,
             Anchor::End => -width,
         };
-        // An exact line spacing moves the first baseline with it: the
-        // difference from a single line comes off the top of the line.
-        let first_size = first.max_size();
-        let top = if text.lines.len() > 1 {
-            -(pitch - first_size * (LINE_HEIGHT - BASELINE_OFFSET))
-        } else {
-            -first_size * BASELINE_OFFSET
-        };
+        let top = -rise(
+            first,
+            if text.lines.len() > 1 {
+                pitch
+            } else {
+                first.max_size() * LINE_HEIGHT
+            },
+        );
         let (sin, cos) = text.rotation.to_radians().sin_cos();
         let local_center = (left + width / 2.0, top + height / 2.0);
         let center = super::scene::Point {
@@ -493,12 +490,7 @@ impl Slide<'_, '_> {
             } else {
                 first_size * LINE_HEIGHT
             };
-            let above = if lines.len() > 1 {
-                pitch - first_size * (LINE_HEIGHT - BASELINE_OFFSET)
-            } else {
-                first_size * BASELINE_OFFSET
-            };
-            top = (first.origin.y - bounds.y0 - above).max(0.0);
+            top = (first.origin.y - bounds.y0 - rise(first, pitch)).max(0.0);
             let spacing = if lines.len() > 1 {
                 format!(
                     r#"<a:lnSpc><a:spcPts val="{}"/></a:lnSpc>"#,
@@ -590,6 +582,21 @@ fn empty_paragraph(size: f64) -> String {
         r#"<a:p><a:endParaRPr lang="en-US" sz="{}" dirty="0"/></a:p>"#,
         (size * 100.0).round().clamp(100.0, 400_000.0) as i64
     )
+}
+
+/// How far below the top of a line of this `height` PowerPoint puts the
+/// baseline: it divides the line as the fonts divide their own height.
+fn rise(line: &TextLine, height: f64) -> f64 {
+    let (ascent, descent) = line
+        .runs
+        .iter()
+        .map(|run| {
+            let (ascent, descent) = reach_of(&run.family);
+            (ascent * run.size, descent * run.size)
+        })
+        .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+        .unwrap_or((0.905, 0.212));
+    height * ascent / (ascent + descent)
 }
 
 /// The distance between successive baselines, or one line's height.

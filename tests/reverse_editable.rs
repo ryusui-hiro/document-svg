@@ -1786,7 +1786,9 @@ fn rebuilds_a_grid_of_cells_as_one_native_pptx_table() {
     let heading = properties(cells[0]);
     assert_eq!(heading.attribute("marL"), Some("63500"));
     assert_eq!(heading.attribute("marR"), Some("63500"));
-    assert_eq!(heading.attribute("marT"), Some("50800"));
+    // The line of 10-point text is 12 points high and Arial has 9.72 of them
+    // above the baseline, which stands 14 points down the cell.
+    assert_eq!(heading.attribute("marT"), Some("54308"));
     assert_eq!(properties(cells[1]).attribute("marR"), Some("63500"));
     for side in ["lnL", "lnR", "lnT", "lnB"] {
         let line = heading
