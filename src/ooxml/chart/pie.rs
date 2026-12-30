@@ -5,10 +5,13 @@ use super::look::{ChartLook, plain_stroke};
 use super::marks::{Box4, LabelSettings, Toward, paint_over};
 use super::plot::names;
 use super::{ChartData, ChartKind, ChartSeries, number, path_node, solid};
-use crate::ir::{Node, Paint, Stroke};
+use crate::ir::{GradientStop, LinearGradient, Node, Paint, Stroke};
 
 /// From the edge of the room to the disc, as to a plot.
 const EDGE: f64 = 11.0;
+/// What a pie with depth leaves free of its room on each side.
+const DISC_MARGIN: f64 = 1.9;
+
 fn pulled(series: &ChartSeries, index: usize) -> f64 {
     series
         .point_explosion
@@ -34,6 +37,142 @@ fn beside(width: f64, height: f64, radius: f64, (cos, sin): (f64, f64)) -> (f64,
     )
 }
 
+/// How thick a pie with depth is, as a share of its width.
+const THICKNESS: f64 = 0.119;
+
+/// The disc of a pie as it lies on the page. One with depth is tipped back,
+/// and seen from near by where the chart has a perspective.
+struct Disc {
+    /// Sine and cosine of how far it is tipped; a flat one faces the reader.
+    tip: (f64, f64),
+    /// Half of its thickness.
+    half: f64,
+    /// How far away the eye is.
+    distance: Option<f64>,
+    scale: f64,
+    center: (f64, f64),
+}
+
+impl Disc {
+    fn flat(center: (f64, f64)) -> Self {
+        Self {
+            tip: (1.0, 0.0),
+            half: 0.0,
+            distance: None,
+            scale: 1.0,
+            center,
+        }
+    }
+
+    /// Fits a disc of radius 1 into `area`, with slices pulled out to
+    /// `reach`.
+    fn tipped(view: &solid::ChartView, reach: f64, area: Box4) -> Self {
+        let near = !view.right_angles && view.angle >= 0.5;
+        let degrees = view.tip.unwrap_or(30.0).clamp(10.0, 90.0) - if near { 1.0 } else { 0.0 };
+        let tip = degrees.to_radians().sin_cos();
+        let half = THICKNESS * view.height.unwrap_or(1.0).min(2.0);
+        let mut disc = Self {
+            tip,
+            half,
+            distance: near.then(|| {
+                let tall = 2.0 * (tip.0 + half * tip.1);
+                (tall / (2.0 * (view.angle.min(120.0) / 2.0).to_radians().tan())).max(2.5 * reach)
+            }),
+            scale: 1.0,
+            center: (0.0, 0.0),
+        };
+        let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+        for level in [half, -half] {
+            for z in [reach, -reach] {
+                let y = disc.place(0.0, level, z).1;
+                (top, bottom) = (top.min(y), bottom.max(y));
+            }
+        }
+        let wide = disc.radii(reach, half).0.max(disc.radii(reach, -half).0) * 2.0;
+        let margin = DISC_MARGIN * 2.0;
+        let scale = ((area[2] - margin) / wide)
+            .min((area[3] - margin) / (bottom - top).max(1e-9))
+            .max(1.0);
+        disc.scale = scale;
+        disc.center = (
+            area[0] + area[2] / 2.0,
+            area[1] + area[3] / 2.0 - (top + bottom) / 2.0 * scale,
+        );
+        disc
+    }
+
+    /// `x` is to the right, `up` the thickness and `back` away from the eye.
+    fn place(&self, x: f64, up: f64, back: f64) -> (f64, f64) {
+        let rise = up * self.tip.1 + back * self.tip.0;
+        let away = back * self.tip.1 - up * self.tip.0;
+        let nearer = self
+            .distance
+            .map_or(1.0, |distance| distance / (distance + away).max(1e-3))
+            * self.scale;
+        (self.center.0 + x * nearer, self.center.1 - rise * nearer)
+    }
+
+    /// The radii of the ellipse that a circle in the disc is on the page.
+    fn radii(&self, radius: f64, up: f64) -> (f64, f64) {
+        let tall = (self.place(0.0, up, -radius).1 - self.place(0.0, up, radius).1) / 2.0;
+        let wide = self.distance.map_or(radius, |distance| {
+            let away = distance - up * self.tip.0;
+            let depth = radius * self.tip.1;
+            radius * distance / (away * away - depth * depth).max(1e-6).sqrt()
+        });
+        (wide * self.scale, tall)
+    }
+
+    /// How far a label goes from the middle towards (`cos`, `sin`), as a
+    /// share of the radius, until a corner of it is at the rim.
+    fn room_for(&self, radius: f64, (cos, sin): (f64, f64), (width, height): (f64, f64)) -> f64 {
+        let (wide, tall) = self.radii(radius, self.half);
+        let middle =
+            (self.place(0.0, self.half, -radius).1 + self.place(0.0, self.half, radius).1) / 2.0;
+        let inside = |share: f64| {
+            let (x, y) = self.place(radius * share * cos, self.half, -radius * share * sin);
+            let across = ((x - self.center.0).abs() + width / 2.0) / wide.max(1e-6);
+            let down = ((y - middle).abs() + height / 2.0) / tall.max(1e-6);
+            across.hypot(down) <= 0.957
+        };
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..24 {
+            let share = (low + high) / 2.0;
+            if inside(share) {
+                low = share;
+            } else {
+                high = share;
+            }
+        }
+        low
+    }
+}
+
+/// The light on the rim of a pie with depth, from its left end to its right.
+fn rim(color: &str, disc: &Disc, radius: f64) -> Paint {
+    // Seen from higher up, less light falls on it.
+    let high = ((disc.tip.0 - 0.5) / 0.366).clamp(0.0, 1.0);
+    let (wide, _) = disc.radii(radius, disc.half);
+    let stop = |offset: f64, low: f64, steep: f64| GradientStop {
+        offset,
+        color: solid::darker(color, low + (steep - low) * high),
+        opacity: 1.0,
+    };
+    Paint::LinearGradient(Box::new(LinearGradient {
+        x1: disc.center.0 - wide,
+        y1: 0.0,
+        x2: disc.center.0 + wide,
+        y2: 0.0,
+        stops: vec![
+            stop(0.0, 0.88, 0.62),
+            stop(0.2, 0.82, 0.55),
+            stop(0.5, 0.57, 0.39),
+            stop(0.68, 0.39, 0.37),
+            stop(1.0, 0.39, 0.37),
+        ],
+    }))
+}
+
 #[allow(clippy::too_many_lines)]
 pub(super) fn render(
     chart: &ChartData,
@@ -49,19 +188,6 @@ pub(super) fn render(
     // A 3-D pie is a disc seen from the front: lower than it is wide, and
     // with an edge below it.
     let solid = !doughnut && chart.groups.first().is_some_and(|group| group.solid);
-    let (flat, edge) = if solid {
-        let (sin, cos) = chart
-            .view
-            .tip
-            .unwrap_or(30.0)
-            .clamp(10.0, 90.0)
-            .to_radians()
-            .sin_cos();
-        let height = chart.view.height.unwrap_or(1.0).min(2.0);
-        (sin, cos * 0.3 * height)
-    } else {
-        (1.0, 0.0)
-    };
     // The outermost slices still end inside the chart.
     let reach = 1.0
         + chart
@@ -119,26 +245,44 @@ pub(super) fn render(
             (height * frame[3]).max(4.0),
         ];
     }
-    // Labels outside the disc make it smaller, by about as much whatever
-    // their size.
+    // Labels that may stand outside the disc make it smaller, by about as
+    // much whatever their size.
     let outside = !doughnut
         && chart.series.first().is_some_and(|series| {
             let settings = settings(0);
             (0..series.values.len()).any(|index| {
                 settings
                     .label(series, index, 1.0, Some(1.0))
-                    .is_some_and(|label| label.position == Some("outEnd"))
+                    .is_some_and(|label| {
+                        matches!(label.position, None | Some("outEnd" | "bestFit"))
+                    })
             })
         });
-    let mut outer = (area[2] / 2.0).min(area[3] / (2.0 * flat + edge)) / reach;
-    if outside {
+    let disc = if solid {
+        if outside {
+            let shrunk = |length: f64| ((length - 3.0) * 0.877).max(length * 0.5);
+            let (width, height) = (shrunk(area[2]), shrunk(area[3]));
+            area = [
+                area[0] + (area[2] - width) / 2.0,
+                area[1] + (area[3] - height) / 2.0,
+                width,
+                height,
+            ];
+        }
+        Disc::tipped(&chart.view, reach, area)
+    } else {
+        Disc::flat((area[0] + area[2] / 2.0, area[1] + area[3] / 2.0))
+    };
+    let mut outer = if solid {
+        1.0
+    } else {
+        area[2].min(area[3]) / 2.0 / reach
+    };
+    if outside && !solid {
         outer = ((outer - 1.5) * 0.877).max(outer * 0.5);
     }
-    let edge = edge * outer;
-    let (middle_x, middle_y) = (
-        area[0] + area[2] / 2.0,
-        area[1] + (area[3] - edge) / 2.0,
-    );
+    // On the page a unit of the disc is this long.
+    let unit = disc.scale;
     let hole = if doughnut {
         outer * f64::from(chart.doughnut_hole_percent.unwrap_or(75)) / 100.0
     } else {
@@ -183,20 +327,23 @@ pub(super) fn render(
                 true => pulled(series, index) * outer,
                 false => 0.0,
             };
-            let center_x = middle_x + out * middle.cos();
-            let center_y = middle_y + out * middle.sin() * flat;
-            let at_level = |radius: f64, angle: f64, down: f64| {
-                format!(
-                    "{} {}",
-                    number(center_x + radius * angle.cos()),
-                    number(center_y + radius * angle.sin() * flat + down)
+            let point = |radius: f64, angle: f64, up: f64| {
+                disc.place(
+                    out * middle.cos() + radius * angle.cos(),
+                    up,
+                    -out * middle.sin() - radius * angle.sin(),
                 )
             };
-            let at = |radius: f64, angle: f64| at_level(radius, angle, 0.0);
+            let at_level = |radius: f64, angle: f64, up: f64| {
+                let (x, y) = point(radius, angle, up);
+                format!("{} {}", number(x), number(y))
+            };
+            let at = |radius: f64, angle: f64| at_level(radius, angle, disc.half);
             // Two arcs, since one cannot come back to where it starts, as
             // that of a slice of 100% does.
             let arc = |radius: f64, from: f64, middle: f64, to: f64| {
-                let radii = format!("{} {}", number(radius), number(radius * flat));
+                let (wide, tall) = disc.radii(radius, disc.half);
+                let radii = format!("{} {}", number(wide), number(tall));
                 let sweep = usize::from(to >= from);
                 format!(
                     "A {radii} 0 0 {sweep} {} A {radii} 0 0 {sweep} {}",
@@ -214,22 +361,20 @@ pub(super) fn render(
                 )
             } else {
                 format!(
-                    "M {} {} L {} {} Z",
-                    number(center_x),
-                    number(center_y),
+                    "M {} L {} {} Z",
+                    at(0.0, middle),
                     at(radius, start_angle),
                     arc(radius, start_angle, middle, end_angle)
                 )
             };
             let shape = point_shape(chart, look, ring, index, varied(chart, ring));
             let fill = shape.fill.clone().unwrap_or_default();
-            if edge > 0.0 && end_angle > start_angle {
+            if solid && end_angle > start_angle {
                 let color = match &fill {
                     Paint::Solid { color, .. } => color.clone(),
                     Paint::LinearGradient(gradient) => gradient.stops[0].color.clone(),
                     _ => "#FFFFFF".into(),
                 };
-                let dark = solid::darker(&color, 0.7);
                 let mut sides = Vec::new();
                 // The cut sides that look to the front.
                 if out > 0.0 {
@@ -240,10 +385,10 @@ pub(super) fn render(
                         if seen {
                             sides.push(format!(
                                 "M {} L {} L {} L {} Z",
-                                at_level(0.0, angle, 0.0),
-                                at_level(radius, angle, 0.0),
-                                at_level(radius, angle, edge),
-                                at_level(0.0, angle, edge)
+                                at_level(0.0, angle, disc.half),
+                                at_level(radius, angle, disc.half),
+                                at_level(radius, angle, -disc.half),
+                                at_level(0.0, angle, -disc.half)
                             ));
                         }
                     }
@@ -253,13 +398,21 @@ pub(super) fn render(
                     let from = start_angle.max(turn * std::f64::consts::TAU);
                     let to = end_angle.min(turn * std::f64::consts::TAU + std::f64::consts::PI);
                     if from < to {
-                        let radii = format!("{} {}", number(radius), number(radius * flat));
+                        let [above, below] = [disc.half, -disc.half].map(|level| {
+                            let (wide, tall) = disc.radii(radius, level);
+                            format!("{} {}", number(wide), number(tall))
+                        });
+                        // In two arcs each, since the near half of a disc
+                        // is more than half of its outline.
+                        let half = (from + to) / 2.0;
                         sides.push(format!(
-                            "M {} A {radii} 0 0 1 {} L {} A {radii} 0 0 0 {} Z",
-                            at_level(radius, from, 0.0),
-                            at_level(radius, to, 0.0),
-                            at_level(radius, to, edge),
-                            at_level(radius, from, edge)
+                            "M {} A {above} 0 0 1 {} A {above} 0 0 1 {} L {} A {below} 0 0 0 {} A {below} 0 0 0 {} Z",
+                            at_level(radius, from, disc.half),
+                            at_level(radius, half, disc.half),
+                            at_level(radius, to, disc.half),
+                            at_level(radius, to, -disc.half),
+                            at_level(radius, half, -disc.half),
+                            at_level(radius, from, -disc.half)
                         ));
                     }
                 }
@@ -267,7 +420,7 @@ pub(super) fn render(
                     nodes.push(path_node(
                         format!("{prefix}-slice-{index}-side"),
                         sides.join(" "),
-                        Paint::solid(dark),
+                        rim(&color, &disc, outer),
                         Stroke::default(),
                         "chart-slice-side",
                     ));
@@ -278,6 +431,7 @@ pub(super) fn render(
                 // the slice is too narrow.
                 let half = (label.width.powi(2) + label.height.powi(2)).sqrt() / 2.0;
                 let fits = {
+                    let radius = radius * unit;
                     let from = radius - half - 2.0;
                     from > 0.0
                         && (end_angle - start_angle).min(std::f64::consts::PI) * from
@@ -286,7 +440,8 @@ pub(super) fn render(
                 let (cos, sin) = (middle.cos(), middle.sin());
                 // How far the middle of the label is from the point of the
                 // rim that it touches.
-                let touch = (label.width / 2.0 * cos.abs()).max(label.height / 2.0 * sin.abs())
+                let touch = (label.width / 2.0 * cos.abs())
+                    .max(label.height / 2.0 * sin.abs())
                     .max((label.width / 2.0 * cos).hypot(label.height / 2.0 * sin));
                 let distance = if inner > 0.0 {
                     (inner + radius) / 2.0
@@ -299,14 +454,26 @@ pub(super) fn render(
                         _ => f64::INFINITY,
                     }
                 };
-                let at = if distance.is_finite() {
-                    (center_x + distance * cos, center_y + distance * sin * flat)
+                let at = if solid {
+                    if distance.is_finite() {
+                        let share = if label.position == Some("ctr") {
+                            0.5
+                        } else {
+                            disc.room_for(radius, (cos, sin), (label.width, label.height))
+                        };
+                        point(radius * share, middle, disc.half)
+                    } else {
+                        let level = if sin > 0.0 { -disc.half } else { disc.half };
+                        let (x, y) = point(radius, middle, level);
+                        let (dx, dy) = beside(label.width, label.height, radius * unit, (cos, sin));
+                        (x + dx, y + dy)
+                    }
+                } else if distance.is_finite() {
+                    point(distance, middle, 0.0)
                 } else {
+                    let (x, y) = point(radius, middle, 0.0);
                     let (dx, dy) = beside(label.width, label.height, radius, (cos, sin));
-                    (
-                        center_x + radius * cos + dx,
-                        center_y + radius * sin * flat + dy + if sin > 0.0 { edge } else { 0.0 },
-                    )
+                    (x + dx, y + dy)
                 };
                 label.push(
                     &format!("{prefix}-slice-label-{index}"),
@@ -321,15 +488,11 @@ pub(super) fn render(
             let top = path_node(
                 format!("{prefix}-slice-{index}"),
                 path,
-                paint_over(
-                    &fill,
-                    [
-                        middle_x - outer,
-                        middle_y - outer * flat,
-                        outer * 2.0,
-                        outer * 2.0 * flat,
-                    ],
-                ),
+                paint_over(&fill, {
+                    let (wide, tall) = disc.radii(outer, disc.half);
+                    let (x, y) = disc.center;
+                    [x - wide, y - tall, wide * 2.0, tall * 2.0]
+                }),
                 shape.line.clone().unwrap_or_else(|| {
                     if look.style == 2 && shape.line_width.is_none() {
                         Stroke::default()

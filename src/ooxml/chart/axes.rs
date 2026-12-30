@@ -1,12 +1,7 @@
-//! The plot area of a bar, line, area or scatter chart: its value scales,
-//! gridlines, tick labels and axis titles, and the groups of a combination
-//! chart drawn over one another on a primary and a secondary value axis.
+//! The scales of value axes and the numbers at their ticks.
 
-use super::{BarGrouping, ChartAxis, ChartData, ChartSeries, DataLabels, number, text_node};
-use crate::ir::{Node, TextAnchor};
+use super::{BarGrouping, ChartAxis, ChartData, ChartSeries, number};
 
-pub(super) const TICK_FONT: f64 = 7.0;
-pub(super) const TITLE_FONT: f64 = 8.0;
 pub(super) const GRID_COLOR: &str = "#D9D9D9";
 pub(super) const AXIS_COLOR: &str = "#666666";
 
@@ -51,6 +46,17 @@ pub(super) fn scale_for(
 /// The axis of a chart with depth ends at the first tick that takes in the
 /// values, without the headroom of a flat one.
 pub(super) fn scale_with_depth(
+    low: f64,
+    high: f64,
+    axis: Option<&ChartAxis>,
+    length: f64,
+    spacing: f64,
+) -> Scale {
+    scale_with(low, high, axis, length, spacing, 0.0)
+}
+
+/// The axis of shares ends at the whole.
+pub(super) fn scale_of_shares(
     low: f64,
     high: f64,
     axis: Option<&ChartAxis>,
@@ -184,57 +190,8 @@ pub(super) fn value_text(value: f64) -> String {
     number(value)
 }
 
-/// The text of one point's data label.
-pub(super) fn label_text(
-    labels: &DataLabels,
-    series: &ChartSeries,
-    index: usize,
-    value: f64,
-    share: Option<f64>,
-) -> Option<String> {
-    if !labels.any() {
-        return None;
-    }
-    let mut parts = Vec::new();
-    if labels.series_name && !series.name.is_empty() {
-        parts.push(series.name.clone());
-    }
-    if labels.category
-        && let Some(Some(category)) = series.categories.get(index)
-    {
-        parts.push(category.clone());
-    }
-    if labels.value {
-        parts.push(value_text(value));
-    }
-    if labels.percent
-        && let Some(share) = share
-    {
-        parts.push(format!("{:.0}%", share * 100.0));
-    }
-    (!parts.is_empty()).then(|| parts.join(", "))
-}
-
-pub(super) fn text_width(text: &str, size: f64) -> f64 {
-    text.chars()
-        .map(|character| {
-            let wide = matches!(character, '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{ff60}' | '\u{ffe0}'..='\u{ffe6}');
-            if wide { size } else { size * 0.55 }
-        })
-        .sum()
-}
-
 pub(super) fn find_axis<'a>(chart: &'a ChartData, id: Option<&String>) -> Option<&'a ChartAxis> {
     id.and_then(|id| chart.axes.iter().find(|axis| &axis.id == id))
-}
-
-pub(super) fn tick_labels_shown(axis: Option<&ChartAxis>) -> bool {
-    axis.is_none_or(|axis| !axis.deleted && axis.tick_labels)
-}
-
-pub(super) fn title_of(axis: Option<&ChartAxis>) -> &str {
-    axis.filter(|axis| !axis.deleted)
-        .map_or("", |axis| axis.title.trim())
 }
 
 /// Puts each line of a stacked line chart on top of the one before.
@@ -262,39 +219,6 @@ pub(super) fn stack_lines(series: &mut [ChartSeries], grouping: BarGrouping) {
             }
         }
     }
-}
-
-/// A title turned by `angle` degrees (negative is counter-clockwise) about
-/// the point it is centred on.
-pub(super) fn push_vertical_title(
-    nodes: &mut Vec<Node>,
-    id: String,
-    cx: f64,
-    cy: f64,
-    text: &str,
-    angle: f64,
-) {
-    let mut node = text_node(
-        id,
-        cx,
-        cy,
-        text.to_string(),
-        TITLE_FONT,
-        TextAnchor::Middle,
-        "chart-axis-title",
-    );
-    if let Node::Text { transform, .. } = &mut node {
-        let (sin, cos) = angle.to_radians().sin_cos();
-        *transform = [
-            cos,
-            sin,
-            -sin,
-            cos,
-            cx - cx * cos + cy * sin,
-            cy - cx * sin - cy * cos,
-        ];
-    }
-    nodes.push(node);
 }
 
 #[cfg(test)]

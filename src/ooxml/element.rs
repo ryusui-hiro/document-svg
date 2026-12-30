@@ -70,9 +70,7 @@ impl Element {
             }
             buffer.clear();
         }
-        Err(Error::LimitExceeded(
-            "drawing event limit exceeded".into(),
-        ))
+        Err(Error::LimitExceeded("drawing event limit exceeded".into()))
     }
 
     fn of(start: &BytesStart<'_>) -> Self {

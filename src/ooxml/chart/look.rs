@@ -78,9 +78,7 @@ impl Font {
 
     /// How far a line of `text` reaches above its baseline and below it.
     pub fn reach(&self, text: &str) -> (f64, f64) {
-        let wide = text
-            .chars()
-            .any(super::super::font_metrics::is_east_asian);
+        let wide = text.chars().any(super::super::font_metrics::is_east_asian);
         let family = self
             .family
             .split(',')
@@ -334,6 +332,9 @@ pub(crate) struct ChartLook {
     pub(super) japanese: bool,
     pub(super) gaps: Gaps,
     pub(super) table: Option<TableLook>,
+    /// The lines of the theme are those of Office 2007, a little darker than
+    /// what they surround.
+    pub(super) theme_2007: bool,
     /// The floor, the side wall and the back wall of a chart with depth.
     pub(super) walls: [Shape; 3],
 }
@@ -358,8 +359,35 @@ pub(super) enum Gaps {
     Span,
 }
 
+impl Words {
+    /// The size of the largest words.
+    pub fn size(&self) -> f64 {
+        self.lines
+            .iter()
+            .flatten()
+            .map(|(font, _)| font.size)
+            .fold(None, |most: Option<f64>, size| {
+                Some(most.map_or(size, |most| most.max(size)))
+            })
+            .unwrap_or(self.font.size)
+    }
+}
+
 impl ChartLook {
     /// The box of a chart whose file says nothing of it.
+    /// The thin line of the theme around something of `color`.
+    pub(super) fn fine_line(&self, color: &str) -> Stroke {
+        if self.theme_2007 {
+            let darker = transformed_drawingml_color(color, "shade", 95_000.0);
+            plain_stroke(
+                &transformed_drawingml_color(&darker, "satMod", 105_000.0),
+                0.75,
+            )
+        } else {
+            plain_stroke(color, 0.5)
+        }
+    }
+
     pub(super) fn standard_area(&self, theme: &ChartTheme<'_>) -> Shape {
         if !theme.framed || self.style > 40 {
             return Shape::default();
@@ -387,6 +415,8 @@ struct Reader<'a> {
     /// `c:clrMapOvr` of the chart.
     colors: HashMap<String, String>,
     text: Font,
+    /// The chart has depth, and is drawn in the full colour of the text.
+    depth: bool,
 }
 
 fn flag(element: Option<&Element>) -> Option<bool> {
@@ -417,11 +447,9 @@ fn percent(parent: &Element, name: &str) -> Option<f64> {
 
 /// `c:pt` values of a cache or a literal.
 fn figures(parent: Option<&Element>) -> Vec<Option<f64>> {
-    let Some(cache) = parent.and_then(|parent| {
-        parent
-            .find("numCache")
-            .or_else(|| parent.find("numLit"))
-    }) else {
+    let Some(cache) =
+        parent.and_then(|parent| parent.find("numCache").or_else(|| parent.find("numLit")))
+    else {
         return Vec::new();
     };
     let mut values = Vec::new();
@@ -461,6 +489,10 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
     };
     let mut reader = Reader {
         theme,
+        depth: area
+            .children
+            .iter()
+            .any(|child| child.name.ends_with("3DChart")),
         colors: HashMap::new(),
         text: Font {
             family,
@@ -533,7 +565,7 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
                         .children
                         .iter()
                         .filter(|child| child.name == "ser")
-                        .map(|child| reader.series(child)),
+                        .map(|child| reader.series(child, name)),
                 );
             }
             _ => {}
@@ -552,9 +584,12 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
         groups,
         style,
         japanese: value(space, "lang").is_some_and(|language| language.starts_with("ja")),
-        walls: ["floor", "sideWall", "backWall"].map(|name| {
-            reader.shape(chart.child(name).and_then(|wall| wall.child("spPr")))
-        }),
+        walls: ["floor", "sideWall", "backWall"]
+            .map(|name| reader.shape(chart.child(name).and_then(|wall| wall.child("spPr")))),
+        theme_2007: theme
+            .colors
+            .get("accent1")
+            .is_some_and(|color| color.eq_ignore_ascii_case("#4F81BD")),
         table: area.child("dTable").map(|table| {
             let shown = |name: &str| flag(table.child(name)).unwrap_or(true);
             TableLook {
@@ -562,7 +597,16 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
                 upright: shown("showVertBorder"),
                 outline: shown("showOutline"),
                 keys: shown("showKeys"),
-                line: reader.stroke(table.child("spPr"), &reader.grey()),
+                line: reader.stroke(
+                    table.child("spPr"),
+                    &Reader {
+                        depth: false,
+                        theme: reader.theme,
+                        colors: reader.colors.clone(),
+                        text: reader.text.clone(),
+                    }
+                    .grey(),
+                ),
                 font: reader.font(table.child("txPr"), &font),
             }
         }),
@@ -734,13 +778,18 @@ impl Reader<'_> {
     }
 
     fn shape(&self, element: Option<&Element>) -> Shape {
+        self.shape_with(element, 0.75)
+    }
+
+    /// A `c:spPr` whose line is `width` wide unless it says so itself.
+    fn shape_with(&self, element: Option<&Element>, width: f64) -> Shape {
         let Some(element) = element else {
             return Shape::default();
         };
         let line = element.child("ln");
         Shape {
             fill: self.fill(element),
-            line: line.and_then(|line| self.line(line, 0.75)),
+            line: line.and_then(|line| self.line(line, width)),
             line_width: line
                 .and_then(|line| line.number("w"))
                 .map(|width| width / EMU),
@@ -776,7 +825,8 @@ impl Reader<'_> {
             },
             miter_limit: 10.0,
             dash_array: preset_dash(
-                line.child("prstDash").and_then(|dash| dash.attribute("val")),
+                line.child("prstDash")
+                    .and_then(|dash| dash.attribute("val")),
                 width,
             ),
             ..Stroke::default()
@@ -788,11 +838,10 @@ impl Reader<'_> {
             return standard.clone();
         };
         self.line(line, standard.width).unwrap_or_else(|| Stroke {
-            width: line
-                .number("w")
-                .map_or(standard.width, |width| width / EMU),
+            width: line.number("w").map_or(standard.width, |width| width / EMU),
             dash_array: preset_dash(
-                line.child("prstDash").and_then(|dash| dash.attribute("val")),
+                line.child("prstDash")
+                    .and_then(|dash| dash.attribute("val")),
                 line.number("w").map_or(standard.width, |width| width / EMU),
             ),
             ..standard.clone()
@@ -802,6 +851,9 @@ impl Reader<'_> {
     /// The grey of the lines that a chart's style draws.
     fn grey(&self) -> Stroke {
         let color = self.scheme("tx1").unwrap_or_else(|| "#000000".into());
+        if self.depth {
+            return plain_stroke(&color, 0.75);
+        }
         plain_stroke(&transformed_drawingml_color(&color, "tint", 75_000.0), 0.75)
     }
 
@@ -898,6 +950,31 @@ impl Reader<'_> {
     fn words(&self, element: &Element, base: &Font) -> Words {
         let text = element.child("tx");
         let rich = text.and_then(|text| text.child("rich"));
+        // Words without a single setting have those of a plain text box.
+        let bare = rich.is_some_and(|rich| {
+            rich.children
+                .iter()
+                .filter(|child| child.name == "p")
+                .all(|paragraph| {
+                    paragraph.child("pPr").is_none()
+                        && paragraph
+                            .children
+                            .iter()
+                            .all(|run| run.child("rPr").is_none())
+                })
+        });
+        let plain;
+        let base = if bare {
+            plain = Font {
+                family: "Arial".into(),
+                size: 18.0,
+                bold: false,
+                ..base.clone()
+            };
+            &plain
+        } else {
+            base
+        };
         let font = self.font(rich.or_else(|| element.child("txPr")), base);
         let lines = if let Some(rich) = rich {
             self.lines(rich, base)
@@ -1041,9 +1118,7 @@ impl Reader<'_> {
                 .map(|text| self.font(Some(text), &self.text)),
             format: element
                 .child("numFmt")
-                .filter(|format| {
-                    !matches!(format.attribute("sourceLinked"), Some("1" | "true"))
-                })
+                .filter(|format| !matches!(format.attribute("sourceLinked"), Some("1" | "true")))
                 .and_then(|format| format.attribute("formatCode"))
                 .map(str::to_owned),
             separator: element
@@ -1063,8 +1138,8 @@ impl Reader<'_> {
                 continue;
             }
             let base = labels.font.clone().unwrap_or_else(|| self.text.clone());
-            let shows =
-                ["showVal", "showPercent", "showCatName", "showSerName"].map(|name| flag(label.child(name)));
+            let shows = ["showVal", "showPercent", "showCatName", "showSerName"]
+                .map(|name| flag(label.child(name)));
             labels.own.insert(
                 point,
                 OwnLabel {
@@ -1087,10 +1162,19 @@ impl Reader<'_> {
         labels
     }
 
-    fn series(&self, series: &Element) -> SeriesLook {
+    fn series(&self, series: &Element, group: &str) -> SeriesLook {
+        // A line that only has a colour is as wide as one without.
+        let width = if matches!(
+            group,
+            "lineChart" | "scatterChart" | "radarChart" | "stockChart"
+        ) {
+            2.25
+        } else {
+            0.75
+        };
         let mut look = SeriesLook {
             index: index(series, "idx").unwrap_or(0),
-            shape: self.shape(series.child("spPr")),
+            shape: self.shape_with(series.child("spPr"), width),
             marker: self.marker(series.child("marker")),
             labels: series.child("dLbls").map(|labels| self.labels(labels)),
             invert_negative: flag(series.child("invertIfNegative")).unwrap_or(true),
@@ -1107,7 +1191,7 @@ impl Reader<'_> {
                         look.points.insert(
                             point,
                             (
-                                self.shape(child.child("spPr")),
+                                self.shape_with(child.child("spPr"), width),
                                 self.marker(child.child("marker")),
                             ),
                         );
@@ -1153,13 +1237,13 @@ impl Reader<'_> {
             gap: percent(group, "gapWidth").map(|gap| gap.clamp(0.0, 5.0)),
             overlap: percent(group, "overlap").map(|overlap| overlap.clamp(-1.0, 1.0)),
             labels: group.child("dLbls").map(|labels| self.labels(labels)),
-            markers: flag(group.child("marker")).unwrap_or(false),
+            markers: flag(group.child("marker")).unwrap_or(false)
+                || value(group, "radarStyle") == Some("marker"),
             drop_lines: line("dropLines"),
             high_low: line("hiLowLines"),
             up_down: group.child("upDownBars").map(|bars| {
-                let shape = |name: &str| {
-                    self.shape(bars.child(name).and_then(|bar| bar.child("spPr")))
-                };
+                let shape =
+                    |name: &str| self.shape(bars.child(name).and_then(|bar| bar.child("spPr")));
                 (
                     percent(bars, "gapWidth").unwrap_or(1.5),
                     shape("upBars"),

@@ -157,12 +157,12 @@ pub(super) struct Mark {
 }
 
 /// The marker of a series, or of one of its points, whose line is `width`
-/// wide and has the colour `color`.
+/// wide. `color` and `line` are those of the style.
 pub(super) fn mark(
     point: Option<&Marker>,
     series: &Marker,
     index: usize,
-    color: &str,
+    (color, line): (&str, Stroke),
     width: f64,
 ) -> Option<Mark> {
     let symbol = match point.and_then(|point| point.symbol).or(series.symbol) {
@@ -186,8 +186,9 @@ pub(super) fn mark(
         } else {
             shape.fill.unwrap_or_else(|| Paint::solid(color))
         },
-        line: shape.line.unwrap_or_else(|| {
-            super::look::plain_stroke(color, shape.line_width.unwrap_or(0.5))
+        line: shape.line.unwrap_or_else(|| Stroke {
+            width: shape.line_width.unwrap_or(line.width),
+            ..line
         }),
     })
 }
@@ -330,9 +331,7 @@ impl<'a> LabelSettings<'a> {
                 if shown.value {
                     parts.push(formatted(
                         value,
-                        format
-                            .filter(|_| !shown.percent)
-                            .or(self.value_format),
+                        format.filter(|_| !shown.percent).or(self.value_format),
                         self.date_1904,
                     ));
                 }
@@ -351,7 +350,11 @@ impl<'a> LabelSettings<'a> {
                 let separator = self
                     .look
                     .and_then(|look| look.separator.as_deref())
-                    .unwrap_or(if shown.percent && parts.len() == 2 { "\n" } else { ", " });
+                    .unwrap_or(if shown.percent && parts.len() == 2 {
+                        "\n"
+                    } else {
+                        ", "
+                    });
                 parts
                     .join(separator)
                     .split('\n')
@@ -448,12 +451,12 @@ impl Label<'_> {
         if let Some(key) = key.filter(|_| self.legend_key) {
             // The key stands before the first line, which makes way for it.
             let size = self.lines[0].first().map_or(10.0, |run| run.font_size);
-            let (width, gap) = key.size(size, 1.0);
+            let (width, gap) = key.size(self.above[0] + self.below[0], 1.0);
             key.push(
                 format!("{id}-key"),
                 (middle - half - gap, top + self.above[0]),
                 size,
-                width,
+                [width, (self.above[0] + self.below[0]) * 0.45],
                 nodes,
             );
             middle += width / 2.0 + gap;
@@ -492,10 +495,12 @@ const LINE_KEY: f64 = 19.2;
 const DASHED_KEY: f64 = 25.2;
 
 impl Key {
-    /// How wide the key is beside text of `size`, and how far from it.
-    pub fn size(&self, size: f64, share: f64) -> (f64, f64) {
-        if !self.drawn {
-            (size * 0.61, size * 0.27)
+    /// How wide the key is beside lines of text `line` high, and how far
+    /// from it.
+    pub fn size(&self, line: f64, share: f64) -> (f64, f64) {
+        if !self.drawn || !is_drawn(&self.line) {
+            // A marker by itself takes no more room than a box.
+            (line * 0.45, line * 0.2)
         } else if self.line.dash_array.is_empty() {
             (LINE_KEY * share, 2.1)
         } else {
@@ -509,11 +514,10 @@ impl Key {
         id: String,
         (left, baseline): (f64, f64),
         size: f64,
-        width: f64,
+        [width, tall]: [f64; 2],
         nodes: &mut Vec<Node>,
     ) {
         if !self.drawn {
-            let tall = size * 0.61;
             push_box(
                 &Shape {
                     fill: Some(self.fill.clone()),

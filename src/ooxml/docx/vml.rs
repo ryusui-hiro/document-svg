@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use super::EMU_PER_POINT;
-use crate::ooxml::element::Element;
 use super::model::{Anchor, Position, Side, Wrap};
+use crate::ooxml::element::Element;
 
 /// The preset shape of each `_x0000_tNNN` shape type.
 const PRESETS: &[(usize, &str)] = &[

@@ -4,13 +4,12 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::error::{Error, Result};
-use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
+use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
 use crate::ooxml::pptx::transformed_drawingml_color;
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
 mod axes;
 mod frame;
-mod labels;
 mod look;
 mod marks;
 mod pie;
@@ -405,6 +404,11 @@ pub(crate) fn parse_chart(
                     "ser" => {
                         series = Some(ChartSeries {
                             group: chart.groups.len().saturating_sub(1),
+                            // A line without the setting is a curve.
+                            smooth: chart.groups.last().is_some_and(|group| {
+                                matches!(group.kind, ChartKind::Line | ChartKind::Scatter)
+                                    && !group.solid
+                            }),
                             ..ChartSeries::default()
                         });
                     }
@@ -1264,9 +1268,11 @@ fn ensure_capture_length(
         Capture::XValue => ensure_slots(&mut series.x_values, count, cache_slots),
         Capture::Size => ensure_slots(&mut series.sizes, count, cache_slots),
         Capture::Value => ensure_slots(&mut series.values, count, cache_slots),
-        Capture::CategoryFormat | Capture::ValueFormat | Capture::Title | Capture::AxisTitle | Capture::SeriesName => {
-            Ok(())
-        }
+        Capture::CategoryFormat
+        | Capture::ValueFormat
+        | Capture::Title
+        | Capture::AxisTitle
+        | Capture::SeriesName => Ok(()),
     }
 }
 
@@ -1316,94 +1322,10 @@ pub(crate) fn render_chart(
             TextAnchor::Middle,
             "chart-unsupported",
         )),
-        _ if chart.kind == ChartKind::Radar || solid::draws(chart) => {
-            // These are laid out for labels of `TICK_FONT` and enlarged to
-            // the size that their labels have. In a small box the text gives
-            // way before the plot.
-            let size = chart.text.axis.unwrap_or(look.font.size);
-            let scale = (size / axes::TICK_FONT)
-                .min(width / 110.0)
-                .min(height / 80.0)
-                .max(0.25);
-            let area = [
-                room.left / scale,
-                room.top / scale + 4.0,
-                (room.right - room.left) / scale,
-                (room.bottom - room.top) / scale - 8.0,
-            ];
-            let mut inside = Vec::new();
-            if chart.kind == ChartKind::Radar {
-                radar::render_radar(chart, area, id_prefix, &mut inside);
-            } else {
-                solid::render(chart, area, id_prefix, &mut inside);
-            }
-            for node in &mut inside {
-                enlarge(node, scale);
-                frame::dress(node, &look.font);
-                frame::outline(node, look, id_prefix);
-            }
-            nodes.append(&mut inside);
-        }
+        ChartKind::Radar => radar::render(chart, look, frame, room, id_prefix, &mut nodes),
         _ => plot::render(chart, look, frame, room, id_prefix, &mut nodes),
     }
     nodes
-}
-
-fn enlarge(node: &mut Node, scale: f64) {
-    match node {
-        // Lines keep the width they were given.
-        Node::Path { d, fill, .. } => {
-            *d = enlarged_path(d, scale);
-            if let Paint::LinearGradient(gradient) = fill {
-                for place in [
-                    &mut gradient.x1,
-                    &mut gradient.y1,
-                    &mut gradient.x2,
-                    &mut gradient.y2,
-                ] {
-                    *place *= scale;
-                }
-            }
-        }
-        Node::Text {
-            x,
-            y,
-            runs,
-            transform,
-            ..
-        } => {
-            *x *= scale;
-            *y *= scale;
-            transform[4] *= scale;
-            transform[5] *= scale;
-            for run in runs {
-                run.font_size *= scale;
-            }
-        }
-        Node::Image { .. } | Node::Group { .. } => {}
-    }
-}
-
-/// Path data of absolute commands, as this module writes it, at `scale`.
-fn enlarged_path(d: &str, scale: f64) -> String {
-    let mut command = "";
-    let mut place = 0;
-    d.split_ascii_whitespace()
-        .map(|part| {
-            let Ok(value) = part.parse::<f64>() else {
-                command = part;
-                place = 0;
-                return part.to_owned();
-            };
-            place += 1;
-            // The angle and the two flags of an arc are no lengths.
-            if command == "A" && matches!((place - 1) % 7, 2..=4) {
-                return part.to_owned();
-            }
-            number(value * scale)
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 const CHART_COLORS: [&str; 8] = [
@@ -1460,23 +1382,6 @@ fn legend_labels(chart: &ChartData) -> Vec<(String, String)> {
             )
         })
         .collect()
-}
-
-/// The label, cut to `room` with an ellipsis where it is wider.
-fn legend_label(label: &str, room: f64) -> String {
-    if axes::text_width(label, axes::TICK_FONT) <= room + 0.5 {
-        return label.to_owned();
-    }
-    let mut text = String::new();
-    for character in label.chars() {
-        text.push(character);
-        if axes::text_width(&text, axes::TICK_FONT) + 4.0 > room && text.chars().count() > 4 {
-            text.pop();
-            break;
-        }
-    }
-    text.push('…');
-    text
 }
 
 fn polyline(points: &[(f64, f64)], smooth: bool) -> String {
@@ -1573,36 +1478,6 @@ fn path_node(id: String, d: String, fill: Paint, stroke: Stroke, kind: &str) -> 
     }
 }
 
-fn text_node(
-    id: String,
-    x: f64,
-    y: f64,
-    text: String,
-    size: f64,
-    anchor: TextAnchor,
-    kind: &str,
-) -> Node {
-    Node::Text {
-        id,
-        x,
-        y,
-        runs: vec![TextRun {
-            text,
-            font_size: size,
-            ..TextRun::default()
-        }],
-        anchor,
-        transform: IDENTITY,
-        opacity: 1.0,
-        stroke: Stroke::default(),
-        clip_id: None,
-        meta: SourceMeta {
-            kind: kind.into(),
-            ..SourceMeta::default()
-        },
-    }
-}
-
 fn rectangle(x: f64, y: f64, width: f64, height: f64) -> String {
     format!(
         "M {} {} H {} V {} H {} Z",
@@ -1622,10 +1497,56 @@ fn number(value: f64) -> String {
 mod tests {
     use super::*;
 
+    const FLAT_AXES: &str = r#"<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="l"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx>"#;
+
+    /// Gives the only group of a chart a pair of axes that are shown.
+    fn with_axes(xml: &str) -> String {
+        let end = xml.find("Chart></c:plotArea>").unwrap() + "Chart>".len();
+        let start = xml[..end].rfind("</c:").unwrap();
+        format!(
+            r#"{}<c:axId val="1"/><c:axId val="2"/>{}{FLAT_AXES}{}"#,
+            &xml[..start],
+            &xml[start..end],
+            &xml[end..]
+        )
+    }
+
+    /// The line of the axis that runs from left to right.
+    fn level_axis(nodes: &[Node]) -> String {
+        nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Path { d, meta, .. }
+                    if meta.kind == "chart-axis" && d.split(' ').nth(3) == Some("H") =>
+                {
+                    Some(d.clone())
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    /// The theme of a chart whose text is of 10 points.
+    pub(super) fn theme(colors: &HashMap<String, String>) -> ChartTheme<'_> {
+        ChartTheme {
+            colors,
+            latin: "Arial",
+            east_asian: "",
+            framed: false,
+            text_size: 10.0,
+        }
+    }
+
     #[test]
     fn scatter_uses_numeric_x_y_and_keeps_sparse_point_indices() {
         let xml = br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:scatterChart><c:scatterStyle val="marker"/><c:ser><c:xVal><c:numRef><c:numCache><c:ptCount val="4"/><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="2"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:xVal><c:yVal><c:numRef><c:numCache><c:ptCount val="4"/><c:pt idx="0"><c:v>4</c:v></c:pt><c:pt idx="2"><c:v>8</c:v></c:pt></c:numCache></c:numRef></c:yVal></c:ser></c:scatterChart></c:plotArea></c:chart></c:chartSpace>"#;
-        let chart = parse_chart(xml, &HashMap::new(), 10_000).unwrap();
+        let xml = with_axes(std::str::from_utf8(xml).unwrap())
+            .replace("catAx", "valAx")
+            .replace(
+                "<c:ser>",
+                r#"<c:ser><c:marker><c:symbol val="circle"/></c:marker>"#,
+            );
+        let chart = parse_chart(xml.as_bytes(), &theme(&HashMap::new()), 10_000).unwrap();
         assert_eq!(chart.kind, ChartKind::Scatter);
         assert_eq!(
             chart.series[0].x_values,
@@ -1644,19 +1565,15 @@ mod tests {
             .collect::<Vec<_>>();
         // The X axis runs 0 to 12 in steps of 2: x = 2 sits a sixth of the
         // way along the plot and x = 10 five sixths.
-        let axes = nodes
-            .iter()
-            .find_map(|node| match node {
-                Node::Path { d, meta, .. } if meta.kind == "chart-axis" => Some(d.clone()),
-                _ => None,
-            })
-            .unwrap();
         let numbers =
             |d: &str| -> Vec<f64> { d.split(' ').filter_map(|part| part.parse().ok()).collect() };
-        let axis = numbers(&axes);
-        let (left, right) = (axis[0], axis[3]);
-        // The markers are 2 units wide each way in a chart enlarged from 7 to 10.
-        let centre = |d: &str| numbers(d)[0] + 2.0 * 10.0 / 7.0;
+        let axis = numbers(&level_axis(&nodes));
+        let (left, right) = (axis[0], axis[2]);
+        // A circle starts at its left end and ends where it started.
+        let centre = |d: &str| {
+            let numbers = numbers(d);
+            (numbers[0] + numbers[7]) / 2.0
+        };
         let share = |value: f64| (value - left) / (right - left);
         assert!((share(centre(point_paths[0])) - 2.0 / 12.0).abs() < 1e-3);
         assert!((share(centre(point_paths[1])) - 10.0 / 12.0).abs() < 1e-3);
@@ -1664,8 +1581,8 @@ mod tests {
 
     #[test]
     fn dates_and_text_sizes_are_those_of_the_file() {
-        let xml = br#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:title><c:tx><c:rich><a:p><a:pPr><a:defRPr sz="1400" b="0"/></a:pPr><a:r><a:t>T</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:lineChart><c:ser><c:cat><c:numRef><c:numCache><c:formatCode>yyyy/m/d</c:formatCode><c:ptCount val="2"/><c:pt idx="0"><c:v>45292</c:v></c:pt><c:pt idx="1"><c:v>45323</c:v></c:pt></c:numCache></c:numRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>General</c:formatCode><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/><c:numFmt formatCode="General" sourceLinked="1"/><c:txPr><a:p><a:pPr><a:defRPr sz="900"/></a:pPr></a:p></c:txPr></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea></c:chart><c:txPr><a:p><a:pPr><a:defRPr sz="1200"/></a:pPr></a:p></c:txPr></c:chartSpace>"#;
-        let chart = parse_chart(xml, &HashMap::new(), 10_000).unwrap();
+        let xml = br#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:title><c:tx><c:rich><a:p><a:pPr><a:defRPr sz="1400" b="0"/></a:pPr><a:r><a:t>T</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:lineChart><c:ser><c:cat><c:numRef><c:numCache><c:formatCode>yyyy/m/d</c:formatCode><c:ptCount val="2"/><c:pt idx="0"><c:v>45292</c:v></c:pt><c:pt idx="1"><c:v>45323</c:v></c:pt></c:numCache></c:numRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>General</c:formatCode><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:numFmt formatCode="General" sourceLinked="1"/><c:txPr><a:p><a:pPr><a:defRPr sz="900"/></a:pPr></a:p></c:txPr></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/></c:valAx></c:plotArea></c:chart><c:txPr><a:p><a:pPr><a:defRPr sz="1200"/></a:pPr></a:p></c:txPr></c:chartSpace>"#;
+        let chart = parse_chart(xml, &theme(&HashMap::new()), 10_000).unwrap();
         assert_eq!(
             chart.series[0].categories,
             [Some("2024/1/1".to_owned()), Some("2024/2/1".to_owned())]
@@ -1684,23 +1601,23 @@ mod tests {
         let title = run("chart-title");
         assert!((title.font_size - 14.0).abs() < 1e-9 && !title.bold);
         assert!((run("chart-category-label").font_size - 9.0).abs() < 1e-9);
-        assert!((run("chart-value-label").font_size - 9.0).abs() < 1e-9);
+        assert!((run("chart-value-label").font_size - 12.0).abs() < 1e-9);
     }
 
     #[test]
     fn area_chart_is_filled_and_bubble_chart_has_bubbles() {
         let area = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:areaChart><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:areaChart></c:plotArea></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            &theme(&HashMap::new()),
             10_000,
         )
         .unwrap();
         let nodes = render_chart(&area, 0.0, 0.0, 200.0, 120.0, "area");
-        assert!(nodes.iter().any(|node| matches!(node, Node::Path { fill: Paint::Solid { opacity, .. }, d, meta, .. } if meta.kind == "chart-area" && *opacity == 0.28 && d.contains("Z"))));
+        assert!(nodes.iter().any(|node| matches!(node, Node::Path { fill: Paint::Solid { opacity, .. }, d, meta, .. } if meta.kind == "chart-area" && *opacity == 1.0 && d.contains("Z"))));
 
         let bubble = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:bubbleChart><c:ser><c:xVal><c:numRef><c:numCache><c:pt idx="0"><c:v>1</c:v></c:pt></c:numCache></c:numRef></c:xVal><c:yVal><c:numRef><c:numCache><c:pt idx="0"><c:v>2</c:v></c:pt></c:numCache></c:numRef></c:yVal><c:bubbleSize><c:numRef><c:numCache><c:pt idx="0"><c:v>100</c:v></c:pt></c:numCache></c:numRef></c:bubbleSize></c:ser></c:bubbleChart></c:plotArea></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            &theme(&HashMap::new()),
             10_000,
         )
         .unwrap();
@@ -1715,7 +1632,7 @@ mod tests {
 
         let doughnut = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:doughnutChart><c:holeSize val="60"/><c:ser><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:doughnutChart></c:plotArea></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            &theme(&HashMap::new()),
             10_000,
         )
         .unwrap();
@@ -1730,7 +1647,7 @@ mod tests {
         // Bars and a line combine; a pie does not combine with anything.
         let combo = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart/><c:lineChart/></c:plotArea></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            &theme(&HashMap::new()),
             100,
         )
         .unwrap();
@@ -1738,7 +1655,7 @@ mod tests {
         assert_eq!(combo.groups.len(), 2);
         let pie_combo = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart/><c:pieChart/></c:plotArea></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            &theme(&HashMap::new()),
             100,
         )
         .unwrap();
@@ -1746,7 +1663,7 @@ mod tests {
 
         let hidden_legend = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart/></c:plotArea><c:legend><c:delete val="true"/></c:legend></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            &theme(&HashMap::new()),
             100,
         )
         .unwrap();
@@ -1756,14 +1673,16 @@ mod tests {
     #[test]
     fn indexed_cache_expansion_is_bounded() {
         let xml = br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:lineChart><c:ser><c:val><c:numRef><c:numCache><c:pt idx="1000000"><c:v>1</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>"#;
-        let error = parse_chart(xml, &HashMap::new(), 2_000_000).unwrap_err();
+        let error = parse_chart(xml, &theme(&HashMap::new()), 2_000_000).unwrap_err();
         assert!(error.to_string().contains("chart cache arrays exceed"));
     }
 
     #[test]
     fn negative_bar_line_and_area_values_cross_the_zero_axis() {
-        let xml = br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Loss</c:v></c:pt><c:pt idx="1"><c:v>Gain</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-5</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#;
-        let bars = parse_chart(xml, &HashMap::new(), 10_000).unwrap();
+        let xml = with_axes(
+            r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Loss</c:v></c:pt><c:pt idx="1"><c:v>Gain</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-5</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
+        );
+        let bars = parse_chart(xml.as_bytes(), &theme(&HashMap::new()), 10_000).unwrap();
         let bar_nodes = render_chart(&bars, 0.0, 0.0, 200.0, 120.0, "negative-bars");
         let bar_paths = bar_nodes
             .iter()
@@ -1775,19 +1694,8 @@ mod tests {
         assert_eq!(bar_paths.len(), 2);
         let numbers =
             |d: &str| -> Vec<f64> { d.split(' ').filter_map(|part| part.parse().ok()).collect() };
-        let axis_of = |nodes: &[Node]| {
-            nodes
-                .iter()
-                .find_map(|node| match node {
-                    Node::Path { d, meta, .. } if meta.kind == "chart-axis" => Some(numbers(d)),
-                    _ => None,
-                })
-                .unwrap()
-        };
-        // `M left top V bottom M left zero H right`: the loss hangs from the
-        // zero line and the gain stands on it.
-        let axis = axis_of(&bar_nodes);
-        let zero = axis[4];
+        // The category axis lies at zero.
+        let zero = numbers(&level_axis(&bar_nodes))[1];
         let loss = numbers(bar_paths[0]);
         let gain = numbers(bar_paths[1]);
         assert!(
@@ -1805,15 +1713,22 @@ mod tests {
         assert!(bar_nodes.iter().any(|node| matches!(node, Node::Text { runs, meta, .. } if meta.kind == "chart-value-label" && runs[0].text.starts_with('-'))));
 
         let horizontal = parse_chart(
-            br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart><c:barDir val="bar"/><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Loss</c:v></c:pt><c:pt idx="1"><c:v>Gain</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-5</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            with_axes(r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart><c:barDir val="bar"/><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Loss</c:v></c:pt><c:pt idx="1"><c:v>Gain</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-5</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#).as_bytes(),
+            &theme(&HashMap::new()),
             10_000,
         )
         .unwrap();
         let horizontal_nodes =
             render_chart(&horizontal, 0.0, 0.0, 200.0, 120.0, "negative-horizontal");
-        // `M left bottom H right M zero top V bottom`.
-        let zero = axis_of(&horizontal_nodes)[3];
+        let zero = horizontal_nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Path { d, id, .. } if id == "negative-horizontal-category-axis" => {
+                    Some(numbers(d)[0])
+                }
+                _ => None,
+            })
+            .unwrap();
         let bars = horizontal_nodes
             .iter()
             .filter_map(|node| match node {
@@ -1828,14 +1743,14 @@ mod tests {
         assert!(bars[0][1] > bars[1][1]);
 
         let line = parse_chart(
-            br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:lineChart><c:ser><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-10</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            with_axes(r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:lineChart><c:ser><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-10</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>"#).as_bytes(),
+            &theme(&HashMap::new()),
             10_000,
         )
         .unwrap();
         let line_nodes = render_chart(&line, 0.0, 0.0, 200.0, 120.0, "negative-line");
-        let axis = axis_of(&line_nodes);
-        let (left, right) = (axis[0], axis[5]);
+        let axis = numbers(&level_axis(&line_nodes));
+        let (left, right) = (axis[0], axis[2]);
         let points = line_nodes
             .iter()
             .find_map(|node| match node {
@@ -1850,16 +1765,16 @@ mod tests {
             "{points:?}"
         );
         assert!((points[2] - (left + 3.0 * (right - left) / 4.0)).abs() < 1e-3);
-        assert!(points[1] > axis[4] && points[3] < axis[4]);
+        assert!(points[1] > axis[1] && points[3] < axis[1]);
 
         let area = parse_chart(
-            br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:areaChart><c:ser><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-5</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:areaChart></c:plotArea></c:chart></c:chartSpace>"#,
-            &HashMap::new(),
+            with_axes(r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:areaChart><c:ser><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-5</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:areaChart></c:plotArea></c:chart></c:chartSpace>"#).as_bytes(),
+            &theme(&HashMap::new()),
             10_000,
         )
         .unwrap();
         let area_nodes = render_chart(&area, 0.0, 0.0, 200.0, 120.0, "negative-area");
-        let axis = axis_of(&area_nodes);
+        let axis = numbers(&level_axis(&area_nodes));
         let outline = area_nodes
             .iter()
             .find_map(|node| match node {
@@ -1869,7 +1784,7 @@ mod tests {
             .unwrap();
         // An area runs edge to edge and closes along the zero line.
         let corners = numbers(&outline);
-        assert!((corners[0] - axis[0]).abs() < 1e-3 && (corners[2] - axis[5]).abs() < 1e-3);
+        assert!((corners[0] - axis[0]).abs() < 1e-3 && (corners[2] - axis[2]).abs() < 1e-3);
         assert!(outline.trim_end().ends_with('Z'), "{outline}");
     }
 
@@ -1898,11 +1813,11 @@ mod tests {
         format!("<c:val><c:numRef><c:numCache>{points}</c:numCache></c:numRef></c:val>")
     }
 
-    fn chart(plot: &str, theme: &HashMap<String, String>) -> ChartData {
+    fn chart(plot: &str, colors: &HashMap<String, String>) -> ChartData {
         let xml = format!(
             r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#
         );
-        parse_chart(xml.as_bytes(), theme, 10_000).unwrap()
+        parse_chart(xml.as_bytes(), &theme(colors), 10_000).unwrap()
     }
 
     #[test]

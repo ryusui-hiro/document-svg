@@ -5,12 +5,12 @@
 use super::look::{ChartLook, Font, LegendLook, Marker, Place, Shape, Words, style_color};
 use super::marks::{Box4, Key, Mark, is_drawn, mark, push_box, text, words_node, wrapped};
 use super::{BarGrouping, ChartData, ChartKind, LegendPosition, solid};
-use crate::ir::{Node, Paint, Stroke, TextAnchor, TextRun};
+use crate::ir::{Node, Paint, Stroke, TextAnchor};
 
 /// From the edge of the chart to the text of its title.
 const TITLE_TOP: f64 = 7.55;
 /// From the title to the room of what is below it.
-const TITLE_GAP: f64 = 1.45;
+const TITLE_GAP: f64 = 0.45;
 /// Between a legend's text and the edge of the chart.
 const LEGEND_BOTTOM: f64 = 9.7;
 const LEGEND_ROWS_BOTTOM: f64 = 7.7;
@@ -83,7 +83,7 @@ pub(super) fn render(
         if !words.lines.is_empty() {
             let bottom = push_title(&words, frame, id_prefix, nodes);
             if !words.overlay && words.place.is_none_or(|place| place.y.is_none()) {
-                room.top = bottom + TITLE_GAP;
+                room.top = bottom + 0.2 * words.size() - TITLE_GAP;
             }
         }
     }
@@ -183,7 +183,12 @@ fn push_title(words: &Words, frame: Box4, id_prefix: &str, nodes: &mut Vec<Node>
     let tall = reaches.iter().map(|(up, down)| up + down).sum::<f64>();
     push_box(
         &words.shape,
-        [middle - widest / 2.0 - 4.0, top - 4.0, widest + 8.0, tall + 8.0],
+        [
+            middle - widest / 2.0 - 4.0,
+            top - 4.0,
+            widest + 8.0,
+            tall + 8.0,
+        ],
         format!("{id_prefix}-title-box"),
         "chart-title-box",
         nodes,
@@ -281,13 +286,6 @@ pub(super) fn series_line(chart: &ChartData, look: &ChartLook, position: usize) 
         .unwrap_or_else(|| standard(shape.line_width.unwrap_or(2.25)))
 }
 
-fn solid_color(paint: &Paint) -> Option<String> {
-    match paint {
-        Paint::Solid { color, .. } => Some(color.clone()),
-        _ => None,
-    }
-}
-
 /// The marker of point `point` of a series, or of the series itself.
 pub(super) fn series_mark(
     chart: &ChartData,
@@ -311,12 +309,13 @@ pub(super) fn series_mark(
     let own: Option<&Marker> = point
         .and_then(|point| series.points.get(&point))
         .map(|(_, marker)| marker);
-    let color = solid_color(&line.paint).unwrap_or_else(|| series_color(chart, look, position));
+    // The marker keeps the colour of the style where the line has its own.
+    let color = series_color(chart, look, position);
     mark(
         own,
         &series.marker,
         series.index,
-        &color,
+        (&color, look.fine_line(&color)),
         if is_drawn(&line) { line.width } else { 2.0 },
     )
 }
@@ -521,8 +520,11 @@ fn push_legend(
     // The keys are all as wide as the widest.
     let (key, gap) = entries
         .iter()
-        .map(|entry| entry.key.size(size, 1.0))
-        .fold((0.0, 0.0), |most: (f64, f64), size| if size.0 > most.0 { size } else { most });
+        .map(|entry| entry.key.size(up + down, 1.0))
+        .fold(
+            (0.0, 0.0),
+            |most: (f64, f64), size| if size.0 > most.0 { size } else { most },
+        );
     let sizes = Sizes {
         key,
         gap,
@@ -538,7 +540,16 @@ fn push_legend(
     );
     let placed: Option<Place> = legend.place.filter(|place| place.x.is_some());
     let push = |index: usize, lines: &[String], at: (f64, f64), nodes: &mut Vec<Node>| {
-        push_entry(&entries[index], index, lines, font, &sizes, at, id_prefix, nodes);
+        push_entry(
+            &entries[index],
+            index,
+            lines,
+            font,
+            &sizes,
+            at,
+            id_prefix,
+            nodes,
+        );
     };
     if let Some(Place {
         x: Some(left),
@@ -549,7 +560,12 @@ fn push_legend(
     }) = placed
     {
         // The entries are spread evenly over the box.
-        let area = [x + left * width, y + top * height, across * width, tall * height];
+        let area = [
+            x + left * width,
+            y + top * height,
+            across * width,
+            tall * height,
+        ];
         push_box(
             &legend.shape,
             area,
@@ -761,7 +777,7 @@ fn push_entry(
         format!("{id_prefix}-legend-swatch-{index}"),
         (left, baseline),
         font.size,
-        sizes.key,
+        [sizes.key, sizes.line * 0.45],
         nodes,
     );
     for (line, name) in lines.iter().enumerate() {
@@ -783,21 +799,6 @@ fn push_entry(
     }
 }
 
-/// Gives the words of a part drawn by itself the font of the chart.
-pub(super) fn dress(node: &mut Node, font: &Font) {
-    if let Node::Text { runs, .. } = node {
-        for run in runs {
-            let plain = TextRun::default();
-            if run.font_family == plain.font_family {
-                run.font_family.clone_from(&font.family);
-            }
-            if run.fill == plain.fill {
-                run.fill = font.fill.clone();
-            }
-        }
-    }
-}
-
 /// Gives the faces of a column or an area with depth the outline of its
 /// series.
 pub(super) fn outline(node: &mut Node, look: &ChartLook, id_prefix: &str) {
@@ -810,6 +811,9 @@ pub(super) fn outline(node: &mut Node, look: &ChartLook, id_prefix: &str) {
         look.series.get(position)?.shape.line.clone()
     });
     if let Some(line) = line.filter(is_drawn) {
-        *stroke = line;
+        *stroke = Stroke {
+            width: line.width.max(super::solid::THINNEST),
+            ..line
+        };
     }
 }

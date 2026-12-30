@@ -37,7 +37,8 @@ use crate::ooxml::{
 pub(in crate::ooxml) use color::drawingml_preset_color;
 pub(crate) use color::transformed_drawingml_color;
 use color::{
-    apply_color, apply_drawingml_color_transform, apply_paint_opacity, paint_target, transformed_alpha,
+    apply_color, apply_drawingml_color_transform, apply_paint_opacity, paint_target,
+    transformed_alpha,
 };
 use frames::{parse_pptx_chart_frames, parse_pptx_embedded_frames, parse_pptx_smartart_frames};
 use geometry::{custom_geometry_path, preset_path, rectangle_path};

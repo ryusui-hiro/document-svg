@@ -2,8 +2,8 @@
 //! bubbles, with the axes at the distances from the edges of the chart that
 //! Office keeps.
 
-use super::axes::{Scale, find_axis, scale_for, tick_text};
-use super::frame::{Room, point_shape, series_key, series_line, series_mark, varied};
+use super::axes::{Scale, find_axis, scale_for, scale_of_shares, tick_text};
+use super::frame::{Room, outline, point_shape, series_key, series_line, series_mark, varied};
 use super::look::{
     AxisLook, ChartLook, Crossing, Font, Gaps, LabelSide, Shape, TableLook, Tick, Words,
 };
@@ -13,13 +13,15 @@ use super::marks::{
 };
 use super::{
     BarGrouping, ChartAxis, ChartData, ChartGroup, ChartKind, ScatterStyle, number, path_node,
-    rectangle, trend,
+    rectangle, solid, trend,
 };
 use crate::ir::{Node, Paint, Stroke, TextAnchor};
 
 /// From the edge of the chart to a plot with nothing beside it, to tick
 /// labels, and to the title of an axis.
 const PLOT_EDGE: f64 = 11.0;
+/// Beyond the names of the series beside a chart with depth.
+const ROWS_EDGE: f64 = 1.0;
 const LABEL_EDGE: f64 = 6.5;
 const TITLE_EDGE: f64 = 12.5;
 /// From the edge to the text of a label that stands at the end of an axis.
@@ -28,6 +30,8 @@ const END_EDGE: f64 = 5.0;
 const TITLE_GAP: f64 = 3.0;
 /// The length of a tick mark.
 const TICK: f64 = 2.85;
+/// How many lines of text the ticks of an upright axis are apart at least.
+const TICK_LINES: f64 = 1.5;
 const MAX_POINTS: usize = 100_000;
 
 /// The side of the plot that an axis or its labels are on.
@@ -91,11 +95,7 @@ impl Ruler {
         let step = step
             .unwrap_or(self.scale.step / 5.0)
             .max(self.scale.step / 50.0);
-        Scale {
-            step,
-            ..self.scale
-        }
-        .ticks()
+        Scale { step, ..self.scale }.ticks()
     }
 }
 
@@ -111,6 +111,8 @@ struct Slots {
     /// The labels: the slot, and what it says.
     names: Vec<(usize, f64, String)>,
     marks: Vec<f64>,
+    /// The slots are days, months or years.
+    dates: bool,
 }
 
 impl Slots {
@@ -171,6 +173,8 @@ struct Canvas<'a> {
     look: &'a ChartLook,
     frame: Box4,
     horizontal: bool,
+    /// The chart has depth and is drawn by [`solid`].
+    depth: bool,
 }
 
 /// The lines a set of category labels takes.
@@ -392,12 +396,16 @@ impl<'a> Canvas<'a> {
         axis: Option<(&ChartAxis, &AxisLook)>,
         length: f64,
         level: bool,
+        percent: bool,
         format: &dyn Fn(f64, &Scale) -> String,
     ) -> Ruler {
         let given = axis.map(|(axis, _)| axis);
         let font = axis.map_or(&self.look.font, |(_, look)| &look.font);
         let reversed = given.is_some_and(|axis| axis.reversed);
-        if let Some(base) = axis.and_then(|(_, look)| look.log_base) {
+        if let Some(base) = axis
+            .and_then(|(_, look)| look.log_base)
+            .filter(|_| !self.depth)
+        {
             let low = given
                 .and_then(|axis| axis.minimum)
                 .filter(|low| *low > 0.0)
@@ -421,9 +429,20 @@ impl<'a> Canvas<'a> {
         let mut spacing = if level {
             30.0
         } else {
-            font.line("0") * 1.75
+            font.line("0") * TICK_LINES
         };
-        let mut scale = scale_for(raw.0, raw.1, given, length, spacing);
+        let fit = |spacing: f64| {
+            if self.depth
+                && let Some(contents) = solid::Contents::new(self.chart, length, spacing)
+            {
+                contents.scale
+            } else if percent {
+                scale_of_shares(raw.0, raw.1, given, length, spacing)
+            } else {
+                scale_for(raw.0, raw.1, given, length, spacing)
+            }
+        };
+        let mut scale = fit(spacing);
         if level {
             for _ in 0..4 {
                 let widest = scale
@@ -436,7 +455,7 @@ impl<'a> Canvas<'a> {
                     break;
                 }
                 spacing = spacing.max(widest + font.size) * 1.25;
-                scale = scale_for(raw.0, raw.1, given, length, spacing);
+                scale = fit(spacing);
             }
         }
         Ruler {
@@ -487,18 +506,23 @@ impl<'a> Canvas<'a> {
                 .filter(|series| pair.groups.contains(&series.group))
         };
         let named = members().find(|series| series.categories.iter().any(Option::is_some));
-        let edges = pair
-            .up
-            .and_then(|(axis, _)| axis.on_edges)
-            .unwrap_or_else(|| {
-                pair.groups
+        let surface = pair
+            .groups
+            .iter()
+            .any(|group| group_of(chart, *group).kind == ChartKind::Surface);
+        let edges = surface
+            || pair
+                .up
+                .and_then(|(axis, _)| axis.on_edges)
+                .unwrap_or_else(|| {
+                    pair.groups
+                        .iter()
+                        .all(|group| group_of(chart, *group).kind == ChartKind::Area)
+                })
+                && !pair
+                    .groups
                     .iter()
-                    .all(|group| group_of(chart, *group).kind == ChartKind::Area)
-            })
-            && !pair
-                .groups
-                .iter()
-                .any(|group| group_of(chart, *group).kind == ChartKind::Bar);
+                    .any(|group| group_of(chart, *group).kind == ChartKind::Bar);
         let reversed = pair.across.is_some_and(|(axis, _)| axis.reversed);
         let mut slots = Slots {
             places: (0..count).map(|index| index as f64).collect(),
@@ -507,6 +531,7 @@ impl<'a> Canvas<'a> {
             reversed,
             names: Vec::new(),
             marks: Vec::new(),
+            dates: false,
         };
         let look = pair.across.map(|(_, look)| look);
         if let Some(look) = look
@@ -585,6 +610,7 @@ impl<'a> Canvas<'a> {
             return false;
         }
         slots.count = count;
+        slots.dates = true;
         slots.places = dates
             .iter()
             .map(|date| date.map_or(f64::NAN, |date| place(date) - low))
@@ -594,7 +620,9 @@ impl<'a> Canvas<'a> {
             .filter(|format| !format.eq_ignore_ascii_case("general"));
         // What a label stands on: the step, and the unit it counts.
         let major = look.major_unit.as_deref().unwrap_or(unit);
-        let step = axis.and_then(|axis| axis.step).map_or(1.0, |step| step.max(1.0));
+        let step = axis
+            .and_then(|axis| axis.step)
+            .map_or(1.0, |step| step.max(1.0));
         let explicit = axis.is_some_and(|axis| axis.step.is_some());
         let (year, month, day) = date_of(
             match unit {
@@ -730,18 +758,27 @@ impl<'a> Canvas<'a> {
                 && (most as f64 * line <= self.frame[3] * 0.3)
             {
                 return Names {
-                    lines: lines.into_iter().map(|(at, (lines, _))| (at, lines)).collect(),
+                    lines: lines
+                        .into_iter()
+                        .map(|(at, (lines, _))| (at, lines))
+                        .collect(),
                     turn: 0.0,
                     thickness: most as f64 * line,
                 };
             }
         }
-        if look.turn.is_some() || (numbers && !explicit && !look.dates) {
-            let step = step.unwrap_or_else(|| ((widest + line * 0.5) / slot).ceil().max(1.0) as usize);
+        if look.turn.is_some() || (numbers && !explicit && !slots.dates) {
+            let step =
+                step.unwrap_or_else(|| ((widest + line * 0.5) / slot).ceil().max(1.0) as usize);
             return level(step);
         }
-        if room >= line {
+        if room >= line * std::f64::consts::SQRT_2 {
             return turned(-45.0, step.unwrap_or(1));
+        }
+        // Where turning them would leave out as many, they stay level.
+        let every_other = |wide: f64| (wide / slot.max(0.01)).ceil().max(1.0);
+        if step.is_none() && !slots.dates && every_other(widest) <= every_other(line * 0.95) {
+            return level(every_other(widest) as usize);
         }
         turned(
             -90.0,
@@ -757,6 +794,20 @@ struct Place {
     /// from the bottom.
     along: f64,
     labels: Side,
+}
+
+impl Place {
+    /// The labels of a chart with depth stand at the edges of its box.
+    fn at_the_box(level: bool, behind: bool) -> Self {
+        Self {
+            along: if behind { 1.0 } else { 0.0 },
+            labels: match (level, behind) {
+                (true, _) => Side::Bottom,
+                (false, true) => Side::Right,
+                (false, false) => Side::Left,
+            },
+        }
+    }
 }
 
 fn place_of(look: &AxisLook, level: bool, crossed: &Across) -> Place {
@@ -830,14 +881,16 @@ impl Drawn<'_> {
 
     /// The labels stand at the edge of the plot, not at an axis inside it.
     fn outside(&self) -> bool {
-        self.look.side != LabelSide::NextTo || self.place.along <= 0.001 || self.place.along >= 0.999
+        self.look.side != LabelSide::NextTo
+            || self.place.along <= 0.001
+            || self.place.along >= 0.999
     }
 
     fn gap(&self) -> f64 {
         if self.level {
-            0.715 * self.look.font.size
+            0.535 * self.look.font.line("0")
         } else {
-            1.035 * self.look.font.size
+            side_gap(&self.look.font)
         }
     }
 
@@ -889,8 +942,15 @@ pub(super) fn render(
             .groups
             .iter()
             .any(|group| group.kind == ChartKind::Bar && group.horizontal_bars),
+        depth: solid::draws(chart),
     };
+    let depth = canvas.depth;
+    // Seen from behind, a chart with depth has its values on the right.
+    let behind = depth && !horizontal_of(chart) && !chart.view.right_angles && chart.view.behind();
     let horizontal = canvas.horizontal;
+    let rows = depth.then(|| Rows::of(chart, look)).flatten();
+    // How much of the plot the front of a box takes along the categories.
+    let mut front = 1.0;
     let mut pairs = canvas.pairs(&values);
     if pairs.is_empty() {
         // The axes of a chart without data are still drawn.
@@ -932,9 +992,9 @@ pub(super) fn render(
     let mut drawn = Vec::new();
     for _ in 0..4 {
         let (across_length, up_length) = if horizontal {
-            (plot[3], plot[2])
+            (plot[3] * front, plot[2])
         } else {
-            (plot[2], plot[3])
+            (plot[2] * front, plot[3])
         };
         rulers.clear();
         drawn.clear();
@@ -944,7 +1004,14 @@ pub(super) fn render(
             let write = |value: f64, scale: &Scale| {
                 tick(value / unit, scale.step / unit, format.as_deref())
             };
-            let up = canvas.ruler(pair.raw, pair.up, up_length, horizontal, &write);
+            let up = canvas.ruler(
+                pair.raw,
+                pair.up,
+                up_length,
+                horizontal,
+                pair.percent,
+                &write,
+            );
             let numeric = pair
                 .groups
                 .iter()
@@ -964,27 +1031,29 @@ pub(super) fn render(
                     pair.across,
                     across_length,
                     true,
+                    false,
                     &write_across,
                 ))
             } else {
                 Across::Slots(slots[index].clone())
             };
-            let numbers = |ruler: &Ruler, font: &Font, write: &dyn Fn(f64, &Scale) -> String, level: bool| {
-                let lines = ruler
-                    .ticks()
-                    .iter()
-                    .map(|value| (*value, vec![write(*value, &ruler.scale)]))
-                    .collect::<Vec<_>>();
-                let widest = lines
-                    .iter()
-                    .map(|(_, lines)| font.width(&lines[0]))
-                    .fold(0.0, f64::max);
-                Names {
-                    lines,
-                    turn: 0.0,
-                    thickness: if level { font.line("0") } else { widest },
-                }
-            };
+            let numbers =
+                |ruler: &Ruler, font: &Font, write: &dyn Fn(f64, &Scale) -> String, level: bool| {
+                    let lines = ruler
+                        .ticks()
+                        .iter()
+                        .map(|value| (*value, vec![write(*value, &ruler.scale)]))
+                        .collect::<Vec<_>>();
+                    let widest = lines
+                        .iter()
+                        .map(|(_, lines)| font.width(&lines[0]))
+                        .fold(0.0, f64::max);
+                    Names {
+                        lines,
+                        turn: 0.0,
+                        thickness: if level { font.line("0") } else { widest },
+                    }
+                };
             if let Some((axis, axis_look)) = pair.across {
                 let level = !horizontal;
                 let names = match &across {
@@ -997,37 +1066,37 @@ pub(super) fn render(
                     Across::Slots(slots) => {
                         canvas.names(slots, axis_look, slots.slot() * across_length)
                     }
-                    Across::Numbers(ruler) => {
-                        numbers(ruler, &axis_look.font, &write_across, level)
-                    }
+                    Across::Numbers(ruler) => numbers(ruler, &axis_look.font, &write_across, level),
                 };
                 let ends = match &across {
-                    Across::Numbers(_) => half_of_last(&names, &axis_look.font),
-                    Across::Slots(_) => 0.0,
+                    Across::Slots(slots) if !slots.on_edges || names.turn != 0.0 => 0.0,
+                    _ => half_of_last(&names, &axis_look.font),
                 };
                 // A turned name reaches to the left of its category.
                 let reach = match &across {
-                    Across::Slots(slots) if names.turn < 0.0 && names.turn > -89.0 => {
-                        names
-                            .lines
-                            .iter()
-                            .take(3)
-                            .map(|(at, lines)| {
-                                let cos = names.turn.to_radians().cos();
-                                LABEL_EDGE
-                                    + axis_look.font.width(&lines[0]) * cos
-                                    + 0.3 * axis_look.font.line(&lines[0])
-                                    - slots.at(*at) * across_length
-                            })
-                            .fold(0.0, f64::max)
-                    }
+                    Across::Slots(slots) if names.turn < 0.0 && names.turn > -89.0 => names
+                        .lines
+                        .iter()
+                        .take(3)
+                        .map(|(at, lines)| {
+                            let cos = names.turn.to_radians().cos();
+                            LABEL_EDGE
+                                + axis_look.font.width(&lines[0]) * cos
+                                + 0.3 * axis_look.font.line(&lines[0])
+                                - slots.at(*at) * across_length
+                        })
+                        .fold(0.0, f64::max),
                     _ => 0.0,
                 };
                 drawn.push(Drawn {
                     axis,
                     look: axis_look,
                     level,
-                    place: place_of(axis_look, level, &Across::Numbers(up)),
+                    place: if depth {
+                        Place::at_the_box(level, false)
+                    } else {
+                        place_of(axis_look, level, &Across::Numbers(up))
+                    },
                     names,
                     across: true,
                     pair: index,
@@ -1035,7 +1104,8 @@ pub(super) fn render(
                     reach,
                 });
             }
-            if let Some((axis, axis_look)) = pair.up {
+            if let Some((axis, axis_look)) = pair.up.filter(|_| !(depth && chart.view.from_above()))
+            {
                 let names = numbers(&up, &axis_look.font, &write, horizontal);
                 let ends = if horizontal {
                     half_of_last(&names, &axis_look.font)
@@ -1046,7 +1116,11 @@ pub(super) fn render(
                     axis,
                     look: axis_look,
                     level: horizontal,
-                    place: place_of(axis_look, horizontal, &across),
+                    place: if depth {
+                        Place::at_the_box(horizontal, behind)
+                    } else {
+                        place_of(axis_look, horizontal, &across)
+                    },
                     names,
                     across: false,
                     pair: index,
@@ -1057,6 +1131,17 @@ pub(super) fn render(
             rulers.push((across, up));
         }
         let mut next = plot_area(look, frame, room, &drawn);
+        if let Some(rows) = rows.as_ref().filter(|_| look.plot_place.is_none()) {
+            let taken = PLOT_EDGE + rows.width + ROWS_EDGE;
+            let (mut left, mut right) = (next[0], next[0] + next[2]);
+            if rows.right(chart) {
+                right = right.min(room.right - taken);
+            } else {
+                left = left.max(room.left + taken);
+            }
+            next[0] = left;
+            next[2] = (right - left).max(4.0);
+        }
         if let Some(table) = look.table.as_ref().filter(|_| !horizontal) {
             let (row, first) = table_size(chart, table);
             let left = (room.left + first + PLOT_EDGE + 6.0).max(next[0]);
@@ -1074,6 +1159,14 @@ pub(super) fn render(
             .map(|index| (next[index] - plot[index]).abs())
             .fold(0.0, f64::max);
         plot = next;
+        if depth && let Some(scene) = scene_in(chart, plot, &rulers) {
+            let (from, to) = (scene.category_at(0.0), scene.category_at(1.0));
+            front = if horizontal {
+                (from.1 - to.1).abs() / plot[3]
+            } else {
+                (from.0 - to.0).abs() / plot[2]
+            };
+        }
         if moved < 0.01 {
             break;
         }
@@ -1086,7 +1179,35 @@ pub(super) fn render(
         "chart-plot",
         nodes,
     );
-    let screen = Screen { plot, horizontal };
+    let mut screen = Screen {
+        plot,
+        horizontal,
+        scene: None,
+    };
+    if depth {
+        if let Some(scene) = scene_in(chart, plot, &rulers) {
+            screen.plot = scene.front().unwrap_or(plot);
+            screen.scene = Some(scene);
+        }
+        let painter = Painter {
+            canvas: &canvas,
+            screen: &screen,
+            values: &values,
+        };
+        let mut labels = Vec::new();
+        painter.solids(id_prefix, nodes, &mut labels);
+        axis_lines(&drawn, &rulers, &screen, id_prefix, nodes);
+        nodes.append(&mut labels);
+        axis_labels(&drawn, &rulers, &screen, id_prefix, nodes);
+        if let (Some(rows), Some(scene)) = (&rows, &screen.scene) {
+            rows.draw(scene, id_prefix, nodes);
+        }
+        axis_titles(&drawn, frame, room, &screen, id_prefix, nodes);
+        if let (Some(table), Across::Slots(slots)) = (&look.table, &rulers[0].0) {
+            push_table(&canvas, table, slots, &screen, id_prefix, nodes);
+        }
+        return;
+    }
     gridlines(&drawn, &rulers, &screen, id_prefix, nodes);
 
     // Areas lie under columns, and lines and points over them.
@@ -1143,6 +1264,131 @@ pub(super) fn render(
     }
 }
 
+fn horizontal_of(chart: &ChartData) -> bool {
+    chart
+        .groups
+        .first()
+        .is_some_and(|group| group.horizontal_bars)
+}
+
+/// The box of a chart with depth inside `plot`.
+fn scene_in<'a>(
+    chart: &'a ChartData,
+    plot: Box4,
+    rulers: &[(Across, Ruler)],
+) -> Option<solid::Scene<'a>> {
+    let mut contents = solid::Contents::new(chart, 100.0, 20.0)?;
+    contents.scale = rulers.first()?.1.scale;
+    Some(contents.stand(plot))
+}
+
+/// The axis of the series of a chart with depth, down a side of its floor.
+struct Rows<'a> {
+    look: &'a AxisLook,
+    width: f64,
+}
+
+impl<'a> Rows<'a> {
+    fn of(chart: &'a ChartData, look: &'a ChartLook) -> Option<Self> {
+        let contents = solid::Contents::new(chart, 100.0, 20.0)?;
+        let axis = find_axis(chart, chart.groups.first()?.axis_ids.get(2))?;
+        let axis_look = look.axes.get(&axis.id)?;
+        if !contents.in_rows() || axis.deleted {
+            return None;
+        }
+        let width = if axis_look.side == LabelSide::None {
+            0.0
+        } else {
+            chart
+                .series
+                .iter()
+                .map(|series| axis_look.font.width(&series.name))
+                .fold(0.0, f64::max)
+        };
+        Some(Self {
+            look: axis_look,
+            width,
+        })
+    }
+
+    fn right(&self, chart: &ChartData) -> bool {
+        chart.view.rows_right()
+    }
+
+    fn draw(&self, scene: &solid::Scene<'_>, id_prefix: &str, nodes: &mut Vec<Node>) {
+        let right = scene.rows_right();
+        let out = if right { 1.0 } else { -1.0 };
+        if is_drawn(&self.look.line) {
+            let (from, to) = (scene.row_at(0.0), scene.row_at(1.0));
+            let mut d = format!(
+                "M {} {} L {} {}",
+                number(from.0),
+                number(from.1),
+                number(to.0),
+                number(to.1)
+            );
+            if self.look.major != Tick::None {
+                for share in scene.row_marks() {
+                    let (x, y) = scene.row_at(share);
+                    d.push_str(&format!(
+                        " M {} {} H {}",
+                        number(x),
+                        number(y),
+                        number(x + TICK * out)
+                    ));
+                }
+            }
+            nodes.push(path_node(
+                format!("{id_prefix}-series-axis"),
+                d,
+                Paint::None,
+                self.look.line.clone(),
+                "chart-axis",
+            ));
+        }
+        if self.width <= 0.0 {
+            return;
+        }
+        let font = &self.look.font;
+        let names = scene.rows();
+        let apart = names
+            .windows(2)
+            .map(|pair| (scene.row_at(pair[0].0).1 - scene.row_at(pair[1].0).1).abs())
+            .fold(f64::INFINITY, f64::min);
+        // Names that would run into one another are left out.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let step = self
+            .look
+            .label_step
+            .unwrap_or_else(|| (font.line("") / apart.max(0.1)).ceil().clamp(1.0, 1000.0) as usize);
+        for (index, (share, name)) in names.iter().enumerate().step_by(step.max(1)) {
+            let (x, y) = scene.row_at(*share);
+            nodes.push(text(
+                format!("{id_prefix}-series-{index}"),
+                (x + side_gap(font) * out, y + middle_of(font)),
+                name.as_str(),
+                font,
+                if right {
+                    TextAnchor::Start
+                } else {
+                    TextAnchor::End
+                },
+                "chart-category-label",
+            ));
+        }
+    }
+}
+
+/// Between an upright axis and its labels.
+pub(super) fn side_gap(font: &Font) -> f64 {
+    0.669 * font.line("0") + 0.121 * font.size
+}
+
+/// How far below the middle of a line of figures its baseline is.
+pub(super) fn middle_of(font: &Font) -> f64 {
+    0.31 * font.size
+}
+
 /// What the cells of the table under a plot leave around their words.
 const CELL_SIDE: f64 = 2.0;
 const CELL_TALL: f64 = 3.4;
@@ -1151,13 +1397,20 @@ const TABLE_EDGE: f64 = 5.0;
 
 /// How tall a row of the table is, and how wide its first column.
 fn table_size(chart: &ChartData, table: &TableLook) -> (f64, f64) {
-    let (widest, line) = chart.series.iter().fold((0.0_f64, 0.0_f64), |most, series| {
-        (
-            most.0.max(table.font.width(&series.name)),
-            most.1.max(table.font.line(&series.name)),
-        )
-    });
-    let key = if table.keys { table.font.size * 2.0 } else { 0.0 };
+    let (widest, line) = chart
+        .series
+        .iter()
+        .fold((0.0_f64, 0.0_f64), |most, series| {
+            (
+                most.0.max(table.font.width(&series.name)),
+                most.1.max(table.font.line(&series.name)),
+            )
+        });
+    let key = if table.keys {
+        table.font.line("") * 0.65 + 2.0
+    } else {
+        0.0
+    };
     (line + CELL_TALL, widest + CELL_SIDE * 2.0 + key)
 }
 
@@ -1218,7 +1471,10 @@ fn push_table(
         if *index < columns {
             nodes.push(text(
                 format!("{id_prefix}-category-{index}"),
-                (middle(*index), baseline(0)),
+                (
+                    middle(*index),
+                    baseline(0) + if screen.scene.is_some() { 1.9 } else { 0.0 },
+                ),
                 name.as_str(),
                 &table.font,
                 TextAnchor::Middle,
@@ -1230,14 +1486,15 @@ fn push_table(
         let at = baseline(position + 1);
         let mut start = left + CELL_SIDE;
         if table.keys {
+            start += 1.4;
             series_key(chart, canvas.look, position).push(
                 format!("{id_prefix}-table-key-{position}"),
                 (start, at),
                 table.font.size,
-                table.font.size * if chart.kind == ChartKind::Line { 1.6 } else { 0.61 },
+                [table.font.line("") * 0.45; 2],
                 nodes,
             );
-            start += table.font.size * 2.0;
+            start += table.font.line("") * 0.65;
         }
         nodes.push(text(
             format!("{id_prefix}-table-name-{position}"),
@@ -1270,7 +1527,7 @@ fn half_of_last(names: &Names, font: &Font) -> f64 {
 }
 
 /// The number at a tick.
-fn tick(value: f64, step: f64, format: Option<&str>) -> String {
+pub(super) fn tick(value: f64, step: f64, format: Option<&str>) -> String {
     match format {
         Some(format) if !format.trim().is_empty() && !format.eq_ignore_ascii_case("general") => {
             super::super::xlsx::format_number_as(value, format, false)
@@ -1392,12 +1649,31 @@ fn words_width(words: &Words) -> f64 {
 }
 
 /// The plot on the page.
-struct Screen {
+struct Screen<'a> {
     plot: Box4,
     horizontal: bool,
+    /// The box of a chart with depth.
+    scene: Option<solid::Scene<'a>>,
 }
 
-impl Screen {
+impl Screen<'_> {
+    /// The point at `share` of an axis that stands at `along` of the other.
+    fn on(&self, axis: &Drawn<'_>, share: f64, along: f64) -> (f64, f64) {
+        if let Some(scene) = &self.scene {
+            return if axis.across {
+                scene.category_at(share)
+            } else {
+                scene.value_at(share)
+            };
+        }
+        let [x, y, width, height] = self.plot;
+        if axis.level {
+            (x + share * width, y + height - along * height)
+        } else {
+            (x + along * width, y + height - share * height)
+        }
+    }
+
     /// `across` runs along the categories, `up` along the values.
     fn point(&self, across: f64, up: f64) -> (f64, f64) {
         let [x, y, width, height] = self.plot;
@@ -1516,17 +1792,25 @@ fn axis_lines(
     id_prefix: &str,
     nodes: &mut Vec<Node>,
 ) {
-    let [x, y, width, height] = screen.plot;
     for axis in drawn {
         if axis.axis.deleted || !is_drawn(&axis.look.line) {
             continue;
         }
-        let mut d = screen.rule(!axis.level, axis.place.along);
-        if axis.level {
-            // From left to right.
-            let at = number(y + height - axis.place.along * height);
-            d = format!("M {} {at} H {}", number(x), number(x + width));
-        }
+        let along = axis.place.along;
+        let (from, to) = (screen.on(axis, 0.0, along), screen.on(axis, 1.0, along));
+        let mut d = if axis.level && from.1 == to.1 {
+            format!("M {} {} H {}", number(from.0), number(from.1), number(to.0))
+        } else if from.0 == to.0 {
+            format!("M {} {} V {}", number(from.0), number(from.1), number(to.1))
+        } else {
+            format!(
+                "M {} {} L {} {}",
+                number(from.0),
+                number(from.1),
+                number(to.0),
+                number(to.1)
+            )
+        };
         // Tick marks point away from the plot.
         let outward = match (axis.level, axis.place.labels) {
             (true, Side::Top) | (false, Side::Left) => -1.0,
@@ -1543,21 +1827,20 @@ fn axis_lines(
                 Tick::Cross => (length, length),
             };
             for share in tick_shares(axis, rulers, minor) {
+                let (x, y) = screen.on(axis, share, along);
                 if axis.level {
-                    let at = y + height - axis.place.along * height;
                     d.push_str(&format!(
                         " M {} {} V {}",
-                        number(x + share * width),
-                        number(at - inward * outward),
-                        number(at + out * outward)
+                        number(x),
+                        number(y - inward * outward),
+                        number(y + out * outward)
                     ));
                 } else {
-                    let at = x + axis.place.along * width;
                     d.push_str(&format!(
                         " M {} {} H {}",
-                        number(at - inward * outward),
-                        number(y + height - share * height),
-                        number(at + out * outward)
+                        number(x - inward * outward),
+                        number(y),
+                        number(x + out * outward)
                     ));
                 }
             }
@@ -1587,7 +1870,6 @@ fn axis_labels(
     id_prefix: &str,
     nodes: &mut Vec<Node>,
 ) {
-    let [x, y, width, height] = screen.plot;
     for axis in drawn {
         if !axis.labelled() {
             continue;
@@ -1645,8 +1927,18 @@ fn axis_labels(
                 });
             let line_height = up + down;
             if axis.level {
-                let at = x + share * width;
-                let edge = y + height - along * height;
+                let (at, mut edge) = screen.on(axis, share, along);
+                if screen.scene.is_some() {
+                    // A label under a steep edge goes down until it is clear.
+                    let (from, to) = (screen.on(axis, 0.0, along), screen.on(axis, 1.0, along));
+                    let slope = ((to.1 - from.1) / (to.0 - from.0).abs().max(1e-6)).abs();
+                    let half = lines
+                        .iter()
+                        .map(|line| font.width(line))
+                        .fold(0.0, f64::max)
+                        / 2.0;
+                    edge += (half * slope.min(3.0) - 0.8).max(0.0);
+                }
                 let below = axis.place.labels == Side::Bottom;
                 if axis.names.turn != 0.0 {
                     push_turned(
@@ -1663,7 +1955,7 @@ fn axis_labels(
                 }
                 let block = line_height * lines.len() as f64;
                 let mut baseline = if below {
-                    edge + gap + up
+                    edge + gap + up + 0.03 * line_height
                 } else {
                     // Above the plot the labels stand a little higher.
                     edge - gap - 0.18 * font.size - block + up
@@ -1680,10 +1972,9 @@ fn axis_labels(
                     baseline += line_height;
                 }
             } else {
-                let at = y + height - share * height;
-                let edge = x + along * width;
+                let (edge, at) = screen.on(axis, share, along);
                 let left = axis.place.labels == Side::Left;
-                let middle = at + 0.3 * font.size;
+                let middle = at + middle_of(font);
                 let mut baseline = middle - line_height * (lines.len() - 1) as f64 / 2.0;
                 for (line, words) in lines.iter().enumerate() {
                     nodes.push(text(
@@ -1857,51 +2148,58 @@ fn axis_titles(
 }
 
 /// The settings of a series' labels, and the key that they may show.
-struct Labelled<'a> {
-    settings: LabelSettings<'a>,
-    key: Option<Key>,
+pub(super) struct Labelled<'a> {
+    pub settings: LabelSettings<'a>,
+    pub key: Option<Key>,
+}
+
+/// The labels of the points of a series.
+pub(super) fn labelled<'a>(
+    chart: &'a ChartData,
+    look: &'a ChartLook,
+    position: usize,
+) -> Labelled<'a> {
+    let series = &chart.series[position];
+    let group = &chart.groups[series.group];
+    let own = look
+        .series
+        .get(position)
+        .and_then(|series| series.labels.as_ref());
+    let settings = LabelSettings {
+        shown: if series.labels.set || own.is_some_and(|own| own.all_deleted) {
+            series.labels
+        } else {
+            group.labels
+        },
+        look: own.or_else(|| {
+            look.groups
+                .get(series.group)
+                .and_then(|group| group.labels.as_ref())
+        }),
+        font: &look.font,
+        value_format: series.value_format.as_deref(),
+        names: names(chart),
+        date_1904: chart.date_1904,
+    };
+    Labelled {
+        key: settings
+            .look
+            .is_some_and(|look| look.legend_key)
+            .then(|| series_key(chart, look, position)),
+        settings,
+    }
 }
 
 /// Draws the series of the groups.
 struct Painter<'a> {
     canvas: &'a Canvas<'a>,
-    screen: &'a Screen,
+    screen: &'a Screen<'a>,
     values: &'a [Vec<Values>],
 }
 
 impl<'a> Painter<'a> {
     fn labels(&self, position: usize) -> Labelled<'a> {
-        let chart = self.canvas.chart;
-        let look = self.canvas.look;
-        let series = &chart.series[position];
-        let group = &chart.groups[series.group];
-        let own = look
-            .series
-            .get(position)
-            .and_then(|series| series.labels.as_ref());
-        let settings = LabelSettings {
-            shown: if series.labels.set || own.is_some_and(|own| own.all_deleted) {
-                series.labels
-            } else {
-                group.labels
-            },
-            look: own.or_else(|| {
-                look.groups
-                    .get(series.group)
-                    .and_then(|group| group.labels.as_ref())
-            }),
-            font: &look.font,
-            value_format: series.value_format.as_deref(),
-            names: names(chart),
-            date_1904: chart.date_1904,
-        };
-        Labelled {
-            key: settings
-                .look
-                .is_some_and(|look| look.legend_key)
-                .then(|| series_key(chart, look, position)),
-            settings,
-        }
+        labelled(self.canvas.chart, self.canvas.look, position)
     }
 
     fn across(&self, across: &Across, position: usize, index: usize) -> f64 {
@@ -1915,6 +2213,40 @@ impl<'a> Painter<'a> {
                     .flatten()
                     .unwrap_or(index as f64 + 1.0),
             ),
+        }
+    }
+
+    /// The box of a chart with depth, with what is in it.
+    fn solids(&self, prefix: &str, nodes: &mut Vec<Node>, labels: &mut Vec<Node>) {
+        let Some(scene) = &self.screen.scene else {
+            return;
+        };
+        scene.walls(prefix, nodes);
+        let first = nodes.len();
+        let spots = scene.figures(prefix, nodes);
+        for node in &mut nodes[first..] {
+            outline(node, self.canvas.look, prefix);
+        }
+        for spot in spots {
+            let settings = self.labels(spot.series);
+            let data = &self.canvas.chart.series[spot.series];
+            let value = data
+                .values
+                .get(spot.category)
+                .copied()
+                .flatten()
+                .unwrap_or(spot.value);
+            if let Some(label) = settings.settings.label(data, spot.category, value, None) {
+                label.push(
+                    &format!("{prefix}-label-{}-{}", spot.series, spot.category),
+                    spot.at,
+                    spot.toward,
+                    0.0,
+                    self.canvas.frame,
+                    settings.key.as_ref(),
+                    labels,
+                );
+            }
         }
     }
 
@@ -1934,9 +2266,7 @@ impl<'a> Painter<'a> {
         let stacked = group.grouping != BarGrouping::Clustered;
         let settings = look.groups.get(group_index);
         let gap = settings.and_then(|look| look.gap).unwrap_or(1.5);
-        let overlap = settings
-            .and_then(|look| look.overlap)
-            .unwrap_or(0.0);
+        let overlap = settings.and_then(|look| look.overlap).unwrap_or(0.0);
         let count = members.len() as f64;
         // A cluster is as wide as its bars, less what they overlap.
         let cluster = count - (count - 1.0) * overlap;
@@ -1956,8 +2286,7 @@ impl<'a> Painter<'a> {
                 if !middle.is_finite() {
                     continue;
                 }
-                let offset =
-                    (order as f64 * (1.0 - overlap) + 0.5 - cluster / 2.0) * bar;
+                let offset = (order as f64 * (1.0 - overlap) + 0.5 - cluster / 2.0) * bar;
                 let centre = middle + if slots.reversed { -offset } else { offset };
                 let (low, high) = (up.held(foot.min(*top)), up.held(foot.max(*top)));
                 let (x1, y1) = self.screen.point(centre - bar / 2.0, low.min(high));
@@ -1997,12 +2326,21 @@ impl<'a> Painter<'a> {
                     "chart-bar",
                 ));
                 tops.push((order, point, self.screen.point(centre, up.held(*top)), bar));
-                if let Some(label) = settings.settings.label(&chart.series[position], point, value, None) {
+                if let Some(label) =
+                    settings
+                        .settings
+                        .label(&chart.series[position], point, value, None)
+                {
                     let place = label
                         .position
                         .unwrap_or(if stacked { "ctr" } else { "outEnd" });
-                    let grows = (up.share(*top) >= up.share(*foot)) == (value >= 0.0 || top != foot);
-                    let grows = if top == foot { value >= 0.0 } else { grows && top > foot || !grows && top < foot };
+                    let grows =
+                        (up.share(*top) >= up.share(*foot)) == (value >= 0.0 || top != foot);
+                    let grows = if top == foot {
+                        value >= 0.0
+                    } else {
+                        grows && top > foot || !grows && top < foot
+                    };
                     let grows = grows != up.reversed;
                     let away = match (self.screen.horizontal, grows) {
                         (true, true) => Toward::Right,
@@ -2044,8 +2382,9 @@ impl<'a> Painter<'a> {
             let d = tops
                 .iter()
                 .filter_map(|(order, point, (x, y), _)| {
-                    let (_, _, (nx, ny), _) =
-                        tops.iter().find(|(o, p, _, _)| o == order && *p == point + 1)?;
+                    let (_, _, (nx, ny), _) = tops
+                        .iter()
+                        .find(|(o, p, _, _)| o == order && *p == point + 1)?;
                     let half = bar / 2.0;
                     let ((x1, y1), (x2, y2)) = if self.screen.horizontal {
                         let half = half * self.screen.plot[3];
@@ -2128,11 +2467,7 @@ impl<'a> Painter<'a> {
             ));
             let settings = self.labels(position);
             let middle = there.len() / 2;
-            for (point, ((x, y), (_, base))) in there
-                .iter()
-                .zip(back.iter().cycle())
-                .enumerate()
-            {
+            for (point, ((x, y), (_, base))) in there.iter().zip(back.iter().cycle()).enumerate() {
                 let value = chart.series[position]
                     .values
                     .get(point)
@@ -2140,7 +2475,11 @@ impl<'a> Painter<'a> {
                     .flatten()
                     .unwrap_or(0.0);
                 let _ = middle;
-                if let Some(label) = settings.settings.label(&chart.series[position], point, value, None) {
+                if let Some(label) =
+                    settings
+                        .settings
+                        .label(&chart.series[position], point, value, None)
+                {
                     label.push(
                         &format!("{prefix}-label-{position}-{point}"),
                         (*x, (y + base) / 2.0),
@@ -2253,32 +2592,33 @@ impl<'a> Painter<'a> {
                 })
                 .collect::<Vec<_>>();
             let settings = self.labels(position);
-            let push_label = |point: usize, reach: f64, standard: Toward, labels: &mut Vec<Node>| {
-                let Some(at) = points[point] else { return };
-                let value = data.values.get(point).copied().flatten().unwrap_or(0.0);
-                if let Some(label) = settings.settings.label(data, point, value, None) {
-                    let toward = match label.position {
-                        Some("t") => Toward::Up,
-                        Some("b") => Toward::Down,
-                        Some("l") => Toward::Left,
-                        Some("r") => Toward::Right,
-                        Some("ctr") => Toward::Middle,
-                        _ => standard,
-                    };
-                    label.push(
-                        &format!("{prefix}-label-{position}-{point}"),
-                        at,
-                        toward,
-                        reach,
-                        self.canvas.frame,
-                        settings.key.as_ref(),
-                        labels,
-                    );
-                }
-            };
+            let push_label =
+                |point: usize, reach: f64, standard: Toward, labels: &mut Vec<Node>| {
+                    let Some(at) = points[point] else { return };
+                    let value = data.values.get(point).copied().flatten().unwrap_or(0.0);
+                    if let Some(label) = settings.settings.label(data, point, value, None) {
+                        let toward = match label.position {
+                            Some("t") => Toward::Up,
+                            Some("b") => Toward::Down,
+                            Some("l") => Toward::Left,
+                            Some("r") => Toward::Right,
+                            Some("ctr") => Toward::Middle,
+                            _ => standard,
+                        };
+                        label.push(
+                            &format!("{prefix}-label-{position}-{point}"),
+                            at,
+                            toward,
+                            reach,
+                            self.canvas.frame,
+                            settings.key.as_ref(),
+                            labels,
+                        );
+                    }
+                };
             if bubbles {
                 let plot = self.screen.plot;
-                let biggest = plot[2].min(plot[3]) * 0.125 * chart.bubble_scale.unwrap_or(1.0);
+                let biggest = plot[2].min(plot[3]) * 0.1316 * chart.bubble_scale.unwrap_or(1.0);
                 for (point, at) in points.iter().enumerate() {
                     let (Some((x, y)), Some(Some(size))) = (at, data.sizes.get(point)) else {
                         continue;
@@ -2287,8 +2627,7 @@ impl<'a> Painter<'a> {
                         continue;
                     }
                     let radius = biggest * (size / largest).sqrt();
-                    let shape =
-                        point_shape(chart, look, position, point, varied(chart, position));
+                    let shape = point_shape(chart, look, position, point, varied(chart, position));
                     let area = [x - radius, y - radius, radius * 2.0, radius * 2.0];
                     nodes.push(path_node(
                         format!("{prefix}-bubble-{position}-{point}"),
@@ -2374,7 +2713,11 @@ impl<'a> Painter<'a> {
                     nodes.push(mark.node(
                         format!(
                             "{prefix}-{}-{position}-{point}",
-                            if scatter { "scatter-point" } else { "line-point" }
+                            if scatter {
+                                "scatter-point"
+                            } else {
+                                "line-point"
+                            }
                         ),
                         *at,
                         if scatter {
@@ -2433,8 +2776,7 @@ impl<'a> Painter<'a> {
             }
         }
         let boxes = settings.and_then(|look| look.up_down.clone()).or_else(|| {
-            (stock && members.len() == 4)
-                .then(|| (1.5, Shape::default(), Shape::default()))
+            (stock && members.len() == 4).then(|| (1.5, Shape::default(), Shape::default()))
         });
         let Some((gap, rising, falling)) = boxes.filter(|_| members.len() > 1) else {
             return;

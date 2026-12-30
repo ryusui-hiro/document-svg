@@ -9,11 +9,11 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::EMU_PER_POINT;
-use crate::ooxml::element::Element;
 use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, Side, TextBox, Wrap};
 use super::parse::Parser;
 use crate::error::Result;
 use crate::ir::{Matrix, Node, compose};
+use crate::ooxml::element::Element;
 use crate::ooxml::local_name;
 use crate::ooxml::pptx::embedded::{TEXT_BOX_ELEMENT, draw_shapes};
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
@@ -217,7 +217,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         };
         match crate::ooxml::chart::parse_chart(
             &xml,
-            &crate::ooxml::chart::ChartTheme::of(self.theme, false, 10.0),
+            &crate::ooxml::chart::ChartTheme::of(self.theme, true, 10.0),
             self.max_events,
         ) {
             Ok(chart) => {
