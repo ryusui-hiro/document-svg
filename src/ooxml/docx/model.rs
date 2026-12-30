@@ -20,7 +20,7 @@ pub(super) const PAGE_BREAK: char = '\u{5}';
 pub(super) const COLUMN_BREAK: char = '\u{6}';
 /// Stands in the text for a line break with `w:clear`: the text goes on below
 /// the floating objects beside it.
-pub(super) const CLEAR_BREAK: char = '\u{e}';
+pub(super) const CLEAR_BREAK: char = '\u{15}';
 
 #[derive(Clone, Debug)]
 pub(super) struct PageSetup {
@@ -484,6 +484,8 @@ pub(super) struct Table {
     pub(super) spacing: Option<f64>,
     /// `<w:tblpPr>`: the table stands at a place of its own.
     pub(super) anchor: Option<Anchor>,
+    /// `<w:tblOverlap w:val="never">`: it stands on no other floating table.
+    pub(super) apart: bool,
     /// `<w:tblLook>`: which parts of the style count.
     pub(super) look: TableLook,
     /// `<w:tblLayout w:type="fixed">`.

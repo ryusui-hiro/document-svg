@@ -204,10 +204,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             None
         };
         // What is not drawn still takes its room in the text.
-        let content =
-            content.or_else(|| (frame.name == "inline").then(|| Content::Drawing(Box::default())));
+        let content = content.unwrap_or_else(|| Content::Drawing(Box::default()));
         let properties = frame.child("docPr");
-        Ok(content.map(|content| Object {
+        Ok(Some(Object {
             content,
             width: size.0.max(1.0),
             height: size.1.max(1.0),

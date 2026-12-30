@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use super::layout::{Buffer, Kind, Layout, Region, rectangle};
 use super::model::{
-    Anchor, Block, BorderLine, CellAlign, Side, Table, TableBorders, TableCell, TableRow, TextFlow,
-    VerticalMerge, Wrap,
+    Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
+    VerticalMerge,
 };
 use crate::error::Result;
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
@@ -139,10 +139,22 @@ impl Layout<'_> {
         let buffer = self.capture(region, |layout| layout.table_rows(table, widths, Some(0.0)))?;
         let height = buffer.height;
         let setup = self.setup.clone();
-        let (x, mut y) = self.float_place(anchor, (width, height), &setup, self.y);
+        let (mut x, mut y) = self.float_place(anchor, (width, height), &setup, self.y);
+        if self.reaches_out(table) && anchor.horizontal.align.is_none() {
+            x -= table_margins(table)[1];
+        }
+        if table.apart {
+            let down = self.below_tables([x, y, x + width, y + height]);
+            if down > 0.0 {
+                y += down;
+                if self.settings.compatibility_mode >= 15 {
+                    x += anchor.distance[1];
+                }
+            }
+        }
         let hangs = !matches!(anchor.vertical.relative.as_str(), "page" | "margin");
         if hangs && self.region.breaks && y + height > self.bottom() {
-            if self.at_top() || height > self.page_room() {
+            if self.at_page_top() || height > self.page_room() {
                 self.restore_counters(counters);
                 return Ok(false);
             }
@@ -152,17 +164,16 @@ impl Layout<'_> {
         self.place(buffer, x, y);
         self.note_use();
         let [top, left, bottom, right] = anchor.distance;
-        self.exclude(
-            [x - left, y - top, x + width + right, y + height + bottom],
-            Wrap::Square(Side::Both),
-        );
+        self.exclude_table([x - left, y - top, x + width + right, y + height + bottom]);
         Ok(true)
     }
 
     /// Whether tables reach out of the margins by those of their cells, as up
-    /// to Word 2010, though not out of a cell.
-    pub(super) fn reaches_out(&self) -> bool {
-        self.settings.compatibility_mode < 15 && !matches!(self.region.kind, Kind::Cell { .. })
+    /// to Word 2010, though not out of a cell. One in the text does so where
+    /// it or its style names an indent, be it none.
+    pub(super) fn reaches_out(&self, table: &Table) -> bool {
+        (table.indent.is_some() || table.anchor.is_some())
+            && self.settings.compatibility_mode < 15 && !matches!(self.region.kind, Kind::Cell { .. })
     }
 
     /// The height that a table needs on a page for the text above to stay
@@ -193,7 +204,7 @@ impl Layout<'_> {
             let free = self.region.width - total;
             // Up to Word 2010, the text of the first column stands at the
             // margin and its border outside of it.
-            let outside = if self.reaches_out() {
+            let outside = if self.reaches_out(table) {
                 table_margins(table)[1]
             } else {
                 0.0
@@ -250,7 +261,7 @@ impl Layout<'_> {
                 0.0
             };
             let mut pushed = self.region.breaks
-                && !self.at_top()
+                && !self.at_page_top()
                 && kept <= self.page_room()
                 && self.y + kept > self.bottom() + 0.05;
             loop {
@@ -292,18 +303,27 @@ impl Layout<'_> {
                         above.push(first.unwrap_or_default());
                         below.push(second.unwrap_or_default());
                     }
-                    if rest <= 0.0 {
+                    // A row that is as tall as it asks to be goes whole to
+                    // the next page.
+                    let moves = place.row.height.is_some()
+                        && height <= self.page_room()
+                        && !moved
+                        && !self.at_page_top();
+                    if rest <= 0.0 && moves {
+                        texts = above;
+                    } else if rest <= 0.0 {
                         // Only the room under the text is over, and the foot
                         // of the page cuts it off.
                         texts = above;
                         height = room;
                         break;
-                    }
+                    } else {
                     self.draw_row(&rows, index, left, room, above, &mut carried);
                     self.y += room;
                     texts = below;
                     height = rest.max(height - room);
-                } else if self.at_top() || moved || !self.region.breaks {
+                    }
+                } else if self.at_page_top() || moved || !self.region.breaks {
                     break;
                 }
                 pushed = false;
@@ -367,6 +387,18 @@ impl Layout<'_> {
             ));
         }
         let mut rows = place_cells(table, widths, vertical_section);
+        for row in &mut rows {
+            // The text of all cells starts under the widest of their top
+            // margins.
+            let top = row
+                .cells
+                .iter()
+                .map(|place| place.margins[0])
+                .fold(0.0, f64::max);
+            for place in &mut row.cells {
+                place.margins[0] = top;
+            }
+        }
         let kind = Kind::Cell {
             story: self.region.kind.story().map(|story| story == "footer"),
         };
@@ -756,7 +788,7 @@ impl Layout<'_> {
         let [top, left, bottom, right] = place.margins;
         let flow = place.flow;
         if !flow.turned() {
-            let free = (height - top - bottom - text.height).max(0.0);
+            let free = (height - top - bottom - text.height.max(text.reach)).max(0.0);
             let offset = match place.cell.vertical_align {
                 CellAlign::Top => 0.0,
                 CellAlign::Center => free / 2.0,
@@ -780,7 +812,7 @@ impl Layout<'_> {
             TextFlow::Upward | TextFlow::DownwardLeftToRight => (left, right),
             _ => (right, left),
         };
-        let free = (place.width - near - far - text.height).max(0.0);
+        let free = (place.width - near - far - text.height.max(text.reach)).max(0.0);
         let offset = match place.cell.vertical_align {
             CellAlign::Top => 0.0,
             CellAlign::Center => free / 2.0,

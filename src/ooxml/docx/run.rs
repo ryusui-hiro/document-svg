@@ -317,6 +317,8 @@ pub(super) struct Run {
     /// The room between the run and the next one where the two are such
     /// neighbours.
     pub(super) seam: f64,
+    /// `w:position`: how far the text stands above the baseline.
+    raised: f64,
     /// What a justified line adds to each of its spaces and, in Japanese, to
     /// each character.
     pub(super) gap: f64,
@@ -526,6 +528,7 @@ impl Run {
         }
         if let Some(raised) = self.look.raised.take() {
             self.baseline_shift += raised;
+            self.raised = raised;
         }
     }
 
@@ -598,7 +601,10 @@ impl Run {
             self.fonts.latin.as_ref().or(self.fonts.east_asian.as_ref())
         };
         let (height, ascent) = line_of(font.map_or("Calibri", String::as_str));
-        (self.font_size * height, self.font_size * ascent)
+        // Raised text reaches further up, and less far down.
+        let above = (self.font_size * ascent + self.raised).max(0.0);
+        let below = (self.font_size * (height - ascent) - self.raised).max(0.0);
+        (above + below, above)
     }
 }
 

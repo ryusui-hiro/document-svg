@@ -22,6 +22,8 @@ pub(super) struct Glyphs {
     list: Vec<Glyph>,
     /// How far left of the first line's indent its number starts.
     back: f64,
+    /// How many of the characters are that number and what follows it.
+    label: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -109,6 +111,7 @@ impl Glyphs {
             runs: Vec::with_capacity(runs.len()),
             list: Vec::new(),
             back: 0.0,
+            label: 0,
         };
         let mut object = 0usize;
         for run in runs {
@@ -221,9 +224,10 @@ impl Glyphs {
         self.list.is_empty()
     }
 
-    /// Moves the number that the text starts with back by a share of its
-    /// width.
-    pub(super) fn set_back(&mut self, share: f64) {
+    /// Tells that the first run is the number of the paragraph, which stands
+    /// a share of its width left of the indent.
+    pub(super) fn set_label(&mut self, share: f64) {
+        self.label = self.list.iter().take_while(|glyph| glyph.run == 0).count();
         let count = self
             .list
             .iter()
@@ -243,6 +247,8 @@ impl Glyphs {
         let mut limit = room.width.max(1.0) + SLACK;
         // Where the line may end, and where the next one then starts.
         let mut chance = None::<(usize, usize)>;
+        // No line ends between a number and its text.
+        let label = if from == 0 { self.label } else { 0 };
         let mut index = from;
         let line = |end: usize, kind: LineEnd| Line {
             range: from..end,
@@ -263,14 +269,14 @@ impl Glyphs {
                 }
                 cursor += width;
                 index += 1;
-                chance = Some((index, index));
+                chance = (index > label).then_some((index, index));
                 continue;
             }
             if is_space(glyph.character) {
                 // Spaces at the end of a line take no room.
                 cursor += glyph.width;
                 index += 1;
-                chance = Some((index, index));
+                chance = (index > label).then_some((index, index));
                 continue;
             }
             if index > from && self.may_break(from, index) {
@@ -315,6 +321,7 @@ impl Glyphs {
                 || before == '\u{200b}'
                 || (before == '-'
                     && (character.is_alphabetic()
+                        || matches!(character, '«' | '“' | '(')
                         // Not the sign of a number.
                         || (character.is_numeric()
                             && index > from + 1
@@ -568,10 +575,13 @@ impl Glyphs {
 
     /// The run at a place in the text, for the height of an empty line.
     pub(super) fn run_at(&self, line: &Line) -> Option<&Run> {
-        let glyph = self
-            .list
-            .get(line.range.start)
-            .or_else(|| self.list.last())?;
+        // The break that ends a line without text makes it as tall as it is.
+        let index = if line.end == LineEnd::Full {
+            line.range.start
+        } else {
+            line.range.end
+        };
+        let glyph = self.list.get(index).or_else(|| self.list.last())?;
         self.runs.get(glyph.run)
     }
 }

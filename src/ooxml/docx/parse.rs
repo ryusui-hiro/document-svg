@@ -669,6 +669,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             ("tblPr", "tblLayout") => {
                 table.fixed = attribute(start, b"type").as_deref() == Some("fixed");
             }
+            ("tblPr", "tblOverlap") => {
+                table.apart = attribute(start, b"val").as_deref() == Some("never");
+            }
             ("tblPr", "tblpPr") => table.anchor = Some(table_anchor(start)),
             ("tblBorders", _) => table.borders.apply(start, name),
             ("tblCellMar", _) => apply_cell_margin(&mut table.margins, start, name),
@@ -914,9 +917,18 @@ impl<R: Read + Seek> Parser<'_, R> {
                     if let (Some(mut cell), Some(row)) = (open.cell.take(), open.row.as_mut()) {
                         self.finish_blocks(&mut cell.blocks);
                         // The empty paragraph that has to follow a table at
-                        // the end of a cell takes no room.
-                        let after_table =
-                            matches!(cell.blocks.as_slice(), [.., Block::Table(_), _]);
+                        // the end of a cell takes no room, unless a floating
+                        // table reaches up from it.
+                        let after_table = match cell.blocks.as_slice() {
+                            [before @ .., Block::Table(table), _] => {
+                                before.is_empty()
+                                    || table
+                                        .anchor
+                                        .as_ref()
+                                        .is_none_or(|anchor| anchor.vertical.offset >= 0.0)
+                            }
+                            _ => false,
+                        };
                         if (cell.hides_mark || after_table)
                             && let Some(Block::Paragraph(last)) = cell.blocks.last_mut()
                             && last.runs.is_empty()
