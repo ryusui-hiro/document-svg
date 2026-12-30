@@ -540,10 +540,16 @@ pub(super) fn apply_cell_margin(
 }
 
 impl Default for Styles {
+    /// Today's blank document, which Word starts from where a file has no
+    /// styles or names no defaults in them.
     fn default() -> Self {
         Self {
             default: ParagraphStyle {
-                font_size: Some(11.0),
+                fonts: Fonts {
+                    latin: Some("Aptos".into()),
+                    ..Fonts::default()
+                },
+                font_size: Some(12.0),
                 space_after: Some(8.0),
                 line_spacing: Some(LineSpacing::Multiple(1.0)),
                 ..ParagraphStyle::default()
@@ -563,7 +569,7 @@ impl Default for Styles {
 impl Styles {
     /// Gives paragraphs the spacing of today's blank document, 8 points
     /// after them and lines 1.16 times as tall. Word starts from it where the
-    /// file says which Word it is for and names no `<w:pPrDefault>`.
+    /// file names no `<w:pPrDefault>`.
     pub(super) fn use_blank_document(&mut self) {
         if !self.spaced {
             self.default.space_after = Some(8.0);
@@ -616,6 +622,7 @@ impl Styles {
                         "docDefaults" => {
                             // A file that names its defaults starts from Word's
                             // own: 10 points and no space after a paragraph.
+                            styles.default.fonts = Fonts::default();
                             styles.default.font_size = Some(10.0);
                             styles.default.space_after = Some(0.0);
                         }

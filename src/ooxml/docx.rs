@@ -157,9 +157,7 @@ fn convert_package<R: Read + Seek>(
         .transpose()?
         .unwrap_or_default();
     let mut styles = styles;
-    if settings.names_word {
-        styles.use_blank_document();
-    }
+    styles.use_blank_document();
     let relationships = package.relationships(document_part, max_events)?;
     let theme = theme(&mut package, &settings, max_events)?;
     let document_xml = package.read(document_part)?;
@@ -261,8 +259,6 @@ struct Settings {
     /// The version of Word whose layout the file asks for: 15 for Word 2013
     /// and later.
     compatibility_mode: u32,
-    /// The file says which version that is.
-    names_word: bool,
     /// `<w:adjustLineHeightInTable>`: the lines in table cells stand on the
     /// line grid of the page too.
     grid_in_tables: bool,
@@ -290,7 +286,6 @@ impl Default for Settings {
             even_and_odd_headers: false,
             east_asian_script: None,
             compatibility_mode: 12,
-            names_word: false,
             grid_in_tables: false,
             compressed_punctuation: false,
             break_before_mark: false,
@@ -365,7 +360,6 @@ impl Settings {
                             if attribute(&start, b"name").as_deref()
                                 == Some("compatibilityMode") =>
                         {
-                            settings.names_word = true;
                             settings.compatibility_mode =
                                 value.and_then(|value| value.parse().ok()).unwrap_or(12);
                         }
