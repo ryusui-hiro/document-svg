@@ -336,8 +336,8 @@ pub(super) struct Layout<'a> {
     numbering_counters: NumberingCounters,
     /// The notes at the foot of this page.
     page_notes: Vec<(NoteReference, Buffer)>,
-    /// What is left of a note that goes on at the foot of the next page.
-    note_rest: Option<(NoteReference, Buffer)>,
+    /// What is left of the notes that go on at the foot of the next page.
+    note_rest: Vec<(NoteReference, Buffer)>,
     /// How far down the lines reach that stay with the paragraph before them.
     kept_until: f64,
     /// Laid out for a line that did not fit any more.
@@ -424,7 +424,7 @@ pub(super) fn render_document(
         node_counter: 0,
         numbering_counters: NumberingCounters::default(),
         page_notes: Vec::new(),
-        note_rest: None,
+        note_rest: Vec::new(),
         kept_until: 0.0,
         note_buffers: HashMap::new(),
         note_numbers: HashMap::new(),
@@ -660,8 +660,36 @@ impl Layout<'_> {
                 && let Ok(Some(buffer)) = self.note_buffer(&note)
             {
                 self.note_buffers.remove(&note);
-                self.page_notes.push((note, buffer));
+                self.add_note(note, buffer, (self.body.1 - self.body.0) * 0.8);
             }
+        }
+    }
+
+    /// Puts a note, or as much of it as `room` is there for, at the foot of
+    /// the page, and the rest of it at the foot of the next.
+    fn add_note(&mut self, note: NoteReference, buffer: Buffer, room: f64) {
+        if buffer.height <= room + 0.05 {
+            self.page_notes.push((note, buffer));
+            return;
+        }
+        match buffer.split(room) {
+            // What fits on no page is cut off by this one.
+            (None, Some(rest)) if self.page_notes.is_empty() => self.page_notes.push((note, rest)),
+            (first, rest) => {
+                self.page_notes
+                    .extend(first.map(|first| (note.clone(), first)));
+                self.note_rest.extend(rest.map(|rest| (note, rest)));
+            }
+        }
+    }
+
+    /// Goes on with the notes that the page before had no room for.
+    fn go_on_with_notes(&mut self) {
+        let mut room = self.body.1 - self.body.0 - self.separator_room(&self.notes.footnotes).0;
+        for (note, buffer) in std::mem::take(&mut self.note_rest) {
+            let height = buffer.height;
+            self.add_note(note, buffer, room);
+            room -= height;
         }
     }
 
@@ -704,7 +732,9 @@ impl Layout<'_> {
         self.y = self.body.0;
         self.used = false;
         self.exclusions.clear();
-        self.page_notes.extend(self.note_rest.take());
+        // The rest of a note is something on the page.
+        self.go_on_with_notes();
+        self.used = !self.page_notes.is_empty();
         self.enter_column();
         Ok(())
     }
@@ -1037,7 +1067,7 @@ impl Layout<'_> {
     /// a blank document failed with "input contains no renderable pages".
     fn finish_document(&mut self) -> Result<()> {
         // A note can go on past the page that the text ends on.
-        while self.note_rest.is_some() {
+        while !self.note_rest.is_empty() {
             self.next_page()?;
             self.used = true;
         }
@@ -1260,8 +1290,6 @@ impl Layout<'_> {
         self.text_color = color;
         self.current_note = previous;
         let mut buffer = buffer?;
-        // A note taller than the page is cut off by it.
-        buffer.height = buffer.height.min((self.body.1 - self.body.0) * 0.8);
         buffer.notes.clear();
         self.note_buffers.insert(note.clone(), buffer.clone());
         Ok(Some(buffer))
@@ -2132,7 +2160,7 @@ impl Layout<'_> {
                 && let (Some(first), Some(rest)) = buffer.split(room)
             {
                 self.note_buffers.insert(note.clone(), first);
-                self.note_rest = Some((note, rest));
+                self.note_rest.push((note, rest));
             }
             let done = fit == planned.len();
             let mut numbered = None;

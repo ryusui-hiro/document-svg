@@ -886,9 +886,9 @@ fn next_tab_stop(
     }
     let last_custom = custom
         .map(|stop| origin + stop.position)
-        .fold(origin, f64::max);
+        .fold(cursor, f64::max);
     let step = default_tab.max(1.0);
-    let steps = ((cursor.max(last_custom) - origin) / step + EPSILON / step).floor() + 1.0;
+    let steps = ((last_custom - origin) / step + EPSILON / step).floor() + 1.0;
     (origin + steps * step, TabKind::Left, TabLeader::None)
 }
 
