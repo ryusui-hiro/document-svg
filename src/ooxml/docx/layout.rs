@@ -336,6 +336,10 @@ pub(super) struct Layout<'a> {
     numbering_counters: NumberingCounters,
     /// The notes at the foot of this page.
     page_notes: Vec<(NoteReference, Buffer)>,
+    /// What is left of a note that goes on at the foot of the next page.
+    note_rest: Option<(NoteReference, Buffer)>,
+    /// How far down the lines reach that stay with the paragraph before them.
+    kept_until: f64,
     /// Laid out for a line that did not fit any more.
     note_buffers: HashMap<NoteReference, Buffer>,
     note_numbers: HashMap<NoteReference, usize>,
@@ -420,6 +424,8 @@ pub(super) fn render_document(
         node_counter: 0,
         numbering_counters: NumberingCounters::default(),
         page_notes: Vec::new(),
+        note_rest: None,
+        kept_until: 0.0,
         note_buffers: HashMap::new(),
         note_numbers: HashMap::new(),
         endnotes: Vec::new(),
@@ -696,6 +702,7 @@ impl Layout<'_> {
         self.y = self.body.0;
         self.used = false;
         self.exclusions.clear();
+        self.page_notes.extend(self.note_rest.take());
         self.enter_column();
         Ok(())
     }
@@ -1027,6 +1034,11 @@ impl Layout<'_> {
     /// that page like any other empty trailing page left nothing to write, so
     /// a blank document failed with "input contains no renderable pages".
     fn finish_document(&mut self) -> Result<()> {
+        // A note can go on past the page that the text ends on.
+        while self.note_rest.is_some() {
+            self.next_page()?;
+            self.used = true;
+        }
         self.column_separators();
         if self.pages_emitted == 0 {
             return self.emit_page(false);
@@ -1359,18 +1371,26 @@ impl Layout<'_> {
     /// How much room the notes of a piece of text need that are not on the
     /// page yet.
     pub(super) fn notes_room(&mut self, buffer: &Buffer) -> Result<f64> {
+        Ok(self.room_for(&buffer.notes)?.0)
+    }
+
+    /// How much room notes need at the foot of the page, but for the ones
+    /// that stand there, and the last of them.
+    fn room_for(&mut self, notes: &[NoteReference]) -> Result<(f64, Option<Buffer>)> {
         let mut room = 0.0;
-        for note in &buffer.notes {
+        let mut last = None;
+        for note in notes {
             if !self.page_notes.iter().any(|(known, _)| known == note)
                 && let Some(buffer) = self.note_buffer(note)?
             {
                 room += buffer.height;
+                last = Some(buffer);
             }
         }
         if room > 0.0 && self.page_notes.is_empty() {
             room += self.separator_room(&self.notes.footnotes).0;
         }
-        Ok(room)
+        Ok((room, last))
     }
 
     pub(super) fn save_counters(&self) -> Counters {
@@ -1504,9 +1524,10 @@ impl Layout<'_> {
     /// foot of this one: `<w:keepNext>` paragraphs go with the first line of
     /// what follows them.
     fn keep_with_next(&mut self, blocks: &[Block]) -> Result<()> {
-        if !self.region.breaks || self.at_page_top() {
+        if !self.region.breaks {
             return Ok(());
         }
+        self.kept_until = 0.0;
         let kept = blocks
             .iter()
             .take_while(|block| {
@@ -1521,6 +1542,8 @@ impl Layout<'_> {
             return Ok(());
         }
         let mut height = 0.0;
+        let mut references = Vec::new();
+        let mut over_notes = 0.0;
         for (index, block) in blocks[..=kept].iter().enumerate() {
             let paragraph = match block {
                 Block::Paragraph(paragraph) => paragraph,
@@ -1534,7 +1557,7 @@ impl Layout<'_> {
             if paragraph.page_break_before {
                 return Ok(());
             }
-            let lines = self.line_heights(paragraph);
+            let mut lines = self.line_heights(paragraph);
             height += paragraph.style.space_before.unwrap_or(0.0);
             if index == kept {
                 // As many lines as may stand alone at the foot of a page.
@@ -1544,16 +1567,32 @@ impl Layout<'_> {
                     count if count <= 3 => count,
                     _ => 2,
                 };
-                height +=
-                    lines.iter().take(count).map(|line| line.0).sum::<f64>() - lines[count - 1].1;
+                let after = paragraph.style.space_after.unwrap_or(0.0);
+                over_notes = lines[count - 1].1 + if count == lines.len() { after } else { 0.0 };
+                lines.truncate(count);
+                height += lines.iter().map(|line| line.0).sum::<f64>() - lines[count - 1].1;
             } else {
                 height += lines.iter().map(|line| line.0).sum::<f64>()
                     + paragraph.style.space_after.unwrap_or(0.0);
             }
+            references.extend(lines.into_iter().flat_map(|line| line.2));
         }
-        if self.y + height > self.bottom() && height < self.body.1 - self.body.0 {
+        // The notes that these lines refer to need room too, the last of them
+        // for its first lines only.
+        let (mut notes, last) = self.room_for(&references)?;
+        if let Some(last) = last {
+            notes -= last.height - last.first_height();
+        }
+        if notes > 0.0 || !self.page_notes.is_empty() {
+            height += over_notes;
+        }
+        if self.y + height + notes > self.bottom()
+            && height + notes < self.body.1 - self.body.0
+            && !self.at_page_top()
+        {
             self.next_column()?;
         }
+        self.kept_until = self.y + height;
         Ok(())
     }
 
@@ -1600,11 +1639,12 @@ impl Layout<'_> {
 
     /// How tall a paragraph's lines will be, without its number, and how
     /// much of that may reach past the foot of a page.
-    fn line_heights(&self, paragraph: &Paragraph) -> Vec<(f64, f64)> {
+    fn line_heights(&mut self, paragraph: &Paragraph) -> Vec<(f64, f64, Vec<NoteReference>)> {
         let style = &paragraph.style;
-        let glyphs = self.glyphs(&paragraph.runs, paragraph);
+        let runs = self.materialize_fields(&paragraph.runs);
+        let glyphs = self.glyphs(&runs, paragraph);
         if glyphs.is_empty() {
-            return vec![(self.blank_line(paragraph).0, 0.0)];
+            return vec![(self.blank_line(paragraph).0, 0.0, Vec::new())];
         }
         let (_, width) = self.text_span(style);
         let mut heights = Vec::new();
@@ -1613,7 +1653,7 @@ impl Layout<'_> {
             let room = line_room(style, width, at == 0, self.settings);
             let (line, next) = glyphs.line(at, &room);
             let (height, _, extra) = self.line_size(&glyphs, &line, paragraph);
-            heights.push((height, extra));
+            heights.push((height, extra, note_references(&glyphs, &line, self)));
             let end = line.end;
             at = next;
             if end == LineEnd::Paragraph || heights.len() > 200 {
@@ -1862,11 +1902,13 @@ impl Layout<'_> {
         };
         let blank = glyphs.is_empty();
         let mut single = blank;
+        // Over notes nothing stands past the foot of the text.
+        let noted = self.region.breaks && !self.page_notes.is_empty();
         let first_height = if blank {
             // What a multiple adds may stand past the foot of the page.
             let height = self.blank_line(paragraph).0;
             match style.line_spacing {
-                Some(LineSpacing::Multiple(multiple)) if self.grid(style).is_none() => {
+                Some(LineSpacing::Multiple(multiple)) if self.grid(style).is_none() && !noted => {
                     height / multiple.max(1.0)
                 }
                 _ => height,
@@ -1880,7 +1922,7 @@ impl Layout<'_> {
                 0.0
             } else {
                 let (height, _, extra) = self.line_size(&glyphs, &line, paragraph);
-                height - extra
+                height - if noted { 0.0 } else { extra }
             }
         };
         // The mark of a section break takes no line of its own, unless it
@@ -2014,24 +2056,39 @@ impl Layout<'_> {
             };
             // How many of these lines fit here, with the notes they refer to.
             let mut fit = 0usize;
-            let mut reserved = 0.0;
+            let mut references = Vec::new();
+            // The line whose last note goes on at the foot of the next page.
+            let mut cut = None;
             if self.region.breaks {
                 for planned in &planned {
-                    let mut notes = 0.0;
-                    for note in note_references(glyphs, &planned.line, paragraph, self) {
-                        if let Some(buffer) = self.note_buffer(&note)? {
-                            notes += buffer.height;
+                    let own = note_references(glyphs, &planned.line, self);
+                    let refers = !own.is_empty();
+                    references.extend(own);
+                    let (notes, last) = self.room_for(&references)?;
+                    // Over notes nothing stands past the foot of the text,
+                    // not even the space after the paragraph.
+                    let foot = planned.top
+                        + if notes == 0.0 && self.page_notes.is_empty() {
+                            planned.least
+                        } else if planned.line.end == LineEnd::Paragraph {
+                            planned.height + style.space_after.unwrap_or(0.0)
+                        } else {
+                            planned.height
+                        };
+                    let over = |foot: f64| foot + notes > self.bottom() + 0.01;
+                    let stays = !over(foot) || planned.line.is_page_break();
+                    if let Some(last) = last.filter(|_| refers && over(foot.max(self.kept_until))) {
+                        let others = notes - last.height;
+                        let room = self.bottom() - foot.max(self.kept_until) - others;
+                        if last.first_height() <= room {
+                            fit += 1;
+                            cut = references.pop().map(|note| (fit, note, last, room));
+                            break;
                         }
                     }
-                    if notes > 0.0 && reserved == 0.0 && self.page_notes.is_empty() {
-                        notes += self.separator_room(&self.notes.footnotes).0;
-                    }
-                    if planned.top + planned.least + reserved + notes > self.bottom() + 0.01
-                        && !planned.line.is_page_break()
-                    {
+                    if !stays {
                         break;
                     }
-                    reserved += notes;
                     fit += 1;
                 }
                 let ends = matches!(end.1, LineEnd::Paragraph);
@@ -2054,6 +2111,12 @@ impl Layout<'_> {
                 }
             } else {
                 fit = planned.len();
+            }
+            if let Some((_, note, buffer, room)) = cut.filter(|cut| cut.0 == fit)
+                && let (Some(first), Some(rest)) = buffer.split(room)
+            {
+                self.note_buffers.insert(note.clone(), first);
+                self.note_rest = Some((note, rest));
             }
             let done = fit == planned.len();
             let mut numbered = None;
@@ -3487,7 +3550,7 @@ impl Layout<'_> {
             // A comment has no mark of its own for its number.
             if let Some(first) = runs.first() {
                 let mut number = first.with_text(format!("{} ", self.current_note));
-                number.raise(0.65);
+                number.raise();
                 output.push(number);
             }
             self.current_note.clear();
@@ -3534,7 +3597,7 @@ impl Layout<'_> {
                         };
                         let mut run = source.with_text(self.note_label(&note));
                         if run.baseline_shift == 0.0 {
-                            run.raise(0.65);
+                            run.raise();
                         }
                         run.note = Some(note);
                         output.push(run);
@@ -3574,12 +3637,7 @@ impl Buffer {
 }
 
 /// The notes that a line refers to, without the ones already on the page.
-fn note_references(
-    glyphs: &Glyphs,
-    line: &Line,
-    _paragraph: &Paragraph,
-    layout: &Layout<'_>,
-) -> Vec<NoteReference> {
+fn note_references(glyphs: &Glyphs, line: &Line, layout: &Layout<'_>) -> Vec<NoteReference> {
     let mut references = Vec::new();
     for (run, _) in glyphs.heights(line) {
         if let Some(note) = &run.note

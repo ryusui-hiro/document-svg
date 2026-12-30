@@ -12,7 +12,7 @@ use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_va
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
     FontMetrics, face_name, is_east_asian, is_known, is_latin_only, is_shared_mark, line_of,
-    with_fallback,
+    plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
@@ -31,6 +31,11 @@ pub(super) struct Fonts {
     /// `w:hint="eastAsia"`: the East Asian font draws the marks that both
     /// fonts have, such as “ and ….
     pub(super) prefers_east_asian: Option<bool>,
+}
+
+/// A length rounded as Word rounds the sizes that it works out itself.
+fn half_points(length: f64) -> f64 {
+    (length * 2.0).round() / 2.0
 }
 
 /// Symbol, Wingdings and their like, which draw pictures for characters.
@@ -541,13 +546,10 @@ impl Run {
         let size = self.font_size;
         match std::mem::take(&mut self.vertical_alignment) {
             VerticalAlignment::Baseline => {}
-            VerticalAlignment::Superscript => {
-                self.raise(0.65);
-            }
+            VerticalAlignment::Superscript => self.raise(),
             VerticalAlignment::Subscript => {
-                self.font_size *= 0.65;
-                self.shrunk = size - self.font_size;
-                self.baseline_shift -= size * 0.12;
+                self.shrink();
+                self.baseline_shift -= half_points(size * 0.1);
             }
         }
         if let Some(raised) = self.look.raised.take() {
@@ -575,7 +577,7 @@ impl Run {
             }
         }
         // Four fifths of the size, to half a point.
-        let size = (self.font_size * 1.6).round() / 2.0;
+        let size = half_points(self.font_size * 0.8);
         let piece = |(small, text): (bool, String)| {
             let mut run = self.with_text(text);
             if small {
@@ -628,12 +630,24 @@ impl Run {
             && self.note == other.note
     }
 
-    /// Makes the run a superscript, `scale` times as large.
-    pub(super) fn raise(&mut self, scale: f64) {
+    /// Makes the run a superscript.
+    pub(super) fn raise(&mut self) {
+        let name = self.font_family.split(',').next().unwrap_or_default();
+        let share = match plain_name(name).as_str() {
+            "calibri" => 0.32,
+            "cambria" | "palatinolinotype" => 0.23,
+            _ => 0.349,
+        };
+        self.baseline_shift += half_points(self.font_size * share);
+        self.shrink();
+    }
+
+    /// Makes the letters as small as those of a superscript or a subscript,
+    /// on a line as tall as before.
+    fn shrink(&mut self) {
         let size = self.font_size;
-        self.font_size *= scale;
+        self.font_size = half_points(size * 0.65);
         self.shrunk = size - self.font_size;
-        self.baseline_shift += size * 0.35;
     }
 
     /// How wide a character that fills an em is at the start of `runs`.
