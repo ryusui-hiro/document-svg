@@ -463,7 +463,7 @@ fn cell(content: &str, properties: &str) -> String {
 
 fn table(properties: &str, rows: &[String]) -> String {
     format!(
-        r#"<w:tbl><w:tblPr>{properties}</w:tblPr><w:tblGrid><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/></w:tblGrid>{}</w:tbl>"#,
+        r#"<w:tbl><w:tblPr><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>{properties}</w:tblPr><w:tblGrid><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/></w:tblGrid>{}</w:tbl>"#,
         rows.iter()
             .map(|row| format!("<w:tr>{row}</w:tr>"))
             .collect::<String>()
@@ -643,8 +643,7 @@ fn docx_aligns_table_cell_paragraphs_with_jc() {
     let texts = texts(&svg);
     let amount = text(&texts, "$18,500");
     assert_eq!(amount.anchor, "end");
-    // Two columns of 144 pt. Word insets cell text by its default 0.075 in
-    // (5.4 pt) cell margin, and up to Word 2010 the table starts that far
+    // Two columns of 144 pt with cell margins of 0.075 in (5.4 pt), and up to Word 2010 the table starts that far
     // outside of the text.
     let left = 72.0 - 5.4;
     assert!(close(amount.x, left + 144.0 - 5.4), "{}", amount.x);

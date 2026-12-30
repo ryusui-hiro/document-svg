@@ -219,8 +219,7 @@ pub(super) fn render(
                 label.push(
                     &format!("{id_prefix}-label-{position}-{spoke}"),
                     point,
-                    Toward::Up,
-                    reach,
+                    (Toward::Up, reach),
                     frame,
                     settings.key.as_ref(),
                     &mut labels,

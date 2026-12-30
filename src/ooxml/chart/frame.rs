@@ -585,11 +585,11 @@ fn push_legend(
             .min(entries.len());
         let rows = entries.len().div_ceil(columns);
         let (column, row) = (area[2] / columns as f64, area[3] / rows as f64);
-        for index in 0..entries.len() {
+        for (index, entry_of) in entries.iter().enumerate() {
             let middle = area[1] + row * ((index / columns) as f64 + 0.5);
             let left = area[0] + column * (index % columns) as f64 + (column - entry) / 2.0;
             let lines = wrapped(
-                &entries[index].name,
+                &entry_of.name,
                 (area[2] - lead).max(widest.min(area[2])),
                 font,
             )
@@ -683,8 +683,8 @@ fn push_legend(
     let free = width - 16.0;
     let mut rows = vec![Vec::new()];
     let mut used = 0.0;
-    for index in 0..entries.len() {
-        let entry = lead + widths[index];
+    for (index, width) in widths.iter().enumerate() {
+        let entry = lead + width;
         if used > 0.0 && used + sizes.between + entry > free {
             rows.push(Vec::new());
             used = 0.0;

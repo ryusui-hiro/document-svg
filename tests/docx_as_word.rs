@@ -363,8 +363,8 @@ fn the_first_column_of_a_right_to_left_table_stands_at_the_right() {
     );
     let pages = arial_pages(&two_columns("<w:bidiVisual/>", &row), &[]);
     let (one, two) = (position(&pages[0], "one"), position(&pages[0], "two"));
-    // The columns are 100 and 150 points wide, up to the margin at 350.
-    assert!(close(one.0 - two.0, 150.0), "{one:?} {two:?}");
+    // Both cells ask for as much of the 250 points up to the margin at 350.
+    assert!(close(one.0 - two.0, 125.0), "{one:?} {two:?}");
 }
 
 #[test]
@@ -622,7 +622,7 @@ fn lines_have_their_numbers_in_the_margin() {
 
 #[test]
 fn a_right_to_left_table_reaches_out_of_the_right_margin() {
-    let table = r#"<w:tbl><w:tblPr><w:bidiVisual/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>右</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>左</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let table = r#"<w:tbl><w:tblPr><w:bidiVisual/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>右</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>左</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
     let svg = &pages(table)[0];
     // Two columns of 100 points that end 5.4 points past the margin at 350.
     assert!(close(position(svg, "左").0, 160.8));
@@ -772,4 +772,140 @@ fn the_empty_paragraph_after_a_table_in_a_cell_takes_no_room() {
     };
     let (empty, full) = (height("<w:p/>"), height(&paragraph("text")));
     assert!(close(full - empty, ARIAL_LINE), "{full} {empty}");
+}
+
+/// The left edges and widths of the cells of a page, in the order drawn.
+fn cells(svg: &str) -> Vec<(f64, f64)> {
+    svg.split("<path ")
+        .filter(|element| element.contains(r#"data-content-kind="table-cell""#))
+        .map(|element| {
+            let d = attribute(&format!(" {element}"), "d").unwrap();
+            let numbers = d
+                .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                .filter_map(|number| number.parse::<f64>().ok())
+                .collect::<Vec<_>>();
+            (numbers[0], numbers[2])
+        })
+        .collect()
+}
+
+/// A table without lines, and a row whose cells ask for the given widths.
+fn sized(properties: &str, grid: &[u32], cells: &[(&str, &str)]) -> String {
+    let grid = grid
+        .iter()
+        .map(|width| format!(r#"<w:gridCol w:w="{width}"/>"#))
+        .collect::<String>();
+    let cells = cells
+        .iter()
+        .map(|(width, text)| format!("<w:tc><w:tcPr>{width}</w:tcPr>{}</w:tc>", paragraph(text)))
+        .collect::<String>();
+    format!(
+        r#"<w:tbl><w:tblPr>{properties}<w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl><w:p/>"#
+    )
+}
+
+/// How far apart the texts of the cells of a row start.
+fn steps(svg: &str, texts: &[&str]) -> Vec<f64> {
+    let starts = texts
+        .iter()
+        .map(|text| position(svg, text).0)
+        .collect::<Vec<_>>();
+    starts.windows(2).map(|pair| pair[1] - pair[0]).collect()
+}
+
+const MODERN: &[u8] = br#"<w:settings xmlns:w="w"><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#;
+
+#[test]
+fn columns_are_as_wide_as_their_cells_ask_and_not_as_the_file_last_had_them() {
+    let width = |width: &str| format!(r#"<w:tcW w:w="{width}" w:type="dxa"/>"#);
+    let page = |table: &str| arial_pages(table, &[("word/settings.xml", MODERN)])[0].clone();
+    // No width of its own: the widths of the cells.
+    let (small, large) = (width("1000"), width("2000"));
+    let row = [(&*small, "aa"), (&*large, "bb"), (&*small, "cc")];
+    let svg = page(&sized("", &[3000, 1500, 1500], &row));
+    let found = steps(&svg, &["aa", "bb", "cc"]);
+    assert!(close(found[0], 50.0) && close(found[1], 100.0), "{found:?}");
+    // A wider table spreads them all by as much of themselves.
+    let whole = r#"<w:tblW w:w="5000" w:type="pct"/>"#;
+    let svg = page(&sized(whole, &[3000, 1500, 1500], &row));
+    let found = steps(&svg, &["aa", "bb", "cc"]);
+    assert!(close(found[0], 75.0) && close(found[1], 150.0), "{found:?}");
+    // A column is at least as wide as its longest word.
+    let row = [(&*small, "Unbreakable"), (&*large, "bb")];
+    let svg = page(&sized("", &[1000, 2000], &row));
+    let word = steps(&svg, &["Unbreakable", "bb"])[0];
+    assert!((60.0..70.0).contains(&word), "{word}");
+    // In a fixed table it is not.
+    let fixed = r#"<w:tblLayout w:type="fixed"/>"#;
+    let svg = page(&sized(fixed, &[1000, 2000], &row));
+    let (start, _) = position(&svg, "bb");
+    assert!(close(start, 50.0 + 50.0 + 5.0), "{start}");
+}
+
+#[test]
+fn columns_that_ask_for_nothing_share_the_room_by_their_text() {
+    let whole = r#"<w:tblW w:w="5000" w:type="pct"/>"#;
+    let page = |cells: &[(&str, &str)]| {
+        let table = sized(whole, &[2000, 2000, 2000], cells);
+        arial_pages(&table, &[("word/settings.xml", MODERN)])[0].clone()
+    };
+    let svg = page(&[("", "mm"), ("", "mmmmmmmm"), ("", "mmmm")]);
+    let found = steps(&svg, &["mm", "mmmmmmmm", "mmmm"]);
+    // Each letter is 8.33 points wide, and each cell has margins of ten.
+    let sum = 14.0 * 8.33 + 30.0;
+    let expected = [(2.0 * 8.33 + 10.0) / sum, (8.0 * 8.33 + 10.0) / sum].map(|part| part * 300.0);
+    for (found, expected) in found.iter().zip(expected) {
+        assert!((found - expected).abs() < 0.5, "{found} {expected}");
+    }
+    // One that asks for a share gets it.
+    let half = r#"<w:tcW w:w="2500" w:type="pct"/>"#;
+    let svg = page(&[(half, "mm"), ("", "mmmmmmmm"), ("", "mmmm")]);
+    assert!(close(steps(&svg, &["mm", "mmmmmmmm"])[0], 150.0));
+}
+
+#[test]
+fn cells_stand_apart_where_the_table_asks_for_it() {
+    let row = format!(
+        "<w:tr>{}{}</w:tr>",
+        cell("", &paragraph("one")),
+        cell("", &paragraph("two"))
+    );
+    let table = two_columns(
+        r#"<w:tblCellSpacing w:w="40" w:type="dxa"/>"#,
+        &(row.clone() + &row.replace("one", "three").replace("two", "four")),
+    );
+    let svg = &arial_pages(
+        &(table + &paragraph("after")),
+        &[("word/settings.xml", MODERN)],
+    )[0];
+    let cells = cells(svg);
+    // Four points from the edge of the table and between the cells, which
+    // share what is left of the 250 points.
+    assert!(close(cells[0].0, 54.0), "{cells:?}");
+    assert!(
+        close(cells[1].0 - cells[0].0 - cells[0].1, 4.0),
+        "{cells:?}"
+    );
+    assert!(close(cells[1].0 + cells[1].1, 296.0), "{cells:?}");
+    // A row is the line, the lines over and under its cells, and the gap.
+    let gap = position(svg, "three").1 - position(svg, "one").1;
+    assert!(close(gap, ARIAL_LINE + 2.0 + 4.0), "{gap}");
+    // Each cell has its own four lines, and the table its outline.
+    let lines = svg.matches(r#"data-content-kind="table-border""#).count();
+    assert_eq!(lines, 4 * 4 + 6, "{svg}");
+}
+
+#[test]
+fn a_table_in_a_cell_does_not_reach_out_of_it() {
+    let margins = r#"<w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>"#;
+    let table = |text: &str| {
+        format!(
+            r#"<w:tbl><w:tblPr>{margins}</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{text}</w:tc></w:tr></w:tbl><w:p/>"#
+        )
+    };
+    let body = table(&(paragraph("outer") + &table(&paragraph("inner"))));
+    let svg = &arial_pages(&body, &[])[0];
+    // Up to Word 2010 the text of a table stands at the margin.
+    assert!(close(position(svg, "outer").0, 50.0));
+    assert!(close(position(svg, "inner").0, 55.0));
 }

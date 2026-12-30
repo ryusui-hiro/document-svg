@@ -478,8 +478,7 @@ pub(super) fn render(
                 label.push(
                     &format!("{prefix}-slice-label-{index}"),
                     at,
-                    Toward::Middle,
-                    0.0,
+                    (Toward::Middle, 0.0),
                     frame,
                     None,
                     &mut label_nodes,

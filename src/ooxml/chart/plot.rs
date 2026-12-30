@@ -577,23 +577,20 @@ impl<'a> Canvas<'a> {
         let (Some(first), Some(last)) = (sorted.first().copied(), sorted.last().copied()) else {
             return false;
         };
-        let unit = look.base_unit.as_deref().map_or_else(
-            || {
-                let closest = sorted
-                    .windows(2)
-                    .map(|pair| pair[1] - pair[0])
-                    .filter(|gap| *gap > 0.0)
-                    .fold(f64::INFINITY, f64::min);
-                if closest >= 365.0 {
-                    "years"
-                } else if closest >= 28.0 {
-                    "months"
-                } else {
-                    "days"
-                }
-            },
-            |unit| unit,
-        );
+        let unit = look.base_unit.as_deref().unwrap_or_else(|| {
+            let closest = sorted
+                .windows(2)
+                .map(|pair| pair[1] - pair[0])
+                .filter(|gap| *gap > 0.0)
+                .fold(f64::INFINITY, f64::min);
+            if closest >= 365.0 {
+                "years"
+            } else if closest >= 28.0 {
+                "months"
+            } else {
+                "days"
+            }
+        });
         let place = |serial: f64| -> f64 {
             let (year, month, _) = date_of(serial, date_1904);
             match unit {
@@ -1115,7 +1112,7 @@ pub(super) fn render(
             }
             if let Some((axis, axis_look)) = pair
                 .up
-                .filter(|(axis, _)| !(depth && chart.view.from_above()) && !taken(axis))
+                .filter(|(axis, _)| !(taken(axis) || depth && chart.view.is_from_above()))
             {
                 let names = numbers(&up, &axis_look.font, &write, horizontal);
                 let ends = if horizontal {
@@ -2251,8 +2248,7 @@ impl<'a> Painter<'a> {
                 label.push(
                     &format!("{prefix}-label-{}-{}", spot.series, spot.category),
                     spot.at,
-                    spot.toward,
-                    0.0,
+                    (spot.toward, 0.0),
                     self.canvas.frame,
                     settings.key.as_ref(),
                     labels,
@@ -2377,8 +2373,7 @@ impl<'a> Painter<'a> {
                     label.push(
                         &format!("{prefix}-label-{position}-{point}"),
                         at,
-                        toward,
-                        0.0,
+                        (toward, 0.0),
                         self.canvas.frame,
                         settings.key.as_ref(),
                         labels,
@@ -2494,8 +2489,7 @@ impl<'a> Painter<'a> {
                     label.push(
                         &format!("{prefix}-label-{position}-{point}"),
                         (*x, (y + base) / 2.0),
-                        Toward::Middle,
-                        0.0,
+                        (Toward::Middle, 0.0),
                         self.canvas.frame,
                         settings.key.as_ref(),
                         labels,
@@ -2619,8 +2613,7 @@ impl<'a> Painter<'a> {
                         label.push(
                             &format!("{prefix}-label-{position}-{point}"),
                             at,
-                            toward,
-                            reach,
+                            (toward, reach),
                             self.canvas.frame,
                             settings.key.as_ref(),
                             labels,

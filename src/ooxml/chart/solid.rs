@@ -79,13 +79,13 @@ impl ChartView {
     }
 
     /// Whether the chart is seen from right above, as a contour is.
-    pub(super) fn from_above(&self) -> bool {
+    pub(super) fn is_from_above(&self) -> bool {
         !self.right_angles && self.tip().cos() < 0.05
     }
 
     /// Whether the axis of the series runs down the right side.
     pub(super) fn rows_right(&self) -> bool {
-        self.from_above() || self.turn().sin() * self.turn().cos() >= 0.0
+        self.is_from_above() || self.turn().sin() * self.turn().cos() >= 0.0
     }
 }
 
@@ -709,7 +709,7 @@ impl<'a> Contents<'a> {
         );
         Scene {
             chart,
-            contour: chart.view.from_above(),
+            contour: chart.view.is_from_above(),
             plot: Plot {
                 group,
                 series,

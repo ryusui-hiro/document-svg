@@ -194,8 +194,21 @@ impl Layout<'_> {
                 return None;
             }
         }
-        if spot.cell.direction.is_some_and(TextFlow::turned) || spot.cell.fitted {
-            // Its lines run up or down, or take the room there is.
+        if spot.cell.direction.is_some_and(TextFlow::turned) {
+            // Its lines run up or down, and stand side by side.
+            let lines = spot
+                .cell
+                .blocks
+                .iter()
+                .filter_map(|block| match block {
+                    Block::Paragraph(paragraph) => Some(paragraph.mark.line_height(false).0),
+                    Block::Table(_) => None,
+                })
+                .sum::<f64>();
+            return Some((lines + around, lines + around));
+        }
+        if spot.cell.fitted {
+            // Its text takes the room there is.
             return Some((around, around));
         }
         let (mut least, most) =
@@ -436,7 +449,7 @@ fn spread_text(within: &mut [Column], least: f64, most: f64) {
     let total = within.iter().filter(texts).map(size).sum::<f64>();
     if lacks > 0.0 && total > 0.0 {
         for column in within.iter_mut().filter(|column| column.wish == Wish::Text) {
-            column.most += lacks * size(column) / total;
+            column.most = size(column) * (1.0 + lacks / total);
         }
     }
 }

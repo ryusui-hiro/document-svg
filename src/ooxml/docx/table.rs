@@ -65,6 +65,8 @@ impl Place<'_> {
 #[derive(Clone)]
 struct Row<'t> {
     row: &'t TableRow,
+    /// The lines of the table.
+    outline: &'t TableBorders,
     cells: Vec<Place<'t>>,
     height: f64,
 }
@@ -297,15 +299,7 @@ impl Layout<'_> {
                         height = room;
                         break;
                     }
-                    self.draw_row(
-                        &rows,
-                        index,
-                        left,
-                        room,
-                        above,
-                        &mut carried,
-                        &table.borders,
-                    );
+                    self.draw_row(&rows, index, left, room, above, &mut carried);
                     self.y += room;
                     texts = below;
                     height = rest.max(height - room);
@@ -329,15 +323,7 @@ impl Layout<'_> {
                             .map(|place| place.text.clone())
                             .collect();
                         let height = headers[header].height;
-                        self.draw_row(
-                            &headers,
-                            header,
-                            left,
-                            height,
-                            texts,
-                            &mut Carried::new(),
-                            &table.borders,
-                        );
+                        self.draw_row(&headers, header, left, height, texts, &mut Carried::new());
                         self.y += height;
                     }
                     if let Some(header) = headers.last() {
@@ -347,15 +333,7 @@ impl Layout<'_> {
                 moved = true;
             }
             let top = self.y;
-            self.draw_row(
-                &rows,
-                index,
-                left,
-                height,
-                texts,
-                &mut carried,
-                &table.borders,
-            );
+            self.draw_row(&rows, index, left, height, texts, &mut carried);
             self.y += height;
             self.mark(top);
             self.note_use();
@@ -533,7 +511,6 @@ impl Layout<'_> {
         height: f64,
         texts: Vec<Buffer>,
         carried: &mut Carried,
-        outline: &TableBorders,
     ) {
         let story = self.region.kind.story();
         let prefix = story.map_or_else(String::new, |story| format!("{story}-"));
@@ -644,7 +621,7 @@ impl Layout<'_> {
             })
         };
         if row.cells.iter().any(|place| place.gaps.is_some()) {
-            self.spaced_edges(rows, index, outline, [x0, y, end, height], &border_kind);
+            self.spaced_edges(rows, index, [x0, y, end, height], &border_kind);
         }
         let first_left = row
             .cells
@@ -719,11 +696,11 @@ impl Layout<'_> {
         &mut self,
         rows: &[Row<'_>],
         index: usize,
-        outline: &TableBorders,
         [x0, y, end, height]: [f64; 4],
         kind: &str,
     ) {
         let row = &rows[index];
+        let outline = row.outline;
         let half = |line: Option<&BorderLine>| line.map_or(0.0, |line| line.extent() / 2.0);
         let source_id = format!("R{}", index + 1);
         let side = |line: &Option<Option<BorderLine>>, shown: bool| {
@@ -1007,6 +984,7 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                 .collect();
             Row {
                 row,
+                outline: &table.borders,
                 cells,
                 height: 0.0,
             }
