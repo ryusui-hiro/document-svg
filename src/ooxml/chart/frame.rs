@@ -3,8 +3,8 @@
 //! files it writes.
 
 use super::look::{ChartLook, Font, LegendLook, Marker, Place, Shape, Words, style_color};
-use super::marks::{Box4, Mark, is_drawn, mark, push_box, text, words_node, wrapped};
-use super::{BarGrouping, ChartData, ChartKind, LegendPosition, number, path_node, solid};
+use super::marks::{Box4, Key, Mark, is_drawn, mark, push_box, text, words_node, wrapped};
+use super::{BarGrouping, ChartData, ChartKind, LegendPosition, solid};
 use crate::ir::{Node, Paint, Stroke, TextAnchor, TextRun};
 
 /// From the edge of the chart to the text of its title.
@@ -13,13 +13,11 @@ const TITLE_TOP: f64 = 7.55;
 const TITLE_GAP: f64 = 1.45;
 /// Between a legend's text and the edge of the chart.
 const LEGEND_BOTTOM: f64 = 9.7;
+const LEGEND_ROWS_BOTTOM: f64 = 7.7;
 const LEGEND_TOP: f64 = 8.0;
 const LEGEND_SIDE: f64 = 10.0;
 /// What a row of a legend is taller than its text.
 const LEGEND_ROW: f64 = 5.95;
-/// The length of the line that stands for a line series.
-const LINE_KEY: f64 = 19.2;
-const DASHED_KEY: f64 = 25.2;
 /// A legend's row sits this far to the right of the middle.
 const LEGEND_SHIFT: f64 = 1.77;
 
@@ -31,16 +29,6 @@ pub(super) struct Room {
     pub top: f64,
     pub right: f64,
     pub bottom: f64,
-}
-
-/// What a legend shows before a name.
-#[derive(Clone, Debug)]
-struct Key {
-    fill: Paint,
-    line: Stroke,
-    /// A line, with its marker, in place of a box.
-    drawn: bool,
-    mark: Option<Mark>,
 }
 
 struct Entry {
@@ -333,13 +321,39 @@ pub(super) fn series_mark(
     )
 }
 
-fn entries(chart: &ChartData, look: &ChartLook) -> Vec<Entry> {
-    let boxed = |shape: Shape| Key {
+fn boxed(shape: Shape) -> Key {
+    Key {
         fill: shape.fill.unwrap_or_default(),
         line: shape.line.unwrap_or_default(),
         drawn: false,
         mark: None,
-    };
+    }
+}
+
+/// What stands for a series in a legend.
+pub(super) fn series_key(chart: &ChartData, look: &ChartLook, position: usize) -> Key {
+    let group = chart
+        .series
+        .get(position)
+        .and_then(|series| chart.groups.get(series.group));
+    let kind = group.map_or(chart.kind, |group| group.kind);
+    let flat_line = matches!(
+        kind,
+        ChartKind::Line | ChartKind::Scatter | ChartKind::Stock | ChartKind::Radar
+    ) && !group.is_some_and(|group| group.solid || group.filled);
+    if flat_line {
+        Key {
+            fill: Paint::None,
+            line: series_line(chart, look, position),
+            drawn: true,
+            mark: series_mark(chart, look, position, None),
+        }
+    } else {
+        boxed(point_shape(chart, look, position, usize::MAX, None))
+    }
+}
+
+fn entries(chart: &ChartData, look: &ChartLook) -> Vec<Entry> {
     if chart.kind == ChartKind::Surface || solid::draws(chart) && look.series.is_empty() {
         return super::legend_labels(chart)
             .into_iter()
@@ -406,27 +420,7 @@ fn entries(chart: &ChartData, look: &ChartLook) -> Vec<Entry> {
     });
     for position in &order {
         let series = &chart.series[*position];
-        let kind = chart
-            .groups
-            .get(series.group)
-            .map_or(chart.kind, |group| group.kind);
-        let flat_line = matches!(
-            kind,
-            ChartKind::Line | ChartKind::Scatter | ChartKind::Stock | ChartKind::Radar
-        ) && !chart
-            .groups
-            .get(series.group)
-            .is_some_and(|group| group.solid || group.filled);
-        let key = if flat_line {
-            Key {
-                fill: Paint::None,
-                line: series_line(chart, look, *position),
-                drawn: true,
-                mark: series_mark(chart, look, *position, None),
-            }
-        } else {
-            boxed(point_shape(chart, look, *position, usize::MAX, None))
-        };
+        let key = series_key(chart, look, *position);
         entries.push((
             *position,
             Entry {
@@ -493,12 +487,9 @@ fn entries(chart: &ChartData, look: &ChartLook) -> Vec<Entry> {
 struct Sizes {
     key: f64,
     gap: f64,
-    /// The height of a box and how far above the baseline it starts.
-    tall: f64,
     between: f64,
     line: f64,
     up: f64,
-    down: f64,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -522,35 +513,22 @@ fn push_legend(
         .map(|entry| entry.name.as_str())
         .collect::<String>();
     let (up, down) = font.reach(&all);
-    let drawn = entries.iter().any(|entry| entry.key.drawn);
-    let dashed = entries
-        .iter()
-        .any(|entry| entry.key.drawn && !entry.key.line.dash_array.is_empty());
     let widths = entries
         .iter()
         .map(|entry| font.width(&entry.name))
         .collect::<Vec<_>>();
     let widest = widths.iter().copied().fold(0.0, f64::max);
+    // The keys are all as wide as the widest.
+    let (key, gap) = entries
+        .iter()
+        .map(|entry| entry.key.size(size, 1.0))
+        .fold((0.0, 0.0), |most: (f64, f64), size| if size.0 > most.0 { size } else { most });
     let sizes = Sizes {
-        key: if dashed {
-            DASHED_KEY
-        } else if drawn {
-            LINE_KEY
-        } else {
-            size * 0.61
-        },
-        gap: if dashed {
-            2.8
-        } else if drawn {
-            2.1
-        } else {
-            size * 0.27
-        },
-        tall: size * 0.61,
+        key,
+        gap,
         between: 5.05 + 0.127 * widest,
         line: up + down,
         up,
-        down,
     };
     let lead = sizes.key + sizes.gap;
     let pitch = sizes.line + LEGEND_ROW;
@@ -707,7 +685,12 @@ fn push_legend(
     let top = if on_top {
         room.top + LEGEND_TOP
     } else {
-        y + height - LEGEND_BOTTOM - block
+        let bottom = if rows.len() > 1 {
+            LEGEND_ROWS_BOTTOM
+        } else {
+            LEGEND_BOTTOM
+        };
+        y + height - bottom - block
     };
     // More rows than one stand in columns.
     let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
@@ -761,7 +744,6 @@ fn push_legend(
             room.bottom = top - 2.15;
         }
     }
-    let _ = sizes.down;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -775,47 +757,13 @@ fn push_entry(
     id_prefix: &str,
     nodes: &mut Vec<Node>,
 ) {
-    let id = format!("{id_prefix}-legend-swatch-{index}");
-    if entry.key.drawn {
-        let middle = baseline - font.size * 0.3;
-        if is_drawn(&entry.key.line) {
-            nodes.push(path_node(
-                id.clone(),
-                format!(
-                    "M {} {} H {}",
-                    number(left),
-                    number(middle),
-                    number(left + sizes.key)
-                ),
-                Paint::None,
-                entry.key.line.clone(),
-                "chart-legend-swatch",
-            ));
-        }
-        if let Some(mark) = &entry.key.mark {
-            let mark = Mark {
-                size: mark.size.min(font.size * 0.49),
-                ..mark.clone()
-            };
-            nodes.push(mark.node(
-                format!("{id}-marker"),
-                (left + sizes.key / 2.0, middle),
-                "chart-legend-swatch",
-            ));
-        }
-    } else {
-        push_box(
-            &Shape {
-                fill: Some(entry.key.fill.clone()),
-                line: Some(entry.key.line.clone()),
-                line_width: None,
-            },
-            [left, baseline - sizes.tall, sizes.key, sizes.tall],
-            id,
-            "chart-legend-swatch",
-            nodes,
-        );
-    }
+    entry.key.push(
+        format!("{id_prefix}-legend-swatch-{index}"),
+        (left, baseline),
+        font.size,
+        sizes.key,
+        nodes,
+    );
     for (line, name) in lines.iter().enumerate() {
         nodes.push(text(
             if line == 0 {
@@ -847,5 +795,21 @@ pub(super) fn dress(node: &mut Node, font: &Font) {
                 run.fill = font.fill.clone();
             }
         }
+    }
+}
+
+/// Gives the faces of a column or an area with depth the outline of its
+/// series.
+pub(super) fn outline(node: &mut Node, look: &ChartLook, id_prefix: &str) {
+    let Node::Path { id, stroke, .. } = node else {
+        return;
+    };
+    let line = ["-bar-", "-area-"].into_iter().find_map(|kind| {
+        let rest = id.strip_prefix(id_prefix)?.strip_prefix(kind)?;
+        let position = rest.split('-').next()?.parse::<usize>().ok()?;
+        look.series.get(position)?.shape.line.clone()
+    });
+    if let Some(line) = line.filter(is_drawn) {
+        *stroke = line;
     }
 }

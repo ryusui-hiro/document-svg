@@ -217,7 +217,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         };
         match crate::ooxml::chart::parse_chart(
             &xml,
-            &crate::ooxml::chart::ChartTheme::of(self.theme, false),
+            &crate::ooxml::chart::ChartTheme::of(self.theme, false, 10.0),
             self.max_events,
         ) {
             Ok(chart) => {

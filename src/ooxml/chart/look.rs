@@ -20,15 +20,18 @@ pub(crate) struct ChartTheme<'a> {
     pub east_asian: &'a str,
     /// The application gives a chart a white box with a line around it.
     pub framed: bool,
+    /// The size of text that has none of its own.
+    pub text_size: f64,
 }
 
 impl<'a> ChartTheme<'a> {
-    pub(crate) fn of(theme: &'a Theme, framed: bool) -> Self {
+    pub(crate) fn of(theme: &'a Theme, framed: bool, text_size: f64) -> Self {
         Self {
             colors: theme.colors(),
             latin: &theme.minor_font,
             east_asian: &theme.minor_east_asian_font,
             framed,
+            text_size,
         }
     }
 }
@@ -183,9 +186,10 @@ pub(super) struct AxisLook {
     pub title: Option<Words>,
     /// Where this axis cuts the one it crosses.
     pub crosses: Crossing,
-    pub crossing: String,
     pub minor_step: Option<f64>,
     pub log_base: Option<f64>,
+    /// A `c:catAx` that becomes a date axis over dates.
+    pub automatic: bool,
     /// A `c:dateAx`, with its unit and the distance between its labels.
     pub dates: bool,
     pub base_unit: Option<String>,
@@ -228,8 +232,6 @@ pub(super) struct Labels {
     pub format: Option<String>,
     pub separator: Option<String>,
     pub legend_key: bool,
-    pub leader_lines: bool,
-    pub leader: Option<Stroke>,
     /// Single labels: those taken away, and those with words or settings of
     /// their own.
     pub deleted: HashSet<usize>,
@@ -257,6 +259,8 @@ pub(super) struct SeriesLook {
     pub points: HashMap<usize, (Shape, Marker)>,
     pub labels: Option<Labels>,
     pub invert_negative: bool,
+    /// The fill of a bar below zero, where the file has one.
+    pub inverted: Option<Paint>,
     pub trends: Vec<Trend>,
     pub errors: Vec<Errors>,
 }
@@ -328,8 +332,21 @@ pub(crate) struct ChartLook {
     pub(super) groups: Vec<GroupLook>,
     pub(super) style: usize,
     pub(super) japanese: bool,
-    pub(super) rounded: bool,
     pub(super) gaps: Gaps,
+    pub(super) table: Option<TableLook>,
+    /// The floor, the side wall and the back wall of a chart with depth.
+    pub(super) walls: [Shape; 3],
+}
+
+/// `c:dTable`: the figures under the plot.
+#[derive(Clone, Debug)]
+pub(super) struct TableLook {
+    pub across: bool,
+    pub upright: bool,
+    pub outline: bool,
+    pub keys: bool,
+    pub line: Stroke,
+    pub font: Font,
 }
 
 /// `c:dispBlanksAs`.
@@ -447,7 +464,7 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
         colors: HashMap::new(),
         text: Font {
             family,
-            size: super::DEFAULT_TEXT_SIZE,
+            size: theme.text_size,
             bold: false,
             italic: false,
             fill: Paint::solid("#000000"),
@@ -535,7 +552,20 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
         groups,
         style,
         japanese: value(space, "lang").is_some_and(|language| language.starts_with("ja")),
-        rounded: flag(space.child("roundedCorners")).unwrap_or(false),
+        walls: ["floor", "sideWall", "backWall"].map(|name| {
+            reader.shape(chart.child(name).and_then(|wall| wall.child("spPr")))
+        }),
+        table: area.child("dTable").map(|table| {
+            let shown = |name: &str| flag(table.child(name)).unwrap_or(true);
+            TableLook {
+                across: shown("showHorzBorder"),
+                upright: shown("showVertBorder"),
+                outline: shown("showOutline"),
+                keys: shown("showKeys"),
+                line: reader.stroke(table.child("spPr"), &reader.grey()),
+                font: reader.font(table.child("txPr"), &font),
+            }
+        }),
         gaps: match value(chart, "dispBlanksAs") {
             Some("span") => Gaps::Span,
             Some("gap") => Gaps::Gap,
@@ -942,12 +972,12 @@ impl Reader<'_> {
                 (Some("max"), _) => Crossing::Maximum,
                 _ => Crossing::Automatic,
             },
-            crossing: value(axis, "crossAx").unwrap_or_default().to_owned(),
             minor_step: number(axis, "minorUnit").filter(|step| *step > 0.0),
             log_base: axis
                 .child("scaling")
                 .and_then(|scaling| number(scaling, "logBase"))
                 .filter(|base| (1.01..=1000.0).contains(base)),
+            automatic: axis.name == "catAx" && flag(axis.child("auto")) == Some(true),
             dates: axis.name == "dateAx",
             base_unit: value(axis, "baseTimeUnit").map(str::to_owned),
             major_unit: value(axis, "majorTimeUnit").map(str::to_owned),
@@ -1021,10 +1051,6 @@ impl Reader<'_> {
                 .map(|separator| separator.text.clone()),
             legend_key: flag(element.child("showLegendKey"))
                 .unwrap_or(element.child("delete").is_none()),
-            leader_lines: flag(element.child("showLeaderLines")).unwrap_or(false),
-            leader: element
-                .child("leaderLines")
-                .map(|line| self.stroke(line.child("spPr"), &self.grey())),
             all_deleted: flag(element.child("delete")) == Some(true),
             ..Labels::default()
         };
@@ -1067,7 +1093,11 @@ impl Reader<'_> {
             shape: self.shape(series.child("spPr")),
             marker: self.marker(series.child("marker")),
             labels: series.child("dLbls").map(|labels| self.labels(labels)),
-            invert_negative: flag(series.child("invertIfNegative")).unwrap_or(false),
+            invert_negative: flag(series.child("invertIfNegative")).unwrap_or(true),
+            inverted: series
+                .find("invertSolidFillFmt")
+                .and_then(|format| format.child("spPr"))
+                .and_then(|shape| self.fill(shape)),
             ..SeriesLook::default()
         };
         for child in &series.children {

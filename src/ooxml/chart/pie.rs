@@ -3,20 +3,35 @@
 use super::frame::{Room, point_shape, varied};
 use super::look::{ChartLook, plain_stroke};
 use super::marks::{Box4, LabelSettings, Toward, paint_over};
+use super::plot::names;
 use super::{ChartData, ChartKind, ChartSeries, number, path_node, solid};
 use crate::ir::{Node, Paint, Stroke};
 
 /// From the edge of the room to the disc, as to a plot.
 const EDGE: f64 = 11.0;
-/// What a label outside the disc takes beyond its own height.
-const OUTSIDE: f64 = 0.6;
-
 fn pulled(series: &ChartSeries, index: usize) -> f64 {
     series
         .point_explosion
         .get(&index)
         .copied()
         .unwrap_or(series.explosion)
+}
+
+/// How far the middle of a label is from the point of the rim beside which it
+/// stands, looking from the centre along (`cos`, `sin`). The label turns its
+/// near corner to the rim, and slides along it near the top and the sides.
+fn beside(width: f64, height: f64, radius: f64, (cos, sin): (f64, f64)) -> (f64, f64) {
+    let (across, down) = (cos.abs(), sin.abs());
+    let level = if across >= down {
+        1.0
+    } else {
+        (3.0 * across / down).min(1.0)
+    };
+    let upright = if down >= across { 1.0 } else { down / across };
+    (
+        cos.signum() * (level * (width / 2.0 + 3.2) + 0.054 * radius * across),
+        sin.signum() * (upright * (height / 2.0 + 1.55) + 0.038 * radius * down),
+    )
 }
 
 #[allow(clippy::too_many_lines)]
@@ -75,6 +90,7 @@ pub(super) fn render(
             look: own.or_else(|| look.groups.first().and_then(|group| group.labels.as_ref())),
             font: &look.font,
             value_format: series.value_format.as_deref(),
+            names: names(chart),
             date_1904: chart.date_1904,
         }
     };
@@ -103,27 +119,21 @@ pub(super) fn render(
             (height * frame[3]).max(4.0),
         ];
     }
-    // Labels outside the disc make it smaller.
-    let mut around = (0.0_f64, 0.0_f64);
-    if !doughnut && let Some(series) = chart.series.first() {
-        let settings = settings(0);
-        let total = total_of(series);
-        for (index, value) in series.values.iter().enumerate() {
-            let value = value.unwrap_or(0.0).abs();
-            if let Some(label) =
-                settings.label(series, index, value, Some(value / total.max(1e-300)))
-                && label.position == Some("outEnd")
-            {
-                around = (
-                    around.0.max(label.width + OUTSIDE),
-                    around.1.max(label.height + OUTSIDE),
-                );
-            }
-        }
+    // Labels outside the disc make it smaller, by about as much whatever
+    // their size.
+    let outside = !doughnut
+        && chart.series.first().is_some_and(|series| {
+            let settings = settings(0);
+            (0..series.values.len()).any(|index| {
+                settings
+                    .label(series, index, 1.0, Some(1.0))
+                    .is_some_and(|label| label.position == Some("outEnd"))
+            })
+        });
+    let mut outer = (area[2] / 2.0).min(area[3] / (2.0 * flat + edge)) / reach;
+    if outside {
+        outer = ((outer - 1.5) * 0.877).max(outer * 0.5);
     }
-    let outer = ((area[2] / 2.0 - around.0).max(area[2] * 0.1))
-        .min((area[3] / (2.0 * flat + edge) * 1.0 - around.1).max(area[3] * 0.1))
-        / reach;
     let edge = edge * outer;
     let (middle_x, middle_y) = (
         area[0] + area[2] / 2.0,
@@ -284,20 +294,27 @@ pub(super) fn render(
                     match label.position {
                         Some("ctr") => radius / 2.0,
                         Some("inEnd") => radius - touch - 2.0,
-                        Some("outEnd") => radius + touch + 2.0,
+                        Some("outEnd") => f64::INFINITY,
                         _ if fits => radius - touch - 2.0,
-                        _ => radius + touch + 2.0,
+                        _ => f64::INFINITY,
                     }
+                };
+                let at = if distance.is_finite() {
+                    (center_x + distance * cos, center_y + distance * sin * flat)
+                } else {
+                    let (dx, dy) = beside(label.width, label.height, radius, (cos, sin));
+                    (
+                        center_x + radius * cos + dx,
+                        center_y + radius * sin * flat + dy + if sin > 0.0 { edge } else { 0.0 },
+                    )
                 };
                 label.push(
                     &format!("{prefix}-slice-label-{index}"),
-                    (
-                        center_x + distance * cos,
-                        center_y + distance * sin * flat,
-                    ),
+                    at,
                     Toward::Middle,
                     0.0,
                     frame,
+                    None,
                     &mut label_nodes,
                 );
             }

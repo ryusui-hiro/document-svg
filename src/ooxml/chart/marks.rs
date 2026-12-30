@@ -250,6 +250,8 @@ pub(super) struct LabelSettings<'a> {
     /// The number format of the values, where they are written as the cells
     /// are.
     pub value_format: Option<&'a str>,
+    /// The names of the categories, which all series of a chart share.
+    pub names: Option<&'a [Option<String>]>,
     pub date_1904: bool,
 }
 
@@ -317,12 +319,12 @@ impl<'a> LabelSettings<'a> {
                     parts.push(series.name.clone());
                 }
                 if shown.category {
-                    match series.categories.get(index) {
-                        Some(Some(category)) => parts.push(category.clone()),
-                        _ => parts.push(match series.x_values.get(index) {
-                            Some(Some(x)) => formatted(*x, None, false),
-                            _ => (index + 1).to_string(),
-                        }),
+                    match (self.names, series.x_values.get(index)) {
+                        (Some(names), _) => {
+                            parts.extend(names.get(index).cloned().flatten());
+                        }
+                        (None, Some(Some(x))) => parts.push(formatted(*x, None, false)),
+                        _ => parts.push((index + 1).to_string()),
                     }
                 }
                 if shown.value {
@@ -342,6 +344,9 @@ impl<'a> LabelSettings<'a> {
                         Some(format.filter(|format| format.contains('%')).unwrap_or("0%")),
                         false,
                     ));
+                }
+                if parts.is_empty() {
+                    return None;
                 }
                 let separator = self
                     .look
@@ -405,6 +410,7 @@ impl Label<'_> {
         toward: Toward,
         reach: f64,
         frame: Box4,
+        key: Option<&Key>,
         nodes: &mut Vec<Node>,
     ) {
         let gap = reach + LABEL_GAP;
@@ -439,6 +445,19 @@ impl Label<'_> {
             nodes,
         );
         let mut baseline = top;
+        if let Some(key) = key.filter(|_| self.legend_key) {
+            // The key stands before the first line, which makes way for it.
+            let size = self.lines[0].first().map_or(10.0, |run| run.font_size);
+            let (width, gap) = key.size(size, 1.0);
+            key.push(
+                format!("{id}-key"),
+                (middle - half - gap, top + self.above[0]),
+                size,
+                width,
+                nodes,
+            );
+            middle += width / 2.0 + gap;
+        }
         for (index, runs) in self.lines.iter().enumerate() {
             baseline += self.above[index];
             nodes.push(words_node(
@@ -454,6 +473,85 @@ impl Label<'_> {
                 "chart-data-label",
             ));
             baseline += self.below[index];
+        }
+    }
+}
+
+/// What a legend shows before a name.
+#[derive(Clone, Debug)]
+pub(super) struct Key {
+    pub fill: Paint,
+    pub line: Stroke,
+    /// A line, with its marker, in place of a box.
+    pub drawn: bool,
+    pub mark: Option<Mark>,
+}
+
+/// The length of the line that stands for a line series.
+const LINE_KEY: f64 = 19.2;
+const DASHED_KEY: f64 = 25.2;
+
+impl Key {
+    /// How wide the key is beside text of `size`, and how far from it.
+    pub fn size(&self, size: f64, share: f64) -> (f64, f64) {
+        if !self.drawn {
+            (size * 0.61, size * 0.27)
+        } else if self.line.dash_array.is_empty() {
+            (LINE_KEY * share, 2.1)
+        } else {
+            (DASHED_KEY * share, 2.8)
+        }
+    }
+
+    /// Draws the key `width` wide, for text of `size` on `baseline`.
+    pub fn push(
+        &self,
+        id: String,
+        (left, baseline): (f64, f64),
+        size: f64,
+        width: f64,
+        nodes: &mut Vec<Node>,
+    ) {
+        if !self.drawn {
+            let tall = size * 0.61;
+            push_box(
+                &Shape {
+                    fill: Some(self.fill.clone()),
+                    line: Some(self.line.clone()),
+                    line_width: None,
+                },
+                [left, baseline - tall, width, tall],
+                id,
+                "chart-legend-swatch",
+                nodes,
+            );
+            return;
+        }
+        let middle = baseline - size * 0.3;
+        if is_drawn(&self.line) {
+            nodes.push(path_node(
+                id.clone(),
+                format!(
+                    "M {} {} H {}",
+                    number(left),
+                    number(middle),
+                    number(left + width)
+                ),
+                Paint::None,
+                self.line.clone(),
+                "chart-legend-swatch",
+            ));
+        }
+        if let Some(mark) = &self.mark {
+            let mark = Mark {
+                size: mark.size.min(size * 0.49),
+                ..mark.clone()
+            };
+            nodes.push(mark.node(
+                format!("{id}-marker"),
+                (left + width / 2.0, middle),
+                "chart-legend-swatch",
+            ));
         }
     }
 }

@@ -7,7 +7,6 @@ use super::{
 use crate::ir::{Node, Paint, Stroke, TextAnchor};
 
 const GRID_COLOR: &str = "#D9D9D9";
-const LINE_COLOR: &str = "#404040";
 
 fn line(color: &str, width: f64) -> Stroke {
     Stroke {

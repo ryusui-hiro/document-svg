@@ -342,6 +342,8 @@ pub(crate) fn parse_chart(
                     "catAx" | "dateAx" | "serAx" | "valAx" => {
                         axis = Some(ChartAxis {
                             tick_labels: true,
+                            // An axis is shown only where the file says so.
+                            deleted: true,
                             ..ChartAxis::default()
                         });
                     }
@@ -354,6 +356,21 @@ pub(crate) fn parse_chart(
                         color = color_value(&start, theme).map(|value| (stack.len(), value));
                     }
                     "dPt" => point = None,
+                    "dLbls" => {
+                        // What the file does not switch off is on.
+                        let all = DataLabels {
+                            value: true,
+                            percent: true,
+                            category: true,
+                            series_name: true,
+                            set: true,
+                        };
+                        match (series.as_mut(), chart.groups.last_mut()) {
+                            (Some(series), _) => series.labels = all,
+                            (None, Some(group)) => group.labels = all,
+                            _ => {}
+                        }
+                    }
                     "numCache" | "strCache" | "multiLvlStrCache" => next_cache_index = 0,
                     "pt" => {
                         let index = attribute(&start, b"idx")
@@ -392,7 +409,7 @@ pub(crate) fn parse_chart(
                         });
                     }
                     "legend" => chart.legend_visible = true,
-                    "delete" if stack.iter().any(|item| item == "legend") => {
+                    "delete" if stack.last().is_some_and(|parent| parent == "legend") => {
                         if attribute(&start, b"val").as_deref().is_some_and(xml_true) {
                             chart.legend_visible = false;
                         }
@@ -510,6 +527,22 @@ pub(crate) fn parse_chart(
                     b"showCatName" => labels.category = shown,
                     b"showSerName" => labels.series_name = shown,
                     _ => {}
+                }
+            }
+            Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"delete"
+                    && stack.last().is_some_and(|parent| parent == "dLbls") =>
+            {
+                if attribute(&start, b"val").as_deref().is_none_or(xml_true) {
+                    let none = DataLabels {
+                        set: true,
+                        ..DataLabels::default()
+                    };
+                    match (series.as_mut(), chart.groups.last_mut()) {
+                        (Some(series), _) => series.labels = none,
+                        (None, Some(group)) => group.labels = none,
+                        _ => {}
+                    }
                 }
             }
             Event::Empty(start)
@@ -637,7 +670,7 @@ pub(crate) fn parse_chart(
             }
             Event::Empty(start)
                 if local_name(start.name().as_ref()) == b"delete"
-                    && stack.iter().any(|item| item == "legend") =>
+                    && stack.last().is_some_and(|parent| parent == "legend") =>
             {
                 if attribute(&start, b"val").as_deref().is_some_and(xml_true) {
                     chart.legend_visible = false;
@@ -757,6 +790,8 @@ pub(crate) fn parse_chart(
 /// Categories that are numbers are written as their axis or their cells
 /// format them, so that a date is not its serial number.
 fn show_numbered_categories(chart: &mut ChartData, date_1904: bool) {
+    // The format of the short date is that of the reader's country.
+    let japanese = chart.look.as_ref().is_some_and(|look| look.japanese);
     let own_format = |group: usize| {
         let ids = &chart.groups.get(group)?.axis_ids;
         let axis = chart
@@ -770,7 +805,12 @@ fn show_numbered_categories(chart: &mut ChartData, date_1904: bool) {
         .iter()
         .map(|series| {
             let source = series.category_format.as_ref()?;
-            Some(own_format(series.group).unwrap_or_else(|| source.clone()))
+            let format = own_format(series.group).unwrap_or_else(|| source.clone());
+            Some(if japanese && format == "m/d/yyyy" {
+                "yyyy/m/d".into()
+            } else {
+                format
+            })
         })
         .collect::<Vec<_>>();
     for (series, format) in chart.series.iter_mut().zip(formats) {
@@ -872,6 +912,7 @@ fn register_chart_group(chart: &mut ChartData, name: &str) {
         kind,
         solid,
         in_rows: solid && kind != ChartKind::Bar,
+        vary_colors: true,
         ..ChartGroup::default()
     });
     let first = chart.groups[0].kind;
@@ -1249,8 +1290,6 @@ fn ensure_slots<T>(
 }
 
 /// The text of a chart whose file and application give no size.
-const DEFAULT_TEXT_SIZE: f64 = 10.0;
-
 pub(crate) fn render_chart(
     chart: &ChartData,
     x: f64,
@@ -1301,6 +1340,7 @@ pub(crate) fn render_chart(
             for node in &mut inside {
                 enlarge(node, scale);
                 frame::dress(node, &look.font);
+                frame::outline(node, look, id_prefix);
             }
             nodes.append(&mut inside);
         }
@@ -1517,14 +1557,6 @@ fn point_color(chart: &ChartData, series: &ChartSeries, index: usize) -> String 
         .unwrap_or_else(|| palette_color(&chart.palette, index))
 }
 
-fn series_color(series: &ChartSeries, index: usize) -> String {
-    series
-        .color
-        .clone()
-        .unwrap_or_else(|| CHART_COLORS[index % CHART_COLORS.len()].to_string())
-}
-
-#[allow(clippy::too_many_arguments)]
 fn path_node(id: String, d: String, fill: Paint, stroke: Stroke, kind: &str) -> Node {
     Node::Path {
         id,

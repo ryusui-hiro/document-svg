@@ -704,7 +704,7 @@ pub(super) fn render(
         on_edges,
     };
 
-    walls(&plot, value_axis, id_prefix, nodes);
+    walls(&plot, chart, value_axis, id_prefix, nodes);
     let mut data_labels = Vec::new();
     match group.kind {
         ChartKind::Bar => columns(&plot, id_prefix, nodes, &mut data_labels),
@@ -898,14 +898,69 @@ fn front_edge(camera: &Camera) -> f64 {
 }
 
 /// The gridlines on the walls behind the data, and the edge of the floor.
-fn walls(plot: &Plot, axis: Option<&ChartAxis>, id_prefix: &str, nodes: &mut Vec<Node>) {
+fn walls(
+    plot: &Plot,
+    chart: &ChartData,
+    axis: Option<&ChartAxis>,
+    id_prefix: &str,
+    nodes: &mut Vec<Node>,
+) {
+    let look = chart.look.as_deref();
+    let axis_look = axis.and_then(|axis| look?.axes.get(&axis.id));
     let camera = &plot.camera;
     let [width, height, depth] = camera.size;
     let (_, far_x) = camera.sides(0);
     let (_, far_y) = camera.sides(1);
     let (near_z, far_z) = camera.sides(2);
     let near_x = width - far_x;
-    if axis.is_some_and(|axis| axis.gridlines && !axis.deleted) {
+    if let Some(look) = look {
+        let [floor, side, back] = &look.walls;
+        for (shape, name, corners) in [
+            (
+                floor,
+                "floor",
+                [
+                    [0.0, 0.0, 0.0],
+                    [width, 0.0, 0.0],
+                    [width, 0.0, depth],
+                    [0.0, 0.0, depth],
+                ],
+            ),
+            (
+                side,
+                "side-wall",
+                [
+                    [far_x, 0.0, 0.0],
+                    [far_x, height, 0.0],
+                    [far_x, height, depth],
+                    [far_x, 0.0, depth],
+                ],
+            ),
+            (
+                back,
+                "back-wall",
+                [
+                    [0.0, 0.0, far_z],
+                    [width, 0.0, far_z],
+                    [width, height, far_z],
+                    [0.0, height, far_z],
+                ],
+            ),
+        ] {
+            let fill = shape.fill.clone().unwrap_or_default();
+            let line = shape.line.clone().unwrap_or_default();
+            if fill != Paint::None || line.paint != Paint::None {
+                nodes.push(path_node(
+                    format!("{id_prefix}-{name}"),
+                    camera.polygon(&corners),
+                    fill,
+                    line,
+                    "chart-wall",
+                ));
+            }
+        }
+    }
+    if axis.is_some_and(|axis| axis.gridlines) {
         let d = plot
             .scale
             .ticks()
@@ -924,11 +979,16 @@ fn walls(plot: &Plot, axis: Option<&ChartAxis>, id_prefix: &str, nodes: &mut Vec
             format!("{id_prefix}-gridlines"),
             d,
             Paint::None,
-            thin(axes::GRID_COLOR, 0.5),
+            axis_look
+                .and_then(|look| look.grid.clone())
+                .unwrap_or_else(|| thin(axes::GRID_COLOR, 0.5)),
             "chart-gridline",
         ));
     }
     let edge = leftmost_edge(camera);
+    if axis.is_some_and(|axis| axis.deleted) {
+        return;
+    }
     nodes.push(path_node(
         format!("{id_prefix}-axes"),
         format!(
@@ -942,7 +1002,7 @@ fn walls(plot: &Plot, axis: Option<&ChartAxis>, id_prefix: &str, nodes: &mut Vec
             camera.line(&[[edge.0, 0.0, edge.1], [edge.0, height, edge.1]]),
         ),
         Paint::None,
-        thin(axes::AXIS_COLOR, 0.5),
+        axis_look.map_or_else(|| thin(axes::AXIS_COLOR, 0.5), |look| look.line.clone()),
         "chart-axis",
     ));
 }

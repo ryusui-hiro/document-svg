@@ -1779,7 +1779,7 @@ fn finish_object(
             };
             let chart = parse_chart(
                 &chart_xml,
-                &ChartTheme::of(context.shape_theme, true),
+                &ChartTheme::of(context.shape_theme, true, 10.0),
                 context.max_events,
             )?;
             warnings.extend(chart.warning());

@@ -3,10 +3,12 @@
 //! Office keeps.
 
 use super::axes::{Scale, find_axis, scale_for, tick_text};
-use super::frame::{Room, point_shape, series_line, series_mark, varied};
-use super::look::{AxisLook, ChartLook, Crossing, Font, Gaps, LabelSide, Shape, Tick, Words};
+use super::frame::{Room, point_shape, series_key, series_line, series_mark, varied};
+use super::look::{
+    AxisLook, ChartLook, Crossing, Font, Gaps, LabelSide, Shape, TableLook, Tick, Words,
+};
 use super::marks::{
-    Box4, LabelSettings, Toward, formatted, is_drawn, paint_over, push_box, text, words_node,
+    Box4, Key, LabelSettings, Toward, formatted, is_drawn, paint_over, push_box, text, words_node,
     wrapped,
 };
 use super::{
@@ -177,6 +179,15 @@ struct Names {
     /// Degrees clockwise.
     turn: f64,
     thickness: f64,
+}
+
+/// The names of the categories: those of the first series that has any.
+pub(super) fn names(chart: &ChartData) -> Option<&[Option<String>]> {
+    chart
+        .series
+        .iter()
+        .map(|series| series.categories.as_slice())
+        .find(|names| names.iter().any(Option::is_some))
 }
 
 fn group_of(chart: &ChartData, index: usize) -> &ChartGroup {
@@ -499,10 +510,14 @@ impl<'a> Canvas<'a> {
         };
         let look = pair.across.map(|(_, look)| look);
         if let Some(look) = look
-            && look.dates
             && let Some(series) = members().find(|series| {
                 series.category_values.iter().any(Option::is_some)
-                    && series.category_values.len() >= count.min(1)
+                    && (look.dates
+                        || look.automatic
+                            && series
+                                .category_format
+                                .as_deref()
+                                .is_some_and(super::super::xlsx::is_excel_datetime_format))
             })
             && self.date_slots(pair, look, series.category_values.as_slice(), &mut slots)
         {
@@ -804,6 +819,8 @@ struct Drawn<'a> {
     pair: usize,
     /// How far the first and the last label reach past the ends.
     ends: f64,
+    /// How far from the edge turned names keep the plot.
+    reach: f64,
 }
 
 impl Drawn<'_> {
@@ -889,10 +906,20 @@ pub(super) fn render(
             percent: false,
         });
     }
-    let slots = pairs
-        .iter()
-        .map(|pair| canvas.slots(pair, &values))
-        .collect::<Vec<_>>();
+    let mut slots = Vec::<Slots>::new();
+    for (index, pair) in pairs.iter().enumerate() {
+        // Without a category axis of its own a pair takes that of the first.
+        let shared = index > 0 && pair.across.is_none_or(|(axis, _)| axis.deleted);
+        let one = if shared {
+            Slots {
+                on_edges: slots[0].on_edges,
+                ..slots[0].clone()
+            }
+        } else {
+            canvas.slots(pair, &values)
+        };
+        slots.push(one);
+    }
 
     // The room of the labels hangs on the scales, and they on the plot.
     let mut plot = [
@@ -961,6 +988,12 @@ pub(super) fn render(
             if let Some((axis, axis_look)) = pair.across {
                 let level = !horizontal;
                 let names = match &across {
+                    // The table under the plot has them.
+                    Across::Slots(_) if look.table.is_some() && !horizontal => Names {
+                        lines: Vec::new(),
+                        turn: 0.0,
+                        thickness: 0.0,
+                    },
                     Across::Slots(slots) => {
                         canvas.names(slots, axis_look, slots.slot() * across_length)
                     }
@@ -972,6 +1005,24 @@ pub(super) fn render(
                     Across::Numbers(_) => half_of_last(&names, &axis_look.font),
                     Across::Slots(_) => 0.0,
                 };
+                // A turned name reaches to the left of its category.
+                let reach = match &across {
+                    Across::Slots(slots) if names.turn < 0.0 && names.turn > -89.0 => {
+                        names
+                            .lines
+                            .iter()
+                            .take(3)
+                            .map(|(at, lines)| {
+                                let cos = names.turn.to_radians().cos();
+                                LABEL_EDGE
+                                    + axis_look.font.width(&lines[0]) * cos
+                                    + 0.3 * axis_look.font.line(&lines[0])
+                                    - slots.at(*at) * across_length
+                            })
+                            .fold(0.0, f64::max)
+                    }
+                    _ => 0.0,
+                };
                 drawn.push(Drawn {
                     axis,
                     look: axis_look,
@@ -981,6 +1032,7 @@ pub(super) fn render(
                     across: true,
                     pair: index,
                     ends,
+                    reach,
                 });
             }
             if let Some((axis, axis_look)) = pair.up {
@@ -999,11 +1051,25 @@ pub(super) fn render(
                     across: false,
                     pair: index,
                     ends,
+                    reach: 0.0,
                 });
             }
             rulers.push((across, up));
         }
-        let next = plot_area(look, frame, room, &drawn);
+        let mut next = plot_area(look, frame, room, &drawn);
+        if let Some(table) = look.table.as_ref().filter(|_| !horizontal) {
+            let (row, first) = table_size(chart, table);
+            let left = (room.left + first + PLOT_EDGE + 6.0).max(next[0]);
+            let tall = row * (chart.series.len() + 1) as f64 + TABLE_EDGE;
+            if look.plot_place.is_none() {
+                next = [
+                    left,
+                    next[1],
+                    (next[0] + next[2] - left).max(4.0),
+                    (room.bottom - tall - next[1]).max(4.0),
+                ];
+            }
+        }
         let moved = (0..4)
             .map(|index| (next[index] - plot[index]).abs())
             .fold(0.0, f64::max);
@@ -1072,6 +1138,128 @@ pub(super) fn render(
     nodes.append(&mut labels);
     axis_labels(&drawn, &rulers, &screen, id_prefix, nodes);
     axis_titles(&drawn, frame, room, &screen, id_prefix, nodes);
+    if let (Some(table), Across::Slots(slots)) = (&look.table, &rulers[0].0) {
+        push_table(&canvas, table, slots, &screen, id_prefix, nodes);
+    }
+}
+
+/// What the cells of the table under a plot leave around their words.
+const CELL_SIDE: f64 = 2.0;
+const CELL_TALL: f64 = 3.4;
+/// From the edge of the chart to the table.
+const TABLE_EDGE: f64 = 5.0;
+
+/// How tall a row of the table is, and how wide its first column.
+fn table_size(chart: &ChartData, table: &TableLook) -> (f64, f64) {
+    let (widest, line) = chart.series.iter().fold((0.0_f64, 0.0_f64), |most, series| {
+        (
+            most.0.max(table.font.width(&series.name)),
+            most.1.max(table.font.line(&series.name)),
+        )
+    });
+    let key = if table.keys { table.font.size * 2.0 } else { 0.0 };
+    (line + CELL_TALL, widest + CELL_SIDE * 2.0 + key)
+}
+
+/// The figures of the series under their categories.
+fn push_table(
+    canvas: &Canvas<'_>,
+    table: &TableLook,
+    slots: &Slots,
+    screen: &Screen,
+    id_prefix: &str,
+    nodes: &mut Vec<Node>,
+) {
+    let chart = canvas.chart;
+    let [x, y, width, height] = screen.plot;
+    let (row, first) = table_size(chart, table);
+    let (top, left) = (y + height, x - first);
+    let count = slots.count.max(1.0);
+    let rows = chart.series.len();
+    let bottom = top + row * (rows + 1) as f64;
+    let (up, _) = table.font.reach("0");
+    let middle = |index: usize| x + width * (index as f64 + 0.5) / count;
+    let mut d = Vec::new();
+    if table.across || table.outline {
+        for index in 1..=rows + 1 {
+            if table.across || index == 1 || index == rows + 1 {
+                let at = number(top + row * index as f64);
+                d.push(format!("M {} {at} H {}", number(left), number(x + width)));
+            }
+        }
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let columns = count as usize;
+    for index in 0..=columns {
+        if table.upright || (table.outline && (index == 0 || index == columns)) {
+            let at = number(x + width * index as f64 / count);
+            d.push(format!("M {at} {} V {}", number(top), number(bottom)));
+        }
+    }
+    if table.outline {
+        d.push(format!(
+            "M {} {} V {}",
+            number(left),
+            number(top + row),
+            number(bottom)
+        ));
+    }
+    if !d.is_empty() && is_drawn(&table.line) {
+        nodes.push(path_node(
+            format!("{id_prefix}-table"),
+            d.join(" "),
+            Paint::None,
+            table.line.clone(),
+            "chart-table",
+        ));
+    }
+    let baseline = |index: usize| top + row * index as f64 + up + 0.8;
+    for (index, _, name) in &slots.names {
+        if *index < columns {
+            nodes.push(text(
+                format!("{id_prefix}-category-{index}"),
+                (middle(*index), baseline(0)),
+                name.as_str(),
+                &table.font,
+                TextAnchor::Middle,
+                "chart-category-label",
+            ));
+        }
+    }
+    for (position, series) in chart.series.iter().enumerate() {
+        let at = baseline(position + 1);
+        let mut start = left + CELL_SIDE;
+        if table.keys {
+            series_key(chart, canvas.look, position).push(
+                format!("{id_prefix}-table-key-{position}"),
+                (start, at),
+                table.font.size,
+                table.font.size * if chart.kind == ChartKind::Line { 1.6 } else { 0.61 },
+                nodes,
+            );
+            start += table.font.size * 2.0;
+        }
+        nodes.push(text(
+            format!("{id_prefix}-table-name-{position}"),
+            (start, at),
+            series.name.as_str(),
+            &table.font,
+            TextAnchor::Start,
+            "chart-table-text",
+        ));
+        for (index, value) in series.values.iter().enumerate().take(columns) {
+            if let Some(value) = value {
+                nodes.push(text(
+                    format!("{id_prefix}-table-{position}-{index}"),
+                    (middle(index), at),
+                    formatted(*value, series.value_format.as_deref(), chart.date_1904),
+                    &table.font,
+                    TextAnchor::Middle,
+                    "chart-table-text",
+                ));
+            }
+        }
+    }
 }
 
 fn half_of_last(names: &Names, font: &Font) -> f64 {
@@ -1161,11 +1349,19 @@ fn plot_area(look: &ChartLook, frame: Box4, room: Room, drawn: &[Drawn<'_>]) -> 
     let top = room.top + taken(Side::Top, true).max(beyond(false));
     let bottom = room.bottom - taken(Side::Bottom, true).max(beyond(false));
     // The left end of a level axis needs less than what is there already.
-    let left = left.min(if taken(Side::Left, true) > 0.0 {
-        room.left + taken(Side::Left, true).max(PLOT_EDGE)
-    } else {
-        left
-    });
+    let left = left
+        .min(if taken(Side::Left, true) > 0.0 {
+            room.left + taken(Side::Left, true).max(PLOT_EDGE)
+        } else {
+            left
+        })
+        .max(
+            drawn
+                .iter()
+                .filter(|axis| axis.labelled())
+                .map(|axis| room.left + axis.reach)
+                .fold(room.left, f64::max),
+        );
     [left, top, (right - left).max(4.0), (bottom - top).max(4.0)]
 }
 
@@ -1660,6 +1856,12 @@ fn axis_titles(
     }
 }
 
+/// The settings of a series' labels, and the key that they may show.
+struct Labelled<'a> {
+    settings: LabelSettings<'a>,
+    key: Option<Key>,
+}
+
 /// Draws the series of the groups.
 struct Painter<'a> {
     canvas: &'a Canvas<'a>,
@@ -1668,7 +1870,7 @@ struct Painter<'a> {
 }
 
 impl<'a> Painter<'a> {
-    fn labels(&self, position: usize) -> LabelSettings<'a> {
+    fn labels(&self, position: usize) -> Labelled<'a> {
         let chart = self.canvas.chart;
         let look = self.canvas.look;
         let series = &chart.series[position];
@@ -1677,7 +1879,7 @@ impl<'a> Painter<'a> {
             .series
             .get(position)
             .and_then(|series| series.labels.as_ref());
-        LabelSettings {
+        let settings = LabelSettings {
             shown: if series.labels.set || own.is_some_and(|own| own.all_deleted) {
                 series.labels
             } else {
@@ -1690,7 +1892,15 @@ impl<'a> Painter<'a> {
             }),
             font: &look.font,
             value_format: series.value_format.as_deref(),
+            names: names(chart),
             date_1904: chart.date_1904,
+        };
+        Labelled {
+            key: settings
+                .look
+                .is_some_and(|look| look.legend_key)
+                .then(|| series_key(chart, look, position)),
+            settings,
         }
     }
 
@@ -1770,7 +1980,10 @@ impl<'a> Painter<'a> {
                             Some(Paint::Solid { color, .. }) => color.clone(),
                             _ => "#000000".into(),
                         };
-                        shape.fill = Some(Paint::solid("#FFFFFF"));
+                        shape.fill = look.series[position]
+                            .inverted
+                            .clone()
+                            .or_else(|| Some(Paint::solid("#FFFFFF")));
                         shape
                             .line
                             .get_or_insert_with(|| super::look::plain_stroke(&line, 0.75));
@@ -1784,7 +1997,7 @@ impl<'a> Painter<'a> {
                     "chart-bar",
                 ));
                 tops.push((order, point, self.screen.point(centre, up.held(*top)), bar));
-                if let Some(label) = settings.label(&chart.series[position], point, value, None) {
+                if let Some(label) = settings.settings.label(&chart.series[position], point, value, None) {
                     let place = label
                         .position
                         .unwrap_or(if stacked { "ctr" } else { "outEnd" });
@@ -1818,6 +2031,7 @@ impl<'a> Painter<'a> {
                         toward,
                         0.0,
                         self.canvas.frame,
+                        settings.key.as_ref(),
                         labels,
                     );
                 }
@@ -1926,13 +2140,14 @@ impl<'a> Painter<'a> {
                     .flatten()
                     .unwrap_or(0.0);
                 let _ = middle;
-                if let Some(label) = settings.label(&chart.series[position], point, value, None) {
+                if let Some(label) = settings.settings.label(&chart.series[position], point, value, None) {
                     label.push(
                         &format!("{prefix}-label-{position}-{point}"),
                         (*x, (y + base) / 2.0),
                         Toward::Middle,
                         0.0,
                         self.canvas.frame,
+                        settings.key.as_ref(),
                         labels,
                     );
                 }
@@ -2041,7 +2256,7 @@ impl<'a> Painter<'a> {
             let push_label = |point: usize, reach: f64, standard: Toward, labels: &mut Vec<Node>| {
                 let Some(at) = points[point] else { return };
                 let value = data.values.get(point).copied().flatten().unwrap_or(0.0);
-                if let Some(label) = settings.label(data, point, value, None) {
+                if let Some(label) = settings.settings.label(data, point, value, None) {
                     let toward = match label.position {
                         Some("t") => Toward::Up,
                         Some("b") => Toward::Down,
@@ -2056,6 +2271,7 @@ impl<'a> Painter<'a> {
                         toward,
                         reach,
                         self.canvas.frame,
+                        settings.key.as_ref(),
                         labels,
                     );
                 }

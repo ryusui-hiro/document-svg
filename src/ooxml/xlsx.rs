@@ -2722,7 +2722,7 @@ fn format_decimal_number(value: f64, decimals: usize, grouping: bool) -> String 
     formatted
 }
 
-fn is_excel_datetime_format(format_code: &str) -> bool {
+pub(super) fn is_excel_datetime_format(format_code: &str) -> bool {
     let mut probe = String::new();
     let mut quoted = false;
     let mut bracketed = false;
