@@ -226,6 +226,11 @@ impl Glyphs {
         self.list.is_empty()
     }
 
+    /// Whether there are only spaces, if anything.
+    pub(super) fn is_without_text(&self) -> bool {
+        self.list.iter().all(|glyph| glyph.character == ' ')
+    }
+
     /// Tells that the first run is the number of the paragraph, which stands
     /// a share of its width left of the indent.
     pub(super) fn set_label(&mut self, share: f64) {

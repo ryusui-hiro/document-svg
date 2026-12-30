@@ -1756,7 +1756,14 @@ impl Layout<'_> {
     /// The gaps between floating objects that a line `height` tall at `y`
     /// goes on through, from left to right, and the `y` at which there are
     /// any.
-    fn free_spans(&self, y: f64, height: f64, (left, width): (f64, f64)) -> (f64, Vec<(f64, f64)>) {
+    /// A line `without_text` stands in a narrower one.
+    fn free_spans(
+        &self,
+        y: f64,
+        height: f64,
+        (left, width): (f64, f64),
+        without_text: bool,
+    ) -> (f64, Vec<(f64, f64)>) {
         let mut y = y;
         for _ in 0..64 {
             let near = self.exclusions.iter().filter(|exclusion| {
@@ -1798,7 +1805,7 @@ impl Layout<'_> {
             if next.is_infinite() {
                 return (y, vec![(left, width)]);
             }
-            let narrowest = if tables {
+            let narrowest = if tables || without_text {
                 NARROWEST_GAP / 4.0
             } else {
                 NARROWEST_GAP
@@ -1930,7 +1937,12 @@ impl Layout<'_> {
                 .unwrap_or(0.0);
             let own = self.exclusions.split_off(others.min(self.exclusions.len()));
             let free = self
-                .free_spans(self.y, first_height + after, self.text_span(style))
+                .free_spans(
+                    self.y,
+                    first_height + after,
+                    self.text_span(style),
+                    glyphs.is_without_text(),
+                )
                 .0;
             self.exclusions.extend(own);
             if free > self.y + 0.01 {
@@ -1954,7 +1966,9 @@ impl Layout<'_> {
         if blank {
             self.used |= self.region.kind == Kind::Body;
             let (height, ascent) = self.blank_line(paragraph);
-            self.y = self.free_spans(self.y, height, self.text_span(style)).0;
+            self.y = self
+                .free_spans(self.y, height, self.text_span(style), true)
+                .0;
             let top = self.y;
             self.number_line(style, 0.0, top + ascent);
             let bottom = self.bottom();
@@ -2107,7 +2121,7 @@ impl Layout<'_> {
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
             if !self.exclusions.is_empty() {
-                let (free_y, spans) = self.free_spans(y, size.0, span);
+                let (free_y, spans) = self.free_spans(y, size.0, span, glyphs.is_without_text());
                 if free_y != y || spans[0] != span {
                     top = free_y;
                     // The text goes on past an object on the same line. The
