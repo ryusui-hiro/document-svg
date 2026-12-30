@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use super::EMU_PER_POINT;
-use super::model::{Anchor, Position, Side, Wrap};
+use super::model::{Anchor, Position, Rule, Side, Wrap};
+use crate::ir::TextAnchor;
 use crate::ooxml::element::Element;
 
 /// The preset shape of each `_x0000_tNNN` shape type.
@@ -130,6 +131,7 @@ pub(super) struct ShapeTypes(HashMap<String, Element>);
 
 /// A VML drawing as DrawingML with its top left corner at (0, 0).
 pub(super) struct VmlDrawing {
+    pub(super) rule: Option<Rule>,
     pub(super) xml: String,
     pub(super) width: f64,
     pub(super) height: f64,
@@ -179,6 +181,7 @@ impl ShapeTypes {
         );
         xml.push_str("</docsvg>");
         Some(VmlDrawing {
+            rule: rule(shape, &place),
             xml,
             width: place.width,
             height: place.height,
@@ -451,6 +454,37 @@ impl ShapeTypes {
             end("endarrow", "tailEnd").unwrap_or_default(),
         )
     }
+}
+
+/// Reads a horizontal line.
+fn rule(shape: &Element, place: &Place) -> Option<Rule> {
+    let own = |name: &str| {
+        shape
+            .attribute(&format!("o:{name}"))
+            .or_else(|| shape.attribute(name))
+    };
+    own("hr").filter(|value| is_true(value))?;
+    let share = own("hrpct")
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|share| (0.0..=1_000.0).contains(share));
+    Some(Rule {
+        length: match share {
+            Some(share) if share > 0.0 => Ok(share / 1_000.0),
+            _ if place.width > 0.0 => Err(place.width),
+            _ => Ok(1.0),
+        },
+        thickness: place.height.clamp(0.25, 100.0),
+        align: match own("hralign") {
+            Some("left") => TextAnchor::Start,
+            Some("right") => TextAnchor::End,
+            _ => TextAnchor::Middle,
+        },
+        color: shape
+            .attribute("fillcolor")
+            .and_then(color_value)
+            .unwrap_or_else(|| "#A0A0A0".into()),
+        shaded: !own("hrnoshade").is_some_and(is_true),
+    })
 }
 
 fn is_shape(element: &Element) -> bool {

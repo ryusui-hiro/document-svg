@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::model::{COLUMN_BREAK, LineSpacing, OBJECT, Object, PAGE_BREAK};
+use super::model::{COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK};
 use super::run::{Measure, Ruby, RubyAlign, Run};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
@@ -512,6 +512,18 @@ impl Glyphs {
                 std::mem::replace(&mut last, key) != key
             })
             .map(|glyph| (&self.runs[glyph.run], glyph.character))
+    }
+
+    /// The horizontal line that stands on a line.
+    pub(super) fn rule_on<'a>(&self, line: &Line, objects: &'a [Object]) -> Option<&'a Object> {
+        self.list[line.range.clone()]
+            .iter()
+            .filter_map(|glyph| self.runs[glyph.run].object)
+            .find_map(|(index, _)| {
+                objects
+                    .get(index)
+                    .filter(|object| matches!(object.content, Content::Rule(_)))
+            })
     }
 
     /// The run at a place in the text, for the height of an empty line.

@@ -364,7 +364,24 @@ pub(super) enum Content {
     /// Drawn from its cached values.
     Chart(Box<crate::ooxml::chart::ChartData>),
     Drawing(Box<Drawing>),
+    Rule(Rule),
 }
+
+/// Word's horizontal line, a `<v:rect o:hr="t">`: it stands on a line of its
+/// own, whatever is written beside it.
+#[derive(Clone, Debug)]
+pub(super) struct Rule {
+    /// `o:hrpct`: how much of the text's width it takes, or its own width.
+    pub(super) length: Result<f64, f64>,
+    pub(super) thickness: f64,
+    pub(super) align: TextAnchor,
+    pub(super) color: String,
+    /// Without `o:hrnoshade` its lower edges are lighter.
+    pub(super) shaded: bool,
+}
+
+/// Wider than any line, so that nothing stands beside a rule.
+pub(super) const RULE_WIDTH: f64 = 1e7;
 
 /// Shapes, drawn with the object's top left corner at (0, 0). The text of
 /// `boxes` goes where [`crate::ooxml::pptx::embedded::TextBoxPlace`] nodes

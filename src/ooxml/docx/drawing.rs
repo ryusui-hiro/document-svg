@@ -9,8 +9,11 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::EMU_PER_POINT;
-use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, Side, TextBox, Wrap};
+use super::model::{
+    Anchor, Content, Drawing, Object, Paragraph, Position, RULE_WIDTH, Side, TextBox, Wrap,
+};
 use super::parse::Parser;
+use super::run::Run;
 use crate::error::Result;
 use crate::ir::{Matrix, Node, compose};
 use crate::ooxml::element::Element;
@@ -51,6 +54,21 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
                 "pict" | "object" => {
                     for drawing in self.shape_types.read(element) {
+                        if let Some(rule) = drawing.rule {
+                            let mut normal = Run::normal(self.styles);
+                            normal.settle(self.theme);
+                            // The line is as high as one of the document's
+                            // usual text.
+                            let object = Object {
+                                content: Content::Rule(rule),
+                                width: RULE_WIDTH,
+                                height: normal.line_height(false).0,
+                                effects: [0.0; 2],
+                                alt_text: drawing.alt_text,
+                            };
+                            in_text += put(paragraph, Place::InText, object);
+                            continue;
+                        }
                         let size = (drawing.width, drawing.height);
                         let Some(content) =
                             self.shapes(drawing.xml.as_bytes(), size, (0.0, 0.0), &mut boxes)?

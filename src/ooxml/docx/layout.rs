@@ -6,7 +6,7 @@ use std::ops::Range;
 use super::drawing::shift_node;
 use super::model::{
     Anchor, Block, BorderKind, BorderLine, COLUMN_BREAK, Content, DocumentModel, Drawing,
-    LineRestart, LineSpacing, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Side,
+    LineRestart, LineSpacing, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Rule, Side,
     StoryReferences, TextFlow, Wrap,
 };
 use super::references::StyleTexts;
@@ -1595,6 +1595,14 @@ impl Layout<'_> {
             LineSpacing::Multiple(multiple) => text * (multiple - 1.0).max(0.0),
             _ => 0.0,
         };
+        if object > 0.0
+            && let Some(rule) = glyphs.rule_on(line, &paragraph.objects)
+            && !matches!(spacing, LineSpacing::Exact(_))
+        {
+            // Nothing else counts where a horizontal line stands.
+            let extra = extra(rule.height);
+            return (rule.height + extra, rule.height, extra);
+        }
         if above + below <= 0.0 {
             let run = glyphs.run_at(line).unwrap_or(&paragraph.mark);
             let (height, ascent) = run.line_height(false);
@@ -2768,6 +2776,50 @@ impl Layout<'_> {
         )
     }
 
+    /// Draws a horizontal line on the line whose baseline is at `y`.
+    fn horizontal_line(&mut self, rule: &Rule, y: f64) {
+        let (left, room) = (self.region.left, self.region.width);
+        let whole = if self.region.kind == Kind::Body {
+            room
+        } else {
+            // Word measures it by the page's text even in a cell.
+            self.setup.text_width()
+        };
+        let width = match rule.length {
+            Ok(share) => whole * share,
+            Err(width) => width,
+        };
+        let spare = (room - width).max(0.0);
+        let x = left
+            + match rule.align {
+                TextAnchor::Start => 0.0,
+                TextAnchor::Middle => spare / 2.0,
+                TextAnchor::End => spare,
+            };
+        let top = y - 2.6 - rule.thickness;
+        let mut parts = vec![([x, top, width, rule.thickness], rule.color.clone())];
+        if rule.shaded {
+            let edge = 0.24f64.min(rule.thickness / 2.0);
+            let light = "#E3E3E3".to_owned();
+            let bottom = top + rule.thickness - edge;
+            parts.push(([x, bottom, width, edge], light.clone()));
+            parts.push(([x + width - edge, top, edge, rule.thickness], light));
+        }
+        for ([x, y, width, height], color) in parts {
+            let id = self.next_id();
+            self.push(Node::Path {
+                id: format!("docx-rule-{id}"),
+                d: rectangle(x, y, width, height),
+                fill_rule: "nonzero".into(),
+                fill: Paint::solid(color),
+                stroke: Stroke::default(),
+                transform: IDENTITY,
+                clip_id: None,
+                meta: decoration("horizontal-rule"),
+            });
+        }
+    }
+
     /// Draws an object with its top left corner at (`x`, `y`).
     fn object(&mut self, object: &Object, x: f64, y: f64, anchor: Option<&Anchor>) {
         let vertical = self.physical.vertical()
@@ -2819,6 +2871,7 @@ impl Layout<'_> {
                 });
             }
             Content::Drawing(drawing) => self.drawing(drawing, &object.alt_text, x, y),
+            Content::Rule(rule) => self.horizontal_line(rule, y + object.height),
         }
         if vertical {
             self.keep_upright(start);
@@ -3138,7 +3191,9 @@ impl Layout<'_> {
             } else {
                 0.0
             };
-            widest = widest.max(indents + indent + runs_width(&glyphs.runs(&line)));
+            if glyphs.rule_on(&line, &paragraph.objects).is_none() {
+                widest = widest.max(indents + indent + runs_width(&glyphs.runs(&line)));
+            }
             at = next;
             if line.end == LineEnd::Paragraph {
                 return widest;

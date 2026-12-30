@@ -390,12 +390,17 @@ impl Run {
         run
     }
 
-    /// The number of a line in the margin.
-    pub(super) fn line_number(styles: &Styles) -> Self {
-        let mut run = match styles.normal() {
+    /// The text of a paragraph that names no style.
+    pub(super) fn normal(styles: &Styles) -> Self {
+        match styles.normal() {
             Some(normal) => Self::of(styles, &styles.resolve_in(normal, None)),
             None => Self::of(styles, &ParagraphStyle::default()),
-        };
+        }
+    }
+
+    /// The number of a line in the margin.
+    pub(super) fn line_number(styles: &Styles) -> Self {
+        let mut run = Self::normal(styles);
         if let Some(id) = styles.id_of("line number") {
             run.apply_style(&styles.character(&id));
         }

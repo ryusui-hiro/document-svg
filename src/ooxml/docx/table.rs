@@ -359,10 +359,21 @@ impl Layout<'_> {
         };
         let longest = self.longest_column();
         let mut lengths = vec![Vec::new(); rows.len()];
+        let heights = rows
+            .iter()
+            .map(|row| row.row.height.is_some())
+            .collect::<Vec<_>>();
         for (index, row) in rows.iter_mut().enumerate() {
             for place in &mut row.cells {
                 let mut length = 0.0f64;
-                if place.rows > 0 && place.turned() {
+                let given = heights[index..]
+                    .iter()
+                    .take(place.rows.max(1))
+                    .all(|given| *given);
+                if place.rows > 0 && place.turned() && given {
+                    // Rows with a height of their own do not grow for lines
+                    // that run up or down: the text wraps in that height.
+                } else if place.rows > 0 && place.turned() {
                     // A vertical cell is as tall as its longest paragraph set
                     // in one column, up to the height of the page.
                     for block in &place.cell.blocks {
@@ -497,9 +508,40 @@ impl Layout<'_> {
             .iter()
             .map(|place| place.left + place.width)
             .fold(0.0, f64::max);
+        // How much of a merged block is on this page, and whether there is
+        // more of it on the next.
+        let bottom = self.bottom();
+        let block_of = |place: &Place<'_>| {
+            let mut block = height;
+            if place.rows != 1 {
+                let below = rows[index + 1..]
+                    .iter()
+                    .take_while(|row| {
+                        row.cells
+                            .iter()
+                            .any(|cell| cell.column == place.column && cell.rows == 0)
+                    })
+                    .map(|row| row.height);
+                for row_height in below {
+                    if y + block + row_height > bottom + 0.05 {
+                        return (block, true);
+                    }
+                    block += row_height;
+                }
+            }
+            (block, false)
+        };
+        let goes_on = index.checked_sub(1).is_some_and(|above| {
+            self.drawn_row
+                .is_some_and(|(drawn, end)| drawn == above && (end - y).abs() < 0.01)
+        });
         for place in &row.cells {
             let id = self.next_id();
             let source_id = format!("R{}C{}", index + 1, place.column + 1);
+            // The top cell of a merged block has painted all of it, and its
+            // text stands there.
+            let covered = place.rows == 0 && goes_on;
+            let tall = if covered { height } else { block_of(place).0 };
             // A fill reaches a quarter point into the next cell and row,
             // which paint over it, so anti-aliasing leaves no light seam
             // between two shaded cells.
@@ -513,10 +555,14 @@ impl Layout<'_> {
                     x0 + place.left,
                     y,
                     place.width + over(place.left + place.width < end - 0.01),
-                    height + over(index + 1 < rows.len()),
+                    tall + over(index + 1 < rows.len()),
                 ),
                 fill_rule: "nonzero".into(),
-                fill: place.fill.as_deref().map_or(Paint::None, Paint::solid),
+                fill: place
+                    .fill
+                    .as_deref()
+                    .filter(|_| !covered)
+                    .map_or(Paint::None, Paint::solid),
                 stroke: Stroke::default(),
                 transform: IDENTITY,
                 clip_id: None,
@@ -606,27 +652,8 @@ impl Layout<'_> {
                 };
                 text = rest;
             }
-            // How much of a merged block is on this page.
-            let mut block = height;
-            let mut remaining = 0usize;
-            if place.rows != 1 {
-                let below = rows[index + 1..]
-                    .iter()
-                    .take_while(|row| {
-                        row.cells
-                            .iter()
-                            .any(|cell| cell.column == place.column && cell.rows == 0)
-                    })
-                    .map(|row| row.height);
-                for row_height in below {
-                    if y + block + row_height > self.bottom() + 0.05 {
-                        remaining += 1;
-                        break;
-                    }
-                    block += row_height;
-                }
-            }
-            if remaining > 0 && !place.turned() {
+            let (block, goes_on) = block_of(place);
+            if goes_on && !place.turned() {
                 let (first, second) = text.split((block - place.padding()).max(0.0));
                 if let Some(second) = second {
                     carried.insert(place.column, second);
