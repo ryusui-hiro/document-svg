@@ -183,6 +183,8 @@ pub(super) struct Look {
     pub(super) spacing: Option<f64>,
     /// `<w:w>`: the width of the characters, 1 for as they are.
     pub(super) scale: Option<f64>,
+    /// `<w:kern>`: the font size from which on kerning is on; none at 0.
+    pub(super) kerning: Option<f64>,
     /// `<w:position>`: how far the text is raised, in points.
     pub(super) raised: Option<f64>,
     /// `<w:smallCaps>`: lower-case letters print as smaller capitals.
@@ -211,7 +213,7 @@ impl Look {
         inherit!(
             highlight, shading, border, emphasis, spacing, scale, raised, fit
         );
-        inherit!(small_capitals);
+        inherit!(small_capitals, kerning);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
@@ -269,6 +271,7 @@ impl Look {
                 self.fit =
                     (width > 0.0).then(|| (width, attribute(start, b"id").unwrap_or_default()));
             }
+            "kern" => self.kerning = Some(parse_f64(attribute(start, b"val"), 0.0) / 2.0),
             "position" => {
                 self.raised =
                     Some((parse_f64(attribute(start, b"val"), 0.0) / 2.0).clamp(-1_584.0, 1_584.0));
@@ -686,6 +689,8 @@ impl Run {
             scale: self.look.scale.unwrap_or(1.0),
             spacing: self.look.spacing.unwrap_or(0.0),
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
+            kerned: (self.look.kerning)
+                .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
         }
     }
 
@@ -777,6 +782,7 @@ pub(super) struct Measure {
     scale: f64,
     spacing: f64,
     prefers_east_asian: bool,
+    kerned: bool,
 }
 
 impl Measure {
@@ -791,6 +797,15 @@ impl Measure {
             0.0
         } else {
             (natural + self.spacing).max(0.0)
+        }
+    }
+
+    /// What kerning adds between two characters.
+    pub(super) fn between(&self, first: char, second: char) -> f64 {
+        if self.kerned {
+            self.size * self.scale * self.metrics.kerning(first, second)
+        } else {
+            0.0
         }
     }
 

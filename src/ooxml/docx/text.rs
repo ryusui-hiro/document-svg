@@ -129,7 +129,13 @@ impl Glyphs {
             let measure = run.measure();
             let mut index = result.runs.len();
             result.runs.push(run.with_text(""));
+            let mut before = None;
             for character in run.text.chars() {
+                if let Some(before) = before.replace(character)
+                    && let Some(glyph) = result.list.last_mut()
+                {
+                    glyph.width += measure.between(before, character);
+                }
                 if character == OBJECT {
                     let mut holder = run.with_text("");
                     let width = objects.get(object).map_or(0.0, Object::line_width);
@@ -787,6 +793,9 @@ fn character_widths(run: &Run) -> Vec<f64> {
             }
         })
         .collect::<Vec<_>>();
+    for (index, (first, second)) in run.text.chars().zip(run.text.chars().skip(1)).enumerate() {
+        widths[index] += measure.between(first, second);
+    }
     if run.apart != (false, false) {
         let mut before = None;
         for (index, after) in run.text.chars().enumerate() {
@@ -857,7 +866,7 @@ fn next_tab_stop(
     hanging: Option<f64>,
     default_tab: f64,
 ) -> (f64, TabKind, TabLeader) {
-    const EPSILON: f64 = 0.5;
+    const EPSILON: f64 = 0.1;
     let custom = stops.iter().filter(|stop| stop.kind != TabKind::Clear);
     let mut best = custom
         .clone()

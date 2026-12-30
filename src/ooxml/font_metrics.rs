@@ -17,6 +17,9 @@ use super::text_advance_factor;
 /// The widths, one face a line; the file says how it is written.
 const WIDTHS: &str = include_str!("font_widths.txt");
 
+/// The pairs of characters that kerning moves, one face a line.
+const KERNING: &str = include_str!("font_kerning.txt");
+
 /// A kana that no table lists, as a share of the font size, in a font that
 /// sets them at their own widths.
 const OTHER_PROPORTIONAL: f64 = 0.85;
@@ -30,6 +33,8 @@ struct Face {
     /// The ascent, the descent and the external leading of a line.
     line: (f64, f64, f64),
     units: f64,
+    /// How much closer or further apart kerning sets a pair.
+    pairs: HashMap<(char, char), f64>,
 }
 
 /// The faces of one font: regular, bold, italic and bold italic.
@@ -75,6 +80,7 @@ impl Face {
                 .collect(),
             line: (next(), next(), next()),
             units,
+            pairs: HashMap::new(),
         }
     }
 
@@ -128,6 +134,28 @@ static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
         }
         let style = "rbiz".find(style).unwrap_or(0);
         fonts.families[family].faces[style] = Some(face);
+    }
+    for entry in KERNING.lines().filter(|line| !line.starts_with('#')) {
+        let mut fields = entry.splitn(3, '|');
+        let mut next = || fields.next().unwrap_or_default();
+        let (name, styles, list) = (next(), next(), next());
+        let Some(&family) = fonts.names.get(name) else {
+            continue;
+        };
+        let pairs = list
+            .split(' ')
+            .filter_map(|pair| {
+                let mut rest = pair.chars();
+                let (first, second) = (rest.next()?, rest.next()?);
+                let change = rest.as_str().parse::<f64>().ok()?;
+                Some(((first, second), change / 2_048.0))
+            })
+            .collect::<HashMap<_, _>>();
+        for style in styles.chars().filter_map(|style| "rbiz".find(style)) {
+            if let Some(face) = &mut fonts.families[family].faces[style] {
+                face.pairs.clone_from(&pairs);
+            }
+        }
     }
     fonts
 });
@@ -218,7 +246,7 @@ pub(crate) fn line_of(font_family: &str) -> (f64, f64) {
         "arialunicodems" => (1.742, 1.270),
         "wingdings" | "wingdings2" | "wingdings3" | "webdings" => (1.109, 0.899),
         _ if is_japanese(&name) || is_chinese_or_korean(&name) => (1.3, 1.009),
-        _ => (1.15, 0.905),
+        _ => (1.15, 0.938),
     }
 }
 
@@ -454,6 +482,18 @@ impl FontMetrics {
         };
         self.is_proportional()
             || matches!(self.latin, Some(Metrics::Known(family)) if letters_apart(family))
+    }
+
+    /// How much closer (below 0) or further apart kerning sets two characters
+    /// of the Latin font, as a share of the font size.
+    pub(crate) fn kerning(self, first: char, second: char) -> f64 {
+        match self.latin {
+            Some(Metrics::Known(family)) => {
+                let face = family.face(self.bold, self.italic);
+                face.pairs.get(&(first, second)).copied().unwrap_or(0.0)
+            }
+            _ => 0.0,
+        }
     }
 
     /// The width of `text` at a font size of 1.

@@ -1950,6 +1950,20 @@ impl Layout<'_> {
             let number = (numbers > 0).then(|| runs[0].text.as_str());
             self.style_texts.note(paragraph, number.unwrap_or_default());
         }
+        // An object that is aligned with the paragraph takes it along to the
+        // next page where it does not fit on this one.
+        let aligned = |(anchor, object): &(Anchor, Object)| {
+            anchor.vertical.align.is_some()
+                && matches!(anchor.vertical.relative.as_str(), "paragraph" | "line")
+                && anchor.wrap != Wrap::None
+                && self.y + before + object.height > self.body.1
+                && object.height <= self.body.1 - self.body.0
+        };
+        if self.region.breaks && !self.at_page_top() && paragraph.floating.iter().any(aligned) {
+            self.next_column()?;
+            self.continued = false;
+            before = 0.0;
+        }
         let paragraph_top = self.y;
         self.y += before;
         // Its own floating objects do not push a paragraph down as a whole.

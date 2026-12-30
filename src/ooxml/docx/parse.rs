@@ -1059,6 +1059,14 @@ impl<R: Read + Seek> Parser<'_, R> {
             own.font_size = resolved.font_size;
             own.settle_indents(width, self.character_space);
             if let Some(id) = own.numbering_id.clone() {
+                let listed = |id: &String| id != "0";
+                let style = self.styles.resolve_in(&story.style_id, None);
+                if !listed(&id) && style.numbering_id.as_ref().is_some_and(listed) {
+                    // Taken off its style's list, it loses the indents too.
+                    resolved.left_indent = own.left_indent;
+                    resolved.first_line_indent = own.first_line_indent;
+                    resolved.below_list = [None, None];
+                }
                 finished.numbering_id = id;
                 finished.numbering_level = own.numbering_level.unwrap_or(0);
             } else if let Some(id) = resolved.numbering_id.clone() {
