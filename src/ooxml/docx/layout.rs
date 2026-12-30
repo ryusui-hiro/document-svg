@@ -1910,6 +1910,8 @@ impl Layout<'_> {
     fn paragraph(&mut self, paragraph: &Paragraph, last: bool) -> Result<()> {
         if self.region.breaks && paragraph.page_break_before && self.used {
             self.next_page()?;
+            // Up to Word 2010, the space before it stayed.
+            self.continued = self.settings.compatibility_mode >= 15;
         }
         let style = &paragraph.style;
         let runs = self.numbered_runs(paragraph);
@@ -2071,7 +2073,7 @@ impl Layout<'_> {
             if self.region.breaks && self.at_top() {
                 // It ended in a page break, and its mark stayed there. The
                 // next one starts at the top as if the text ran on to it.
-                self.continued = true;
+                self.continued = self.settings.compatibility_mode >= 15;
                 return Ok(());
             }
         }
@@ -2307,6 +2309,7 @@ impl Layout<'_> {
                 start: None,
                 span: (0.0, x),
                 origin: 0.0,
+                margin: x,
                 stops: &[],
                 hanging: None,
                 default_tab: self.settings.default_tab,
@@ -2370,6 +2373,7 @@ impl Layout<'_> {
                 start: (!style.right_to_left()).then_some(left + first_indent + back),
                 span: (start, start + width),
                 origin: self.region.left,
+                margin: self.region.left + self.region.width,
                 stops: &style.tabs,
                 // A hanging indent is also a tab stop for the first line,
                 // which is how a list number's tab reaches the text column.

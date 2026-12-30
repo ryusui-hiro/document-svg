@@ -71,6 +71,9 @@ pub(super) struct LineRoom<'a> {
     pub(super) width: f64,
     /// Where the line starts, from where tab stops are measured.
     pub(super) start: f64,
+    /// The right margin, from there too. No tab leads past it to a stop that
+    /// the text ends at.
+    pub(super) margin: f64,
     /// The tab stops, the one of a hanging indent and the default step.
     /// `None` counts a tab as the width of a space.
     pub(super) tabs: Option<(&'a [TabStop], Option<f64>, f64)>,
@@ -89,6 +92,7 @@ impl LineRoom<'_> {
         Self {
             width,
             start: 0.0,
+            margin: width,
             tabs: None,
             hangs: false,
             narrows: false,
@@ -452,7 +456,13 @@ impl Glyphs {
                 let Some((stops, hanging, step)) = room.tabs else {
                     return (self.list[index].width, None);
                 };
-                let (stop, kind, _) = next_tab_stop(room.start + cursor, 0.0, stops, hanging, step);
+                let (stop, kind, _) = next_tab_stop(
+                    room.start + cursor,
+                    (0.0, room.margin),
+                    stops,
+                    hanging,
+                    step,
+                );
                 (stop - room.start, kind)
             }
         };
@@ -858,10 +868,11 @@ fn split_runs_at_tabs(runs: Vec<Run>) -> Vec<(char, Vec<Run>)> {
 /// The first tab stop after `cursor`: a custom stop, the implicit stop a
 /// hanging indent gives the first line, or the next default stop past the
 /// last custom one. Positions are absolute; `origin` is where `w:pos` and
-/// the default stops are measured from.
+/// the default stops are measured from; `margin`
+/// is where the text ends on the right.
 fn next_tab_stop(
     cursor: f64,
-    origin: f64,
+    (origin, margin): (f64, f64),
     stops: &[TabStop],
     hanging: Option<f64>,
     default_tab: f64,
@@ -881,8 +892,13 @@ fn next_tab_stop(
     {
         best = Some((hanging, TabKind::Left, TabLeader::None));
     }
-    if let Some(best) = best {
-        return best;
+    if let Some((stop, kind, leader)) = best {
+        let stop = if kind == TabKind::Right {
+            stop.min(margin)
+        } else {
+            stop
+        };
+        return (stop, kind, leader);
     }
     let last_custom = custom
         .map(|stop| origin + stop.position)
@@ -919,6 +935,8 @@ pub(super) struct LinePlace<'a> {
     pub(super) span: (f64, f64),
     /// Where tab stops are measured from.
     pub(super) origin: f64,
+    /// The right margin.
+    pub(super) margin: f64,
     pub(super) stops: &'a [TabStop],
     pub(super) hanging: Option<f64>,
     pub(super) default_tab: f64,
@@ -978,7 +996,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             RIGHT_TAB => (place.span.1, TabKind::Right, TabLeader::None),
             _ => next_tab_stop(
                 cursor,
-                place.origin,
+                (place.origin, place.margin),
                 place.stops,
                 place.hanging,
                 place.default_tab,
@@ -1303,6 +1321,7 @@ pub(super) fn line_room<'a>(
     LineRoom {
         width: (width - indent).max(6.0),
         start: left + indent,
+        margin: left + width + style.right_indent.unwrap_or(0.0),
         tabs: (!style.right_to_left()).then_some((
             style.tabs.as_slice(),
             (indent < 0.0).then_some(left),
