@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-use super::run::{Fonts, Look};
+use super::run::{Fonts, Look, Stands};
 use super::{
     BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow, border_line,
     in_paragraph_mark, toggle_value, underline_value,
@@ -51,7 +51,7 @@ pub(super) struct ParagraphStyle {
     pub(super) frame: Option<Frame>,
     /// `<w:vanish>`: hidden text, which Word does not print.
     pub(super) hidden: Option<bool>,
-    /// `<w:caps>` or `<w:smallCaps>`: lower-case letters print as capitals.
+    /// `<w:caps>`: lower-case letters print as capitals.
     pub(super) caps: Option<bool>,
     /// `<w:bidi>`: a right-to-left paragraph, as in Arabic or Hebrew.
     bidi: Option<bool>,
@@ -94,6 +94,8 @@ pub(super) struct ParagraphStyle {
     pub(super) uncounted: Option<bool>,
     /// `<w:contextualSpacing>`: no space between paragraphs of one style.
     pub(super) contextual_spacing: Option<bool>,
+    /// `<w:textAlignment>`: how the characters of a line stand to each other.
+    pub(super) stands: Option<Stands>,
     /// `<w:autoSpaceDE>` and `<w:autoSpaceDN>`: whether kana and kanji stand
     /// apart from Latin letters, and from digits.
     pub(super) apart_from_letters: Option<bool>,
@@ -287,6 +289,7 @@ impl ParagraphStyle {
         inherit!(widow_control);
         inherit!(uncounted);
         inherit!(contextual_spacing);
+        inherit!(stands);
         inherit!(apart_from_letters);
         inherit!(apart_from_digits);
         self.borders.merge(&other.borders);
@@ -1337,7 +1340,7 @@ fn apply_text_property(
         "u" => style.underline = Some(underline_value(start)),
         "strike" | "dstrike" => style.strike = Some(toggle_value(start)),
         "vanish" => style.hidden = Some(toggle_value(start)),
-        "caps" | "smallCaps" => style.caps = Some(toggle_value(start)),
+        "caps" => style.caps = Some(toggle_value(start)),
         "vertAlign" => style.vertical_alignment = attribute(start, b"val"),
         "color" => {
             if let Some(value) = attribute(start, b"val") {
@@ -1527,6 +1530,14 @@ pub(super) fn apply_style_property(
         }
         "contextualSpacing" if stack.last().is_some_and(|item| item == "pPr") => {
             style.contextual_spacing = Some(toggle_value(start));
+        }
+        "textAlignment" if stack.last().is_some_and(|item| item == "pPr") => {
+            style.stands = Some(match attribute(start, b"val").as_deref() {
+                Some("top") => Stands::Top,
+                Some("center") => Stands::Center,
+                Some("bottom") => Stands::Bottom,
+                _ => Stands::Baseline,
+            });
         }
         "autoSpaceDE" => style.apart_from_letters = Some(toggle_value(start)),
         "autoSpaceDN" => style.apart_from_digits = Some(toggle_value(start)),

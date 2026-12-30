@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use super::model::{CLEAR_BREAK, COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH};
+use super::model::{
+    CLEAR_BREAK, COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH,
+};
 use super::run::{Measure, Ruby, RubyAlign, Run};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
@@ -130,7 +132,7 @@ impl Glyphs {
             for character in run.text.chars() {
                 if character == OBJECT {
                     let mut holder = run.with_text("");
-                    let width = objects.get(object).map_or(0.0, |object| object.width);
+                    let width = objects.get(object).map_or(0.0, Object::line_width);
                     holder.object = Some((object, width));
                     object += 1;
                     result.list.push(Glyph {
@@ -424,9 +426,7 @@ impl Glyphs {
         let following = || -> f64 {
             let count = self.list[index + 1..]
                 .iter()
-                .take_while(|glyph| {
-                    !is_tab(glyph.character) && break_of(glyph.character).is_none()
-                })
+                .take_while(|glyph| !is_tab(glyph.character) && break_of(glyph.character).is_none())
                 .count();
             self.width(index + 1..index + 1 + count)
         };

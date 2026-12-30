@@ -10,7 +10,7 @@ use super::model::{
     StoryReferences, TextFlow, Wrap,
 };
 use super::references::StyleTexts;
-use super::run::Run;
+use super::run::{Run, Stands};
 use super::styles::{
     Frame, Justified, Numbering, NumberingCounters, ParagraphStyle, TabLeader, format_list_number,
 };
@@ -183,6 +183,8 @@ pub(super) struct Buffer {
     /// Where the lowest drawing that hangs on the text ends, whether or not
     /// the text keeps clear of it.
     pub(super) reach: f64,
+    /// Whether it goes on over the page.
+    pub(super) broken: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -231,7 +233,9 @@ impl Buffer {
             notes: first.notes.split_off(cut.notes.min(first.notes.len())),
             height: first.height - start,
             reach: 0.0,
+            broken: false,
         };
+        first.broken = true;
         first.height = cut.bottom;
         for mark in &mut rest.marks {
             mark.top -= start;
@@ -534,6 +538,7 @@ impl Layout<'_> {
             notes: std::mem::replace(&mut self.pending_notes, notes),
             height: self.y.max(floor),
             reach: std::mem::replace(&mut self.reach, reach),
+            broken: false,
         };
         self.region = region;
         self.exclusions = exclusions;
@@ -1508,10 +1513,11 @@ impl Layout<'_> {
                     count if count <= 3 => count,
                     _ => 2,
                 };
-                height += lines.iter().take(count).map(|line| line.0).sum::<f64>()
-                    - lines[count - 1].1;
+                height +=
+                    lines.iter().take(count).map(|line| line.0).sum::<f64>() - lines[count - 1].1;
             } else {
-                height += lines.iter().map(|line| line.0).sum::<f64>() + paragraph.style.space_after.unwrap_or(0.0);
+                height += lines.iter().map(|line| line.0).sum::<f64>()
+                    + paragraph.style.space_after.unwrap_or(0.0);
             }
         }
         if self.y + height > self.bottom() && height < self.body.1 - self.body.0 {
@@ -1602,6 +1608,7 @@ impl Layout<'_> {
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let (mut above, mut below) = (0.0f64, 0.0f64);
         let mut object = 0.0f64;
+        let stands = stands(style);
         for (run, character) in glyphs.heights(line) {
             if let Some((index, _)) = run.object {
                 object = object.max(
@@ -1617,10 +1624,10 @@ impl Layout<'_> {
             if character == '\t' {
                 continue;
             }
-            let (height, ascent) = run.line_height(run.fonts.draws_east_asian(character));
+            let reach = run.reach(run.fonts.draws_east_asian(character), stands);
             let rise = run.ruby.as_ref().map_or(0.0, |ruby| ruby.rise());
-            above = above.max(ascent).max(rise);
-            below = below.max(height - ascent);
+            above = above.max(reach.0).max(rise);
+            below = below.max(reach.1);
         }
         // A multiple of the line spacing adds a share of the text's height, not
         // of the picture's.
@@ -1648,15 +1655,25 @@ impl Layout<'_> {
                 // A picture with a line to itself is as high as the line. Up
                 // to Word 2010, only the mark at the end of the paragraph
                 // counts as text there.
-                let extra = if line.end == LineEnd::Paragraph
-                    || self.settings.compatibility_mode >= 15
-                {
-                    extra(height)
-                } else {
-                    0.0
-                };
+                let extra =
+                    if line.end == LineEnd::Paragraph || self.settings.compatibility_mode >= 15 {
+                        extra(height)
+                    } else {
+                        0.0
+                    };
                 return (object + extra, object, extra);
             }
+        }
+        if stands != Stands::Baseline && object > 0.0 {
+            let lowered = stands.offset(object, 0.0);
+            let extra = extra(above + below);
+            let above = above.max(object - lowered);
+            let height = above + below.max(lowered);
+            let taller = match spacing {
+                LineSpacing::AtLeast(minimum) => (minimum - height).max(0.0),
+                _ => 0.0,
+            };
+            return (height + taller + extra, above + taller, extra);
         }
         if object > above {
             // A picture stands on the baseline, and the line grows with it.
@@ -1677,9 +1694,10 @@ impl Layout<'_> {
         let style = &paragraph.style;
         let mark = &paragraph.mark;
         let japanese = mark.fonts.east_asian.is_some() && self.setup.line_grid.is_some();
+        let (above, below) = mark.reach(japanese, stands(style));
         line_metrics(
             style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
-            mark.line_height(japanese),
+            (above + below, above),
             self.grid(style),
         )
     }
@@ -1729,7 +1747,11 @@ impl Layout<'_> {
             if next.is_infinite() {
                 return (y, vec![(left, width)]);
             }
-            let narrowest = if tables { NARROWEST_GAP / 4.0 } else { NARROWEST_GAP };
+            let narrowest = if tables {
+                NARROWEST_GAP / 4.0
+            } else {
+                NARROWEST_GAP
+            };
             gaps.retain(|(from, to)| to - from >= narrowest.min(width));
             if !gaps.is_empty() {
                 gaps.sort_by(|one, other| one.0.total_cmp(&other.0));
@@ -1761,7 +1783,6 @@ impl Layout<'_> {
         if self.region.breaks && paragraph.page_break_before && self.used {
             self.next_page()?;
         }
-        let paragraph = &*self.fitted(paragraph);
         let style = &paragraph.style;
         let runs = self.numbered_runs(paragraph);
         let numbers = runs.len() - paragraph.runs.len();
@@ -1903,26 +1924,6 @@ impl Layout<'_> {
         let end = if band.joined.1 { self.y } else { text_end };
         self.decorate(&band, end, true);
         Ok(())
-    }
-
-    /// The paragraph with pictures wider than its lines made to fit them.
-    fn fitted<'p>(&self, paragraph: &'p Paragraph) -> std::borrow::Cow<'p, Paragraph> {
-        let (_, width) = self.text_span(&paragraph.style);
-        let too_wide = |object: &Object| {
-            object.width > width + 0.5
-                && matches!(object.content, Content::Picture(_) | Content::Chart(_))
-        };
-        if !paragraph.objects.iter().any(too_wide) {
-            return std::borrow::Cow::Borrowed(paragraph);
-        }
-        let mut paragraph = paragraph.clone();
-        for object in &mut paragraph.objects {
-            if too_wide(object) {
-                object.height *= width / object.width;
-                object.width = width;
-            }
-        }
-        std::borrow::Cow::Owned(paragraph)
     }
 
     /// Lays out the lines of a paragraph, over as many pages as they take.
@@ -2273,6 +2274,7 @@ impl Layout<'_> {
         let y = top + ascent;
         let id_prefix = self.region.kind.id(self.page.number);
         let meta = self.region.kind.meta();
+        let stands = stands(style);
         for mut segment in segments.into_iter().flat_map(split_at_rubies) {
             if let Some((start, end, leader, paint)) = segment.leader.take() {
                 self.tab_leader(&id_prefix, &meta, (start, end, y), leader, paint);
@@ -2290,10 +2292,11 @@ impl Layout<'_> {
                 && let Some((index, _)) = run.object
             {
                 if let Some(object) = objects.get(index) {
+                    let lowered = stands.offset(object.height, 0.0);
                     self.object(
                         object,
-                        segment.x,
-                        y - object.height - object.effects[1],
+                        segment.x + object.effects[2],
+                        y + lowered - object.height - object.effects[1],
                         None,
                     );
                 }
@@ -2306,6 +2309,19 @@ impl Layout<'_> {
                 if run.automatic_color {
                     run.fill = Paint::solid(self.automatic_color(style, run));
                 }
+            }
+            let mut y = y;
+            if stands != Stands::Baseline {
+                let lowered = |run: &Run| {
+                    let first = run.text.chars().find(|character| *character != ' ');
+                    let japanese = first.is_some_and(|first| run.fonts.draws_east_asian(first));
+                    run.offset(japanese, stands)
+                };
+                let first = lowered(&segment.runs[0]);
+                for run in &mut segment.runs {
+                    run.baseline_shift += first - lowered(run);
+                }
+                y += first;
             }
             self.run_grounds(&segment, top, height);
             self.emphasis_marks(&segment, &id_prefix, &meta, y);
@@ -3594,4 +3610,13 @@ fn is_dark(color: &str) -> bool {
         return false;
     };
     0.299 * f64::from(red) + 0.587 * f64::from(green) + 0.114 * f64::from(blue) < 61.0
+}
+
+/// How the text of a paragraph's lines stands. An exact line sets everything
+/// on its baseline.
+fn stands(style: &ParagraphStyle) -> Stands {
+    match style.line_spacing {
+        Some(LineSpacing::Exact(_)) => Stands::Baseline,
+        _ => style.stands.unwrap_or_default(),
+    }
 }

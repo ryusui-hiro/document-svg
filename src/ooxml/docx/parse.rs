@@ -11,10 +11,10 @@ use quick_xml::events::{BytesStart, Event};
 
 use super::layout::NOTE_SEPARATOR;
 use super::model::{
-    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join, LineNumbers,
-    LineRestart, OBJECT, PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side,
-    StoryReferences, Table, TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow,
-    VerticalMerge, Wrap, border_line,
+    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join,
+    LineNumbers, LineRestart, OBJECT, PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange,
+    Side, StoryReferences, Table, TableBorders, TableCell, TableLook, TableRow, TableWidth,
+    TextFlow, VerticalMerge, Wrap, border_line,
 };
 use super::references::StyleField;
 use super::run::{Ruby, RubyAlign, Run};
@@ -1012,7 +1012,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 ruby.reading.push(run);
             }
         } else if let Some(paragraph) = story.paragraph.as_mut() {
-            paragraph.runs.push(run);
+            paragraph.runs.extend(run.small_capitals());
         }
     }
 
@@ -1335,7 +1335,9 @@ fn character_space(xml: &[u8]) -> f64 {
     let grid = grid.split('>').next().unwrap_or_default();
     let value = |name: &str| {
         let (_, rest) = grid.split_once(name)?;
-        rest.trim_start_matches(['=', '"', '\'']).split(['"', '\'']).next()
+        rest.trim_start_matches(['=', '"', '\''])
+            .split(['"', '\''])
+            .next()
     };
     if !matches!(value(":type"), Some("linesAndChars" | "snapToChars")) {
         return 0.0;

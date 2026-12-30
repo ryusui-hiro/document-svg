@@ -176,6 +176,8 @@ pub(super) struct Look {
     pub(super) scale: Option<f64>,
     /// `<w:position>`: how far the text is raised, in points.
     pub(super) raised: Option<f64>,
+    /// `<w:smallCaps>`: lower-case letters print as smaller capitals.
+    pub(super) small_capitals: Option<bool>,
     /// `<w:fitText>`: how wide the text is to be, with that of the runs
     /// beside it of the same number.
     pub(super) fit: Option<(f64, String)>,
@@ -197,7 +199,10 @@ impl Look {
                 })*
             };
         }
-        inherit!(highlight, shading, border, emphasis, spacing, scale, raised, fit);
+        inherit!(
+            highlight, shading, border, emphasis, spacing, scale, raised, fit
+        );
+        inherit!(small_capitals);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
@@ -205,6 +210,7 @@ impl Look {
     pub(super) fn apply(&mut self, start: &BytesStart<'_>, name: &str) -> bool {
         let value = || attribute(start, b"val").unwrap_or_default();
         match name {
+            "smallCaps" => self.small_capitals = Some(toggle_value(start)),
             "rtl" | "cs" => self.complex = Some(toggle_value(start)),
             "szCs" => {
                 let size = parse_f64(attribute(start, b"val"), 20.0) / 2.0;
@@ -251,7 +257,8 @@ impl Look {
             }
             "fitText" => {
                 let width = parse_f64(attribute(start, b"val"), 0.0) / TWIPS_PER_POINT;
-                self.fit = (width > 0.0).then(|| (width, attribute(start, b"id").unwrap_or_default()));
+                self.fit =
+                    (width > 0.0).then(|| (width, attribute(start, b"id").unwrap_or_default()));
             }
             "position" => {
                 self.raised =
@@ -326,6 +333,9 @@ pub(super) struct Run {
     pub(super) seam: f64,
     /// `w:position`: how far the text stands above the baseline.
     raised: f64,
+    /// How many points larger superscript and subscript text would be on the
+    /// line; its line is as tall as if it were.
+    shrunk: f64,
     /// What a justified line adds to each of its spaces and, in Japanese, to
     /// each character.
     pub(super) gap: f64,
@@ -483,7 +493,7 @@ impl Run {
                 }
             }
             "vanish" => self.hidden = toggle_value(start),
-            "caps" | "smallCaps" => self.capitals = toggle_value(start),
+            "caps" => self.capitals = toggle_value(start),
             "eastAsianLayout" => {
                 // Word turns the run 90° to the left, and ignores `vert` on a
                 // run that `combine` sets in two lines ([MS-OI29500] on
@@ -530,6 +540,7 @@ impl Run {
             }
             VerticalAlignment::Subscript => {
                 self.font_size *= 0.65;
+                self.shrunk = size - self.font_size;
                 self.baseline_shift -= size * 0.12;
             }
         }
@@ -537,6 +548,38 @@ impl Run {
             self.baseline_shift += raised;
             self.raised = raised;
         }
+    }
+
+    /// The run in the pieces that small capitals set in two sizes, or the run
+    /// alone.
+    pub(super) fn small_capitals(self) -> Vec<Self> {
+        if self.look.small_capitals != Some(true) || self.capitals {
+            return vec![self];
+        }
+        let mut pieces = Vec::<(bool, String)>::new();
+        for character in self.text.chars() {
+            let small = match character {
+                // A space goes with the letter before it.
+                ' ' => pieces.last().is_some_and(|(small, _)| *small),
+                _ => character.is_lowercase(),
+            };
+            match pieces.last_mut() {
+                Some((last, text)) if *last == small => text.push(character),
+                _ => pieces.push((small, character.into())),
+            }
+        }
+        // Four fifths of the size, to half a point.
+        let size = (self.font_size * 1.6).round() / 2.0;
+        let piece = |(small, text): (bool, String)| {
+            let mut run = self.with_text(text);
+            if small {
+                run.text = run.text.to_uppercase();
+                run.shrunk += run.font_size - size;
+                run.font_size = size;
+            }
+            run
+        };
+        pieces.into_iter().map(piece).collect()
     }
 
     /// The same formatting with other text.
@@ -583,6 +626,7 @@ impl Run {
     pub(super) fn raise(&mut self, scale: f64) {
         let size = self.font_size;
         self.font_size *= scale;
+        self.shrunk = size - self.font_size;
         self.baseline_shift += size * 0.35;
     }
 
@@ -597,10 +641,12 @@ impl Run {
         };
         // The text is spread out or made narrower to be as wide as asked.
         let (mut natural, mut count) = (0.0, 0.0);
-        for run in runs[first..].iter().take_while(|next| next.look.fit == run.look.fit) {
+        for run in runs[first..]
+            .iter()
+            .take_while(|next| next.look.fit == run.look.fit)
+        {
             let characters = run.text.chars().map(|_| 1.0).sum::<f64>();
-            natural += run.measure().text(&run.text)
-                - run.look.spacing.unwrap_or(0.0) * characters;
+            natural += run.measure().text(&run.text) - run.look.spacing.unwrap_or(0.0) * characters;
             count += characters;
         }
         Some(if *target > natural && count > 1.0 {
@@ -626,16 +672,66 @@ impl Run {
     /// How tall a line of the run's text is, and how far below its top the
     /// baseline sits. A run of Japanese is as tall as its Japanese font.
     pub(super) fn line_height(&self, japanese: bool) -> (f64, f64) {
+        let (above, below) = self.reach(japanese, Stands::Baseline);
+        (above + below, above)
+    }
+
+    /// How far the run's text reaches above and below the line that it
+    /// `stands` on.
+    pub(super) fn reach(&self, japanese: bool, stands: Stands) -> (f64, f64) {
+        let (above, below) = self.edges(japanese);
+        // Raised text reaches further up, and less far down.
+        let offset = self.raised - stands.offset(above, below);
+        ((above + offset).max(0.0), (below - offset).max(0.0))
+    }
+
+    /// How far below its line the baseline of the run's text sits.
+    pub(super) fn offset(&self, japanese: bool, stands: Stands) -> f64 {
+        let (above, below) = self.edges(japanese);
+        stands.offset(above, below)
+    }
+
+    /// How far a line of the run's text reaches above and below its baseline.
+    fn edges(&self, japanese: bool) -> (f64, f64) {
         let font = if japanese {
             self.fonts.east_asian.as_ref().or(self.fonts.latin.as_ref())
         } else {
             self.fonts.latin.as_ref().or(self.fonts.east_asian.as_ref())
         };
         let (height, ascent) = line_of(font.map_or("Calibri", String::as_str));
-        // Raised text reaches further up, and less far down.
-        let above = (self.font_size * ascent + self.raised).max(0.0);
-        let below = (self.font_size * (height - ascent) - self.raised).max(0.0);
-        (above + below, above)
+        let size = self.font_size + self.shrunk;
+        // The box around a run takes its lines above and below.
+        let border = match &self.look.border {
+            Some(Some(line)) => line.width,
+            _ => 0.0,
+        };
+        (size * ascent + border, size * (height - ascent) + border)
+    }
+}
+
+/// `<w:textAlignment>`: what the characters and pictures of a line have at
+/// one height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Stands {
+    #[default]
+    Baseline,
+    Top,
+    Center,
+    Bottom,
+}
+
+impl Stands {
+    /// How far below that height the baseline sits of what reaches `above`
+    /// and `below` its baseline.
+    pub(super) fn offset(self, above: f64, below: f64) -> f64 {
+        match self {
+            Self::Baseline => 0.0,
+            Self::Top => above,
+            Self::Center => (above - below) / 2.0,
+            // Halfway between the baselines and the lower edges, as Word
+            // sets them.
+            Self::Bottom => -below / 2.0,
+        }
     }
 }
 

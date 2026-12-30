@@ -177,7 +177,8 @@ impl Layout<'_> {
     /// it or its style names an indent, be it none.
     pub(super) fn reaches_out(&self, table: &Table) -> bool {
         (table.indent.is_some() || table.anchor.is_some())
-            && self.settings.compatibility_mode < 15 && !matches!(self.region.kind, Kind::Cell { .. })
+            && self.settings.compatibility_mode < 15
+            && !matches!(self.region.kind, Kind::Cell { .. })
     }
 
     /// The height that a table needs on a page for the text above to stay
@@ -322,10 +323,10 @@ impl Layout<'_> {
                         height = room;
                         break;
                     } else {
-                    self.draw_row(&rows, index, left, room, above, &mut carried);
-                    self.y += room;
-                    texts = below;
-                    height = rest.max(height - room);
+                        self.draw_row(&rows, index, left, room, above, &mut carried);
+                        self.y += room;
+                        texts = below;
+                        height = rest.max(height - room);
                     }
                 } else if self.at_page_top() || moved || !self.region.breaks {
                     break;
@@ -796,6 +797,7 @@ impl Layout<'_> {
         if !flow.turned() {
             let free = (height - top - bottom - text.height.max(text.reach)).max(0.0);
             let offset = match place.cell.vertical_align {
+                _ if text.broken => 0.0,
                 CellAlign::Top => 0.0,
                 CellAlign::Center => free / 2.0,
                 CellAlign::Bottom => free,

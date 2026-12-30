@@ -348,8 +348,9 @@ pub(super) struct Object {
     pub(super) content: Content,
     pub(super) width: f64,
     pub(super) height: f64,
-    /// What an outline or a shadow takes above and below, in a line.
-    pub(super) effects: [f64; 2],
+    /// What an outline or a shadow takes above, below, before and after, in a
+    /// line.
+    pub(super) effects: [f64; 4],
     pub(super) alt_text: String,
 }
 
@@ -357,6 +358,11 @@ impl Object {
     /// How tall a line has to be for it.
     pub(super) fn line_height(&self) -> f64 {
         self.height + self.effects[0] + self.effects[1]
+    }
+
+    /// How much of a line it takes.
+    pub(super) fn line_width(&self) -> f64 {
+        self.width + self.effects[2] + self.effects[3]
     }
 }
 
