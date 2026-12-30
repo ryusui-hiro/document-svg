@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::model::{COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH};
+use super::model::{CLEAR_BREAK, COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH};
 use super::run::{Measure, Ruby, RubyAlign, Run};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
@@ -20,6 +20,8 @@ pub(super) struct Glyphs {
     /// The runs, without their text.
     runs: Vec<Run>,
     list: Vec<Glyph>,
+    /// How far left of the first line's indent its number starts.
+    back: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +38,8 @@ pub(super) enum LineEnd {
     Full,
     /// `<w:br/>`.
     Break,
+    /// `<w:br w:clear="all"/>`.
+    Clear,
     Page,
     Column,
     Paragraph,
@@ -104,6 +108,7 @@ impl Glyphs {
         let mut result = Self {
             runs: Vec::with_capacity(runs.len()),
             list: Vec::new(),
+            back: 0.0,
         };
         let mut object = 0usize;
         for run in runs {
@@ -216,9 +221,25 @@ impl Glyphs {
         self.list.is_empty()
     }
 
+    /// Moves the number that the text starts with back by a share of its
+    /// width.
+    pub(super) fn set_back(&mut self, share: f64) {
+        let count = self
+            .list
+            .iter()
+            .take_while(|glyph| glyph.run == 0 && !is_space(glyph.character))
+            .count();
+        self.back = share * self.width(0..count);
+    }
+
+    /// Where a line from `from` starts, from its indent.
+    pub(super) fn line_start(&self, from: usize) -> f64 {
+        if from == 0 { -self.back } else { 0.0 }
+    }
+
     /// The line that starts at `from`, and where the next one does.
     pub(super) fn line(&self, from: usize, room: &LineRoom<'_>) -> (Line, usize) {
-        let mut cursor = 0.0;
+        let mut cursor = self.line_start(from);
         let mut limit = room.width.max(1.0) + SLACK;
         // Where the line may end, and where the next one then starts.
         let mut chance = None::<(usize, usize)>;
@@ -229,13 +250,7 @@ impl Glyphs {
             first: from == 0,
         };
         while let Some(&glyph) = self.list.get(index) {
-            let kind = match glyph.character {
-                '\n' => Some(LineEnd::Break),
-                PAGE_BREAK => Some(LineEnd::Page),
-                COLUMN_BREAK => Some(LineEnd::Column),
-                _ => None,
-            };
-            if let Some(kind) = kind {
+            if let Some(kind) = break_of(glyph.character) {
                 return (line(index, kind), index + 1);
             }
             if is_tab(glyph.character) {
@@ -273,11 +288,9 @@ impl Glyphs {
                     && let Some((end, _)) = chance
                     && let Some(end) = self.narrowed(from, end, index, room.width)
                 {
-                    return match self.list.get(end).map(|glyph| glyph.character) {
-                        Some('\n') => (line(end, LineEnd::Break), end + 1),
-                        Some(PAGE_BREAK) => (line(end, LineEnd::Page), end + 1),
-                        Some(COLUMN_BREAK) => (line(end, LineEnd::Column), end + 1),
-                        Some(_) => (line(end, LineEnd::Full), end),
+                    return match self.list.get(end).map(|glyph| break_of(glyph.character)) {
+                        Some(Some(kind)) => (line(end, kind), end + 1),
+                        Some(None) => (line(end, LineEnd::Full), end),
                         None => (line(end, LineEnd::Paragraph), end),
                     };
                 }
@@ -313,7 +326,7 @@ impl Glyphs {
     pub(super) fn widest_word(&self, first: f64) -> f64 {
         let (mut widest, mut width, mut from) = (0.0f64, first, 0usize);
         for (index, glyph) in self.list.iter().enumerate() {
-            let ends = matches!(glyph.character, '\n' | PAGE_BREAK | COLUMN_BREAK)
+            let ends = break_of(glyph.character).is_some()
                 || is_tab(glyph.character)
                 || is_space(glyph.character);
             if ends || (index > from && self.may_break(from, index)) {
@@ -403,8 +416,7 @@ impl Glyphs {
             let count = self.list[index + 1..]
                 .iter()
                 .take_while(|glyph| {
-                    !is_tab(glyph.character)
-                        && !matches!(glyph.character, '\n' | PAGE_BREAK | COLUMN_BREAK)
+                    !is_tab(glyph.character) && break_of(glyph.character).is_none()
                 })
                 .count();
             self.width(index + 1..index + 1 + count)
@@ -442,7 +454,7 @@ impl Glyphs {
         room: &LineRoom<'_>,
         to: f64,
     ) -> usize {
-        let mut cursor = 0.0;
+        let mut cursor = self.line_start(line.range.start);
         for index in line.range.start..next {
             cursor += if is_tab(self.list[index].character) {
                 self.tab(index, cursor, room).0
@@ -480,7 +492,10 @@ impl Glyphs {
         }
         if !line.first
             && line.range.start > 0
-            && !matches!(self.list[line.range.start - 1].character, '\n')
+            && !matches!(
+                self.list[line.range.start - 1].character,
+                '\n' | CLEAR_BREAK
+            )
         {
             while let Some((first, rest)) = glyphs.split_first()
                 && first.character == ' '
@@ -600,6 +615,17 @@ fn has_seam(run: &Run) -> bool {
 /// Space that a line may end at.
 fn is_space(character: char) -> bool {
     character.is_whitespace() && !matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}')
+}
+
+/// How a character that breaks a line ends it.
+fn break_of(character: char) -> Option<LineEnd> {
+    match character {
+        '\n' => Some(LineEnd::Break),
+        CLEAR_BREAK => Some(LineEnd::Clear),
+        PAGE_BREAK => Some(LineEnd::Page),
+        COLUMN_BREAK => Some(LineEnd::Column),
+        _ => None,
+    }
 }
 
 pub(super) fn is_tab(character: char) -> bool {
@@ -856,6 +882,9 @@ impl LineSegment {
 pub(super) struct LinePlace<'a> {
     pub(super) x: f64,
     pub(super) anchor: TextAnchor,
+    /// Where a line that is moved to the middle or the right starts before
+    /// that. `None` leaves its tabs as spaces.
+    pub(super) start: Option<f64>,
     /// The left and right ends of the line's room.
     pub(super) span: (f64, f64),
     /// Where tab stops are measured from.
@@ -866,11 +895,16 @@ pub(super) struct LinePlace<'a> {
 }
 
 /// Lays out one wrapped line, moving each piece after a tab character to
-/// its tab stop. Only start-aligned lines have tab stops; elsewhere a tab
-/// reads as a space.
+/// its tab stop. A line in the middle or at the right is laid out from the
+/// left with its tabs, and then moved as a whole.
 pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegment> {
     let tabbed = runs.iter().any(|run| run.text.contains(is_tab));
-    if !tabbed || place.anchor != TextAnchor::Start {
+    let share = match place.anchor {
+        TextAnchor::Start => 0.0,
+        TextAnchor::Middle => 0.5,
+        TextAnchor::End => 1.0,
+    };
+    if !tabbed || (share > 0.0 && place.start.is_none()) {
         let runs = runs
             .into_iter()
             .map(|mut run| {
@@ -889,7 +923,8 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
     }
     let mut pieces = split_runs_at_tabs(runs).into_iter();
     let mut segments = Vec::new();
-    let mut cursor = place.x;
+    let start = place.start.filter(|_| share > 0.0).unwrap_or(place.x);
+    let mut cursor = start;
     let mut last_fill = Paint::solid("#000000");
     if let Some((_, first)) = pieces.next()
         && !first.is_empty()
@@ -897,7 +932,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
         cursor += runs_width(&first);
         last_fill = first.last().map_or(last_fill, |run| run.fill.clone());
         segments.push(LineSegment {
-            x: place.x,
+            x: start,
             anchor: TextAnchor::Start,
             runs: first,
             leader: None,
@@ -966,6 +1001,14 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             });
         }
         cursor = end;
+    }
+    let shift = (place.span.1 - cursor) * share;
+    for segment in &mut segments {
+        segment.x += shift;
+        if let Some((from, to, _, _)) = &mut segment.leader {
+            *from += shift;
+            *to += shift;
+        }
     }
     segments.into_iter().flat_map(split_at_objects).collect()
 }
@@ -1227,15 +1270,10 @@ pub(super) fn line_room<'a>(
     } else {
         0.0
     };
-    let started = style.anchor() == TextAnchor::Start;
     LineRoom {
-        width: if started {
-            (width - indent).max(6.0)
-        } else {
-            width
-        },
+        width: (width - indent).max(6.0),
         start: left + indent,
-        tabs: started.then_some((
+        tabs: (!style.right_to_left()).then_some((
             style.tabs.as_slice(),
             (indent < 0.0).then_some(left),
             settings.default_tab,

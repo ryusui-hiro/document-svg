@@ -11,7 +11,7 @@ use quick_xml::events::{BytesStart, Event};
 
 use super::layout::NOTE_SEPARATOR;
 use super::model::{
-    Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join, LineNumbers,
+    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join, LineNumbers,
     LineRestart, OBJECT, PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side,
     StoryReferences, Table, TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow,
     VerticalMerge, Wrap, border_line,
@@ -558,6 +558,9 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let character = match attribute(start, b"type").as_deref() {
                     Some("page") => PAGE_BREAK,
                     Some("column") => COLUMN_BREAK,
+                    _ if attribute(start, b"clear").is_some_and(|side| side != "none") => {
+                        CLEAR_BREAK
+                    }
                     _ => '\n',
                 };
                 if character == PAGE_BREAK && !story.tables.is_empty() {

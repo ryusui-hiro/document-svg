@@ -1691,6 +1691,22 @@ impl Layout<'_> {
         (y, vec![(left, width)])
     }
 
+    /// Where the text goes on after a line from `top` to `bottom` that ends
+    /// with a break past the floating objects beside it.
+    fn below_floats(&self, top: f64, bottom: f64) -> f64 {
+        let (left, right) = (self.region.left, self.region.left + self.region.width);
+        self.exclusions
+            .iter()
+            .filter(|exclusion| {
+                exclusion.top < bottom
+                    && exclusion.bottom > top
+                    && exclusion.left < right
+                    && exclusion.right > left
+            })
+            .map(|exclusion| exclusion.bottom)
+            .fold(bottom, f64::max)
+    }
+
     fn paragraph(&mut self, paragraph: &Paragraph, last: bool) -> Result<()> {
         if self.region.breaks && paragraph.page_break_before && self.used {
             self.next_page()?;
@@ -1700,7 +1716,13 @@ impl Layout<'_> {
         let runs = self.numbered_runs(paragraph);
         let numbers = runs.len() - paragraph.runs.len();
         let runs = self.materialize_fields(&runs);
-        let glyphs = self.glyphs(&runs, paragraph);
+        let mut glyphs = self.glyphs(&runs, paragraph);
+        if numbers > 0 && !style.right_to_left() {
+            let level = self
+                .numbering
+                .level(&paragraph.numbering_id, paragraph.numbering_level);
+            glyphs.set_back(level.map_or(0.0, |level| level.back));
+        }
         // Word leaves the space before a paragraph out at the top of a page
         // that the text runs on to.
         let continued = std::mem::take(&mut self.continued) && self.at_top();
@@ -1996,8 +2018,11 @@ impl Layout<'_> {
                 next,
             });
             y = top + size.0;
+            if end == LineEnd::Clear {
+                y = self.below_floats(top, y);
+            }
             at = next;
-            if end != LineEnd::Full && end != LineEnd::Break {
+            if !matches!(end, LineEnd::Full | LineEnd::Break | LineEnd::Clear) {
                 return planned;
             }
         }
@@ -2023,6 +2048,7 @@ impl Layout<'_> {
             &LinePlace {
                 x,
                 anchor: TextAnchor::End,
+                start: None,
                 span: (0.0, x),
                 origin: 0.0,
                 stops: &[],
@@ -2063,9 +2089,10 @@ impl Layout<'_> {
             0.0
         };
         let anchor = style.anchor();
+        let back = glyphs.line_start(usize::from(!planned.line.first));
         // A right-to-left paragraph indents its first line from the right.
         let x = match anchor {
-            TextAnchor::Start => left + first_indent,
+            TextAnchor::Start => left + first_indent + back,
             TextAnchor::Middle => left + (width + first_indent) / 2.0,
             TextAnchor::End if style.right_to_left() => left + width - first_indent,
             TextAnchor::End => left + width,
@@ -2084,6 +2111,7 @@ impl Layout<'_> {
             &LinePlace {
                 x,
                 anchor: anchor_here,
+                start: (!style.right_to_left()).then_some(left + first_indent + back),
                 span: (start, start + width),
                 origin: self.region.left,
                 stops: &style.tabs,
@@ -2104,7 +2132,7 @@ impl Layout<'_> {
                 Some(Justified::AllButLast) => {
                     let last = match planned.line.end {
                         LineEnd::Full => false,
-                        LineEnd::Break => self.settings.loose_line_breaks,
+                        LineEnd::Break | LineEnd::Clear => self.settings.loose_line_breaks,
                         _ => true,
                     };
                     justify(

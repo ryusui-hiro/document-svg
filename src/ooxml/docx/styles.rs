@@ -843,6 +843,9 @@ pub(super) struct NumberLevel {
     /// `<w:suff>`: what follows the number. Word's default is a tab, which
     /// takes the text to the hanging indent.
     pub(super) suffix: &'static str,
+    /// `<w:lvlJc>`: how much of the number stands left of the indent, from 0
+    /// to 1.
+    pub(super) back: f64,
 }
 
 impl Default for NumberLevel {
@@ -857,6 +860,7 @@ impl Default for NumberLevel {
             font: None,
             text_style: ParagraphStyle::default(),
             suffix: "\t",
+            back: 0.0,
         }
     }
 }
@@ -936,6 +940,15 @@ impl Numbering {
                             if let Some((_, level)) = level.as_mut() {
                                 level.font = attribute(&start, b"ascii")
                                     .or_else(|| attribute(&start, b"hAnsi"));
+                            }
+                        }
+                        b"lvlJc" => {
+                            if let Some((_, level)) = level.as_mut() {
+                                level.back = match attribute(&start, b"val").as_deref() {
+                                    Some("center") => 0.5,
+                                    Some("right" | "end") => 1.0,
+                                    _ => 0.0,
+                                };
                             }
                         }
                         b"suff" => {

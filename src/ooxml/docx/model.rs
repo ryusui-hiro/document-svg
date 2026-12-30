@@ -18,6 +18,9 @@ pub(super) const OBJECT: char = '\u{11}';
 /// `<w:br w:type="page">` and `<w:br w:type="column">` in the text.
 pub(super) const PAGE_BREAK: char = '\u{5}';
 pub(super) const COLUMN_BREAK: char = '\u{6}';
+/// Stands in the text for a line break with `w:clear`: the text goes on below
+/// the floating objects beside it.
+pub(super) const CLEAR_BREAK: char = '\u{e}';
 
 #[derive(Clone, Debug)]
 pub(super) struct PageSetup {
