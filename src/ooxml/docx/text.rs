@@ -268,8 +268,10 @@ impl Glyphs {
                     limit = limit.max(stop + SLACK);
                 }
                 cursor += width;
+                // A word that does not fit takes the tab before it along.
+                let start = if index > from { index } else { index + 1 };
                 index += 1;
-                chance = (index > label).then_some((index, index));
+                chance = (index > label).then_some((start, start));
                 continue;
             }
             if is_space(glyph.character) {

@@ -104,6 +104,7 @@ impl<R: Read + Seek> Document<'_, R> {
             text_box_depth: 0,
             drawing_counter: &mut self.drawings,
             referenced_styles: None,
+            character_space: 0.0,
             warnings: Vec::new(),
         };
         let result = read(&mut parser, xml)?;

@@ -552,6 +552,8 @@ pub(super) struct BorderLine {
     pub(super) color: String,
     pub(super) width: f64,
     pub(super) kind: BorderKind,
+    /// `wave` and `doubleWave`, which take more room than they are wide.
+    pub(super) waves: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -600,7 +602,8 @@ impl BorderLine {
 
     /// How much room the line takes across.
     pub(super) fn extent(&self) -> f64 {
-        self.stripes().iter().sum()
+        let across = self.stripes().iter().sum::<f64>();
+        if self.waves { across * 2.5 } else { across }
     }
 
     /// The widths of the lines side by side and of the gaps between them, in
@@ -667,7 +670,12 @@ pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
         "dotDotDash" => BorderKind::DotDotDash,
         _ => BorderKind::Single,
     };
-    Some(BorderLine { color, width, kind })
+    Some(BorderLine {
+        color,
+        width,
+        kind,
+        waves: matches!(value.as_str(), "wave" | "doubleWave"),
+    })
 }
 
 /// Each edge is `None` when unspecified and `Some(None)` when the document
@@ -710,6 +718,7 @@ impl TableBorders {
             color: "#808080".into(),
             width: 0.5,
             kind: BorderKind::Single,
+            waves: false,
         }));
         Self {
             top: line.clone(),

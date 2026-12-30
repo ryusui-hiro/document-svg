@@ -8,7 +8,7 @@ use quick_xml::events::Event;
 
 use super::run::{Fonts, Look};
 use super::{
-    BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow,
+    BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow, border_line,
     in_paragraph_mark, toggle_value, underline_value,
 };
 use crate::error::{Error, Result};
@@ -112,7 +112,9 @@ pub(super) enum Justified {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct ParagraphBorders {
     pub(super) lines: TableBorders,
-    pub(super) space: [Option<f64>; 4],
+    /// `<w:between>`: the line between two paragraphs of one box.
+    between: Option<Option<BorderLine>>,
+    pub(super) space: [Option<f64>; 5],
 }
 
 impl ParagraphBorders {
@@ -123,6 +125,10 @@ impl ParagraphBorders {
             "left" | "start" => 1,
             "bottom" => 2,
             "right" | "end" => 3,
+            "between" => {
+                self.between = Some(border_line(start));
+                4
+            }
             _ => return,
         };
         self.space[side] = Some(
@@ -135,18 +141,22 @@ impl ParagraphBorders {
 
     fn merge(&mut self, other: &Self) {
         self.lines.merge(&other.lines);
+        if other.between.is_some() {
+            self.between.clone_from(&other.between);
+        }
         for (own, other) in self.space.iter_mut().zip(other.space) {
             *own = other.or(*own);
         }
     }
 
     /// The drawn lines, in the order of `space`, with their distance.
-    pub(super) fn sides(&self) -> [Option<(&BorderLine, f64)>; 4] {
+    pub(super) fn sides(&self) -> [Option<(&BorderLine, f64)>; 5] {
         [
             &self.lines.top,
             &self.lines.left,
             &self.lines.bottom,
             &self.lines.right,
+            &self.between,
         ]
         .into_iter()
         .zip(self.space)
@@ -335,21 +345,33 @@ impl ParagraphStyle {
         self.shading == other.shading
             && self.borders == other.borders
             && self.frame == other.frame
-            && self.decorated_indents() == other.decorated_indents()
+            && {
+                let (one, two) = (self.decorated_indents(), other.decorated_indents());
+                (one.0 - two.0).abs() < 0.01 && (one.1 - two.1).abs() < 0.01
+            }
     }
 
-    /// Turns indents given in characters into points, by the paragraph's
-    /// own size of text.
-    pub(super) fn settle_indents(&mut self) {
-        let size = self.font_size.unwrap_or(11.0);
-        for (points, characters) in [
-            (&mut self.left_indent, &mut self.left_chars),
-            (&mut self.right_indent, &mut self.right_chars),
-            (&mut self.first_line_indent, &mut self.first_line_chars),
-        ] {
-            if let Some(characters) = characters.take() {
-                points.get_or_insert(characters * size);
-            }
+    /// Turns indents given in characters into points. The first line goes by
+    /// the first characters of the text, `width` wide, the others by the
+    /// paragraph's own size of text; the character grid adds to both.
+    pub(super) fn settle_indents(&mut self, width: Option<f64>, grid: f64) {
+        let size = self.font_size.unwrap_or(11.0) + grid;
+        let (left, first) = (self.left_chars.take(), self.first_line_chars.take());
+        let twips = self.first_line_indent.unwrap_or(0.0);
+        if let Some(characters) = first {
+            self.first_line_indent = Some(characters * width.map_or(size, |width| width + grid));
+        }
+        let hanging = -self.first_line_indent.unwrap_or(0.0).min(0.0);
+        if let Some(characters) = left {
+            // They count up to the first line where that hangs out.
+            self.left_indent = Some(characters * size + hanging);
+        } else if first.is_some_and(|characters| characters < 0.0)
+            && let Some(left) = self.left_indent.filter(|_| twips < 0.0)
+        {
+            self.left_indent = Some((left - hanging).max(0.0) + hanging);
+        }
+        if let Some(characters) = self.right_chars.take() {
+            self.right_indent = Some(characters * size);
         }
     }
 }
@@ -1522,25 +1544,19 @@ pub(super) fn apply_style_property(
                 .map(|value| value / TWIPS_PER_POINT);
             style.first_line_indent = first_line_twips(start);
             // Word writes an indent in characters beside the twips it came
-            // to; other programs may write the characters alone. They are
-            // in hundredths, and 0 stands for "not in characters".
+            // to, and goes by the characters. They are in hundredths, and 0
+            // stands for "not in characters".
             let characters = |key: &[u8]| {
                 attribute(start, key)
                     .and_then(|value| value.parse::<f64>().ok())
                     .filter(|value| value.is_finite() && *value != 0.0)
                     .map(|value| value / 100.0)
             };
-            if style.left_indent.is_none() {
-                style.left_chars = characters(b"leftChars").or_else(|| characters(b"startChars"));
-            }
-            if style.right_indent.is_none() {
-                style.right_chars = characters(b"rightChars").or_else(|| characters(b"endChars"));
-            }
-            if style.first_line_indent.is_none() {
-                style.first_line_chars = characters(b"hangingChars")
-                    .map(|value| -value)
-                    .or_else(|| characters(b"firstLineChars"));
-            }
+            style.left_chars = characters(b"leftChars").or_else(|| characters(b"startChars"));
+            style.right_chars = characters(b"rightChars").or_else(|| characters(b"endChars"));
+            style.first_line_chars = characters(b"hangingChars")
+                .map(|value| -value)
+                .or_else(|| characters(b"firstLineChars"));
         }
         _ => {}
     }

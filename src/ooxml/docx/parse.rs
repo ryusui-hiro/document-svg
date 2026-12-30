@@ -57,6 +57,9 @@ pub(super) struct Parser<'a, R: Read + Seek> {
     /// In a header or a footer: the styles whose text its fields show.
     pub(super) referenced_styles: Option<Vec<String>>,
     pub(super) warnings: Vec<String>,
+    /// What the character grid adds to each character, which indents in
+    /// characters count too.
+    pub(super) character_space: f64,
 }
 
 /// The space that Word leaves around a paragraph when it is left to it.
@@ -119,6 +122,7 @@ impl<R: Read + Seek> Parser<'_, R> {
 
     /// Reads the body of the document, with its sections.
     pub(super) fn document(&mut self, xml: &[u8]) -> Result<DocumentModel> {
+        self.character_space = character_space(xml);
         let mut story = self.story(xml)?;
         if story.sections.last().map_or(0, |section| section.end_block) < story.blocks.len()
             || story.sections.is_empty()
@@ -1016,7 +1020,8 @@ impl<R: Read + Seek> Parser<'_, R> {
         self.end_run(story);
         if let Some(mut finished) = story.paragraph.take() {
             let mut resolved = self.paragraph_style(story);
-            resolved.settle_indents();
+            let width = Run::character_width(&finished.runs);
+            resolved.settle_indents(width, self.character_space);
             let mut mark = Run::of(self.styles, &resolved);
             for (name, start) in story.mark.drain(..) {
                 if matches!(name.as_str(), "del" | "moveFrom") {
@@ -1033,7 +1038,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             // paragraph's own, unless the list came from the style.
             let mut own = std::mem::take(&mut story.direct);
             own.font_size = resolved.font_size;
-            own.settle_indents();
+            own.settle_indents(width, self.character_space);
             if let Some(id) = own.numbering_id.clone() {
                 finished.numbering_id = id;
                 finished.numbering_level = own.numbering_level.unwrap_or(0);
@@ -1318,6 +1323,26 @@ fn table_width(start: &BytesStart<'_>) -> Option<TableWidth> {
         Some("auto" | "nil") => None,
         _ => Some(TableWidth::Points((number / TWIPS_PER_POINT).min(1_584.0))),
     }
+}
+
+/// What the character grid of the last section adds to each character. The
+/// section's properties stand after the paragraphs whose indents need it.
+fn character_space(xml: &[u8]) -> f64 {
+    let xml = String::from_utf8_lossy(xml);
+    let Some((_, grid)) = xml.rsplit_once(":docGrid ") else {
+        return 0.0;
+    };
+    let grid = grid.split('>').next().unwrap_or_default();
+    let value = |name: &str| {
+        let (_, rest) = grid.split_once(name)?;
+        rest.trim_start_matches(['=', '"', '\'']).split(['"', '\'']).next()
+    };
+    if !matches!(value(":type"), Some("linesAndChars" | "snapToChars")) {
+        return 0.0;
+    }
+    value(":charSpace")
+        .and_then(|space| space.parse::<f64>().ok())
+        .map_or(0.0, |space| (space / 4_096.0).clamp(-20.0, 50.0))
 }
 
 /// `<w:tblpPr>`.

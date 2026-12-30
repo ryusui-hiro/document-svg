@@ -176,6 +176,9 @@ pub(super) struct Look {
     pub(super) scale: Option<f64>,
     /// `<w:position>`: how far the text is raised, in points.
     pub(super) raised: Option<f64>,
+    /// `<w:fitText>`: how wide the text is to be, with that of the runs
+    /// beside it of the same number.
+    pub(super) fit: Option<(f64, String)>,
     /// `<w:rtl>` or `<w:cs>`: the text is of a script such as Arabic, and has
     /// the font for complex scripts and the size and style that follow.
     pub(super) complex: Option<bool>,
@@ -194,7 +197,7 @@ impl Look {
                 })*
             };
         }
-        inherit!(highlight, shading, border, emphasis, spacing, scale, raised);
+        inherit!(highlight, shading, border, emphasis, spacing, scale, raised, fit);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
@@ -245,6 +248,10 @@ impl Look {
                     .parse::<f64>()
                     .unwrap_or(100.0);
                 self.scale = Some((percent / 100.0).clamp(0.01, 6.0));
+            }
+            "fitText" => {
+                let width = parse_f64(attribute(start, b"val"), 0.0) / TWIPS_PER_POINT;
+                self.fit = (width > 0.0).then(|| (width, attribute(start, b"id").unwrap_or_default()));
             }
             "position" => {
                 self.raised =
@@ -577,6 +584,30 @@ impl Run {
         let size = self.font_size;
         self.font_size *= scale;
         self.baseline_shift += size * 0.35;
+    }
+
+    /// How wide a character that fills an em is at the start of `runs`.
+    pub(super) fn character_width(runs: &[Self]) -> Option<f64> {
+        let first = runs.iter().position(|run| !run.text.is_empty())?;
+        let run = &runs[first];
+        let spacing = run.look.spacing.unwrap_or(0.0);
+        let width = run.font_size * run.look.scale.unwrap_or(1.0);
+        let Some((target, _)) = &run.look.fit else {
+            return Some(width + spacing);
+        };
+        // The text is spread out or made narrower to be as wide as asked.
+        let (mut natural, mut count) = (0.0, 0.0);
+        for run in runs[first..].iter().take_while(|next| next.look.fit == run.look.fit) {
+            let characters = run.text.chars().map(|_| 1.0).sum::<f64>();
+            natural += run.measure().text(&run.text)
+                - run.look.spacing.unwrap_or(0.0) * characters;
+            count += characters;
+        }
+        Some(if *target > natural && count > 1.0 {
+            width + (target - natural) / (count - 1.0)
+        } else {
+            width * target / natural.max(0.01)
+        })
     }
 
     /// Measures the characters of the run.

@@ -301,6 +301,8 @@ pub(super) struct Layout<'a> {
     deepest: f64,
     /// The text area of this page, between the header and the footer.
     body: (f64, f64),
+    /// How far the text of the cell around stands from its left edge.
+    pub(super) cell_margin: f64,
     /// See [`Buffer::reach`].
     reach: f64,
     exclusions: Vec<Exclusion>,
@@ -394,6 +396,7 @@ pub(super) fn render_document(
         column_bottom: 0.0,
         deepest: 0.0,
         body: (0.0, 0.0),
+        cell_margin: 0.0,
         reach: 0.0,
         exclusions: Vec::new(),
         continued: false,
@@ -1108,6 +1111,7 @@ impl Layout<'_> {
                     color: "#000000".into(),
                     width: 0.5,
                     kind: BorderKind::Single,
+                    waves: false,
                 },
                 "column-separator",
                 "",
@@ -1778,11 +1782,13 @@ impl Layout<'_> {
             style.space_before.unwrap_or(0.0)
         };
         let blank = glyphs.is_empty();
+        let mut single = blank;
         let first_height = if blank {
             self.blank_line(paragraph).0
         } else {
             let room = LineRoom::even(self.text_span(style).1);
             let (line, _) = glyphs.line(0, &room);
+            single = line.end == LineEnd::Paragraph;
             // A page break finds room at the foot of any page.
             if line.is_page_break() {
                 0.0
@@ -1816,6 +1822,8 @@ impl Layout<'_> {
         }
         let paragraph_top = self.y;
         self.y += before;
+        // Its own floating objects do not push a paragraph down as a whole.
+        let others = self.exclusions.len();
         for (anchor, object) in paragraph
             .floating
             .iter()
@@ -1829,6 +1837,26 @@ impl Layout<'_> {
             .filter(|(anchor, _)| !anchor.behind)
         {
             self.floating_object(anchor, object)?;
+        }
+        if !self.exclusions.is_empty() && first_height > 0.0 {
+            // A paragraph of one line stands above a table or an object
+            // without text beside it only with the space after it, and any starts below
+            // one with its own space before it.
+            let band = |exclusion: &Exclusion| {
+                exclusion.table || !matches!(exclusion.wrap, Wrap::Square(_))
+            };
+            let after = style
+                .space_after
+                .filter(|_| single && self.exclusions.iter().any(band))
+                .unwrap_or(0.0);
+            let own = self.exclusions.split_off(others.min(self.exclusions.len()));
+            let free = self
+                .free_spans(self.y, first_height + after, self.text_span(style))
+                .0;
+            self.exclusions.extend(own);
+            if free > self.y + 0.01 {
+                self.y = free + before;
+            }
         }
         let mut band = Band {
             style,
@@ -2527,6 +2555,14 @@ impl Layout<'_> {
             line(1),
         ];
         self.push_edges(edges, [x, top, width, height], "paragraph-border", "");
+        if band.first
+            && band.joined.0
+            && let Some((line, space)) = sides[4]
+        {
+            let edges = [Some(line.clone()), None, None, None];
+            let y = top + space + line.extent() / 2.0;
+            self.push_edges(edges, [x, y, width, 0.0], "paragraph-border", "");
+        }
         // Behind the text that is already laid out.
         let drawn = self.page.nodes.split_off(start);
         let count = drawn.len();
@@ -3490,6 +3526,12 @@ impl Band<'_> {
 
     /// What the top (0) or bottom (2) border takes from the flow.
     fn room(&self, side: usize) -> f64 {
+        if side == 0
+            && self.joined.0
+            && let Some((line, space)) = self.style.borders.sides()[4]
+        {
+            return line.extent() + 2.0 * space;
+        }
         let joined = if side == 0 {
             self.joined.0
         } else {

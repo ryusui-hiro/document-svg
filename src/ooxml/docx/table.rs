@@ -143,6 +143,10 @@ impl Layout<'_> {
         if self.reaches_out(table) && anchor.horizontal.align.is_none() {
             x -= table_margins(table)[1];
         }
+        if matches!(self.region.kind, Kind::Cell { .. }) && width > self.region.width + 0.01 {
+            // One that is wider than the cell starts at its edge.
+            x = self.region.left - self.cell_margin;
+        }
         if table.apart {
             let down = self.below_tables([x, y, x + width, y + height]);
             if down > 0.0 {
@@ -502,7 +506,9 @@ impl Layout<'_> {
         } else {
             &place.cell.blocks
         };
+        let margin = std::mem::replace(&mut self.cell_margin, place.margins[1]);
         let buffer = self.capture(region, |layout| layout.blocks(blocks));
+        self.cell_margin = margin;
         self.ground = ground;
         buffer
     }
