@@ -628,3 +628,148 @@ fn a_right_to_left_table_reaches_out_of_the_right_margin() {
     assert!(close(position(svg, "左").0, 160.8));
     assert!(close(position(svg, "右").0, 260.8));
 }
+
+#[test]
+fn the_text_of_a_shaded_merged_cell_stays_in_view() {
+    let merged =
+        |state: &str| format!(r#"<w:vMerge{state}/><w:shd w:val="clear" w:fill="C0D0E0"/>"#);
+    let row = |state: &str, left: &str, right: &str| {
+        format!(
+            "<w:tr>{}{}</w:tr>",
+            cell(&merged(state), left),
+            cell("", &paragraph(right))
+        )
+    };
+    let tall = paragraph("one") + &paragraph("two") + &paragraph("three");
+    let rows = row(r#" w:val="restart""#, &tall, "r1")
+        + &row("", "<w:p/>", "r2")
+        + &row("", "<w:p/>", "r3");
+    let svg = &arial_pages(&two_columns("", &rows), &[])[0];
+    // The top cell paints the whole block, once, before its text.
+    assert_eq!(svg.matches(r##"fill="#C0D0E0""##).count(), 1, "{svg}");
+    assert!(svg.find("#C0D0E0").unwrap() < svg.find(">three<").unwrap());
+}
+
+#[test]
+fn a_row_with_a_height_does_not_grow_for_text_that_runs_up() {
+    let long = "a label longer than its row";
+    let height = |properties: &str| {
+        let row = format!(
+            "<w:tr>{properties}{}{}</w:tr>",
+            cell(r#"<w:textDirection w:val="btLr"/>"#, &paragraph(long)),
+            cell("", &paragraph("one"))
+        );
+        let svg = &arial_pages(&(two_columns("", &row) + &paragraph("after")), &[])[0];
+        position(svg, "after").1 - position(svg, "one").1
+    };
+    let given = height(r#"<w:trPr><w:trHeight w:val="1000"/></w:trPr>"#);
+    assert!((50.0..54.0).contains(&given), "{given}");
+    assert!(height("") > 100.0);
+}
+
+#[test]
+fn a_horizontal_line_stands_on_a_line_of_its_own() {
+    let rule = |attributes: &str| {
+        format!(
+            r##"<w:pict><v:rect style="width:0;height:3pt" o:hr="t" {attributes} fillcolor="#112233" stroked="f"/></w:pict>"##
+        )
+    };
+    let body = format!(
+        "<w:p><w:r><w:t>one</w:t></w:r><w:r>{}</w:r><w:r><w:t>two</w:t></w:r></w:p><w:p><w:r>{}</w:r></w:p>{}",
+        rule(r#"o:hralign="center" o:hrstd="t""#),
+        rule(r#"o:hrpct="500" o:hralign="right" o:hrnoshade="t""#),
+        paragraph("three"),
+    );
+    let svg = &arial_pages(&body, &[])[0];
+    let y = |text: &str| position(svg, text).1;
+    assert!(close(y("two") - y("one"), 2.0 * ARIAL_LINE), "{svg}");
+    assert!(close(y("three") - y("two"), 2.0 * ARIAL_LINE), "{svg}");
+    let rules = svg
+        .split("<path ")
+        .filter(|element| element.contains("horizontal-rule"))
+        .collect::<Vec<_>>();
+    // The first has lighter edges below and at the right.
+    assert_eq!(rules.len(), 4, "{rules:?}");
+    // From margin to margin, and half as wide at the right.
+    let across = |element: &str| {
+        let d = attribute(element, "d").unwrap();
+        let numbers = d
+            .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .filter_map(|number| number.parse::<f64>().ok())
+            .collect::<Vec<_>>();
+        (numbers[0], numbers[2])
+    };
+    assert_eq!(across(rules[0]), (50.0, 300.0));
+    assert_eq!(across(rules[3]), (200.0, 150.0));
+}
+
+#[test]
+fn a_list_can_take_its_levels_from_a_list_style() {
+    let numbering: &[u8] = br#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:styleLink w:val="Clauses"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="Clause %1"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="2"><w:numStyleLink w:val="Clauses"/></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#;
+    let styles = arial(
+        "<w:pPrDefault/>",
+        r#"<w:style w:type="numbering" w:styleId="Clauses"><w:name w:val="Clauses"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>"#,
+    );
+    let item = formatted(
+        r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr>"#,
+        "item",
+    );
+    let pages = pages_with(
+        &item,
+        "",
+        &[
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/numbering.xml", numbering),
+        ],
+    );
+    assert!(pages[0].contains("Clause 1"), "{}", pages[0]);
+}
+
+#[test]
+fn the_indents_of_a_list_beat_those_of_the_style_under_its_heading() {
+    let numbering: &[u8] = br#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1"/><w:pPr><w:ind w:left="1000" w:hanging="600"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let styles = arial(
+        "<w:pPrDefault/>",
+        r#"<w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:pPr><w:ind w:left="2000" w:firstLine="0"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Head"><w:name w:val="Head"/><w:basedOn w:val="Base"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Own"><w:name w:val="Own"/><w:basedOn w:val="Head"/><w:pPr><w:ind w:left="3000"/></w:pPr></w:style>"#,
+    );
+    let body = formatted(r#"<w:pStyle w:val="Head"/>"#, "list")
+        + &formatted(r#"<w:pStyle w:val="Own"/>"#, "own");
+    let pages = pages_with(
+        &body,
+        "",
+        &[
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/numbering.xml", numbering),
+        ],
+    );
+    assert!(close(position(&pages[0], "list").0, 100.0), "{}", pages[0]);
+    assert!(close(position(&pages[0], "own").0, 200.0), "{}", pages[0]);
+}
+
+#[test]
+fn a_justified_russian_line_is_spread_between_its_words() {
+    let body = format!(
+        r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:t>{}</w:t></w:r></w:p>"#,
+        "Много слов на русском языке заполняют строку "
+            .repeat(5)
+            .trim()
+    );
+    let svg = &arial_pages(&body, &[])[0];
+    let lines = svg.matches("<text ").count();
+    // Every line but the last, and nothing between the letters.
+    assert_eq!(svg.matches(" word-spacing=").count(), lines - 1, "{svg}");
+    assert!(!svg.contains(" letter-spacing="), "{svg}");
+}
+
+#[test]
+fn the_empty_paragraph_after_a_table_in_a_cell_takes_no_room() {
+    let row = |left: &str| format!("<w:tr>{}{}</w:tr>", cell("", left), cell("", "<w:p/>"));
+    let inner = two_columns("", &row(&paragraph("inner")));
+    let height = |end: &str| {
+        let body = two_columns("", &row(&(inner.clone() + end))) + &paragraph("after");
+        let svg = &arial_pages(&body, &[])[0];
+        position(svg, "after").1 - position(svg, "inner").1
+    };
+    let (empty, full) = (height("<w:p/>"), height(&paragraph("text")));
+    assert!(close(full - empty, ARIAL_LINE), "{full} {empty}");
+}

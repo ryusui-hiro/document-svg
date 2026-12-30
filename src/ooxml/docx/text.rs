@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::model::{COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK};
+use super::model::{COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH};
 use super::run::{Measure, Ruby, RubyAlign, Run};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
@@ -258,23 +258,8 @@ impl Glyphs {
                 chance = Some((index, index));
                 continue;
             }
-            if index > from {
-                let before = self.list[index - 1].character;
-                if !is_space(before)
-                    && (breaks_between(before, glyph.character)
-                        || before == OBJECT
-                        || glyph.character == OBJECT
-                        || before == '\u{ad}'
-                        || before == '\u{200b}'
-                        || (before == '-'
-                            && (glyph.character.is_alphabetic()
-                                // Not the sign of a number.
-                                || (glyph.character.is_numeric()
-                                    && index > from + 1
-                                    && !is_space(self.list[index - 2].character)))))
-                {
-                    chance = Some((index, index));
-                }
+            if index > from && self.may_break(from, index) {
+                chance = Some((index, index));
             }
             let seam = if index > from { self.seam(index) } else { 0.0 };
             if cursor + seam + glyph.width > limit
@@ -303,6 +288,46 @@ impl Glyphs {
             index += 1;
         }
         (line(index, LineEnd::Paragraph), index)
+    }
+
+    /// Whether a line from `from` may end before the glyph at `index`, which
+    /// is not a space.
+    fn may_break(&self, from: usize, index: usize) -> bool {
+        let (before, character) = (self.list[index - 1].character, self.list[index].character);
+        !is_space(before)
+            && (breaks_between(before, character)
+                || before == OBJECT
+                || character == OBJECT
+                || before == '\u{ad}'
+                || before == '\u{200b}'
+                || (before == '-'
+                    && (character.is_alphabetic()
+                        // Not the sign of a number.
+                        || (character.is_numeric()
+                            && index > from + 1
+                            && !is_space(self.list[index - 2].character)))))
+    }
+
+    /// The width of the longest piece that no line may end in, with `first`
+    /// before the first one.
+    pub(super) fn widest_word(&self, first: f64) -> f64 {
+        let (mut widest, mut width, mut from) = (0.0f64, first, 0usize);
+        for (index, glyph) in self.list.iter().enumerate() {
+            let ends = matches!(glyph.character, '\n' | PAGE_BREAK | COLUMN_BREAK)
+                || is_tab(glyph.character)
+                || is_space(glyph.character);
+            if ends || (index > from && self.may_break(from, index)) {
+                widest = widest.max(width);
+                width = 0.0;
+                from = index;
+            }
+            if ends {
+                from = index + 1;
+            } else if glyph.width < RULE_WIDTH {
+                width += if index > from { self.seam(index) } else { 0.0 } + glyph.width;
+            }
+        }
+        widest.max(width)
     }
 
     /// Whether a line takes the glyph at `index` too, `over` past its end, by

@@ -659,6 +659,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             ("tblPr", "jc") => table.alignment = table_alignment(start),
             ("tblPr", "bidiVisual") => table.right_to_left = toggle_value(start),
             ("tblPr", "tblInd") => table.indent = table_points(start),
+            ("tblPr", "tblCellSpacing") => {
+                table.spacing = table_points(start).filter(|spacing| *spacing > 0.0);
+            }
             ("tblPr", "tblLook") => table.look = TableLook::read(start),
             ("tblPr", "tblLayout") => {
                 table.fixed = attribute(start, b"type").as_deref() == Some("fixed");
@@ -693,8 +696,9 @@ impl<R: Read + Seek> Parser<'_, R> {
                     ("tcBorders", _) => cell.borders.apply(start, name),
                     ("tcMar", _) => cell.margin(start, name),
                     (_, "tcW") => {
-                        cell.width = table_points(start).filter(|width| *width > 0.0);
+                        cell.width = table_width(start);
                     }
+                    (_, "noWrap") => cell.keeps_line = toggle_value(start),
                     (_, "gridSpan") => {
                         cell.grid_span = parse_i64(attribute(start, b"val"), 1).max(1) as usize;
                     }

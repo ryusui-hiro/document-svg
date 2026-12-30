@@ -1,3 +1,4 @@
+mod columns;
 mod drawing;
 mod layout;
 mod model;

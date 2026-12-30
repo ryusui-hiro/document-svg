@@ -3201,6 +3201,16 @@ impl Layout<'_> {
         }
     }
 
+    /// The least width that the text of a paragraph can do with: that of its
+    /// longest word.
+    pub(super) fn widest_word(&self, paragraph: &Paragraph) -> f64 {
+        let style = &paragraph.style;
+        let indents =
+            style.left_indent.unwrap_or(0.0).max(0.0) + style.right_indent.unwrap_or(0.0).max(0.0);
+        let first = style.first_line_indent.unwrap_or(0.0);
+        indents + self.glyphs(&paragraph.runs, paragraph).widest_word(first)
+    }
+
     // Numbers and fields.
 
     fn numbered_runs(&mut self, paragraph: &Paragraph) -> Vec<Run> {

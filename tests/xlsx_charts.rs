@@ -429,3 +429,28 @@ fn the_business_fixture_prints_its_outline_comments_charts_and_drawings() {
         "{grouped:?}"
     );
 }
+
+#[test]
+fn a_chart_without_axes_gets_the_usual_ones_and_draws_a_shared_one_once() {
+    let bars = |index: usize, name: &str| {
+        format!(
+            r#"<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}<c:axId val="10"/><c:axId val="100"/></c:barChart>"#,
+            series(index, name, &MONTHS, &["70", "102", "115", "63"], ""),
+        )
+    };
+    let chart = |plot: &str| {
+        format!(
+            r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:autoTitleDeleted val="1"/><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#
+        )
+    };
+    let svg = &chart_pages(&chart(&bars(0, "Sales")))[0];
+    let values = ticks(svg, &format!("{PREFIX}-value-tick"), "y");
+    assert!(
+        values.len() > 3 && values.last().unwrap().0 > 115.0,
+        "{svg}"
+    );
+    // Two groups on the same pair of axes.
+    let axes = r#"<c:catAx><c:axId val="10"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="100"/></c:catAx><c:valAx><c:axId val="100"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="10"/></c:valAx>"#;
+    let svg = &chart_pages(&chart(&(bars(0, "Sales") + &bars(1, "Costs") + axes)))[0];
+    assert!(!svg.contains(&format!("{PREFIX}-value2-tick")), "{svg}");
+}

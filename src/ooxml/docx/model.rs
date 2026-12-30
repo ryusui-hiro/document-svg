@@ -477,6 +477,8 @@ pub(super) struct Table {
     pub(super) alignment: Option<TextAnchor>,
     /// `<w:tblW>`.
     pub(super) width: Option<TableWidth>,
+    /// `<w:tblCellSpacing>`: half of what stands between two cells.
+    pub(super) spacing: Option<f64>,
     /// `<w:tblpPr>`: the table stands at a place of its own.
     pub(super) anchor: Option<Anchor>,
     /// `<w:tblLook>`: which parts of the style count.
@@ -786,7 +788,10 @@ pub(super) struct TableCell {
     /// height of the row.
     pub(super) hides_mark: bool,
     pub(super) blocks: Vec<Block>,
-    pub(super) width: Option<f64>,
+    /// `<w:tcW>`.
+    pub(super) width: Option<TableWidth>,
+    /// `<w:noWrap>`: the column does not get narrower than the text.
+    pub(super) keeps_line: bool,
     /// `<w:shd>`: `Some(None)` takes the one of the table's style off.
     pub(super) fill: Option<Option<String>>,
     pub(super) grid_span: usize,
