@@ -36,7 +36,7 @@ use crate::ooxml::vertical_text::{
 };
 
 /// The narrowest gap beside a picture that Word sets text in, an inch.
-const NARROWEST_GAP: f64 = 72.0;
+pub(super) const NARROWEST_GAP: f64 = 72.0;
 /// What the paragraph with the rule over the footnotes goes by among them.
 pub(super) const NOTE_SEPARATOR: &str = "separator";
 
@@ -512,10 +512,12 @@ impl Layout<'_> {
         }
     }
 
-    /// Keeps the lines of a table cell's paragraph together, from the mark
-    /// `from` on, as Word 2013 and later do when a page ends in its row.
+    /// Keeps the lines of a paragraph in a note or a table cell together, from
+    /// the mark `from` on. Word 2010 and earlier split those in a cell anywhere
+    /// when a page ends in its row.
     fn hold_lines(&mut self, from: usize, style: &ParagraphStyle) {
-        if self.settings.compatibility_mode < 15 {
+        let in_note = matches!(self.region.kind, Kind::Note(_));
+        if self.settings.compatibility_mode < 15 && !in_note {
             return;
         }
         let Some(marks) = self.marks.as_mut().map(|marks| &mut marks[from..]) else {

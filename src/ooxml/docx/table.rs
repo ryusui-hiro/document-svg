@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::layout::{Buffer, Kind, Layout, Region, rectangle};
+use super::layout::{Buffer, Kind, Layout, NARROWEST_GAP, Region, rectangle};
 use super::model::{
     Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
     VerticalMerge,
@@ -158,6 +158,17 @@ impl Layout<'_> {
         }
         let hangs = !matches!(anchor.vertical.relative.as_str(), "page" | "margin");
         if hangs && self.region.breaks && y + height > self.bottom() {
+            // One without room for text beside it goes on over the pages like
+            // a table in the text.
+            let wide = width > self.region.width - NARROWEST_GAP;
+            if wide {
+                self.restore_counters(counters);
+                self.y = y;
+                let left = x - self.region.left;
+                self.table_rows(table, widths, Some(left))?;
+                self.y += anchor.distance[2];
+                return Ok(true);
+            }
             if self.at_page_top() || height > self.page_room() {
                 self.restore_counters(counters);
                 return Ok(false);
