@@ -336,6 +336,8 @@ pub(super) struct Run {
     /// How many points larger superscript and subscript text would be on the
     /// line; its line is as tall as if it were.
     shrunk: f64,
+    /// The run is the number of a list item.
+    pub(super) is_number: bool,
     /// What a justified line adds to each of its spaces and, in Japanese, to
     /// each character.
     pub(super) gap: f64,
@@ -700,6 +702,9 @@ impl Run {
         };
         let (height, ascent) = line_of(font.map_or("Calibri", String::as_str));
         let size = self.font_size + self.shrunk;
+        // The number of a list item makes its line taller above the text, but
+        // not below it.
+        let height = if self.is_number { ascent } else { height };
         // The box around a run takes its lines above and below.
         let border = match &self.look.border {
             Some(Some(line)) => line.width,

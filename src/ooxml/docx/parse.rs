@@ -356,7 +356,7 @@ impl<R: Read + Seek> Parser<'_, R> {
     fn is_skipped(&mut self, start: &BytesStart<'_>, name: &str, story: &mut Story) -> bool {
         match name {
             "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tcPrChange"
-            | "trPrChange" | "tblGridChange" | "tblPrExChange" | "tblPrEx" | "moveFrom"
+            | "trPrChange" | "tblGridChange" | "tblPrExChange" | "moveFrom"
             | "sdtPr" | "sdtEndPr" => true,
             "del" => story
                 .stack
@@ -677,8 +677,18 @@ impl<R: Read + Seek> Parser<'_, R> {
                 table.apart = attribute(start, b"val").as_deref() == Some("never");
             }
             ("tblPr", "tblpPr") => table.anchor = Some(table_anchor(start)),
-            ("tblBorders", _) => table.borders.apply(start, name),
-            ("tblCellMar", _) => apply_cell_margin(&mut table.margins, start, name),
+            // In a row, these are the exceptions of its `<w:tblPrEx>`.
+            ("tblBorders", _) => match &mut open.row {
+                Some(row) => row.borders.apply(start, name),
+                None => table.borders.apply(start, name),
+            },
+            ("tblCellMar", _) => {
+                let margins = match &mut open.row {
+                    Some(row) => &mut row.margins,
+                    None => &mut table.margins,
+                };
+                apply_cell_margin(margins, start, name);
+            }
             ("tblGrid", "gridCol") => table.grid_widths.push(
                 parse_f64(attribute(start, b"w"), 0.0).clamp(0.0, 31_680.0) / TWIPS_PER_POINT,
             ),
@@ -1305,6 +1315,13 @@ fn finish_table(mut table: Table) -> Table {
     table.borders.merge(&direct);
     for (own, style) in table.margins.iter_mut().zip(table.style.margins) {
         *own = own.or(style);
+    }
+    for row in &mut table.rows {
+        for cell in &mut row.cells {
+            for (own, row) in cell.margins.iter_mut().zip(row.margins) {
+                *own = own.or(row);
+            }
+        }
     }
     table.indent = table.indent.or(table.style.indent);
     table.alignment = table.alignment.or(table.style.centered);

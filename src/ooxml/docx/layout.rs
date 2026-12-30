@@ -1608,6 +1608,7 @@ impl Layout<'_> {
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let (mut above, mut below) = (0.0f64, 0.0f64);
         let mut object = 0.0f64;
+        let mut text = false;
         let stands = stands(style);
         for (run, character) in glyphs.heights(line) {
             if let Some((index, _)) = run.object {
@@ -1624,9 +1625,16 @@ impl Layout<'_> {
             if character == '\t' {
                 continue;
             }
+            text |= !run.is_number;
             let reach = run.reach(run.fonts.draws_east_asian(character), stands);
             let rise = run.ruby.as_ref().map_or(0.0, |ruby| ruby.rise());
             above = above.max(reach.0).max(rise);
+            below = below.max(reach.1);
+        }
+        if above > 0.0 && !text {
+            // Behind a number alone stands the paragraph's mark.
+            let reach = paragraph.mark.reach(false, stands);
+            above = above.max(reach.0);
             below = below.max(reach.1);
         }
         // A multiple of the line spacing adds a share of the text's height, not
@@ -3391,11 +3399,12 @@ impl Layout<'_> {
             .numbering
             .level(&paragraph.numbering_id, paragraph.numbering_level)
             .map_or("\t", |level| level.suffix);
-        let number = paragraph
+        let mut number = paragraph
             .number
             .as_ref()
             .unwrap_or(&paragraph.mark)
             .with_text(format!("{marker}{suffix}"));
+        number.is_number = true;
         std::iter::once(number)
             .chain(paragraph.runs.iter().cloned())
             .collect()

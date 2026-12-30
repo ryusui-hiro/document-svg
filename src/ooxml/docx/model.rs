@@ -768,6 +768,10 @@ pub(super) struct TableRow {
     pub(super) whole: bool,
     /// `<w:gridBefore>`: grid columns left out before the first cell.
     pub(super) skipped: usize,
+    /// `<w:tblPrEx>`: the borders and the cell margins that the row has in
+    /// place of the table's.
+    pub(super) borders: TableBorders,
+    pub(super) margins: [Option<f64>; 4],
 }
 
 impl TableRow {

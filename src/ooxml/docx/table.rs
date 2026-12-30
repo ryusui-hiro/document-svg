@@ -894,13 +894,15 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
         .enumerate()
         .map(|(index, row)| {
             let last = placed[index].len().saturating_sub(1);
+            let mut borders = table.borders.clone();
+            borders.merge(&row.borders);
             placed[index]
                 .iter()
                 .zip(&row.cells)
                 .enumerate()
                 .map(|(cell_index, (_, cell))| {
                     cell_edges(
-                        &table.borders,
+                        &borders,
                         &cell.borders,
                         index == 0,
                         index == last_row,
