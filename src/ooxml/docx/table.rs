@@ -179,27 +179,25 @@ impl Layout<'_> {
         let total = widths.iter().sum::<f64>();
         let left = left.unwrap_or_else(|| {
             let free = self.region.width - total;
+            // Up to Word 2010, the text of the first column stands at the
+            // margin and its border outside of it.
+            let outside = if self.settings.compatibility_mode < 15 {
+                table.margins[1].unwrap_or(CELL_MARGIN)
+            } else {
+                0.0
+            };
             if table.right_to_left {
                 // Left and right change places.
                 return match table.alignment {
                     Some(TextAnchor::Middle) => free / 2.0,
                     Some(TextAnchor::End) => 0.0,
-                    _ => free - table.indent.unwrap_or(0.0),
+                    _ => free - table.indent.unwrap_or(0.0) + outside,
                 };
             }
             match table.alignment {
                 Some(TextAnchor::Middle) => free / 2.0,
                 Some(TextAnchor::End) => free,
-                _ => {
-                    // Up to Word 2010, the text of the first column stands
-                    // at the margin and its border outside of it.
-                    let outside = if self.settings.compatibility_mode < 15 {
-                        table.margins[1].unwrap_or(CELL_MARGIN)
-                    } else {
-                        0.0
-                    };
-                    table.indent.unwrap_or(0.0) - outside
-                }
+                _ => table.indent.unwrap_or(0.0) - outside,
             }
         });
         let mut rows = self.lay_out_rows(table, widths)?;

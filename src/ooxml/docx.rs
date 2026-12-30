@@ -221,6 +221,7 @@ fn convert_package<R: Read + Seek>(
         );
         document.stories.insert(story_id, blocks);
     }
+    document.line_number = run::Run::line_number(&styles);
     render_document(
         document,
         &numbering,

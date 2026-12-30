@@ -214,8 +214,12 @@ fn convert_package<R: Read + Seek>(
                     };
                 }
                 slide_theme.map_colors(&master_xml, "clrMap");
-                text_styles =
-                    parse_master_text_styles(&master_xml, &slide_theme, options.max_xml_events)?;
+                text_styles = text_styles_of(
+                    &master_xml,
+                    &presentation,
+                    &slide_theme,
+                    options.max_xml_events,
+                )?;
                 master_placeholders = parse_placeholder_geometries(
                     &master_xml,
                     None,
@@ -271,8 +275,12 @@ fn convert_package<R: Read + Seek>(
         if slide_theme.map_colors(&slide_xml, "overrideClrMapping")
             && let (Some(layout_xml), Some(master_xml)) = (slide_layout_xml, slide_master_xml)
         {
-            text_styles =
-                parse_master_text_styles(&master_xml, &slide_theme, options.max_xml_events)?;
+            text_styles = text_styles_of(
+                &master_xml,
+                &presentation,
+                &slide_theme,
+                options.max_xml_events,
+            )?;
             let master_placeholders = parse_placeholder_geometries(
                 &master_xml,
                 None,
@@ -541,6 +549,94 @@ fn shows_inherited_shapes(xml: &[u8]) -> bool {
     }
 }
 
+/// The text styles of a master. Text outside placeholders has those of the
+/// presentation; the master's own `otherStyle` is not used by PowerPoint.
+fn text_styles_of(
+    master_xml: &[u8],
+    presentation_xml: &[u8],
+    theme: &Theme,
+    max_events: usize,
+) -> Result<PresentationTextStyles> {
+    let mut styles = parse_master_text_styles(master_xml, theme, max_events)?;
+    let standard = parse_master_text_styles(presentation_xml, theme, max_events)?.other;
+    if !standard.is_empty() {
+        styles.other = standard;
+    }
+    Ok(styles)
+}
+
+/// What stands for the fill of a shape with `useBgFill` until the background
+/// of its slide is known.
+const BACKGROUND_FILL: &str = "slide-background";
+
+/// Gives the shapes that are filled with the background of the slide their
+/// fill, now that it is settled which background that is.
+fn fill_with_background(
+    nodes: &mut Vec<Node>,
+    clips: &mut Vec<ClipPath>,
+    background: Option<&Node>,
+) {
+    let mut index = 0;
+    while index < nodes.len() {
+        if let Node::Group { nodes, .. } = &mut nodes[index] {
+            fill_with_background(nodes, clips, background);
+        }
+        let Node::Path {
+            id,
+            d,
+            fill,
+            fill_rule,
+            transform,
+            ..
+        } = &mut nodes[index]
+        else {
+            index += 1;
+            continue;
+        };
+        if !matches!(fill, Paint::Solid { color, .. } if color == BACKGROUND_FILL) {
+            index += 1;
+            continue;
+        }
+        match background {
+            None => *fill = Paint::solid("#FFFFFF"),
+            Some(Node::Path {
+                fill: paint @ (Paint::Solid { .. } | Paint::LinearGradient(_)),
+                transform: IDENTITY,
+                ..
+            }) if matches!(paint, Paint::Solid { .. }) || *transform == IDENTITY => {
+                *fill = paint.clone();
+            }
+            Some(background) => {
+                // A picture shows through a hole in the shape of the shape.
+                *fill = Paint::None;
+                let clip = format!("{id}-background-clip");
+                clips.push(ClipPath {
+                    id: clip.clone(),
+                    d: d.clone(),
+                    transform: *transform,
+                    fill_rule: fill_rule.clone(),
+                    parent_id: None,
+                    additional_paths: Vec::new(),
+                });
+                let part = Node::Group {
+                    id: format!("{id}-background"),
+                    nodes: vec![background.clone()],
+                    transform: IDENTITY,
+                    opacity: 1.0,
+                    clip_id: Some(clip),
+                    meta: SourceMeta {
+                        kind: "vector".into(),
+                        ..SourceMeta::default()
+                    },
+                };
+                nodes.insert(index, part);
+                index += 1;
+            }
+        }
+        index += 1;
+    }
+}
+
 fn take_background(page: &mut Page) -> Option<Node> {
     page.nodes
         .iter()
@@ -574,10 +670,9 @@ fn merge_page_layers(
     let layout_background = layout.as_mut().and_then(take_background);
     let slide_background = take_background(&mut slide);
     let mut nodes = Vec::new();
-    if let Some(background) = slide_background.or(layout_background).or(master_background)
-        && !is_plain_white(&background)
-    {
-        nodes.push(background);
+    let background = slide_background.or(layout_background).or(master_background);
+    if let Some(background) = background.as_ref().filter(|node| !is_plain_white(node)) {
+        nodes.push(background.clone());
     }
     if let Some(mut master) = master {
         nodes.append(&mut master.nodes);
@@ -598,6 +693,7 @@ fn merge_page_layers(
         }
     }
     nodes.append(&mut slide.nodes);
+    fill_with_background(&mut nodes, &mut slide.clips, background.as_ref());
     slide.nodes = nodes;
     slide
 }
@@ -694,6 +790,8 @@ struct Shape {
     placeholder_key: String,
     placeholder_type: String,
     has_explicit_transform: bool,
+    /// `useBgFill`: the shape shows the background of the slide.
+    background_fill: bool,
     vertical_anchor: String,
     /// `<a:bodyPr vert>`: `vert`, `vert270` or `eaVert` for vertical text.
     text_vertical: String,
@@ -1594,6 +1692,8 @@ fn parse_slide(
                                 miter_limit: 10.0,
                                 ..Stroke::default()
                             },
+                            background_fill: attribute(&start, b"useBgFill")
+                                .is_some_and(|value| value == "1" || value == "true"),
                             group_transform,
                             ..Shape::default()
                         });
@@ -3909,6 +4009,9 @@ fn append_shape(
     id_namespace: &str,
 ) -> Result<()> {
     apply_shape_style(&mut shape, theme);
+    if shape.background_fill {
+        shape.fill = Paint::solid(BACKGROUND_FILL);
+    }
     // A shape drawn as a line, with only one side of zero length, still shows
     // its outline and its text.
     let flat = shape.kind == ShapeKind::Shape

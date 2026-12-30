@@ -4,19 +4,20 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::io::{Read, Seek};
+use std::rc::Rc;
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
 use super::layout::NOTE_SEPARATOR;
 use super::model::{
-    Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join, OBJECT,
-    PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side, StoryReferences, Table,
-    TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap,
-    border_line,
+    Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join, LineNumbers,
+    LineRestart, OBJECT, PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side,
+    StoryReferences, Table, TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow,
+    VerticalMerge, Wrap, border_line,
 };
 use super::references::StyleField;
-use super::run::Run;
+use super::run::{Ruby, RubyAlign, Run};
 use super::styles::{
     Numbering, ParagraphStyle, Styles, TablePart, apply_cell_margin, apply_style_property,
     shading_fill, table_alignment, table_points,
@@ -86,9 +87,9 @@ struct Story {
     style_id: String,
     text: String,
     tables: Vec<OpenTable>,
-    /// Text of a `w:ruby` reading (`w:rt`). Word stores the reading before
-    /// its base; it is drawn after the base, in parentheses.
-    ruby_reading: String,
+    /// The `<w:ruby>` being read, and at which of the paragraph's runs its
+    /// base starts.
+    ruby: Option<(Ruby, usize)>,
     fields: FieldStack,
     /// A `<w:fldSimple w:instr="PAGE">` with a cached result inside it.
     simple_page_field: bool,
@@ -142,6 +143,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             blocks: story.blocks,
             section_ranges: story.sections,
             stories: HashMap::new(),
+            line_number: Run::default(),
             referenced_styles: HashSet::new(),
             warnings: std::mem::take(&mut self.warnings),
         })
@@ -351,7 +353,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         match name {
             "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tcPrChange"
             | "trPrChange" | "tblGridChange" | "tblPrExChange" | "tblPrEx" | "moveFrom"
-            | "sdtPr" | "sdtEndPr" | "rubyPr" => true,
+            | "sdtPr" | "sdtEndPr" => true,
             "del" => story
                 .stack
                 .last()
@@ -565,6 +567,34 @@ impl<R: Read + Seek> Parser<'_, R> {
                     self.open_run(story).text.push('\n');
                 } else {
                     self.open_run(story).text.push(character);
+                }
+            }
+            "ruby" => {
+                self.end_run(story);
+                let start = story
+                    .paragraph
+                    .as_ref()
+                    .map_or(0, |paragraph| paragraph.runs.len());
+                story.ruby = Some((Ruby::default(), start));
+            }
+            "hpsRaise" | "rubyAlign" => {
+                if let Some((ruby, _)) = &mut story.ruby {
+                    if name == "hpsRaise" {
+                        let raise = parse_f64(attribute(start, b"val"), 0.0) / 2.0;
+                        ruby.raise = if raise.is_finite() {
+                            raise.clamp(0.0, 1_638.0)
+                        } else {
+                            0.0
+                        };
+                    } else {
+                        ruby.align = match attribute(start, b"val").as_deref() {
+                            Some("distributeSpace") => RubyAlign::Spaces,
+                            Some("distributeLetter") => RubyAlign::Letters,
+                            Some("left") => RubyAlign::Left,
+                            Some("right") => RubyAlign::Right,
+                            _ => RubyAlign::Center,
+                        };
+                    }
                 }
             }
             "fldChar" => self.field_character(start, story),
@@ -845,17 +875,23 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             "r" => self.end_run(story),
             "ruby" => {
-                let reading = std::mem::take(&mut story.ruby_reading);
-                let reading = reading.trim();
-                if !reading.is_empty()
-                    && let Some(paragraph) = story.paragraph.as_mut()
-                    && let Some(base) = paragraph.runs.last()
+                self.end_run(story);
+                if let (Some((mut ruby, start)), Some(paragraph)) =
+                    (story.ruby.take(), story.paragraph.as_mut())
+                    && start < paragraph.runs.len()
+                    && !ruby.reading.is_empty()
                 {
-                    let run = base.with_text(format!(
-                        "{}{reading}{}",
-                        crate::document::html::RUBY_OPEN,
-                        crate::document::html::RUBY_CLOSE
-                    ));
+                    ruby.base = paragraph.runs.split_off(start);
+                    if ruby.raise <= 0.0 {
+                        ruby.raise = ruby.base[0].font_size;
+                    }
+                    let text = ruby
+                        .base
+                        .iter()
+                        .map(|run| run.text.as_str())
+                        .collect::<String>();
+                    let mut run = ruby.base[0].with_text(text);
+                    run.ruby = Some(Rc::new(ruby));
                     paragraph.runs.push(run);
                 }
             }
@@ -940,8 +976,14 @@ impl<R: Read + Seek> Parser<'_, R> {
             );
         }
         run.settle(self.theme);
-        if story.stack.iter().any(|item| item == "rt") {
-            story.ruby_reading.push_str(&run.text);
+        if let Some((ruby, _)) = story
+            .ruby
+            .as_mut()
+            .filter(|_| story.stack.iter().any(|item| item == "rt"))
+        {
+            if !run.text.trim().is_empty() {
+                ruby.reading.push(run);
+            }
         } else if let Some(paragraph) = story.paragraph.as_mut() {
             paragraph.runs.push(run);
         }
@@ -1346,6 +1388,28 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         (_, "pgNumType") => {
             page.number_start = attribute(start, b"start").and_then(|value| value.parse().ok());
             page.number_format = attribute(start, b"fmt");
+        }
+        (_, "lnNumType") => {
+            let count = |name: &[u8], default: usize| {
+                attribute(start, name)
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .map_or(default, |value| value.min(32_767))
+            };
+            page.line_numbers = Some(LineNumbers {
+                step: count(b"countBy", 0),
+                start: count(b"start", 0),
+                distance: match twips(b"distance", 0) {
+                    distance if distance > 0.0 => distance,
+                    // Word's "Auto".
+                    _ => 18.0,
+                },
+                restart: match attribute(start, b"restart").as_deref() {
+                    Some("continuous") => LineRestart::Never,
+                    Some("newSection") => LineRestart::Section,
+                    _ => LineRestart::Page,
+                },
+            })
+            .filter(|numbers| numbers.step > 0);
         }
         (_, "pgSz") => {
             page.width = twips(b"w", 12_240);

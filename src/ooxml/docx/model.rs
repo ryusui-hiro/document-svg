@@ -63,6 +63,27 @@ pub(super) struct PageSetup {
     /// of the numbers.
     pub(super) number_start: Option<usize>,
     pub(super) number_format: Option<String>,
+    pub(super) line_numbers: Option<LineNumbers>,
+}
+
+/// `<w:lnNumType>`: the lines of the body are numbered in the margin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LineNumbers {
+    /// Every how many lines a number stands.
+    pub(super) step: usize,
+    /// What the lines are counted on from.
+    pub(super) start: usize,
+    /// How far the numbers end from the text.
+    pub(super) distance: f64,
+    pub(super) restart: LineRestart,
+}
+
+/// Where the count of lines starts anew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LineRestart {
+    Page,
+    Section,
+    Never,
 }
 
 /// `<w:cols>`.
@@ -193,6 +214,7 @@ impl Default for PageSetup {
             borders_from_page: false,
             number_start: None,
             number_format: None,
+            line_numbers: None,
         }
     }
 }
@@ -873,6 +895,8 @@ pub(super) struct DocumentModel {
     pub(super) blocks: Vec<Block>,
     pub(super) section_ranges: Vec<SectionRange>,
     pub(super) stories: HashMap<String, Vec<Block>>,
+    /// The number of a line in the margin, as the styles have it.
+    pub(super) line_number: Run,
     pub(super) warnings: Vec<String>,
 }
 

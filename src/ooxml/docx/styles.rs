@@ -87,6 +87,8 @@ pub(super) struct ParagraphStyle {
     /// `<w:widowControl>`: no single line of the paragraph is left alone at
     /// the foot or the top of a page. On unless the file says otherwise.
     pub(super) widow_control: Option<bool>,
+    /// `<w:suppressLineNumbers>`: the paragraph's lines are not counted.
+    pub(super) uncounted: Option<bool>,
     /// `<w:contextualSpacing>`: no space between paragraphs of one style.
     pub(super) contextual_spacing: Option<bool>,
     /// `<w:autoSpaceDE>` and `<w:autoSpaceDN>`: whether kana and kanji stand
@@ -270,6 +272,7 @@ impl ParagraphStyle {
         inherit!(page_break_before);
         inherit!(keep_lines);
         inherit!(widow_control);
+        inherit!(uncounted);
         inherit!(contextual_spacing);
         inherit!(apart_from_letters);
         inherit!(apart_from_digits);
@@ -1442,6 +1445,9 @@ pub(super) fn apply_style_property(
         }
         "keepLines" if stack.last().is_some_and(|item| item == "pPr") => {
             style.keep_lines = Some(toggle_value(start));
+        }
+        "suppressLineNumbers" if stack.last().is_some_and(|item| item == "pPr") => {
+            style.uncounted = Some(toggle_value(start));
         }
         "widowControl" if stack.last().is_some_and(|item| item == "pPr") => {
             style.widow_control = Some(toggle_value(start));
