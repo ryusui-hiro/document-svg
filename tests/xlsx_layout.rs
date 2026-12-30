@@ -135,7 +135,7 @@ fn chart_anchor(from_row: usize, to_row: usize) -> String {
 /// A column chart as openpyxl writes it: formulas, no cached values.
 fn uncached_chart(sheet: &str) -> String {
     format!(
-        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>'{sheet}'!B1</c:f></c:strRef></c:tx><c:cat><c:numRef><c:f>'{sheet}'!$A$2:$A$5</c:f></c:numRef></c:cat><c:val><c:numRef><c:f>'{sheet}'!$B$2:$B$5</c:f></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend><c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>'{sheet}'!B1</c:f></c:strRef></c:tx><c:cat><c:numRef><c:f>'{sheet}'!$A$2:$A$5</c:f></c:numRef></c:cat><c:val><c:numRef><c:f>'{sheet}'!$B$2:$B$5</c:f></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend><c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#
     )
 }
 

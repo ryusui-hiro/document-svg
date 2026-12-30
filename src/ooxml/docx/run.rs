@@ -2,6 +2,7 @@
 //! not (`w:highlight`, `w:shd`, `w:bdr`, `w:em`, `w:spacing`, `w:w`).
 
 use std::ops::{Deref, DerefMut};
+use std::rc::Rc;
 
 use quick_xml::events::BytesStart;
 
@@ -30,6 +31,12 @@ pub(super) struct Fonts {
     /// `w:hint="eastAsia"`: the East Asian font draws the marks that both
     /// fonts have, such as “ and ….
     pub(super) prefers_east_asian: Option<bool>,
+}
+
+/// Symbol, Wingdings and their like, which draw pictures for characters.
+fn is_symbol_font(name: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    name == "symbol" || name == "webdings" || name.starts_with("wingdings")
 }
 
 impl Fonts {
@@ -113,7 +120,10 @@ impl Fonts {
 
     /// Whether the East Asian font draws `character`.
     pub(super) fn draws_east_asian(&self, character: char) -> bool {
-        if is_shared_mark(character) {
+        if self.latin.as_deref().is_some_and(is_symbol_font) {
+            // The character stands for one of that font's own.
+            false
+        } else if is_shared_mark(character) {
             self.prefers_east_asian == Some(true)
         } else {
             is_east_asian(character)
@@ -315,7 +325,32 @@ pub(super) struct Run {
     pub(super) squeeze: f64,
     /// The run is the number of this note.
     pub(super) note: Option<NoteReference>,
+    /// The run's text has a reading over it, and stands on the line as one.
+    pub(super) ruby: Option<Rc<Ruby>>,
     vertical_alignment: VerticalAlignment,
+}
+
+/// `<w:ruby>`: ルビ（振り仮名）, the reading of the text below it.
+#[derive(Debug, Default)]
+pub(super) struct Ruby {
+    pub(super) base: Vec<Run>,
+    pub(super) reading: Vec<Run>,
+    /// How far the reading's baseline stands above the text's.
+    pub(super) raise: f64,
+    pub(super) align: RubyAlign,
+}
+
+/// `<w:rubyAlign>`: how the shorter of the two stands over the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum RubyAlign {
+    #[default]
+    Center,
+    /// The characters share the room, with half of it at the two ends.
+    Spaces,
+    /// The first and the last character stand at the ends.
+    Letters,
+    Left,
+    Right,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -352,6 +387,23 @@ impl Run {
         run.font_size = 11.0;
         run.apply_style(&styles.default);
         run.apply_style(style);
+        run
+    }
+
+    /// The text of a paragraph that names no style.
+    pub(super) fn normal(styles: &Styles) -> Self {
+        match styles.normal() {
+            Some(normal) => Self::of(styles, &styles.resolve_in(normal, None)),
+            None => Self::of(styles, &ParagraphStyle::default()),
+        }
+    }
+
+    /// The number of a line in the margin.
+    pub(super) fn line_number(styles: &Styles) -> Self {
+        let mut run = Self::normal(styles);
+        if let Some(id) = styles.id_of("line number") {
+            run.apply_style(&styles.character(&id));
+        }
         run
     }
 
@@ -487,6 +539,7 @@ impl Run {
             fonts: self.fonts.clone(),
             look: self.look.clone(),
             note: self.note.clone(),
+            ruby: self.ruby.clone(),
             style_id: self.style_id.clone(),
             seam: 0.0,
             ..*self
@@ -510,6 +563,8 @@ impl Run {
             && (self.baseline_shift - other.baseline_shift).abs() < 1e-9
             && self.look == other.look
             && self.object.is_none()
+            && self.ruby.is_none()
+            && other.ruby.is_none()
             && other.object.is_none()
             && self.note == other.note
     }

@@ -2507,8 +2507,6 @@ fn rejects_pdf_image_dimension_bombs_before_allocation() {
             "Height" => 100_000,
             "ColorSpace" => "DeviceRGB",
             "BitsPerComponent" => 8,
-            "SMaskInData" => 1,
-            "Filter" => "JPXDecode",
         },
         Vec::new(),
     ));
@@ -2522,8 +2520,7 @@ fn rejects_pdf_image_dimension_bombs_before_allocation() {
 
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    // The guard charges the embedded alpha plane too, so the 40 GB decoded
-    // image is never allocated. One unusable image is a warning, not a reason
+    // The 30 GB that the image decodes to are never allocated. One unusable image is a warning, not a reason
     // to discard every page in the document.
     assert_eq!(report.page_count, 1);
     assert!(
@@ -4166,7 +4163,8 @@ fn converts_pptx_scatter_as_xy_and_area_as_filled_chart() {
         2
     );
     assert!(svg.contains("data-content-kind=\"chart-area\""));
-    assert!(svg.contains("fill-opacity=\"0.28\""));
+    // Office fills the area as it does a bar, without letting light through.
+    assert!(!svg.contains("fill-opacity"));
     assert!(svg.contains("data-content-kind=\"chart-legend-label\""));
     assert!(svg.contains(">Measurements</tspan>"));
 }
@@ -6946,7 +6944,7 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
         &input,
         &[(
             "word/document.xml",
-            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:textDirection w:val="tbRlV"/></w:tcPr><w:p><w:r><w:t>見出し</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Rotated</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblPr><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:textDirection w:val="tbRlV"/></w:tcPr><w:p><w:r><w:t>見出し</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Rotated</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
         )],
     );
 
@@ -7017,11 +7015,12 @@ fn direction_row(cells: &[(&str, &str)]) -> String {
                 .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
                 .collect();
             format!(
-                r#"<w:tc><w:tcPr><w:textDirection w:val="{direction}"/></w:tcPr>{paragraphs}</w:tc>"#
+                r#"<w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:textDirection w:val="{direction}"/></w:tcPr>{paragraphs}</w:tc>"#
             )
         })
         .collect();
-    format!("<w:tbl><w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>")
+    let margins = r#"<w:tblPr><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr>"#;
+    format!("<w:tbl>{margins}<w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>")
 }
 
 /// `lrTbV` keeps the lines horizontal and lays each East Asian character on
@@ -7304,7 +7303,7 @@ fn renders_docx_superscript_and_subscript_runs() {
 }
 
 #[test]
-fn draws_docx_ruby_readings_after_their_base_text() {
+fn draws_docx_ruby_readings_over_their_base_text() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("ruby.docx");
     let output = temporary.path().join("out");
@@ -7319,7 +7318,11 @@ fn draws_docx_ruby_readings_after_their_base_text() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("漢字（かんじ）を読む"), "{svg}");
+    // The reading stands over its base, in a text of its own.
+    let ruby = svg.find("docx-text-ruby-").unwrap();
+    assert!(svg[ruby..].contains(">かんじ</tspan>"), "{svg}");
+    assert!(svg.contains(">漢字</tspan>"), "{svg}");
+    assert!(svg.contains(">を読む</tspan>"), "{svg}");
 }
 
 #[test]
@@ -9310,7 +9313,7 @@ fn honors_pdf_jpx_embedded_alpha_and_warns_when_mode_2_has_no_matte() {
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(
         embedded_png(&raw_svg),
-        (png::ColorType::Rgba, expected_rgba)
+        (png::ColorType::Rgba, expected_rgba.clone())
     );
 
     // Missing /SMaskInData defaults to 0: discard the JPX alpha channel.
@@ -9321,24 +9324,18 @@ fn honors_pdf_jpx_embedded_alpha_and_warns_when_mode_2_has_no_matte() {
         .collect::<Vec<_>>();
     assert_eq!(embedded_png(&svg), (png::ColorType::Rgb, expected_rgb));
 
-    let (warnings, svg) = convert_jpx(Some(2), boxed_alpha);
-    assert!(
-        warnings
-            .iter()
-            .any(|warning| warning.contains("JPX image") && warning.contains("alpha")),
-        "{warnings:?}"
-    );
-    assert!(svg.contains("data:image/jp2;base64,"));
-    assert!(!svg.contains("data:image/png;base64,"));
-
-    let (warnings, svg) = convert_jpx(Some(2), raw_alpha);
-    assert!(
-        warnings
-            .iter()
-            .any(|warning| warning.contains("JPX image") && warning.contains("alpha")),
-        "{warnings:?}"
-    );
-    assert!(svg.contains("data:image/j2c;base64,"));
+    // Without the matte its colours are blended with, they stay as they are.
+    for encoded in [boxed_alpha.as_slice(), raw_alpha] {
+        let (warnings, svg) = convert_jpx(Some(2), encoded);
+        assert!(
+            warnings.iter().any(|warning| warning.contains("matte")),
+            "{warnings:?}"
+        );
+        assert_eq!(
+            embedded_png(&svg),
+            (png::ColorType::Rgba, expected_rgba.clone())
+        );
+    }
 }
 
 #[test]
@@ -9538,7 +9535,7 @@ fn applies_a_bounded_external_soft_mask_to_a_jpx_image() {
 }
 
 #[test]
-fn keeps_jpx_with_matte_soft_mask_as_a_warned_unsupported_image() {
+fn applies_a_soft_mask_with_a_matte_to_a_jpx_image() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("jpx-matte-soft-mask.pdf");
     let output = temporary.path().join("out");
@@ -9578,17 +9575,100 @@ fn keeps_jpx_with_matte_soft_mask_as_a_warned_unsupported_image() {
 
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    assert!(
-        report
-            .warnings
-            .iter()
-            .any(|warning| warning.contains("PDF-level masks may not be preserved")),
-        "{:?}",
-        report.warnings
-    );
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("data:image/jp2;base64,"));
-    assert!(!svg.contains("data:image/png;base64,"));
+    assert!(svg.contains("data:image/png;base64,"));
+    assert!(!svg.contains("data:image/jp2;base64,"));
+}
+
+/// The colours of a JPX image are read in the colour space of the image
+/// dictionary, or in that of the file where the dictionary has none.
+#[test]
+fn draws_jpx_images_in_the_colour_space_that_they_have() {
+    fn pixels(jpx: &[u8], color_space: Option<Object>) -> Vec<[u8; 3]> {
+        let temporary = TempDir::new().unwrap();
+        let input = temporary.path().join("jpx-colours.pdf");
+        let output = temporary.path().join("out");
+        let mut document = Document::with_version("1.7");
+        // A size that is not the file's: the file's counts.
+        let mut dictionary = dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Image",
+            "Width" => 3,
+            "Height" => 3,
+            "Filter" => "JPXDecode",
+        };
+        if let Some(color_space) = color_space {
+            dictionary.set("ColorSpace", color_space);
+        }
+        let image_id = document.add_object(Stream::new(dictionary, jpx.to_vec()));
+        let resources_id = document.add_object(dictionary! {
+            "XObject" => dictionary! { "JPX" => Object::Reference(image_id) },
+        });
+        let content = Content {
+            operations: vec![Operation::new("Do", vec![Object::Name(b"JPX".to_vec())])],
+        };
+        save_single_page_pdf(&mut document, &input, resources_id, content);
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        let encoded = svg.split("href=\"data:image/png;base64,").nth(1).unwrap();
+        let png_bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded.split('"').next().unwrap())
+            .unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png_bytes))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((info.width, info.height), (4, 4));
+        assert_eq!(info.color_type, png::ColorType::Rgb);
+        pixels
+            .chunks_exact(3)
+            .take(4)
+            .map(|pixel| [pixel[0], pixel[1], pixel[2]])
+            .collect()
+    }
+    let near = |actual: Vec<[u8; 3]>, expected: [[u8; 3]; 4]| {
+        for (actual, expected) in actual.iter().zip(&expected) {
+            for (actual, expected) in actual.iter().zip(expected) {
+                assert!(actual.abs_diff(*expected) <= 2, "{actual:?} {expected:?}");
+            }
+        }
+    };
+    let colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
+
+    let light_and_colour = include_bytes!("fixtures/sample_jpeg2000_ycc.jp2");
+    near(pixels(light_and_colour, None), colors);
+    near(pixels(light_and_colour, Some("DeviceRGB".into())), colors);
+
+    // Inks are drawn as those of any other image.
+    let inks = pixels(include_bytes!("fixtures/sample_jpeg2000_cmyk.jp2"), None);
+    assert!(
+        inks[0][0] > 200 && inks[0][1] < 60 && inks[0][2] < 60,
+        "{inks:?}"
+    );
+    assert_eq!(inks[3], [255, 255, 255]);
+
+    let palette = Object::String(
+        colors.iter().rev().flatten().copied().collect(),
+        lopdf::StringFormat::Hexadecimal,
+    );
+    let indexed = Object::Array(vec![
+        "Indexed".into(),
+        "DeviceRGB".into(),
+        3.into(),
+        palette,
+    ]);
+    let mut reversed = colors;
+    reversed.reverse();
+    near(
+        pixels(
+            include_bytes!("fixtures/sample_jpeg2000_indices.jp2"),
+            Some(indexed),
+        ),
+        reversed,
+    );
 }
 
 /// A 600 DPI bilevel page scan is one byte per pixel once unpacked, so the
@@ -10592,7 +10672,7 @@ fn stacks_a_stacked_bar_chart_instead_of_clustering_it() {
             ),
             (
                 "xl/charts/chart1.xml",
-                r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser><c:tx><c:v>Inside</c:v></c:tx><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>G1</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>64</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:ser><c:tx><c:v>Outside</c:v></c:tx><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>82</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
+                r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser><c:tx><c:v>Inside</c:v></c:tx><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>G1</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>64</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:ser><c:tx><c:v>Outside</c:v></c:tx><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>82</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:overlap val="100"/></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
             ),
         ],
     );

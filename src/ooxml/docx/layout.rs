@@ -6,8 +6,8 @@ use std::ops::Range;
 use super::drawing::shift_node;
 use super::model::{
     Anchor, Block, BorderKind, BorderLine, COLUMN_BREAK, Content, DocumentModel, Drawing,
-    LineSpacing, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Side, StoryReferences,
-    TextFlow, Wrap,
+    LineRestart, LineSpacing, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Rule, Side,
+    StoryReferences, TextFlow, Wrap,
 };
 use super::references::StyleTexts;
 use super::run::Run;
@@ -16,7 +16,8 @@ use super::styles::{
 };
 use super::text::{
     Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute, embed_right_to_left,
-    is_tab, justify, line_metrics, line_room, place_line, run_width, runs_width, text_runs,
+    is_tab, justify, line_metrics, line_room, place_line, run_width, runs_width, split_at_rubies,
+    text_runs,
 };
 use super::{
     MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER,
@@ -28,7 +29,7 @@ use crate::ir::{
     ClipPath, IDENTITY, LineCap, MaskDefinition, Matrix, Node, Page, Paint, SourceMeta, Stroke,
     TextAnchor, TilingPatternDefinition, compose,
 };
-use crate::ooxml::font_metrics::{is_east_asian, is_known};
+use crate::ooxml::font_metrics::{is_cjk, is_known};
 use crate::ooxml::pptx::embedded::TextBoxPlace;
 use crate::ooxml::vertical_text::{
     HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical, turn_node,
@@ -331,6 +332,9 @@ pub(super) struct Layout<'a> {
     pages_emitted: usize,
     /// The section is one empty paragraph, and the next goes on below it.
     goes_on: bool,
+    /// What a line's number looks like, and the number of the line before.
+    line_number: Run,
+    line_count: usize,
     /// The table row drawn last, and where it ended.
     pub(super) drawn_row: Option<(usize, f64)>,
 }
@@ -407,6 +411,8 @@ pub(super) fn render_document(
         depth: 0,
         pages_emitted: 0,
         goes_on: false,
+        line_number: document.line_number,
+        line_count: first.setup.line_numbers.map_or(0, |numbers| numbers.start),
         drawn_row: None,
         setup,
     };
@@ -598,6 +604,11 @@ impl Layout<'_> {
     /// Puts the header and the footer on a new page and finds the room that
     /// they leave for the body.
     fn start_page(&mut self) -> Result<()> {
+        if let Some(numbers) = self.setup.line_numbers
+            && numbers.restart == LineRestart::Page
+        {
+            self.line_count = numbers.start;
+        }
         let flow = std::mem::replace(&mut self.setup, self.physical.clone());
         let start = self.page.nodes.len();
         let result = self.add_page_stories();
@@ -874,6 +885,11 @@ impl Layout<'_> {
         setup: &PageSetup,
         story_references: &StoryReferences,
     ) -> Result<()> {
+        if let Some(numbers) = setup.line_numbers
+            && (numbers.restart == LineRestart::Section || self.setup.line_numbers.is_none())
+        {
+            self.line_count = numbers.start;
+        }
         let goes_on =
             setup.continuous && setup.same_paper(&self.physical) && !setup.vertical() && self.used;
         self.column_separators();
@@ -1008,8 +1024,7 @@ impl Layout<'_> {
             for run in runs {
                 let name = run.font_family.split(',').next().unwrap_or_default();
                 let name = name.trim().trim_matches(['\'', '"']);
-                let letters =
-                    |character: char| character.is_alphanumeric() && !is_east_asian(character);
+                let letters = |character: char| character.is_alphanumeric() && !is_cjk(character);
                 if run.text.chars().any(letters) && !name.is_empty() && !is_known(name) {
                     unknown.insert(name.to_owned());
                 }
@@ -1570,7 +1585,8 @@ impl Layout<'_> {
                 continue;
             }
             let (height, ascent) = run.line_height(run.fonts.draws_east_asian(character));
-            above = above.max(ascent);
+            let rise = run.ruby.as_ref().map_or(0.0, |ruby| ruby.rise());
+            above = above.max(ascent).max(rise);
             below = below.max(height - ascent);
         }
         // A multiple of the line spacing adds a share of the text's height, not
@@ -1579,6 +1595,14 @@ impl Layout<'_> {
             LineSpacing::Multiple(multiple) => text * (multiple - 1.0).max(0.0),
             _ => 0.0,
         };
+        if object > 0.0
+            && let Some(rule) = glyphs.rule_on(line, &paragraph.objects)
+            && !matches!(spacing, LineSpacing::Exact(_))
+        {
+            // Nothing else counts where a horizontal line stands.
+            let extra = extra(rule.height);
+            return (rule.height + extra, rule.height, extra);
+        }
         if above + below <= 0.0 {
             let run = glyphs.run_at(line).unwrap_or(&paragraph.mark);
             let (height, ascent) = run.line_height(false);
@@ -1754,9 +1778,10 @@ impl Layout<'_> {
         self.y += band.room(0);
         if blank {
             self.used |= self.region.kind == Kind::Body;
-            let (height, _) = self.blank_line(paragraph);
+            let (height, ascent) = self.blank_line(paragraph);
             self.y = self.free_spans(self.y, height, self.text_span(style)).0;
             let top = self.y;
+            self.number_line(style, 0.0, top + ascent);
             let bottom = self.bottom();
             self.y = if carried {
                 self.y + height
@@ -1860,11 +1885,17 @@ impl Layout<'_> {
                 fit = planned.len();
             }
             let done = fit == planned.len();
+            let mut numbered = None;
             for planned in planned.into_iter().take(fit) {
                 at = planned.next;
                 let end = planned.line.end;
                 self.y = planned.top;
                 self.place_text(paragraph, glyphs, &planned);
+                // The pieces of a line beside a floating object are one line.
+                if numbered.replace(planned.top) != Some(planned.top) {
+                    let shift = planned.span.0 - self.text_span(style).0;
+                    self.number_line(style, shift, planned.top + planned.ascent);
+                }
                 self.y = planned.top + planned.height;
                 self.mark(planned.top);
                 self.used |= self.region.kind == Kind::Body;
@@ -1969,6 +2000,55 @@ impl Layout<'_> {
             if end != LineEnd::Full && end != LineEnd::Break {
                 return planned;
             }
+        }
+    }
+
+    /// Counts a line of the body, and puts its number in the margin where the
+    /// section asks for one.
+    fn number_line(&mut self, style: &ParagraphStyle, shift: f64, y: f64) {
+        let counts = self.region.kind == Kind::Body && self.region.breaks && self.marks.is_none();
+        let Some(numbers) = self.setup.line_numbers.filter(|_| counts) else {
+            return;
+        };
+        if style.uncounted == Some(true) {
+            return;
+        }
+        self.line_count += 1;
+        if !self.line_count.is_multiple_of(numbers.step) {
+            return;
+        }
+        let x = self.region.left + shift - numbers.distance;
+        let segments = place_line(
+            vec![self.line_number.with_text(self.line_count.to_string())],
+            &LinePlace {
+                x,
+                anchor: TextAnchor::End,
+                span: (0.0, x),
+                origin: 0.0,
+                stops: &[],
+                hanging: None,
+                default_tab: self.settings.default_tab,
+            },
+        );
+        for segment in segments {
+            let (x, anchor, runs) = text_runs(&segment);
+            let id = self.next_id();
+            self.push(Node::Text {
+                id: format!("docx-line-number-{id}"),
+                x,
+                y,
+                runs,
+                anchor,
+                transform: IDENTITY,
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "line-number".into(),
+                    semantic_role: "line-number".into(),
+                    ..SourceMeta::default()
+                },
+            });
         }
     }
 
@@ -2091,9 +2171,18 @@ impl Layout<'_> {
         let y = top + ascent;
         let id_prefix = self.region.kind.id(self.page.number);
         let meta = self.region.kind.meta();
-        for mut segment in segments {
+        for mut segment in segments.into_iter().flat_map(split_at_rubies) {
             if let Some((start, end, leader, paint)) = segment.leader.take() {
                 self.tab_leader(&id_prefix, &meta, (start, end, y), leader, paint);
+            }
+            if let [run] = segment.runs.as_slice()
+                && let Some(ruby) = run.ruby.clone()
+            {
+                let [base, reading] = ruby.segments(segment.x);
+                let place = (top, height, ascent);
+                self.push_line_segments(vec![base], objects, place, style);
+                self.push_reading(reading, y - ruby.raise, style);
+                continue;
             }
             if let [run] = segment.runs.as_slice()
                 && let Some((index, _)) = run.object
@@ -2133,6 +2222,33 @@ impl Layout<'_> {
                 meta: meta.clone(),
             });
         }
+    }
+
+    /// The reading of a `<w:ruby>`, above its text.
+    fn push_reading(&mut self, mut reading: LineSegment, y: f64, style: &ParagraphStyle) {
+        for run in &mut reading.runs {
+            if run.automatic_color {
+                run.fill = Paint::solid(self.automatic_color(style, run));
+            }
+        }
+        let (x, anchor, runs) = text_runs(&reading);
+        let id = self.next_id();
+        self.push(Node::Text {
+            id: format!("{}-ruby-{id}", self.region.kind.id(self.page.number)),
+            x,
+            y,
+            runs,
+            anchor,
+            transform: IDENTITY,
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: SourceMeta {
+                kind: "ruby".into(),
+                semantic_role: "reading".into(),
+                ..self.region.kind.meta()
+            },
+        });
     }
 
     fn tab_leader(
@@ -2660,6 +2776,50 @@ impl Layout<'_> {
         )
     }
 
+    /// Draws a horizontal line on the line whose baseline is at `y`.
+    fn horizontal_line(&mut self, rule: &Rule, y: f64) {
+        let (left, room) = (self.region.left, self.region.width);
+        let whole = if self.region.kind == Kind::Body {
+            room
+        } else {
+            // Word measures it by the page's text even in a cell.
+            self.setup.text_width()
+        };
+        let width = match rule.length {
+            Ok(share) => whole * share,
+            Err(width) => width,
+        };
+        let spare = (room - width).max(0.0);
+        let x = left
+            + match rule.align {
+                TextAnchor::Start => 0.0,
+                TextAnchor::Middle => spare / 2.0,
+                TextAnchor::End => spare,
+            };
+        let top = y - 2.6 - rule.thickness;
+        let mut parts = vec![([x, top, width, rule.thickness], rule.color.clone())];
+        if rule.shaded {
+            let edge = 0.24f64.min(rule.thickness / 2.0);
+            let light = "#E3E3E3".to_owned();
+            let bottom = top + rule.thickness - edge;
+            parts.push(([x, bottom, width, edge], light.clone()));
+            parts.push(([x + width - edge, top, edge, rule.thickness], light));
+        }
+        for ([x, y, width, height], color) in parts {
+            let id = self.next_id();
+            self.push(Node::Path {
+                id: format!("docx-rule-{id}"),
+                d: rectangle(x, y, width, height),
+                fill_rule: "nonzero".into(),
+                fill: Paint::solid(color),
+                stroke: Stroke::default(),
+                transform: IDENTITY,
+                clip_id: None,
+                meta: decoration("horizontal-rule"),
+            });
+        }
+    }
+
     /// Draws an object with its top left corner at (`x`, `y`).
     fn object(&mut self, object: &Object, x: f64, y: f64, anchor: Option<&Anchor>) {
         let vertical = self.physical.vertical()
@@ -2711,6 +2871,7 @@ impl Layout<'_> {
                 });
             }
             Content::Drawing(drawing) => self.drawing(drawing, &object.alt_text, x, y),
+            Content::Rule(rule) => self.horizontal_line(rule, y + object.height),
         }
         if vertical {
             self.keep_upright(start);
@@ -3030,12 +3191,24 @@ impl Layout<'_> {
             } else {
                 0.0
             };
-            widest = widest.max(indents + indent + runs_width(&glyphs.runs(&line)));
+            if glyphs.rule_on(&line, &paragraph.objects).is_none() {
+                widest = widest.max(indents + indent + runs_width(&glyphs.runs(&line)));
+            }
             at = next;
             if line.end == LineEnd::Paragraph {
                 return widest;
             }
         }
+    }
+
+    /// The least width that the text of a paragraph can do with: that of its
+    /// longest word.
+    pub(super) fn widest_word(&self, paragraph: &Paragraph) -> f64 {
+        let style = &paragraph.style;
+        let indents =
+            style.left_indent.unwrap_or(0.0).max(0.0) + style.right_indent.unwrap_or(0.0).max(0.0);
+        let first = style.first_line_indent.unwrap_or(0.0);
+        indents + self.glyphs(&paragraph.runs, paragraph).widest_word(first)
     }
 
     // Numbers and fields.

@@ -2,12 +2,12 @@
 
 use std::ops::Range;
 
-use super::model::{COLUMN_BREAK, LineSpacing, OBJECT, Object, PAGE_BREAK};
-use super::run::{Measure, Run};
+use super::model::{COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH};
+use super::run::{Measure, Ruby, RubyAlign, Run};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
-use crate::ooxml::font_metrics::is_east_asian;
+use crate::ooxml::font_metrics::is_cjk;
 use crate::ooxml::line_break::{breaks_between, hangs};
 
 /// How far down an exact line its baseline is, whatever the size of the text.
@@ -107,6 +107,15 @@ impl Glyphs {
         };
         let mut object = 0usize;
         for run in runs {
+            if let (Some(ruby), Some(character)) = (&run.ruby, run.text.chars().next()) {
+                result.list.push(Glyph {
+                    character,
+                    run: result.runs.len(),
+                    width: ruby.width(),
+                });
+                result.runs.push(run.with_text(""));
+                continue;
+            }
             let measure = run.measure();
             let mut index = result.runs.len();
             result.runs.push(run.with_text(""));
@@ -196,9 +205,9 @@ impl Glyphs {
     /// Whether a line that ends before the glyph at `index` splits a word.
     pub(super) fn breaks_word(&self, index: usize) -> bool {
         let letter = |index: usize| {
-            self.list.get(index).is_some_and(|glyph| {
-                glyph.character.is_alphanumeric() && !is_east_asian(glyph.character)
-            })
+            self.list
+                .get(index)
+                .is_some_and(|glyph| glyph.character.is_alphanumeric() && !is_cjk(glyph.character))
         };
         index > 0 && letter(index - 1) && letter(index)
     }
@@ -249,23 +258,8 @@ impl Glyphs {
                 chance = Some((index, index));
                 continue;
             }
-            if index > from {
-                let before = self.list[index - 1].character;
-                if !is_space(before)
-                    && (breaks_between(before, glyph.character)
-                        || before == OBJECT
-                        || glyph.character == OBJECT
-                        || before == '\u{ad}'
-                        || before == '\u{200b}'
-                        || (before == '-'
-                            && (glyph.character.is_alphabetic()
-                                // Not the sign of a number.
-                                || (glyph.character.is_numeric()
-                                    && index > from + 1
-                                    && !is_space(self.list[index - 2].character)))))
-                {
-                    chance = Some((index, index));
-                }
+            if index > from && self.may_break(from, index) {
+                chance = Some((index, index));
             }
             let seam = if index > from { self.seam(index) } else { 0.0 };
             if cursor + seam + glyph.width > limit
@@ -294,6 +288,46 @@ impl Glyphs {
             index += 1;
         }
         (line(index, LineEnd::Paragraph), index)
+    }
+
+    /// Whether a line from `from` may end before the glyph at `index`, which
+    /// is not a space.
+    fn may_break(&self, from: usize, index: usize) -> bool {
+        let (before, character) = (self.list[index - 1].character, self.list[index].character);
+        !is_space(before)
+            && (breaks_between(before, character)
+                || before == OBJECT
+                || character == OBJECT
+                || before == '\u{ad}'
+                || before == '\u{200b}'
+                || (before == '-'
+                    && (character.is_alphabetic()
+                        // Not the sign of a number.
+                        || (character.is_numeric()
+                            && index > from + 1
+                            && !is_space(self.list[index - 2].character)))))
+    }
+
+    /// The width of the longest piece that no line may end in, with `first`
+    /// before the first one.
+    pub(super) fn widest_word(&self, first: f64) -> f64 {
+        let (mut widest, mut width, mut from) = (0.0f64, first, 0usize);
+        for (index, glyph) in self.list.iter().enumerate() {
+            let ends = matches!(glyph.character, '\n' | PAGE_BREAK | COLUMN_BREAK)
+                || is_tab(glyph.character)
+                || is_space(glyph.character);
+            if ends || (index > from && self.may_break(from, index)) {
+                widest = widest.max(width);
+                width = 0.0;
+                from = index;
+            }
+            if ends {
+                from = index + 1;
+            } else if glyph.width < RULE_WIDTH {
+                width += if index > from { self.seam(index) } else { 0.0 } + glyph.width;
+            }
+        }
+        widest.max(width)
     }
 
     /// Whether a line takes the glyph at `index` too, `over` past its end, by
@@ -505,6 +539,18 @@ impl Glyphs {
             .map(|glyph| (&self.runs[glyph.run], glyph.character))
     }
 
+    /// The horizontal line that stands on a line.
+    pub(super) fn rule_on<'a>(&self, line: &Line, objects: &'a [Object]) -> Option<&'a Object> {
+        self.list[line.range.clone()]
+            .iter()
+            .filter_map(|glyph| self.runs[glyph.run].object)
+            .find_map(|(index, _)| {
+                objects
+                    .get(index)
+                    .filter(|object| matches!(object.content, Content::Rule(_)))
+            })
+    }
+
     /// The run at a place in the text, for the height of an empty line.
     pub(super) fn run_at(&self, line: &Line) -> Option<&Run> {
         let glyph = self
@@ -664,13 +710,25 @@ fn on_grid(width: f64, character: char, measure: &Measure, extra: f64) -> f64 {
 /// The width of each character of a run on its line.
 fn character_widths(run: &Run) -> Vec<f64> {
     let measure = run.measure();
+    if let Some(ruby) = &run.ruby {
+        // One character stands in the text for all of it.
+        let natural = |run: &Run| run.look.spacing.unwrap_or(0.0);
+        let spread = natural(run) - ruby.base.first().map_or(0.0, natural);
+        let grows = run
+            .text
+            .chars()
+            .next()
+            .is_some_and(|character| takes_gap(run, character));
+        let gap = if grows { run.gap } else { 0.0 };
+        return vec![ruby.width() + spread + gap + run.seam];
+    }
     let mut widths = run
         .text
         .chars()
         .map(|character| {
             let width = measure.advance(character);
             let width = on_grid(width, character, &measure, run.grid_space);
-            let width = if run.gap != 0.0 && takes_gap(character) {
+            let width = if run.gap != 0.0 && takes_gap(run, character) {
                 width + run.gap
             } else {
                 width
@@ -917,16 +975,21 @@ fn split_at_objects(segment: LineSegment) -> Vec<LineSegment> {
     if segment.runs.iter().all(|run| run.object.is_none()) {
         return vec![segment];
     }
+    split_where(segment, |run| run.object.is_some())
+}
+
+/// Gives each run that stands `alone` a segment of its own, at its left edge.
+fn split_where(segment: LineSegment, alone: impl Fn(&Run) -> bool) -> Vec<LineSegment> {
     let mut x = left_edge(&segment);
     let mut leader = segment.leader;
     let mut segments = Vec::<LineSegment>::new();
     for run in segment.runs {
         let width = run_width(&run);
-        let joins = run.object.is_none()
+        let joins = !alone(&run)
             && segments
                 .last()
                 .and_then(|segment| segment.runs.last())
-                .is_some_and(|run| run.object.is_none());
+                .is_some_and(|run| !alone(run));
         if joins && let Some(last) = segments.last_mut() {
             last.runs.push(run);
         } else {
@@ -940,6 +1003,62 @@ fn split_at_objects(segment: LineSegment) -> Vec<LineSegment> {
         x += width;
     }
     segments
+}
+
+impl Ruby {
+    fn width(&self) -> f64 {
+        runs_width(&self.base).max(runs_width(&self.reading))
+    }
+
+    /// How far the reading reaches above the baseline of the text.
+    pub(super) fn rise(&self) -> f64 {
+        let ascent = |run: &Run| {
+            let first = run.text.chars().next().unwrap_or(' ');
+            run.line_height(run.fonts.draws_east_asian(first)).1
+        };
+        self.raise + self.reading.iter().map(ascent).fold(0.0, f64::max)
+    }
+
+    /// The text and its reading as they stand on a line, from `x` on.
+    pub(super) fn segments(&self, x: f64) -> [LineSegment; 2] {
+        let width = self.width();
+        [&self.base, &self.reading].map(|runs| {
+            let spare = width - runs_width(runs);
+            #[allow(clippy::cast_precision_loss)]
+            let count = runs
+                .iter()
+                .map(|run| run.text.chars().count())
+                .sum::<usize>() as f64;
+            let (before, between) = match self.align {
+                RubyAlign::Spaces => (spare / count / 2.0, spare / count),
+                RubyAlign::Letters if count > 1.0 => (0.0, spare / (count - 1.0)),
+                RubyAlign::Left => (0.0, 0.0),
+                RubyAlign::Right => (spare, 0.0),
+                _ => (spare / 2.0, 0.0),
+            };
+            let mut runs = runs.clone();
+            if between > 0.001 {
+                for run in &mut runs {
+                    run.look.spacing = Some(run.look.spacing.unwrap_or(0.0) + between);
+                }
+            }
+            LineSegment {
+                x: x + before,
+                anchor: TextAnchor::Start,
+                runs,
+                leader: None,
+            }
+        })
+    }
+}
+
+/// Parts a segment where text with a reading stands in it: each such run has
+/// a segment of its own.
+pub(super) fn split_at_rubies(segment: LineSegment) -> Vec<LineSegment> {
+    if segment.runs.iter().all(|run| run.ruby.is_none()) {
+        return vec![segment];
+    }
+    split_where(segment, |run| run.ruby.is_some())
 }
 
 pub(super) fn left_edge(segment: &LineSegment) -> f64 {
@@ -974,12 +1093,12 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     let characters = segment
         .runs
         .iter()
-        .flat_map(|run| run.text.chars())
+        .flat_map(|run| run.text.chars().map(move |character| (run, character)))
         .collect::<Vec<_>>();
     #[allow(clippy::cast_precision_loss)]
     let marks = characters
         .iter()
-        .filter(|&&character| is_squeezable(character))
+        .filter(|(_, character)| is_squeezable(*character))
         .count() as f64;
     let size = segment.runs.last().map_or(0.0, |run| run.font_size);
     if squeezes && missing < 0.0 && -missing <= marks * size * 0.5 {
@@ -991,7 +1110,7 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     let count = characters.len().saturating_sub(1);
     let gaps = characters[..count]
         .iter()
-        .filter(|&&character| takes_gap(character))
+        .filter(|(run, character)| takes_gap(run, *character))
         .count();
     if gaps == 0 {
         return;
@@ -1003,9 +1122,12 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     }
 }
 
-/// Whether a justified line grows after `character`.
-fn takes_gap(character: char) -> bool {
-    character == ' ' || is_east_asian(character)
+/// Whether a justified line grows after `character`: after a space and, in
+/// Japanese and Chinese, after each character.
+fn takes_gap(run: &Run, character: char) -> bool {
+    character == ' '
+        || is_cjk(character)
+        || (run.fonts.prefers_east_asian == Some(true) && run.fonts.draws_east_asian(character))
 }
 
 /// Spreads the characters of a line over `width`, as `w:jc="distribute"`
@@ -1048,7 +1170,8 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
                 && run
                     .text
                     .chars()
-                    .any(|character| is_east_asian(character) || character == '\u{a0}'))
+                    .any(|character| takes_gap(run, character) != (character == ' ')
+                        || character == '\u{a0}'))
     });
     if !spaced {
         let runs = segment

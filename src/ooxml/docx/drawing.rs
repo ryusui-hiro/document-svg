@@ -9,11 +9,14 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::EMU_PER_POINT;
-use super::element::Element;
-use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, Side, TextBox, Wrap};
+use super::model::{
+    Anchor, Content, Drawing, Object, Paragraph, Position, RULE_WIDTH, Side, TextBox, Wrap,
+};
 use super::parse::Parser;
+use super::run::Run;
 use crate::error::Result;
 use crate::ir::{Matrix, Node, compose};
+use crate::ooxml::element::Element;
 use crate::ooxml::local_name;
 use crate::ooxml::pptx::embedded::{TEXT_BOX_ELEMENT, draw_shapes};
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
@@ -51,6 +54,21 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
                 "pict" | "object" => {
                     for drawing in self.shape_types.read(element) {
+                        if let Some(rule) = drawing.rule {
+                            let mut normal = Run::normal(self.styles);
+                            normal.settle(self.theme);
+                            // The line is as high as one of the document's
+                            // usual text.
+                            let object = Object {
+                                content: Content::Rule(rule),
+                                width: RULE_WIDTH,
+                                height: normal.line_height(false).0,
+                                effects: [0.0; 2],
+                                alt_text: drawing.alt_text,
+                            };
+                            in_text += put(paragraph, Place::InText, object);
+                            continue;
+                        }
                         let size = (drawing.width, drawing.height);
                         let Some(content) =
                             self.shapes(drawing.xml.as_bytes(), size, (0.0, 0.0), &mut boxes)?
@@ -215,7 +233,11 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("chart part {part} is missing"));
             return Ok(None);
         };
-        match crate::ooxml::chart::parse_chart(&xml, self.theme.colors(), self.max_events) {
+        match crate::ooxml::chart::parse_chart(
+            &xml,
+            &crate::ooxml::chart::ChartTheme::of(self.theme, true, 10.0),
+            self.max_events,
+        ) {
             Ok(chart) => {
                 if let Some(warning) = chart.warning() {
                     self.warn(warning);

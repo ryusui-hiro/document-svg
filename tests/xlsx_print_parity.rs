@@ -356,12 +356,12 @@ fn legend_chart(position: &str) -> String {
         )
     };
     let legend = if position.is_empty() {
-        "<c:legend/>".to_string()
+        r#"<c:legend><c:overlay val="0"/></c:legend>"#.to_string()
     } else {
         format!(r#"<c:legend><c:legendPos val="{position}"/><c:overlay val="0"/></c:legend>"#)
     };
     let chart = format!(
-        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}{}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>{legend}</c:chart></c:chartSpace>"#,
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}{}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>{legend}</c:chart></c:chartSpace>"#,
         series(0, "Plan", [10, 20, 30, 25]),
         series(1, "Actual", [12, 18, 33, 20])
     );
@@ -392,11 +392,11 @@ fn swatch(svg: &str, index: usize) -> (f64, f64) {
     (values[0], values[1])
 }
 
-/// The value axis, `M left top L left bottom`: (left, top, bottom).
+/// The value axis, drawn from its bottom up: (left, top, bottom).
 fn plot_box(svg: &str) -> (f64, f64, f64) {
     let values = path_numbers(element(svg, "drawing-chart-1-1-axes"));
     assert_eq!(values[0], values[2], "{values:?}");
-    (values[0], values[1], values[3])
+    (values[0], values[3], values[1])
 }
 
 #[test]
@@ -417,7 +417,8 @@ fn legends_sit_where_the_chart_puts_them() {
     let (_, _, axis_bottom) = plot_box(&bottom);
     assert!(first_y > axis_bottom);
     // The legend takes height from the plot instead of width.
-    assert!(axis_bottom < plot_box(&right).2);
+    let beside = plot_box(&right).2;
+    assert!(axis_bottom < beside);
 
     // Top: the same row, above the plot.
     let top = legend_chart("t");

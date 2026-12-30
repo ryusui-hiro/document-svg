@@ -306,7 +306,7 @@ fn rotates_and_stacks_cell_text_and_grows_the_row_to_hold_it() {
 
 /// A column chart that reads its four values from the Data sheet.
 fn data_chart() -> String {
-    r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:f>Data!$A$1:$A$4</c:f></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx></c:plotArea><c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#.into()
+    r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:f>Data!$A$1:$A$4</c:f></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx></c:plotArea><c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#.into()
 }
 
 /// A chart sheet's drawing: the chart in an absolute anchor of the given
@@ -374,8 +374,7 @@ fn a_chart_sheet_chart_with_no_extent_fills_the_page_and_its_shapes_keep_their_s
         assert!((actual - expected).abs() < 0.01, "note at {note:?}");
     }
     // The chart spans the printable width rather than a dot in the corner.
-    // The x of the axes' last point: "M x y L x y M x y L right y".
-    let axes = path_numbers(element(svg, "chart-sheet-2-1-axes"));
+    let axes = path_numbers(element(svg, "chart-sheet-2-1-category-axis"));
     let right = axes[axes.len() - 2];
     assert!(right > 600.0, "axes end at {right}");
     assert!(svg.contains("id=\"chart-sheet-2-1-bar-0-3\""));

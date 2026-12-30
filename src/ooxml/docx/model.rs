@@ -63,6 +63,27 @@ pub(super) struct PageSetup {
     /// of the numbers.
     pub(super) number_start: Option<usize>,
     pub(super) number_format: Option<String>,
+    pub(super) line_numbers: Option<LineNumbers>,
+}
+
+/// `<w:lnNumType>`: the lines of the body are numbered in the margin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LineNumbers {
+    /// Every how many lines a number stands.
+    pub(super) step: usize,
+    /// What the lines are counted on from.
+    pub(super) start: usize,
+    /// How far the numbers end from the text.
+    pub(super) distance: f64,
+    pub(super) restart: LineRestart,
+}
+
+/// Where the count of lines starts anew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LineRestart {
+    Page,
+    Section,
+    Never,
 }
 
 /// `<w:cols>`.
@@ -193,6 +214,7 @@ impl Default for PageSetup {
             borders_from_page: false,
             number_start: None,
             number_format: None,
+            line_numbers: None,
         }
     }
 }
@@ -342,7 +364,24 @@ pub(super) enum Content {
     /// Drawn from its cached values.
     Chart(Box<crate::ooxml::chart::ChartData>),
     Drawing(Box<Drawing>),
+    Rule(Rule),
 }
+
+/// Word's horizontal line, a `<v:rect o:hr="t">`: it stands on a line of its
+/// own, whatever is written beside it.
+#[derive(Clone, Debug)]
+pub(super) struct Rule {
+    /// `o:hrpct`: how much of the text's width it takes, or its own width.
+    pub(super) length: Result<f64, f64>,
+    pub(super) thickness: f64,
+    pub(super) align: TextAnchor,
+    pub(super) color: String,
+    /// Without `o:hrnoshade` its lower edges are lighter.
+    pub(super) shaded: bool,
+}
+
+/// Wider than any line, so that nothing stands beside a rule.
+pub(super) const RULE_WIDTH: f64 = 1e7;
 
 /// Shapes, drawn with the object's top left corner at (0, 0). The text of
 /// `boxes` goes where [`crate::ooxml::pptx::embedded::TextBoxPlace`] nodes
@@ -438,6 +477,8 @@ pub(super) struct Table {
     pub(super) alignment: Option<TextAnchor>,
     /// `<w:tblW>`.
     pub(super) width: Option<TableWidth>,
+    /// `<w:tblCellSpacing>`: half of what stands between two cells.
+    pub(super) spacing: Option<f64>,
     /// `<w:tblpPr>`: the table stands at a place of its own.
     pub(super) anchor: Option<Anchor>,
     /// `<w:tblLook>`: which parts of the style count.
@@ -747,7 +788,10 @@ pub(super) struct TableCell {
     /// height of the row.
     pub(super) hides_mark: bool,
     pub(super) blocks: Vec<Block>,
-    pub(super) width: Option<f64>,
+    /// `<w:tcW>`.
+    pub(super) width: Option<TableWidth>,
+    /// `<w:noWrap>`: the column does not get narrower than the text.
+    pub(super) keeps_line: bool,
     /// `<w:shd>`: `Some(None)` takes the one of the table's style off.
     pub(super) fill: Option<Option<String>>,
     pub(super) grid_span: usize,
@@ -873,6 +917,8 @@ pub(super) struct DocumentModel {
     pub(super) blocks: Vec<Block>,
     pub(super) section_ranges: Vec<SectionRange>,
     pub(super) stories: HashMap<String, Vec<Block>>,
+    /// The number of a line in the margin, as the styles have it.
+    pub(super) line_number: Run,
     pub(super) warnings: Vec<String>,
 }
 
