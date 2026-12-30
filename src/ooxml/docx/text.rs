@@ -7,7 +7,7 @@ use super::run::{Measure, Ruby, RubyAlign, Run};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
-use crate::ooxml::font_metrics::is_east_asian;
+use crate::ooxml::font_metrics::is_cjk;
 use crate::ooxml::line_break::{breaks_between, hangs};
 
 /// How far down an exact line its baseline is, whatever the size of the text.
@@ -205,9 +205,9 @@ impl Glyphs {
     /// Whether a line that ends before the glyph at `index` splits a word.
     pub(super) fn breaks_word(&self, index: usize) -> bool {
         let letter = |index: usize| {
-            self.list.get(index).is_some_and(|glyph| {
-                glyph.character.is_alphanumeric() && !is_east_asian(glyph.character)
-            })
+            self.list
+                .get(index)
+                .is_some_and(|glyph| glyph.character.is_alphanumeric() && !is_cjk(glyph.character))
         };
         index > 0 && letter(index - 1) && letter(index)
     }
@@ -677,7 +677,11 @@ fn character_widths(run: &Run) -> Vec<f64> {
         // One character stands in the text for all of it.
         let natural = |run: &Run| run.look.spacing.unwrap_or(0.0);
         let spread = natural(run) - ruby.base.first().map_or(0.0, natural);
-        let grows = run.text.chars().next().is_some_and(takes_gap);
+        let grows = run
+            .text
+            .chars()
+            .next()
+            .is_some_and(|character| takes_gap(run, character));
         let gap = if grows { run.gap } else { 0.0 };
         return vec![ruby.width() + spread + gap + run.seam];
     }
@@ -687,7 +691,7 @@ fn character_widths(run: &Run) -> Vec<f64> {
         .map(|character| {
             let width = measure.advance(character);
             let width = on_grid(width, character, &measure, run.grid_space);
-            let width = if run.gap != 0.0 && takes_gap(character) {
+            let width = if run.gap != 0.0 && takes_gap(run, character) {
                 width + run.gap
             } else {
                 width
@@ -1052,12 +1056,12 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     let characters = segment
         .runs
         .iter()
-        .flat_map(|run| run.text.chars())
+        .flat_map(|run| run.text.chars().map(move |character| (run, character)))
         .collect::<Vec<_>>();
     #[allow(clippy::cast_precision_loss)]
     let marks = characters
         .iter()
-        .filter(|&&character| is_squeezable(character))
+        .filter(|(_, character)| is_squeezable(*character))
         .count() as f64;
     let size = segment.runs.last().map_or(0.0, |run| run.font_size);
     if squeezes && missing < 0.0 && -missing <= marks * size * 0.5 {
@@ -1069,7 +1073,7 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     let count = characters.len().saturating_sub(1);
     let gaps = characters[..count]
         .iter()
-        .filter(|&&character| takes_gap(character))
+        .filter(|(run, character)| takes_gap(run, *character))
         .count();
     if gaps == 0 {
         return;
@@ -1081,9 +1085,12 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     }
 }
 
-/// Whether a justified line grows after `character`.
-fn takes_gap(character: char) -> bool {
-    character == ' ' || is_east_asian(character)
+/// Whether a justified line grows after `character`: after a space and, in
+/// Japanese and Chinese, after each character.
+fn takes_gap(run: &Run, character: char) -> bool {
+    character == ' '
+        || is_cjk(character)
+        || (run.fonts.prefers_east_asian == Some(true) && run.fonts.draws_east_asian(character))
 }
 
 /// Spreads the characters of a line over `width`, as `w:jc="distribute"`
@@ -1126,7 +1133,8 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
                 && run
                     .text
                     .chars()
-                    .any(|character| is_east_asian(character) || character == '\u{a0}'))
+                    .any(|character| takes_gap(run, character) != (character == ' ')
+                        || character == '\u{a0}'))
     });
     if !spaced {
         let runs = segment

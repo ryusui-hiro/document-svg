@@ -906,7 +906,11 @@ impl<R: Read + Seek> Parser<'_, R> {
                     open.settle_part();
                     if let (Some(mut cell), Some(row)) = (open.cell.take(), open.row.as_mut()) {
                         self.finish_blocks(&mut cell.blocks);
-                        if cell.hides_mark
+                        // The empty paragraph that has to follow a table at
+                        // the end of a cell takes no room.
+                        let after_table =
+                            matches!(cell.blocks.as_slice(), [.., Block::Table(_), _]);
+                        if (cell.hides_mark || after_table)
                             && let Some(Block::Paragraph(last)) = cell.blocks.last_mut()
                             && last.runs.is_empty()
                         {
@@ -1039,6 +1043,9 @@ impl<R: Read + Seek> Parser<'_, R> {
                 number.settle(self.theme);
                 finished.number = Some(number);
             }
+            let [left, first_line] = resolved.below_list;
+            resolved.left_indent = resolved.left_indent.or(left);
+            resolved.first_line_indent = resolved.first_line_indent.or(first_line);
             finished.page_break_before =
                 resolved.page_break_before.unwrap_or(false) && story.tables.is_empty();
             finished.hidden = mark.hidden || story.fields.hides_text();

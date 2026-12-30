@@ -786,9 +786,31 @@ pub(crate) fn parse_chart(
         // A 3-D pie is turned by its view.
         chart.first_slice_angle = chart.view.turn.unwrap_or(0.0);
     }
+    if chart.axes.is_empty() {
+        add_missing_axes(&mut chart);
+    }
     chart.date_1904 = date_1904;
     show_numbered_categories(&mut chart, date_1904);
     Ok(chart)
+}
+
+/// Gives a chart that lists no axes the usual two.
+fn add_missing_axes(chart: &mut ChartData) {
+    let ids = look::MISSING_AXES.map(str::to_owned);
+    let level = chart.groups.iter().any(|group| group.horizontal_bars);
+    let positions = if level { ["l", "b"] } else { ["b", "l"] };
+    for (index, (id, position)) in ids.iter().zip(positions).enumerate() {
+        chart.axes.push(ChartAxis {
+            id: id.clone(),
+            position: position.into(),
+            gridlines: index == 1,
+            tick_labels: true,
+            ..ChartAxis::default()
+        });
+    }
+    for group in &mut chart.groups {
+        group.axis_ids = ids.to_vec();
+    }
 }
 
 /// Categories that are numbers are written as their axis or their cells

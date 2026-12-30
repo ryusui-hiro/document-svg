@@ -51,11 +51,21 @@ fn deck(slide: &str, extra: &[(&str, &[u8])]) -> String {
         ),
     ];
     entries.extend(extra);
+    converted(&entries)
+}
+
+/// The SVG of the first slide of a file with these parts and no others.
+fn deck_of(parts: &[(&str, &str)]) -> String {
+    let parts = parts.iter().map(|(name, xml)| (*name, xml.as_bytes()));
+    converted(&parts.collect::<Vec<_>>())
+}
+
+fn converted(entries: &[(&str, &[u8])]) -> String {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("slide.pptx");
     let mut zip = ZipWriter::new(File::create(&input).unwrap());
     for (name, content) in entries {
-        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
         zip.write_all(content).unwrap();
     }
     zip.finish().unwrap();
@@ -691,4 +701,87 @@ fn spaced_letters_break_the_line_where_they_fill_it() {
     // Four characters of 25 points in 100, where five would fit unspaced.
     assert_eq!(places(&svg, "一二三四"), [100.0, 125.0, 150.0, 175.0]);
     assert_eq!(places(&svg, "五"), [100.0]);
+}
+
+#[test]
+fn a_shape_can_show_the_background_of_its_slide() {
+    let slide = |background: &str| {
+        let shape = shape(
+            [100.0, 100.0, 200.0, 50.0],
+            r#"<a:prstGeom prst="rect"/>"#,
+            "<a:bodyPr/><a:p/>",
+        )
+        .replacen("<p:sp>", r#"<p:sp useBgFill="1">"#, 1)
+        .replacen(
+            "</p:spPr>",
+            r#"</p:spPr><p:style><a:lnRef idx="0"/><a:fillRef idx="1"><a:schemeClr val="accent5"/></a:fillRef></p:style>"#,
+            1,
+        );
+        deck(
+            &format!(
+                r#"<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld>{background}<p:spTree>{shape}</p:spTree></p:cSld></p:sld>"#
+            ),
+            &[],
+        )
+    };
+    let blue = slide(
+        r#"<p:bg><p:bgPr><a:solidFill><a:srgbClr val="1122CC"/></a:solidFill></p:bgPr></p:bg>"#,
+    );
+    assert_eq!(blue.matches(r##"fill="#1122CC""##).count(), 2, "{blue}");
+    assert!(!blue.contains("32A79D"), "{blue}");
+    // Without a background the slide is white.
+    let white = slide("");
+    assert!(white.contains(r##"fill="#FFFFFF""##), "{white}");
+    assert!(!white.contains("32A79D"), "{white}");
+    // A picture shows through the outline of the shape.
+    let dots = slide(
+        r#"<p:bg><p:bgPr><a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="000000"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill></p:bgPr></p:bg>"#,
+    );
+    assert!(dots.contains("-background-clip"), "{dots}");
+}
+
+#[test]
+fn text_boxes_have_the_text_style_of_the_presentation() {
+    let relationship = |id: &str, kind: &str, target: &str| {
+        format!(
+            r#"<Relationships><Relationship Id="{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/></Relationships>"#
+        )
+    };
+    let style = |size: u32| format!(r#"<a:lvl1pPr><a:defRPr sz="{size}00"/></a:lvl1pPr>"#);
+    let presentation = format!(
+        r#"<p:presentation xmlns:p="p" xmlns:a="a" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:defaultTextStyle>{}</p:defaultTextStyle></p:presentation>"#,
+        style(14)
+    );
+    let master = format!(
+        r#"<p:sldMaster xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree/></p:cSld><p:txStyles><p:otherStyle>{}</p:otherStyle></p:txStyles></p:sldMaster>"#,
+        style(24)
+    );
+    let to_layout = relationship("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml");
+    let to_master = relationship("rId1", "slideMaster", "../slideMasters/slideMaster1.xml");
+    let text = shape(
+        [100.0, 100.0, 200.0, 50.0],
+        "",
+        "<a:bodyPr/><a:p><a:r><a:t>text</a:t></a:r></a:p>",
+    );
+    let svg = deck_of(&[
+        ("ppt/presentation.xml", &presentation),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            &relationship("rId1", "slide", "slides/slide1.xml"),
+        ),
+        (
+            "ppt/slides/slide1.xml",
+            &format!(
+                r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>{text}</p:spTree></p:cSld></p:sld>"#
+            ),
+        ),
+        ("ppt/slides/_rels/slide1.xml.rels", &to_layout),
+        (
+            "ppt/slideLayouts/slideLayout1.xml",
+            r#"<p:sldLayout xmlns:p="p"><p:cSld><p:spTree/></p:cSld></p:sldLayout>"#,
+        ),
+        ("ppt/slideLayouts/_rels/slideLayout1.xml.rels", &to_master),
+        ("ppt/slideMasters/slideMaster1.xml", &master),
+    ]);
+    assert!(element(&svg, "text").contains(r#"font-size="14""#), "{svg}");
 }

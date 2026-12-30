@@ -69,6 +69,9 @@ pub(super) struct ParagraphStyle {
     /// `<w:numPr>` of a style, which numbers a heading.
     pub(super) numbering_id: Option<String>,
     pub(super) numbering_level: Option<usize>,
+    /// The left and the first-line indent that the styles below the one with
+    /// the `<w:numPr>` give. Those of the list come before them.
+    pub(super) below_list: [Option<f64>; 2],
     /// `<w:shd>` of the paragraph: `Some(None)` takes an inherited one off.
     pub(super) shading: Option<Option<String>>,
     /// `<w:pBdr>`.
@@ -739,6 +742,14 @@ impl Styles {
             current = parent;
         }
         for style in chain.into_iter().rev() {
+            if style.numbering_level.is_some()
+                || style.numbering_id.as_ref().is_some_and(|id| id != "0")
+            {
+                let indents = [&mut result.left_indent, &mut result.first_line_indent];
+                for (kept, indent) in result.below_list.iter_mut().zip(indents) {
+                    *kept = indent.take().or(*kept);
+                }
+            }
             result.merge(style);
         }
         result
@@ -853,6 +864,10 @@ impl Numbering {
         let mut level = None::<(usize, NumberLevel)>;
         let mut number_id = None::<String>;
         let mut override_level = 0usize;
+        // `<w:numStyleLink>`: a list that has the levels of the one whose
+        // `<w:styleLink>` names the same numbering style.
+        let mut linked = HashMap::<String, String>::new();
+        let mut styled = HashMap::<String, String>::new();
         let mut in_run_properties = false;
         let mut events = 0usize;
         loop {
@@ -949,6 +964,17 @@ impl Numbering {
                                 );
                             }
                         }
+                        b"numStyleLink" | b"styleLink" => {
+                            if let (Some(id), Some(style)) =
+                                (&abstract_id, attribute(&start, b"val"))
+                            {
+                                if local_name(start.name().as_ref()) == b"styleLink" {
+                                    styled.insert(style, id.clone());
+                                } else {
+                                    linked.insert(id.clone(), style);
+                                }
+                            }
+                        }
                         b"num" => number_id = attribute(&start, b"numId"),
                         b"abstractNumId" if number_id.is_some() => {
                             if let (Some(number_id), Some(target)) =
@@ -979,6 +1005,11 @@ impl Numbering {
                 _ => {}
             }
             buffer.clear();
+        }
+        for list in result.instances.values_mut() {
+            if let Some(target) = linked.get(list).and_then(|style| styled.get(style)) {
+                list.clone_from(target);
+            }
         }
         Ok(result)
     }

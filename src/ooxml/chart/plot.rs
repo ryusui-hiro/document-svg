@@ -1054,7 +1054,16 @@ pub(super) fn render(
                         thickness: if level { font.line("0") } else { widest },
                     }
                 };
-            if let Some((axis, axis_look)) = pair.across {
+            // Two pairs may share an axis, which is drawn once.
+            let taken = |axis: &ChartAxis| {
+                pairs[..index].iter().any(|earlier| {
+                    [earlier.across, earlier.up]
+                        .into_iter()
+                        .flatten()
+                        .any(|(other, _)| other.id == axis.id)
+                })
+            };
+            if let Some((axis, axis_look)) = pair.across.filter(|(axis, _)| !taken(axis)) {
                 let level = !horizontal;
                 let names = match &across {
                     // The table under the plot has them.
@@ -1104,7 +1113,9 @@ pub(super) fn render(
                     reach,
                 });
             }
-            if let Some((axis, axis_look)) = pair.up.filter(|_| !(depth && chart.view.from_above()))
+            if let Some((axis, axis_look)) = pair
+                .up
+                .filter(|(axis, _)| !(depth && chart.view.from_above()) && !taken(axis))
             {
                 let names = numbers(&up, &axis_look.font, &write, horizontal);
                 let ends = if horizontal {

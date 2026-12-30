@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::{FontMetrics, is_east_asian, reach_of};
+use crate::ooxml::font_metrics::{FontMetrics, is_cjk, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
@@ -601,10 +601,7 @@ impl<'a> Wrapper<'a> {
             width,
             // Pairs of Latin letters stand closer than the sum of their widths,
             // by a little more than half a hundredth in running text.
-            kerning: if runs
-                .iter()
-                .any(|run| run.run.text.chars().any(is_east_asian))
-            {
+            kerning: if runs.iter().any(|run| run.run.text.chars().any(is_cjk)) {
                 1.0
             } else {
                 1.006

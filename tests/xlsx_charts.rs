@@ -115,6 +115,14 @@ fn title(text: &str) -> String {
     )
 }
 
+/// Labels that leave these parts out: what a file does not mention is shown.
+fn labels_without(parts: &[&str]) -> String {
+    let parts = std::iter::once(&"showLegendKey").chain(parts);
+    parts
+        .map(|name| format!(r#"<c:{name} val="0"/>"#))
+        .collect()
+}
+
 /// The opening tag of the element with this id.
 fn element<'a>(svg: &'a str, id: &str) -> &'a str {
     let marker = format!("id=\"{id}\"");
@@ -192,7 +200,7 @@ const PREFIX: &str = "drawing-chart-1-1";
 #[test]
 fn a_combination_chart_draws_its_line_on_the_secondary_axis() {
     let chart = format!(
-        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart>{}<c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}<c:axId val="10"/><c:axId val="100"/></c:barChart><c:lineChart><c:grouping val="standard"/>{}<c:axId val="10"/><c:axId val="200"/></c:lineChart><c:catAx><c:axId val="10"/><c:axPos val="b"/><c:crossAx val="100"/></c:catAx><c:valAx><c:axId val="100"/><c:axPos val="l"/><c:majorGridlines/>{}<c:crossAx val="10"/></c:valAx><c:valAx><c:axId val="200"/><c:axPos val="r"/>{}<c:numFmt formatCode="0%" sourceLinked="0"/><c:crossAx val="10"/><c:crosses val="max"/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>"#,
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart>{}<c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}<c:axId val="10"/><c:axId val="100"/></c:barChart><c:lineChart><c:grouping val="standard"/>{}<c:axId val="10"/><c:axId val="200"/></c:lineChart><c:catAx><c:axId val="10"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="100"/></c:catAx><c:valAx><c:axId val="100"/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/>{}<c:crossAx val="10"/></c:valAx><c:valAx><c:axId val="200"/><c:delete val="0"/><c:axPos val="r"/>{}<c:numFmt formatCode="0%" sourceLinked="0"/><c:crossAx val="10"/><c:crosses val="max"/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>"#,
         title("Sales and margin"),
         series(0, "Sales", &MONTHS, &["70", "102", "115", "63"], ""),
         series(1, "Margin", &MONTHS, &["0.31", "0.15", "0.22", "0.1"], ""),
@@ -210,43 +218,43 @@ fn a_combination_chart_draws_its_line_on_the_secondary_axis() {
     );
     assert!(!svg.contains("not supported"));
     // Each bar reaches its value on the left axis, whose labels of 10 points
-    // stand 3.5 below their lines.
+    // stand 3.1 below their lines.
     let primary = ticks(svg, &format!("{PREFIX}-value-tick"), "y");
     assert_eq!(primary.first().unwrap().0, 0.0);
     assert!(primary.last().unwrap().0 > 115.0);
     let bar = numbers(&path_data(element(svg, &format!("{PREFIX}-bar-0-2"))));
     assert!(
-        (bar[1] - (position_of(&primary, 115.0) - 3.5)).abs() < 0.01,
+        (bar[1] - (position_of(&primary, 115.0) - 3.1)).abs() < 0.01,
         "{bar:?} {primary:?}"
     );
     // The line is measured on the right axis, in percent.
     let secondary = ticks(svg, &format!("{PREFIX}-value2-tick"), "y");
     assert!(text_of(svg, &format!("{PREFIX}-value2-tick-1")).ends_with('%'));
-    let line = numbers(&path_data(element(svg, &format!("{PREFIX}-g2-line-0"))));
+    let line = numbers(&path_data(element(svg, &format!("{PREFIX}-g2-line-1"))));
     let margin_top = position_of(&secondary, 31.0);
     assert!(
-        (line[1] - (margin_top - 3.5)).abs() < 0.01,
+        (line[1] - (margin_top - 3.1)).abs() < 0.01,
         "{line:?} {secondary:?}"
     );
     // Line points sit over the middle of each bar's category.
     let bar_0 = numbers(&path_data(element(svg, &format!("{PREFIX}-bar-0-0"))));
     let slot = numbers(&path_data(element(svg, &format!("{PREFIX}-bar-0-1"))))[0] - bar_0[0];
-    assert!((line[0] - (bar_0[0] - slot * 0.125 + slot / 2.0)).abs() < 0.01);
+    assert!((line[0] - (bar_0[0] - slot * 0.3 + slot / 2.0)).abs() < 0.01);
     // Gridlines come from the primary axis only; the legend lists both series
     // in their colours.
     assert!(svg.contains(&format!("id=\"{PREFIX}-gridlines\"")));
     assert!(!svg.contains(&format!("id=\"{PREFIX}-gridlines-2\"")));
     assert_eq!(text_of(svg, &format!("{PREFIX}-legend-label-1")), "Margin");
     assert_eq!(
-        attribute(element(svg, &format!("{PREFIX}-legend-swatch-1")), "fill"),
-        attribute(element(svg, &format!("{PREFIX}-g2-line-0")), "stroke")
+        attribute(element(svg, &format!("{PREFIX}-legend-swatch-1")), "stroke"),
+        attribute(element(svg, &format!("{PREFIX}-g2-line-1")), "stroke")
     );
 }
 
 #[test]
 fn horizontal_bars_list_the_first_category_at_the_bottom_with_their_labels() {
     let chart = format!(
-        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>{}<c:dLbls><c:showVal val="1"/></c:dLbls><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:axPos val="l"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="b"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#,
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>{}<c:dLbls>{}<c:showVal val="1"/></c:dLbls><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="l"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="b"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#,
         series(
             0,
             "Sales",
@@ -254,6 +262,7 @@ fn horizontal_bars_list_the_first_category_at_the_bottom_with_their_labels() {
             &["70", "102", "115", "63"],
             r#"<c:spPr><a:solidFill><a:srgbClr val="2E75B6"/></a:solidFill></c:spPr>"#
         ),
+        labels_without(&["showCatName", "showSerName", "showPercent"]),
     );
     let svg = &chart_pages(&chart)[0];
     let top = |id: String| numbers(&path_data(element(svg, &id)))[1];
@@ -276,15 +285,16 @@ fn horizontal_bars_list_the_first_category_at_the_bottom_with_their_labels() {
 #[test]
 fn pie_labels_show_percentages_and_smoothed_lines_are_curves() {
     let pie = format!(
-        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:pieChart><c:varyColors val="1"/>{}<c:dLbls><c:showPercent val="1"/></c:dLbls></c:pieChart></c:plotArea></c:chart></c:chartSpace>"#,
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:pieChart><c:varyColors val="1"/>{}<c:dLbls>{}<c:showPercent val="1"/></c:dLbls></c:pieChart></c:plotArea></c:chart></c:chartSpace>"#,
         series(0, "Share", &MONTHS, &["50", "25", "15", "10"], ""),
+        labels_without(&["showVal", "showCatName", "showSerName"]),
     );
     let svg = &chart_pages(&pie)[0];
     assert_eq!(text_of(svg, &format!("{PREFIX}-slice-label-0")), "50%");
     assert_eq!(text_of(svg, &format!("{PREFIX}-slice-label-3")), "10%");
 
     let line = format!(
-        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>{}<c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/><c:crossBetween val="midCat"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#,
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>{}<c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/><c:delete val="0"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:crossBetween val="midCat"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#,
         series(
             0,
             "Trend",
@@ -384,7 +394,7 @@ fn the_business_fixture_prints_its_outline_comments_charts_and_drawings() {
     // Charts: the combination chart draws its margin line on the percent
     // axis, the scatter is smoothed, the bars and the pie are labelled.
     let charts = &pages[3];
-    assert!(charts.contains("id=\"drawing-chart-4-2-g2-line-0\""));
+    assert!(charts.contains("id=\"drawing-chart-4-2-g2-line-1\""));
     assert_eq!(text_of(charts, "drawing-chart-4-2-value2-tick-0"), "0%");
     assert!(path_data(element(charts, "drawing-chart-4-1-scatter-line-0")).contains(" C "));
     assert_eq!(text_of(charts, "drawing-chart-4-3-label-0-2"), "105");

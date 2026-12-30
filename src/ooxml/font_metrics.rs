@@ -181,6 +181,17 @@ pub(crate) fn is_east_asian(character: char) -> bool {
         || (is_wide_symbol(character) && !matches!(character, '\u{2010}'..='\u{2015}'))
 }
 
+/// Whether a character is Japanese, Chinese or Korean whatever font it is in:
+/// not a Cyrillic or a Greek letter, nor an apostrophe, which such fonts have
+/// too.
+pub(crate) fn is_cjk(character: char) -> bool {
+    is_east_asian(character) && !is_shared_mark(character) && !is_greek(character)
+}
+
+fn is_greek(character: char) -> bool {
+    matches!(character, '\u{370}'..='\u{3ff}')
+}
+
 /// How tall a line of one font is, and how far below its top the baseline
 /// sits, as shares of the font size: the font's own ascent and descent, with
 /// the three tenths more that Word gives East Asian fonts.

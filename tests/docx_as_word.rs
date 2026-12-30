@@ -533,3 +533,98 @@ fn a_font_of_unknown_widths_is_named_in_a_warning() {
     let known = arial_pages(&paragraph("word"), &[]);
     assert!(known[0].contains(r#""warnings":[]"#), "{}", known[0]);
 }
+
+#[test]
+fn ruby_stands_above_its_text() {
+    let ruby = |align: &str, reading: &str, base: &str| {
+        format!(
+            r#"<w:r><w:ruby><w:rubyPr><w:rubyAlign w:val="{align}"/><w:hps w:val="10"/><w:hpsRaise w:val="18"/><w:hpsBaseText w:val="20"/></w:rubyPr><w:rt><w:r><w:rPr><w:sz w:val="10"/></w:rPr><w:t>{reading}</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>{base}</w:t></w:r></w:rubyBase></w:ruby></w:r>"#
+        )
+    };
+    let word = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+    let svg = &pages(&format!(
+        "{}<w:p>{}{}{}{}{}</w:p>{}",
+        paragraph("前の行"),
+        word("この"),
+        ruby("center", "かん", "漢字"),
+        word("と"),
+        ruby("center", "こころざし", "志"),
+        word("を読む"),
+        paragraph("次の行"),
+    ))[0];
+    // A reading of 10 points stands in the middle over 20 points of text.
+    let (x, y) = position(svg, "漢字");
+    assert!(close(x, 70.0), "{x}");
+    let (over, above) = position(svg, "かん");
+    assert!(close(over, 75.0) && close(y - above, 9.0), "{over} {above}");
+    // A reading of 25 points makes room for itself, and the text of ten
+    // stands in the middle under it.
+    assert!(close(position(svg, "志").0, 107.5));
+    assert!(close(position(svg, "こころざし").0, 100.0));
+    assert!(close(position(svg, "を読む").0, 125.0));
+    // Only that line is higher.
+    let before = position(svg, "前の行").1;
+    let after = position(svg, "次の行").1;
+    assert!(y - before > after - y + 1.0, "{before} {y} {after}");
+    // Its characters may share the room.
+    let spread = &pages(&format!(
+        "<w:p>{}</w:p><w:p>{}</w:p>",
+        ruby("distributeSpace", "かん", "漢字"),
+        ruby("distributeLetter", "よみ", "漢字"),
+    ))[0];
+    assert!(close(position(spread, "かん").0, 52.5));
+    assert!(close(position(spread, "よみ").0, 50.0));
+}
+
+#[test]
+fn lines_have_their_numbers_in_the_margin() {
+    let numbered = |attributes: &str, body: &str| {
+        pages_with(body, &format!("<w:lnNumType {attributes}/>"), &[])
+    };
+    let quiet = "<w:p><w:pPr><w:suppressLineNumbers/></w:pPr><w:r><w:t>静か</w:t></w:r></w:p>";
+    let break_page = r#"<w:p><w:r><w:t>四</w:t><w:br w:type="page"/></w:r></w:p>"#;
+    let body = [
+        paragraph("一"),
+        "<w:p/>".into(),
+        quiet.into(),
+        paragraph("三"),
+        break_page.into(),
+        paragraph("五"),
+    ]
+    .concat();
+    let numbers = |svg: &str| {
+        svg.split("<text ")
+            .filter(|element| element.contains("line-number"))
+            .map(|element| {
+                let (_, text) = element.split_once("<tspan").unwrap();
+                let text = text.split_once('>').unwrap().1;
+                text.split('<').next().unwrap().to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    let svg = numbered(r#"w:countBy="1""#, &body);
+    // An empty line counts, one of a paragraph that asks for none does not,
+    // and each page starts anew.
+    assert_eq!(numbers(&svg[0]), ["1", "2", "3", "4"]);
+    assert_eq!(numbers(&svg[1]), ["1"]);
+    let element = &svg[0][svg[0].find("docx-line-number").unwrap()..];
+    assert_eq!(attribute(element, "text-anchor").as_deref(), Some("end"));
+    // Word leaves a quarter of an inch.
+    assert_eq!(attribute(element, "x").as_deref(), Some("32"));
+    let every_other = numbered(
+        r#"w:countBy="2" w:start="1" w:distance="200" w:restart="continuous""#,
+        &body,
+    );
+    assert_eq!(numbers(&every_other[0]), ["2", "4"]);
+    assert_eq!(numbers(&every_other[1]), ["6"]);
+    assert!(every_other[0].contains(r#"x="40""#));
+}
+
+#[test]
+fn a_right_to_left_table_reaches_out_of_the_right_margin() {
+    let table = r#"<w:tbl><w:tblPr><w:bidiVisual/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>右</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>左</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let svg = &pages(table)[0];
+    // Two columns of 100 points that end 5.4 points past the margin at 350.
+    assert!(close(position(svg, "左").0, 160.8));
+    assert!(close(position(svg, "右").0, 260.8));
+}

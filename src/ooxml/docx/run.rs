@@ -33,6 +33,12 @@ pub(super) struct Fonts {
     pub(super) prefers_east_asian: Option<bool>,
 }
 
+/// Symbol, Wingdings and their like, which draw pictures for characters.
+fn is_symbol_font(name: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    name == "symbol" || name == "webdings" || name.starts_with("wingdings")
+}
+
 impl Fonts {
     pub(super) fn read(start: &BytesStart<'_>) -> Self {
         let named = |theme: &[u8], name: &[u8]| {
@@ -114,7 +120,10 @@ impl Fonts {
 
     /// Whether the East Asian font draws `character`.
     pub(super) fn draws_east_asian(&self, character: char) -> bool {
-        if is_shared_mark(character) {
+        if self.latin.as_deref().is_some_and(is_symbol_font) {
+            // The character stands for one of that font's own.
+            false
+        } else if is_shared_mark(character) {
             self.prefers_east_asian == Some(true)
         } else {
             is_east_asian(character)

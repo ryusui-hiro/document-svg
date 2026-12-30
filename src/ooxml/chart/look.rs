@@ -78,7 +78,7 @@ impl Font {
 
     /// How far a line of `text` reaches above its baseline and below it.
     pub fn reach(&self, text: &str) -> (f64, f64) {
-        let wide = text.chars().any(super::super::font_metrics::is_east_asian);
+        let wide = text.chars().any(super::super::font_metrics::is_cjk);
         let family = self
             .family
             .split(',')
@@ -169,6 +169,10 @@ pub(super) enum Crossing {
     Maximum,
     At(f64),
 }
+
+/// The category axis and the value axis of a chart that has none at all.
+/// Office does not open such a file, so they are shown to be read.
+pub(super) const MISSING_AXES: [&str; 2] = ["missing-category", "missing-value"];
 
 #[derive(Clone, Debug)]
 pub(super) struct AxisLook {
@@ -570,6 +574,23 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
             }
             _ => {}
         }
+    }
+    if axes.is_empty() {
+        let plain = AxisLook {
+            major: Tick::Out,
+            minor: Tick::None,
+            ..reader.axis(&Element::default())
+        };
+        let level = AxisLook {
+            grid: Some(plain.line.clone()),
+            ..plain.clone()
+        };
+        axes.extend(
+            MISSING_AXES
+                .map(str::to_owned)
+                .into_iter()
+                .zip([plain, level]),
+        );
     }
     Ok(ChartLook {
         area: reader.shape(space.child("spPr")),

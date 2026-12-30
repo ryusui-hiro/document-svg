@@ -29,7 +29,7 @@ use crate::ir::{
     ClipPath, IDENTITY, LineCap, MaskDefinition, Matrix, Node, Page, Paint, SourceMeta, Stroke,
     TextAnchor, TilingPatternDefinition, compose,
 };
-use crate::ooxml::font_metrics::{is_east_asian, is_known};
+use crate::ooxml::font_metrics::{is_cjk, is_known};
 use crate::ooxml::pptx::embedded::TextBoxPlace;
 use crate::ooxml::vertical_text::{
     HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical, turn_node,
@@ -1024,8 +1024,7 @@ impl Layout<'_> {
             for run in runs {
                 let name = run.font_family.split(',').next().unwrap_or_default();
                 let name = name.trim().trim_matches(['\'', '"']);
-                let letters =
-                    |character: char| character.is_alphanumeric() && !is_east_asian(character);
+                let letters = |character: char| character.is_alphanumeric() && !is_cjk(character);
                 if run.text.chars().any(letters) && !name.is_empty() && !is_known(name) {
                     unknown.insert(name.to_owned());
                 }

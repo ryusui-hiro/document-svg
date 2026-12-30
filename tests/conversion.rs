@@ -4163,7 +4163,8 @@ fn converts_pptx_scatter_as_xy_and_area_as_filled_chart() {
         2
     );
     assert!(svg.contains("data-content-kind=\"chart-area\""));
-    assert!(svg.contains("fill-opacity=\"0.28\""));
+    // Office fills the area as it does a bar, without letting light through.
+    assert!(!svg.contains("fill-opacity"));
     assert!(svg.contains("data-content-kind=\"chart-legend-label\""));
     assert!(svg.contains(">Measurements</tspan>"));
 }
@@ -7301,7 +7302,7 @@ fn renders_docx_superscript_and_subscript_runs() {
 }
 
 #[test]
-fn draws_docx_ruby_readings_after_their_base_text() {
+fn draws_docx_ruby_readings_over_their_base_text() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("ruby.docx");
     let output = temporary.path().join("out");
@@ -7316,7 +7317,11 @@ fn draws_docx_ruby_readings_after_their_base_text() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("漢字（かんじ）を読む"), "{svg}");
+    // The reading stands over its base, in a text of its own.
+    let ruby = svg.find("docx-text-ruby-").unwrap();
+    assert!(svg[ruby..].contains(">かんじ</tspan>"), "{svg}");
+    assert!(svg.contains(">漢字</tspan>"), "{svg}");
+    assert!(svg.contains(">を読む</tspan>"), "{svg}");
 }
 
 #[test]
@@ -10666,7 +10671,7 @@ fn stacks_a_stacked_bar_chart_instead_of_clustering_it() {
             ),
             (
                 "xl/charts/chart1.xml",
-                r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser><c:tx><c:v>Inside</c:v></c:tx><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>G1</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>64</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:ser><c:tx><c:v>Outside</c:v></c:tx><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>82</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
+                r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser><c:tx><c:v>Inside</c:v></c:tx><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>G1</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>64</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:ser><c:tx><c:v>Outside</c:v></c:tx><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>82</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:overlap val="100"/></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
             ),
         ],
     );
