@@ -223,10 +223,10 @@ fn is_greek(character: char) -> bool {
 /// How tall a line of one font is, and how far below its top the baseline
 /// sits, as shares of the font size: the font's own ascent and descent, with
 /// the three tenths more that Word gives East Asian fonts.
-pub(crate) fn line_of(font_family: &str) -> (f64, f64) {
+pub(crate) fn line_of(font_family: &str, bold: bool, italic: bool) -> (f64, f64) {
     let name = plain_name(font_family.split(',').next().unwrap_or_default());
     if let Some(family) = family(&name) {
-        let face = family.face(false, false);
+        let face = family.face(bold, italic);
         let (ascent, descent, leading) = face.line;
         return if family.east_asian {
             let height = ascent + descent;

@@ -163,7 +163,7 @@ impl Layout<'_> {
             let wide = width > self.region.width - NARROWEST_GAP;
             if wide {
                 self.restore_counters(counters);
-                self.y = y;
+                self.y += anchor.vertical.offset.max(0.0);
                 let left = x - self.region.left;
                 self.table_rows(table, widths, Some(left))?;
                 self.y += anchor.distance[2];

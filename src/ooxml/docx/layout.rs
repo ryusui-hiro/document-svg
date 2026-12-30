@@ -1908,7 +1908,12 @@ impl Layout<'_> {
     }
 
     fn paragraph(&mut self, paragraph: &Paragraph, last: bool) -> Result<()> {
-        if self.region.breaks && paragraph.page_break_before && self.used {
+        // The mark of a section break starts no page.
+        let section_mark = paragraph.ends_section
+            && !self.goes_on
+            && paragraph.runs.is_empty()
+            && paragraph.floating.is_empty();
+        if self.region.breaks && paragraph.page_break_before && self.used && !section_mark {
             self.next_page()?;
             // Up to Word 2010, the space before it stayed.
             self.continued = self.settings.compatibility_mode >= 15;
@@ -2073,7 +2078,7 @@ impl Layout<'_> {
             if self.region.breaks && self.at_top() {
                 // It ended in a page break, and its mark stayed there. The
                 // next one starts at the top as if the text ran on to it.
-                self.continued = self.settings.compatibility_mode >= 15;
+                self.continued = true;
                 return Ok(());
             }
         }

@@ -723,7 +723,11 @@ impl Run {
         } else {
             self.fonts.latin.as_ref().or(self.fonts.east_asian.as_ref())
         };
-        let (height, ascent) = line_of(font.map_or("Calibri", String::as_str));
+        let (height, ascent) = line_of(
+            font.map_or("Calibri", String::as_str),
+            self.bold,
+            self.italic,
+        );
         let size = self.font_size + self.shrunk;
         // The number of a list item makes its line taller above the text, but
         // not below it.
