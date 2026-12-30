@@ -213,6 +213,8 @@ pub(crate) fn line_of(font_family: &str) -> (f64, f64) {
         };
     }
     match name.as_str() {
+        "symbol" => (1.225, 1.005),
+        "wingdings" | "wingdings2" | "wingdings3" | "webdings" => (1.109, 0.899),
         _ if is_japanese(&name) || is_chinese_or_korean(&name) => (1.3, 1.009),
         _ => (1.15, 0.905),
     }

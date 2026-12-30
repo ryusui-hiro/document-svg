@@ -19,6 +19,7 @@ use quick_xml::events::Event;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
+use crate::ooxml::font_metrics::is_known;
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
 use layout::{Notes, render_document};
@@ -244,10 +245,42 @@ fn theme<R: Read + Seek>(
         .transpose()?
         .unwrap_or_default();
     theme.use_complex_fonts();
+    if let Some(xml) = package.read_optional("word/fontTable.xml")? {
+        theme.other_names = other_font_names(&xml, max_events)?;
+    }
     if let Some(script) = settings.east_asian_script {
         theme.use_east_asian_fonts(script);
     }
     Ok(theme)
+}
+
+/// The name of `<w:altName>` that `fontTable.xml` gives a font, where the
+/// measures of the font of that name are known.
+fn other_font_names(xml: &[u8], max_events: usize) -> Result<HashMap<String, String>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut buffer = Vec::new();
+    let mut names = HashMap::new();
+    let mut font = String::new();
+    for _ in 0..max_events {
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) | Event::Empty(start) => match local_name(start.name().as_ref()) {
+                b"font" => font = attribute(&start, b"name").unwrap_or_default(),
+                b"altName" => {
+                    let others = attribute(&start, b"val").unwrap_or_default();
+                    if let Some(other) =
+                        others.split(',').map(str::trim).find(|name| is_known(name))
+                    {
+                        names.insert(font.clone(), other.to_owned());
+                    }
+                }
+                _ => {}
+            },
+            Event::Eof => break,
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Ok(names)
 }
 
 /// What `settings.xml` says about the layout.

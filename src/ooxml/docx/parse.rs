@@ -356,8 +356,8 @@ impl<R: Read + Seek> Parser<'_, R> {
     fn is_skipped(&mut self, start: &BytesStart<'_>, name: &str, story: &mut Story) -> bool {
         match name {
             "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tcPrChange"
-            | "trPrChange" | "tblGridChange" | "tblPrExChange" | "moveFrom"
-            | "sdtPr" | "sdtEndPr" => true,
+            | "trPrChange" | "tblGridChange" | "tblPrExChange" | "moveFrom" | "sdtPr"
+            | "sdtEndPr" => true,
             "del" => story
                 .stack
                 .last()

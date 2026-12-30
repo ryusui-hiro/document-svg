@@ -37,6 +37,8 @@ pub(crate) struct Theme {
     /// The major and minor font of each `<a:font script="Jpan">`.
     script_fonts: HashMap<String, [String; 2]>,
     effect_styles: Vec<ThemeEffectStyle>,
+    /// The other names that a Word document gives its fonts.
+    pub(crate) other_names: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -73,6 +75,7 @@ impl Default for Theme {
             minor_complex_font: String::new(),
             script_fonts: HashMap::new(),
             effect_styles: Vec::new(),
+            other_names: HashMap::new(),
         }
     }
 }

@@ -100,15 +100,19 @@ impl Fonts {
         let name = |font: &Option<String>| {
             let font = font.as_deref()?;
             let named = match font {
-                "+mj-lt" => &theme.major_font,
+                "+mj-lt" => theme.major_font.as_str(),
                 "+mn-lt" => &theme.minor_font,
                 "+mj-ea" => &theme.major_east_asian_font,
                 "+mn-ea" => &theme.minor_east_asian_font,
                 "+mj-cs" => &theme.major_complex_font,
                 "+mn-cs" => &theme.minor_complex_font,
-                _ => return Some(font.to_owned()),
+                _ => font,
             };
-            (!named.is_empty()).then(|| named.clone())
+            // The font of another name that the document tells stands for one
+            // that is not at hand.
+            let other = theme.other_names.get(named).filter(|_| !is_known(named));
+            let named = other.map_or(named, String::as_str);
+            (!named.is_empty()).then(|| named.to_owned())
         };
         Self {
             latin: name(&self.latin),
@@ -123,7 +127,7 @@ impl Fonts {
         if self.latin.as_deref().is_some_and(is_symbol_font) {
             // The character stands for one of that font's own.
             false
-        } else if is_shared_mark(character) {
+        } else if is_shared_mark(character) || is_shared_symbol(character) {
             self.prefers_east_asian == Some(true)
         } else {
             is_east_asian(character)
@@ -712,6 +716,17 @@ impl Run {
         };
         (size * ascent + border, size * (height - ascent) + border)
     }
+}
+
+/// The symbols that Latin fonts have too, and that Word sets in those unless
+/// the run says otherwise: “№”, arrows, mathematical signs and shapes.
+fn is_shared_symbol(character: char) -> bool {
+    matches!(character,
+        '\u{2103}'..='\u{2109}' | 'ℓ' | '№' | 'Ω' | '℮' | '⅓'..='⅞' | '←'..='↕' | '↨'
+        | '∂' | '∆' | '∏' | '∑' | '−' | '∕' | '∙' | '√' | '∞' | '∟' | '∩' | '∫' | '≈' | '≠'
+        | '≡' | '≤' | '≥' | '⌂' | '⌐' | '⌠' | '⌡' | '─'..='╬' | '▀'..='▓' | '■' | '□' | '▪'
+        | '▫' | '▬' | '▲' | '►' | '▼' | '◄' | '◊' | '○' | '●' | '◘' | '◙' | '◦' | '☺'..='☼'
+        | '♀' | '♂' | '♠' | '♣' | '♥' | '♦' | '♪' | '♫')
 }
 
 /// `<w:textAlignment>`: what the characters and pictures of a line have at

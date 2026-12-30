@@ -1608,7 +1608,8 @@ impl Layout<'_> {
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let (mut above, mut below) = (0.0f64, 0.0f64);
         let mut object = 0.0f64;
-        let mut text = false;
+        // How far the text reaches up without the number of a list item.
+        let mut text = 0.0f64;
         let stands = stands(style);
         for (run, character) in glyphs.heights(line) {
             if let Some((index, _)) = run.object {
@@ -1625,15 +1626,18 @@ impl Layout<'_> {
             if character == '\t' {
                 continue;
             }
-            text |= !run.is_number;
             let reach = run.reach(run.fonts.draws_east_asian(character), stands);
             let rise = run.ruby.as_ref().map_or(0.0, |ruby| ruby.rise());
+            if !run.is_number {
+                text = text.max(reach.0).max(rise);
+            }
             above = above.max(reach.0).max(rise);
             below = below.max(reach.1);
         }
-        if above > 0.0 && !text {
+        if above > 0.0 && text <= 0.0 {
             // Behind a number alone stands the paragraph's mark.
             let reach = paragraph.mark.reach(false, stands);
+            text = reach.0;
             above = above.max(reach.0);
             below = below.max(reach.1);
         }
@@ -1693,7 +1697,14 @@ impl Layout<'_> {
             let extra = extra(above + below);
             return (object + below + extra, object, extra);
         }
-        let (height, ascent) = line_metrics(spacing, (above + below, above), self.grid(style));
+        let grid = self.grid(style);
+        if let (LineSpacing::Multiple(_), None) = (spacing, grid) {
+            // The number is not multiplied.
+            let more = (above - text).max(0.0);
+            let (height, ascent) = line_metrics(spacing, (text + below, text), None);
+            return (height + more, ascent + more, extra(text + below));
+        }
+        let (height, ascent) = line_metrics(spacing, (above + below, above), grid);
         (height, ascent, extra(above + below))
     }
 
