@@ -20,7 +20,7 @@ use crate::ir::{
     ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, MaskDefinition,
     Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
 };
-use crate::ooxml::chart::{ChartData, parse_chart};
+use crate::ooxml::chart::{ChartData, ChartTheme, parse_chart};
 use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::LineEnd;
 use crate::ooxml::pptx::embedded::draw_sheet_shape;
@@ -597,6 +597,7 @@ pub(super) struct DrawingContext<'a, R: Read + Seek> {
     pub package: &'a mut ZipPackage<R>,
     pub pictures: &'a mut PictureCache,
     pub theme: &'a HashMap<String, String>,
+    pub shape_theme: &'a Theme,
     pub max_events: usize,
 }
 
@@ -1776,7 +1777,11 @@ fn finish_object(
                 warnings.push(format!("chart part {chart_part} is missing"));
                 return Ok(());
             };
-            let chart = parse_chart(&chart_xml, context.theme, context.max_events)?;
+            let chart = parse_chart(
+                &chart_xml,
+                &ChartTheme::of(context.shape_theme, true),
+                context.max_events,
+            )?;
             warnings.extend(chart.warning());
             DrawingContent::Chart(Box::new(chart))
         }

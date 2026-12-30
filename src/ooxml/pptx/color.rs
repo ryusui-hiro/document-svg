@@ -8,7 +8,7 @@ use crate::ir::Paint;
 
 /// The colour of a `<a:prstClr>`. The names are the CSS ones, with `dark`,
 /// `light` and `medium` also written `dk`, `lt` and `med`.
-pub(super) fn drawingml_preset_color(name: &str) -> String {
+pub(in crate::ooxml) fn drawingml_preset_color(name: &str) -> String {
     let css = [("dk", "dark"), ("lt", "light"), ("med", "medium")]
         .into_iter()
         .find_map(|(short, long)| {

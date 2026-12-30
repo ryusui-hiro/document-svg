@@ -34,10 +34,10 @@ use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_i64, relationship_attribute,
 };
+pub(in crate::ooxml) use color::drawingml_preset_color;
 pub(crate) use color::transformed_drawingml_color;
 use color::{
-    apply_color, apply_drawingml_color_transform, apply_paint_opacity, drawingml_preset_color,
-    paint_target, transformed_alpha,
+    apply_color, apply_drawingml_color_transform, apply_paint_opacity, paint_target, transformed_alpha,
 };
 use frames::{parse_pptx_chart_frames, parse_pptx_embedded_frames, parse_pptx_smartart_frames};
 use geometry::{custom_geometry_path, preset_path, rectangle_path};
@@ -3576,7 +3576,7 @@ fn is_true(value: Option<String>) -> bool {
 
 /// The dashes of a `prstDash` on a line `width` points wide
 /// (ECMA-376 20.1.10.49).
-fn preset_dash(name: Option<&str>, width: f64) -> Vec<f64> {
+pub(in crate::ooxml) fn preset_dash(name: Option<&str>, width: f64) -> Vec<f64> {
     let pattern: &[f64] = match name {
         Some("dash") => &[4.0, 3.0],
         Some("dot") => &[1.0, 3.0],

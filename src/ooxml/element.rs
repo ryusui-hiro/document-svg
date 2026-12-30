@@ -1,4 +1,4 @@
-//! A small tree of XML elements, for the drawings of a Word document, whose
+//! A small tree of XML elements, for the drawings and charts of a document, whose
 //! parts point at one another.
 
 use quick_xml::Reader;
@@ -10,19 +10,19 @@ use crate::ooxml::{decode_xml_reference, local_name};
 const MAX_DEPTH: usize = 128;
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct Element {
+pub(in crate::ooxml) struct Element {
     /// The local name.
-    pub(super) name: String,
+    pub(in crate::ooxml) name: String,
     /// Under the names the file writes, prefixes included.
     attributes: Vec<(String, String)>,
-    pub(super) children: Vec<Element>,
-    pub(super) text: String,
+    pub(in crate::ooxml) children: Vec<Element>,
+    pub(in crate::ooxml) text: String,
 }
 
 impl Element {
     /// Reads the elements of `xml`, which may have several roots, into one
     /// without a name.
-    pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
+    pub(in crate::ooxml) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut reader = Reader::from_reader(xml);
         reader.config_mut().trim_text(false);
         // A piece of a file may use the prefixes its root declares, and end
@@ -35,7 +35,7 @@ impl Element {
                 Event::Start(start) => {
                     if open.len() >= MAX_DEPTH {
                         return Err(Error::LimitExceeded(
-                            "DOCX drawing nests too many elements".into(),
+                            "drawing nests too many elements".into(),
                         ));
                     }
                     open.push(Self::of(&start));
@@ -49,7 +49,7 @@ impl Element {
                 Event::Text(text) => {
                     if let Some(element) = open.last_mut() {
                         element.text.push_str(&text.decode().map_err(|error| {
-                            Error::InvalidInput(format!("invalid DOCX drawing text: {error}"))
+                            Error::InvalidInput(format!("invalid drawing text: {error}"))
                         })?);
                     }
                 }
@@ -57,7 +57,7 @@ impl Element {
                     if let Some(element) = open.last_mut() {
                         element
                             .text
-                            .push_str(&decode_xml_reference(&reference, "DOCX drawing text")?);
+                            .push_str(&decode_xml_reference(&reference, "drawing text")?);
                     }
                 }
                 Event::Eof => {
@@ -71,7 +71,7 @@ impl Element {
             buffer.clear();
         }
         Err(Error::LimitExceeded(
-            "DOCX drawing event limit exceeded".into(),
+            "drawing event limit exceeded".into(),
         ))
     }
 
@@ -99,7 +99,7 @@ impl Element {
     }
 
     /// An attribute by its name, or by its local name where it has a prefix.
-    pub(super) fn attribute(&self, name: &str) -> Option<&str> {
+    pub(in crate::ooxml) fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes
             .iter()
             .find(|(key, _)| key == name)
@@ -111,7 +111,7 @@ impl Element {
             .map(|(_, value)| value.as_str())
     }
 
-    pub(super) fn number(&self, name: &str) -> Option<f64> {
+    pub(in crate::ooxml) fn number(&self, name: &str) -> Option<f64> {
         self.attribute(name)?
             .trim()
             .parse::<f64>()
@@ -119,12 +119,12 @@ impl Element {
             .filter(|value| value.is_finite())
     }
 
-    pub(super) fn child(&self, name: &str) -> Option<&Self> {
+    pub(in crate::ooxml) fn child(&self, name: &str) -> Option<&Self> {
         self.children.iter().find(|child| child.name == name)
     }
 
     /// The first element of that name below this one.
-    pub(super) fn find(&self, name: &str) -> Option<&Self> {
+    pub(in crate::ooxml) fn find(&self, name: &str) -> Option<&Self> {
         self.children.iter().find_map(|child| {
             if child.name == name {
                 Some(child)
@@ -134,7 +134,7 @@ impl Element {
         })
     }
 
-    pub(super) fn has(&self, name: &str) -> bool {
+    pub(in crate::ooxml) fn has(&self, name: &str) -> bool {
         self.find(name).is_some()
     }
 }

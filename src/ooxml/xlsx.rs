@@ -357,6 +357,7 @@ fn convert_package<R: Read + Seek>(
                     package: &mut package,
                     pictures: &mut pictures,
                     theme: palette.theme(),
+                    shape_theme: &shape_theme,
                     max_events: options.max_xml_events,
                 },
             )?;

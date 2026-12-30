@@ -9,10 +9,17 @@ use crate::ooxml::pptx::transformed_drawingml_color;
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
 mod axes;
+mod frame;
 mod labels;
+mod look;
+mod marks;
+mod pie;
+mod plot;
 mod radar;
 mod solid;
+mod trend;
 
+pub(crate) use look::ChartTheme;
 use solid::{BarShape, ChartView};
 
 const MAX_CHART_CACHE_SLOTS: usize = 1_000_000;
@@ -39,6 +46,10 @@ pub(crate) struct ChartSeries {
     pub categories: Vec<Option<String>>,
     /// The number format of categories that are numbers, most often dates.
     pub category_format: Option<String>,
+    /// The categories that are numbers, before they are written out.
+    pub category_values: Vec<Option<f64>>,
+    /// The number format of the cells that the values come from.
+    pub value_format: Option<String>,
     pub x_values: Vec<Option<f64>>,
     pub values: Vec<Option<f64>>,
     /// `c:bubbleSize` of a bubble chart.
@@ -227,8 +238,14 @@ pub(crate) struct ChartData {
     pub text: ChartTextSizes,
     /// `c:view3D`, for the plot types with depth.
     pub view: ChartView,
-    /// Settings a combination chart passes to the renderer of each group.
-    pub(crate) hints: RenderHints,
+    /// `<c:date1904/>`: dates count from 1904.
+    pub date_1904: bool,
+    /// `c:bubbleScale`, as a share.
+    pub bubble_scale: Option<f64>,
+    look: Option<Box<look::ChartLook>>,
+    /// The box and the plot of a chart whose file says nothing of them.
+    standard_area: look::Shape,
+    standard_plot: look::Shape,
 }
 
 /// The sizes of a chart's text in points, where the file gives them.
@@ -242,23 +259,6 @@ pub(crate) struct ChartTextSizes {
     pub title_plain: bool,
     /// The first axis that is shown and gives a size.
     pub axis: Option<f64>,
-}
-
-/// How one group of a chart is drawn inside the shared plot area.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct RenderHints {
-    /// The value range the group's axis shows, already rounded to its ticks.
-    pub value_domain: Option<(f64, f64)>,
-    /// The X range of a scatter chart's axis.
-    pub x_domain: Option<(f64, f64)>,
-    /// Another group of the same chart names the categories.
-    pub hide_category_labels: bool,
-    /// Line points sit in the middle of each category, as Excel puts them
-    /// when the axis crosses between categories.
-    pub centred_points: bool,
-    /// The first category is drawn at the top of a horizontal bar chart,
-    /// which Excel does only when the axis is reversed.
-    pub categories_top_down: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -283,13 +283,15 @@ pub(crate) enum BarGrouping {
     PercentStacked,
 }
 
-/// Reads a chart. `theme` has the document's colours under their names,
-/// `accent1` and so on.
+/// Reads a chart.
 pub(crate) fn parse_chart(
     xml: &[u8],
-    theme: &HashMap<String, String>,
+    theme: &ChartTheme<'_>,
     max_events: usize,
 ) -> Result<ChartData> {
+    let look = look::read(xml, theme, max_events)?;
+    let standard_area = look.standard_area(theme);
+    let theme = theme.colors;
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
@@ -300,6 +302,8 @@ pub(crate) fn parse_chart(
             .map(|index| theme.get(&format!("accent{index}")).cloned())
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default(),
+        look: Some(Box::new(look)),
+        standard_area,
         ..ChartData::default()
     };
     // The colour being read, with the number of open elements around it.
@@ -399,6 +403,14 @@ pub(crate) fn parse_chart(
                             && stack.last().is_some_and(|parent| parent == "numCache") =>
                     {
                         capture = Some((Capture::CategoryFormat, None));
+                        text.clear();
+                    }
+                    "formatCode"
+                        if series.is_some()
+                            && stack.iter().any(|item| item == "val" || item == "yVal")
+                            && stack.last().is_some_and(|parent| parent == "numCache") =>
+                    {
+                        capture = Some((Capture::ValueFormat, None));
                         text.clear();
                     }
                     "v" | "t" => {
@@ -603,6 +615,12 @@ pub(crate) fn parse_chart(
                     series.markers = attribute(&start, b"val").as_deref() != Some("none");
                 }
             }
+            Event::Empty(start) if local_name(start.name().as_ref()) == b"bubbleScale" => {
+                chart.bubble_scale = attribute(&start, b"val")
+                    .and_then(|value| value.trim_end_matches('%').parse::<f64>().ok())
+                    .filter(|value| (0.0..=300.0).contains(value))
+                    .map(|value| value / 100.0);
+            }
             Event::Empty(start) if local_name(start.name().as_ref()) == b"holeSize" => {
                 chart.doughnut_hole_percent = attribute(&start, b"val")
                     .and_then(|value| value.parse::<u8>().ok())
@@ -677,7 +695,8 @@ pub(crate) fn parse_chart(
                             Capture::Title
                             | Capture::AxisTitle
                             | Capture::Size
-                            | Capture::CategoryFormat => {}
+                            | Capture::CategoryFormat
+                            | Capture::ValueFormat => {}
                         }
                     }
                 } else if matches!(name, b"v" | b"t" | b"formatCode") {
@@ -730,6 +749,7 @@ pub(crate) fn parse_chart(
         // A 3-D pie is turned by its view.
         chart.first_slice_angle = chart.view.turn.unwrap_or(0.0);
     }
+    chart.date_1904 = date_1904;
     show_numbered_categories(&mut chart, date_1904);
     Ok(chart)
 }
@@ -754,6 +774,13 @@ fn show_numbered_categories(chart: &mut ChartData, date_1904: bool) {
         })
         .collect::<Vec<_>>();
     for (series, format) in chart.series.iter_mut().zip(formats) {
+        if series.category_format.is_some() {
+            series.category_values = series
+                .categories
+                .iter()
+                .map(|name| name.as_ref()?.trim().parse::<f64>().ok())
+                .collect();
+        }
         let Some(format) = format.filter(|format| !format.eq_ignore_ascii_case("general")) else {
             continue;
         };
@@ -1043,6 +1070,7 @@ enum Capture {
     SeriesName,
     Category,
     CategoryFormat,
+    ValueFormat,
     XValue,
     Value,
 }
@@ -1126,6 +1154,11 @@ fn apply_capture(
                 series.category_format = Some(text.into());
             }
         }
+        Capture::ValueFormat => {
+            if let Some(series) = series {
+                series.value_format = Some(text.into());
+            }
+        }
         Capture::XValue => {
             if let Some(series) = series {
                 let value = text.parse::<f64>().ok().filter(|value| value.is_finite());
@@ -1190,7 +1223,7 @@ fn ensure_capture_length(
         Capture::XValue => ensure_slots(&mut series.x_values, count, cache_slots),
         Capture::Size => ensure_slots(&mut series.sizes, count, cache_slots),
         Capture::Value => ensure_slots(&mut series.values, count, cache_slots),
-        Capture::CategoryFormat | Capture::Title | Capture::AxisTitle | Capture::SeriesName => {
+        Capture::CategoryFormat | Capture::ValueFormat | Capture::Title | Capture::AxisTitle | Capture::SeriesName => {
             Ok(())
         }
     }
@@ -1226,23 +1259,52 @@ pub(crate) fn render_chart(
     height: f64,
     id_prefix: &str,
 ) -> Vec<Node> {
-    // A chart is laid out for labels of `TICK_FONT` and enlarged to the size
-    // its labels have. In a small box the text gives way before the plot.
-    let all = chart.text.all.unwrap_or(DEFAULT_TEXT_SIZE);
-    let size = chart.text.axis.unwrap_or(all);
-    let scale = (size / axes::TICK_FONT)
-        .min(width / 110.0)
-        .min(height / 80.0)
-        .max(0.25);
-    let title_size = chart.text.title.unwrap_or(all * 1.2);
-    let mut nodes = lay_out_chart(
-        chart,
-        [x / scale, y / scale, width / scale, height / scale],
-        title_size / size * axes::TICK_FONT,
-        id_prefix,
-    );
-    for node in &mut nodes {
-        enlarge(node, scale);
+    let mut nodes = Vec::new();
+    let Some(look) = chart.look.as_deref() else {
+        return nodes;
+    };
+    let frame = [x, y, width, height];
+    let room = frame::render(chart, look, frame, id_prefix, &mut nodes);
+    match chart.kind {
+        ChartKind::Pie | ChartKind::Doughnut => {
+            pie::render(chart, look, frame, room, id_prefix, &mut nodes);
+        }
+        ChartKind::Unsupported => nodes.push(marks::text(
+            format!("{id_prefix}-unsupported"),
+            (x + width / 2.0, y + height / 2.0),
+            "This chart type or combination is not supported",
+            &look.font,
+            TextAnchor::Middle,
+            "chart-unsupported",
+        )),
+        _ if chart.kind == ChartKind::Radar || solid::draws(chart) => {
+            // These are laid out for labels of `TICK_FONT` and enlarged to
+            // the size that their labels have. In a small box the text gives
+            // way before the plot.
+            let size = chart.text.axis.unwrap_or(look.font.size);
+            let scale = (size / axes::TICK_FONT)
+                .min(width / 110.0)
+                .min(height / 80.0)
+                .max(0.25);
+            let area = [
+                room.left / scale,
+                room.top / scale + 4.0,
+                (room.right - room.left) / scale,
+                (room.bottom - room.top) / scale - 8.0,
+            ];
+            let mut inside = Vec::new();
+            if chart.kind == ChartKind::Radar {
+                radar::render_radar(chart, area, id_prefix, &mut inside);
+            } else {
+                solid::render(chart, area, id_prefix, &mut inside);
+            }
+            for node in &mut inside {
+                enlarge(node, scale);
+                frame::dress(node, &look.font);
+            }
+            nodes.append(&mut inside);
+        }
+        _ => plot::render(chart, look, frame, room, id_prefix, &mut nodes),
     }
     nodes
 }
@@ -1304,199 +1366,9 @@ fn enlarged_path(d: &str, scale: f64) -> String {
         .join(" ")
 }
 
-fn lay_out_chart(
-    chart: &ChartData,
-    [x, y, width, height]: [f64; 4],
-    title_size: f64,
-    id_prefix: &str,
-) -> Vec<Node> {
-    let mut nodes = Vec::new();
-    let mut title_height = 8.0;
-    if !chart.title.is_empty() {
-        let widest = axes::text_width(&chart.title, title_size);
-        let title_size = title_size
-            .min(title_size * (width - 8.0) / widest.max(1.0))
-            .max(title_size / 2.0);
-        title_height = title_size * 2.0;
-        nodes.push(text_node(
-            format!("{id_prefix}-title"),
-            x + width / 2.0,
-            y + title_size * 4.0 / 3.0,
-            chart.title.clone(),
-            title_size,
-            TextAnchor::Middle,
-            "chart-title",
-        ));
-        if let Some(Node::Text { runs, .. }) = nodes.last_mut()
-            && !chart.text.title_plain
-        {
-            runs[0].bold = true;
-        }
-    }
-    let show_legend = chart.legend_visible && chart.kind != ChartKind::Unsupported;
-    let position = chart.legend_position;
-    let beside = matches!(
-        position,
-        LegendPosition::Right | LegendPosition::TopRight | LegendPosition::Left
-    );
-    let legend_width = if show_legend && beside {
-        // As wide as its widest name, up to about half of the chart.
-        let widest = legend_labels(chart)
-            .iter()
-            .take(MAX_LEGEND_ITEMS)
-            .map(|(_, label)| axes::text_width(label, axes::TICK_FONT))
-            .fold(0.0, f64::max);
-        (widest + LEGEND_MARGINS).min(width * 0.55)
-    } else {
-        0.0
-    };
-    // A legend above or below the plot is a centred row of items, wrapped
-    // onto more rows when they do not fit across.
-    let rows = if show_legend && !beside {
-        legend_rows(&legend_labels(chart), width - 16.0)
-    } else {
-        Vec::new()
-    };
-    let legend_height = if rows.is_empty() {
-        0.0
-    } else {
-        rows.len() as f64 * 11.0 + 4.0
-    };
-    // The box left for the plot once the title and the legend have theirs.
-    let mut inner = [x, y + title_height, width, height - title_height];
-    match position {
-        LegendPosition::Left => inner[0] += legend_width,
-        LegendPosition::Top => inner[1] += legend_height,
-        _ => {}
-    }
-    inner[2] -= legend_width;
-    inner[3] -= legend_height;
-    let plot_y = inner[1];
-    let plot_height = (inner[3] - 28.0).max(12.0);
-    if !rows.is_empty() {
-        let row_y = if position == LegendPosition::Top {
-            y + title_height
-        } else {
-            y + height - legend_height + 2.0
-        };
-        render_legend_rows(&rows, x + width / 2.0, row_y, id_prefix, &mut nodes);
-    }
-    let legend_x = if position == LegendPosition::Left {
-        x + 4.0
-    } else {
-        x + width - legend_width + 4.0
-    };
-    if matches!(chart.kind, ChartKind::Pie | ChartKind::Doughnut) {
-        render_pie(
-            chart,
-            inner[0] + 4.0,
-            inner[1],
-            (inner[2] - 8.0).max(12.0),
-            (inner[3] - 6.0).max(12.0),
-            id_prefix,
-            &mut nodes,
-        );
-        if show_legend && beside {
-            render_legend_items(
-                &legend_labels(chart),
-                if position == LegendPosition::Left {
-                    legend_x
-                } else {
-                    inner[0] + inner[2] + 4.0
-                },
-                plot_y + 8.0,
-                id_prefix,
-                legend_item_limit(plot_height),
-                legend_width - LEGEND_MARGINS,
-                &mut nodes,
-            );
-        }
-        return nodes;
-    }
-    if chart.kind == ChartKind::Unsupported {
-        nodes.push(text_node(
-            format!("{id_prefix}-unsupported"),
-            x + width / 2.0,
-            y + height / 2.0,
-            "This chart type or combination is not supported".into(),
-            10.0,
-            TextAnchor::Middle,
-            "chart-unsupported",
-        ));
-        return nodes;
-    }
-    let plot = if chart.kind == ChartKind::Radar {
-        radar::render_radar(chart, inner, id_prefix, &mut nodes);
-        inner
-    } else if solid::draws(chart) {
-        solid::render(chart, inner, id_prefix, &mut nodes)
-    } else {
-        axes::render_cartesian(chart, inner, id_prefix, &mut nodes)
-    };
-    if show_legend && beside {
-        render_legend_items(
-            &legend_labels(chart),
-            legend_x,
-            plot[1] + 8.0,
-            id_prefix,
-            legend_item_limit(plot[3]),
-            legend_width - LEGEND_MARGINS,
-            &mut nodes,
-        );
-    }
-    nodes
-}
-
 const CHART_COLORS: [&str; 8] = [
     "#4472C4", "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47", "#264478", "#9E480E",
 ];
-/// Beside the plot: a gap, the swatch with its gap, and a gap after the name.
-const LEGEND_MARGINS: f64 = 17.0;
-const MAX_LEGEND_ITEMS: usize = 16;
-const MAX_LEGEND_LABEL_CHARS: usize = 40;
-
-fn category_value_domain(chart: &ChartData, categories: usize) -> (f64, f64) {
-    let positive_total = |index: usize| {
-        chart
-            .series
-            .iter()
-            .filter_map(|series| series.values.get(index).copied().flatten())
-            .filter(|value| *value > 0.0)
-            .sum::<f64>()
-    };
-    let negative_total = |index: usize| {
-        chart
-            .series
-            .iter()
-            .filter_map(|series| series.values.get(index).copied().flatten())
-            .filter(|value| *value < 0.0)
-            .map(f64::abs)
-            .sum::<f64>()
-    };
-    let has_negative = chart
-        .series
-        .iter()
-        .flat_map(|series| series.values.iter().flatten())
-        .any(|value| *value < 0.0);
-    if chart.grouping == BarGrouping::PercentStacked {
-        (if has_negative { -1.0 } else { 0.0 }, 1.0)
-    } else if matches!(chart.grouping, BarGrouping::Stacked) {
-        (
-            -(0..categories).map(negative_total).fold(0.0_f64, f64::max),
-            (0..categories).map(positive_total).fold(0.0_f64, f64::max),
-        )
-    } else {
-        let values = chart
-            .series
-            .iter()
-            .flat_map(|series| series.values.iter().flatten())
-            .copied();
-        values.fold((0.0_f64, 0.0_f64), |(min, max), value| {
-            (min.min(value), max.max(value))
-        })
-    }
-}
-
 /// The legend's entries as (colour, label): one per series, or one per
 /// category for a pie or doughnut.
 fn legend_labels(chart: &ChartData) -> Vec<(String, String)> {
@@ -1550,133 +1422,6 @@ fn legend_labels(chart: &ChartData) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A legend entry's width in a row: the swatch, the gap and the label.
-fn legend_entry_width(label: &str) -> f64 {
-    11.0 + axes::text_width(
-        &label
-            .chars()
-            .take(MAX_LEGEND_LABEL_CHARS)
-            .collect::<String>(),
-        axes::TICK_FONT,
-    )
-}
-
-/// Split the entries into rows no wider than `width`, at most
-/// `MAX_LEGEND_ITEMS` entries in all.
-fn legend_rows(labels: &[(String, String)], width: f64) -> Vec<Vec<(String, String)>> {
-    let mut rows = Vec::<Vec<(String, String)>>::new();
-    let mut used = 0.0;
-    for entry in labels.iter().take(MAX_LEGEND_ITEMS) {
-        let entry_width = legend_entry_width(&entry.1) + 8.0;
-        match rows.last_mut() {
-            Some(row) if used + entry_width <= width => {
-                row.push(entry.clone());
-                used += entry_width;
-            }
-            _ => {
-                rows.push(vec![entry.clone()]);
-                used = entry_width;
-            }
-        }
-    }
-    rows
-}
-
-fn render_legend_rows(
-    rows: &[Vec<(String, String)>],
-    centre_x: f64,
-    top: f64,
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    let mut index = 0usize;
-    for (row_index, row) in rows.iter().enumerate() {
-        let row_width = row
-            .iter()
-            .map(|(_, label)| legend_entry_width(label) + 8.0)
-            .sum::<f64>()
-            - 8.0;
-        let mut entry_x = centre_x - row_width / 2.0;
-        let row_y = top + row_index as f64 * 11.0 + 2.0;
-        for (color, label) in row {
-            nodes.push(path_node(
-                format!("{id_prefix}-legend-swatch-{index}"),
-                rectangle(entry_x, row_y, 7.0, 7.0),
-                Paint::solid(color.as_str()),
-                Stroke::default(),
-                "chart-legend-swatch",
-            ));
-            let mut text = label
-                .chars()
-                .take(MAX_LEGEND_LABEL_CHARS)
-                .collect::<String>();
-            if label.chars().nth(MAX_LEGEND_LABEL_CHARS).is_some() {
-                text.push('…');
-            }
-            nodes.push(text_node(
-                format!("{id_prefix}-legend-label-{index}"),
-                entry_x + 11.0,
-                row_y + 6.5,
-                text,
-                7.0,
-                TextAnchor::Start,
-                "chart-legend-label",
-            ));
-            entry_x += legend_entry_width(label) + 8.0;
-            index += 1;
-        }
-    }
-}
-
-fn render_legend_items(
-    labels: &[(String, String)],
-    x: f64,
-    y: f64,
-    id_prefix: &str,
-    max_items: usize,
-    label_room: f64,
-    nodes: &mut Vec<Node>,
-) {
-    for (row_index, (color, label)) in labels.iter().take(max_items).enumerate() {
-        let row_y = y + row_index as f64 * 11.0;
-        nodes.push(path_node(
-            format!("{id_prefix}-legend-swatch-{row_index}"),
-            rectangle(x, row_y, 7.0, 7.0),
-            Paint::solid(color.as_str()),
-            Stroke::default(),
-            "chart-legend-swatch",
-        ));
-        let text = legend_label(label, label_room);
-        nodes.push(text_node(
-            format!("{id_prefix}-legend-label-{row_index}"),
-            x + 11.0,
-            row_y + 6.5,
-            text,
-            7.0,
-            TextAnchor::Start,
-            "chart-legend-label",
-        ));
-    }
-    if labels.len() > max_items {
-        nodes.push(text_node(
-            format!("{id_prefix}-legend-overflow"),
-            x + 11.0,
-            y + max_items as f64 * 11.0 + 6.5,
-            format!("+ {} more", labels.len() - max_items),
-            7.0,
-            TextAnchor::Start,
-            "chart-legend-overflow",
-        ));
-    }
-}
-
-fn legend_item_limit(plot_height: f64) -> usize {
-    (plot_height / 11.0)
-        .floor()
-        .max(1.0)
-        .min(MAX_LEGEND_ITEMS as f64) as usize
-}
-
 /// The label, cut to `room` with an ellipsis where it is wider.
 fn legend_label(label: &str, room: f64) -> String {
     if axes::text_width(label, axes::TICK_FONT) <= room + 0.5 {
@@ -1694,356 +1439,6 @@ fn legend_label(label: &str, room: f64) -> String {
     text
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_bars(
-    chart: &ChartData,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    let categories = chart
-        .series
-        .iter()
-        .map(|series| series.values.len())
-        .max()
-        .unwrap_or(0);
-    if categories == 0 || chart.series.is_empty() {
-        return;
-    }
-    let stacked = matches!(
-        chart.grouping,
-        BarGrouping::Stacked | BarGrouping::PercentStacked
-    );
-    let (negative_min, positive_max) = chart
-        .hints
-        .value_domain
-        .unwrap_or_else(|| category_value_domain(chart, categories));
-    let positive_total = |index: usize| {
-        chart
-            .series
-            .iter()
-            .filter_map(|series| series.values.get(index).copied().flatten())
-            .filter(|value| *value > 0.0)
-            .sum::<f64>()
-    };
-    let negative_total = |index: usize| {
-        chart
-            .series
-            .iter()
-            .filter_map(|series| series.values.get(index).copied().flatten())
-            .filter(|value| *value < 0.0)
-            .map(f64::abs)
-            .sum::<f64>()
-    };
-    let positive_max = positive_max.max(if negative_min == 0.0 { 1e-9 } else { 0.0 });
-    let range = (positive_max - negative_min).max(1e-9);
-    // `barDir="bar"` lays categories down the left edge and grows the bars to
-    // the right; the default `col` is the usual column chart.
-    let span = if chart.horizontal_bars { height } else { width };
-    let plot_length = if chart.horizontal_bars { width } else { height };
-    let category_span = span / categories as f64;
-    let bar_span = if stacked {
-        category_span * 0.75
-    } else {
-        category_span * 0.75 / chart.series.len() as f64
-    };
-    let mut positive_base = vec![0.0_f64; categories];
-    let mut negative_base = vec![0.0_f64; categories];
-    for (series_index, series) in chart.series.iter().enumerate() {
-        for (value_index, value) in series.values.iter().enumerate() {
-            let Some(value) = value else { continue };
-            let plotted_value = if chart.grouping == BarGrouping::PercentStacked {
-                let total = if *value >= 0.0 {
-                    positive_total(value_index)
-                } else {
-                    negative_total(value_index)
-                };
-                if total <= 0.0 { 0.0 } else { *value / total }
-            } else {
-                *value
-            };
-            let base = if stacked {
-                if plotted_value >= 0.0 {
-                    positive_base.get(value_index).copied().unwrap_or(0.0)
-                } else {
-                    negative_base.get(value_index).copied().unwrap_or(0.0)
-                }
-            } else {
-                0.0
-            };
-            let end = base + plotted_value;
-            // A bar is cut where the axis ends: an axis that does not start
-            // at zero shows only the part of each bar above its minimum.
-            let low = base.min(end).clamp(negative_min, positive_max);
-            let high = base.max(end).clamp(negative_min, positive_max);
-            let low_offset = (low - negative_min) * plot_length / range;
-            let high_offset = (high - negative_min) * plot_length / range;
-            let length = high_offset - low_offset;
-            let slot = axes::category_slot(chart, value_index, categories);
-            let series_slot = if chart.horizontal_bars && !chart.hints.categories_top_down {
-                chart.series.len() - 1 - series_index
-            } else {
-                series_index
-            };
-            let offset = if stacked {
-                slot as f64 * category_span + category_span * 0.125
-            } else {
-                slot as f64 * category_span + category_span * 0.125 + series_slot as f64 * bar_span
-            };
-            let [bar_x, bar_y, bar_width, bar_height] = if chart.horizontal_bars {
-                [x + low_offset, y + offset, length, bar_span * 0.9]
-            } else {
-                [x + offset, y + height - high_offset, bar_span * 0.9, length]
-            };
-            nodes.push(path_node(
-                format!("{id_prefix}-bar-{series_index}-{value_index}"),
-                rectangle(bar_x, bar_y, bar_width, bar_height),
-                Paint::solid(
-                    series
-                        .point_colors
-                        .get(&value_index)
-                        .cloned()
-                        .unwrap_or_else(|| series_color(series, series_index)),
-                ),
-                Stroke::default(),
-                "chart-bar",
-            ));
-            if let Some(text) = axes::label_text(&series.labels, series, value_index, *value, None)
-            {
-                // Excel puts a clustered bar's label just past its end and a
-                // stacked bar's in its middle.
-                let (label_x, label_y, anchor) = match (chart.horizontal_bars, stacked) {
-                    (true, false) if plotted_value < 0.0 => {
-                        (bar_x - 3.0, bar_y + bar_height / 2.0 + 2.5, TextAnchor::End)
-                    }
-                    (true, false) => (
-                        bar_x + bar_width + 3.0,
-                        bar_y + bar_height / 2.0 + 2.5,
-                        TextAnchor::Start,
-                    ),
-                    (false, false) if plotted_value < 0.0 => (
-                        bar_x + bar_width / 2.0,
-                        bar_y + bar_height + 8.0,
-                        TextAnchor::Middle,
-                    ),
-                    (false, false) => (bar_x + bar_width / 2.0, bar_y - 2.5, TextAnchor::Middle),
-                    _ => (
-                        bar_x + bar_width / 2.0,
-                        bar_y + bar_height / 2.0 + 2.5,
-                        TextAnchor::Middle,
-                    ),
-                };
-                nodes.push(text_node(
-                    format!("{id_prefix}-label-{series_index}-{value_index}"),
-                    label_x,
-                    label_y,
-                    text,
-                    7.0,
-                    anchor,
-                    "chart-data-label",
-                ));
-            }
-            if stacked {
-                let base = if plotted_value >= 0.0 {
-                    &mut positive_base
-                } else {
-                    &mut negative_base
-                };
-                if let Some(slot) = base.get_mut(value_index) {
-                    *slot += plotted_value;
-                }
-            }
-        }
-    }
-    render_category_labels(chart, x, y, width, height, categories, id_prefix, nodes);
-}
-
-/// Name each category next to its slot on the category axis.
-///
-/// The names are read out of the chart part already; without them on the page a
-/// reader sees bars with nothing to identify them.
-#[allow(clippy::too_many_arguments)]
-fn render_category_labels(
-    chart: &ChartData,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    categories: usize,
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    if chart.hints.hide_category_labels {
-        return;
-    }
-    let Some(names) = chart
-        .series
-        .iter()
-        .map(|series| &series.categories)
-        .find(|names| names.iter().any(Option::is_some))
-    else {
-        return;
-    };
-    let span = if chart.horizontal_bars { height } else { width };
-    // Bars occupy a slot and are labelled at its centre; a line's points sit on
-    // the plot edges, so its labels belong under the points themselves.
-    let plots_points = !chart.hints.centred_points
-        && matches!(
-            chart.kind,
-            ChartKind::Line | ChartKind::Area | ChartKind::Scatter
-        );
-    let category_span = span / categories as f64;
-    let last = categories.saturating_sub(1).max(1) as f64;
-    let labels = if chart.horizontal_bars {
-        labels::CategoryLabels::down_the_side(category_span)
-    } else {
-        labels::CategoryLabels::along(chart, names, category_span)
-    };
-    for (index, name) in names
-        .iter()
-        .enumerate()
-        .take(categories)
-        .step_by(labels.step)
-    {
-        let Some(name) = name else { continue };
-        if name.trim().is_empty() {
-            continue;
-        }
-        let slot = axes::category_slot(chart, index, categories);
-        let middle = if plots_points {
-            slot as f64 / last * span
-        } else {
-            slot as f64 * category_span + category_span / 2.0
-        };
-        let id = format!("{id_prefix}-category-{index}");
-        if chart.horizontal_bars {
-            nodes.push(text_node(
-                id,
-                x - 4.0,
-                y + middle + axes::TICK_FONT * 0.35,
-                name.clone(),
-                axes::TICK_FONT,
-                TextAnchor::End,
-                "chart-category-label",
-            ));
-        } else {
-            labels.push(name, id, x + middle, y + height, nodes);
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_lines(
-    chart: &ChartData,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    let categories = chart
-        .series
-        .iter()
-        .map(|series| series.values.len())
-        .max()
-        .unwrap_or(0);
-    if categories > 0 {
-        render_category_labels(chart, x, y, width, height, categories, id_prefix, nodes);
-    }
-    let (minimum, maximum) = chart.hints.value_domain.unwrap_or_else(|| {
-        chart
-            .series
-            .iter()
-            .flat_map(|series| series.values.iter().flatten())
-            .copied()
-            .fold((0.0_f64, 0.0_f64), |(minimum, maximum), value| {
-                (minimum.min(value), maximum.max(value))
-            })
-    });
-    let range = (maximum - minimum).max(1e-9);
-    let point_x = |index: usize| {
-        if chart.hints.centred_points {
-            x + (index as f64 + 0.5) / categories.max(1) as f64 * width
-        } else {
-            x + index as f64 / categories.saturating_sub(1).max(1) as f64 * width
-        }
-    };
-    for (series_index, series) in chart.series.iter().enumerate() {
-        if series.values.is_empty() {
-            continue;
-        }
-        let color = series_color(series, series_index);
-        let mut runs = Vec::<Vec<(f64, f64)>>::new();
-        let mut run = Vec::new();
-        for (index, value) in series.values.iter().enumerate() {
-            match value {
-                Some(value) => run.push((
-                    point_x(index),
-                    y + height - (value - minimum) / range * height,
-                )),
-                None if !run.is_empty() => runs.push(std::mem::take(&mut run)),
-                None => {}
-            }
-        }
-        if !run.is_empty() {
-            runs.push(run);
-        }
-        let path = runs
-            .iter()
-            .map(|run| polyline(run, series.smooth))
-            .collect::<Vec<_>>()
-            .join(" ");
-        if path.is_empty() {
-            continue;
-        }
-        nodes.push(path_node(
-            format!("{id_prefix}-line-{series_index}"),
-            path,
-            Paint::None,
-            Stroke {
-                paint: Paint::solid(color.as_str()),
-                width: 1.5,
-                miter_limit: 10.0,
-                ..Stroke::default()
-            },
-            "chart-line",
-        ));
-        for (index, value) in series.values.iter().enumerate() {
-            let Some(value) = value else { continue };
-            let (cx, cy) = (
-                point_x(index),
-                y + height - (value - minimum) / range * height,
-            );
-            if series.markers {
-                nodes.push(path_node(
-                    format!("{id_prefix}-line-point-{series_index}-{index}"),
-                    circle(cx, cy, 2.0),
-                    Paint::solid(color.as_str()),
-                    Stroke::default(),
-                    "chart-line-point",
-                ));
-            }
-            if let Some(text) = axes::label_text(&series.labels, series, index, *value, None) {
-                nodes.push(text_node(
-                    format!("{id_prefix}-label-{series_index}-{index}"),
-                    cx + 3.0,
-                    cy - 3.0,
-                    text,
-                    7.0,
-                    TextAnchor::Start,
-                    "chart-data-label",
-                ));
-            }
-        }
-    }
-}
-
-/// A path through the points: straight segments, or a smooth curve through
-/// every point as Excel draws a smoothed line.
 fn polyline(points: &[(f64, f64)], smooth: bool) -> String {
     let Some(first) = points.first() else {
         return String::new();
@@ -2130,564 +1525,6 @@ fn series_color(series: &ChartSeries, index: usize) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_scatter(
-    chart: &ChartData,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    let mut points = Vec::<Vec<(f64, f64)>>::new();
-    let mut bounds = (
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-    );
-    for series in &chart.series {
-        let series_points = series
-            .x_values
-            .iter()
-            .zip(&series.values)
-            .filter_map(|(x_value, y_value)| {
-                x_value.as_ref().copied().zip(y_value.as_ref().copied())
-            })
-            .collect::<Vec<_>>();
-        for (x_value, y_value) in &series_points {
-            bounds.0 = bounds.0.min(*x_value);
-            bounds.1 = bounds.1.max(*x_value);
-            bounds.2 = bounds.2.min(*y_value);
-            bounds.3 = bounds.3.max(*y_value);
-        }
-        points.push(series_points);
-    }
-    if !bounds.0.is_finite() {
-        return;
-    }
-    if let Some((low, high)) = chart.hints.x_domain {
-        (bounds.0, bounds.1) = (low, high);
-    }
-    if let Some((low, high)) = chart.hints.value_domain {
-        (bounds.2, bounds.3) = (low, high);
-    }
-    let map_x = |value: f64| {
-        if (bounds.1 - bounds.0).abs() < f64::EPSILON {
-            x + width / 2.0
-        } else {
-            x + (value - bounds.0) / (bounds.1 - bounds.0) * width
-        }
-    };
-    let map_y = |value: f64| {
-        if (bounds.3 - bounds.2).abs() < f64::EPSILON {
-            y + height / 2.0
-        } else {
-            y + height - (value - bounds.2) / (bounds.3 - bounds.2) * height
-        }
-    };
-    let show_line = matches!(
-        chart.scatter_style,
-        ScatterStyle::Line
-            | ScatterStyle::LineMarker
-            | ScatterStyle::Smooth
-            | ScatterStyle::SmoothMarker
-    );
-    let show_markers = matches!(
-        chart.scatter_style,
-        ScatterStyle::Marker | ScatterStyle::LineMarker | ScatterStyle::SmoothMarker
-    );
-    let smooth_style = matches!(
-        chart.scatter_style,
-        ScatterStyle::Smooth | ScatterStyle::SmoothMarker
-    );
-    for (series_index, series_points) in points.iter().enumerate() {
-        if series_points.is_empty() {
-            continue;
-        }
-        let series = &chart.series[series_index];
-        let color = series_color(series, series_index);
-        if show_line && series_points.len() > 1 {
-            let mapped = series_points
-                .iter()
-                .map(|(x_value, y_value)| (map_x(*x_value), map_y(*y_value)))
-                .collect::<Vec<_>>();
-            nodes.push(path_node(
-                format!("{id_prefix}-scatter-line-{series_index}"),
-                polyline(&mapped, smooth_style || series.smooth),
-                Paint::None,
-                Stroke {
-                    paint: Paint::solid(color.as_str()),
-                    width: 1.25,
-                    miter_limit: 10.0,
-                    ..Stroke::default()
-                },
-                "chart-scatter-line",
-            ));
-        }
-        for (point_index, (x_value, y_value)) in series_points.iter().enumerate() {
-            let cx = map_x(*x_value);
-            let cy = map_y(*y_value);
-            if show_markers {
-                nodes.push(path_node(
-                    format!("{id_prefix}-scatter-point-{series_index}-{point_index}"),
-                    circle(cx, cy, 2.0),
-                    Paint::solid(color.as_str()),
-                    Stroke::default(),
-                    "chart-scatter-point",
-                ));
-            }
-            if let Some(text) =
-                axes::label_text(&series.labels, series, point_index, *y_value, None)
-            {
-                nodes.push(text_node(
-                    format!("{id_prefix}-label-{series_index}-{point_index}"),
-                    cx + 3.0,
-                    cy - 3.0,
-                    text,
-                    7.0,
-                    TextAnchor::Start,
-                    "chart-data-label",
-                ));
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_area(
-    chart: &ChartData,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    let count = chart
-        .series
-        .iter()
-        .map(|series| series.values.len())
-        .max()
-        .unwrap_or(0);
-    if count == 0 {
-        return;
-    }
-    let stacked = matches!(
-        chart.grouping,
-        BarGrouping::Stacked | BarGrouping::PercentStacked
-    );
-    let percent = chart.grouping == BarGrouping::PercentStacked;
-    let positive_total = |index: usize| {
-        chart
-            .series
-            .iter()
-            .filter_map(|series| series.values.get(index).copied().flatten())
-            .filter(|value| *value > 0.0)
-            .sum::<f64>()
-    };
-    let negative_total = |index: usize| {
-        chart
-            .series
-            .iter()
-            .filter_map(|series| series.values.get(index).copied().flatten())
-            .filter(|value| *value < 0.0)
-            .map(f64::abs)
-            .sum::<f64>()
-    };
-    let (minimum, maximum) = chart
-        .hints
-        .value_domain
-        .unwrap_or_else(|| category_value_domain(chart, count));
-    let range = (maximum - minimum).max(1e-9);
-    let map_y =
-        |value: f64| y + height - (value.clamp(minimum, maximum) - minimum) / range * height;
-    let category_count = count.saturating_sub(1).max(1) as f64;
-    for (series_index, series) in chart.series.iter().enumerate() {
-        let mut path = String::new();
-        let mut start = 0usize;
-        while start < series.values.len() {
-            while start < series.values.len() && series.values[start].is_none() {
-                start += 1;
-            }
-            if start == series.values.len() {
-                break;
-            }
-            let mut end = start;
-            while end + 1 < series.values.len() && series.values[end + 1].is_some() {
-                end += 1;
-            }
-            for index in start..=end {
-                let x_value = x + index as f64 / category_count * width;
-                let raw_value = series.values[index].unwrap_or_default();
-                let side_total = if raw_value >= 0.0 {
-                    positive_total(index)
-                } else {
-                    negative_total(index)
-                };
-                let value = if percent && side_total > 0.0 {
-                    raw_value / side_total
-                } else {
-                    raw_value
-                };
-                let base = if stacked && raw_value >= 0.0 {
-                    chart
-                        .series
-                        .iter()
-                        .take(series_index)
-                        .filter_map(|prior| prior.values.get(index).copied().flatten())
-                        .filter(|prior| *prior > 0.0)
-                        .map(|prior| {
-                            if percent && side_total > 0.0 {
-                                prior / side_total
-                            } else {
-                                prior
-                            }
-                        })
-                        .sum::<f64>()
-                } else if stacked {
-                    chart
-                        .series
-                        .iter()
-                        .take(series_index)
-                        .filter_map(|prior| prior.values.get(index).copied().flatten())
-                        .filter(|prior| *prior < 0.0)
-                        .map(|prior| {
-                            if percent && side_total > 0.0 {
-                                prior / side_total
-                            } else {
-                                prior
-                            }
-                        })
-                        .sum::<f64>()
-                } else {
-                    0.0
-                };
-                let end_value = base + value;
-                let upper_value = base.max(end_value);
-                path.push_str(&format!(
-                    "{} {} {} ",
-                    if index == start { "M" } else { "L" },
-                    number(x_value),
-                    number(map_y(upper_value))
-                ));
-            }
-            for index in (start..=end).rev() {
-                let x_value = x + index as f64 / category_count * width;
-                let raw_value = series.values[index].unwrap_or_default();
-                let side_total = if raw_value >= 0.0 {
-                    positive_total(index)
-                } else {
-                    negative_total(index)
-                };
-                let value = if percent && side_total > 0.0 {
-                    raw_value / side_total
-                } else {
-                    raw_value
-                };
-                let base = if stacked && raw_value >= 0.0 {
-                    chart
-                        .series
-                        .iter()
-                        .take(series_index)
-                        .filter_map(|prior| prior.values.get(index).copied().flatten())
-                        .filter(|prior| *prior > 0.0)
-                        .map(|prior| {
-                            if percent && side_total > 0.0 {
-                                prior / side_total
-                            } else {
-                                prior
-                            }
-                        })
-                        .sum::<f64>()
-                } else if stacked {
-                    chart
-                        .series
-                        .iter()
-                        .take(series_index)
-                        .filter_map(|prior| prior.values.get(index).copied().flatten())
-                        .filter(|prior| *prior < 0.0)
-                        .map(|prior| {
-                            if percent && side_total > 0.0 {
-                                prior / side_total
-                            } else {
-                                prior
-                            }
-                        })
-                        .sum::<f64>()
-                } else {
-                    0.0
-                };
-                let end_value = base + value;
-                let lower_value = base.min(end_value);
-                path.push_str(&format!(
-                    "L {} {} ",
-                    number(x_value),
-                    number(map_y(lower_value))
-                ));
-            }
-            path.push_str("Z ");
-            start = end + 1;
-        }
-        if path.is_empty() {
-            continue;
-        }
-        nodes.push(path_node(
-            format!("{id_prefix}-area-{series_index}"),
-            path,
-            Paint::Solid {
-                color: series_color(series, series_index),
-                // Areas that stand on one another hide nothing.
-                opacity: if chart.grouping == BarGrouping::Clustered {
-                    0.28
-                } else {
-                    1.0
-                },
-            },
-            Stroke {
-                paint: Paint::solid(series_color(series, series_index)),
-                width: 1.25,
-                miter_limit: 10.0,
-                ..Stroke::default()
-            },
-            "chart-area",
-        ));
-    }
-    render_category_labels(chart, x, y, width, height, count, id_prefix, nodes);
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_pie(
-    chart: &ChartData,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    let doughnut = chart.kind == ChartKind::Doughnut;
-    // A doughnut has a ring for each series, the first one inside.
-    let rings = if doughnut { chart.series.len() } else { 1 };
-    // A 3-D pie is a disc seen from the front: lower than it is wide, and
-    // with an edge below it.
-    let solid = !doughnut && chart.groups.first().is_some_and(|group| group.solid);
-    let (flat, edge) = if solid {
-        let (sin, cos) = chart
-            .view
-            .tip
-            .unwrap_or(30.0)
-            .clamp(10.0, 90.0)
-            .to_radians()
-            .sin_cos();
-        let height = chart.view.height.unwrap_or(1.0).min(2.0);
-        (sin, cos * 0.3 * height)
-    } else {
-        (1.0, 0.0)
-    };
-    let pulled = |series: &ChartSeries, index: usize| {
-        series
-            .point_explosion
-            .get(&index)
-            .copied()
-            .unwrap_or(series.explosion)
-    };
-    // The outermost slices still end inside the chart.
-    let reach = 1.0
-        + chart
-            .series
-            .iter()
-            .skip(rings.saturating_sub(1))
-            .take(1)
-            .flat_map(|series| (0..series.values.len()).map(|index| pulled(series, index)))
-            .fold(0.0, f64::max);
-    let outer = (width * 0.45).min(height * 0.9 / (2.0 * flat + edge)) / reach;
-    let edge = edge * outer;
-    let (middle_x, middle_y) = (x + width / 2.0, y + (height - edge) / 2.0);
-    let hole = if doughnut {
-        outer * f64::from(chart.doughnut_hole_percent.unwrap_or(75)) / 100.0
-    } else {
-        0.0
-    };
-    let ring_width = (outer - hole) / rings.max(1) as f64;
-    let mut label_nodes = Vec::new();
-    for (ring, series) in chart.series.iter().take(rings).enumerate() {
-        let total = series
-            .values
-            .iter()
-            .flatten()
-            .map(|value| value.max(0.0))
-            .sum::<f64>();
-        if total <= 0.0 {
-            continue;
-        }
-        let inner = hole + ring_width * ring as f64;
-        let radius = inner + ring_width;
-        let prefix = if ring == 0 {
-            id_prefix.to_owned()
-        } else {
-            format!("{id_prefix}-ring-{ring}")
-        };
-        let labels = if series.labels.set {
-            series.labels
-        } else {
-            chart
-                .groups
-                .first()
-                .map(|group| group.labels)
-                .unwrap_or_default()
-        };
-        let mut start_angle = chart.first_slice_angle.to_radians() - std::f64::consts::FRAC_PI_2;
-        let mut slices = Vec::new();
-        for (index, value) in series.values.iter().enumerate() {
-            let Some(value) = value else { continue };
-            let sweep = value.max(0.0) / total * std::f64::consts::TAU;
-            slices.push((index, value.max(0.0), start_angle, start_angle + sweep));
-            start_angle += sweep;
-        }
-        if solid {
-            // The slices behind are drawn before those in front of them.
-            slices.sort_by(|a, b| {
-                let down =
-                    |(_, _, start, end): &(usize, f64, f64, f64)| ((start + end) / 2.0).sin();
-                down(a).total_cmp(&down(b))
-            });
-        }
-        // Unless they are pulled apart, slices hide each other's cut sides.
-        let mut tops = Vec::new();
-        for (index, value, start_angle, end_angle) in slices {
-            let middle = (start_angle + end_angle) / 2.0;
-            let out = match ring + 1 == rings {
-                true => pulled(series, index) * outer,
-                false => 0.0,
-            };
-            let center_x = middle_x + out * middle.cos();
-            let center_y = middle_y + out * middle.sin() * flat;
-            let at_level = |radius: f64, angle: f64, down: f64| {
-                format!(
-                    "{} {}",
-                    number(center_x + radius * angle.cos()),
-                    number(center_y + radius * angle.sin() * flat + down)
-                )
-            };
-            let at = |radius: f64, angle: f64| at_level(radius, angle, 0.0);
-            // Two arcs, since one cannot come back to where it starts, as
-            // that of a slice of 100% does.
-            let arc = |radius: f64, from: f64, middle: f64, to: f64| {
-                let radii = format!("{} {}", number(radius), number(radius * flat));
-                let sweep = usize::from(to >= from);
-                format!(
-                    "A {radii} 0 0 {sweep} {} A {radii} 0 0 {sweep} {}",
-                    at(radius, middle),
-                    at(radius, to)
-                )
-            };
-            let path = if inner > 0.0 {
-                format!(
-                    "M {} {} L {} {} Z",
-                    at(radius, start_angle),
-                    arc(radius, start_angle, middle, end_angle),
-                    at(inner, end_angle),
-                    arc(inner, end_angle, middle, start_angle)
-                )
-            } else {
-                format!(
-                    "M {} {} L {} {} Z",
-                    number(center_x),
-                    number(center_y),
-                    at(radius, start_angle),
-                    arc(radius, start_angle, middle, end_angle)
-                )
-            };
-            let color = point_color(chart, series, index);
-            if edge > 0.0 && end_angle > start_angle {
-                let dark = solid::darker(&color, 0.7);
-                let mut sides = Vec::new();
-                // The cut sides that look to the front.
-                if out > 0.0 {
-                    for (angle, seen) in [
-                        (start_angle, start_angle.cos() < 0.0),
-                        (end_angle, end_angle.cos() > 0.0),
-                    ] {
-                        if seen {
-                            sides.push(format!(
-                                "M {} L {} L {} L {} Z",
-                                at_level(0.0, angle, 0.0),
-                                at_level(radius, angle, 0.0),
-                                at_level(radius, angle, edge),
-                                at_level(0.0, angle, edge)
-                            ));
-                        }
-                    }
-                }
-                // The rim, where it is on the lower half of the disc.
-                for turn in [-1.0, 0.0, 1.0] {
-                    let from = start_angle.max(turn * std::f64::consts::TAU);
-                    let to = end_angle.min(turn * std::f64::consts::TAU + std::f64::consts::PI);
-                    if from < to {
-                        let radii = format!("{} {}", number(radius), number(radius * flat));
-                        sides.push(format!(
-                            "M {} A {radii} 0 0 1 {} L {} A {radii} 0 0 0 {} Z",
-                            at_level(radius, from, 0.0),
-                            at_level(radius, to, 0.0),
-                            at_level(radius, to, edge),
-                            at_level(radius, from, edge)
-                        ));
-                    }
-                }
-                if !sides.is_empty() {
-                    nodes.push(path_node(
-                        format!("{prefix}-slice-{index}-side"),
-                        sides.join(" "),
-                        Paint::solid(dark),
-                        Stroke::default(),
-                        "chart-slice-side",
-                    ));
-                }
-            }
-            if let Some(text) = axes::label_text(&labels, series, index, value, Some(value / total))
-            {
-                // Inside the slice, two thirds of the way out, where Excel's
-                // best fit puts the label of a slice large enough to hold it,
-                // or in the middle of a ring.
-                let distance = if inner > 0.0 {
-                    (inner + radius) / 2.0
-                } else {
-                    radius * 0.66
-                };
-                label_nodes.push(text_node(
-                    format!("{prefix}-slice-label-{index}"),
-                    center_x + distance * middle.cos(),
-                    center_y + distance * middle.sin() * flat + 2.5,
-                    text,
-                    7.0,
-                    TextAnchor::Middle,
-                    "chart-data-label",
-                ));
-            }
-            let top = path_node(
-                format!("{prefix}-slice-{index}"),
-                path,
-                Paint::solid(color),
-                Stroke {
-                    paint: Paint::solid("#FFFFFF"),
-                    width: 0.5,
-                    miter_limit: 10.0,
-                    ..Stroke::default()
-                },
-                "chart-slice",
-            );
-            if solid && out == 0.0 {
-                tops.push(top);
-            } else {
-                nodes.push(top);
-            }
-        }
-        nodes.append(&mut tops);
-    }
-    nodes.append(&mut label_nodes);
-}
-
 fn path_node(id: String, d: String, fill: Paint, stroke: Stroke, kind: &str) -> Node {
     Node::Path {
         id,

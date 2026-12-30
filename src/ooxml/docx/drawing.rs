@@ -9,7 +9,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::EMU_PER_POINT;
-use super::element::Element;
+use crate::ooxml::element::Element;
 use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, Side, TextBox, Wrap};
 use super::parse::Parser;
 use crate::error::Result;
@@ -215,7 +215,11 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("chart part {part} is missing"));
             return Ok(None);
         };
-        match crate::ooxml::chart::parse_chart(&xml, self.theme.colors(), self.max_events) {
+        match crate::ooxml::chart::parse_chart(
+            &xml,
+            &crate::ooxml::chart::ChartTheme::of(self.theme, false),
+            self.max_events,
+        ) {
             Ok(chart) => {
                 if let Some(warning) = chart.warning() {
                     self.warn(warning);

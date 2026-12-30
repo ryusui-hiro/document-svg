@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use super::EMU_PER_POINT;
-use super::element::Element;
+use crate::ooxml::element::Element;
 use super::model::{Anchor, Position, Side, Wrap};
 
 /// The preset shape of each `_x0000_tNNN` shape type.
