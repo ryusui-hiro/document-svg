@@ -1663,6 +1663,7 @@ impl Layout<'_> {
                 .unwrap_or(&paragraph.mark);
             let (height, ascent) = run.line_height(false);
             (above, below) = (ascent, height - ascent);
+            text = above;
             if object > height && !matches!(spacing, LineSpacing::Exact(_)) {
                 // A picture with a line to itself is as high as the line. Up
                 // to Word 2010, only the mark at the end of the paragraph
@@ -1824,7 +1825,14 @@ impl Layout<'_> {
         let blank = glyphs.is_empty();
         let mut single = blank;
         let first_height = if blank {
-            self.blank_line(paragraph).0
+            // What a multiple adds may stand past the foot of the page.
+            let height = self.blank_line(paragraph).0;
+            match style.line_spacing {
+                Some(LineSpacing::Multiple(multiple)) if self.grid(style).is_none() => {
+                    height / multiple.max(1.0)
+                }
+                _ => height,
+            }
         } else {
             let room = LineRoom::even(self.text_span(style).1);
             let (line, _) = glyphs.line(0, &room);
@@ -1849,7 +1857,7 @@ impl Layout<'_> {
         let carried = !(blank && last && paragraph.floating.is_empty());
         if self.region.breaks
             && !self.at_page_top()
-            && self.y + before + first_height > self.bottom() + 0.05
+            && self.y + before + first_height > self.bottom() + 0.01
             && carried
         {
             self.next_column()?;
@@ -1971,7 +1979,7 @@ impl Layout<'_> {
                     if notes > 0.0 && reserved == 0.0 && self.page_notes.is_empty() {
                         notes += self.separator_room(&self.notes.footnotes).0;
                     }
-                    if planned.top + planned.least + reserved + notes > self.bottom() + 0.05
+                    if planned.top + planned.least + reserved + notes > self.bottom() + 0.01
                         && !planned.line.is_page_break()
                     {
                         break;

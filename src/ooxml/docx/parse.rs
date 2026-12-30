@@ -1385,7 +1385,10 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
         vertical: Position {
             relative: relative(b"vertAnchor", "paragraph"),
             offset: twips(b"tblpY"),
-            align: attribute(start, b"tblpYSpec").filter(|align| align != "inline"),
+            // Beside the text, a table has no top or bottom to stand at.
+            align: attribute(start, b"tblpYSpec")
+                .filter(|align| align != "inline")
+                .filter(|_| matches!(attribute(start, b"vertAnchor").as_deref(), Some("page" | "margin"))),
             share: None,
         },
         behind: false,
