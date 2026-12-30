@@ -555,7 +555,16 @@ impl<R: Read + Seek> Parser<'_, R> {
                     let text = character.to_string();
                     let font = attribute(start, b"font").unwrap_or_default();
                     let text = symbol_font_text(&font, &text).unwrap_or(text);
-                    self.open_run(story).text.push_str(&text);
+                    // It makes its line as tall as its own font does.
+                    let mut rest = self.open_run(story).clone();
+                    let mut symbol = rest.clone();
+                    self.end_run(story);
+                    symbol.text = text;
+                    symbol.fonts.latin = Some(font);
+                    story.run = Some(symbol);
+                    self.end_run(story);
+                    rest.text.clear();
+                    story.run = Some(rest);
                 }
             }
             "br" | "cr" => {
@@ -1388,7 +1397,12 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
             // Beside the text, a table has no top or bottom to stand at.
             align: attribute(start, b"tblpYSpec")
                 .filter(|align| align != "inline")
-                .filter(|_| matches!(attribute(start, b"vertAnchor").as_deref(), Some("page" | "margin"))),
+                .filter(|_| {
+                    matches!(
+                        attribute(start, b"vertAnchor").as_deref(),
+                        Some("page" | "margin")
+                    )
+                }),
             share: None,
         },
         behind: false,

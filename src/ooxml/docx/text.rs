@@ -252,6 +252,9 @@ impl Glyphs {
         // No line ends between a number and its text.
         let label = if from == 0 { self.label } else { 0 };
         let mut index = from;
+        // Where the text after the last tab starts, whose spaces alone may
+        // be set closer.
+        let mut tabbed = (from, 0.0);
         let line = |end: usize, kind: LineEnd| Line {
             range: from..end,
             end: kind,
@@ -273,6 +276,7 @@ impl Glyphs {
                 // A word that does not fit takes the tab before it along.
                 let start = if index > from { index } else { index + 1 };
                 index += 1;
+                tabbed = (index, cursor);
                 chance = (index > label).then_some((start, start));
                 continue;
             }
@@ -295,8 +299,8 @@ impl Glyphs {
             {
                 let chance = chance.filter(|(end, _)| *end > from);
                 if room.narrows
-                    && let Some((end, _)) = chance
-                    && let Some(end) = self.narrowed(from, end, index, room.width)
+                    && let Some((end, _)) = chance.filter(|(end, _)| *end > tabbed.0)
+                    && let Some(end) = self.narrowed(tabbed.0, end, index, room.width - tabbed.1)
                 {
                     return match self.list.get(end).map(|glyph| break_of(glyph.character)) {
                         Some(Some(kind)) => (line(end, kind), end + 1),

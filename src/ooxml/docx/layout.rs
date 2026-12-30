@@ -195,6 +195,8 @@ struct Mark {
     nodes: usize,
     clips: usize,
     notes: usize,
+    /// The next piece stays with it.
+    keeps: bool,
 }
 
 impl Buffer {
@@ -204,7 +206,10 @@ impl Buffer {
 
     /// How tall the first piece is.
     pub(super) fn first_height(&self) -> f64 {
-        self.marks.first().map_or(self.height, |mark| mark.bottom)
+        self.marks
+            .iter()
+            .find(|mark| !mark.keeps)
+            .map_or(self.height, |mark| mark.bottom)
     }
 
     /// Splits off the pieces that end within `height`. `None` for either part
@@ -215,6 +220,8 @@ impl Buffer {
             .iter()
             .take_while(|mark| mark.bottom <= height + 0.05)
             .count();
+        let held = |count: usize| count < self.marks.len() && self.marks[count - 1].keeps;
+        let count = (1..=count).rev().find(|count| !held(*count)).unwrap_or(0);
         if count == self.marks.len() {
             return (Some(self), None);
         }
@@ -492,9 +499,33 @@ impl Layout<'_> {
             nodes: self.page.nodes.len(),
             clips: self.page.clips.len(),
             notes: self.pending_notes.len(),
+            keeps: false,
         };
         if let Some(marks) = &mut self.marks {
             marks.push(mark);
+        }
+    }
+
+    /// Keeps the lines of a table cell's paragraph together, from the mark
+    /// `from` on, as Word 2013 and later do when a page ends in its row.
+    fn hold_lines(&mut self, from: usize, style: &ParagraphStyle) {
+        if self.settings.compatibility_mode < 15 {
+            return;
+        }
+        let Some(marks) = self.marks.as_mut().map(|marks| &mut marks[from..]) else {
+            return;
+        };
+        let last = marks.len().saturating_sub(1);
+        let height = match (marks.first(), marks.last()) {
+            (Some(first), Some(last)) => last.bottom - first.top,
+            _ => 0.0,
+        };
+        let whole = style.keep_lines == Some(true) && height < (self.body.1 - self.body.0) / 2.0;
+        if !whole && style.widow_control == Some(false) {
+            return;
+        }
+        for (index, mark) in marks.iter_mut().enumerate().take(last) {
+            mark.keeps = whole || index == 0 || index + 1 == last;
         }
     }
 
@@ -1934,7 +1965,9 @@ impl Layout<'_> {
             };
             self.mark(top);
         } else {
+            let from = self.marks.as_ref().map_or(0, Vec::len);
             self.lines(paragraph, &glyphs, &mut band)?;
+            self.hold_lines(from, style);
             if self.region.breaks && self.at_top() {
                 // It ended in a page break, and its mark stayed there. The
                 // next one starts at the top as if the text ran on to it.
@@ -3404,7 +3437,9 @@ impl Layout<'_> {
     }
 
     fn numbered(&mut self, paragraph: &Paragraph) -> Vec<Run> {
-        if paragraph.numbering_id.is_empty() || paragraph.numbering_id == "0" {
+        // The mark of a section break is no item of a list.
+        let no_item = paragraph.ends_section && paragraph.runs.is_empty();
+        if no_item || paragraph.numbering_id.is_empty() || paragraph.numbering_id == "0" {
             return paragraph.runs.clone();
         }
         let Some(marker) = self.numbering.marker(
