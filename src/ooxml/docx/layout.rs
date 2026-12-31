@@ -1993,7 +1993,9 @@ impl Layout<'_> {
     fn blank_line(&self, paragraph: &Paragraph) -> (f64, f64) {
         let style = &paragraph.style;
         let mark = &paragraph.mark;
-        let japanese = mark.fonts.east_asian.is_some() && self.setup.line_grid.is_some();
+        let japanese = mark.fonts.east_asian.is_some()
+            && self.setup.line_grid.is_some()
+            && style.snap_to_grid != Some(false);
         let (above, below) = mark.reach(japanese, stands(style));
         line_metrics(
             style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
