@@ -434,6 +434,11 @@ impl ParagraphStyle {
             }
     }
 
+    /// Whether the left indent is given in characters.
+    pub(super) fn has_left_characters(&self) -> bool {
+        self.left_chars.is_some()
+    }
+
     /// Turns indents given in characters into points. The first line goes by
     /// the first characters of the text, `width` wide, the others by the
     /// paragraph's own size of text; the character grid adds to both.
@@ -1131,10 +1136,23 @@ impl Numbering {
             }
             buffer.clear();
         }
-        for list in result.instances.values_mut() {
-            if let Some(target) = linked.get(list).and_then(|style| styled.get(style)) {
-                list.clone_from(target);
-            }
+        // It counts by itself.
+        for (list, style) in linked {
+            let Some(target) = styled.get(&style) else {
+                continue;
+            };
+            let levels = result.levels.iter();
+            let levels = levels
+                .filter(|((id, _), _)| id == target)
+                .map(|((_, index), level)| ((list.clone(), *index), level.clone()))
+                .collect::<Vec<_>>();
+            result.levels.extend(levels);
+            let styles = result.style_levels.iter();
+            let styles = styles
+                .filter(|((id, _), _)| id == target)
+                .map(|((_, style), level)| ((list.clone(), style.clone()), *level))
+                .collect::<Vec<_>>();
+            result.style_levels.extend(styles);
         }
         Ok(result)
     }

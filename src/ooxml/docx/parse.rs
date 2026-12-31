@@ -582,6 +582,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     let mut symbol = rest.clone();
                     self.end_run(story);
                     symbol.text = text;
+                    symbol.fonts.beyond_ascii = Some(font.clone());
                     symbol.fonts.latin = Some(font);
                     story.run = Some(symbol);
                     self.end_run(story);
@@ -1083,23 +1084,28 @@ impl<R: Read + Seek> Parser<'_, R> {
                 run.text
             );
         }
-        run.settle(self.theme);
-        if let Some((ruby, _)) = story
-            .ruby
-            .as_mut()
-            .filter(|_| story.stack.iter().any(|item| item == "rt"))
-        {
-            if !run.text.trim().is_empty() {
-                ruby.reading.push(run);
+        for mut run in run.by_font(self.theme) {
+            run.settle(self.theme);
+            if let Some((ruby, _)) = story
+                .ruby
+                .as_mut()
+                .filter(|_| story.stack.iter().any(|item| item == "rt"))
+            {
+                if !run.text.trim().is_empty() {
+                    ruby.reading.push(run);
+                }
+            } else if let Some(paragraph) = story.paragraph.as_mut() {
+                paragraph.runs.extend(run.small_capitals());
             }
-        } else if let Some(paragraph) = story.paragraph.as_mut() {
-            paragraph.runs.extend(run.small_capitals());
         }
     }
 
     fn end_paragraph(&mut self, story: &mut Story) {
         self.end_run(story);
         if let Some(mut finished) = story.paragraph.take() {
+            if self.settings.balances_widths {
+                finished.runs = Run::balanced(finished.runs);
+            }
             let mut resolved = self.paragraph_style(story);
             let width = Run::character_width(&finished.runs);
             resolved.settle_indents(width, self.character_space);
@@ -1119,6 +1125,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             // paragraph's own, unless the list came from the style.
             let mut own = std::mem::take(&mut story.direct);
             own.font_size = resolved.font_size;
+            let counted = own.has_left_characters();
             own.settle_indents(width, self.character_space);
             if let Some(id) = own.numbering_id.clone() {
                 let listed = |id: &String| id != "0";
@@ -1149,6 +1156,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
                 if own.first_line_indent.is_none() && level.first_line_indent.is_some() {
                     resolved.first_line_indent = level.first_line_indent;
+                    // An indent in characters counts up to the number.
+                    if counted
+                        && let (Some(left), Some(first @ ..0.0)) =
+                            (&mut resolved.left_indent, level.first_line_indent)
+                    {
+                        *left -= first;
+                    }
                 }
                 let mut number = mark.clone();
                 number.underline = false;
@@ -1632,6 +1646,7 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
                 .filter(|pitch| pitch.is_finite() && (1.0..=200.0).contains(pitch));
             page.grid_in_cells = kind == Some("snapToChars");
             if matches!(kind, Some("linesAndChars" | "snapToChars")) {
+                page.character_grid = true;
                 page.character_space =
                     (parse_f64(attribute(start, b"charSpace"), 0.0) / 4_096.0).clamp(-20.0, 50.0);
             }

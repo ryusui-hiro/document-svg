@@ -10,6 +10,23 @@ pub(super) fn breaks_between(before: char, after: char) -> bool {
         && !NO_LINE_END.contains(before)
 }
 
+/// The same as Word does it: unless the file asks for the `strict` rules,
+/// small kana, the long vowel mark and dots may start a line.
+pub(super) fn word_breaks_between(before: char, after: char, strict: bool) -> bool {
+    let dots = matches!(after, '…' | '‥');
+    let after = if !strict
+        && LOOSE_LINE_START.contains(after)
+        && (!dots || (is_cjk(before) && before != after))
+    {
+        'あ'
+    } else {
+        after
+    };
+    breaks_between(before, after) && !matches!(after, '℃' | '°' | '′' | '″' | '‰' | '￠' | '¢')
+}
+
+const LOOSE_LINE_START: &str = "ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ〜～…‥";
+
 /// Whether Office lets the character hang past the end of a full line
 /// instead of moving the character before it to the next one.
 pub(super) fn hangs(character: char) -> bool {

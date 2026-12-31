@@ -155,6 +155,9 @@ pub(super) struct Region {
     pub(super) kind: Kind,
     /// Text that does not fit goes on in the next column or page.
     pub(super) breaks: bool,
+    /// Where, in the text of a table cell, pages end: a row of a table in it
+    /// splits there.
+    pub(super) cuts: Vec<f64>,
 }
 
 /// The room a floating object takes from the text around it.
@@ -188,12 +191,20 @@ pub(super) struct Buffer {
     pub(super) reach: f64,
     /// Whether it goes on over the page.
     pub(super) broken: bool,
+    /// How far below the top of all the text this part of it started.
+    pub(super) offset: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Mark {
     top: f64,
     bottom: f64,
+    /// The space after the paragraph that it ends, and before the one that it
+    /// starts.
+    after: f64,
+    before: f64,
+    /// How much of the piece, a row of a table, a page has to have room for.
+    least: Option<f64>,
     /// Where the piece's nodes, clips and notes end.
     nodes: usize,
     clips: usize,
@@ -212,16 +223,30 @@ impl Buffer {
         self.marks
             .iter()
             .find(|mark| !mark.keeps)
-            .map_or(self.height, |mark| mark.bottom)
+            .map_or(self.height, |mark| {
+                mark.least.map_or(mark.bottom, |least| mark.top + least)
+            })
     }
 
     /// Splits off the pieces that end within `height`. `None` for either part
     /// that would be empty.
     pub(super) fn split(self, height: f64) -> (Option<Self>, Option<Self>) {
+        self.split_above(height, f64::INFINITY)
+    }
+
+    /// Splits off the pieces that end within `height`, as [`Self::split`]
+    /// does. The space after a paragraph that others follow has to end within
+    /// it too, but may stand in the room of `margin` below.
+    pub(super) fn split_above(self, height: f64, margin: f64) -> (Option<Self>, Option<Self>) {
+        let last = self.marks.len().saturating_sub(1);
         let count = self
             .marks
             .iter()
-            .take_while(|mark| mark.bottom <= height + 0.05)
+            .enumerate()
+            .take_while(|(index, mark)| {
+                let after = if *index == last { 0.0 } else { mark.after };
+                mark.bottom + (after - margin).max(0.0) <= height + 0.05
+            })
             .count();
         let held = |count: usize| count < self.marks.len() && self.marks[count - 1].keeps;
         let count = (1..=count).rev().find(|count| !held(*count)).unwrap_or(0);
@@ -232,7 +257,7 @@ impl Buffer {
             return (None, Some(self));
         }
         let cut = self.marks[count - 1];
-        let start = self.marks[count].top;
+        let start = self.marks[count].top - self.marks[count].before;
         let mut first = self;
         let mut rest = Self {
             nodes: first.nodes.split_off(cut.nodes.min(first.nodes.len())),
@@ -244,6 +269,7 @@ impl Buffer {
             height: first.height - start,
             reach: 0.0,
             broken: false,
+            offset: first.offset + start,
         };
         first.broken = true;
         first.height = cut.bottom;
@@ -375,6 +401,7 @@ pub(super) struct Layout<'a> {
 }
 
 /// What laying text out counts, to do it once more.
+#[derive(Clone)]
 pub(super) struct Counters {
     numbering: NumberingCounters,
     notes: HashMap<NoteReference, usize>,
@@ -454,6 +481,7 @@ fn lay_out(
             width: setup.text_width(),
             kind: Kind::Body,
             breaks: true,
+            cuts: Vec::new(),
         },
         columns: Vec::new(),
         column: 0,
@@ -557,6 +585,9 @@ impl Layout<'_> {
         let mark = Mark {
             top,
             bottom: self.y,
+            after: 0.0,
+            before: 0.0,
+            least: None,
             nodes: self.page.nodes.len(),
             clips: self.page.clips.len(),
             notes: self.pending_notes.len(),
@@ -564,6 +595,13 @@ impl Layout<'_> {
         };
         if let Some(marks) = &mut self.marks {
             marks.push(mark);
+        }
+    }
+
+    /// Tells how much of the last piece a page has to have room for.
+    pub(super) fn needs(&mut self, least: Option<f64>) {
+        if let Some(mark) = self.marks.as_mut().and_then(|marks| marks.last_mut()) {
+            mark.least = least.map(|least| least.min(mark.bottom - mark.top));
         }
     }
 
@@ -633,6 +671,7 @@ impl Layout<'_> {
             height: self.y.max(floor),
             reach: std::mem::replace(&mut self.reach, reach),
             broken: false,
+            offset: 0.0,
         };
         self.region = region;
         self.exclusions = exclusions;
@@ -819,6 +858,7 @@ impl Layout<'_> {
             width,
             kind: Kind::Body,
             breaks: true,
+            cuts: Vec::new(),
         };
     }
 
@@ -987,6 +1027,7 @@ impl Layout<'_> {
             width: setup.text_width(),
             kind: Kind::Story { footer },
             breaks: false,
+            cuts: Vec::new(),
         };
         let mut top = setup.margin_top;
         let mut bottom = setup.height - setup.margin_bottom;
@@ -1134,7 +1175,11 @@ impl Layout<'_> {
             self.setup = self.physical.flow();
             return Ok(());
         }
-        self.flush_page()?;
+        // A page that nothing stands on yet is the first of the new section.
+        let takes_over = setup.continuous && setup.same_paper(&self.physical) && !self.used;
+        if !takes_over {
+            self.flush_page()?;
+        }
         // Where odd and even pages have headers of their own, two odd pages
         // do not follow one another: Word leaves the back of the sheet
         // between them blank.
@@ -1403,6 +1448,7 @@ impl Layout<'_> {
                 .map_or(self.setup.text_width(), |(_, width)| *width),
             kind: Kind::Note(note.clone()),
             breaks: false,
+            cuts: Vec::new(),
         };
         let ground = self.ground.take();
         let color = self.text_color.take();
@@ -1808,16 +1854,25 @@ impl Layout<'_> {
                 .collect::<Vec<_>>();
             &kept
         };
-        Glyphs::new(
+        // Narrow characters count as half an em where the file balances them.
+        let extra = match self.region.kind.story() {
+            // The grid is not for headers and footers.
+            Some(_) => 0.0,
+            None => self.physical.character_space,
+        };
+        let balanced = self.settings.balances_widths;
+        let mut glyphs = Glyphs::new(
             runs,
             &paragraph.objects,
-            self.physical.character_space,
+            (extra, if balanced { extra / 2.0 } else { extra }),
             self.settings.compressed_punctuation,
             (
                 style.apart_from_letters.unwrap_or(true),
                 style.apart_from_digits.unwrap_or(true),
             ),
-        )
+        );
+        glyphs.set_strict(self.settings.strict_line_ends);
+        glyphs
     }
 
     /// How tall a paragraph's lines will be, without its number, and how
@@ -1851,8 +1906,23 @@ impl Layout<'_> {
         let right = style.right_indent.unwrap_or(0.0);
         (
             self.region.left + left,
-            (self.region.width - left - right).max(12.0),
+            (self.region.width - self.beside_grid() - left - right).max(12.0),
         )
+    }
+
+    /// The room at the right of the body that is too narrow for one more
+    /// character of the grid, which Word 2010 and those before it leave empty.
+    fn beside_grid(&self) -> f64 {
+        let cell = self.settings.character_size + self.setup.character_space;
+        if self.settings.compatibility_mode > 14
+            || !self.setup.character_grid
+            || !matches!(self.region.kind, Kind::Body)
+            || cell < 1.0
+        {
+            return 0.0;
+        }
+        let width = self.region.width;
+        width - ((width / cell + 0.001).floor() * cell)
     }
 
     /// How tall a line is, how far down its baseline stands, and how much of
@@ -1978,14 +2048,19 @@ impl Layout<'_> {
             return (height + more, ascent + more, extra(text + below));
         }
         let (height, ascent) = line_metrics(spacing, (above + below, above), grid);
-        (height, ascent, extra(above + below))
+        // The room that the grid leaves under the text may stand past the foot
+        // of the page too.
+        let under = grid.map_or(0.0, |_| height - ascent - below);
+        (height, ascent, extra(above + below).max(under))
     }
 
     /// The height of an empty paragraph's line.
     fn blank_line(&self, paragraph: &Paragraph) -> (f64, f64) {
         let style = &paragraph.style;
         let mark = &paragraph.mark;
-        let japanese = mark.fonts.east_asian.is_some() && self.setup.line_grid.is_some();
+        let japanese = mark.fonts.east_asian.is_some()
+            && self.setup.line_grid.is_some()
+            && style.snap_to_grid != Some(false);
         let (above, below) = mark.reach(japanese, stands(style));
         line_metrics(
             style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
@@ -2232,6 +2307,7 @@ impl Layout<'_> {
             width: self.region.width,
         };
         self.y += band.room(0);
+        let from = self.marks.as_ref().map_or(0, Vec::len);
         if blank {
             self.used |= self.region.kind == Kind::Body;
             let (height, ascent) = self.blank_line(paragraph);
@@ -2248,7 +2324,6 @@ impl Layout<'_> {
             };
             self.mark(top);
         } else {
-            let from = self.marks.as_ref().map_or(0, Vec::len);
             self.lines(paragraph, &glyphs, &mut band)?;
             self.hold_lines(from, style);
             if self.region.breaks && self.at_top() {
@@ -2258,8 +2333,19 @@ impl Layout<'_> {
                 return Ok(());
             }
         }
+        if let Some(mark) = self.marks.as_mut().and_then(|marks| marks.get_mut(from)) {
+            mark.before = before;
+        }
+        let line_end = self.y;
         self.y += band.room(2);
         let text_end = self.y;
+        // The border below stands on the page of the last line.
+        if let Some(mark) = self.marks.as_mut().and_then(|marks| marks.last_mut())
+            && mark.bottom.to_bits() == line_end.to_bits()
+        {
+            mark.bottom = text_end;
+            mark.after = style.space_after.unwrap_or(0.0);
+        }
         self.y += style.space_after.unwrap_or(0.0);
         if self.region.breaks && self.y > self.bottom() {
             self.y = self.bottom().max(text_end);
@@ -2301,6 +2387,11 @@ impl Layout<'_> {
                             planned.height + style.space_after.unwrap_or(0.0)
                         } else {
                             planned.height
+                        }
+                        + if planned.line.end == LineEnd::Paragraph {
+                            band.room(2)
+                        } else {
+                            0.0
                         };
                     let over = |foot: f64| foot + notes > self.bottom() + 0.01;
                     let stays = !over(foot) || planned.line.is_page_break();
@@ -3152,6 +3243,7 @@ impl Layout<'_> {
             width: room,
             kind: Kind::TextBox,
             breaks: false,
+            cuts: Vec::new(),
         };
         let counters = self.save_counters();
         let buffer = self.capture(region, |layout| layout.blocks(&text.blocks));
@@ -3568,6 +3660,7 @@ impl Layout<'_> {
             width: along,
             kind: Kind::TextBox,
             breaks: false,
+            cuts: Vec::new(),
         };
         let color = std::mem::replace(&mut self.text_color, place.color.clone());
         let ground = self.ground.take();
@@ -3705,6 +3798,7 @@ impl Layout<'_> {
             width: along,
             kind: self.region.kind.clone(),
             breaks: false,
+            cuts: Vec::new(),
         };
         let section_flow = std::mem::take(&mut self.physical.flow);
         let buffer = self.capture(region, |layout| layout.blocks(&plain));

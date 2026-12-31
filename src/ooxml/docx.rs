@@ -232,6 +232,10 @@ fn convert_package<R: Read + Seek>(
     }
     document.line_number = run::Run::line_number(&styles);
     document.counts_pages = reading.counts_pages;
+    let settings = Settings {
+        character_size: run::Run::normal(&styles).font_size,
+        ..settings
+    };
     render_document(
         &document,
         &numbering,
@@ -308,6 +312,12 @@ struct Settings {
     /// `<w:characterSpacingControl>`: punctuation next to punctuation is set
     /// closer.
     compressed_punctuation: bool,
+    /// `<w:balanceSingleByteDoubleByteWidth>`: the character grid adds to a
+    /// narrow character half of what it adds to one that fills an em.
+    balances_widths: bool,
+    /// `<w:strictFirstAndLastChars>`: small kana and the long vowel mark start
+    /// no line.
+    strict_line_ends: bool,
     /// `<w:splitPgBreakAndParaMark>`: the mark of a paragraph that ends in a
     /// page break makes a line on the next page.
     break_before_mark: bool,
@@ -317,6 +327,9 @@ struct Settings {
     /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
     /// the space before the next add up, where the larger one is enough.
     spacing_adds_up: bool,
+    /// The size of the text that names no style, which makes the cells of the
+    /// character grid.
+    character_size: f64,
     /// The form of the numbers of footnotes and endnotes.
     footnote_format: String,
     endnote_format: String,
@@ -331,9 +344,12 @@ impl Default for Settings {
             compatibility_mode: 12,
             grid_in_tables: false,
             compressed_punctuation: false,
+            balances_widths: false,
+            strict_line_ends: false,
             break_before_mark: false,
             loose_line_breaks: false,
             spacing_adds_up: false,
+            character_size: 10.0,
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
         }
@@ -411,6 +427,12 @@ impl Settings {
                         }
                         b"doNotUseHTMLParagraphAutoSpacing" => {
                             settings.spacing_adds_up = toggle_value(&start);
+                        }
+                        b"balanceSingleByteDoubleByteWidth" => {
+                            settings.balances_widths = toggle_value(&start);
+                        }
+                        b"strictFirstAndLastChars" => {
+                            settings.strict_line_ends = toggle_value(&start);
                         }
                         b"characterSpacingControl" => {
                             settings.compressed_punctuation =

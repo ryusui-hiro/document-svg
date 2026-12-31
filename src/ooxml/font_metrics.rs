@@ -371,6 +371,12 @@ pub(crate) fn face_name(name: &str) -> Option<(&str, bool, bool)> {
     ((bold || italic) && is_known(rest)).then_some((rest, bold, italic))
 }
 
+/// Whether a font is one for Japanese, Chinese or Korean text.
+pub(crate) fn is_for_east_asian(name: &str) -> bool {
+    let name = plain_name(name);
+    is_japanese(&name) || is_chinese_or_korean(&name)
+}
+
 /// Whether a font is known to hold no East Asian characters.
 pub(crate) fn is_latin_only(font_family: &str) -> bool {
     let name = plain_name(font_family.split(',').next().unwrap_or_default());
@@ -470,6 +476,12 @@ impl FontMetrics {
     /// The advance of `character` in the East Asian font, or in the Latin one.
     pub(crate) fn advance_in(self, character: char, wide: bool) -> f64 {
         let general = text_advance_factor(character);
+        // Word prints the no-break hyphen as a hyphen.
+        let character = if character == '\u{2011}' {
+            '-'
+        } else {
+            character
+        };
         if general <= 0.0 || character == '\t' {
             return general;
         }

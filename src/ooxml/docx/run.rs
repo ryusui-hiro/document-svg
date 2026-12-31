@@ -11,8 +11,8 @@ use super::styles::{ParagraphStyle, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
-    FontMetrics, face_name, is_east_asian, is_known, is_latin_only, is_shared_mark, line_of,
-    plain_name, with_fallback,
+    FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_known, is_latin_only,
+    is_shared_mark, line_of, plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
@@ -24,7 +24,11 @@ const DEFAULT_FONTS: &str = "Calibri, Arial, 'Hiragino Sans', 'Yu Gothic', sans-
 /// or, as DrawingML writes it, by its place in the theme (`+mn-lt`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Fonts {
+    /// `w:ascii`: the font of the letters, digits and signs of ASCII.
     pub(super) latin: Option<String>,
+    /// `w:hAnsi`: that of the other Latin, Greek and Cyrillic ones, where it
+    /// is not the same.
+    pub(super) beyond_ascii: Option<String>,
     pub(super) east_asian: Option<String>,
     /// The font of Arabic, Hebrew and other scripts.
     pub(super) complex: Option<String>,
@@ -36,6 +40,19 @@ pub(super) struct Fonts {
 /// A length rounded as Word rounds the sizes that it works out itself.
 fn half_points(length: f64) -> f64 {
     (length * 2.0).round() / 2.0
+}
+
+/// Which of the fonts of a run draws a character.
+#[derive(Clone, Copy, PartialEq)]
+enum Script {
+    Ascii,
+    BeyondAscii,
+    EastAsian,
+}
+
+/// The markers of this program, and the characters of symbol fonts.
+fn is_private(character: char) -> bool {
+    ('\u{e000}'..='\u{f8ff}').contains(&character)
 }
 
 /// Symbol, Wingdings and their like, which draw pictures for characters.
@@ -75,11 +92,10 @@ impl Fonts {
                 })
                 .filter(|name| !name.trim().is_empty())
         };
-        let latin = named(b"asciiTheme", b"ascii").or_else(|| named(b"hAnsiTheme", b"hAnsi"));
-        let east_asian = named(b"eastAsiaTheme", b"eastAsia");
         Self {
-            latin,
-            east_asian,
+            latin: named(b"asciiTheme", b"ascii"),
+            beyond_ascii: named(b"hAnsiTheme", b"hAnsi"),
+            east_asian: named(b"eastAsiaTheme", b"eastAsia"),
             complex: named(b"cstheme", b"cs"),
             prefers_east_asian: attribute(start, b"hint").map(|hint| hint == "eastAsia"),
         }
@@ -88,6 +104,9 @@ impl Fonts {
     pub(super) fn merge(&mut self, other: &Self) {
         if other.latin.is_some() {
             self.latin.clone_from(&other.latin);
+        }
+        if other.beyond_ascii.is_some() {
+            self.beyond_ascii.clone_from(&other.beyond_ascii);
         }
         if other.east_asian.is_some() {
             self.east_asian.clone_from(&other.east_asian);
@@ -120,7 +139,8 @@ impl Fonts {
             (!named.is_empty()).then(|| named.to_owned())
         };
         Self {
-            latin: name(&self.latin),
+            latin: name(&self.latin).or_else(|| name(&self.beyond_ascii)),
+            beyond_ascii: name(&self.beyond_ascii),
             east_asian: name(&self.east_asian),
             complex: name(&self.complex),
             prefers_east_asian: self.prefers_east_asian,
@@ -199,6 +219,10 @@ pub(super) struct Look {
     pub(super) complex_size: Option<f64>,
     pub(super) complex_bold: Option<bool>,
     pub(super) complex_italic: Option<bool>,
+    /// What a full-width character has after it besides `spacing`.
+    pub(super) wide_spacing: f64,
+    /// The spaces are half an em wide, whatever the font has.
+    pub(super) half_spaces: bool,
 }
 
 impl Look {
@@ -334,7 +358,7 @@ pub(super) struct Run {
     /// its width.
     pub(super) object: Option<(usize, f64)>,
     /// What the section's character grid adds to full-width characters.
-    pub(super) grid_space: f64,
+    pub(super) grid_space: (f64, f64),
     /// Punctuation next to punctuation in the run is set closer.
     pub(super) compressed: bool,
     /// Whether kana and kanji stand apart from Latin letters, and from
@@ -356,6 +380,8 @@ pub(super) struct Run {
     /// What a line with one more character than it has room for takes from
     /// each of its full-width punctuation marks.
     pub(super) squeeze: f64,
+    /// What such a line takes from the room between Japanese and Latin letters.
+    pub(super) closer: f64,
     /// The run is the number of this note.
     pub(super) note: Option<NoteReference>,
     /// The run's text has a reading over it, and stands on the line as one.
@@ -531,6 +557,7 @@ impl Run {
         if self.look.complex == Some(true) || is_complex(&self.text) {
             if self.fonts.complex.is_some() {
                 self.fonts.latin.clone_from(&self.fonts.complex);
+                self.fonts.beyond_ascii.clone_from(&self.fonts.complex);
             }
             if let Some(size) = self.look.complex_size {
                 self.font_size = size;
@@ -559,6 +586,100 @@ impl Run {
             self.baseline_shift += raised;
             self.raised = raised;
         }
+    }
+
+    /// The runs of a paragraph as `balanceSingleByteDoubleByteWidth` has them:
+    /// the spaces at its start and beside Japanese, Chinese or Korean text are
+    /// half an em wide, and `<w:spacing>` counts twice for full-width
+    /// characters.
+    pub(super) fn balanced(mut runs: Vec<Self>) -> Vec<Self> {
+        for run in &mut runs {
+            run.look.wide_spacing = run.look.spacing.unwrap_or(0.0);
+        }
+        let characters = runs
+            .iter()
+            .flat_map(|run| run.text.chars())
+            .collect::<Vec<_>>();
+        let mut wide = vec![false; characters.len()];
+        let mut start = 0;
+        for spaces in characters.chunk_by(|a, b| (*a == ' ') == (*b == ' ')) {
+            let end = start + spaces.len();
+            let beside = |index: Option<usize>| {
+                index
+                    .and_then(|index| characters.get(index))
+                    .is_some_and(|character| is_cjk(*character) && !is_private(*character))
+            };
+            let before = start.checked_sub(1);
+            if spaces[0] == ' ' && (before.is_none() || beside(before) || beside(Some(end))) {
+                wide[start..end].fill(true);
+            }
+            start = end;
+        }
+        let mut wide = wide.into_iter();
+        let mut result = Vec::with_capacity(runs.len());
+        for run in runs {
+            let flags = wide.by_ref().take(run.text.chars().count());
+            let flags = flags.collect::<Vec<_>>();
+            if !flags.contains(&true) || run.ruby.is_some() {
+                result.push(run);
+                continue;
+            }
+            let mut characters = run.text.chars();
+            for flags in flags.chunk_by(|a, b| a == b) {
+                let text = characters.by_ref().take(flags.len()).collect::<String>();
+                let mut piece = run.with_text(text);
+                piece.look.half_spaces = flags[0];
+                result.push(piece);
+            }
+        }
+        result
+    }
+
+    /// The run in the pieces that one font each draws, or the run alone: those
+    /// of ASCII, of other scripts, and of East Asian ones where the Latin
+    /// font would draw these too.
+    pub(super) fn by_font(self, theme: &Theme) -> Vec<Self> {
+        let fonts = self.fonts.settled(theme);
+        let beyond = fonts.beyond_ascii.is_some() && fonts.beyond_ascii != fonts.latin;
+        let doubles = fonts.east_asian.is_some()
+            && fonts.east_asian != fonts.latin
+            && fonts.latin.as_deref().is_some_and(is_for_east_asian);
+        if !(beyond || doubles)
+            || self.text.is_ascii()
+            || self.note.is_some()
+            || self.look.complex == Some(true)
+            || is_complex(&self.text)
+        {
+            return vec![self];
+        }
+        let mut pieces = Vec::<(Script, String)>::new();
+        for character in self.text.chars() {
+            let script = if fonts.draws_east_asian(character) {
+                Script::EastAsian
+            } else if character > '\u{a0}' && character != '\u{2011}' && !is_private(character) {
+                Script::BeyondAscii
+            } else {
+                Script::Ascii
+            };
+            match pieces.last_mut() {
+                Some((last, text)) if *last == script => text.push(character),
+                _ => pieces.push((script, character.into())),
+            }
+        }
+        let piece = |(script, text): (Script, String)| {
+            let mut run = self.with_text(text);
+            match script {
+                Script::BeyondAscii if beyond => {
+                    run.fonts.latin.clone_from(&self.fonts.beyond_ascii);
+                }
+                Script::EastAsian if doubles => {
+                    run.fonts.latin.clone_from(&self.fonts.east_asian);
+                }
+                _ => {}
+            }
+            run
+        };
+        pieces.into_iter().map(piece).collect()
     }
 
     /// The run in the pieces that small capitals set in two sizes, or the run
@@ -657,7 +778,7 @@ impl Run {
     pub(super) fn character_width(runs: &[Self]) -> Option<f64> {
         let first = runs.iter().position(|run| !run.text.is_empty())?;
         let run = &runs[first];
-        let spacing = run.look.spacing.unwrap_or(0.0);
+        let spacing = run.look.spacing.unwrap_or(0.0) + run.look.wide_spacing;
         let width = run.font_size * run.look.scale.unwrap_or(1.0);
         let Some((target, _)) = &run.look.fit else {
             return Some(width + spacing);
@@ -668,9 +789,11 @@ impl Run {
             .iter()
             .take_while(|next| next.look.fit == run.look.fit)
         {
-            let characters = run.text.chars().map(|_| 1.0).sum::<f64>();
-            natural += run.measure().text(&run.text) - run.look.spacing.unwrap_or(0.0) * characters;
-            count += characters;
+            let measure = run.measure();
+            for character in run.text.chars() {
+                natural += measure.natural(character);
+                count += 1.0;
+            }
         }
         Some(if *target > natural && count > 1.0 {
             width + (target - natural) / (count - 1.0)
@@ -688,9 +811,11 @@ impl Run {
             size: self.font_size,
             scale: self.look.scale.unwrap_or(1.0),
             spacing: self.look.spacing.unwrap_or(0.0),
+            wide_spacing: self.look.wide_spacing,
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
             kerned: (self.look.kerning)
                 .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
+            half_spaces: self.look.half_spaces,
         }
     }
 
@@ -795,23 +920,45 @@ pub(super) struct Measure {
     size: f64,
     scale: f64,
     spacing: f64,
+    wide_spacing: f64,
     prefers_east_asian: bool,
     kerned: bool,
+    half_spaces: bool,
 }
 
 impl Measure {
-    pub(super) fn advance(&self, character: char) -> f64 {
-        let share = if is_shared_mark(character) || is_shared_symbol(character) {
+    /// The width of a character without the spacing after it.
+    pub(super) fn natural(&self, character: char) -> f64 {
+        let share = if character == ' ' && self.half_spaces {
+            0.5
+        } else if is_shared_mark(character) || is_shared_symbol(character) {
             self.metrics.advance_in(character, self.prefers_east_asian)
         } else {
             self.metrics.advance(character)
         };
-        let natural = self.size * share * self.scale;
+        self.size * share * self.scale
+    }
+
+    pub(super) fn advance(&self, character: char) -> f64 {
+        let natural = self.natural(character);
         if natural <= 0.0 {
-            0.0
-        } else {
-            (natural + self.spacing).max(0.0)
+            return 0.0;
         }
+        let more = if self.wide_spacing != 0.0 && self.is_full_width(character) {
+            self.wide_spacing
+        } else {
+            0.0
+        };
+        (natural + self.spacing + more).max(0.0)
+    }
+
+    /// Whether the character fills an em, as kanji do and, in a font that is
+    /// not proportional, kana.
+    pub(super) fn is_full_width(&self, character: char) -> bool {
+        let ideograph =
+            matches!(character, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..);
+        let em = self.size * self.scale;
+        ideograph || (!self.metrics.is_proportional() && self.natural(character) > 0.99 * em)
     }
 
     /// What kerning adds between two characters.
@@ -830,14 +977,6 @@ impl Measure {
     /// Whether another font would set the text at another width.
     pub(super) fn is_particular(&self) -> bool {
         self.metrics.is_proportional() || (self.scale - 1.0).abs() > 1e-6
-    }
-
-    pub(super) fn is_proportional(&self) -> bool {
-        self.metrics.is_proportional()
-    }
-
-    pub(super) fn fills_an_em(&self, character: char) -> bool {
-        self.advance(character) > 0.99 * self.size
     }
 
     pub(super) fn is_spaced(&self) -> bool {

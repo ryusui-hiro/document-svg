@@ -51,6 +51,8 @@ pub(super) struct PageSetup {
     /// `w:charSpace` of a `<w:docGrid>` that has characters: points added to
     /// each full-width character.
     pub(super) character_space: f64,
+    /// Whether the `<w:docGrid>` has characters.
+    pub(super) character_grid: bool,
     pub(super) columns: Columns,
     /// `<w:type w:val="continuous">`: the section goes on where the one
     /// before it ended.
@@ -210,6 +212,7 @@ impl Default for PageSetup {
             line_grid: None,
             grid_in_cells: false,
             character_space: 0.0,
+            character_grid: false,
             columns: Columns::default(),
             continuous: false,
             starts_odd: None,

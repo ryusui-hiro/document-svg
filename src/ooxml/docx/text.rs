@@ -10,7 +10,7 @@ use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
 use crate::ooxml::font_metrics::is_cjk;
-use crate::ooxml::line_break::{breaks_between, hangs};
+use crate::ooxml::line_break::{hangs, word_breaks_between};
 
 /// How far down an exact line its baseline is, whatever the size of the text.
 const EXACT_LINE_ASCENT: f64 = 0.8;
@@ -26,6 +26,8 @@ pub(super) struct Glyphs {
     back: f64,
     /// How many of the characters are that number and what follows it.
     label: usize,
+    /// Small kana start no line.
+    strict: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -107,13 +109,13 @@ impl LineRoom<'_> {
 
 impl Glyphs {
     /// `extra` is what the section's character grid adds to each full-width
-    /// character; `compressed` sets punctuation next to punctuation closer.
+    /// and to each narrower character; `compressed` sets punctuation next to punctuation closer.
     /// `apart` tells whether kana and kanji stand apart from Latin letters,
     /// and from digits.
     pub(super) fn new(
         runs: &[Run],
         objects: &[Object],
-        extra: f64,
+        extra: (f64, f64),
         compressed: bool,
         apart: (bool, bool),
     ) -> Self {
@@ -122,6 +124,7 @@ impl Glyphs {
             list: Vec::new(),
             back: 0.0,
             label: 0,
+            strict: false,
         };
         let mut object = 0usize;
         for run in runs {
@@ -176,6 +179,11 @@ impl Glyphs {
             run.apart = apart;
         }
         result
+    }
+
+    /// `<w:strictFirstAndLastChars>`.
+    pub(super) fn set_strict(&mut self, strict: bool) {
+        self.strict = strict;
     }
 
     /// Two marks that each fill half of their em share one: 」「 or 。」.
@@ -336,13 +344,17 @@ impl Glyphs {
             let slack = if is_cjk(glyph.character) { 0.06 } else { 0.0 };
             if cursor + seam + glyph.width + self.edge(index) > limit + slack
                 && index > from
-                && !(room.hangs && hangs(glyph.character) && cursor <= limit)
+                && !(room.hangs
+                    && hangs(glyph.character)
+                    && (cursor <= limit
+                        || (room.squeezes
+                            && self.squeezed(from, index - 1, cursor - limit, f64::INFINITY))))
                 && !(room.squeezes
                     && self.squeezed(
                         from,
                         index,
                         cursor + seam + glyph.width - limit,
-                        limit - reached,
+                        limit - reached + self.tightened(index),
                     ))
             {
                 let chance = chance.filter(|(end, _)| *end > from);
@@ -370,7 +382,7 @@ impl Glyphs {
     fn may_break(&self, from: usize, index: usize) -> bool {
         let (before, character) = (self.list[index - 1].character, self.list[index].character);
         !is_space(before)
-            && (breaks_between(before, character)
+            && (word_breaks_between(before, character, self.strict)
                 || before == OBJECT
                 || character == OBJECT
                 || before == '\u{ad}'
@@ -410,6 +422,13 @@ impl Glyphs {
         widest.max(width)
     }
 
+    /// How much narrower than its font has it the glyph at `index` is.
+    fn tightened(&self, index: usize) -> f64 {
+        let glyph = self.list[index];
+        let natural = self.runs[glyph.run].measure().natural(glyph.character);
+        (natural - glyph.width).max(0.0)
+    }
+
     /// Whether a line takes the glyph at `index` too, `over` past its end, by
     /// setting its punctuation closer. Word takes up to three tenths of an em
     /// from each mark, and all of its empty half where the glyph may not
@@ -429,7 +448,19 @@ impl Glyphs {
             })
             .map(|glyph| self.runs[glyph.run].font_size * share)
             .sum::<f64>();
-        over <= spare && over <= room * 2.0
+        // The room between Japanese and Latin letters halves.
+        let seams = (from + 1..=index)
+            .filter(|index| {
+                let run = &self.runs[self.list[index - 1].run];
+                stand_apart(
+                    self.list[index - 1].character,
+                    self.list[*index].character,
+                    run.apart,
+                )
+            })
+            .map(|index| self.runs[self.list[index].run].font_size * SEAM / 2.0)
+            .sum::<f64>();
+        over <= spare + seams && over <= room * 2.0
     }
 
     /// Where a justified line ends that takes the word around `index` too,
@@ -728,7 +759,7 @@ fn closes(character: char) -> bool {
 
 /// A full-width mark that leaves half of its em empty.
 fn is_squeezable(character: char) -> bool {
-    closes(character) || opens(character)
+    closes(character) || opens(character) || character == '・'
 }
 
 fn opens(character: char) -> bool {
@@ -807,18 +838,19 @@ pub(super) fn run_width(run: &Run) -> f64 {
 }
 
 /// The width of a character where the section's character grid adds `extra`
-/// to each. Word adds all of it to what fills an em, and half of it to
-/// narrower characters, which count as half an em: letters, and everything
+/// to what fills an em and to narrower characters: letters, and everything
 /// but kanji in a proportional Japanese font. `w:snapToGrid` of the paragraph
 /// makes no difference to it.
-fn on_grid(width: f64, character: char, measure: &Measure, extra: f64) -> f64 {
-    if extra == 0.0 || width <= 0.0 {
+fn on_grid(width: f64, character: char, measure: &Measure, extra: (f64, f64)) -> f64 {
+    if extra == (0.0, 0.0) || width <= 0.0 {
         return width;
     }
-    let ideograph =
-        matches!(character, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..);
-    let full = ideograph || (measure.fills_an_em(character) && !measure.is_proportional());
-    (width + if full { extra } else { extra / 2.0 }).max(0.0)
+    let extra = if measure.is_full_width(character) {
+        extra.0
+    } else {
+        extra.1
+    };
+    (width + extra).max(0.0)
 }
 
 /// The width of each character of a run on its line.
@@ -861,7 +893,7 @@ fn character_widths(run: &Run) -> Vec<f64> {
         let mut before = None;
         for (index, after) in run.text.chars().enumerate() {
             if before.is_some_and(|before| stand_apart(before, after, run.apart)) {
-                widths[index - 1] += run.font_size * SEAM;
+                widths[index - 1] += run.font_size * SEAM - run.closer;
             }
             before = Some(after);
         }
@@ -1315,9 +1347,18 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
         .filter(|(_, character)| is_squeezable(*character))
         .count() as f64;
     let size = segment.runs.last().map_or(0.0, |run| run.font_size);
-    if squeezes && missing < 0.0 && -missing <= marks * size * 0.5 {
+    #[allow(clippy::cast_precision_loss)]
+    let seams = segment.runs.iter().map(seams).sum::<usize>() as f64;
+    // What the marks can give, and the room between Japanese and Latin.
+    let (from_marks, from_seams) = (marks * size * 0.5, seams * size * SEAM / 2.0);
+    if squeezes && missing < 0.0 && -missing <= from_marks + from_seams + 0.01 {
+        let share = -missing / (from_marks + from_seams);
         for run in &mut segment.runs {
-            run.squeeze = -missing / marks;
+            run.squeeze = size * 0.5 * share;
+            run.closer = size * SEAM / 2.0 * share;
+            if ends_apart(run) {
+                run.seam -= run.closer;
+            }
         }
         return;
     }
@@ -1334,6 +1375,22 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     for run in &mut segment.runs {
         run.gap = gap;
     }
+}
+
+/// How often Japanese and Latin letters meet in a run and at its end.
+fn seams(run: &Run) -> usize {
+    let within = run
+        .text
+        .chars()
+        .zip(run.text.chars().skip(1))
+        .filter(|(before, after)| stand_apart(*before, *after, run.apart))
+        .count();
+    within + usize::from(ends_apart(run))
+}
+
+/// Whether the run ends with the room of such a place.
+fn ends_apart(run: &Run) -> bool {
+    run.look.border.is_none() && run.seam > run.font_size * SEAM * 0.9
 }
 
 /// Whether a justified line grows after `character`: after a space and, in
@@ -1373,7 +1430,8 @@ pub(super) fn distribute(segments: &mut [LineSegment], width: f64) {
 pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>) {
     let spaced = segment.runs.iter().any(|run| {
         run.measure().is_spaced()
-            || run.grid_space != 0.0
+            || run.look.half_spaces
+            || run.grid_space != (0.0, 0.0)
             || run.compressed
             || run.squeeze != 0.0
             || run.seam != 0.0
