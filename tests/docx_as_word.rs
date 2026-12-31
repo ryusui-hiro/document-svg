@@ -1517,3 +1517,267 @@ fn text_goes_on_below_floating_objects_after_a_clearing_break() {
     );
     assert!(close(below.0, 50.0) && below.1 > 100.0, "{below:?}");
 }
+
+#[test]
+fn a_cell_that_hides_its_mark_drops_a_last_line_that_holds_only_it() {
+    let step = |properties: &str| {
+        let text = r#"<w:p><w:pPr><w:spacing w:after="200"/></w:pPr><w:r><w:t>one</w:t><w:br/></w:r></w:p>"#;
+        let row = |content: &str| format!("<w:tr>{}</w:tr>", cell(properties, content));
+        let rows = row(text) + &row(&paragraph("two"));
+        let svg = &arial_pages(&two_columns("", &rows), &[])[0];
+        position(svg, "two").1 - position(svg, "one").1
+    };
+    // The line itself, and the 10 points below it.
+    let gone = step("") - step("<w:hideMark/>");
+    assert!(close(gone, ARIAL_LINE + 10.0), "{gone}");
+}
+
+#[test]
+fn a_spaced_line_takes_the_lines_of_the_grid_once() {
+    // Lines of 13 points at one and a half times the grid of 18 points.
+    let line = |text: &str| formatted(r#"<w:spacing w:line="360" w:lineRule="auto"/>"#, text);
+    let grid = r#"<w:docGrid w:type="lines" w:linePitch="360"/>"#;
+    let pages = pages_with(&(line("一") + &line("二")), grid, &[]);
+    let gap = position(&pages[0], "二").1 - position(&pages[0], "一").1;
+    assert!(close(gap, 27.0), "{gap}");
+    // One of 26 points takes two lines of the grid, and those are enough.
+    let large = |text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:spacing w:line="360" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let pages = pages_with(&(large("一") + &large("二")), grid, &[]);
+    let gap = position(&pages[0], "二").1 - position(&pages[0], "一").1;
+    assert!(close(gap, 36.0), "{gap}");
+}
+
+#[test]
+fn a_hidden_empty_item_counts_in_its_list_and_shows_nothing() {
+    let numbering: &[u8] = br#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="N%1"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let list = r#"<w:numPr><w:numId w:val="1"/></w:numPr>"#;
+    let hidden = format!("<w:p><w:pPr>{list}<w:rPr><w:vanish/></w:rPr></w:pPr></w:p>");
+    let body = formatted(list, "one") + &hidden + &formatted(list, "two");
+    let svg = &arial_pages(&body, &[("word/numbering.xml", numbering)])[0];
+    assert!(svg.contains(">N1<") && svg.contains(">N3<"), "{svg}");
+    assert!(!svg.contains(">N2<"), "{svg}");
+    let gap = position(svg, "two").1 - position(svg, "one").1;
+    assert!(close(gap, ARIAL_LINE), "{gap}");
+}
+
+#[test]
+fn word_2010_sets_the_punctuation_of_centred_lines_closer_too() {
+    // Thirty characters fill the 300 points of the line; one more is
+    // over, and three marks can give way for it.
+    let text = "あ".repeat(12) + "、" + &"あ".repeat(8) + "、" + &"あ".repeat(7) + "、あ";
+    let body = formatted(r#"<w:jc w:val="center"/>"#, &text);
+    let compress = r#"<w:characterSpacingControl w:val="compressPunctuation"/>"#;
+    let lines = |mode: u32| {
+        let settings = settings(mode, compress);
+        let svg = pages_with(&body, "", &[("word/settings.xml", settings.as_bytes())]).remove(0);
+        svg.split("<text ").skip(1).count()
+    };
+    assert_eq!(lines(14), 1);
+    assert_eq!(lines(15), 2);
+}
+
+#[test]
+fn a_small_picture_does_not_make_its_line_lower_than_one_of_text() {
+    let picture = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="25400" cy="25400"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
+    let body = paragraph("one") + picture + &paragraph("two");
+    let svg = &arial_pages(&body, &[("word/media/image1.png", &png())])[0];
+    let gap = position(svg, "two").1 - position(svg, "one").1;
+    assert!(close(gap, 2.0 * ARIAL_LINE), "{gap}");
+}
+
+#[test]
+fn text_goes_on_behind_a_tab_past_the_margin_up_to_word_2010() {
+    // The text is 300 points wide, and the tab stops at 320.
+    let body = r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="6400"/></w:tabs></w:pPr><w:r><w:t>one</w:t></w:r><w:r><w:tab/><w:t>two</w:t></w:r></w:p>"#;
+    let place = |mode: u32| {
+        let settings = settings(mode, "");
+        let svg = arial_pages(body, &[("word/settings.xml", settings.as_bytes())]).remove(0);
+        let ((_, one), (x, two)) = (position(&svg, "one"), position(&svg, "two"));
+        (x, close(one, two))
+    };
+    let (x, same) = place(14);
+    assert!(close(x, 370.0) && same, "{x} {same}");
+    let (x, _) = place(15);
+    assert!(x < 350.0, "{x}");
+}
+
+#[test]
+fn the_cells_of_a_row_share_their_widest_margins_above_and_below() {
+    let margins =
+        r#"<w:tcMar><w:top w:w="100" w:type="dxa"/><w:bottom w:w="200" w:type="dxa"/></w:tcMar>"#;
+    let tall = paragraph("one") + &paragraph("two") + &paragraph("three");
+    let row = |first: &str, second: &str| {
+        format!(
+            "<w:tr>{}{}</w:tr>",
+            cell("", first),
+            cell(margins, &paragraph(second))
+        )
+    };
+    let svg = &arial_pages(
+        &two_columns("", &(row(&tall, "a") + &row("<w:p/>", "b"))),
+        &[],
+    )[0];
+    assert!(close(position(svg, "one").1, position(svg, "a").1));
+    // The 10 points below the short text are left below the tall one, and
+    // the 5 above it stand over the next row, with the line between them.
+    let gap = position(svg, "b").1 - position(svg, "three").1;
+    assert!(close(gap, ARIAL_LINE + 10.0 + 5.0 + 1.0), "{gap}");
+}
+
+#[test]
+fn a_table_whose_text_is_in_a_frame_stands_in_that_frame() {
+    let frame = r#"<w:framePr w:hSpace="100" w:wrap="around" w:vAnchor="page" w:hAnchor="page" w:x="4000" w:y="3000"/>"#;
+    let row = format!(
+        "<w:tr>{}{}</w:tr>",
+        cell("", &formatted(frame, "one")),
+        cell("", &formatted(frame, "two"))
+    );
+    let body = two_columns("", &row) + &paragraph("text");
+    let svg = &arial_pages(&body, &[])[0];
+    let (one, two, text) = (
+        position(svg, "one"),
+        position(svg, "two"),
+        position(svg, "text"),
+    );
+    assert!((200.0..207.0).contains(&one.0), "{one:?}");
+    assert!((150.0..162.0).contains(&one.1), "{one:?}");
+    assert!(close(two.0 - one.0, 125.0) && close(two.1, one.1));
+    assert!(close(text.0, 50.0) && close(text.1, 59.38), "{text:?}");
+}
+
+#[test]
+fn a_large_list_number_makes_room_above_its_line_alone() {
+    let numbering: &[u8] = br#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1"/><w:rPr><w:sz w:val="40"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let body = formatted(r#"<w:numPr><w:numId w:val="1"/></w:numPr>"#, "item") + &paragraph("next");
+    let svg = &arial_pages(&body, &[("word/numbering.xml", numbering)])[0];
+    let (item, next) = (position(svg, "item").1, position(svg, "next").1);
+    assert!(close(item, 50.0 + 18.76), "{item}");
+    assert!(close(next - item, ARIAL_LINE), "{next}");
+}
+
+#[test]
+fn a_cell_that_keeps_its_line_is_as_wide_as_its_longest_word() {
+    let narrow = r#"<w:tcW w:w="400" w:type="dxa"/><w:noWrap/>"#;
+    let wide = r#"<w:tcW w:w="2000" w:type="dxa"/>"#;
+    let table = sized("", &[400, 2000], &[(narrow, "Unbreakable"), (wide, "bb")]);
+    let svg = &arial_pages(&table, &[("word/settings.xml", MODERN)])[0];
+    let word = steps(svg, &["Unbreakable", "bb"])[0];
+    assert!((60.0..70.0).contains(&word), "{word}");
+}
+
+#[test]
+fn the_indents_of_an_empty_paragraph_ask_for_no_width() {
+    let indented = format!(
+        r#"<w:tc><w:tcPr><w:tcW w:w="400" w:type="dxa"/></w:tcPr>{}<w:p><w:pPr><w:ind w:left="1000"/></w:pPr></w:p></w:tc>"#,
+        paragraph("a")
+    );
+    let body = format!(
+        r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="400"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{indented}{}</w:tr></w:tbl><w:p/>"#,
+        cell("", &paragraph("b"))
+    );
+    let svg = &arial_pages(&body, &[("word/settings.xml", MODERN)])[0];
+    assert!(close(steps(svg, &["a", "b"])[0], 20.0), "{svg}");
+}
+
+#[test]
+fn aptos_display_has_widths_of_its_own() {
+    let width = |font: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}"/><w:spacing w:val="20"/></w:rPr><w:t>nno</w:t></w:r></w:p>"#
+        );
+        let places = places(&arial_pages(&body, &[])[0], "nno");
+        places[2] - places[0] - 2.0
+    };
+    assert!(close(width("Aptos"), 11.0), "{}", width("Aptos"));
+    assert!(
+        close(width("Aptos Display"), 10.1),
+        "{}",
+        width("Aptos Display")
+    );
+}
+
+/// A table at a place of its own `from` twentieths of a point below the text,
+/// with rows of `height`.
+fn floating(from: u32, rows: &str) -> String {
+    format!(
+        r#"<w:tbl><w:tblPr><w:tblpPr w:leftFromText="100" w:rightFromText="100" w:vertAnchor="text" w:horzAnchor="margin" w:tblpX="1" w:tblpY="{from}"/><w:tblW w:w="2000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>{rows}</w:tbl>"#
+    )
+}
+
+#[test]
+fn a_narrow_floating_table_goes_on_over_the_page_where_its_first_row_fits() {
+    let rows = |properties: &str| {
+        (0..4)
+            .map(|row| {
+                format!(
+                    "<w:tr><w:trPr>{properties}</w:trPr>{}</w:tr>",
+                    cell("", &paragraph(&format!("row {row}")))
+                )
+            })
+            .collect::<String>()
+    };
+    // Two lines and a half are left on the page.
+    let page = |table: &str| arial_pages(&(filled(15) + table + &paragraph("after")), &[]);
+    let pages = page(&floating(1, &rows("")));
+    assert!(pages[0].contains(">row 1<") && !pages[0].contains(">row 2<"));
+    // The text goes on beside the rest, from the top of the page.
+    let (row, after) = (position(&pages[1], "row 2"), position(&pages[1], "after"));
+    assert!(
+        close(row.1, after.1) && after.0 > 150.0,
+        "{row:?} {after:?}"
+    );
+    // Rows of 40 points do not fit there: the table moves as a whole, and
+    // stands as far below the top as it asks to stand below its text.
+    let pages = page(&floating(360, &rows(r#"<w:trHeight w:val="800"/>"#)));
+    assert!(!pages[0].contains(">row 0<"), "{}", pages[0]);
+    let (row, after) = (position(&pages[1], "row 0"), position(&pages[1], "after"));
+    assert!(
+        close(row.1 - after.1, 18.0) && close(after.0, 50.0),
+        "{row:?} {after:?}"
+    );
+}
+
+#[test]
+fn a_merged_cell_goes_on_beside_the_last_of_its_rows() {
+    let lines = (0..9)
+        .map(|line| paragraph(&format!("line {line}")))
+        .collect::<String>();
+    let row = |merge: &str, content: &str, text: &str| {
+        format!(
+            "<w:tr>{}{}</w:tr>",
+            cell(merge, content),
+            cell("", &paragraph(text))
+        )
+    };
+    let rows = row(r#"<w:vMerge w:val="restart"/>"#, &lines, "a")
+        + &row("<w:vMerge/>", "<w:p/>", "b")
+        + &row("<w:vMerge/>", "<w:p/>", "c");
+    let body = filled(12) + &two_columns("", &rows) + &paragraph("after");
+    let pages = arial_pages(&body, &[("word/settings.xml", MODERN)]);
+    assert_eq!(pages.len(), 2);
+    // All rows stand on the first page, and the merged text runs down to
+    // its foot, once.
+    for text in ["a", "b", "c", "line 0", "line 3"] {
+        position(&pages[0], text);
+    }
+    let (three, four) = (position(&pages[0], "line 3"), position(&pages[0], "line 4"));
+    assert!(close(four.1 - three.1, ARIAL_LINE), "{three:?} {four:?}");
+    assert!(!pages[0].contains(">line 5<"), "{}", pages[0]);
+    let (five, after) = (position(&pages[1], "line 5"), position(&pages[1], "after"));
+    assert!(five.1 < 65.0 && after.1 > five.1 + 4.0 * ARIAL_LINE - 0.1);
+}
+
+#[test]
+fn a_table_in_the_text_starts_below_what_floats_there() {
+    let shape = r#"<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" relativeHeight="1" behindDoc="0"><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="635000"/><wp:wrapSquare wrapText="bothSides"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="rect"/></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r><w:r><w:t>beside</w:t></w:r></w:p>"#;
+    let row = format!("<w:tr>{}</w:tr>", cell("", &paragraph("row")));
+    let svg = &arial_pages(&(shape.to_owned() + &two_columns("", &row)), &[])[0];
+    let (beside, row) = (position(svg, "beside"), position(svg, "row"));
+    assert!(close(beside.0, 150.0), "{beside:?}");
+    // The shape ends 50 points below the margin.
+    assert!((109.0..111.0).contains(&row.1), "{row:?}");
+}
