@@ -236,7 +236,8 @@ pub(crate) fn line_of(font_family: &str, bold: bool, italic: bool) -> (f64, f64)
     if let Some(family) = family(&name) {
         let face = family.face(bold, italic);
         let (ascent, descent, leading) = face.line;
-        return if family.east_asian {
+        // Arial Unicode MS counts by the characters that it has.
+        return if family.east_asian || name == "arialunicodems" {
             let height = ascent + descent;
             // Word rounds it down to a unit of the font.
             (
@@ -250,8 +251,6 @@ pub(crate) fn line_of(font_family: &str, bold: bool, italic: bool) -> (f64, f64)
     }
     match name.as_str() {
         "symbol" => (1.225, 1.005),
-        // An East Asian font by the characters that it has.
-        "arialunicodems" => (1.742, 1.270),
         "wingdings" | "wingdings2" | "wingdings3" | "webdings" => (1.109, 0.899),
         _ if is_japanese(&name) || is_chinese_or_korean(&name) => (1.3, 1.009),
         _ => (1.15, 0.938),

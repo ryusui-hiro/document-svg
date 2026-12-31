@@ -1247,6 +1247,28 @@ pub(super) fn left_edge(segment: &LineSegment) -> f64 {
     }
 }
 
+/// Sets the punctuation of a line that is not justified closer where the
+/// text would be wider than its `room`.
+pub(super) fn squeeze_into(segments: &mut [LineSegment], room: f64) {
+    let [segment] = segments else {
+        return;
+    };
+    let over = runs_width(&segment.runs) - room;
+    #[allow(clippy::cast_precision_loss)]
+    let marks = segment
+        .runs
+        .iter()
+        .flat_map(|run| run.text.chars())
+        .filter(|character| is_squeezable(*character))
+        .count() as f64;
+    let size = segment.runs.last().map_or(0.0, |run| run.font_size);
+    if over > 0.01 && over <= marks * size * 0.5 {
+        for run in &mut segment.runs {
+            run.squeeze = over / marks;
+        }
+    }
+}
+
 /// Makes a line end at `end`, as `w:jc="both"` does: the spaces share the
 /// difference and, in a line of Japanese, the gaps after its characters too.
 /// The last line of a paragraph is only ever made shorter.
@@ -1415,7 +1437,7 @@ pub(super) fn line_room<'a>(
             settings.default_tab,
         )),
         hangs: style.justified.is_some(),
-        squeezes: settings.compressed_punctuation && style.justified == Some(Justified::AllButLast),
+        squeezes: settings.squeezes_punctuation(style.justified),
         narrows: (settings.compatibility_mode >= 15
             && style.justified == Some(Justified::AllButLast))
             || (settings.compresses_spaces() && style.justified != Some(Justified::All)),

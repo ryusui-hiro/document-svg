@@ -17,7 +17,7 @@ use super::styles::{
 use super::text::{
     Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute, embed_right_to_left,
     is_tab, justify, line_metrics, line_room, place_line, run_width, runs_width, split_at_rubies,
-    text_runs,
+    squeeze_into, text_runs,
 };
 use super::{
     COUNT_FIELD_END, COUNT_FIELD_START, MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START,
@@ -2070,6 +2070,11 @@ impl Layout<'_> {
         let style = &paragraph.style;
         let runs = self.numbered_runs(paragraph);
         let numbers = runs.len() - paragraph.runs.len();
+        // A hidden mark that stands alone counts in its list and shows
+        // nothing, its number included.
+        if paragraph.hidden && paragraph.runs.is_empty() && paragraph.floating.is_empty() {
+            return Ok(());
+        }
         let runs = self.materialize_fields(&runs);
         let mut glyphs = self.glyphs(&runs, paragraph);
         if numbers > 0 && !style.right_to_left() {
@@ -2546,6 +2551,13 @@ impl Layout<'_> {
             for segment in &mut segments {
                 segment.mirror(across);
             }
+        }
+        if !matches!(
+            style.justified,
+            Some(Justified::AllButLast | Justified::All)
+        ) && self.settings.squeezes_punctuation(None)
+        {
+            squeeze_into(&mut segments, width - first_indent);
         }
         if backwards || (anchor == TextAnchor::Start && !style.right_to_left()) {
             let room = width - first_indent;

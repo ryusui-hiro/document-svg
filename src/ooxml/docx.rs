@@ -341,6 +341,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether a line may set its punctuation closer to take more text.
+    fn squeezes_punctuation(&self, justified: Option<styles::Justified>) -> bool {
+        self.compressed_punctuation
+            && match justified {
+                Some(styles::Justified::AllButLast) => true,
+                Some(styles::Justified::All) => false,
+                // Only Word 2010 does so in other lines.
+                None | Some(styles::Justified::No) => self.compatibility_mode == 14,
+            }
+    }
+
     /// Up to Word 2010, a document that sets punctuation closer sets the
     /// spaces of any line closer too, where one more word fits then.
     fn compresses_spaces(&self) -> bool {
