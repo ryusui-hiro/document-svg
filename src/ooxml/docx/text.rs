@@ -690,7 +690,8 @@ fn opens(character: char) -> bool {
 
 /// How tall a line set in runs of these natural heights is under `spacing`,
 /// and how far below its top the baseline sits. A multiple adds its room
-/// below the text; an exact or minimum height adds it above.
+/// below the text, or takes as much off above it as below; an exact or
+/// minimum height adds it above.
 pub(super) fn line_metrics(
     spacing: LineSpacing,
     (natural, ascent): (f64, f64),
@@ -709,7 +710,7 @@ pub(super) fn line_metrics(
         return (height, ascent + (height - natural) / 2.0);
     }
     match spacing {
-        LineSpacing::Multiple(multiple) => (natural * multiple, ascent),
+        LineSpacing::Multiple(multiple) => (natural * multiple, ascent * multiple.min(1.0)),
         LineSpacing::AtLeast(minimum) => {
             let height = natural.max(minimum);
             (height, ascent + (height - natural))

@@ -845,9 +845,9 @@ pub(super) struct NumberingCounters {
     /// The last value of each level, by abstract list: two `<w:num>` of the
     /// same list go on counting from each other.
     values: HashMap<(String, usize), usize>,
-    /// The `<w:num>` met so far; one with a start of its own restarts the
-    /// list where it first comes up.
-    met: HashSet<String>,
+    /// The levels of each `<w:num>` met so far; one with a start of its own
+    /// restarts the level where it first comes up, and leaves those above.
+    met: HashSet<(String, usize)>,
 }
 
 #[derive(Clone, Debug)]
@@ -1090,14 +1090,13 @@ impl Numbering {
     ) -> Option<String> {
         let specification = self.level(number_id, level)?;
         let list = self.instances.get(number_id)?;
-        if counters.met.insert(number_id.to_owned()) {
-            for ((_, restarted), start) in
-                self.restarts.iter().filter(|((id, _), _)| id == number_id)
-            {
-                counters
-                    .values
-                    .insert((list.clone(), *restarted), start.saturating_sub(1));
-            }
+        let counted = (number_id.to_owned(), level);
+        if let Some(start) = self.restarts.get(&counted)
+            && counters.met.insert(counted)
+        {
+            counters
+                .values
+                .insert((list.clone(), level), start.saturating_sub(1));
         }
         let counters = &mut counters.values;
         counters.retain(|(id, item_level), _| id != list || *item_level <= level);
