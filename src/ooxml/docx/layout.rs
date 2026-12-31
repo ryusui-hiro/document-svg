@@ -79,9 +79,16 @@ impl NoteReference {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Body,
-    Story { footer: bool },
-    Cell { story: Option<bool> },
-    TextBox,
+    Story {
+        footer: bool,
+    },
+    Cell {
+        story: Option<bool>,
+    },
+    /// A text box, in the body or in a header or footer.
+    TextBox {
+        story: Option<bool>,
+    },
     Note(NoteReference),
 }
 
@@ -91,8 +98,18 @@ impl Kind {
             Self::Story { footer }
             | Self::Cell {
                 story: Some(footer),
+            }
+            | Self::TextBox {
+                story: Some(footer),
             } => Some(if *footer { "footer" } else { "header" }),
             _ => None,
+        }
+    }
+
+    /// The kind of a text box that hangs here.
+    fn text_box(&self) -> Self {
+        Self::TextBox {
+            story: self.story().map(|story| story == "footer"),
         }
     }
 
@@ -103,7 +120,7 @@ impl Kind {
             Self::Story { footer: false } => format!("docx-header-{page}"),
             Self::Cell { story: None } => "docx-table-text".into(),
             Self::Cell { story: Some(_) } => "docx-story-table-text".into(),
-            Self::TextBox => "docx-text-box-text".into(),
+            Self::TextBox { .. } => "docx-text-box-text".into(),
             Self::Note(note) => format!("docx-note-{}", note.id),
         }
     }
@@ -116,7 +133,7 @@ impl Kind {
             Self::Cell { story: None } => ("table-text", "cell"),
             Self::Cell { story: Some(true) } => ("footer-table-text", "repeating-story-cell"),
             Self::Cell { story: Some(false) } => ("header-table-text", "repeating-story-cell"),
-            Self::TextBox => ("text-box-text", "text-box"),
+            Self::TextBox { .. } => ("text-box-text", "text-box"),
             Self::Note(note) => (note.name(), "note"),
         };
         SourceMeta {
@@ -129,7 +146,7 @@ impl Kind {
     /// The id and the kind of a picture's node.
     fn picture(&self, page: usize, counter: usize, floating: bool) -> (String, String) {
         match self {
-            Self::TextBox => (
+            Self::TextBox { .. } => (
                 format!("docx-text-box-image-{counter}"),
                 "text-box-image".into(),
             ),
@@ -1857,7 +1874,7 @@ impl Layout<'_> {
     /// The line grid that a paragraph's lines stand on.
     fn grid(&self, style: &ParagraphStyle) -> Option<f64> {
         let grid = match self.region.kind {
-            Kind::Body => true,
+            Kind::Body | Kind::TextBox { story: None } => true,
             Kind::Cell { story: None } => self.settings.grid_in_tables || self.setup.grid_in_cells,
             _ => false,
         };
@@ -3270,7 +3287,7 @@ impl Layout<'_> {
         let region = Region {
             left: 0.0,
             width: room,
-            kind: Kind::TextBox,
+            kind: self.region.kind.text_box(),
             breaks: false,
             cuts: Vec::new(),
         };
@@ -3411,7 +3428,7 @@ impl Layout<'_> {
         setup: &PageSetup,
         paragraph: f64,
     ) -> (f64, f64) {
-        let boxed = matches!(self.region.kind, Kind::Cell { .. } | Kind::TextBox);
+        let boxed = matches!(self.region.kind, Kind::Cell { .. } | Kind::TextBox { .. });
         let column = (self.region.left, self.region.width);
         let horizontal = match anchor.horizontal.relative.as_str() {
             _ if boxed => column,
@@ -3692,7 +3709,7 @@ impl Layout<'_> {
         let region = Region {
             left: 0.0,
             width: along,
-            kind: Kind::TextBox,
+            kind: self.region.kind.text_box(),
             breaks: false,
             cuts: Vec::new(),
         };
