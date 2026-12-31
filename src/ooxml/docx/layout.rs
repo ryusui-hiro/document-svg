@@ -381,6 +381,9 @@ pub(super) struct Layout<'a> {
     /// The number of the note being laid out.
     current_note: String,
     page_offset: isize,
+    /// Whether the first sheet of the document is an even one, because its
+    /// pages are numbered from an even number.
+    starts_even: bool,
     /// The colour of text that names none, in a shape that gives one.
     text_color: Option<String>,
     /// What is behind the text: a cell's shading.
@@ -511,6 +514,10 @@ fn lay_out(
         note_numbers: HashMap::new(),
         endnotes: Vec::new(),
         current_note: String::new(),
+        starts_even: first
+            .setup
+            .number_start
+            .is_some_and(|start| start.is_multiple_of(2)),
         page_offset: first.setup.number_start.map_or(0, |start| {
             isize::try_from(start).unwrap_or(0).saturating_sub(1)
         }),
@@ -792,6 +799,7 @@ impl Layout<'_> {
     /// Puts the header and the footer on a new page and finds the room that
     /// they leave for the body.
     fn start_page(&mut self) -> Result<()> {
+        self.mirror_margins();
         if let Some(numbers) = self.setup.line_numbers
             && numbers.restart == LineRestart::Page
         {
@@ -831,6 +839,26 @@ impl Layout<'_> {
         self.used = !self.page_notes.is_empty();
         self.enter_column();
         Ok(())
+    }
+
+    /// Whether this is the back of a sheet that is printed on both sides.
+    /// Sheets count on through the document whatever numbers they show.
+    fn on_even_sheet(&self) -> bool {
+        self.page.number.is_multiple_of(2) != self.starts_even
+    }
+
+    /// `<w:mirrorMargins>`: the left margin is the inner one, which is on the
+    /// right of an even page. Word has it the other way round for pages that
+    /// are wider than high.
+    fn mirror_margins(&mut self) {
+        let wide = self.physical.width > self.physical.height;
+        let mirrored = self.settings.mirror_margins && self.on_even_sheet() != wide;
+        if self.physical.mirrored != mirrored {
+            let setup = &mut self.physical;
+            std::mem::swap(&mut setup.margin_left, &mut setup.margin_right);
+            setup.mirrored = mirrored;
+            self.setup = setup.flow();
+        }
     }
 
     fn section_columns(&self) -> Vec<(f64, f64)> {
@@ -994,7 +1022,7 @@ impl Layout<'_> {
 
     fn add_page_stories(&mut self) -> Result<(f64, f64)> {
         let first_page = self.page.number == self.section_first_page;
-        let even_page = self.page.number.is_multiple_of(2);
+        let even_page = self.on_even_sheet();
         let references = &self.story_references;
         let choose = |first: &Option<String>, even: &Option<String>, default: &Option<String>| {
             if first_page && references.title_page {
@@ -1164,6 +1192,7 @@ impl Layout<'_> {
                 ..setup.clone()
             };
             self.setup = self.physical.flow();
+            self.mirror_margins();
             self.story_references.clone_from(story_references);
             self.columns = self.section_columns();
             self.column = 0;
@@ -1180,14 +1209,14 @@ impl Layout<'_> {
         if !takes_over {
             self.flush_page()?;
         }
-        // Where odd and even pages have headers of their own, two odd pages
+        // Where odd and even pages have headers or margins of their own, two odd pages
         // do not follow one another: Word leaves the back of the sheet
         // between them blank.
         let last = isize::try_from(self.page.number).unwrap_or(0) - 1 + self.page_offset;
         let odd = match setup.number_start {
             Some(start) => self
                 .settings
-                .even_and_odd_headers
+                .two_sided()
                 .then_some(!start.is_multiple_of(2)),
             None => setup.starts_odd,
         };
@@ -3388,8 +3417,10 @@ impl Layout<'_> {
             _ if boxed => column,
             "page" => (0.0, setup.width),
             "margin" => (setup.margin_left, setup.text_width()),
-            "leftMargin" | "insideMargin" => (0.0, setup.margin_left),
-            "rightMargin" | "outsideMargin" => {
+            "leftMargin" => (0.0, setup.margin_left),
+            "insideMargin" if !self.on_even_sheet() => (0.0, setup.margin_left),
+            "outsideMargin" if self.on_even_sheet() => (0.0, setup.margin_left),
+            "rightMargin" | "insideMargin" | "outsideMargin" => {
                 (setup.width - setup.margin_right, setup.margin_right)
             }
             _ if self.physical.vertical() => (setup.margin_left, setup.text_width()),
@@ -3408,21 +3439,24 @@ impl Layout<'_> {
             "page" | "margin" => (0.0, 0.0),
             _ => (paragraph, 0.0),
         };
-        let place = |position: &Position, (from, extent): (f64, f64), size: f64| match position
-            .align
-            .as_deref()
-        {
-            Some("center") => from + (extent - size) / 2.0,
-            Some("right" | "bottom" | "outside") => from + extent - size,
-            Some(_) => from,
-            None => {
-                from + position
-                    .share
-                    .map_or(position.offset, |share| share * extent)
-            }
-        };
-        let x = place(&anchor.horizontal, horizontal, width);
-        let mut y = place(&anchor.vertical, vertical, height);
+        let even = self.on_even_sheet();
+        let place =
+            |position: &Position, (from, extent): (f64, f64), size: f64, even: bool| match position
+                .align
+                .as_deref()
+                .map(|align| on_sheet(align, even))
+            {
+                Some("center") => from + (extent - size) / 2.0,
+                Some("right" | "bottom") => from + extent - size,
+                Some(_) => from,
+                None => {
+                    from + position
+                        .share
+                        .map_or(position.offset, |share| share * extent)
+                }
+            };
+        let x = place(&anchor.horizontal, horizontal, width, even);
+        let mut y = place(&anchor.vertical, vertical, height, false);
         // Word keeps what hangs on a paragraph on the page.
         if !boxed
             && matches!(anchor.vertical.relative.as_str(), "paragraph" | "line" | "")
@@ -3836,10 +3870,15 @@ impl Layout<'_> {
         } else {
             (along, across)
         };
+        let even = self.on_even_sheet();
         let aligned =
-            |align: Option<&str>, offset: f64, (from, extent): (f64, f64), size: f64| match align {
+            |align: Option<&str>,
+             offset: f64,
+             (from, extent): (f64, f64),
+             size: f64,
+             even: bool| match align.map(|align| on_sheet(align, even)) {
                 Some("center") => from + (extent - size) / 2.0,
-                Some("right" | "bottom" | "outside") => from + extent - size,
+                Some("right" | "bottom") => from + extent - size,
                 Some(_) => from,
                 None => from + offset,
             };
@@ -3848,12 +3887,14 @@ impl Layout<'_> {
             frame.x,
             horizontal,
             width,
+            even,
         );
         let y = aligned(
             frame.vertical_align.as_deref(),
             frame.y,
             vertical_span,
             height,
+            false,
         );
         let start = self.page.nodes.len();
         if flow.turned() {
@@ -4185,5 +4226,15 @@ fn stands(style: &ParagraphStyle) -> Stands {
     match style.line_spacing {
         Some(LineSpacing::Exact(_)) => Stands::Baseline,
         _ => style.stands.unwrap_or_default(),
+    }
+}
+
+/// The side that `inside` and `outside` stand for: the inner edge of an even
+/// page is its right one.
+fn on_sheet(align: &str, even: bool) -> &str {
+    match (align, even) {
+        ("outside", false) | ("inside", true) => "right",
+        ("inside", false) | ("outside", true) => "left",
+        _ => align,
     }
 }

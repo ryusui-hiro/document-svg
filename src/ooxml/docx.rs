@@ -301,6 +301,8 @@ struct Settings {
     /// `<w:defaultTabStop>`, in points.
     default_tab: f64,
     even_and_odd_headers: bool,
+    /// `<w:mirrorMargins>`: even pages have their margins the other way round.
+    mirror_margins: bool,
     /// The script of `<w:themeFontLang w:eastAsia="ja-JP">`.
     east_asian_script: Option<&'static str>,
     /// The version of Word whose layout the file asks for: 15 for Word 2013
@@ -340,6 +342,7 @@ impl Default for Settings {
         Self {
             default_tab: DEFAULT_TAB_STOP,
             even_and_odd_headers: false,
+            mirror_margins: false,
             east_asian_script: None,
             compatibility_mode: 12,
             grid_in_tables: false,
@@ -357,6 +360,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether the pages are the fronts and backs of sheets.
+    fn two_sided(&self) -> bool {
+        self.even_and_odd_headers || self.mirror_margins
+    }
+
     /// Whether a line may set its punctuation closer to take more text.
     fn squeezes_punctuation(&self, justified: Option<styles::Justified>) -> bool {
         self.compressed_punctuation
@@ -401,6 +409,7 @@ impl Settings {
                                 settings.default_tab = points.min(1_584.0);
                             }
                         }
+                        b"mirrorMargins" => settings.mirror_margins = toggle_value(&start),
                         b"evenAndOddHeaders" => {
                             settings.even_and_odd_headers = toggle_value(&start)
                         }
