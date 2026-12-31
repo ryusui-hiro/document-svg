@@ -587,7 +587,8 @@ fn docx_table_rows_take_their_height_merges_and_vertical_alignment() {
     let second = text(&texts, "Second");
     assert!(second.y > 72.0 + 56.7, "{}", second.y);
     let bottom = text(&texts, "Bottom");
-    assert!(bottom.y > 72.0 + 56.7 - 12.0, "{}", bottom.y);
+    // The space after a paragraph of today's blank document, 8 pt, stands below it.
+    assert!(bottom.y > 72.0 + 56.7 - 12.0 - 8.0, "{}", bottom.y);
     // The merged cell's text sits in the middle of both rows, below the
     // middle of the first.
     let merged = text(&texts, "Merged");
@@ -643,9 +644,9 @@ fn docx_aligns_table_cell_paragraphs_with_jc() {
     let texts = texts(&svg);
     let amount = text(&texts, "$18,500");
     assert_eq!(amount.anchor, "end");
-    // Two columns of 144 pt with cell margins of 0.075 in (5.4 pt), and up to Word 2010 the table starts that far
-    // outside of the text.
-    let left = 72.0 - 5.4;
+    // Two columns of 144 pt with cell margins of 0.075 in (5.4 pt). The table names no indent, so that it starts
+    // at the margin.
+    let left = 72.0;
     assert!(close(amount.x, left + 144.0 - 5.4), "{}", amount.x);
     let quantity = text(&texts, "Qty");
     assert_eq!(quantity.anchor, "middle");

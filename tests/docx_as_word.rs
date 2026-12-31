@@ -1498,7 +1498,7 @@ fn a_heading_field_passes_over_text_that_shows_nothing() {
     let header = &pages[1][pages[1].find("docx-header").unwrap()..];
     let header = &header[..header.find("</text>").unwrap()];
     assert!(
-        !header.contains("Part 1") && header.contains("> <"),
+        !header.contains("Part 1") && header.contains("[]"),
         "{header}"
     );
 }
