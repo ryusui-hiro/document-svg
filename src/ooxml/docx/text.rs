@@ -197,15 +197,28 @@ impl Glyphs {
         };
         let after = self.list[index];
         let run = &self.runs[before.run];
+        let next = &self.runs[after.run];
+        let edges = if run.look.border == next.look.border {
+            0.0
+        } else {
+            run.edge() + next.edge()
+        };
         if !stand_apart(before.character, after.character, run.apart) {
-            return 0.0;
+            return edges;
         }
         let run = if is_ideograph(before.character) {
             run
         } else {
             &self.runs[after.run]
         };
-        run.font_size * SEAM
+        run.font_size * SEAM + edges
+    }
+
+    /// How wide the edge of the box around the text at `index` is, if any.
+    fn edge(&self, index: usize) -> f64 {
+        self.list
+            .get(index)
+            .map_or(0.0, |glyph| self.runs[glyph.run].edge())
     }
 
     /// The width of the text of some glyphs, set on one line.
@@ -260,7 +273,7 @@ impl Glyphs {
 
     /// The line that starts at `from`, and where the next one does.
     pub(super) fn line(&self, from: usize, room: &LineRoom<'_>) -> (Line, usize) {
-        let mut cursor = self.line_start(from);
+        let mut cursor = self.line_start(from) + self.edge(from);
         let mut limit = room.width.max(1.0) + SLACK;
         // Where the line may end, and where the next one then starts.
         let mut chance = None::<(usize, usize)>;
@@ -306,7 +319,7 @@ impl Glyphs {
                 chance = Some((index, index));
             }
             let seam = if index > from { self.seam(index) } else { 0.0 };
-            if cursor + seam + glyph.width > limit
+            if cursor + seam + glyph.width + self.edge(index) > limit
                 && index > from
                 && !(room.hangs && hangs(glyph.character) && cursor <= limit)
                 && !(room.squeezes
@@ -815,9 +828,9 @@ fn character_widths(run: &Run) -> Vec<f64> {
             }
             before = Some(after);
         }
-        if let Some(last) = widths.last_mut() {
-            *last += run.seam;
-        }
+    }
+    if let Some(last) = widths.last_mut() {
+        *last += run.seam;
     }
     if run.compressed {
         let characters = run.text.chars().collect::<Vec<_>>();
@@ -962,9 +975,10 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
                 }
                 run
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let (before, after) = box_edges(&runs);
         return split_at_objects(LineSegment {
-            x: place.x,
+            x: place.x + between_edges(place.anchor, before, after),
             anchor: place.anchor,
             runs,
             leader: None,
@@ -978,10 +992,11 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
     if let Some((_, first)) = pieces.next()
         && !first.is_empty()
     {
-        cursor += runs_width(&first);
+        let (before, after) = box_edges(&first);
+        cursor += before + runs_width(&first) + after;
         last_fill = first.last().map_or(last_fill, |run| run.fill.clone());
         segments.push(LineSegment {
-            x: start,
+            x: start + before,
             anchor: TextAnchor::Start,
             runs: first,
             leader: None,
@@ -1003,7 +1018,8 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
                 place.default_tab,
             ),
         };
-        let width = runs_width(&piece);
+        let (before, after) = box_edges(&piece);
+        let width = before + runs_width(&piece) + after;
         // Where the piece ends if the stop can be honoured; a right, centre or
         // decimal stop the text would overrun falls back to the cursor.
         let end = match kind {
@@ -1043,7 +1059,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
         }
         if !piece.is_empty() || leader.is_some() {
             segments.push(LineSegment {
-                x,
+                x: x + between_edges(anchor, before, after),
                 anchor,
                 runs: piece,
                 leader,
@@ -1060,6 +1076,24 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
         }
     }
     segments.into_iter().flat_map(split_at_objects).collect()
+}
+
+/// How wide the edges of the boxes are that the first and the last run of
+/// some text stand in.
+fn box_edges(runs: &[Run]) -> (f64, f64) {
+    (
+        runs.first().map_or(0.0, Run::edge),
+        runs.last().map_or(0.0, Run::edge),
+    )
+}
+
+/// How far text moves that has an edge of a box before and after it.
+fn between_edges(anchor: TextAnchor, before: f64, after: f64) -> f64 {
+    match anchor {
+        TextAnchor::Start => before,
+        TextAnchor::Middle => (before - after) / 2.0,
+        TextAnchor::End => -after,
+    }
 }
 
 /// Gives each object of a segment a segment of its own, at its left edge.
@@ -1178,7 +1212,7 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
         TextAnchor::End if !after_tab => segment.x - end,
         _ => return,
     };
-    let missing = room - runs_width(&segment.runs);
+    let missing = room - runs_width(&segment.runs) - box_edges(&segment.runs).1;
     if missing.abs() < 0.01 || (last && missing > 0.0) {
         return;
     }

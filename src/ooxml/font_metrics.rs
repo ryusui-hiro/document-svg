@@ -338,6 +338,9 @@ fn is_japanese(name: &str) -> bool {
         || name.starts_with("biz")
 }
 
+/// The font that Office shows in place of one that the computer lacks.
+static MISSING: LazyLock<Option<&'static Family>> = LazyLock::new(|| family("calibri"));
+
 /// Whether the widths of a font are known.
 pub(crate) fn is_known(name: &str) -> bool {
     metrics(name).is_some()
@@ -394,6 +397,15 @@ fn metrics(name: &str) -> Option<Metrics> {
             name.starts_with("hgp")
                 .then(|| family("hgpゴシックm"))
                 .flatten()
+        })
+        .or_else(|| {
+            // Windows shows Arial for Helvetica, whatever its weight.
+            let near = [
+                ("helvetica", "arial"),
+                ("mssansserif", "microsoftsansserif"),
+            ];
+            let (_, shown) = near.iter().find(|(start, _)| name.starts_with(start))?;
+            family(shown)
         })
         .map(Metrics::Known)
         .or_else(|| {
@@ -458,6 +470,10 @@ impl FontMetrics {
             Some(Metrics::Known(family)) => family.face(self.bold, self.italic).advance(character),
             Some(Metrics::EastAsian) if wide && is_wide_symbol(character) => return 1.0,
             Some(Metrics::EastAsian) => return general,
+            // Office shows Calibri where a font is missing.
+            None if !wide => {
+                MISSING.and_then(|family| family.face(self.bold, self.italic).advance(character))
+            }
             None => return general,
         };
         known.unwrap_or_else(|| match character {

@@ -1305,6 +1305,7 @@ impl Layout<'_> {
                     width: 0.5,
                     kind: BorderKind::Single,
                     waves: false,
+                    space: 0.0,
                 },
                 "column-separator",
                 "",
@@ -2732,9 +2733,9 @@ impl Layout<'_> {
                 Some((_, end, last_ground, last_border))
                     if *last_ground == ground && *last_border == border =>
                 {
-                    *end = x + width;
+                    *end = x + width - run.seam;
                 }
-                _ => boxes.push((x, x + width, ground, border)),
+                _ => boxes.push((x, x + width - run.seam, ground, border)),
             }
             x += width;
         }
@@ -2754,7 +2755,13 @@ impl Layout<'_> {
             }
             if let Some(line) = border {
                 let edges = [(); 4].map(|()| Some(line.clone()));
-                self.push_edges(edges, [start, top, end - start, height], "text-border", "");
+                let apart = line.space + line.width / 2.0;
+                self.push_edges(
+                    edges,
+                    [start - apart, top, end - start + 2.0 * apart, height],
+                    "text-border",
+                    "",
+                );
             }
         }
     }
@@ -3543,10 +3550,19 @@ impl Layout<'_> {
         } else if frame.width > 0.0 {
             (frame.width, frame.height.map_or(0.0, |(height, _)| height))
         } else {
+            let centred = paragraphs
+                .iter()
+                .any(|paragraph| paragraph.style.anchor() != TextAnchor::Start);
             let room = if frame.horizontal_align.is_some() || frame.drop_cap.is_some() {
                 natural(self).min(horizontal.1) + 0.1
             } else {
-                (setup.width - setup.margin_right - horizontal.0 - frame.x).max(12.0)
+                let room = (setup.width - setup.margin_right - horizontal.0 - frame.x).max(12.0);
+                if centred {
+                    // The text sits in the middle of its longest line.
+                    room.min(natural(self) + 0.1)
+                } else {
+                    room
+                }
             };
             (room, frame.height.map_or(0.0, |(height, _)| height))
         };

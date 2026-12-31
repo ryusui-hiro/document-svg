@@ -560,6 +560,8 @@ pub(super) struct BorderLine {
     pub(super) kind: BorderKind,
     /// `wave` and `doubleWave`, which take more room than they are wide.
     pub(super) waves: bool,
+    /// How far the line stands from what it goes around, in points.
+    pub(super) space: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -681,6 +683,7 @@ pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
         width,
         kind,
         waves: matches!(value.as_str(), "wave" | "doubleWave"),
+        space: parse_f64(attribute(start, b"space"), 0.0).clamp(0.0, 31.0),
     })
 }
 
@@ -725,6 +728,7 @@ impl TableBorders {
             width: 0.5,
             kind: BorderKind::Single,
             waves: false,
+            space: 0.0,
         }));
         Self {
             top: line.clone(),

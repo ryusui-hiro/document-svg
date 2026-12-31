@@ -741,6 +741,16 @@ impl Run {
     }
 }
 
+impl Run {
+    /// How much room the box around the run takes at each end.
+    pub(super) fn edge(&self) -> f64 {
+        match &self.look.border {
+            Some(Some(line)) => line.width + line.space,
+            _ => 0.0,
+        }
+    }
+}
+
 /// The symbols that Latin fonts have too, and that Word sets in those unless
 /// the run says otherwise: “№”, arrows, mathematical signs and shapes.
 fn is_shared_symbol(character: char) -> bool {
