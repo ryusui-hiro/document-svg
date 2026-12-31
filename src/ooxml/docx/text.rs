@@ -332,8 +332,8 @@ impl Glyphs {
             }
             let seam = if index > from { self.seam(index) } else { 0.0 };
             // Characters that fill the em fill a line exactly, to the twentieth
-            // of a point that its room is rounded to.
-            let slack = if is_cjk(glyph.character) { 0.05 } else { 0.0 };
+            // of a point that its room is rounded to, and a hair more.
+            let slack = if is_cjk(glyph.character) { 0.06 } else { 0.0 };
             if cursor + seam + glyph.width + self.edge(index) > limit + slack
                 && index > from
                 && !(room.hangs && hangs(glyph.character) && cursor <= limit)

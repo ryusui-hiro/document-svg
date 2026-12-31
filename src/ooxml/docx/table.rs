@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use super::layout::{Buffer, Kind, Layout, NARROWEST_GAP, Region, rectangle};
 use super::model::{
     Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
-    VerticalMerge,
+    VerticalMerge, Wrap,
 };
 use crate::error::Result;
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
@@ -148,7 +148,7 @@ impl Layout<'_> {
         let height = buffer.height;
         let setup = self.setup.clone();
         let (mut x, mut y) = self.float_place(anchor, (width, height), &setup, self.y);
-        if self.reaches_out(table) && anchor.horizontal.align.is_none() {
+        if self.reaches_out(table) && !table.framed && anchor.horizontal.align.is_none() {
             x -= table_margins(table)[1];
         }
         if matches!(self.region.kind, Kind::Cell { .. }) && width > self.region.width + 0.01 {
@@ -187,7 +187,13 @@ impl Layout<'_> {
         self.place(buffer, x, y);
         self.note_use();
         let [top, left, bottom, right] = anchor.distance;
-        self.exclude_table([x - left, y - top, x + width + right, y + height + bottom]);
+        let (from, to) = if anchor.wrap == Wrap::TopAndBottom {
+            let (from, room) = (self.region.left, self.region.width);
+            (from.min(x), (from + room).max(x + width))
+        } else {
+            (x - left, x + width + right)
+        };
+        self.exclude_table([from, y - top, to, y + height + bottom]);
         Ok(true)
     }
 
@@ -429,15 +435,23 @@ impl Layout<'_> {
         }
         let mut rows = place_cells(table, widths, vertical_section);
         for row in &mut rows {
-            // The text of all cells starts under the widest of their top
-            // margins.
-            let top = row
-                .cells
-                .iter()
-                .map(|place| place.margins[0])
-                .fold(0.0, f64::max);
-            for place in &mut row.cells {
-                place.margins[0] = top;
+            // The text of all cells stands between the widest of their top
+            // margins and the widest of their bottom ones.
+            // Cells that stand apart have their own bottom one.
+            let sides: &[usize] = if table.spacing.is_some() {
+                &[0]
+            } else {
+                &[0, 2]
+            };
+            for &side in sides {
+                let widest = row
+                    .cells
+                    .iter()
+                    .map(|place| place.margins[side])
+                    .fold(0.0, f64::max);
+                for place in &mut row.cells {
+                    place.margins[side] = widest;
+                }
             }
         }
         let kind = Kind::Cell {

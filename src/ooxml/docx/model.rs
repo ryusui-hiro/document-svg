@@ -495,6 +495,8 @@ pub(super) struct Table {
     pub(super) anchor: Option<Anchor>,
     /// `<w:tblOverlap w:val="never">`: it stands on no other floating table.
     pub(super) apart: bool,
+    /// The anchor is that of the frame that its text is in.
+    pub(super) framed: bool,
     /// `<w:tblLook>`: which parts of the style count.
     pub(super) look: TableLook,
     /// `<w:tblLayout w:type="fixed">`.

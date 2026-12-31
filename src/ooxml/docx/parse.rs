@@ -1408,7 +1408,47 @@ fn finish_table(mut table: Table) -> Table {
     }
     table.indent = table.indent.or(table.style.indent);
     table.alignment = table.alignment.or(table.style.centered);
+    // A table whose text is in a frame stands in that frame.
+    if table.anchor.is_none()
+        && let Some(cell) = table.rows.first().and_then(|row| row.cells.first())
+        && let Some(Block::Paragraph(first)) = cell.blocks.first()
+        && let Some(frame) = first.style.frame.as_ref()
+        && frame.drop_cap.is_none()
+    {
+        table.framed = true;
+        table.anchor = Some(frame_anchor(frame));
+        let cells = table.rows.iter_mut().flat_map(|row| &mut row.cells);
+        for block in cells.flat_map(|cell| &mut cell.blocks) {
+            if let Block::Paragraph(paragraph) = block {
+                paragraph.style.frame = None;
+            }
+        }
+    }
     table
+}
+
+/// The place of a frame as that of a floating object.
+fn frame_anchor(frame: &super::styles::Frame) -> Anchor {
+    let place = |relative: &str, text: &str, offset: f64, align: &Option<String>| Position {
+        relative: if relative == "text" { text } else { relative }.to_owned(),
+        offset,
+        align: align.clone(),
+        share: None,
+    };
+    let (across, down) = frame.space;
+    Anchor {
+        horizontal: place(
+            &frame.horizontal,
+            "column",
+            frame.x,
+            &frame.horizontal_align,
+        ),
+        vertical: place(&frame.vertical, "paragraph", frame.y, &frame.vertical_align),
+        behind: false,
+        level: 0,
+        wrap: frame.wrap,
+        distance: [down, across, down, across],
+    }
 }
 
 fn table_width(start: &BytesStart<'_>) -> Option<TableWidth> {
