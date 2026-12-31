@@ -17,7 +17,7 @@ use super::styles::{
 use super::text::{
     Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute, embed_right_to_left,
     is_tab, justify, line_metrics, line_room, place_line, run_width, runs_width, split_at_rubies,
-    text_runs,
+    squeeze_into, text_runs,
 };
 use super::{
     COUNT_FIELD_END, COUNT_FIELD_START, MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START,
@@ -165,6 +165,9 @@ struct Exclusion {
     right: f64,
     bottom: f64,
     wrap: Wrap,
+    /// How much of its width at the left and the right only keeps the text
+    /// away.
+    away: (f64, f64),
     /// A floating table takes it.
     table: bool,
 }
@@ -306,7 +309,7 @@ pub(super) struct Layout<'a> {
     /// filled, and where they start and end on this page.
     columns: Vec<(f64, f64)>,
     column: usize,
-    column_top: f64,
+    pub(super) column_top: f64,
     column_bottom: f64,
     /// How far down the columns so far reach.
     deepest: f64,
@@ -1878,11 +1881,12 @@ impl Layout<'_> {
             }
             let reach = run.reach(run.fonts.draws_east_asian(character), stands);
             let rise = run.ruby.as_ref().map_or(0.0, |ruby| ruby.rise());
+            // A number makes its line taller above the text alone.
             if !run.is_number {
                 text = text.max(reach.0).max(rise);
+                below = below.max(reach.1);
             }
             above = above.max(reach.0).max(rise);
-            below = below.max(reach.1);
         }
         if above > 0.0 && text <= 0.0 {
             // Behind a number alone stands the paragraph's mark.
@@ -1914,10 +1918,24 @@ impl Layout<'_> {
             let (height, ascent) = run.line_height(false);
             (above, below) = (ascent, height - ascent);
             text = above;
-            if object > height && !matches!(spacing, LineSpacing::Exact(_)) {
+            let object = if object > 0.0 {
+                // It is no lower than the text that could stand there.
+                glyphs
+                    .heights(line)
+                    .filter(|(run, _)| run.object.is_some())
+                    .map(|(run, _)| run.line_height(false).0)
+                    .fold(object.max(height), f64::max)
+            } else {
+                object
+            };
+            if object > 0.0 && !matches!(spacing, LineSpacing::Exact(_)) {
                 // A picture with a line to itself is as high as the line. Up
                 // to Word 2010, only the mark at the end of the paragraph
                 // counts as text there.
+                if let Some(grid) = self.grid(style) {
+                    let (height, ascent) = line_metrics(spacing, (object, object), Some(grid));
+                    return (height, ascent, 0.0);
+                }
                 let extra =
                     if line.end == LineEnd::Paragraph || self.settings.compatibility_mode >= 15 {
                         extra(height)
@@ -1943,6 +1961,10 @@ impl Layout<'_> {
             // An exact line cuts it off.
             if let LineSpacing::Exact(_) = spacing {
                 let (height, ascent) = line_metrics(spacing, (above + below, above), None);
+                return (height, ascent, 0.0);
+            }
+            if let Some(grid) = self.grid(style) {
+                let (height, ascent) = line_metrics(spacing, (object + below, object), Some(grid));
                 return (height, ascent, 0.0);
             }
             let extra = extra(above + below);
@@ -2070,6 +2092,11 @@ impl Layout<'_> {
         let style = &paragraph.style;
         let runs = self.numbered_runs(paragraph);
         let numbers = runs.len() - paragraph.runs.len();
+        // A hidden mark that stands alone counts in its list and shows
+        // nothing, its number included.
+        if paragraph.hidden && paragraph.runs.is_empty() && paragraph.floating.is_empty() {
+            return Ok(());
+        }
         let runs = self.materialize_fields(&runs);
         let mut glyphs = self.glyphs(&runs, paragraph);
         if numbers > 0 && !style.right_to_left() {
@@ -2546,6 +2573,13 @@ impl Layout<'_> {
             for segment in &mut segments {
                 segment.mirror(across);
             }
+        }
+        if !matches!(
+            style.justified,
+            Some(Justified::AllButLast | Justified::All)
+        ) && self.settings.squeezes_punctuation(None)
+        {
+            squeeze_into(&mut segments, width - first_indent);
         }
         if backwards || (anchor == TextAnchor::Start && !style.right_to_left()) {
             let room = width - first_indent;
@@ -3184,6 +3218,7 @@ impl Layout<'_> {
                 [x - left, y - top, x + size.0 + right, y + size.1 + bottom],
                 anchor.wrap,
             );
+            self.keeps_away(left, right);
         }
         Ok(())
     }
@@ -3195,8 +3230,16 @@ impl Layout<'_> {
             right,
             bottom,
             wrap,
+            away: (0.0, 0.0),
             table: false,
         });
+    }
+
+    /// How much of the last room kept free is only distance to the text.
+    pub(super) fn keeps_away(&mut self, left: f64, right: f64) {
+        if let Some(exclusion) = self.exclusions.last_mut() {
+            exclusion.away = (left, right);
+        }
     }
 
     /// The same for a floating table, which has text on both sides.
@@ -3205,6 +3248,21 @@ impl Layout<'_> {
         if let Some(exclusion) = self.exclusions.last_mut() {
             exclusion.table = true;
         }
+    }
+
+    /// Where a table in the text starts that would stand over
+    /// `[left, top, right, bottom]`: below what the text goes round there.
+    pub(super) fn clear_of(&self, [left, top, right, bottom]: [f64; 4]) -> f64 {
+        let mut y = top;
+        while let Some(exclusion) = self.exclusions.iter().find(|other| {
+            other.left + other.away.0 < right - 0.01
+                && other.right - other.away.1 > left + 0.01
+                && other.top < bottom - top + y - 0.01
+                && other.bottom > y + 0.01
+        }) {
+            y = exclusion.bottom;
+        }
+        y
     }
 
     /// How far down a table over `[left, top, right, bottom]` has to go to

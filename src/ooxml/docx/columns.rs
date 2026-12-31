@@ -152,8 +152,8 @@ impl Layout<'_> {
             if let Some((least, most)) = self.cell_widths(table, spot, &columns, settled) {
                 spread_text(
                     &mut columns[spot.column..spot.column + spot.span],
-                    least,
-                    most,
+                    (least, most),
+                    given,
                 );
             }
         }
@@ -215,7 +215,8 @@ impl Layout<'_> {
             self.content_widths(&spot.cell.blocks, free || spot.cell.keeps_line);
         if spot.cell.keeps_line {
             least = match spot.cell.width {
-                Some(TableWidth::Points(width)) => width - around,
+                // Though never narrower than its longest word.
+                Some(TableWidth::Points(width)) => (width - around).max(least),
                 _ => most,
             };
         }
@@ -228,6 +229,12 @@ impl Layout<'_> {
         let mut widths = (0.0f64, 0.0f64);
         for block in blocks {
             let (least, most) = match block {
+                // The indents of an empty paragraph ask for no room.
+                Block::Paragraph(paragraph)
+                    if paragraph.runs.is_empty() && paragraph.style.numbering_id.is_none() =>
+                {
+                    (0.0, 0.0)
+                }
                 Block::Paragraph(paragraph) => (
                     self.widest_word(paragraph),
                     if lines {
@@ -415,10 +422,11 @@ fn widen_wishes(columns: &mut [Column], spot: &Spot<'_>, grid: Option<&[f64]>, g
 
 /// Makes room in the columns of a cell over several of them for its words and
 /// its lines.
-fn spread_text(within: &mut [Column], least: f64, most: f64) {
+fn spread_text(within: &mut [Column], (least, most): (f64, f64), given: Option<f64>) {
     let size = |column: &Column| {
-        match column.wish {
-            Wish::Points(width) => width.max(column.least),
+        match (column.wish, given) {
+            (Wish::Points(width), _) => width.max(column.least),
+            (Wish::Share(share), Some(given)) => (share * given).max(column.least),
             _ => column.most.max(column.least),
         }
         .max(0.01)

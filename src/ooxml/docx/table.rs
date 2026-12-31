@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use super::layout::{Buffer, Kind, Layout, NARROWEST_GAP, Region, rectangle};
 use super::model::{
     Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
-    VerticalMerge,
+    VerticalMerge, Wrap,
 };
 use crate::error::Result;
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
@@ -69,9 +69,43 @@ struct Row<'t> {
     outline: &'t TableBorders,
     cells: Vec<Place<'t>>,
     height: f64,
+    /// Whether the table stands at a place of its own.
+    floating: bool,
 }
 
 impl Row<'_> {
+    /// How thick the line under the row is.
+    fn line_under(&self) -> f64 {
+        self.cells
+            .iter()
+            .filter_map(|cell| cell.edges[2].as_ref())
+            .map(BorderLine::extent)
+            .fold(0.0, f64::max)
+    }
+
+    /// How tall the row is without the end of a block that is merged over it.
+    fn own_height(&self) -> f64 {
+        self.cells
+            .iter()
+            .filter(|cell| cell.rows == 1)
+            .map(Place::natural_height)
+            .fold(self.least_height(), f64::max)
+    }
+
+    /// Whether a part of the row stands in `room` at the foot of a page.
+    fn starts_in(&self, room: f64, floating: bool) -> bool {
+        !self.is_exact()
+            && (!self.row.whole || (floating && self.own_height() <= room))
+            && room > LEAST_ROW
+            && room + 0.05 >= self.least_height()
+            && self.cells.iter().all(|cell| {
+                !cell.turned()
+                    && (cell.rows == 0
+                        || cell.text.is_empty()
+                        || cell.text.first_height() + cell.padding() + self.line_under() <= room)
+            })
+    }
+
     fn is_exact(&self) -> bool {
         matches!(self.row.height, Some((_, true)))
     }
@@ -148,7 +182,7 @@ impl Layout<'_> {
         let height = buffer.height;
         let setup = self.setup.clone();
         let (mut x, mut y) = self.float_place(anchor, (width, height), &setup, self.y);
-        if self.reaches_out(table) && anchor.horizontal.align.is_none() {
+        if self.reaches_out(table) && !table.framed && anchor.horizontal.align.is_none() {
             x -= table_margins(table)[1];
         }
         if matches!(self.region.kind, Kind::Cell { .. }) && width > self.region.width + 0.01 {
@@ -166,15 +200,31 @@ impl Layout<'_> {
         }
         let hangs = !matches!(anchor.vertical.relative.as_str(), "page" | "margin");
         if hangs && self.region.breaks && y + height > self.bottom() {
-            // One without room for text beside it goes on over the pages like
-            // a table in the text.
+            // Where its first rows fit, it goes on over the pages like a table
+            // in the text.
             let wide = width > self.region.width - NARROWEST_GAP;
-            if wide {
+            let mark = self.save_counters();
+            let top = self.y + anchor.vertical.offset.max(0.0);
+            let starts = wide || {
+                let rows = self.lay_out_rows(table, widths)?;
+                top + kept_height(&rows) <= self.bottom()
+            };
+            self.restore_counters(mark);
+            if starts {
                 self.restore_counters(counters);
-                self.y += anchor.vertical.offset.max(0.0);
+                self.y = top;
                 let left = x - self.region.left;
                 self.table_rows(table, widths, Some(left))?;
                 self.y += anchor.distance[2];
+                if !wide {
+                    // The text goes on at the top of the last page, beside
+                    // the rest of the table.
+                    let top = self.column_top;
+                    let [_, left, _, right] = anchor.distance;
+                    self.exclude_table([x - left, top, x + width + right, self.y]);
+                    self.keeps_away(left, right);
+                    self.y = top;
+                }
                 return Ok(true);
             }
             if self.at_page_top() || height > self.page_room() {
@@ -182,12 +232,21 @@ impl Layout<'_> {
                 return Ok(false);
             }
             self.next_column()?;
-            y = self.y;
+            y = self.y + anchor.vertical.offset.max(0.0);
         }
         self.place(buffer, x, y);
         self.note_use();
         let [top, left, bottom, right] = anchor.distance;
-        self.exclude_table([x - left, y - top, x + width + right, y + height + bottom]);
+        let (from, to) = if anchor.wrap == Wrap::TopAndBottom {
+            let (from, room) = (self.region.left, self.region.width);
+            (from.min(x), (from + room).max(x + width))
+        } else {
+            (x - left, x + width + right)
+        };
+        self.exclude_table([from, y - top, to, y + height + bottom]);
+        if anchor.wrap != Wrap::TopAndBottom {
+            self.keeps_away(left, right);
+        }
         Ok(true)
     }
 
@@ -268,6 +327,13 @@ impl Layout<'_> {
                 place.text.forget_notes();
             }
         }
+        if table.anchor.is_none()
+            && self.region.breaks
+            && let Some(first) = rows.first()
+        {
+            let from = self.region.left + left;
+            self.y = self.clear_of([from, self.y, from + total, self.y + first.height]);
+        }
         let mut carried = Carried::new();
         for index in 0..rows.len() {
             let mut texts = rows[index]
@@ -287,7 +353,7 @@ impl Layout<'_> {
             let mut pushed = self.region.breaks
                 && !self.at_page_top()
                 && kept <= self.page_room()
-                && self.y + kept > self.bottom() + 0.05;
+                && self.y + kept > self.bottom() + 0.01;
             loop {
                 let mut notes = 0.0;
                 if self.region.breaks {
@@ -296,7 +362,7 @@ impl Layout<'_> {
                     }
                 }
                 let room = self.bottom() - self.y - notes;
-                if height <= room + 0.05 && !pushed {
+                if height <= room + 0.01 && !pushed {
                     break;
                 }
                 let place = &rows[index];
@@ -304,8 +370,16 @@ impl Layout<'_> {
                 // to, and then only where every cell has a line above.
                 let splits = !pushed
                     && !place.is_exact()
-                    && (!place.row.whole || height > self.page_room())
+                    && (!place.row.whole
+                        || height > self.page_room()
+                        // Beside a merged block that is cut, a row of a
+                        // floating table stays where it fits by itself.
+                        || (table.anchor.is_some()
+                            && !carried.is_empty()
+                            && place.own_height() <= room))
                     && place.cells.iter().all(|cell| !cell.turned());
+                // The line under the part on this page stands on it too.
+                let line = place.line_under();
                 let fits = splits
                     && room > LEAST_ROW
                     // The height that a row asks for has to be there.
@@ -313,14 +387,14 @@ impl Layout<'_> {
                     && place.cells.iter().zip(&texts).all(|(cell, text)| {
                         text.is_empty()
                             || cell.rows == 0
-                            || text.first_height() + cell.padding() <= room
+                            || text.first_height() + cell.padding() + line <= room
                     });
                 if fits {
                     let mut above = Vec::with_capacity(texts.len());
                     let mut below = Vec::with_capacity(texts.len());
                     let mut rest = 0.0f64;
                     for (cell, text) in place.cells.iter().zip(texts) {
-                        let (first, second) = text.split(room - cell.padding());
+                        let (first, second) = text.split(room - cell.padding() - line);
                         if let Some(second) = &second
                             && cell.rows == 1
                         {
@@ -328,6 +402,16 @@ impl Layout<'_> {
                         }
                         above.push(first.unwrap_or_default());
                         below.push(second.unwrap_or_default());
+                    }
+                    // The rest of a merged block goes on beside its last row.
+                    for cell in place
+                        .cells
+                        .iter()
+                        .filter(|cell| cell.rows == 0 && !cell.goes_on)
+                    {
+                        if let Some(text) = carried.get(&cell.column) {
+                            rest = rest.max(text.height + cell.padding());
+                        }
                     }
                     // A row that is as tall as it asks to be goes whole to
                     // the next page.
@@ -429,15 +513,23 @@ impl Layout<'_> {
         }
         let mut rows = place_cells(table, widths, vertical_section);
         for row in &mut rows {
-            // The text of all cells starts under the widest of their top
-            // margins.
-            let top = row
-                .cells
-                .iter()
-                .map(|place| place.margins[0])
-                .fold(0.0, f64::max);
-            for place in &mut row.cells {
-                place.margins[0] = top;
+            // The text of all cells stands between the widest of their top
+            // margins and the widest of their bottom ones.
+            // Cells that stand apart have their own bottom one.
+            let sides: &[usize] = if table.spacing.is_some() {
+                &[0]
+            } else {
+                &[0, 2]
+            };
+            for &side in sides {
+                let widest = row
+                    .cells
+                    .iter()
+                    .map(|place| place.margins[side])
+                    .fold(0.0, f64::max);
+                for place in &mut row.cells {
+                    place.margins[side] = widest;
+                }
             }
         }
         let kind = Kind::Cell {
@@ -581,6 +673,7 @@ impl Layout<'_> {
         texts: Vec<Buffer>,
         carried: &mut Carried,
     ) {
+        let floating = rows[index].floating;
         let story = self.region.kind.story();
         let prefix = story.map_or_else(String::new, |story| format!("{story}-"));
         let row = &rows[index];
@@ -596,19 +689,20 @@ impl Layout<'_> {
         let block_of = |place: &Place<'_>| {
             let mut block = height;
             if place.rows != 1 {
-                let below = rows[index + 1..]
-                    .iter()
-                    .take_while(|row| {
-                        row.cells
-                            .iter()
-                            .any(|cell| cell.column == place.column && cell.rows == 0)
-                    })
-                    .map(|row| row.height);
-                for row_height in below {
-                    if y + block + row_height > bottom + 0.05 {
+                let below = rows[index + 1..].iter().take_while(|row| {
+                    row.cells
+                        .iter()
+                        .any(|cell| cell.column == place.column && cell.rows == 0)
+                });
+                for row in below {
+                    if y + block + row.height > bottom + 0.05 {
+                        let room = bottom - y - block;
+                        if row.starts_in(room, floating) {
+                            block += room - row.line_under();
+                        }
                         return (block, true);
                     }
-                    block += row_height;
+                    block += row.height;
                 }
             }
             (block, false)
@@ -617,12 +711,13 @@ impl Layout<'_> {
             self.drawn_row
                 .is_some_and(|(drawn, end)| drawn == above && (end - y).abs() < 0.01)
         });
+        // The top cell of a merged block has painted all of it, and its text
+        // stands there.
+        let covered = |place: &Place<'_>| place.rows == 0 && goes_on;
         for place in &row.cells {
             let id = self.next_id();
             let source_id = format!("R{}C{}", index + 1, place.column + 1);
-            // The top cell of a merged block has painted all of it, and its
-            // text stands there.
-            let covered = place.rows == 0 && goes_on;
+            let covered = covered(place);
             let tall = if covered { height } else { block_of(place).0 };
             // A fill reaches a quarter point into the next cell and row,
             // which paint over it, so anti-aliasing leaves no light seam
@@ -737,6 +832,10 @@ impl Layout<'_> {
         self.drawn_row = Some((index, y + height));
         for (place, text) in row.cells.iter().zip(texts) {
             let mut text = text;
+            if covered(place) {
+                // What is left of the text goes on where the next page does.
+                continue;
+            }
             if place.rows == 0 {
                 // Word shows nothing of a cell merged into the one above but
                 // the text of that one, where a page starts between them.
@@ -1059,6 +1158,7 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                 outline: &table.borders,
                 cells,
                 height: 0.0,
+                floating: table.anchor.is_some(),
             }
         })
         .collect()
@@ -1074,7 +1174,11 @@ fn kept_height(rows: &[Row<'_>]) -> f64 {
             || row.is_exact()
             || row.cells.iter().any(Place::turned);
         if whole {
-            height += row.height;
+            height += if row.floating && !row.is_exact() {
+                row.own_height()
+            } else {
+                row.height
+            };
         } else {
             height += row
                 .cells
