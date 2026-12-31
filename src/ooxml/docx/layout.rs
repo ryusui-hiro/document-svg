@@ -1808,16 +1808,21 @@ impl Layout<'_> {
                 .collect::<Vec<_>>();
             &kept
         };
-        Glyphs::new(
+        // Narrow characters count as half an em where the file balances them.
+        let extra = self.physical.character_space;
+        let balanced = self.settings.balances_widths;
+        let mut glyphs = Glyphs::new(
             runs,
             &paragraph.objects,
-            self.physical.character_space,
+            (extra, if balanced { extra / 2.0 } else { extra }),
             self.settings.compressed_punctuation,
             (
                 style.apart_from_letters.unwrap_or(true),
                 style.apart_from_digits.unwrap_or(true),
             ),
-        )
+        );
+        glyphs.set_strict(self.settings.strict_line_ends);
+        glyphs
     }
 
     /// How tall a paragraph's lines will be, without its number, and how

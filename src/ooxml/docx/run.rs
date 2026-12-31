@@ -334,7 +334,7 @@ pub(super) struct Run {
     /// its width.
     pub(super) object: Option<(usize, f64)>,
     /// What the section's character grid adds to full-width characters.
-    pub(super) grid_space: f64,
+    pub(super) grid_space: (f64, f64),
     /// Punctuation next to punctuation in the run is set closer.
     pub(super) compressed: bool,
     /// Whether kana and kanji stand apart from Latin letters, and from

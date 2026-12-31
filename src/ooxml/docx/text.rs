@@ -10,7 +10,7 @@ use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
 use crate::ooxml::font_metrics::is_cjk;
-use crate::ooxml::line_break::{breaks_between, hangs};
+use crate::ooxml::line_break::{hangs, word_breaks_between};
 
 /// How far down an exact line its baseline is, whatever the size of the text.
 const EXACT_LINE_ASCENT: f64 = 0.8;
@@ -26,6 +26,8 @@ pub(super) struct Glyphs {
     back: f64,
     /// How many of the characters are that number and what follows it.
     label: usize,
+    /// Small kana start no line.
+    strict: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -107,13 +109,13 @@ impl LineRoom<'_> {
 
 impl Glyphs {
     /// `extra` is what the section's character grid adds to each full-width
-    /// character; `compressed` sets punctuation next to punctuation closer.
+    /// and to each narrower character; `compressed` sets punctuation next to punctuation closer.
     /// `apart` tells whether kana and kanji stand apart from Latin letters,
     /// and from digits.
     pub(super) fn new(
         runs: &[Run],
         objects: &[Object],
-        extra: f64,
+        extra: (f64, f64),
         compressed: bool,
         apart: (bool, bool),
     ) -> Self {
@@ -122,6 +124,7 @@ impl Glyphs {
             list: Vec::new(),
             back: 0.0,
             label: 0,
+            strict: false,
         };
         let mut object = 0usize;
         for run in runs {
@@ -176,6 +179,11 @@ impl Glyphs {
             run.apart = apart;
         }
         result
+    }
+
+    /// `<w:strictFirstAndLastChars>`.
+    pub(super) fn set_strict(&mut self, strict: bool) {
+        self.strict = strict;
     }
 
     /// Two marks that each fill half of their em share one: 」「 or 。」.
@@ -374,7 +382,7 @@ impl Glyphs {
     fn may_break(&self, from: usize, index: usize) -> bool {
         let (before, character) = (self.list[index - 1].character, self.list[index].character);
         !is_space(before)
-            && (breaks_between(before, character)
+            && (word_breaks_between(before, character, self.strict)
                 || before == OBJECT
                 || character == OBJECT
                 || before == '\u{ad}'
@@ -823,18 +831,17 @@ pub(super) fn run_width(run: &Run) -> f64 {
 }
 
 /// The width of a character where the section's character grid adds `extra`
-/// to each. Word adds all of it to what fills an em, and half of it to
-/// narrower characters, which count as half an em: letters, and everything
+/// to what fills an em and to narrower characters: letters, and everything
 /// but kanji in a proportional Japanese font. `w:snapToGrid` of the paragraph
 /// makes no difference to it.
-fn on_grid(width: f64, character: char, measure: &Measure, extra: f64) -> f64 {
-    if extra == 0.0 || width <= 0.0 {
+fn on_grid(width: f64, character: char, measure: &Measure, extra: (f64, f64)) -> f64 {
+    if extra == (0.0, 0.0) || width <= 0.0 {
         return width;
     }
     let ideograph =
         matches!(character, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..);
     let full = ideograph || (measure.fills_an_em(character) && !measure.is_proportional());
-    (width + if full { extra } else { extra / 2.0 }).max(0.0)
+    (width + if full { extra.0 } else { extra.1 }).max(0.0)
 }
 
 /// The width of each character of a run on its line.
@@ -1414,7 +1421,7 @@ pub(super) fn distribute(segments: &mut [LineSegment], width: f64) {
 pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>) {
     let spaced = segment.runs.iter().any(|run| {
         run.measure().is_spaced()
-            || run.grid_space != 0.0
+            || run.grid_space != (0.0, 0.0)
             || run.compressed
             || run.squeeze != 0.0
             || run.seam != 0.0

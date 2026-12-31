@@ -308,6 +308,12 @@ struct Settings {
     /// `<w:characterSpacingControl>`: punctuation next to punctuation is set
     /// closer.
     compressed_punctuation: bool,
+    /// `<w:balanceSingleByteDoubleByteWidth>`: the character grid adds to a
+    /// narrow character half of what it adds to one that fills an em.
+    balances_widths: bool,
+    /// `<w:strictFirstAndLastChars>`: small kana and the long vowel mark start
+    /// no line.
+    strict_line_ends: bool,
     /// `<w:splitPgBreakAndParaMark>`: the mark of a paragraph that ends in a
     /// page break makes a line on the next page.
     break_before_mark: bool,
@@ -331,6 +337,8 @@ impl Default for Settings {
             compatibility_mode: 12,
             grid_in_tables: false,
             compressed_punctuation: false,
+            balances_widths: false,
+            strict_line_ends: false,
             break_before_mark: false,
             loose_line_breaks: false,
             spacing_adds_up: false,
@@ -411,6 +419,12 @@ impl Settings {
                         }
                         b"doNotUseHTMLParagraphAutoSpacing" => {
                             settings.spacing_adds_up = toggle_value(&start);
+                        }
+                        b"balanceSingleByteDoubleByteWidth" => {
+                            settings.balances_widths = toggle_value(&start);
+                        }
+                        b"strictFirstAndLastChars" => {
+                            settings.strict_line_ends = toggle_value(&start);
                         }
                         b"characterSpacingControl" => {
                             settings.compressed_punctuation =
