@@ -1269,6 +1269,22 @@ fn fields_count_the_pages_of_the_document_and_the_section() {
 }
 
 #[test]
+fn document_totals_include_a_blank_sheet_between_odd_sections() {
+    let total = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> NUMPAGES </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>9</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let end = format!(r#"<w:p><w:pPr><w:sectPr>{PAGE}</w:sectPr></w:pPr></w:p>"#);
+    let body = format!("<w:p>{total}</w:p>{end}{}", paragraph("second"));
+    let settings: &[u8] = br#"<w:settings xmlns:w="w"><w:evenAndOddHeaders/></w:settings>"#;
+    let pages = pages_with(
+        &body,
+        r#"<w:type w:val="oddPage"/>"#,
+        &[("word/settings.xml", settings)],
+    );
+    assert_eq!(pages.len(), 3);
+    assert!(pages[0].contains(">3<"), "{}", pages[0]);
+    assert!(!pages[1].contains("<text"));
+}
+
+#[test]
 fn a_list_number_stands_by_its_justification() {
     let numbering = |side: &str| {
         format!(

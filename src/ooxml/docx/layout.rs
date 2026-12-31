@@ -382,10 +382,29 @@ pub(super) struct Counters {
 const MAX_REGION_DEPTH: usize = 24;
 
 /// How many pages the document has, and how many each of its sections.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct PageCounts {
     all: usize,
     sections: Vec<usize>,
+}
+
+/// Total-page fields participate in wrapping and may themselves change pagination.
+const MAX_PAGE_COUNT_PASSES: usize = 4;
+
+fn stable_page_counts(
+    mut guess: PageCounts,
+    mut count: impl FnMut(&PageCounts) -> Result<PageCounts>,
+) -> Result<PageCounts> {
+    for _ in 0..MAX_PAGE_COUNT_PASSES {
+        let actual = count(&guess)?;
+        if actual == guess {
+            return Ok(actual);
+        }
+        guess = actual;
+    }
+    Err(Error::InvalidInput(format!(
+        "DOCX total-page fields did not converge after {MAX_PAGE_COUNT_PASSES} layout passes; no verified total is available"
+    )))
 }
 
 /// Takes the pages of a document that is laid out to count them.
@@ -410,14 +429,30 @@ pub(super) fn render_document(
             document, numbering, notes, settings, sink, max_pages, totals,
         )
     };
-    let mut totals = PageCounts::default();
-    if document.counts_pages {
-        // What cannot be laid out fails once more below, with its pages.
-        totals = render(PageCounts::default(), &mut NoPages)
-            .map(|(_, counts)| counts)
-            .unwrap_or_default();
+    if !document.counts_pages {
+        // Ordinary PAGE fields and documents without total fields remain streamed.
+        return render(PageCounts::default(), sink).map(|(warnings, _)| warnings);
     }
-    render(totals, sink).map(|(warnings, _)| warnings)
+
+    // Do not emit a page with a guessed total: a wider field can add another
+    // wrapped line or page. A limit error during counting must reach the
+    // caller rather than retrying with the default total (1). Each pass
+    // discards completed page IR; neither the limits nor memory usage grow
+    // with the number of passes.
+    let guess = PageCounts {
+        all: 1,
+        sections: vec![1; document.section_ranges.len()],
+    };
+    let totals = stable_page_counts(guess, |guess| {
+        render(guess.clone(), &mut NoPages).map(|(_, counts)| counts)
+    })?;
+    let (warnings, actual) = render(totals.clone(), sink)?;
+    if actual != totals {
+        return Err(Error::InvalidInput(
+            "DOCX total-page fields changed pagination during final rendering".into(),
+        ));
+    }
+    Ok(warnings)
 }
 
 fn lay_out(
@@ -1268,6 +1303,9 @@ impl Layout<'_> {
         self.page.nodes.clear();
         self.page.clips.clear();
         self.within_limit()?;
+        // A parity blank still is a physical page. It precedes the section
+        // switch and uses the preceding section's paper and numbering.
+        self.count_page();
         self.page.warnings.clone_from(&self.warnings);
         let next = Page::new(
             self.page.number + 1,
@@ -4033,5 +4071,58 @@ fn stands(style: &ParagraphStyle) -> Stands {
     match style.line_spacing {
         Some(LineSpacing::Exact(_)) => Stands::Baseline,
         _ => style.stands.unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod page_count_tests {
+    use super::*;
+
+    #[test]
+    fn total_page_count_iteration_is_bounded_and_propagates_limits() {
+        let mut calls = 0;
+        let error = stable_page_counts(
+            PageCounts {
+                all: 1,
+                sections: vec![1],
+            },
+            |guess| {
+                calls += 1;
+                let next = if guess.all == 1 { 2 } else { 1 };
+                Ok(PageCounts {
+                    all: next,
+                    sections: vec![next],
+                })
+            },
+        )
+        .unwrap_err();
+        assert_eq!(calls, MAX_PAGE_COUNT_PASSES);
+        assert!(error.to_string().contains("did not converge"));
+        let error = stable_page_counts(PageCounts::default(), |_| {
+            Err(Error::LimitExceeded(
+                "DOCX pagination exceeds 120 pages".into(),
+            ))
+        })
+        .unwrap_err();
+        assert!(matches!(error, Error::LimitExceeded(_)));
+    }
+
+    #[test]
+    fn total_page_count_iteration_checks_section_totals_too() {
+        let mut calls = 0;
+        let seed = PageCounts {
+            all: 3,
+            sections: vec![1, 2],
+        };
+        let actual = stable_page_counts(seed, |_| {
+            calls += 1;
+            Ok(PageCounts {
+                all: 3,
+                sections: vec![2, 1],
+            })
+        })
+        .unwrap();
+        assert_eq!(calls, 2);
+        assert_eq!(actual.sections, [2, 1]);
     }
 }

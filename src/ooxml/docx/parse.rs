@@ -792,7 +792,11 @@ impl<R: Read + Seek> Parser<'_, R> {
 
     fn push_page_field(&mut self, number: &str, story: &mut Story) {
         self.open_run(story).text.push_str(number);
-        *self.counts_pages |= number.contains(COUNT_FIELD_START);
+        // Formatted PAGE also uses the marker, but does not need total pagination.
+        *self.counts_pages |= number
+            .strip_prefix(COUNT_FIELD_START)
+            .and_then(|field| field.chars().next())
+            .is_some_and(|kind| matches!(kind, 'N' | 'S'));
     }
 
     fn style_field(&self, instruction: &str) -> Option<StyleField> {
