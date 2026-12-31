@@ -15,7 +15,7 @@ use crate::ooxml::line_break::{breaks_between, hangs};
 /// How far down an exact line its baseline is, whatever the size of the text.
 const EXACT_LINE_ASCENT: f64 = 0.8;
 /// Rounding must not break a line that holds exactly its characters.
-const SLACK: f64 = 0.05;
+const SLACK: f64 = 0.0001;
 
 /// The characters of a paragraph, each with its run and its width.
 pub(super) struct Glyphs {
@@ -319,7 +319,10 @@ impl Glyphs {
                 chance = Some((index, index));
             }
             let seam = if index > from { self.seam(index) } else { 0.0 };
-            if cursor + seam + glyph.width + self.edge(index) > limit
+            // Characters that fill the em fill a line exactly, to the twentieth
+            // of a point that its room is rounded to.
+            let slack = if is_cjk(glyph.character) { 0.05 } else { 0.0 };
+            if cursor + seam + glyph.width + self.edge(index) > limit + slack
                 && index > from
                 && !(room.hangs && hangs(glyph.character) && cursor <= limit)
                 && !(room.squeezes
@@ -355,6 +358,9 @@ impl Glyphs {
                 || character == OBJECT
                 || before == '\u{ad}'
                 || before == '\u{200b}'
+                || (matches!(before, '–' | '—')
+                    && index > from + 1
+                    && (character.is_alphanumeric() || matches!(character, '«' | '“' | '(')))
                 || (before == '-'
                     && (character.is_alphabetic()
                         || matches!(character, '«' | '“' | '(')
@@ -410,7 +416,7 @@ impl Glyphs {
     /// Where a justified line ends that takes the word around `index` too,
     /// which passes its end, by setting its spaces closer. Word does so where
     /// they lose a quarter of their width at most, and where they would gain
-    /// about twice as much were the word to go to the next line, which
+    /// twice as much at least were the word to go to the next line, which
     /// starts at `end`.
     fn narrowed(&self, from: usize, end: usize, index: usize, width: f64) -> Option<usize> {
         let space = |glyph: &Glyph| glyph.character == ' ';
@@ -428,10 +434,10 @@ impl Glyphs {
         };
         let word_end = (index + 1..self.list.len())
             .find(|&next| {
-                let (before, after) = (self.list[next - 1].character, self.list[next].character);
+                let after = self.list[next].character;
                 is_space(after)
                     || matches!(after, PAGE_BREAK | COLUMN_BREAK | OBJECT)
-                    || breaks_between(before, after)
+                    || (self.list[next - 1].character != '\u{ad}' && self.may_break(from, next))
             })
             .unwrap_or(self.list.len());
         let (short, long) = (trimmed(end), trimmed(word_end));
@@ -442,7 +448,7 @@ impl Glyphs {
         let loss = (self.width(long) - width) / spaces(glyphs);
         let gain = (width - self.width(short.clone())) / spaces(&self.list[short]);
         // `gain` is infinite for a line of one word.
-        if !(loss <= 0.25 && gain > loss * 1.9) {
+        if !((0.0..=0.2501).contains(&loss) && gain >= loss * 1.998) {
             return None;
         }
         Some(

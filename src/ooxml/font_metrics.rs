@@ -90,6 +90,14 @@ impl Face {
             .copied()
     }
 
+    /// The width that a letter the table lacks has in Arial, as much wider
+    /// or narrower as the letters of this face are.
+    fn estimate(&self, character: char) -> Option<f64> {
+        let other = family("arial")?.face(false, false);
+        let letters = |face: &Self| -> Option<f64> { ('a'..='z').map(|c| face.letter(c)).sum() };
+        Some(other.advance(character)? * letters(self)? / letters(other)?)
+    }
+
     /// The width of a character that the face is known to hold.
     fn advance(&self, character: char) -> Option<f64> {
         if let Some(width) = self
@@ -476,6 +484,12 @@ impl FontMetrics {
             }
             None => return general,
         };
+        let known = known.or_else(|| match self.latin {
+            Some(Metrics::Known(family)) if !wide && character < '\u{530}' => {
+                family.face(self.bold, self.italic).estimate(character)
+            }
+            _ => None,
+        });
         known.unwrap_or_else(|| match character {
             '\u{3041}'..='\u{30fc}' | '\u{ff10}'..='\u{ff5a}' if self.is_proportional() => {
                 OTHER_PROPORTIONAL
