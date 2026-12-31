@@ -1813,7 +1813,11 @@ impl Layout<'_> {
             &kept
         };
         // Narrow characters count as half an em where the file balances them.
-        let extra = self.physical.character_space;
+        let extra = match self.region.kind.story() {
+            // The grid is not for headers and footers.
+            Some(_) => 0.0,
+            None => self.physical.character_space,
+        };
         let balanced = self.settings.balances_widths;
         let mut glyphs = Glyphs::new(
             runs,
