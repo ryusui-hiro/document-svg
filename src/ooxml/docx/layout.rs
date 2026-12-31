@@ -1134,7 +1134,11 @@ impl Layout<'_> {
             self.setup = self.physical.flow();
             return Ok(());
         }
-        self.flush_page()?;
+        // A page that nothing stands on yet is the first of the new section.
+        let takes_over = setup.continuous && setup.same_paper(&self.physical) && !self.used;
+        if !takes_over {
+            self.flush_page()?;
+        }
         // Where odd and even pages have headers of their own, two odd pages
         // do not follow one another: Word leaves the back of the sheet
         // between them blank.
