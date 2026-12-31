@@ -429,7 +429,19 @@ impl Glyphs {
             })
             .map(|glyph| self.runs[glyph.run].font_size * share)
             .sum::<f64>();
-        over <= spare && over <= room * 2.0
+        // The room between Japanese and Latin letters halves.
+        let seams = (from + 1..=index)
+            .filter(|index| {
+                let run = &self.runs[self.list[index - 1].run];
+                stand_apart(
+                    self.list[index - 1].character,
+                    self.list[*index].character,
+                    run.apart,
+                )
+            })
+            .map(|index| self.runs[self.list[index].run].font_size * SEAM / 2.0)
+            .sum::<f64>();
+        over <= spare + seams && over <= room * 2.0
     }
 
     /// Where a justified line ends that takes the word around `index` too,
@@ -861,7 +873,7 @@ fn character_widths(run: &Run) -> Vec<f64> {
         let mut before = None;
         for (index, after) in run.text.chars().enumerate() {
             if before.is_some_and(|before| stand_apart(before, after, run.apart)) {
-                widths[index - 1] += run.font_size * SEAM;
+                widths[index - 1] += run.font_size * SEAM - run.closer;
             }
             before = Some(after);
         }
@@ -1315,9 +1327,18 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
         .filter(|(_, character)| is_squeezable(*character))
         .count() as f64;
     let size = segment.runs.last().map_or(0.0, |run| run.font_size);
-    if squeezes && missing < 0.0 && -missing <= marks * size * 0.5 {
+    #[allow(clippy::cast_precision_loss)]
+    let seams = segment.runs.iter().map(seams).sum::<usize>() as f64;
+    // What the marks can give, and the room between Japanese and Latin.
+    let (from_marks, from_seams) = (marks * size * 0.5, seams * size * SEAM / 2.0);
+    if squeezes && missing < 0.0 && -missing <= from_marks + from_seams + 0.01 {
+        let share = -missing / (from_marks + from_seams);
         for run in &mut segment.runs {
-            run.squeeze = -missing / marks;
+            run.squeeze = size * 0.5 * share;
+            run.closer = size * SEAM / 2.0 * share;
+            if ends_apart(run) {
+                run.seam -= run.closer;
+            }
         }
         return;
     }
@@ -1334,6 +1355,22 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     for run in &mut segment.runs {
         run.gap = gap;
     }
+}
+
+/// How often Japanese and Latin letters meet in a run and at its end.
+fn seams(run: &Run) -> usize {
+    let within = run
+        .text
+        .chars()
+        .zip(run.text.chars().skip(1))
+        .filter(|(before, after)| stand_apart(*before, *after, run.apart))
+        .count();
+    within + usize::from(ends_apart(run))
+}
+
+/// Whether the run ends with the room of such a place.
+fn ends_apart(run: &Run) -> bool {
+    run.look.border.is_none() && run.seam > run.font_size * SEAM * 0.9
 }
 
 /// Whether a justified line grows after `character`: after a space and, in

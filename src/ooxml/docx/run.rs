@@ -356,6 +356,8 @@ pub(super) struct Run {
     /// What a line with one more character than it has room for takes from
     /// each of its full-width punctuation marks.
     pub(super) squeeze: f64,
+    /// What such a line takes from the room between Japanese and Latin letters.
+    pub(super) closer: f64,
     /// The run is the number of this note.
     pub(super) note: Option<NoteReference>,
     /// The run's text has a reading over it, and stands on the line as one.
