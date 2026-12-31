@@ -1084,7 +1084,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 run.text
             );
         }
-        for mut run in run.by_latin_font(self.theme) {
+        for mut run in run.by_font(self.theme) {
             run.settle(self.theme);
             if let Some((ruby, _)) = story
                 .ruby

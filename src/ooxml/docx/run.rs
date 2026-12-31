@@ -11,8 +11,8 @@ use super::styles::{ParagraphStyle, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
-    FontMetrics, face_name, is_cjk, is_east_asian, is_known, is_latin_only, is_shared_mark,
-    line_of, plain_name, with_fallback,
+    FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_known, is_latin_only,
+    is_shared_mark, line_of, plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
@@ -40,6 +40,14 @@ pub(super) struct Fonts {
 /// A length rounded as Word rounds the sizes that it works out itself.
 fn half_points(length: f64) -> f64 {
     (length * 2.0).round() / 2.0
+}
+
+/// Which of the fonts of a run draws a character.
+#[derive(Clone, Copy, PartialEq)]
+enum Script {
+    Ascii,
+    BeyondAscii,
+    EastAsian,
 }
 
 /// The markers of this program, and the characters of symbol fonts.
@@ -627,11 +635,16 @@ impl Run {
         result
     }
 
-    /// The run in the pieces that one Latin font each draws, or the run alone.
-    pub(super) fn by_latin_font(self, theme: &Theme) -> Vec<Self> {
+    /// The run in the pieces that one font each draws, or the run alone: those
+    /// of ASCII, of other scripts, and of East Asian ones where the Latin
+    /// font would draw these too.
+    pub(super) fn by_font(self, theme: &Theme) -> Vec<Self> {
         let fonts = self.fonts.settled(theme);
-        if fonts.beyond_ascii.is_none()
-            || fonts.beyond_ascii == fonts.latin
+        let beyond = fonts.beyond_ascii.is_some() && fonts.beyond_ascii != fonts.latin;
+        let doubles = fonts.east_asian.is_some()
+            && fonts.east_asian != fonts.latin
+            && fonts.latin.as_deref().is_some_and(is_for_east_asian);
+        if !(beyond || doubles)
             || self.text.is_ascii()
             || self.note.is_some()
             || self.look.complex == Some(true)
@@ -639,21 +652,30 @@ impl Run {
         {
             return vec![self];
         }
-        let mut pieces = Vec::<(bool, String)>::new();
+        let mut pieces = Vec::<(Script, String)>::new();
         for character in self.text.chars() {
-            let beyond = character > '\u{a0}'
-                && character != '\u{2011}'
-                && !is_private(character)
-                && !fonts.draws_east_asian(character);
+            let script = if fonts.draws_east_asian(character) {
+                Script::EastAsian
+            } else if character > '\u{a0}' && character != '\u{2011}' && !is_private(character) {
+                Script::BeyondAscii
+            } else {
+                Script::Ascii
+            };
             match pieces.last_mut() {
-                Some((last, text)) if *last == beyond => text.push(character),
-                _ => pieces.push((beyond, character.into())),
+                Some((last, text)) if *last == script => text.push(character),
+                _ => pieces.push((script, character.into())),
             }
         }
-        let piece = |(beyond, text): (bool, String)| {
+        let piece = |(script, text): (Script, String)| {
             let mut run = self.with_text(text);
-            if beyond {
-                run.fonts.latin.clone_from(&self.fonts.beyond_ascii);
+            match script {
+                Script::BeyondAscii if beyond => {
+                    run.fonts.latin.clone_from(&self.fonts.beyond_ascii);
+                }
+                Script::EastAsian if doubles => {
+                    run.fonts.latin.clone_from(&self.fonts.east_asian);
+                }
+                _ => {}
             }
             run
         };

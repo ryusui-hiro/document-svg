@@ -371,6 +371,12 @@ pub(crate) fn face_name(name: &str) -> Option<(&str, bool, bool)> {
     ((bold || italic) && is_known(rest)).then_some((rest, bold, italic))
 }
 
+/// Whether a font is one for Japanese, Chinese or Korean text.
+pub(crate) fn is_for_east_asian(name: &str) -> bool {
+    let name = plain_name(name);
+    is_japanese(&name) || is_chinese_or_korean(&name)
+}
+
 /// Whether a font is known to hold no East Asian characters.
 pub(crate) fn is_latin_only(font_family: &str) -> bool {
     let name = plain_name(font_family.split(',').next().unwrap_or_default());
