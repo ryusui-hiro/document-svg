@@ -591,6 +591,7 @@ impl Run {
         let mut pieces = Vec::<(bool, String)>::new();
         for character in self.text.chars() {
             let beyond = character > '\u{a0}'
+                && character != '\u{2011}'
                 && !is_private(character)
                 && !fonts.draws_east_asian(character);
             match pieces.last_mut() {
