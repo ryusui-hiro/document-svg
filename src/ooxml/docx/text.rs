@@ -742,7 +742,7 @@ pub(super) fn line_metrics(
             LineSpacing::Exact(height) => (1.0, height),
         };
         let lines = ((natural_height - 0.01) / pitch).ceil().max(1.0) * pitch;
-        let height = lines * multiple;
+        let height = lines.max(pitch * multiple);
         return (height, ascent + (height - natural) / 2.0);
     }
     match spacing {

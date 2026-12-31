@@ -1010,6 +1010,16 @@ impl<R: Read + Seek> Parser<'_, R> {
                         {
                             last.hidden = true;
                         }
+                        // Nor does a last line that holds the hidden mark
+                        // alone, after a line break, nor the space below it.
+                        if cell.hides_mark
+                            && let Some(Block::Paragraph(last)) = cell.blocks.last_mut()
+                            && let Some(run) = last.runs.last_mut()
+                            && run.text.ends_with('\n')
+                        {
+                            run.text.pop();
+                            last.style.space_after = Some(0.0);
+                        }
                         row.cells.push(cell);
                     }
                     open.part = None;
