@@ -373,7 +373,8 @@ impl Glyphs {
                 || before == '\u{200b}'
                 || (matches!(before, '–' | '—')
                     && index > from + 1
-                    && (character.is_alphanumeric() || matches!(character, '«' | '“' | '(')))
+                    && (character.is_alphanumeric()
+                        || matches!(character, '«' | '“' | '(' | '\u{a0}')))
                 || (before == '-'
                     && (character.is_alphabetic()
                         || matches!(character, '«' | '“' | '(')

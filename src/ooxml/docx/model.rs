@@ -374,6 +374,9 @@ pub(super) enum Content {
     Chart(Box<crate::ooxml::chart::ChartData>),
     Drawing(Box<Drawing>),
     Rule(Rule),
+    /// The box of a `FORMCHECKBOX` field, and whether it is ticked. It stands
+    /// in the line as a character of its run.
+    CheckBox(bool),
 }
 
 /// Word's horizontal line, a `<v:rect o:hr="t">`: it stands on a line of its

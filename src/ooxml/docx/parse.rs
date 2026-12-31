@@ -11,10 +11,10 @@ use quick_xml::events::{BytesStart, Event};
 
 use super::layout::NOTE_SEPARATOR;
 use super::model::{
-    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join,
-    LineNumbers, LineRestart, OBJECT, PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange,
-    Side, StoryReferences, Table, TableBorders, TableCell, TableLook, TableRow, TableWidth,
-    TextFlow, VerticalMerge, Wrap, border_line,
+    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, Content,
+    DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object, PAGE_BREAK, PageSetup,
+    Paragraph, Position, SectionRange, Side, StoryReferences, Table, TableBorders, TableCell,
+    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line,
 };
 use super::references::StyleField;
 use super::run::{Ruby, RubyAlign, Run};
@@ -436,6 +436,25 @@ impl<R: Read + Seek> Parser<'_, R> {
             return;
         }
         match parent {
+            "checkBox" => {
+                if let Some(field) = story.fields.open.last_mut() {
+                    let on = || {
+                        attribute(start, b"val")
+                            .is_none_or(|value| !matches!(value.as_str(), "0" | "false" | "off"))
+                    };
+                    match name {
+                        "size" => {
+                            field.check_size = attribute(start, b"val")
+                                .and_then(|value| value.parse::<f64>().ok())
+                                .map(|size| (size / 2.0).clamp(1.0, 1638.0));
+                        }
+                        "default" => field.ticked = field.ticked.or(Some(on())),
+                        "checked" => field.ticked = Some(on()),
+                        _ => {}
+                    }
+                }
+                return;
+            }
             "rPr" => {
                 if story.run.is_some() {
                     if name == "rStyle" {
@@ -805,6 +824,30 @@ impl<R: Read + Seek> Parser<'_, R> {
         }
     }
 
+    /// The box of a form that is ticked or not, in the size that the form
+    /// gives it, or that of the text.
+    fn push_check_box(&mut self, field: &ComplexField, story: &mut Story) {
+        let mut run = match &story.run {
+            Some(run) => run.with_text(""),
+            None => self.new_run(story),
+        };
+        self.end_run(story);
+        let Some(paragraph) = story.paragraph.as_mut().filter(|_| !run.hidden) else {
+            return;
+        };
+        run.settle(self.theme);
+        run.font_size = field.check_size.unwrap_or(run.font_size);
+        let (height, ascent) = run.line_height(false);
+        paragraph.objects.push(Object {
+            content: Content::CheckBox(field.ticked == Some(true)),
+            width: height,
+            height: ascent,
+            effects: [0.0; 4],
+            alt_text: String::new(),
+        });
+        paragraph.runs.push(run.with_text(OBJECT));
+    }
+
     fn field_character(&mut self, start: &BytesStart<'_>, story: &mut Story) {
         let fields = &mut story.fields;
         match attribute(start, b"fldCharType")
@@ -840,6 +883,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let Some(field) = fields.open.pop() else {
                     return;
                 };
+                if field.is_check_box() {
+                    if !fields.hides_text() {
+                        self.push_check_box(&field, story);
+                    }
+                    return;
+                }
                 let style = field.style.or_else(|| self.style_field(&field.instruction));
                 if let Some(style) = style {
                     if !fields.hides_text() {
@@ -1615,6 +1664,19 @@ struct ComplexField {
     style: Option<StyleField>,
     separated: bool,
     page: bool,
+    /// The size of a `FORMCHECKBOX`, unless it is that of the text, and
+    /// whether it is ticked.
+    check_size: Option<f64>,
+    ticked: Option<bool>,
+}
+
+impl ComplexField {
+    fn is_check_box(&self) -> bool {
+        self.instruction
+            .split_whitespace()
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("FORMCHECKBOX"))
+    }
 }
 
 /// Word nests fields a few levels deep; a file that opens more is cut off

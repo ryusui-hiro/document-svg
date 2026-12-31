@@ -76,6 +76,14 @@ impl Row<'_> {
         matches!(self.row.height, Some((_, true)))
     }
 
+    /// How tall the row asks to be at least. The line over the row and the
+    /// margins of its cells come on top of the height.
+    fn least_height(&self) -> f64 {
+        self.row.height.map_or(0.0, |(height, _)| {
+            height + self.cells.iter().map(Place::padding).fold(0.0, f64::max)
+        })
+    }
+
     /// Makes room for the line under a repeated header row, where that is
     /// wider than the one this row has over it. Returns how much it takes.
     fn stand_under(&mut self, header: &Self) -> f64 {
@@ -334,10 +342,25 @@ impl Layout<'_> {
                         height = room;
                         break;
                     } else {
-                        self.draw_row(&rows, index, left, room, above, &mut carried);
-                        self.y += room;
+                        // The part on this page ends with its text, and the
+                        // rest is as tall as the row asks to be again. A
+                        // block merged over several rows goes to the foot.
+                        let merged = place.cells.iter().any(|cell| cell.rows != 1);
+                        let (part, more) = if merged {
+                            (room, height - room)
+                        } else {
+                            let part = place
+                                .cells
+                                .iter()
+                                .zip(&above)
+                                .map(|(cell, text)| text.height + cell.padding())
+                                .fold(0.0, f64::max);
+                            (part.min(room), place.least_height())
+                        };
+                        self.draw_row(&rows, index, left, part, above, &mut carried);
+                        self.y += part;
                         texts = below;
-                        height = rest.max(height - room);
+                        height = rest.max(more);
                     }
                 } else if self.at_page_top() || moved || !self.region.breaks {
                     break;
@@ -460,13 +483,7 @@ impl Layout<'_> {
                 .fold(LEAST_ROW, f64::max);
             row.height = match row.row.height {
                 Some((height, true)) => height,
-                // The line over the row and the margins of its cells come on
-                // top of the height.
-                Some((height, false)) => {
-                    let around = row.cells.iter().map(Place::padding).fold(0.0, f64::max);
-                    content.max(height + around)
-                }
-                None => content,
+                _ => content.max(row.least_height()),
             };
         }
         // Word grows a merged block's last row to fit its text, unless that

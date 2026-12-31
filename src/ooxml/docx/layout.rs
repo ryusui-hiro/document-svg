@@ -362,6 +362,8 @@ pub(super) struct Layout<'a> {
     pages_emitted: usize,
     /// The section is one empty paragraph, and the next goes on below it.
     goes_on: bool,
+    /// The section after this one starts on the page this one ends on.
+    joined: bool,
     /// What a line's number looks like, and the number of the line before.
     line_number: Run,
     line_count: usize,
@@ -488,6 +490,7 @@ fn lay_out(
         depth: 0,
         pages_emitted: 0,
         goes_on: false,
+        joined: false,
         line_number: document.line_number.clone(),
         line_count: first.setup.line_numbers.map_or(0, |numbers| numbers.start),
         drawn_row: None,
@@ -509,6 +512,7 @@ fn lay_out(
             .section_ranges
             .get(index + 1)
             .is_some_and(|next| next.setup.continuous && next.setup.same_paper(&section.setup));
+        layout.joined = continues;
         layout.goes_on = continues
             && match blocks {
                 [_] => true,
@@ -1827,13 +1831,12 @@ impl Layout<'_> {
         let mut text = 0.0f64;
         let stands = stands(style);
         for (run, character) in glyphs.heights(line) {
-            if let Some((index, _)) = run.object {
-                object = object.max(
-                    paragraph
-                        .objects
-                        .get(index)
-                        .map_or(0.0, Object::line_height),
-                );
+            if let Some(shown) = run
+                .object
+                .and_then(|(index, _)| paragraph.objects.get(index))
+                .filter(|shown| !matches!(shown.content, Content::CheckBox(_)))
+            {
+                object = object.max(shown.line_height());
                 continue;
             }
             // A tab does not make its line taller, as the ones in a table of
@@ -2299,6 +2302,13 @@ impl Layout<'_> {
                 self.mark(planned.top);
                 self.used |= self.region.kind == Kind::Body;
                 match end {
+                    // A page break right before the end of a section does
+                    // nothing where the next section starts on the page.
+                    LineEnd::Page
+                        if self.joined && paragraph.ends_section && at >= glyphs.len() =>
+                    {
+                        return Ok(());
+                    }
                     LineEnd::Page | LineEnd::Column if self.region.breaks => {
                         self.decorate(band, self.y, false);
                         if end == LineEnd::Page {
@@ -3284,6 +3294,35 @@ impl Layout<'_> {
         }
     }
 
+    /// The box of a form, in the room of a character as wide as its line is
+    /// tall. A cross ticks it.
+    fn check_box(&mut self, ticked: bool, x: f64, y: f64, size: f64) {
+        let (left, top) = (x + 1.0, y + 1.0);
+        let side = (size - 2.5).max(1.0);
+        let mut d = rectangle(left, top, side, side);
+        if ticked {
+            let (right, bottom) = (left + side, top + side);
+            for (from, to) in [(left, right), (right, left)] {
+                d.push_str(&format!("M{from:.4} {top:.4}L{to:.4} {bottom:.4}"));
+            }
+        }
+        let id = self.next_id();
+        self.push(Node::Path {
+            id: format!("docx-check-box-{id}"),
+            d,
+            fill_rule: "nonzero".into(),
+            fill: Paint::None,
+            stroke: Stroke {
+                paint: Paint::solid("#000000"),
+                width: 0.75,
+                ..Stroke::default()
+            },
+            transform: IDENTITY,
+            clip_id: None,
+            meta: decoration("check-box"),
+        });
+    }
+
     /// Draws an object with its top left corner at (`x`, `y`).
     fn object(&mut self, object: &Object, x: f64, y: f64, anchor: Option<&Anchor>) {
         let vertical = self.physical.vertical()
@@ -3336,6 +3375,7 @@ impl Layout<'_> {
             }
             Content::Drawing(drawing) => self.drawing(drawing, &object.alt_text, x, y),
             Content::Rule(rule) => self.horizontal_line(rule, y + object.height),
+            Content::CheckBox(ticked) => self.check_box(*ticked, x, y, object.width),
         }
         if vertical {
             self.keep_upright(start);
