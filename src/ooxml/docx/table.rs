@@ -69,6 +69,8 @@ struct Row<'t> {
     outline: &'t TableBorders,
     cells: Vec<Place<'t>>,
     height: f64,
+    /// Whether the table stands at a place of its own.
+    floating: bool,
 }
 
 impl Row<'_> {
@@ -81,10 +83,19 @@ impl Row<'_> {
             .fold(0.0, f64::max)
     }
 
+    /// How tall the row is without the end of a block that is merged over it.
+    fn own_height(&self) -> f64 {
+        self.cells
+            .iter()
+            .filter(|cell| cell.rows == 1)
+            .map(Place::natural_height)
+            .fold(self.least_height(), f64::max)
+    }
+
     /// Whether a part of the row stands in `room` at the foot of a page.
-    fn starts_in(&self, room: f64) -> bool {
+    fn starts_in(&self, room: f64, floating: bool) -> bool {
         !self.is_exact()
-            && !self.row.whole
+            && (!self.row.whole || (floating && self.own_height() <= room))
             && room > LEAST_ROW
             && room + 0.05 >= self.least_height()
             && self.cells.iter().all(|cell| {
@@ -193,11 +204,15 @@ impl Layout<'_> {
             // in the text.
             let wide = width > self.region.width - NARROWEST_GAP;
             let mark = self.save_counters();
-            let starts = wide || y + self.table_start(table)? <= self.bottom();
+            let top = self.y + anchor.vertical.offset.max(0.0);
+            let starts = wide || {
+                let rows = self.lay_out_rows(table, widths)?;
+                top + kept_height(&rows) <= self.bottom()
+            };
             self.restore_counters(mark);
             if starts {
                 self.restore_counters(counters);
-                self.y += anchor.vertical.offset.max(0.0);
+                self.y = top;
                 let left = x - self.region.left;
                 self.table_rows(table, widths, Some(left))?;
                 self.y += anchor.distance[2];
@@ -344,7 +359,13 @@ impl Layout<'_> {
                 // to, and then only where every cell has a line above.
                 let splits = !pushed
                     && !place.is_exact()
-                    && (!place.row.whole || height > self.page_room())
+                    && (!place.row.whole
+                        || height > self.page_room()
+                        // Beside a merged block that is cut, a row of a
+                        // floating table stays where it fits by itself.
+                        || (table.anchor.is_some()
+                            && !carried.is_empty()
+                            && place.own_height() <= room))
                     && place.cells.iter().all(|cell| !cell.turned());
                 // The line under the part on this page stands on it too.
                 let line = place.line_under();
@@ -371,8 +392,12 @@ impl Layout<'_> {
                         above.push(first.unwrap_or_default());
                         below.push(second.unwrap_or_default());
                     }
-                    // The rest of a merged block goes on beside the row.
-                    for cell in place.cells.iter().filter(|cell| cell.rows == 0) {
+                    // The rest of a merged block goes on beside its last row.
+                    for cell in place
+                        .cells
+                        .iter()
+                        .filter(|cell| cell.rows == 0 && !cell.goes_on)
+                    {
                         if let Some(text) = carried.get(&cell.column) {
                             rest = rest.max(text.height + cell.padding());
                         }
@@ -637,6 +662,7 @@ impl Layout<'_> {
         texts: Vec<Buffer>,
         carried: &mut Carried,
     ) {
+        let floating = rows[index].floating;
         let story = self.region.kind.story();
         let prefix = story.map_or_else(String::new, |story| format!("{story}-"));
         let row = &rows[index];
@@ -660,7 +686,7 @@ impl Layout<'_> {
                 for row in below {
                     if y + block + row.height > bottom + 0.05 {
                         let room = bottom - y - block;
-                        if row.starts_in(room) {
+                        if row.starts_in(room, floating) {
                             block += room - row.line_under();
                         }
                         return (block, true);
@@ -1121,6 +1147,7 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                 outline: &table.borders,
                 cells,
                 height: 0.0,
+                floating: table.anchor.is_some(),
             }
         })
         .collect()
@@ -1136,7 +1163,11 @@ fn kept_height(rows: &[Row<'_>]) -> f64 {
             || row.is_exact()
             || row.cells.iter().any(Place::turned);
         if whole {
-            height += row.height;
+            height += if row.floating && !row.is_exact() {
+                row.own_height()
+            } else {
+                row.height
+            };
         } else {
             height += row
                 .cells
