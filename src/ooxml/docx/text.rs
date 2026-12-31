@@ -838,10 +838,12 @@ fn on_grid(width: f64, character: char, measure: &Measure, extra: (f64, f64)) ->
     if extra == (0.0, 0.0) || width <= 0.0 {
         return width;
     }
-    let ideograph =
-        matches!(character, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..);
-    let full = ideograph || (measure.fills_an_em(character) && !measure.is_proportional());
-    (width + if full { extra.0 } else { extra.1 }).max(0.0)
+    let extra = if measure.is_full_width(character) {
+        extra.0
+    } else {
+        extra.1
+    };
+    (width + extra).max(0.0)
 }
 
 /// The width of each character of a run on its line.

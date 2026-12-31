@@ -1104,7 +1104,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         self.end_run(story);
         if let Some(mut finished) = story.paragraph.take() {
             if self.settings.balances_widths {
-                finished.runs = Run::with_half_spaces(finished.runs);
+                finished.runs = Run::balanced(finished.runs);
             }
             let mut resolved = self.paragraph_style(story);
             let width = Run::character_width(&finished.runs);

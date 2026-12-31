@@ -211,6 +211,8 @@ pub(super) struct Look {
     pub(super) complex_size: Option<f64>,
     pub(super) complex_bold: Option<bool>,
     pub(super) complex_italic: Option<bool>,
+    /// What a full-width character has after it besides `spacing`.
+    pub(super) wide_spacing: f64,
     /// The spaces are half an em wide, whatever the font has.
     pub(super) half_spaces: bool,
 }
@@ -578,10 +580,14 @@ impl Run {
         }
     }
 
-    /// The runs of a paragraph with the spaces beside Japanese, Chinese or
-    /// Korean text half an em wide, as `balanceSingleByteDoubleByteWidth` has
-    /// them.
-    pub(super) fn with_half_spaces(runs: Vec<Self>) -> Vec<Self> {
+    /// The runs of a paragraph as `balanceSingleByteDoubleByteWidth` has them:
+    /// the spaces at its start and beside Japanese, Chinese or Korean text are
+    /// half an em wide, and `<w:spacing>` counts twice for full-width
+    /// characters.
+    pub(super) fn balanced(mut runs: Vec<Self>) -> Vec<Self> {
+        for run in &mut runs {
+            run.look.wide_spacing = run.look.spacing.unwrap_or(0.0);
+        }
         let characters = runs
             .iter()
             .flat_map(|run| run.text.chars())
@@ -595,7 +601,8 @@ impl Run {
                     .and_then(|index| characters.get(index))
                     .is_some_and(|character| is_cjk(*character) && !is_private(*character))
             };
-            if spaces[0] == ' ' && (beside(start.checked_sub(1)) || beside(Some(end))) {
+            let before = start.checked_sub(1);
+            if spaces[0] == ' ' && (before.is_none() || beside(before) || beside(Some(end))) {
                 wide[start..end].fill(true);
             }
             start = end;
@@ -749,7 +756,7 @@ impl Run {
     pub(super) fn character_width(runs: &[Self]) -> Option<f64> {
         let first = runs.iter().position(|run| !run.text.is_empty())?;
         let run = &runs[first];
-        let spacing = run.look.spacing.unwrap_or(0.0);
+        let spacing = run.look.spacing.unwrap_or(0.0) + run.look.wide_spacing;
         let width = run.font_size * run.look.scale.unwrap_or(1.0);
         let Some((target, _)) = &run.look.fit else {
             return Some(width + spacing);
@@ -760,9 +767,11 @@ impl Run {
             .iter()
             .take_while(|next| next.look.fit == run.look.fit)
         {
-            let characters = run.text.chars().map(|_| 1.0).sum::<f64>();
-            natural += run.measure().text(&run.text) - run.look.spacing.unwrap_or(0.0) * characters;
-            count += characters;
+            let measure = run.measure();
+            for character in run.text.chars() {
+                natural += measure.natural(character);
+                count += 1.0;
+            }
         }
         Some(if *target > natural && count > 1.0 {
             width + (target - natural) / (count - 1.0)
@@ -780,6 +789,7 @@ impl Run {
             size: self.font_size,
             scale: self.look.scale.unwrap_or(1.0),
             spacing: self.look.spacing.unwrap_or(0.0),
+            wide_spacing: self.look.wide_spacing,
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
             kerned: (self.look.kerning)
                 .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
@@ -888,13 +898,15 @@ pub(super) struct Measure {
     size: f64,
     scale: f64,
     spacing: f64,
+    wide_spacing: f64,
     prefers_east_asian: bool,
     kerned: bool,
     half_spaces: bool,
 }
 
 impl Measure {
-    pub(super) fn advance(&self, character: char) -> f64 {
+    /// The width of a character without the spacing after it.
+    fn natural(&self, character: char) -> f64 {
         let share = if character == ' ' && self.half_spaces {
             0.5
         } else if is_shared_mark(character) || is_shared_symbol(character) {
@@ -902,12 +914,29 @@ impl Measure {
         } else {
             self.metrics.advance(character)
         };
-        let natural = self.size * share * self.scale;
+        self.size * share * self.scale
+    }
+
+    pub(super) fn advance(&self, character: char) -> f64 {
+        let natural = self.natural(character);
         if natural <= 0.0 {
-            0.0
-        } else {
-            (natural + self.spacing).max(0.0)
+            return 0.0;
         }
+        let more = if self.wide_spacing != 0.0 && self.is_full_width(character) {
+            self.wide_spacing
+        } else {
+            0.0
+        };
+        (natural + self.spacing + more).max(0.0)
+    }
+
+    /// Whether the character fills an em, as kanji do and, in a font that is
+    /// not proportional, kana.
+    pub(super) fn is_full_width(&self, character: char) -> bool {
+        let ideograph =
+            matches!(character, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..);
+        let em = self.size * self.scale;
+        ideograph || (!self.metrics.is_proportional() && self.natural(character) > 0.99 * em)
     }
 
     /// What kerning adds between two characters.
@@ -926,14 +955,6 @@ impl Measure {
     /// Whether another font would set the text at another width.
     pub(super) fn is_particular(&self) -> bool {
         self.metrics.is_proportional() || (self.scale - 1.0).abs() > 1e-6
-    }
-
-    pub(super) fn is_proportional(&self) -> bool {
-        self.metrics.is_proportional()
-    }
-
-    pub(super) fn fills_an_em(&self, character: char) -> bool {
-        self.advance(character) > 0.99 * self.size
     }
 
     pub(super) fn is_spaced(&self) -> bool {
