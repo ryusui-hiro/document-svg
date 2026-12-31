@@ -85,6 +85,9 @@ pub(super) struct LineRoom<'a> {
     pub(super) narrows: bool,
     /// Its full-width punctuation may, to take one more character.
     pub(super) squeezes: bool,
+    /// Up to Word 2010, text goes on past the right margin behind a tab that
+    /// stops there.
+    pub(super) passes: bool,
 }
 
 impl LineRoom<'_> {
@@ -97,6 +100,7 @@ impl LineRoom<'_> {
             hangs: false,
             narrows: false,
             squeezes: false,
+            passes: false,
         }
     }
 }
@@ -499,6 +503,16 @@ impl Glyphs {
                     hanging,
                     step,
                 );
+                if room.passes
+                    && kind == TabKind::Left
+                    && stop > room.margin + 0.01
+                    && stops
+                        .iter()
+                        .any(|own| own.kind == kind && own.position == stop)
+                {
+                    let stop = stop - room.start;
+                    return (stop - cursor, Some(stop + following()));
+                }
                 (stop - room.start, kind)
             }
         };
@@ -1438,6 +1452,7 @@ pub(super) fn line_room<'a>(
         )),
         hangs: style.justified.is_some(),
         squeezes: settings.squeezes_punctuation(style.justified),
+        passes: settings.compatibility_mode < 15,
         narrows: (settings.compatibility_mode >= 15
             && style.justified == Some(Justified::AllButLast))
             || (settings.compresses_spaces() && style.justified != Some(Justified::All)),

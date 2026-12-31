@@ -287,7 +287,7 @@ impl Layout<'_> {
             let mut pushed = self.region.breaks
                 && !self.at_page_top()
                 && kept <= self.page_room()
-                && self.y + kept > self.bottom() + 0.05;
+                && self.y + kept > self.bottom() + 0.01;
             loop {
                 let mut notes = 0.0;
                 if self.region.breaks {
@@ -296,7 +296,7 @@ impl Layout<'_> {
                     }
                 }
                 let room = self.bottom() - self.y - notes;
-                if height <= room + 0.05 && !pushed {
+                if height <= room + 0.01 && !pushed {
                     break;
                 }
                 let place = &rows[index];
