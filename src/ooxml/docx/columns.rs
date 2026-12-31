@@ -152,8 +152,8 @@ impl Layout<'_> {
             if let Some((least, most)) = self.cell_widths(table, spot, &columns, settled) {
                 spread_text(
                     &mut columns[spot.column..spot.column + spot.span],
-                    least,
-                    most,
+                    (least, most),
+                    given,
                 );
             }
         }
@@ -415,10 +415,11 @@ fn widen_wishes(columns: &mut [Column], spot: &Spot<'_>, grid: Option<&[f64]>, g
 
 /// Makes room in the columns of a cell over several of them for its words and
 /// its lines.
-fn spread_text(within: &mut [Column], least: f64, most: f64) {
+fn spread_text(within: &mut [Column], (least, most): (f64, f64), given: Option<f64>) {
     let size = |column: &Column| {
-        match column.wish {
-            Wish::Points(width) => width.max(column.least),
+        match (column.wish, given) {
+            (Wish::Points(width), _) => width.max(column.least),
+            (Wish::Share(share), Some(given)) => (share * given).max(column.least),
             _ => column.most.max(column.least),
         }
         .max(0.01)

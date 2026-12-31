@@ -312,6 +312,13 @@ impl Layout<'_> {
                     && !place.is_exact()
                     && (!place.row.whole || height > self.page_room())
                     && place.cells.iter().all(|cell| !cell.turned());
+                // The line under the part on this page stands on it too.
+                let line = place
+                    .cells
+                    .iter()
+                    .filter_map(|cell| cell.edges[2].as_ref())
+                    .map(BorderLine::extent)
+                    .fold(0.0, f64::max);
                 let fits = splits
                     && room > LEAST_ROW
                     // The height that a row asks for has to be there.
@@ -319,14 +326,14 @@ impl Layout<'_> {
                     && place.cells.iter().zip(&texts).all(|(cell, text)| {
                         text.is_empty()
                             || cell.rows == 0
-                            || text.first_height() + cell.padding() <= room
+                            || text.first_height() + cell.padding() + line <= room
                     });
                 if fits {
                     let mut above = Vec::with_capacity(texts.len());
                     let mut below = Vec::with_capacity(texts.len());
                     let mut rest = 0.0f64;
                     for (cell, text) in place.cells.iter().zip(texts) {
-                        let (first, second) = text.split(room - cell.padding());
+                        let (first, second) = text.split(room - cell.padding() - line);
                         if let Some(second) = &second
                             && cell.rows == 1
                         {

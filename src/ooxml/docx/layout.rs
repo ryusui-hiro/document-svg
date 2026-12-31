@@ -1878,11 +1878,12 @@ impl Layout<'_> {
             }
             let reach = run.reach(run.fonts.draws_east_asian(character), stands);
             let rise = run.ruby.as_ref().map_or(0.0, |ruby| ruby.rise());
+            // A number makes its line taller above the text alone.
             if !run.is_number {
                 text = text.max(reach.0).max(rise);
+                below = below.max(reach.1);
             }
             above = above.max(reach.0).max(rise);
-            below = below.max(reach.1);
         }
         if above > 0.0 && text <= 0.0 {
             // Behind a number alone stands the paragraph's mark.
