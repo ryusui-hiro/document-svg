@@ -943,6 +943,8 @@ pub(super) struct DocumentModel {
     pub(super) stories: HashMap<String, Vec<Block>>,
     /// The number of a line in the margin, as the styles have it.
     pub(super) line_number: Run,
+    /// Some field shows how many pages there are.
+    pub(super) counts_pages: bool,
     pub(super) warnings: Vec<String>,
 }
 

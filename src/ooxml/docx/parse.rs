@@ -24,8 +24,8 @@ use super::styles::{
 };
 use super::vml::ShapeTypes;
 use super::{
-    CENTER_TAB, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER, RIGHT_TAB,
-    TWIPS_PER_POINT, toggle_value,
+    CENTER_TAB, COUNT_FIELD_END, COUNT_FIELD_START, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER,
+    PAGE_FIELD_MARKER, RIGHT_TAB, TWIPS_PER_POINT, toggle_value,
 };
 use super::{MAX_PAGE_POINTS, Settings};
 use crate::error::{Error, Result};
@@ -54,6 +54,8 @@ pub(super) struct Parser<'a, R: Read + Seek> {
     pub(super) text_box_depth: usize,
     /// Counts the drawings of the whole document, for their ids.
     pub(super) drawing_counter: &'a mut usize,
+    /// Some field shows how many pages there are.
+    pub(super) counts_pages: &'a mut bool,
     /// In a header or a footer: the styles whose text its fields show.
     pub(super) referenced_styles: Option<Vec<String>>,
     pub(super) warnings: Vec<String>,
@@ -100,7 +102,7 @@ struct Story {
     simple_style_field: Option<StyleField>,
     /// A PAGE field's number is placed in the first run of its cached result,
     /// so it takes that run's formatting rather than the field code's.
-    page_field_pending: bool,
+    page_field_pending: Option<String>,
     page: PageSetup,
     section_stories: StoryReferences,
     section_after_paragraph: Option<(PageSetup, StoryReferences)>,
@@ -148,6 +150,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             section_ranges: story.sections,
             stories: HashMap::new(),
             line_number: Run::default(),
+            counts_pages: false,
             referenced_styles: HashSet::new(),
             warnings: std::mem::take(&mut self.warnings),
         })
@@ -616,9 +619,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             "fldChar" => self.field_character(start, story),
             "fldSimple" => {
                 let instruction = attribute(start, b"instr").unwrap_or_default();
-                if instruction.split_whitespace().any(|item| item == "PAGE") {
+                if let Some(number) = page_field(&instruction) {
                     story.simple_page_field = true;
-                    story.page_field_pending = true;
+                    story.page_field_pending = Some(number);
                 }
                 story.simple_style_field = self.style_field(&instruction);
             }
@@ -775,6 +778,11 @@ impl<R: Read + Seek> Parser<'_, R> {
             .push(marker);
     }
 
+    fn push_page_field(&mut self, number: &str, story: &mut Story) {
+        self.open_run(story).text.push_str(number);
+        *self.counts_pages |= number.contains(COUNT_FIELD_START);
+    }
+
     fn style_field(&self, instruction: &str) -> Option<StyleField> {
         self.referenced_styles.as_ref()?;
         StyleField::read(instruction, |name| self.styles.id_of(name))
@@ -809,7 +817,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 } else {
                     fields.open.push(ComplexField::default());
                 }
-                story.page_field_pending = false;
+                story.page_field_pending = None;
             }
             Some("separate") => {
                 if fields.overflow > 0 {
@@ -819,9 +827,9 @@ impl<R: Read + Seek> Parser<'_, R> {
                 // carries the formatting Word shows; see the end of `t`.
                 if let Some(field) = fields.open.last_mut() {
                     field.style = self.style_field(&field.instruction);
-                    field.page = is_page_field(&field.instruction);
                     field.separated = true;
-                    story.page_field_pending = field.page;
+                    story.page_field_pending = page_field(&field.instruction);
+                    field.page = story.page_field_pending.is_some();
                 }
             }
             Some("end") => {
@@ -846,10 +854,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let page = if field.separated {
                     pending
                 } else {
-                    is_page_field(&field.instruction)
+                    page_field(&field.instruction)
                 };
-                if page && !fields.hides_text() {
-                    self.open_run(story).text.push(PAGE_FIELD_MARKER);
+                if let Some(number) = page
+                    && !fields.hides_text()
+                {
+                    self.push_page_field(&number, story);
                 }
             }
             _ => {}
@@ -886,15 +896,15 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
                 if !(story.simple_page_field || story.fields.hides_text()) {
                     self.open_run(story).text.push_str(&text);
-                } else if std::mem::take(&mut story.page_field_pending) {
-                    self.open_run(story).text.push(PAGE_FIELD_MARKER);
+                } else if let Some(number) = story.page_field_pending.take() {
+                    self.push_page_field(&number, story);
                 }
             }
             "fldSimple" => {
                 // A simple field with no cached result still shows its
                 // number, in the paragraph's formatting.
-                if std::mem::take(&mut story.page_field_pending) {
-                    self.open_run(story).text.push(PAGE_FIELD_MARKER);
+                if let Some(number) = story.page_field_pending.take() {
+                    self.push_page_field(&number, story);
                     if !story.stack.iter().any(|item| item == "r") {
                         self.end_run(story);
                     }
@@ -1102,6 +1112,10 @@ impl<R: Read + Seek> Parser<'_, R> {
             finished.hidden = mark.hidden || story.fields.hides_text();
             if finished.hidden {
                 finished.joins = Some(Join::Hidden);
+                if finished.runs.iter().all(|run| run.hidden) {
+                    // Nothing is left of a paragraph that is hidden whole.
+                    finished.runs.clear();
+                }
             }
             mark.settle(self.theme);
             finished.mark = mark;
@@ -1650,9 +1664,40 @@ impl FieldStack {
     }
 }
 
-fn is_page_field(instruction: &str) -> bool {
-    instruction
-        .split_whitespace()
-        .next()
-        .is_some_and(|name| name.eq_ignore_ascii_case("PAGE"))
+/// The mark in the text for a field that counts pages.
+fn page_field(instruction: &str) -> Option<String> {
+    let mut words = instruction.split_whitespace();
+    let kind = match words.next()?.to_ascii_uppercase().as_str() {
+        "PAGE" => 'P',
+        "NUMPAGES" => 'N',
+        "SECTIONPAGES" => 'S',
+        _ => return None,
+    };
+    let mut format = "";
+    while let Some(word) = words.next() {
+        let Some(name) = word.strip_prefix("\\*") else {
+            continue;
+        };
+        let name = if name.is_empty() {
+            words.next().unwrap_or_default()
+        } else {
+            name
+        };
+        let capital = name.starts_with(|letter: char| letter.is_ascii_uppercase());
+        format = match (name.to_ascii_lowercase().as_str(), capital) {
+            ("arabic", _) => "decimal",
+            ("roman", false) => "lowerRoman",
+            ("roman", true) => "upperRoman",
+            ("alphabetic", false) => "lowerLetter",
+            ("alphabetic", true) => "upperLetter",
+            ("ordinal", _) => "ordinal",
+            ("arabicdash", _) => "numberInDash",
+            _ => format,
+        };
+    }
+    Some(if kind == 'P' && format.is_empty() {
+        PAGE_FIELD_MARKER.to_string()
+    } else {
+        format!("{COUNT_FIELD_START}{kind}{format}{COUNT_FIELD_END}")
+    })
 }

@@ -1,7 +1,7 @@
 //! Word styles (`styles.xml`), the paragraph and run properties they carry,
 //! tab stops and frames, and list numbering (`numbering.xml`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -49,6 +49,8 @@ pub(super) struct ParagraphStyle {
     pub(super) tabs: Vec<TabStop>,
     /// `<w:framePr>`: the paragraph sits in a frame at its own place.
     pub(super) frame: Option<Frame>,
+    /// What `<w:framePr>` says, in the styles and then in the paragraph.
+    frame_names: BTreeMap<&'static str, String>,
     /// `<w:vanish>`: hidden text, which Word does not print.
     pub(super) hidden: Option<bool>,
     /// `<w:caps>`: lower-case letters print as capitals.
@@ -192,6 +194,55 @@ pub(super) struct Frame {
     pub(super) drop_cap: Option<f64>,
 }
 
+impl Frame {
+    const NAMES: [&'static str; 14] = [
+        "x", "y", "w", "h", "hRule", "hAnchor", "vAnchor", "xAlign", "yAlign", "wrap", "hSpace",
+        "vSpace", "dropCap", "lines",
+    ];
+
+    /// Reads the attributes of a `<w:framePr>`.
+    fn read(names: &BTreeMap<&'static str, String>) -> Option<Self> {
+        let value = |name: &str| names.get(name).map(String::as_str);
+        let twips = |name: &str| {
+            value(name)
+                .and_then(|value| value.parse::<f64>().ok())
+                .filter(|value| value.is_finite())
+                .map_or(0.0, |value| value / TWIPS_PER_POINT)
+        };
+        let frame = Self {
+            x: twips("x"),
+            y: twips("y"),
+            width: twips("w"),
+            height: match value("hRule") {
+                _ if twips("h") <= 0.0 => None,
+                Some("exact") => Some((twips("h"), true)),
+                Some("atLeast") => Some((twips("h"), false)),
+                _ => None,
+            },
+            horizontal: value("hAnchor").unwrap_or("text").into(),
+            vertical: value("vAnchor").unwrap_or("text").into(),
+            horizontal_align: value("xAlign").map(str::to_owned),
+            vertical_align: value("yAlign")
+                .filter(|value| *value != "inline")
+                .map(str::to_owned),
+            wrap: (value("wrap") != Some("notBeside")).then(|| (twips("hSpace"), twips("vSpace"))),
+            drop_cap: matches!(value("dropCap"), Some("drop" | "margin"))
+                .then(|| parse_i64(value("lines").map(str::to_owned), 1).clamp(1, 10) as f64),
+        };
+        // Pages writes one that names no place and no size into the
+        // defaults of its documents.
+        let names_nothing = frame.x == 0.0
+            && frame.y == 0.0
+            && frame.width == 0.0
+            && frame.height.is_none()
+            && frame.drop_cap.is_none()
+            && value("wrap").is_none()
+            && matches!(frame.horizontal_align.as_deref(), None | Some("left"))
+            && frame.vertical_align.is_none();
+        (!names_nothing).then_some(frame)
+    }
+}
+
 /// One `<w:tab>` inside `<w:tabs>`.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct TabStop {
@@ -273,7 +324,9 @@ impl ParagraphStyle {
         inherit!(automatic_before);
         inherit!(automatic_after);
         inherit!(line_spacing);
-        inherit!(frame);
+        if !other.frame_names.is_empty() {
+            self.set_frame(other.frame_names.clone());
+        }
         inherit!(hidden);
         inherit!(caps);
         inherit!(bidi);
@@ -328,6 +381,19 @@ impl ParagraphStyle {
         }
         self.tabs
             .sort_by(|left, right| left.position.total_cmp(&right.position));
+    }
+
+    /// Takes over what a `<w:framePr>` says; the rest stays as the styles
+    /// have it. A place and an alignment replace each other.
+    fn set_frame(&mut self, names: BTreeMap<&'static str, String>) {
+        for [place, align] in [["x", "xAlign"], ["y", "yAlign"]] {
+            if names.contains_key(place) || names.contains_key(align) {
+                self.frame_names.remove(place);
+                self.frame_names.remove(align);
+            }
+        }
+        self.frame_names.extend(names);
+        self.frame = Frame::read(&self.frame_names);
     }
 
     /// Whether the paragraph has shading or borders of its own to draw.
@@ -1462,45 +1528,11 @@ pub(super) fn apply_style_property(
                 attribute(start, b"val").and_then(|value| TextFlow::from_value(&value));
         }
         "framePr" => {
-            let twips = |key: &[u8]| {
-                attribute(start, key)
-                    .and_then(|value| value.parse::<f64>().ok())
-                    .filter(|value| value.is_finite())
-                    .map_or(0.0, |value| value / TWIPS_PER_POINT)
-            };
-            let frame = Frame {
-                x: twips(b"x"),
-                y: twips(b"y"),
-                width: twips(b"w"),
-                height: match attribute(start, b"hRule").as_deref() {
-                    _ if twips(b"h") <= 0.0 => None,
-                    Some("exact") => Some((twips(b"h"), true)),
-                    Some("atLeast") => Some((twips(b"h"), false)),
-                    _ => None,
-                },
-                horizontal: attribute(start, b"hAnchor").unwrap_or_else(|| "text".into()),
-                vertical: attribute(start, b"vAnchor").unwrap_or_else(|| "text".into()),
-                horizontal_align: attribute(start, b"xAlign"),
-                vertical_align: attribute(start, b"yAlign").filter(|value| value != "inline"),
-                wrap: (attribute(start, b"wrap").as_deref() != Some("notBeside"))
-                    .then(|| (twips(b"hSpace"), twips(b"vSpace"))),
-                drop_cap: matches!(
-                    attribute(start, b"dropCap").as_deref(),
-                    Some("drop" | "margin")
-                )
-                .then(|| parse_i64(attribute(start, b"lines"), 1).clamp(1, 10) as f64),
-            };
-            // Pages writes one that names no place and no size into the
-            // defaults of its documents.
-            let names_nothing = frame.x == 0.0
-                && frame.y == 0.0
-                && frame.width == 0.0
-                && frame.height.is_none()
-                && frame.drop_cap.is_none()
-                && attribute(start, b"wrap").is_none()
-                && matches!(frame.horizontal_align.as_deref(), None | Some("left"))
-                && frame.vertical_align.is_none();
-            style.frame = (!names_nothing).then_some(frame);
+            let names = Frame::NAMES
+                .iter()
+                .filter_map(|name| Some((*name, attribute(start, name.as_bytes())?)))
+                .collect();
+            style.set_frame(names);
         }
         "numId" if stack.last().is_some_and(|item| item == "numPr") => {
             style.numbering_id = attribute(start, b"val");

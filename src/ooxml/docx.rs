@@ -38,6 +38,10 @@ const MAX_PAGE_POINTS: f64 = 14_400.0;
 /// Characters of a paragraph's text that stand for something else. XML has no
 /// such control characters, and the parser takes them out of the text.
 const PAGE_FIELD_MARKER: char = '\u{4}';
+/// A field that counts pages: `P`, `N` or `S` for `PAGE`, `NUMPAGES` or
+/// `SECTIONPAGES`, and the format its `\*` switch asks for.
+const COUNT_FIELD_START: char = '\u{19}';
+const COUNT_FIELD_END: char = '\u{1a}';
 /// A `STYLEREF` field: its style, and the text that Word left in the file.
 const STYLE_FIELD_START: char = '\u{12}';
 const STYLE_FIELD_PART: char = '\u{13}';
@@ -80,6 +84,8 @@ struct Document<'a, R: Read + Seek> {
     settings: &'a Settings,
     max_events: usize,
     drawings: usize,
+    /// Some field shows how many pages there are.
+    counts_pages: bool,
 }
 
 impl<R: Read + Seek> Document<'_, R> {
@@ -104,6 +110,7 @@ impl<R: Read + Seek> Document<'_, R> {
             shape_types: Default::default(),
             text_box_depth: 0,
             drawing_counter: &mut self.drawings,
+            counts_pages: &mut self.counts_pages,
             referenced_styles: None,
             character_space: 0.0,
             warnings: Vec::new(),
@@ -171,6 +178,7 @@ fn convert_package<R: Read + Seek>(
         settings: &settings,
         max_events,
         drawings: 0,
+        counts_pages: false,
     };
     let (mut document, _) = reading.part(document_part, &document_xml, |parser, xml| {
         parser.document(xml)
@@ -223,8 +231,9 @@ fn convert_package<R: Read + Seek>(
         document.stories.insert(story_id, blocks);
     }
     document.line_number = run::Run::line_number(&styles);
+    document.counts_pages = reading.counts_pages;
     render_document(
-        document,
+        &document,
         &numbering,
         &notes,
         &settings,

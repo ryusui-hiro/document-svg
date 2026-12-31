@@ -20,8 +20,8 @@ use super::text::{
     text_runs,
 };
 use super::{
-    MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER,
-    STYLE_FIELD_START, Settings, deduplicate, fmt,
+    COUNT_FIELD_END, COUNT_FIELD_START, MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START,
+    NOTE_NUMBER, PAGE_FIELD_MARKER, STYLE_FIELD_START, Settings, deduplicate, fmt,
 };
 use crate::convert::PageConsumer;
 use crate::error::{Error, Result};
@@ -332,6 +332,11 @@ pub(super) struct Layout<'a> {
     /// What `STYLEREF` fields in headers and footers show.
     style_texts: StyleTexts,
     warnings: Vec<String>,
+    /// What `NUMPAGES` and `SECTIONPAGES` show, and the count for the next time.
+    totals: PageCounts,
+    counts: PageCounts,
+    /// The sections that the page has something of.
+    page_sections: Vec<usize>,
     node_counter: usize,
     numbering_counters: NumberingCounters,
     /// The notes at the foot of this page.
@@ -374,16 +379,56 @@ pub(super) struct Counters {
 /// Text boxes in tables in text boxes, and so on.
 const MAX_REGION_DEPTH: usize = 24;
 
+/// How many pages the document has, and how many each of its sections.
+#[derive(Clone, Debug, Default)]
+struct PageCounts {
+    all: usize,
+    sections: Vec<usize>,
+}
+
+/// Takes the pages of a document that is laid out to count them.
+struct NoPages;
+
+impl PageConsumer for NoPages {
+    fn consume(&mut self, _: Page) -> Result<()> {
+        Ok(())
+    }
+}
+
 pub(super) fn render_document(
-    document: DocumentModel,
+    document: &DocumentModel,
     numbering: &Numbering,
     notes: &Notes,
     settings: &Settings,
     sink: &mut dyn PageConsumer,
     max_pages: usize,
 ) -> Result<Vec<String>> {
+    let render = |totals: PageCounts, sink: &mut dyn PageConsumer| {
+        lay_out(
+            document, numbering, notes, settings, sink, max_pages, totals,
+        )
+    };
+    let mut totals = PageCounts::default();
+    if document.counts_pages {
+        // What cannot be laid out fails once more below, with its pages.
+        totals = render(PageCounts::default(), &mut NoPages)
+            .map(|(_, counts)| counts)
+            .unwrap_or_default();
+    }
+    render(totals, sink).map(|(warnings, _)| warnings)
+}
+
+fn lay_out(
+    document: &DocumentModel,
+    numbering: &Numbering,
+    notes: &Notes,
+    settings: &Settings,
+    sink: &mut dyn PageConsumer,
+    max_pages: usize,
+    totals: PageCounts,
+) -> Result<(Vec<String>, PageCounts)> {
     let Some(first) = document.section_ranges.first() else {
-        return Ok(document.warnings);
+        return Ok((document.warnings.clone(), PageCounts::default()));
     };
     let setup = first.setup.flow();
     let mut layout = Layout {
@@ -419,8 +464,11 @@ pub(super) fn render_document(
         story_nodes: 0,
         story_parts: [0; 3],
         used: false,
-        style_texts: StyleTexts::new(document.referenced_styles),
-        warnings: document.warnings,
+        style_texts: StyleTexts::new(document.referenced_styles.clone()),
+        warnings: document.warnings.clone(),
+        totals,
+        counts: PageCounts::default(),
+        page_sections: vec![0],
         node_counter: 0,
         numbering_counters: NumberingCounters::default(),
         page_notes: Vec::new(),
@@ -440,7 +488,7 @@ pub(super) fn render_document(
         depth: 0,
         pages_emitted: 0,
         goes_on: false,
-        line_number: document.line_number,
+        line_number: document.line_number.clone(),
         line_count: first.setup.line_numbers.map_or(0, |numbers| numbers.start),
         drawn_row: None,
         setup,
@@ -450,7 +498,7 @@ pub(super) fn render_document(
     let mut block_start = 0usize;
     for (index, section) in document.section_ranges.iter().enumerate() {
         if index > 0 {
-            layout.switch_section(&section.setup, &section.stories)?;
+            layout.switch_section(index, &section.setup, &section.stories)?;
         }
         let block_end = section
             .end_block
@@ -478,7 +526,7 @@ pub(super) fn render_document(
     }
     layout.add_endnotes()?;
     layout.finish_document()?;
-    Ok(deduplicate(layout.warnings))
+    Ok((deduplicate(layout.warnings), layout.counts))
 }
 
 impl Layout<'_> {
@@ -823,16 +871,77 @@ impl Layout<'_> {
         self.column_bottom.min(self.body.1 - notes)
     }
 
-    /// The number of the page, or of the one `ahead` pages after it.
-    fn page_label(&self, ahead: usize) -> String {
-        let number = isize::try_from(self.page.number + ahead)
+    fn page_value(&self, ahead: usize) -> usize {
+        isize::try_from(self.page.number + ahead)
             .unwrap_or(isize::MAX)
             .saturating_add(self.page_offset)
             .max(0)
-            .unsigned_abs();
+            .unsigned_abs()
+    }
+
+    /// The number of the page, or of the one `ahead` pages after it.
+    fn page_label(&self, ahead: usize) -> String {
+        let number = self.page_value(ahead);
         match &self.physical.number_format {
             Some(format) => format_list_number(number, format),
             None => number.to_string(),
+        }
+    }
+
+    fn count_page(&mut self) {
+        self.counts.all += 1;
+        for section in &self.page_sections {
+            if self.counts.sections.len() <= *section {
+                self.counts.sections.resize(section + 1, 0);
+            }
+            self.counts.sections[*section] += 1;
+        }
+        self.page_sections.drain(..self.page_sections.len() - 1);
+    }
+
+    /// The text with the numbers that its fields show.
+    fn page_numbers(&self, text: &str, ahead: &mut usize) -> String {
+        let mut output = String::with_capacity(text.len());
+        let mut characters = text.chars();
+        while let Some(character) = characters.next() {
+            match character {
+                PAGE_FIELD_MARKER => output.push_str(&self.page_label(*ahead)),
+                COUNT_FIELD_START => {
+                    let field = characters
+                        .by_ref()
+                        .take_while(|character| *character != COUNT_FIELD_END)
+                        .collect::<String>();
+                    output.push_str(&self.count_label(&field, *ahead));
+                }
+                _ => {
+                    // Text after a page break is on the next page.
+                    *ahead += usize::from(character == PAGE_BREAK && self.region.breaks);
+                    output.push(character);
+                }
+            }
+        }
+        output
+    }
+
+    /// What a field between [`COUNT_FIELD_START`] and [`COUNT_FIELD_END`]
+    /// shows.
+    fn count_label(&self, field: &str, ahead: usize) -> String {
+        let (kind, format) = field.split_at(field.len().min(1));
+        // A header belongs to the section that its page starts with.
+        let section = if self.region.kind.story().is_some() {
+            self.page_sections.first()
+        } else {
+            self.page_sections.last()
+        };
+        let number = match (kind, section) {
+            ("N", _) => self.totals.all,
+            ("S", Some(section)) => self.totals.sections.get(*section).copied().unwrap_or(0),
+            _ => self.page_value(ahead),
+        };
+        if format.is_empty() {
+            number.max(1).to_string()
+        } else {
+            format_list_number(number.max(1), format)
         }
     }
 
@@ -986,6 +1095,7 @@ impl Layout<'_> {
 
     fn switch_section(
         &mut self,
+        index: usize,
         setup: &PageSetup,
         story_references: &StoryReferences,
     ) -> Result<()> {
@@ -998,6 +1108,7 @@ impl Layout<'_> {
             setup.continuous && setup.same_paper(&self.physical) && !setup.vertical() && self.used;
         self.column_separators();
         if goes_on {
+            self.page_sections.push(index);
             self.y = self.deepest.max(self.y);
             self.physical = PageSetup {
                 // What is on the page already keeps its place.
@@ -1031,6 +1142,7 @@ impl Layout<'_> {
         if self.pages_emitted > 0 && odd == Some(last.rem_euclid(2) == 1) {
             self.blank_page()?;
         }
+        self.page_sections = vec![index];
         let page_number = self.page.number;
         self.setup = setup.flow();
         self.physical = setup.clone();
@@ -1083,6 +1195,7 @@ impl Layout<'_> {
 
     fn emit_page(&mut self, create_next: bool) -> Result<()> {
         self.within_limit()?;
+        self.count_page();
         self.refresh_stories()?;
         self.column_separators();
         self.add_page_notes();
@@ -3519,8 +3632,8 @@ impl Layout<'_> {
         let style = &paragraph.style;
         let mut runs = paragraph.runs.clone();
         for run in &mut runs {
-            if run.text.contains(PAGE_FIELD_MARKER) {
-                run.text = run.text.replace(PAGE_FIELD_MARKER, &self.page_label(0));
+            if run.text.contains([PAGE_FIELD_MARKER, COUNT_FIELD_START]) {
+                run.text = self.page_numbers(&run.text, &mut 0);
             }
         }
         let glyphs = self.glyphs(&runs, paragraph);
@@ -3614,18 +3727,11 @@ impl Layout<'_> {
             if source.text.contains(STYLE_FIELD_START) {
                 source.text = self.style_texts.fill(&source.text);
             }
-            if source.text.contains([PAGE_FIELD_MARKER, PAGE_BREAK]) {
-                let mut text = String::with_capacity(source.text.len());
-                for character in source.text.chars() {
-                    if character == PAGE_FIELD_MARKER {
-                        text.push_str(&self.page_label(ahead));
-                    } else {
-                        // Text after a page break is on the next page.
-                        ahead += usize::from(character == PAGE_BREAK && self.region.breaks);
-                        text.push(character);
-                    }
-                }
-                source.text = text;
+            if source
+                .text
+                .contains([PAGE_FIELD_MARKER, COUNT_FIELD_START, PAGE_BREAK])
+            {
+                source.text = self.page_numbers(&source.text, &mut ahead);
             }
             if source.text.contains(NOTE_NUMBER) {
                 let number = std::mem::take(&mut self.current_note);
