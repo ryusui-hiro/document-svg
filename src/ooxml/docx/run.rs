@@ -24,7 +24,11 @@ const DEFAULT_FONTS: &str = "Calibri, Arial, 'Hiragino Sans', 'Yu Gothic', sans-
 /// or, as DrawingML writes it, by its place in the theme (`+mn-lt`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Fonts {
+    /// `w:ascii`: the font of the letters, digits and signs of ASCII.
     pub(super) latin: Option<String>,
+    /// `w:hAnsi`: that of the other Latin, Greek and Cyrillic ones, where it
+    /// is not the same.
+    pub(super) beyond_ascii: Option<String>,
     pub(super) east_asian: Option<String>,
     /// The font of Arabic, Hebrew and other scripts.
     pub(super) complex: Option<String>,
@@ -36,6 +40,11 @@ pub(super) struct Fonts {
 /// A length rounded as Word rounds the sizes that it works out itself.
 fn half_points(length: f64) -> f64 {
     (length * 2.0).round() / 2.0
+}
+
+/// The markers of this program, and the characters of symbol fonts.
+fn is_private(character: char) -> bool {
+    ('\u{e000}'..='\u{f8ff}').contains(&character)
 }
 
 /// Symbol, Wingdings and their like, which draw pictures for characters.
@@ -75,11 +84,10 @@ impl Fonts {
                 })
                 .filter(|name| !name.trim().is_empty())
         };
-        let latin = named(b"asciiTheme", b"ascii").or_else(|| named(b"hAnsiTheme", b"hAnsi"));
-        let east_asian = named(b"eastAsiaTheme", b"eastAsia");
         Self {
-            latin,
-            east_asian,
+            latin: named(b"asciiTheme", b"ascii"),
+            beyond_ascii: named(b"hAnsiTheme", b"hAnsi"),
+            east_asian: named(b"eastAsiaTheme", b"eastAsia"),
             complex: named(b"cstheme", b"cs"),
             prefers_east_asian: attribute(start, b"hint").map(|hint| hint == "eastAsia"),
         }
@@ -88,6 +96,9 @@ impl Fonts {
     pub(super) fn merge(&mut self, other: &Self) {
         if other.latin.is_some() {
             self.latin.clone_from(&other.latin);
+        }
+        if other.beyond_ascii.is_some() {
+            self.beyond_ascii.clone_from(&other.beyond_ascii);
         }
         if other.east_asian.is_some() {
             self.east_asian.clone_from(&other.east_asian);
@@ -120,7 +131,8 @@ impl Fonts {
             (!named.is_empty()).then(|| named.to_owned())
         };
         Self {
-            latin: name(&self.latin),
+            latin: name(&self.latin).or_else(|| name(&self.beyond_ascii)),
+            beyond_ascii: name(&self.beyond_ascii),
             east_asian: name(&self.east_asian),
             complex: name(&self.complex),
             prefers_east_asian: self.prefers_east_asian,
@@ -533,6 +545,7 @@ impl Run {
         if self.look.complex == Some(true) || is_complex(&self.text) {
             if self.fonts.complex.is_some() {
                 self.fonts.latin.clone_from(&self.fonts.complex);
+                self.fonts.beyond_ascii.clone_from(&self.fonts.complex);
             }
             if let Some(size) = self.look.complex_size {
                 self.font_size = size;
@@ -561,6 +574,38 @@ impl Run {
             self.baseline_shift += raised;
             self.raised = raised;
         }
+    }
+
+    /// The run in the pieces that one Latin font each draws, or the run alone.
+    pub(super) fn by_latin_font(self, theme: &Theme) -> Vec<Self> {
+        let fonts = self.fonts.settled(theme);
+        if fonts.beyond_ascii.is_none()
+            || fonts.beyond_ascii == fonts.latin
+            || self.text.is_ascii()
+            || self.note.is_some()
+            || self.look.complex == Some(true)
+            || is_complex(&self.text)
+        {
+            return vec![self];
+        }
+        let mut pieces = Vec::<(bool, String)>::new();
+        for character in self.text.chars() {
+            let beyond = character > '\u{a0}'
+                && !is_private(character)
+                && !fonts.draws_east_asian(character);
+            match pieces.last_mut() {
+                Some((last, text)) if *last == beyond => text.push(character),
+                _ => pieces.push((beyond, character.into())),
+            }
+        }
+        let piece = |(beyond, text): (bool, String)| {
+            let mut run = self.with_text(text);
+            if beyond {
+                run.fonts.latin.clone_from(&self.fonts.beyond_ascii);
+            }
+            run
+        };
+        pieces.into_iter().map(piece).collect()
     }
 
     /// The run in the pieces that small capitals set in two sizes, or the run

@@ -582,6 +582,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     let mut symbol = rest.clone();
                     self.end_run(story);
                     symbol.text = text;
+                    symbol.fonts.beyond_ascii = Some(font.clone());
                     symbol.fonts.latin = Some(font);
                     story.run = Some(symbol);
                     self.end_run(story);
@@ -1083,17 +1084,19 @@ impl<R: Read + Seek> Parser<'_, R> {
                 run.text
             );
         }
-        run.settle(self.theme);
-        if let Some((ruby, _)) = story
-            .ruby
-            .as_mut()
-            .filter(|_| story.stack.iter().any(|item| item == "rt"))
-        {
-            if !run.text.trim().is_empty() {
-                ruby.reading.push(run);
+        for mut run in run.by_latin_font(self.theme) {
+            run.settle(self.theme);
+            if let Some((ruby, _)) = story
+                .ruby
+                .as_mut()
+                .filter(|_| story.stack.iter().any(|item| item == "rt"))
+            {
+                if !run.text.trim().is_empty() {
+                    ruby.reading.push(run);
+                }
+            } else if let Some(paragraph) = story.paragraph.as_mut() {
+                paragraph.runs.extend(run.small_capitals());
             }
-        } else if let Some(paragraph) = story.paragraph.as_mut() {
-            paragraph.runs.extend(run.small_capitals());
         }
     }
 
