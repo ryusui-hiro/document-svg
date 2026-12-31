@@ -1914,7 +1914,17 @@ impl Layout<'_> {
             let (height, ascent) = run.line_height(false);
             (above, below) = (ascent, height - ascent);
             text = above;
-            if object > height && !matches!(spacing, LineSpacing::Exact(_)) {
+            let object = if object > 0.0 {
+                // It is no lower than the text that could stand there.
+                glyphs
+                    .heights(line)
+                    .filter(|(run, _)| run.object.is_some())
+                    .map(|(run, _)| run.line_height(false).0)
+                    .fold(object.max(height), f64::max)
+            } else {
+                object
+            };
+            if object > 0.0 && !matches!(spacing, LineSpacing::Exact(_)) {
                 // A picture with a line to itself is as high as the line. Up
                 // to Word 2010, only the mark at the end of the paragraph
                 // counts as text there.
