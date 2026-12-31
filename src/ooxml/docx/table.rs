@@ -323,6 +323,13 @@ impl Layout<'_> {
                 place.text.forget_notes();
             }
         }
+        if table.anchor.is_none()
+            && self.region.breaks
+            && let Some(first) = rows.first()
+        {
+            let from = self.region.left + left;
+            self.y = self.clear_of([from, self.y, from + total, self.y + first.height]);
+        }
         let mut carried = Carried::new();
         for index in 0..rows.len() {
             let mut texts = rows[index]

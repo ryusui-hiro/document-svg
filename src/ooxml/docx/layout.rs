@@ -3238,6 +3238,21 @@ impl Layout<'_> {
         }
     }
 
+    /// Where a table in the text starts that would stand over
+    /// `[left, top, right, bottom]`: below what the text goes round there.
+    pub(super) fn clear_of(&self, [left, top, right, bottom]: [f64; 4]) -> f64 {
+        let mut y = top;
+        while let Some(exclusion) = self.exclusions.iter().find(|other| {
+            other.left < right - 0.01
+                && other.right > left + 0.01
+                && other.top < bottom - top + y - 0.01
+                && other.bottom > y + 0.01
+        }) {
+            y = exclusion.bottom;
+        }
+        y
+    }
+
     /// How far down a table over `[left, top, right, bottom]` has to go to
     /// stand on no other floating table.
     pub(super) fn below_tables(&self, [left, top, right, bottom]: [f64; 4]) -> f64 {
