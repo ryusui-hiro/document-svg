@@ -222,6 +222,7 @@ impl Layout<'_> {
                     let top = self.column_top;
                     let [_, left, _, right] = anchor.distance;
                     self.exclude_table([x - left, top, x + width + right, self.y]);
+                    self.keeps_away(left, right);
                     self.y = top;
                 }
                 return Ok(true);
@@ -243,6 +244,9 @@ impl Layout<'_> {
             (x - left, x + width + right)
         };
         self.exclude_table([from, y - top, to, y + height + bottom]);
+        if anchor.wrap != Wrap::TopAndBottom {
+            self.keeps_away(left, right);
+        }
         Ok(true)
     }
 

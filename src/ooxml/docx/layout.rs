@@ -165,6 +165,9 @@ struct Exclusion {
     right: f64,
     bottom: f64,
     wrap: Wrap,
+    /// How much of its width at the left and the right only keeps the text
+    /// away.
+    away: (f64, f64),
     /// A floating table takes it.
     table: bool,
 }
@@ -3215,6 +3218,7 @@ impl Layout<'_> {
                 [x - left, y - top, x + size.0 + right, y + size.1 + bottom],
                 anchor.wrap,
             );
+            self.keeps_away(left, right);
         }
         Ok(())
     }
@@ -3226,8 +3230,16 @@ impl Layout<'_> {
             right,
             bottom,
             wrap,
+            away: (0.0, 0.0),
             table: false,
         });
+    }
+
+    /// How much of the last room kept free is only distance to the text.
+    pub(super) fn keeps_away(&mut self, left: f64, right: f64) {
+        if let Some(exclusion) = self.exclusions.last_mut() {
+            exclusion.away = (left, right);
+        }
     }
 
     /// The same for a floating table, which has text on both sides.
@@ -3243,8 +3255,8 @@ impl Layout<'_> {
     pub(super) fn clear_of(&self, [left, top, right, bottom]: [f64; 4]) -> f64 {
         let mut y = top;
         while let Some(exclusion) = self.exclusions.iter().find(|other| {
-            other.left < right - 0.01
-                && other.right > left + 0.01
+            other.left + other.away.0 < right - 0.01
+                && other.right - other.away.1 > left + 0.01
                 && other.top < bottom - top + y - 0.01
                 && other.bottom > y + 0.01
         }) {
