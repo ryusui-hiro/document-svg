@@ -229,12 +229,9 @@ impl Layout<'_> {
         let mut widths = (0.0f64, 0.0f64);
         for block in blocks {
             let (least, most) = match block {
-                // The indents of an empty paragraph ask for no room.
-                Block::Paragraph(paragraph)
-                    if paragraph.runs.is_empty() && paragraph.style.numbering_id.is_none() =>
-                {
-                    (0.0, 0.0)
-                }
+                // The indents of an empty paragraph ask for no room, not even
+                // where a number stands in front of it.
+                Block::Paragraph(paragraph) if paragraph.runs.is_empty() => (0.0, 0.0),
                 Block::Paragraph(paragraph) => (
                     self.widest_word(paragraph),
                     if lines {
