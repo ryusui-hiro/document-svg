@@ -989,6 +989,13 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
         TextAnchor::Middle => 0.5,
         TextAnchor::End => 1.0,
     };
+    // Spaces at its end do not move a line in the middle or at the right, nor
+    // one of right-to-left text, which ends at the left.
+    let ends = trailing_spaces(&runs)
+        * match place.start {
+            Some(_) => share,
+            None => share - 1.0,
+        };
     if !tabbed || (share > 0.0 && place.start.is_none()) {
         let runs = runs
             .into_iter()
@@ -1001,7 +1008,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             .collect::<Vec<_>>();
         let (before, after) = box_edges(&runs);
         return split_at_objects(LineSegment {
-            x: place.x + between_edges(place.anchor, before, after),
+            x: place.x + between_edges(place.anchor, before, after) + ends,
             anchor: place.anchor,
             runs,
             leader: None,
@@ -1090,7 +1097,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
         }
         cursor = end;
     }
-    let shift = (place.span.1 - cursor) * share;
+    let shift = (place.span.1 - cursor) * share + ends;
     for segment in &mut segments {
         segment.x += shift;
         if let Some((from, to, _, _)) = &mut segment.leader {
@@ -1099,6 +1106,28 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
         }
     }
     segments.into_iter().flat_map(split_at_objects).collect()
+}
+
+/// How wide the spaces are that a line with text ends in.
+fn trailing_spaces(runs: &[Run]) -> f64 {
+    let mut width = 0.0;
+    for run in runs.iter().rev() {
+        if run.object.is_some() || run.ruby.is_some() {
+            return width;
+        }
+        let characters = run
+            .text
+            .chars()
+            .rev()
+            .zip(character_widths(run).into_iter().rev());
+        for (character, space) in characters {
+            if character != ' ' {
+                return width;
+            }
+            width += space;
+        }
+    }
+    0.0
 }
 
 /// How wide the edges of the boxes are that the first and the last run of

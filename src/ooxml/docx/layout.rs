@@ -1705,6 +1705,38 @@ impl Layout<'_> {
             if paragraph.page_break_before {
                 return Ok(());
             }
+            if let Some(frame) = &paragraph.style.frame {
+                // The whole frame has to fit.
+                if frame.hangs_on_text() {
+                    let text = blocks[index..]
+                        .iter()
+                        .map_while(|block| match block {
+                            Block::Paragraph(next) if next.style.frame.as_ref() == Some(frame) => {
+                                Some(next)
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>();
+                    let mut tall = 0.0;
+                    for next in text {
+                        let style = &next.style;
+                        tall += style.space_before.unwrap_or(0.0)
+                            + style.space_after.unwrap_or(0.0)
+                            + self
+                                .line_heights(next)
+                                .iter()
+                                .map(|line| line.0)
+                                .sum::<f64>();
+                    }
+                    height += frame.y
+                        + match frame.height {
+                            Some((given, true)) => given,
+                            Some((given, false)) => tall.max(given),
+                            None => tall,
+                        };
+                }
+                continue;
+            }
             let mut lines = self.line_heights(paragraph);
             height += paragraph.style.space_before.unwrap_or(0.0);
             if index == kept {
@@ -3556,7 +3588,7 @@ impl Layout<'_> {
             "margin" => (setup.margin_left, setup.text_width()),
             _ => column,
         };
-        let vertical_span = match frame.vertical.as_str() {
+        let mut vertical_span = match frame.vertical.as_str() {
             "page" => (0.0, setup.height),
             "margin" => (
                 setup.margin_top,
@@ -3619,12 +3651,31 @@ impl Layout<'_> {
         let section_flow = std::mem::take(&mut self.physical.flow);
         let buffer = self.capture(region, |layout| layout.blocks(&plain));
         self.physical.flow = section_flow;
-        let buffer = buffer?;
-        let across = if flow.turned() && given <= 0.0 {
+        let mut buffer = buffer?;
+        let exact = matches!(frame.height, Some((_, true))) && !flow.turned();
+        let mut across = if exact {
+            given
+        } else if flow.turned() && given <= 0.0 {
             buffer.height
         } else {
             buffer.height.max(given)
         };
+        // A frame that hangs on the text and does not fit goes to the next
+        // page, where nothing stands above it.
+        if frame.hangs_on_text()
+            && !vertical
+            && !flow.turned()
+            && self.region.breaks
+            && !self.at_page_top()
+            && self.y + frame.y + across > self.bottom() + 0.05
+            && across <= self.page_room()
+        {
+            self.next_column()?;
+            vertical_span = (self.y, 0.0);
+            let before = first.style.space_before.unwrap_or(0.0).min(across);
+            across -= before;
+            buffer.shift(0.0, -before);
+        }
         let (width, height) = if flow.turned() {
             (if given > 0.0 { given } else { across }, along)
         } else {
@@ -3684,6 +3735,12 @@ impl Layout<'_> {
                 ],
                 frame.wrap,
             );
+            if frame.hangs_on_text() && frame.wrap == Wrap::TopAndBottom {
+                // It takes its part of a column like a line of text.
+                let below = std::mem::replace(&mut self.y, y + height);
+                self.mark(y);
+                self.y = below;
+            }
         }
         Ok(())
     }

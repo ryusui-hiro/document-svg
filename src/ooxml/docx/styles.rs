@@ -199,6 +199,11 @@ pub(super) struct Frame {
 }
 
 impl Frame {
+    /// Whether the frame has its place from the paragraph it stands before.
+    pub(super) fn hangs_on_text(&self) -> bool {
+        self.vertical == "text" && self.vertical_align.is_none() && self.drop_cap.is_none()
+    }
+
     const NAMES: [&'static str; 14] = [
         "x", "y", "w", "h", "hRule", "hAnchor", "vAnchor", "xAlign", "yAlign", "wrap", "hSpace",
         "vSpace", "dropCap", "lines",
