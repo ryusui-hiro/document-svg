@@ -107,7 +107,7 @@ Paragraphs are laid out onto pages using the document's page size, margins, styl
 - **Pictures and shapes** lie over one another in the order the document gives, and text flows around their frame. A header that shows a heading (`STYLEREF`) has the one of its page.
 - **Tables** get the widths of their columns as Word works them out each time it opens the file: from what the cells ask for, their longest words and the room, not from the widths that the file last had. Cells that stand apart (`tblCellSpacing`) have lines of their own.
 - **Ruby** stands over its text, **line numbers** in the margin, and a **horizontal line** on a line of its own.
-- **Footnotes, forms and page counts**: a long footnote goes on at the foot of the next page, the check boxes of a form are drawn ticked or empty, and a total such as "page 1 of 12" is the number of pages that docsvg made.
+- **Footnotes, forms and page counts**: a long footnote goes on at the foot of the next page, the check boxes of a form are drawn ticked or empty, and a total such as "page 1 of 12" is the number of pages that docsvg made. The total requires a bounded pagination check before output; if the count does not converge or exceeds the page limit, conversion fails rather than showing a guessed value. Ordinary and formatted PAGE fields do not need this preflight.
 - **Right-to-left languages**: Arabic and Hebrew have the font, size and weight the document gives for them. The first column of such a table stands at the right, and tab stops count from there.
 - **Not drawn**: content kept inside the file in another format (`altChunk`), which a warning names.
 
