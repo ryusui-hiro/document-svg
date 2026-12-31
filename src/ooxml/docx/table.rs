@@ -109,6 +109,19 @@ impl Row<'_> {
             })
     }
 
+    /// The least that a page has to have room for to hold a part of the row,
+    /// where that may be split.
+    fn least_part(&self, texts: &[Buffer]) -> Option<f64> {
+        let splits = !self.is_exact() && !self.row.whole;
+        let texts = self.cells.iter().zip(texts);
+        splits.then(|| {
+            texts
+                .filter(|(cell, text)| cell.rows > 0 && !text.is_empty())
+                .map(|(cell, text)| text.first_height() + cell.padding() + self.line_under())
+                .fold(self.least_height(), f64::max)
+        })
+    }
+
     fn is_exact(&self) -> bool {
         matches!(self.row.height, Some((_, true)))
     }
@@ -499,9 +512,11 @@ impl Layout<'_> {
                 moved = true;
             }
             let top = self.y;
+            let least = rows[index].least_part(&texts);
             self.draw_row(&rows, index, left, height, texts, &mut carried);
             self.y += height;
             self.mark(top);
+            self.needs(least);
             self.note_use();
         }
         // The text after a table starts under its bottom border.

@@ -137,18 +137,20 @@ fn a_paragraph_that_only_ends_a_section_takes_no_line() {
 }
 
 #[test]
-fn the_character_grid_widens_latin_letters_half_as_much_as_kanji() {
-    // In 4096ths of a point: two points for a kanji and one for a letter.
-    let start = |text: &str| {
-        let line = format!(
-            r#"<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
-        );
+fn the_character_grid_widens_letters_like_kanji_or_half_as_much() {
+    // In 4096ths of a point: two points for a kanji.
+    let start = |text: &str, more: &str| {
+        let line = formatted(r#"<w:jc w:val="right"/>"#, text);
         let grid = r#"<w:docGrid w:type="linesAndChars" w:linePitch="360" w:charSpace="8192"/>"#;
-        position(&pages_with(&line, grid, &[])[0], text).0
+        let settings = settings(15, more);
+        let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+        position(&pages_with(&line, grid, &extra)[0], text).0
     };
-    let (kanji, letters) = (start("漢字漢字"), start("abcd"));
-    assert!(close(kanji, 350.0 - 4.0 * 12.0), "{kanji}");
-    assert!(close(letters, 350.0 - 4.0 * 6.0), "{letters}");
+    for (more, letter) in [("", 7.0), (BALANCED, 6.0)] {
+        let (kanji, letters) = (start("漢字漢字", more), start("abcd", more));
+        assert!(close(kanji, 350.0 - 4.0 * 12.0), "{kanji}");
+        assert!(close(letters, 350.0 - 4.0 * letter), "{letters}");
+    }
 }
 
 #[test]
@@ -713,19 +715,24 @@ fn a_list_can_take_its_levels_from_a_list_style() {
         "<w:pPrDefault/>",
         r#"<w:style w:type="numbering" w:styleId="Clauses"><w:name w:val="Clauses"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>"#,
     );
-    let item = formatted(
-        r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr>"#,
-        "item",
-    );
+    let item = |number: u32| {
+        formatted(
+            &format!(r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{number}"/></w:numPr>"#),
+            "item",
+        )
+    };
     let pages = pages_with(
-        &item,
+        &(item(1) + &item(1) + &item(2)),
         "",
         &[
             ("word/styles.xml", styles.as_bytes()),
             ("word/numbering.xml", numbering),
         ],
     );
-    assert!(pages[0].contains("Clause 1"), "{}", pages[0]);
+    // It counts by itself.
+    let count = |text: &str| pages[0].matches(text).count();
+    assert_eq!((count("Clause 1"), count("Clause 2")), (2, 1));
+    assert_eq!(count("Clause 3"), 0);
 }
 
 #[test]
@@ -1672,7 +1679,7 @@ fn a_cell_that_keeps_its_line_is_as_wide_as_its_longest_word() {
 #[test]
 fn the_indents_of_an_empty_paragraph_ask_for_no_width() {
     let indented = format!(
-        r#"<w:tc><w:tcPr><w:tcW w:w="400" w:type="dxa"/></w:tcPr>{}<w:p><w:pPr><w:ind w:left="1000"/></w:pPr></w:p></w:tc>"#,
+        r#"<w:tc><w:tcPr><w:tcW w:w="400" w:type="dxa"/></w:tcPr>{}<w:p><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr><w:ind w:left="1000"/></w:pPr></w:p></w:tc>"#,
         paragraph("a")
     );
     let body = format!(
@@ -1780,4 +1787,259 @@ fn a_table_in_the_text_starts_below_what_floats_there() {
     assert!(close(beside.0, 150.0), "{beside:?}");
     // The shape ends 50 points below the margin.
     assert!((109.0..111.0).contains(&row.1), "{row:?}");
+}
+
+/// Narrow and wide characters are balanced, as Word sets Japanese files up.
+const BALANCED: &str = "<w:compat><w:balanceSingleByteDoubleByteWidth/></w:compat>";
+const COMPRESSED: &str = r#"<w:characterSpacingControl w:val="compressPunctuation"/>"#;
+
+/// The lines of text of a page in MS Mincho, `more` in the settings.
+fn mincho_lines(mode: u32, more: &str, section: &str, properties: &str, text: &str) -> Vec<String> {
+    let settings = settings(mode, more);
+    let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+    let svg = pages_with(&formatted(properties, text), section, &extra).remove(0);
+    svg.split("<text ")
+        .skip(1)
+        .map(|line| {
+            let line = line.split("</text>").next().unwrap();
+            line.split("</tspan>")
+                .filter_map(|piece| piece.rsplit('>').next())
+                .collect()
+        })
+        .collect()
+}
+
+const JUSTIFIED: &str = r#"<w:jc w:val="both"/>"#;
+
+#[test]
+fn a_justified_line_takes_room_from_dots_and_from_beside_letters() {
+    let (ten, nine) = ("あ".repeat(10), "あ".repeat(9));
+    let more = "ん".repeat(10);
+    // Five points over a line of 300: a letter of 5 and 30 kana.
+    let apart = format!(r#"<w:autoSpaceDE w:val="0"/>{JUSTIFIED}"#);
+    let dots = format!("a{ten}・{ten}・ああああああああ");
+    let lines = |properties: &str, text: &str| {
+        let text = text.to_owned() + &more;
+        mincho_lines(15, COMPRESSED, "", properties, &text)
+    };
+    assert_eq!(lines(&apart, &dots)[1], more);
+    let kana = dots.replace('・', "い");
+    assert_eq!(lines(&apart, &kana)[1], "あ".to_owned() + &more);
+    // Letters stand a quarter of an em off the kana, and half as far here.
+    let letters = format!("{nine}aa{nine}aaa{nine}");
+    assert_eq!(lines(JUSTIFIED, &letters)[1], more);
+    let not = r#"<w:characterSpacingControl w:val="doNotCompress"/>"#;
+    let loose = mincho_lines(15, not, "", JUSTIFIED, &(letters + &more));
+    assert_eq!(loose[1], "あ".to_owned() + &more);
+    // A full stop hangs out of a line that is set closer.
+    let stop = format!("a{ten}、{ten}、ああああああああ。");
+    assert_eq!(lines(&apart, &stop)[1], more);
+}
+
+#[test]
+fn characters_set_closer_by_the_file_leave_a_line_more_to_give() {
+    // Characters of 9 points, 299.5 points of room: the 34th is 6.5 over,
+    // and the line before it 2.5 short.
+    let text = "あ".repeat(10) + "、" + &"あ".repeat(10) + "、" + &"あ".repeat(10) + "、あ";
+    let line = |spacing: i32, right: u32, text: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr>{JUSTIFIED}<w:ind w:right="{right}"/></w:pPr><w:r><w:rPr><w:spacing w:val="{spacing}"/></w:rPr><w:t>{text}んんんんん</w:t></w:r></w:p>"#
+        );
+        let settings = settings(15, COMPRESSED);
+        let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+        pages_with(&body, "", &extra).remove(0)
+    };
+    let svg = line(-20, 10, &text);
+    assert!(svg.contains(">んんんんん<"), "{svg}");
+}
+
+#[test]
+fn small_kana_may_start_a_line_unless_the_file_is_strict() {
+    let line = |mark: &str, more: &str| {
+        let text = "あ".repeat(30) + mark + "ん";
+        mincho_lines(15, more, "", "", &text).remove(1)
+    };
+    for mark in ["ょ", "ー", "…"] {
+        assert_eq!(line(mark, ""), mark.to_owned() + "ん");
+    }
+    let strict = "<w:strictFirstAndLastChars/>";
+    assert_eq!(line("ょ", strict), "あょん");
+    assert_eq!(line("℃", ""), "あ℃ん");
+}
+
+#[test]
+fn a_line_of_the_grid_may_leave_its_room_past_the_foot() {
+    // Ten lines of 20.2 points on 200.
+    let body = (0..11).map(|_| paragraph("行")).collect::<String>();
+    let grid = r#"<w:docGrid w:type="lines" w:linePitch="404"/>"#;
+    let pages = pages_with(&body, grid, &[]);
+    assert_eq!(pages[0].matches(">行<").count(), 10);
+}
+
+#[test]
+fn an_empty_line_off_the_grid_is_as_tall_as_its_latin_font() {
+    let styles = STYLES.replace(r#"w:ascii="ＭＳ 明朝""#, r#"w:ascii="Arial""#);
+    let gap = |snap: u8| {
+        let empty = format!(r#"<w:p><w:pPr><w:snapToGrid w:val="{snap}"/></w:pPr></w:p>"#);
+        let line = |text: &str| formatted(r#"<w:snapToGrid w:val="0"/>"#, text);
+        let body = line("上") + &empty + &line("下");
+        let grid = r#"<w:docGrid w:type="lines" w:linePitch="200"/>"#;
+        let extra: [(&str, &[u8]); 1] = [("word/styles.xml", styles.as_bytes())];
+        let svg = pages_with(&body, grid, &extra).remove(0);
+        position(&svg, "下").1 - position(&svg, "上").1
+    };
+    assert!(close(gap(0), 13.0 + ARIAL_LINE), "{}", gap(0));
+}
+
+#[test]
+fn a_continuous_section_takes_over_a_page_that_is_still_empty() {
+    let end = format!(
+        r#"<w:p><w:pPr><w:rPr><w:vanish/></w:rPr><w:sectPr>{PAGE}</w:sectPr></w:pPr></w:p>"#
+    );
+    let pages = pages_with(
+        &(end + &paragraph("後")),
+        r#"<w:type w:val="continuous"/>"#,
+        &[],
+    );
+    assert_eq!(pages.len(), 1);
+}
+
+#[test]
+fn each_script_of_a_run_has_the_font_that_the_file_names_for_it() {
+    let line = |fonts: &str, text: &str| {
+        let body =
+            format!(r#"<w:p><w:r><w:rPr><w:rFonts {fonts}/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#);
+        arial_pages(&body, &[]).remove(0)
+    };
+    let font = |svg: &str, text: &str| {
+        let at = svg.find(&format!(">{text}</tspan>")).unwrap();
+        attribute(&svg[svg[..at].rfind('<').unwrap()..at], "font-family").unwrap()
+    };
+    let svg = line(r#"w:ascii="Calibri" w:hAnsi="Times New Roman""#, "ab éè");
+    assert!(font(&svg, "ab ").starts_with("Calibri"), "{svg}");
+    assert!(font(&svg, "éè").contains("Times New Roman"), "{svg}");
+    let svg = line(
+        r#"w:ascii="ＭＳ 明朝" w:hAnsi="ＭＳ 明朝" w:eastAsia="ＭＳ Ｐ明朝""#,
+        "abかな",
+    );
+    assert!(font(&svg, "ab").starts_with("ＭＳ 明朝"), "{svg}");
+    assert!(font(&svg, "かな").starts_with("ＭＳ Ｐ明朝"), "{svg}");
+}
+
+#[test]
+fn a_no_break_hyphen_is_as_wide_as_a_hyphen() {
+    let body = r#"<w:p><w:r><w:rPr><w:spacing w:val="20"/></w:rPr><w:t>n</w:t><w:noBreakHyphen/><w:t>n</w:t></w:r></w:p>"#;
+    let places = places(&arial_pages(body, &[])[0], "n\u{2011}n");
+    assert!(close(places[2] - places[1], 3.33 + 1.0), "{places:?}");
+}
+
+#[test]
+fn word_2010_ends_lines_at_whole_cells_of_the_character_grid() {
+    // 31 cells of 9.5 points take 294.5 of 300: 30 kana, two letters and,
+    // in the rest, one more.
+    let text = "aa".to_owned() + &"あ".repeat(30) + "aんん";
+    let grid = r#"<w:docGrid w:type="linesAndChars" w:linePitch="360" w:charSpace="-2048"/>"#;
+    let apart = r#"<w:autoSpaceDE w:val="0"/>"#;
+    let second = |mode: u32| mincho_lines(mode, "", grid, apart, &text).remove(1);
+    assert_eq!(second(14), "aんん");
+    assert_eq!(second(15), "んん");
+}
+
+#[test]
+fn balanced_spaces_beside_japanese_are_half_an_em_wide() {
+    let line = |text: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="ＭＳ 明朝"/></w:rPr><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#
+        );
+        let settings = settings(15, BALANCED);
+        arial_pages(&body, &[("word/settings.xml", settings.as_bytes())]).remove(0)
+    };
+    // Those between letters are as wide as the font has them.
+    let svg = line("あ  bc d");
+    let first = places(&svg, "bc d");
+    assert!(close(first[0], 50.0 + 10.0 + 2.0 * 5.0), "{first:?}");
+    assert!(close(first[3] - first[2], 2.78), "{first:?}");
+    // The start of a paragraph counts as Japanese.
+    let svg = line(" bcd");
+    assert!(close(places(&svg, "bcd")[0], 55.0), "{svg}");
+}
+
+#[test]
+fn balanced_character_spacing_counts_twice_for_wide_characters() {
+    let widths = |more: &str| {
+        let body =
+            r#"<w:p><w:r><w:rPr><w:spacing w:val="20"/></w:rPr><w:t>漢字abc</w:t></w:r></w:p>"#;
+        let settings = settings(15, more);
+        let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+        let places = places(&pages_with(body, "", &extra)[0], "漢字abc");
+        (places[1] - places[0], places[4] - places[3])
+    };
+    let (wide, narrow) = widths("");
+    assert!(close(wide, 11.0) && close(narrow, 6.0), "{wide} {narrow}");
+    let (wide, narrow) = widths(BALANCED);
+    assert!(close(wide, 12.0) && close(narrow, 6.0), "{wide} {narrow}");
+}
+
+#[test]
+fn the_character_grid_is_not_for_headers() {
+    let header = format!(
+        r#"<w:hdr xmlns:w="w">{}</w:hdr>"#,
+        formatted(r#"<w:jc w:val="right"/>"#, "漢字漢字")
+    );
+    let section = r#"<w:headerReference w:type="default" r:id="header"/><w:docGrid w:type="linesAndChars" w:linePitch="360" w:charSpace="8192"/>"#;
+    let extra: [(&str, &[u8]); 1] = [("word/header.xml", header.as_bytes())];
+    let svg = pages_with(&paragraph("本文"), section, &extra).remove(0);
+    assert!(close(position(&svg, "漢字漢字").0, 350.0), "{svg}");
+}
+
+#[test]
+fn the_space_around_a_paragraph_stays_where_a_row_splits() {
+    // Two lines and a half, 27 points, are left on the page.
+    let page = |first: &str, second: &str| {
+        let text = formatted(first, "one") + &formatted(second, "two");
+        let row = format!(
+            "<w:tr>{}{}</w:tr>",
+            cell("", &text),
+            cell("", &text.replace("one", "side"))
+        );
+        arial_pages(&(filled(15) + &two_columns("", &row)), &[])
+    };
+    let after = |points: u32| format!(r#"<w:spacing w:after="{}"/>"#, points * 20);
+    assert!(page(&after(10), "")[0].contains(">one<"));
+    let pages = page(&after(25), "");
+    assert!(!pages[0].contains(">one<") && pages[1].contains(">one<"));
+    let top = |before: u32| {
+        let before = format!(r#"<w:spacing w:before="{}"/>"#, before * 20);
+        let pages = page("", &before);
+        assert!(pages[0].contains(">one<"));
+        position(&pages[1], "two").1
+    };
+    assert!(close(top(20) - top(16), 4.0), "{} {}", top(20), top(16));
+}
+
+#[test]
+fn an_indent_in_characters_counts_up_to_the_number_of_a_list() {
+    let numbering: &[u8] = br#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1"/><w:pPr><w:ind w:left="420" w:hanging="420"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let item = formatted(
+        r#"<w:numPr><w:numId w:val="1"/></w:numPr><w:ind w:leftChars="100" w:left="620"/>"#,
+        "項目",
+    );
+    let svg = &pages_with(&item, "", &[("word/numbering.xml", numbering)])[0];
+    assert!(close(position(svg, "項目").0, 50.0 + 10.0 + 21.0), "{svg}");
+}
+
+#[test]
+fn a_row_of_a_table_in_a_cell_splits_where_the_page_ends() {
+    let lines = (0..5)
+        .map(|line| paragraph(&format!("line {line}")))
+        .collect::<String>();
+    let row = |content: &str| format!("<w:tr>{}</w:tr>", cell("", content));
+    let nested = two_columns("", &row(&lines)) + "<w:p/>";
+    let settings = settings(14, "");
+    let body = filled(14) + &two_columns("", &row(&nested)) + &paragraph("after");
+    let pages = arial_pages(&body, &[("word/settings.xml", settings.as_bytes())]);
+    assert_eq!(pages.len(), 2);
+    let on = |page: usize| pages[page].matches(">line ").count();
+    assert_eq!((on(0), on(1)), (3, 2), "{}", pages[0]);
+    assert!(position(&pages[1], "line 3").1 < 65.0);
 }

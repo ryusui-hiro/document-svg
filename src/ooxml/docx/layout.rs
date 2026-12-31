@@ -203,6 +203,8 @@ struct Mark {
     /// starts.
     after: f64,
     before: f64,
+    /// How much of the piece, a row of a table, a page has to have room for.
+    least: Option<f64>,
     /// Where the piece's nodes, clips and notes end.
     nodes: usize,
     clips: usize,
@@ -221,7 +223,9 @@ impl Buffer {
         self.marks
             .iter()
             .find(|mark| !mark.keeps)
-            .map_or(self.height, |mark| mark.bottom)
+            .map_or(self.height, |mark| {
+                mark.least.map_or(mark.bottom, |least| mark.top + least)
+            })
     }
 
     /// Splits off the pieces that end within `height`. `None` for either part
@@ -583,6 +587,7 @@ impl Layout<'_> {
             bottom: self.y,
             after: 0.0,
             before: 0.0,
+            least: None,
             nodes: self.page.nodes.len(),
             clips: self.page.clips.len(),
             notes: self.pending_notes.len(),
@@ -590,6 +595,13 @@ impl Layout<'_> {
         };
         if let Some(marks) = &mut self.marks {
             marks.push(mark);
+        }
+    }
+
+    /// Tells how much of the last piece a page has to have room for.
+    pub(super) fn needs(&mut self, least: Option<f64>) {
+        if let Some(mark) = self.marks.as_mut().and_then(|marks| marks.last_mut()) {
+            mark.least = least.map(|least| least.min(mark.bottom - mark.top));
         }
     }
 
