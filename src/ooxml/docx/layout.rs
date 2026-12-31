@@ -1928,6 +1928,10 @@ impl Layout<'_> {
                 // A picture with a line to itself is as high as the line. Up
                 // to Word 2010, only the mark at the end of the paragraph
                 // counts as text there.
+                if let Some(grid) = self.grid(style) {
+                    let (height, ascent) = line_metrics(spacing, (object, object), Some(grid));
+                    return (height, ascent, 0.0);
+                }
                 let extra =
                     if line.end == LineEnd::Paragraph || self.settings.compatibility_mode >= 15 {
                         extra(height)
@@ -1953,6 +1957,10 @@ impl Layout<'_> {
             // An exact line cuts it off.
             if let LineSpacing::Exact(_) = spacing {
                 let (height, ascent) = line_metrics(spacing, (above + below, above), None);
+                return (height, ascent, 0.0);
+            }
+            if let Some(grid) = self.grid(style) {
+                let (height, ascent) = line_metrics(spacing, (object + below, object), Some(grid));
                 return (height, ascent, 0.0);
             }
             let extra = extra(above + below);
