@@ -354,7 +354,7 @@ impl Glyphs {
                         from,
                         index,
                         cursor + seam + glyph.width - limit,
-                        limit - reached,
+                        limit - reached + self.tightened(index),
                     ))
             {
                 let chance = chance.filter(|(end, _)| *end > from);
@@ -420,6 +420,13 @@ impl Glyphs {
             }
         }
         widest.max(width)
+    }
+
+    /// How much narrower than its font has it the glyph at `index` is.
+    fn tightened(&self, index: usize) -> f64 {
+        let glyph = self.list[index];
+        let natural = self.runs[glyph.run].measure().natural(glyph.character);
+        (natural - glyph.width).max(0.0)
     }
 
     /// Whether a line takes the glyph at `index` too, `over` past its end, by

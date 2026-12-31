@@ -906,7 +906,7 @@ pub(super) struct Measure {
 
 impl Measure {
     /// The width of a character without the spacing after it.
-    fn natural(&self, character: char) -> f64 {
+    pub(super) fn natural(&self, character: char) -> f64 {
         let share = if character == ' ' && self.half_spaces {
             0.5
         } else if is_shared_mark(character) || is_shared_symbol(character) {
