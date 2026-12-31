@@ -11,7 +11,7 @@ use super::styles::{ParagraphStyle, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
-    FontMetrics, face_name, is_east_asian, is_known, is_latin_only, is_shared_mark, line_of,
+    FontMetrics, face_name, is_east_asian, is_known, is_latin_only, is_cjk, is_shared_mark, line_of,
     plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
@@ -211,6 +211,8 @@ pub(super) struct Look {
     pub(super) complex_size: Option<f64>,
     pub(super) complex_bold: Option<bool>,
     pub(super) complex_italic: Option<bool>,
+    /// The spaces are half an em wide, whatever the font has.
+    pub(super) half_spaces: bool,
 }
 
 impl Look {
@@ -576,6 +578,48 @@ impl Run {
         }
     }
 
+    /// The runs of a paragraph with the spaces beside Japanese, Chinese or
+    /// Korean text half an em wide, as `balanceSingleByteDoubleByteWidth` has
+    /// them.
+    pub(super) fn with_half_spaces(runs: Vec<Self>) -> Vec<Self> {
+        let characters = runs
+            .iter()
+            .flat_map(|run| run.text.chars())
+            .collect::<Vec<_>>();
+        let mut wide = vec![false; characters.len()];
+        let mut start = 0;
+        for spaces in characters.chunk_by(|a, b| (*a == ' ') == (*b == ' ')) {
+            let end = start + spaces.len();
+            let beside = |index: Option<usize>| {
+                index
+                    .and_then(|index| characters.get(index))
+                    .is_some_and(|character| is_cjk(*character) && !is_private(*character))
+            };
+            if spaces[0] == ' ' && (beside(start.checked_sub(1)) || beside(Some(end))) {
+                wide[start..end].fill(true);
+            }
+            start = end;
+        }
+        let mut wide = wide.into_iter();
+        let mut result = Vec::with_capacity(runs.len());
+        for run in runs {
+            let flags = wide.by_ref().take(run.text.chars().count());
+            let flags = flags.collect::<Vec<_>>();
+            if !flags.contains(&true) || run.ruby.is_some() {
+                result.push(run);
+                continue;
+            }
+            let mut characters = run.text.chars();
+            for flags in flags.chunk_by(|a, b| a == b) {
+                let text = characters.by_ref().take(flags.len()).collect::<String>();
+                let mut piece = run.with_text(text);
+                piece.look.half_spaces = flags[0];
+                result.push(piece);
+            }
+        }
+        result
+    }
+
     /// The run in the pieces that one Latin font each draws, or the run alone.
     pub(super) fn by_latin_font(self, theme: &Theme) -> Vec<Self> {
         let fonts = self.fonts.settled(theme);
@@ -739,6 +783,7 @@ impl Run {
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
             kerned: (self.look.kerning)
                 .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
+            half_spaces: self.look.half_spaces,
         }
     }
 
@@ -845,11 +890,14 @@ pub(super) struct Measure {
     spacing: f64,
     prefers_east_asian: bool,
     kerned: bool,
+    half_spaces: bool,
 }
 
 impl Measure {
     pub(super) fn advance(&self, character: char) -> f64 {
-        let share = if is_shared_mark(character) || is_shared_symbol(character) {
+        let share = if character == ' ' && self.half_spaces {
+            0.5
+        } else if is_shared_mark(character) || is_shared_symbol(character) {
             self.metrics.advance_in(character, self.prefers_east_asian)
         } else {
             self.metrics.advance(character)

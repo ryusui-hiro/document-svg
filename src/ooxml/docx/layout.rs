@@ -1860,8 +1860,23 @@ impl Layout<'_> {
         let right = style.right_indent.unwrap_or(0.0);
         (
             self.region.left + left,
-            (self.region.width - left - right).max(12.0),
+            (self.region.width - self.beside_grid() - left - right).max(12.0),
         )
+    }
+
+    /// The room at the right of the body that is too narrow for one more
+    /// character of the grid, which Word 2010 and those before it leave empty.
+    fn beside_grid(&self) -> f64 {
+        let cell = self.settings.character_size + self.setup.character_space;
+        if self.settings.compatibility_mode > 14
+            || !self.setup.character_grid
+            || !matches!(self.region.kind, Kind::Body)
+            || cell < 1.0
+        {
+            return 0.0;
+        }
+        let width = self.region.width;
+        width - ((width / cell + 0.001).floor() * cell)
     }
 
     /// How tall a line is, how far down its baseline stands, and how much of

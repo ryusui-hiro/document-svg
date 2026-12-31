@@ -470,6 +470,8 @@ impl FontMetrics {
     /// The advance of `character` in the East Asian font, or in the Latin one.
     pub(crate) fn advance_in(self, character: char, wide: bool) -> f64 {
         let general = text_advance_factor(character);
+        // Word prints the no-break hyphen as a hyphen.
+        let character = if character == '\u{2011}' { '-' } else { character };
         if general <= 0.0 || character == '\t' {
             return general;
         }

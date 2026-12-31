@@ -232,6 +232,10 @@ fn convert_package<R: Read + Seek>(
     }
     document.line_number = run::Run::line_number(&styles);
     document.counts_pages = reading.counts_pages;
+    let settings = Settings {
+        character_size: run::Run::normal(&styles).font_size,
+        ..settings
+    };
     render_document(
         &document,
         &numbering,
@@ -323,6 +327,9 @@ struct Settings {
     /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
     /// the space before the next add up, where the larger one is enough.
     spacing_adds_up: bool,
+    /// The size of the text that names no style, which makes the cells of the
+    /// character grid.
+    character_size: f64,
     /// The form of the numbers of footnotes and endnotes.
     footnote_format: String,
     endnote_format: String,
@@ -342,6 +349,7 @@ impl Default for Settings {
             break_before_mark: false,
             loose_line_breaks: false,
             spacing_adds_up: false,
+            character_size: 10.0,
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
         }

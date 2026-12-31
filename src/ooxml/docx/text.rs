@@ -1421,6 +1421,7 @@ pub(super) fn distribute(segments: &mut [LineSegment], width: f64) {
 pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>) {
     let spaced = segment.runs.iter().any(|run| {
         run.measure().is_spaced()
+            || run.look.half_spaces
             || run.grid_space != (0.0, 0.0)
             || run.compressed
             || run.squeeze != 0.0
