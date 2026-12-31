@@ -434,6 +434,11 @@ impl ParagraphStyle {
             }
     }
 
+    /// Whether the left indent is given in characters.
+    pub(super) fn has_left_characters(&self) -> bool {
+        self.left_chars.is_some()
+    }
+
     /// Turns indents given in characters into points. The first line goes by
     /// the first characters of the text, `width` wide, the others by the
     /// paragraph's own size of text; the character grid adds to both.

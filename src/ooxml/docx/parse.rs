@@ -1125,6 +1125,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             // paragraph's own, unless the list came from the style.
             let mut own = std::mem::take(&mut story.direct);
             own.font_size = resolved.font_size;
+            let counted = own.has_left_characters();
             own.settle_indents(width, self.character_space);
             if let Some(id) = own.numbering_id.clone() {
                 let listed = |id: &String| id != "0";
@@ -1155,6 +1156,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
                 if own.first_line_indent.is_none() && level.first_line_indent.is_some() {
                     resolved.first_line_indent = level.first_line_indent;
+                    // An indent in characters counts up to the number.
+                    if counted
+                        && let (Some(left), Some(first @ ..0.0)) =
+                            (&mut resolved.left_indent, level.first_line_indent)
+                    {
+                        *left -= first;
+                    }
                 }
                 let mut number = mark.clone();
                 number.underline = false;
