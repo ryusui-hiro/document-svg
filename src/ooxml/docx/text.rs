@@ -277,6 +277,8 @@ impl Glyphs {
         let mut limit = room.width.max(1.0) + SLACK;
         // Where the line may end, and where the next one then starts.
         let mut chance = None::<(usize, usize)>;
+        // Where the text of the line would end there.
+        let (mut reached, mut spaced) = (cursor, cursor);
         // No line ends between a number and its text.
         let label = if from == 0 { self.label } else { 0 };
         let mut index = from;
@@ -310,13 +312,19 @@ impl Glyphs {
             }
             if is_space(glyph.character) {
                 // Spaces at the end of a line take no room.
+                if index == from || !is_space(self.list[index - 1].character) {
+                    spaced = cursor;
+                }
                 cursor += glyph.width;
                 index += 1;
                 chance = (index > label).then_some((index, index));
                 continue;
             }
-            if index > from && self.may_break(from, index) {
+            if index > from && is_space(self.list[index - 1].character) {
+                reached = spaced;
+            } else if index > from && self.may_break(from, index) {
                 chance = Some((index, index));
+                reached = cursor;
             }
             let seam = if index > from { self.seam(index) } else { 0.0 };
             // Characters that fill the em fill a line exactly, to the twentieth
@@ -326,7 +334,12 @@ impl Glyphs {
                 && index > from
                 && !(room.hangs && hangs(glyph.character) && cursor <= limit)
                 && !(room.squeezes
-                    && self.squeezed(from, index, cursor + seam + glyph.width - limit))
+                    && self.squeezed(
+                        from,
+                        index,
+                        cursor + seam + glyph.width - limit,
+                        limit - reached,
+                    ))
             {
                 let chance = chance.filter(|(end, _)| *end > from);
                 if room.narrows
@@ -393,14 +406,15 @@ impl Glyphs {
     }
 
     /// Whether a line takes the glyph at `index` too, `over` past its end, by
-    /// setting its punctuation closer. Word takes up to a quarter of an em
+    /// setting its punctuation closer. Word takes up to three tenths of an em
     /// from each mark, and all of its empty half where the glyph may not
-    /// start a line.
-    fn squeezed(&self, from: usize, index: usize, over: f64) -> bool {
+    /// start a line, but no more than twice the `room` that would be left
+    /// over were the line to end before.
+    fn squeezed(&self, from: usize, index: usize, over: f64, room: f64) -> bool {
         let share = if closes(self.list[index].character) {
             0.5
         } else {
-            0.26
+            0.3
         };
         let spare = self.list[from..=index]
             .iter()
@@ -410,7 +424,7 @@ impl Glyphs {
             })
             .map(|glyph| self.runs[glyph.run].font_size * share)
             .sum::<f64>();
-        over <= spare
+        over <= spare && over <= room * 2.0
     }
 
     /// Where a justified line ends that takes the word around `index` too,
