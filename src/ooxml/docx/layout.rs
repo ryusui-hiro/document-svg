@@ -306,7 +306,7 @@ pub(super) struct Layout<'a> {
     /// filled, and where they start and end on this page.
     columns: Vec<(f64, f64)>,
     column: usize,
-    column_top: f64,
+    pub(super) column_top: f64,
     column_bottom: f64,
     /// How far down the columns so far reach.
     deepest: f64,

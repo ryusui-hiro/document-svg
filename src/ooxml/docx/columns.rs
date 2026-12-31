@@ -215,7 +215,8 @@ impl Layout<'_> {
             self.content_widths(&spot.cell.blocks, free || spot.cell.keeps_line);
         if spot.cell.keeps_line {
             least = match spot.cell.width {
-                Some(TableWidth::Points(width)) => width - around,
+                // Though never narrower than its longest word.
+                Some(TableWidth::Points(width)) => (width - around).max(least),
                 _ => most,
             };
         }
