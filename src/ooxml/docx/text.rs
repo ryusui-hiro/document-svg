@@ -441,6 +441,8 @@ impl Glyphs {
                 .filter(|glyph| space(glyph))
                 .map(|glyph| glyph.width)
                 .sum::<f64>()
+                // No spaces add up to -0.
+                .max(0.0)
         };
         let trimmed = |end: usize| {
             let glyphs = &self.list[from..end];
