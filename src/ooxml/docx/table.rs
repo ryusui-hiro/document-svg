@@ -308,6 +308,8 @@ impl Layout<'_> {
                     && place.cells.iter().all(|cell| !cell.turned());
                 let fits = splits
                     && room > LEAST_ROW
+                    // The height that a row asks for has to be there.
+                    && (moved || self.at_page_top() || room + 0.05 >= place.least_height())
                     && place.cells.iter().zip(&texts).all(|(cell, text)| {
                         text.is_empty()
                             || cell.rows == 0
@@ -1070,14 +1072,7 @@ fn kept_height(rows: &[Row<'_>]) -> f64 {
         let whole = row.row.stays_with_next()
             || row.row.whole
             || row.is_exact()
-            || row.cells.iter().any(Place::turned)
-            // The text of a row that is taller than its text all fits, and
-            // the row goes to the next page whole.
-            || (row.row.height.is_some()
-                && row
-                    .cells
-                    .iter()
-                    .all(|place| place.natural_height() < row.height - 0.05));
+            || row.cells.iter().any(Place::turned);
         if whole {
             height += row.height;
         } else {
@@ -1086,7 +1081,7 @@ fn kept_height(rows: &[Row<'_>]) -> f64 {
                 .iter()
                 .filter(|place| place.rows > 0 && !place.text.is_empty())
                 .map(|place| place.text.first_height() + place.padding())
-                .fold(0.0, f64::max)
+                .fold(row.least_height(), f64::max)
                 .min(row.height);
         }
         if !row.row.stays_with_next() {

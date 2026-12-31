@@ -3673,7 +3673,8 @@ impl Layout<'_> {
         self.used |= self.region.kind == Kind::Body;
         if vertical {
             self.keep_upright(start);
-        } else if let Some((beside, above)) = frame.wrap {
+        } else {
+            let (beside, above) = frame.space;
             self.exclude(
                 [
                     x - beside,
@@ -3681,7 +3682,7 @@ impl Layout<'_> {
                     x + width + beside,
                     y + height + above,
                 ],
-                Wrap::Square(Side::Both),
+                frame.wrap,
             );
         }
         Ok(())

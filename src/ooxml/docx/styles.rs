@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
+use super::model::{Side, Wrap};
 use super::run::{Fonts, Look, Stands};
 use super::{
     BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow, border_line,
@@ -179,7 +180,8 @@ pub(super) struct Frame {
     pub(super) y: f64,
     pub(super) width: f64,
     /// `w:h` with `w:hRule`: the frame's height and whether it is exact
-    /// rather than a minimum. `auto`, the default, leaves it to the text.
+    /// rather than a minimum, as it is without a rule. `auto` leaves it to
+    /// the text.
     pub(super) height: Option<(f64, bool)>,
     pub(super) horizontal: String,
     pub(super) vertical: String,
@@ -187,8 +189,10 @@ pub(super) struct Frame {
     pub(super) horizontal_align: Option<String>,
     pub(super) vertical_align: Option<String>,
     /// How far the text around the frame stands from it, `w:hSpace` and
-    /// `w:vSpace`, or `None` where no text goes beside it.
-    pub(super) wrap: Option<(f64, f64)>,
+    /// `w:vSpace`.
+    pub(super) space: (f64, f64),
+    /// Whether text goes on beside the frame.
+    pub(super) wrap: Wrap,
     /// `<w:framePr w:dropCap>`: the frame holds the first letter of the next
     /// paragraph, this many lines tall.
     pub(super) drop_cap: Option<f64>,
@@ -216,8 +220,8 @@ impl Frame {
             height: match value("hRule") {
                 _ if twips("h") <= 0.0 => None,
                 Some("exact") => Some((twips("h"), true)),
-                Some("atLeast") => Some((twips("h"), false)),
-                _ => None,
+                Some("auto") => None,
+                _ => Some((twips("h"), false)),
             },
             horizontal: value("hAnchor").unwrap_or("text").into(),
             vertical: value("vAnchor").unwrap_or("text").into(),
@@ -225,7 +229,12 @@ impl Frame {
             vertical_align: value("yAlign")
                 .filter(|value| *value != "inline")
                 .map(str::to_owned),
-            wrap: (value("wrap") != Some("notBeside")).then(|| (twips("hSpace"), twips("vSpace"))),
+            space: (twips("hSpace"), twips("vSpace")),
+            wrap: if value("wrap") == Some("notBeside") {
+                Wrap::TopAndBottom
+            } else {
+                Wrap::Square(Side::Both)
+            },
             drop_cap: matches!(value("dropCap"), Some("drop" | "margin"))
                 .then(|| parse_i64(value("lines").map(str::to_owned), 1).clamp(1, 10) as f64),
         };

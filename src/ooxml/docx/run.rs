@@ -753,7 +753,7 @@ impl Run {
 
 /// The symbols that Latin fonts have too, and that Word sets in those unless
 /// the run says otherwise: “№”, arrows, mathematical signs and shapes.
-fn is_shared_symbol(character: char) -> bool {
+pub(super) fn is_shared_symbol(character: char) -> bool {
     matches!(character,
         '\u{2103}'..='\u{2109}' | 'ℓ' | '№' | 'Ω' | '℮' | '⅓'..='⅞' | '←'..='↕' | '↨'
         | '∂' | '∆' | '∏' | '∑' | '−' | '∕' | '∙' | '√' | '∞' | '∟' | '∩' | '∫' | '≈' | '≠'
@@ -801,7 +801,7 @@ pub(super) struct Measure {
 
 impl Measure {
     pub(super) fn advance(&self, character: char) -> f64 {
-        let share = if is_shared_mark(character) {
+        let share = if is_shared_mark(character) || is_shared_symbol(character) {
             self.metrics.advance_in(character, self.prefers_east_asian)
         } else {
             self.metrics.advance(character)

@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::model::{
     CLEAR_BREAK, COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH,
 };
-use super::run::{Measure, Ruby, RubyAlign, Run};
+use super::run::{Measure, Ruby, RubyAlign, Run, is_shared_symbol};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
@@ -1275,7 +1275,7 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
 /// Japanese and Chinese, after each character.
 fn takes_gap(run: &Run, character: char) -> bool {
     character == ' '
-        || is_cjk(character)
+        || (is_cjk(character) && !is_shared_symbol(character))
         || (run.fonts.prefers_east_asian == Some(true) && run.fonts.draws_east_asian(character))
 }
 
