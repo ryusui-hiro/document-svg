@@ -336,7 +336,11 @@ impl Glyphs {
             let slack = if is_cjk(glyph.character) { 0.06 } else { 0.0 };
             if cursor + seam + glyph.width + self.edge(index) > limit + slack
                 && index > from
-                && !(room.hangs && hangs(glyph.character) && cursor <= limit)
+                && !(room.hangs
+                    && hangs(glyph.character)
+                    && (cursor <= limit
+                        || (room.squeezes
+                            && self.squeezed(from, index - 1, cursor - limit, f64::INFINITY))))
                 && !(room.squeezes
                     && self.squeezed(
                         from,
