@@ -395,7 +395,7 @@ impl Layout<'_> {
                     let mut rest = 0.0f64;
                     for (cell, text) in place.cells.iter().zip(texts) {
                         let (first, second) =
-                            text.split_above(room - cell.padding() - line, cell.padding() + line);
+                            text.split_above(room - cell.padding() - line, cell.margins[2] + line);
                         if let Some(second) = &second
                             && cell.rows == 1
                         {
@@ -848,7 +848,7 @@ impl Layout<'_> {
             let (block, goes_on) = block_of(place);
             if goes_on && !place.turned() {
                 let (first, second) =
-                    text.split_above((block - place.padding()).max(0.0), place.padding());
+                    text.split_above((block - place.padding()).max(0.0), place.margins[2]);
                 if let Some(second) = second {
                     carried.insert(place.column, second);
                 }

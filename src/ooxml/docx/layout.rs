@@ -194,8 +194,10 @@ pub(super) struct Buffer {
 struct Mark {
     top: f64,
     bottom: f64,
-    /// The space after the paragraph that it ends.
+    /// The space after the paragraph that it ends, and before the one that it
+    /// starts.
     after: f64,
+    before: f64,
     /// Where the piece's nodes, clips and notes end.
     nodes: usize,
     clips: usize,
@@ -246,7 +248,7 @@ impl Buffer {
             return (None, Some(self));
         }
         let cut = self.marks[count - 1];
-        let start = self.marks[count].top;
+        let start = self.marks[count].top - self.marks[count].before;
         let mut first = self;
         let mut rest = Self {
             nodes: first.nodes.split_off(cut.nodes.min(first.nodes.len())),
@@ -572,6 +574,7 @@ impl Layout<'_> {
             top,
             bottom: self.y,
             after: 0.0,
+            before: 0.0,
             nodes: self.page.nodes.len(),
             clips: self.page.clips.len(),
             notes: self.pending_notes.len(),
@@ -2280,6 +2283,7 @@ impl Layout<'_> {
             width: self.region.width,
         };
         self.y += band.room(0);
+        let from = self.marks.as_ref().map_or(0, Vec::len);
         if blank {
             self.used |= self.region.kind == Kind::Body;
             let (height, ascent) = self.blank_line(paragraph);
@@ -2296,7 +2300,6 @@ impl Layout<'_> {
             };
             self.mark(top);
         } else {
-            let from = self.marks.as_ref().map_or(0, Vec::len);
             self.lines(paragraph, &glyphs, &mut band)?;
             self.hold_lines(from, style);
             if self.region.breaks && self.at_top() {
@@ -2305,6 +2308,9 @@ impl Layout<'_> {
                 self.continued = true;
                 return Ok(());
             }
+        }
+        if let Some(mark) = self.marks.as_mut().and_then(|marks| marks.get_mut(from)) {
+            mark.before = before;
         }
         let line_end = self.y;
         self.y += band.room(2);
