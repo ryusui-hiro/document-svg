@@ -728,7 +728,7 @@ fn closes(character: char) -> bool {
 
 /// A full-width mark that leaves half of its em empty.
 fn is_squeezable(character: char) -> bool {
-    closes(character) || opens(character)
+    closes(character) || opens(character) || character == '・'
 }
 
 fn opens(character: char) -> bool {

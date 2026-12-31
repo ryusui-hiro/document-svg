@@ -1978,7 +1978,10 @@ impl Layout<'_> {
             return (height + more, ascent + more, extra(text + below));
         }
         let (height, ascent) = line_metrics(spacing, (above + below, above), grid);
-        (height, ascent, extra(above + below))
+        // The room that the grid leaves under the text may stand past the foot
+        // of the page too.
+        let under = grid.map_or(0.0, |_| height - ascent - below);
+        (height, ascent, extra(above + below).max(under))
     }
 
     /// The height of an empty paragraph's line.
