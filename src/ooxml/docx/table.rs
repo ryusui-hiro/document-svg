@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::layout::{Buffer, Kind, Layout, NARROWEST_GAP, Region, rectangle};
+use super::layout::{Buffer, Counters, Kind, Layout, NARROWEST_GAP, Region, rectangle};
 use super::model::{
     Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
     VerticalMerge, Wrap,
@@ -40,6 +40,9 @@ struct Place<'t> {
     /// right. The margins and the lines at its sides stand inside.
     gaps: Option<[f64; 4]>,
     text: Buffer,
+    /// What was counted before the text of a cell with a table in it, which
+    /// is laid out once more where a page ends in the cell.
+    counted: Option<Counters>,
 }
 
 impl Place<'_> {
@@ -335,7 +338,10 @@ impl Layout<'_> {
             self.y = self.clear_of([from, self.y, from + total, self.y + first.height]);
         }
         let mut carried = Carried::new();
+        // Where pages end in a table in a cell.
+        let mut ends = self.region.cuts.clone();
         for index in 0..rows.len() {
+            let mut cuts = vec![Vec::new(); rows[index].cells.len()];
             let mut texts = rows[index]
                 .cells
                 .iter_mut()
@@ -361,7 +367,9 @@ impl Layout<'_> {
                         notes += self.notes_room(text)?;
                     }
                 }
-                let room = self.bottom() - self.y - notes;
+                ends.retain(|end| *end > self.y);
+                let end = ends.first().copied();
+                let room = end.unwrap_or(self.bottom()) - self.y - notes;
                 if height <= room + 0.01 && !pushed {
                     break;
                 }
@@ -393,9 +401,14 @@ impl Layout<'_> {
                     let mut above = Vec::with_capacity(texts.len());
                     let mut below = Vec::with_capacity(texts.len());
                     let mut rest = 0.0f64;
-                    for (cell, text) in place.cells.iter().zip(texts) {
-                        let (first, second) =
-                            text.split_above(room - cell.padding() - line, cell.margins[2] + line);
+                    for ((cell, text), cuts) in place.cells.iter().zip(texts).zip(&mut cuts) {
+                        let (first, second) = self.split_cell(
+                            cell,
+                            text,
+                            cuts,
+                            room - cell.padding() - line,
+                            cell.margins[2] + line,
+                        )?;
                         if let Some(second) = &second
                             && cell.rows == 1
                         {
@@ -417,6 +430,7 @@ impl Layout<'_> {
                     // A row that is as tall as it asks to be goes whole to
                     // the next page.
                     let moves = place.row.height.is_some()
+                        && end.is_none()
                         && height <= self.page_room()
                         && !moved
                         && !self.at_page_top();
@@ -444,10 +458,16 @@ impl Layout<'_> {
                                 .fold(0.0, f64::max);
                             (part.min(room), place.least_height())
                         };
+                        let top = self.y;
                         self.draw_row(&rows, index, left, part, above, &mut carried);
                         self.y += part;
                         texts = below;
                         height = rest.max(more);
+                        if end.is_some() {
+                            self.mark(top);
+                            ends.remove(0);
+                            continue;
+                        }
                     }
                 } else if self.at_page_top() || moved || !self.region.breaks {
                     break;
@@ -533,9 +553,7 @@ impl Layout<'_> {
                 }
             }
         }
-        let kind = Kind::Cell {
-            story: self.region.kind.story().map(|story| story == "footer"),
-        };
+        let kind = self.cell_kind();
         let longest = self.longest_column();
         let mut lengths = vec![Vec::new(); rows.len()];
         let heights = rows
@@ -562,7 +580,10 @@ impl Layout<'_> {
                     }
                     length = length.min(longest) + place.margins[0] + place.margins[2] + 0.5;
                 } else if place.rows > 0 {
-                    place.text = self.cell_text(place, kind.clone(), place.inner_width())?;
+                    let nested = |block: &Block| matches!(block, Block::Table(_));
+                    place.counted =
+                        (place.cell.blocks.iter().any(nested)).then(|| self.save_counters());
+                    place.text = self.cell_text(place, kind.clone(), place.inner_width(), &[])?;
                     length = place.natural_height();
                 }
                 lengths[index].push(length);
@@ -607,19 +628,62 @@ impl Layout<'_> {
                 let height = rows[index..last].iter().map(|row| row.height).sum::<f64>();
                 let along = (height - place.margins[0] - place.margins[2]).max(6.0);
                 let place = place.clone();
-                rows[index].cells[cell].text = self.cell_text(&place, kind.clone(), along)?;
+                rows[index].cells[cell].text = self.cell_text(&place, kind.clone(), along, &[])?;
             }
         }
         Ok(rows)
     }
 
+    /// Splits the `text` of a cell off at a page end `height` below its top, as
+    /// [`Buffer::split_above`] does. A row of a table in the cell splits too:
+    /// `cuts` tells where other pages ended in the cell before.
+    fn split_cell(
+        &mut self,
+        place: &Place<'_>,
+        text: Buffer,
+        cuts: &mut Vec<f64>,
+        height: f64,
+        margin: f64,
+    ) -> Result<(Option<Buffer>, Option<Buffer>)> {
+        let Some(counted) = &place.counted else {
+            return Ok(text.split_above(height, margin));
+        };
+        cuts.push(text.offset + height);
+        let now = self.save_counters();
+        self.restore_counters(counted.clone());
+        let kind = self.cell_kind();
+        let mut again = self.cell_text(place, kind, place.inner_width(), cuts)?;
+        self.restore_counters(now);
+        for cut in &cuts[..cuts.len() - 1] {
+            let above = cut - again.offset;
+            let (_, Some(rest)) = again.split_above(above, margin) else {
+                return Ok(text.split_above(height, margin));
+            };
+            again = rest;
+        }
+        Ok(again.split_above(height, margin))
+    }
+
+    fn cell_kind(&self) -> Kind {
+        Kind::Cell {
+            story: self.region.kind.story().map(|story| story == "footer"),
+        }
+    }
+
     /// Lays out what a cell holds, with lines `along` long.
-    fn cell_text(&mut self, place: &Place<'_>, kind: Kind, along: f64) -> Result<Buffer> {
+    fn cell_text(
+        &mut self,
+        place: &Place<'_>,
+        kind: Kind,
+        along: f64,
+        cuts: &[f64],
+    ) -> Result<Buffer> {
         let region = Region {
             left: 0.0,
             width: along,
             kind,
             breaks: false,
+            cuts: cuts.to_vec(),
         };
         let ground = place.fill.clone().or_else(|| self.ground.clone());
         let ground = std::mem::replace(&mut self.ground, ground);
@@ -1152,6 +1216,7 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                         fill,
                         gaps,
                         text: Buffer::default(),
+                        counted: None,
                     }
                 })
                 .collect();

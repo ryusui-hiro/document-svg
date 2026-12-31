@@ -155,6 +155,9 @@ pub(super) struct Region {
     pub(super) kind: Kind,
     /// Text that does not fit goes on in the next column or page.
     pub(super) breaks: bool,
+    /// Where, in the text of a table cell, pages end: a row of a table in it
+    /// splits there.
+    pub(super) cuts: Vec<f64>,
 }
 
 /// The room a floating object takes from the text around it.
@@ -188,6 +191,8 @@ pub(super) struct Buffer {
     pub(super) reach: f64,
     /// Whether it goes on over the page.
     pub(super) broken: bool,
+    /// How far below the top of all the text this part of it started.
+    pub(super) offset: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -260,6 +265,7 @@ impl Buffer {
             height: first.height - start,
             reach: 0.0,
             broken: false,
+            offset: first.offset + start,
         };
         first.broken = true;
         first.height = cut.bottom;
@@ -391,6 +397,7 @@ pub(super) struct Layout<'a> {
 }
 
 /// What laying text out counts, to do it once more.
+#[derive(Clone)]
 pub(super) struct Counters {
     numbering: NumberingCounters,
     notes: HashMap<NoteReference, usize>,
@@ -470,6 +477,7 @@ fn lay_out(
             width: setup.text_width(),
             kind: Kind::Body,
             breaks: true,
+            cuts: Vec::new(),
         },
         columns: Vec::new(),
         column: 0,
@@ -651,6 +659,7 @@ impl Layout<'_> {
             height: self.y.max(floor),
             reach: std::mem::replace(&mut self.reach, reach),
             broken: false,
+            offset: 0.0,
         };
         self.region = region;
         self.exclusions = exclusions;
@@ -837,6 +846,7 @@ impl Layout<'_> {
             width,
             kind: Kind::Body,
             breaks: true,
+            cuts: Vec::new(),
         };
     }
 
@@ -1005,6 +1015,7 @@ impl Layout<'_> {
             width: setup.text_width(),
             kind: Kind::Story { footer },
             breaks: false,
+            cuts: Vec::new(),
         };
         let mut top = setup.margin_top;
         let mut bottom = setup.height - setup.margin_bottom;
@@ -1425,6 +1436,7 @@ impl Layout<'_> {
                 .map_or(self.setup.text_width(), |(_, width)| *width),
             kind: Kind::Note(note.clone()),
             breaks: false,
+            cuts: Vec::new(),
         };
         let ground = self.ground.take();
         let color = self.text_color.take();
@@ -3219,6 +3231,7 @@ impl Layout<'_> {
             width: room,
             kind: Kind::TextBox,
             breaks: false,
+            cuts: Vec::new(),
         };
         let counters = self.save_counters();
         let buffer = self.capture(region, |layout| layout.blocks(&text.blocks));
@@ -3635,6 +3648,7 @@ impl Layout<'_> {
             width: along,
             kind: Kind::TextBox,
             breaks: false,
+            cuts: Vec::new(),
         };
         let color = std::mem::replace(&mut self.text_color, place.color.clone());
         let ground = self.ground.take();
@@ -3772,6 +3786,7 @@ impl Layout<'_> {
             width: along,
             kind: self.region.kind.clone(),
             breaks: false,
+            cuts: Vec::new(),
         };
         let section_flow = std::mem::take(&mut self.physical.flow);
         let buffer = self.capture(region, |layout| layout.blocks(&plain));
