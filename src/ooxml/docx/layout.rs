@@ -3583,7 +3583,7 @@ impl Layout<'_> {
         } else {
             (self.region.left, self.region.width)
         };
-        let horizontal = match frame.horizontal.as_str() {
+        let mut horizontal = match frame.horizontal.as_str() {
             "page" => (0.0, setup.width),
             "margin" => (setup.margin_left, setup.text_width()),
             _ => column,
@@ -3672,6 +3672,9 @@ impl Layout<'_> {
         {
             self.next_column()?;
             vertical_span = (self.y, 0.0);
+            if !matches!(frame.horizontal.as_str(), "page" | "margin") {
+                horizontal = (self.region.left, self.region.width);
+            }
             let before = first.style.space_before.unwrap_or(0.0).min(across);
             across -= before;
             buffer.shift(0.0, -before);
