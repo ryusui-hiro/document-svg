@@ -1566,9 +1566,9 @@ fn a_hidden_empty_item_counts_in_its_list_and_shows_nothing() {
 
 #[test]
 fn word_2010_sets_the_punctuation_of_centred_lines_closer_too() {
-    // Thirty characters fill the 300 points of the line; one more is
-    // over, and three marks can give way for it.
-    let text = "あ".repeat(12) + "、" + &"あ".repeat(8) + "、" + &"あ".repeat(7) + "、あ";
+    // The line is 300 points wide and the text 310. The bracket may start no
+    // line, so the character before it would go with it.
+    let text = "あ".repeat(12) + "「" + &"あ".repeat(17) + "」";
     let body = formatted(r#"<w:jc w:val="center"/>"#, &text);
     let compress = r#"<w:characterSpacingControl w:val="compressPunctuation"/>"#;
     let lines = |mode: u32| {
