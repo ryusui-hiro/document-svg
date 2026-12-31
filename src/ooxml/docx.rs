@@ -341,6 +341,12 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Up to Word 2010, a document that sets punctuation closer sets the
+    /// spaces of any line closer too, where one more word fits then.
+    fn compresses_spaces(&self) -> bool {
+        self.compressed_punctuation && self.compatibility_mode < 15
+    }
+
     fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut settings = Self::default();
         let mut reader = Reader::from_reader(xml);

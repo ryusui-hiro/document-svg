@@ -1070,7 +1070,14 @@ fn kept_height(rows: &[Row<'_>]) -> f64 {
         let whole = row.row.stays_with_next()
             || row.row.whole
             || row.is_exact()
-            || row.cells.iter().any(Place::turned);
+            || row.cells.iter().any(Place::turned)
+            // The text of a row that is taller than its text all fits, and
+            // the row goes to the next page whole.
+            || (row.row.height.is_some()
+                && row
+                    .cells
+                    .iter()
+                    .all(|place| place.natural_height() < row.height - 0.05));
         if whole {
             height += row.height;
         } else {

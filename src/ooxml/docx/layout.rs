@@ -2532,6 +2532,10 @@ impl Layout<'_> {
                     );
                 }
                 Some(Justified::All) if !backwards => distribute(&mut segments, room),
+                None if self.settings.compresses_spaces() => {
+                    let end = if backwards { left } else { left + width };
+                    justify(&mut segments, end, true, false);
+                }
                 _ => {}
             }
         }

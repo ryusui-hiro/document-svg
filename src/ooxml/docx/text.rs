@@ -1387,7 +1387,8 @@ pub(super) fn line_room<'a>(
         )),
         hangs: style.justified.is_some(),
         squeezes: settings.compressed_punctuation && style.justified == Some(Justified::AllButLast),
-        narrows: settings.compatibility_mode >= 15
-            && style.justified == Some(Justified::AllButLast),
+        narrows: (settings.compatibility_mode >= 15
+            && style.justified == Some(Justified::AllButLast))
+            || (settings.compresses_spaces() && style.justified != Some(Justified::All)),
     }
 }

@@ -598,14 +598,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     }
                     _ => '\n',
                 };
-                if character == PAGE_BREAK && !story.tables.is_empty() {
-                    self.warn(
-                        "DOCX page break inside a table cell is laid out as a line break; table pagination may differ from Word",
-                    );
-                    self.open_run(story).text.push('\n');
-                } else {
-                    self.open_run(story).text.push(character);
-                }
+                self.open_run(story).text.push(character);
             }
             "ruby" => {
                 self.end_run(story);
