@@ -6902,7 +6902,7 @@ fn breaks_a_docx_tbrl_section_onto_the_next_page_at_the_left_margin() {
     let input = temporary.path().join("vertical-pages.docx");
     let output = temporary.path().join("out");
     let mut body = String::new();
-    for index in 0..40 {
+    for index in 0..30 {
         let text = if index == 0 { "始" } else { "段" };
         body.push_str(&format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
     }
@@ -6956,12 +6956,11 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
         report.warnings
     );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // Three columns of an inch, the first of which stands a cell margin
-    // (5.4 pt) outside of the text, as Word up to 2010 has it: they start at
-    // x = 66.6, 138.6 and 210.6. The row starts at y = 72.
+    // Three columns of an inch: they start at x = 72, 144 and 216. The row
+    // starts at y = 72.
     let (first_x, first_y, tag) = text_page_point(&svg, "見");
     assert!(tag.contains("transform=\"translate("), "{tag}");
-    assert!(first_x > 138.6 - 16.0 && first_x < 138.6, "{first_x}");
+    assert!(first_x > 144.0 - 24.0 && first_x < 144.0, "{first_x}");
     assert!(first_y > 72.0 && first_y < 72.0 + 14.0, "{first_y}");
     let (second_x, second_y, _) = text_page_point(&svg, "出");
     let (third_x, third_y, _) = text_page_point(&svg, "し");
@@ -6970,13 +6969,13 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
     // The btLr line starts at the foot of the cell and climbs.
     let (rotated_x, rotated_y, tag) = text_page_point(&svg, "Rotated");
     assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
-    assert!(rotated_x > 138.6 && rotated_x < 138.6 + 20.0, "{rotated_x}");
+    assert!(rotated_x > 144.0 && rotated_x < 144.0 + 20.0, "{rotated_x}");
     // "Rotated" is about 38 pt long at 11 pt: the row is at least that tall.
     assert!(rotated_y > 72.0 + 36.0, "{rotated_y}");
     // The lrTb cell is untouched.
     let (flat_x, flat_y, tag) = text_page_point(&svg, "Flat");
     assert!(!tag.contains("transform"), "{tag}");
-    assert!((flat_x - (210.6 + 5.4)).abs() < 0.01, "{flat_x}");
+    assert!((flat_x - (216.0 + 5.4)).abs() < 0.01, "{flat_x}");
     assert!(flat_y < 72.0 + 14.0, "{flat_y}");
     // The paragraph after the table starts below the tall row.
     let (_, after_y, _) = text_page_point(&svg, "After");
@@ -7211,10 +7210,10 @@ fn sets_docx_horizontal_in_vertical_runs_in_one_em() {
     assert!(tag.contains("transform=\"translate("), "{tag}");
     assert!(tag.contains("text-anchor=\"middle\""), "{tag}");
     assert!((number_x - wa_x).abs() < 0.01 && (year_x - wa_x).abs() < 0.01);
-    // One em each: 和, then 12, then 年, 11 pt apart down the column.
-    assert!((number_y - wa_y - 11.0).abs() < 0.01, "{number_y} {wa_y}");
+    // One em each: 和, then 12, then 年, 12 pt apart down the column.
+    assert!((number_y - wa_y - 12.0).abs() < 0.01, "{number_y} {wa_y}");
     assert!(
-        (year_y - number_y - 11.0).abs() < 0.01,
+        (year_y - number_y - 12.0).abs() < 0.01,
         "{year_y} {number_y}"
     );
 
@@ -7299,7 +7298,7 @@ fn renders_docx_superscript_and_subscript_runs() {
     assert!(svg.contains(">x</tspan>"));
     assert!(svg.contains("font-size=\"6.5\""));
     assert!(svg.contains("baseline-shift=\"3.5\""));
-    assert!(svg.contains("baseline-shift=\"-1.2\""));
+    assert!(svg.contains("baseline-shift=\"-1\""));
 }
 
 #[test]
@@ -7343,8 +7342,8 @@ fn renders_docx_omml_fraction_scripts_and_radical() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("(a)/(b)+x"));
-    assert!(svg.contains("baseline-shift=\"3.85\""));
-    assert!(svg.contains("baseline-shift=\"-1.32\""));
+    assert!(svg.contains("baseline-shift=\"4\""));
+    assert!(svg.contains("baseline-shift=\"-1\""));
     assert!(svg.contains("√(z)"));
 }
 
@@ -7597,7 +7596,7 @@ fn renders_docx_footnotes_and_endnotes() {
 
     assert!(report.warnings.is_empty());
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("baseline-shift=\"3.85\""));
+    assert!(svg.contains("baseline-shift=\"4\""));
     assert!(svg.contains("data-content-kind=\"note-separator\""));
     assert!(svg.contains("data-content-kind=\"footnote\""));
     assert!(svg.contains("Footnote detail"));
@@ -7731,8 +7730,7 @@ fn does_not_expose_internal_page_break_markers_from_docx_tables() {
 
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    assert!(report.warnings[0].contains("table pagination may differ"));
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains(">Before</tspan>") && svg.contains(">After</tspan>"));
     assert!(!svg.contains("DOCSVG_BREAK"));

@@ -12,7 +12,7 @@ use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_va
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
     FontMetrics, face_name, is_east_asian, is_known, is_latin_only, is_shared_mark, line_of,
-    with_fallback,
+    plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
@@ -31,6 +31,11 @@ pub(super) struct Fonts {
     /// `w:hint="eastAsia"`: the East Asian font draws the marks that both
     /// fonts have, such as “ and ….
     pub(super) prefers_east_asian: Option<bool>,
+}
+
+/// A length rounded as Word rounds the sizes that it works out itself.
+fn half_points(length: f64) -> f64 {
+    (length * 2.0).round() / 2.0
 }
 
 /// Symbol, Wingdings and their like, which draw pictures for characters.
@@ -100,15 +105,19 @@ impl Fonts {
         let name = |font: &Option<String>| {
             let font = font.as_deref()?;
             let named = match font {
-                "+mj-lt" => &theme.major_font,
+                "+mj-lt" => theme.major_font.as_str(),
                 "+mn-lt" => &theme.minor_font,
                 "+mj-ea" => &theme.major_east_asian_font,
                 "+mn-ea" => &theme.minor_east_asian_font,
                 "+mj-cs" => &theme.major_complex_font,
                 "+mn-cs" => &theme.minor_complex_font,
-                _ => return Some(font.to_owned()),
+                _ => font,
             };
-            (!named.is_empty()).then(|| named.clone())
+            // The font of another name that the document tells stands for one
+            // that is not at hand.
+            let other = theme.other_names.get(named).filter(|_| !is_known(named));
+            let named = other.map_or(named, String::as_str);
+            (!named.is_empty()).then(|| named.to_owned())
         };
         Self {
             latin: name(&self.latin),
@@ -123,7 +132,7 @@ impl Fonts {
         if self.latin.as_deref().is_some_and(is_symbol_font) {
             // The character stands for one of that font's own.
             false
-        } else if is_shared_mark(character) {
+        } else if is_shared_mark(character) || is_shared_symbol(character) {
             self.prefers_east_asian == Some(true)
         } else {
             is_east_asian(character)
@@ -174,8 +183,15 @@ pub(super) struct Look {
     pub(super) spacing: Option<f64>,
     /// `<w:w>`: the width of the characters, 1 for as they are.
     pub(super) scale: Option<f64>,
+    /// `<w:kern>`: the font size from which on kerning is on; none at 0.
+    pub(super) kerning: Option<f64>,
     /// `<w:position>`: how far the text is raised, in points.
     pub(super) raised: Option<f64>,
+    /// `<w:smallCaps>`: lower-case letters print as smaller capitals.
+    pub(super) small_capitals: Option<bool>,
+    /// `<w:fitText>`: how wide the text is to be, with that of the runs
+    /// beside it of the same number.
+    pub(super) fit: Option<(f64, String)>,
     /// `<w:rtl>` or `<w:cs>`: the text is of a script such as Arabic, and has
     /// the font for complex scripts and the size and style that follow.
     pub(super) complex: Option<bool>,
@@ -194,7 +210,10 @@ impl Look {
                 })*
             };
         }
-        inherit!(highlight, shading, border, emphasis, spacing, scale, raised);
+        inherit!(
+            highlight, shading, border, emphasis, spacing, scale, raised, fit
+        );
+        inherit!(small_capitals, kerning);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
@@ -202,6 +221,7 @@ impl Look {
     pub(super) fn apply(&mut self, start: &BytesStart<'_>, name: &str) -> bool {
         let value = || attribute(start, b"val").unwrap_or_default();
         match name {
+            "smallCaps" => self.small_capitals = Some(toggle_value(start)),
             "rtl" | "cs" => self.complex = Some(toggle_value(start)),
             "szCs" => {
                 let size = parse_f64(attribute(start, b"val"), 20.0) / 2.0;
@@ -246,6 +266,12 @@ impl Look {
                     .unwrap_or(100.0);
                 self.scale = Some((percent / 100.0).clamp(0.01, 6.0));
             }
+            "fitText" => {
+                let width = parse_f64(attribute(start, b"val"), 0.0) / TWIPS_PER_POINT;
+                self.fit =
+                    (width > 0.0).then(|| (width, attribute(start, b"id").unwrap_or_default()));
+            }
+            "kern" => self.kerning = Some(parse_f64(attribute(start, b"val"), 0.0) / 2.0),
             "position" => {
                 self.raised =
                     Some((parse_f64(attribute(start, b"val"), 0.0) / 2.0).clamp(-1_584.0, 1_584.0));
@@ -317,6 +343,13 @@ pub(super) struct Run {
     /// The room between the run and the next one where the two are such
     /// neighbours.
     pub(super) seam: f64,
+    /// `w:position`: how far the text stands above the baseline.
+    raised: f64,
+    /// How many points larger superscript and subscript text would be on the
+    /// line; its line is as tall as if it were.
+    shrunk: f64,
+    /// The run is the number of a list item.
+    pub(super) is_number: bool,
     /// What a justified line adds to each of its spaces and, in Japanese, to
     /// each character.
     pub(super) gap: f64,
@@ -474,7 +507,7 @@ impl Run {
                 }
             }
             "vanish" => self.hidden = toggle_value(start),
-            "caps" | "smallCaps" => self.capitals = toggle_value(start),
+            "caps" => self.capitals = toggle_value(start),
             "eastAsianLayout" => {
                 // Word turns the run 90° to the left, and ignores `vert` on a
                 // run that `combine` sets in two lines ([MS-OI29500] on
@@ -516,17 +549,48 @@ impl Run {
         let size = self.font_size;
         match std::mem::take(&mut self.vertical_alignment) {
             VerticalAlignment::Baseline => {}
-            VerticalAlignment::Superscript => {
-                self.raise(0.65);
-            }
+            VerticalAlignment::Superscript => self.raise(),
             VerticalAlignment::Subscript => {
-                self.font_size *= 0.65;
-                self.baseline_shift -= size * 0.12;
+                self.shrink();
+                self.baseline_shift -= half_points(size * 0.1);
             }
         }
         if let Some(raised) = self.look.raised.take() {
             self.baseline_shift += raised;
+            self.raised = raised;
         }
+    }
+
+    /// The run in the pieces that small capitals set in two sizes, or the run
+    /// alone.
+    pub(super) fn small_capitals(self) -> Vec<Self> {
+        if self.look.small_capitals != Some(true) || self.capitals {
+            return vec![self];
+        }
+        let mut pieces = Vec::<(bool, String)>::new();
+        for character in self.text.chars() {
+            let small = match character {
+                // A space goes with the letter before it.
+                ' ' => pieces.last().is_some_and(|(small, _)| *small),
+                _ => character.is_lowercase(),
+            };
+            match pieces.last_mut() {
+                Some((last, text)) if *last == small => text.push(character),
+                _ => pieces.push((small, character.into())),
+            }
+        }
+        // Four fifths of the size, to half a point.
+        let size = half_points(self.font_size * 0.8);
+        let piece = |(small, text): (bool, String)| {
+            let mut run = self.with_text(text);
+            if small {
+                run.text = run.text.to_uppercase();
+                run.shrunk += run.font_size - size;
+                run.font_size = size;
+            }
+            run
+        };
+        pieces.into_iter().map(piece).collect()
     }
 
     /// The same formatting with other text.
@@ -569,11 +633,50 @@ impl Run {
             && self.note == other.note
     }
 
-    /// Makes the run a superscript, `scale` times as large.
-    pub(super) fn raise(&mut self, scale: f64) {
+    /// Makes the run a superscript.
+    pub(super) fn raise(&mut self) {
+        let name = self.font_family.split(',').next().unwrap_or_default();
+        let share = match plain_name(name).as_str() {
+            "calibri" => 0.32,
+            "cambria" | "palatinolinotype" => 0.23,
+            _ => 0.349,
+        };
+        self.baseline_shift += half_points(self.font_size * share);
+        self.shrink();
+    }
+
+    /// Makes the letters as small as those of a superscript or a subscript,
+    /// on a line as tall as before.
+    fn shrink(&mut self) {
         let size = self.font_size;
-        self.font_size *= scale;
-        self.baseline_shift += size * 0.35;
+        self.font_size = half_points(size * 0.65);
+        self.shrunk = size - self.font_size;
+    }
+
+    /// How wide a character that fills an em is at the start of `runs`.
+    pub(super) fn character_width(runs: &[Self]) -> Option<f64> {
+        let first = runs.iter().position(|run| !run.text.is_empty())?;
+        let run = &runs[first];
+        let spacing = run.look.spacing.unwrap_or(0.0);
+        let width = run.font_size * run.look.scale.unwrap_or(1.0);
+        let Some((target, _)) = &run.look.fit else {
+            return Some(width + spacing);
+        };
+        // The text is spread out or made narrower to be as wide as asked.
+        let (mut natural, mut count) = (0.0, 0.0);
+        for run in runs[first..]
+            .iter()
+            .take_while(|next| next.look.fit == run.look.fit)
+        {
+            let characters = run.text.chars().map(|_| 1.0).sum::<f64>();
+            natural += run.measure().text(&run.text) - run.look.spacing.unwrap_or(0.0) * characters;
+            count += characters;
+        }
+        Some(if *target > natural && count > 1.0 {
+            width + (target - natural) / (count - 1.0)
+        } else {
+            width * target / natural.max(0.01)
+        })
     }
 
     /// Measures the characters of the run.
@@ -586,19 +689,102 @@ impl Run {
             scale: self.look.scale.unwrap_or(1.0),
             spacing: self.look.spacing.unwrap_or(0.0),
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
+            kerned: (self.look.kerning)
+                .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
         }
     }
 
     /// How tall a line of the run's text is, and how far below its top the
     /// baseline sits. A run of Japanese is as tall as its Japanese font.
     pub(super) fn line_height(&self, japanese: bool) -> (f64, f64) {
+        let (above, below) = self.reach(japanese, Stands::Baseline);
+        (above + below, above)
+    }
+
+    /// How far the run's text reaches above and below the line that it
+    /// `stands` on.
+    pub(super) fn reach(&self, japanese: bool, stands: Stands) -> (f64, f64) {
+        let (above, below) = self.edges(japanese);
+        // Raised text reaches further up, and less far down.
+        let offset = self.raised - stands.offset(above, below);
+        ((above + offset).max(0.0), (below - offset).max(0.0))
+    }
+
+    /// How far below its line the baseline of the run's text sits.
+    pub(super) fn offset(&self, japanese: bool, stands: Stands) -> f64 {
+        let (above, below) = self.edges(japanese);
+        stands.offset(above, below)
+    }
+
+    /// How far a line of the run's text reaches above and below its baseline.
+    fn edges(&self, japanese: bool) -> (f64, f64) {
         let font = if japanese {
             self.fonts.east_asian.as_ref().or(self.fonts.latin.as_ref())
         } else {
             self.fonts.latin.as_ref().or(self.fonts.east_asian.as_ref())
         };
-        let (height, ascent) = line_of(font.map_or("Calibri", String::as_str));
-        (self.font_size * height, self.font_size * ascent)
+        let (height, ascent) = line_of(
+            font.map_or("Calibri", String::as_str),
+            self.bold,
+            self.italic,
+        );
+        let size = self.font_size + self.shrunk;
+        // The number of a list item makes its line taller above the text, but
+        // not below it.
+        let height = if self.is_number { ascent } else { height };
+        // The box around a run takes its lines above and below.
+        let border = match &self.look.border {
+            Some(Some(line)) => line.width,
+            _ => 0.0,
+        };
+        (size * ascent + border, size * (height - ascent) + border)
+    }
+}
+
+impl Run {
+    /// How much room the box around the run takes at each end.
+    pub(super) fn edge(&self) -> f64 {
+        match &self.look.border {
+            Some(Some(line)) => line.width + line.space,
+            _ => 0.0,
+        }
+    }
+}
+
+/// The symbols that Latin fonts have too, and that Word sets in those unless
+/// the run says otherwise: “№”, arrows, mathematical signs and shapes.
+pub(super) fn is_shared_symbol(character: char) -> bool {
+    matches!(character,
+        '\u{2103}'..='\u{2109}' | 'ℓ' | '№' | 'Ω' | '℮' | '⅓'..='⅞' | '←'..='↕' | '↨'
+        | '∂' | '∆' | '∏' | '∑' | '−' | '∕' | '∙' | '√' | '∞' | '∟' | '∩' | '∫' | '≈' | '≠'
+        | '≡' | '≤' | '≥' | '⌂' | '⌐' | '⌠' | '⌡' | '─'..='╬' | '▀'..='▓' | '■' | '□' | '▪'
+        | '▫' | '▬' | '▲' | '►' | '▼' | '◄' | '◊' | '○' | '●' | '◘' | '◙' | '◦' | '☺'..='☼'
+        | '♀' | '♂' | '♠' | '♣' | '♥' | '♦' | '♪' | '♫')
+}
+
+/// `<w:textAlignment>`: what the characters and pictures of a line have at
+/// one height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Stands {
+    #[default]
+    Baseline,
+    Top,
+    Center,
+    Bottom,
+}
+
+impl Stands {
+    /// How far below that height the baseline sits of what reaches `above`
+    /// and `below` its baseline.
+    pub(super) fn offset(self, above: f64, below: f64) -> f64 {
+        match self {
+            Self::Baseline => 0.0,
+            Self::Top => above,
+            Self::Center => (above - below) / 2.0,
+            // Halfway between the baselines and the lower edges, as Word
+            // sets them.
+            Self::Bottom => -below / 2.0,
+        }
     }
 }
 
@@ -610,11 +796,12 @@ pub(super) struct Measure {
     scale: f64,
     spacing: f64,
     prefers_east_asian: bool,
+    kerned: bool,
 }
 
 impl Measure {
     pub(super) fn advance(&self, character: char) -> f64 {
-        let share = if is_shared_mark(character) {
+        let share = if is_shared_mark(character) || is_shared_symbol(character) {
             self.metrics.advance_in(character, self.prefers_east_asian)
         } else {
             self.metrics.advance(character)
@@ -624,6 +811,15 @@ impl Measure {
             0.0
         } else {
             (natural + self.spacing).max(0.0)
+        }
+    }
+
+    /// What kerning adds between two characters.
+    pub(super) fn between(&self, first: char, second: char) -> f64 {
+        if self.kerned {
+            self.size * self.scale * self.metrics.kerning(first, second)
+        } else {
+            0.0
         }
     }
 

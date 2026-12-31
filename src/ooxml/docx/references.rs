@@ -98,13 +98,19 @@ impl StyleTexts {
     pub(super) fn note(&mut self, paragraph: &Paragraph, number: &str) {
         if self.wanted.contains(&paragraph.style_id) {
             let text = plain(paragraph.runs.iter());
-            self.add(&paragraph.style_id, text, number);
+            if !text.is_empty() {
+                self.add(&paragraph.style_id, text, number);
+            }
         }
         let mut rest = paragraph.runs.as_slice();
         while let Some(style) = rest.first().map(|run| run.style_id.clone()) {
             let count = rest.iter().take_while(|run| run.style_id == style).count();
             let (same, after) = rest.split_at(count);
-            if let Some(style) = style.filter(|style| self.wanted.contains(style)) {
+            // Spaces alone count too: legal texts clear a heading of the
+            // header with them.
+            if let Some(style) = style.filter(|style| self.wanted.contains(style))
+                && same.iter().any(|run| !run.hidden && !run.text.is_empty())
+            {
                 self.add(&style, plain(same.iter()), number);
             }
             rest = after;
@@ -112,9 +118,6 @@ impl StyleTexts {
     }
 
     fn add(&mut self, style: &str, text: String, number: &str) {
-        if text.is_empty() {
-            return;
-        }
         let styled = Styled {
             text,
             number: number.trim().trim_end_matches('.').to_owned(),

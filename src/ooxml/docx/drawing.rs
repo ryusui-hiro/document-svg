@@ -63,7 +63,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                                 content: Content::Rule(rule),
                                 width: RULE_WIDTH,
                                 height: normal.line_height(false).0,
-                                effects: [0.0; 2],
+                                effects: [0.0; 4],
                                 alt_text: drawing.alt_text,
                             };
                             in_text += put(paragraph, Place::InText, object);
@@ -79,7 +79,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             content,
                             width: drawing.width.max(1.0),
                             height: drawing.height.max(1.0),
-                            effects: [0.0; 2],
+                            effects: [0.0; 4],
                             alt_text: drawing.alt_text,
                         };
                         let place = match drawing.anchor {
@@ -155,8 +155,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                 extent.number("cy").unwrap_or(0.0).max(0.0) / EMU_PER_POINT,
             )
         });
-        let effects = frame.child("effectExtent").map_or([0.0, 0.0], |extent| {
-            ["t", "b"].map(|side| {
+        let effects = frame.child("effectExtent").map_or([0.0; 4], |extent| {
+            ["t", "b", "l", "r"].map(|side| {
                 (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(0.0, size.1.max(1.0))
             })
         });
@@ -204,10 +204,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             None
         };
         // What is not drawn still takes its room in the text.
-        let content =
-            content.or_else(|| (frame.name == "inline").then(|| Content::Drawing(Box::default())));
+        let content = content.unwrap_or_else(|| Content::Drawing(Box::default()));
         let properties = frame.child("docPr");
-        Ok(content.map(|content| Object {
+        Ok(Some(Object {
             content,
             width: size.0.max(1.0),
             height: size.1.max(1.0),

@@ -18,6 +18,9 @@ pub(super) const OBJECT: char = '\u{11}';
 /// `<w:br w:type="page">` and `<w:br w:type="column">` in the text.
 pub(super) const PAGE_BREAK: char = '\u{5}';
 pub(super) const COLUMN_BREAK: char = '\u{6}';
+/// Stands in the text for a line break with `w:clear`: the text goes on below
+/// the floating objects beside it.
+pub(super) const CLEAR_BREAK: char = '\u{15}';
 
 #[derive(Clone, Debug)]
 pub(super) struct PageSetup {
@@ -345,8 +348,9 @@ pub(super) struct Object {
     pub(super) content: Content,
     pub(super) width: f64,
     pub(super) height: f64,
-    /// What an outline or a shadow takes above and below, in a line.
-    pub(super) effects: [f64; 2],
+    /// What an outline or a shadow takes above, below, before and after, in a
+    /// line.
+    pub(super) effects: [f64; 4],
     pub(super) alt_text: String,
 }
 
@@ -354,6 +358,11 @@ impl Object {
     /// How tall a line has to be for it.
     pub(super) fn line_height(&self) -> f64 {
         self.height + self.effects[0] + self.effects[1]
+    }
+
+    /// How much of a line it takes.
+    pub(super) fn line_width(&self) -> f64 {
+        self.width + self.effects[2] + self.effects[3]
     }
 }
 
@@ -365,6 +374,9 @@ pub(super) enum Content {
     Chart(Box<crate::ooxml::chart::ChartData>),
     Drawing(Box<Drawing>),
     Rule(Rule),
+    /// The box of a `FORMCHECKBOX` field, and whether it is ticked. It stands
+    /// in the line as a character of its run.
+    CheckBox(bool),
 }
 
 /// Word's horizontal line, a `<v:rect o:hr="t">`: it stands on a line of its
@@ -481,6 +493,8 @@ pub(super) struct Table {
     pub(super) spacing: Option<f64>,
     /// `<w:tblpPr>`: the table stands at a place of its own.
     pub(super) anchor: Option<Anchor>,
+    /// `<w:tblOverlap w:val="never">`: it stands on no other floating table.
+    pub(super) apart: bool,
     /// `<w:tblLook>`: which parts of the style count.
     pub(super) look: TableLook,
     /// `<w:tblLayout w:type="fixed">`.
@@ -547,6 +561,10 @@ pub(super) struct BorderLine {
     pub(super) color: String,
     pub(super) width: f64,
     pub(super) kind: BorderKind,
+    /// `wave` and `doubleWave`, which take more room than they are wide.
+    pub(super) waves: bool,
+    /// How far the line stands from what it goes around, in points.
+    pub(super) space: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -595,7 +613,8 @@ impl BorderLine {
 
     /// How much room the line takes across.
     pub(super) fn extent(&self) -> f64 {
-        self.stripes().iter().sum()
+        let across = self.stripes().iter().sum::<f64>();
+        if self.waves { across * 2.5 } else { across }
     }
 
     /// The widths of the lines side by side and of the gaps between them, in
@@ -662,7 +681,13 @@ pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
         "dotDotDash" => BorderKind::DotDotDash,
         _ => BorderKind::Single,
     };
-    Some(BorderLine { color, width, kind })
+    Some(BorderLine {
+        color,
+        width,
+        kind,
+        waves: matches!(value.as_str(), "wave" | "doubleWave"),
+        space: parse_f64(attribute(start, b"space"), 0.0).clamp(0.0, 31.0),
+    })
 }
 
 /// Each edge is `None` when unspecified and `Some(None)` when the document
@@ -705,6 +730,8 @@ impl TableBorders {
             color: "#808080".into(),
             width: 0.5,
             kind: BorderKind::Single,
+            waves: false,
+            space: 0.0,
         }));
         Self {
             top: line.clone(),
@@ -748,6 +775,10 @@ pub(super) struct TableRow {
     pub(super) whole: bool,
     /// `<w:gridBefore>`: grid columns left out before the first cell.
     pub(super) skipped: usize,
+    /// `<w:tblPrEx>`: the borders and the cell margins that the row has in
+    /// place of the table's.
+    pub(super) borders: TableBorders,
+    pub(super) margins: [Option<f64>; 4],
 }
 
 impl TableRow {
@@ -919,6 +950,8 @@ pub(super) struct DocumentModel {
     pub(super) stories: HashMap<String, Vec<Block>>,
     /// The number of a line in the margin, as the styles have it.
     pub(super) line_number: Run,
+    /// Some field shows how many pages there are.
+    pub(super) counts_pages: bool,
     pub(super) warnings: Vec<String>,
 }
 

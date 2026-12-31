@@ -11,10 +11,10 @@ use quick_xml::events::{BytesStart, Event};
 
 use super::layout::NOTE_SEPARATOR;
 use super::model::{
-    Anchor, Block, BorderLine, COLUMN_BREAK, CellAlign, Columns, DocumentModel, Join, LineNumbers,
-    LineRestart, OBJECT, PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side,
-    StoryReferences, Table, TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow,
-    VerticalMerge, Wrap, border_line,
+    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, Content,
+    DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object, PAGE_BREAK, PageSetup,
+    Paragraph, Position, SectionRange, Side, StoryReferences, Table, TableBorders, TableCell,
+    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line,
 };
 use super::references::StyleField;
 use super::run::{Ruby, RubyAlign, Run};
@@ -24,8 +24,8 @@ use super::styles::{
 };
 use super::vml::ShapeTypes;
 use super::{
-    CENTER_TAB, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER, PAGE_FIELD_MARKER, RIGHT_TAB,
-    TWIPS_PER_POINT, toggle_value,
+    CENTER_TAB, COUNT_FIELD_END, COUNT_FIELD_START, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER,
+    PAGE_FIELD_MARKER, RIGHT_TAB, TWIPS_PER_POINT, toggle_value,
 };
 use super::{MAX_PAGE_POINTS, Settings};
 use crate::error::{Error, Result};
@@ -54,9 +54,14 @@ pub(super) struct Parser<'a, R: Read + Seek> {
     pub(super) text_box_depth: usize,
     /// Counts the drawings of the whole document, for their ids.
     pub(super) drawing_counter: &'a mut usize,
+    /// Some field shows how many pages there are.
+    pub(super) counts_pages: &'a mut bool,
     /// In a header or a footer: the styles whose text its fields show.
     pub(super) referenced_styles: Option<Vec<String>>,
     pub(super) warnings: Vec<String>,
+    /// What the character grid adds to each character, which indents in
+    /// characters count too.
+    pub(super) character_space: f64,
 }
 
 /// The space that Word leaves around a paragraph when it is left to it.
@@ -97,7 +102,7 @@ struct Story {
     simple_style_field: Option<StyleField>,
     /// A PAGE field's number is placed in the first run of its cached result,
     /// so it takes that run's formatting rather than the field code's.
-    page_field_pending: bool,
+    page_field_pending: Option<String>,
     page: PageSetup,
     section_stories: StoryReferences,
     section_after_paragraph: Option<(PageSetup, StoryReferences)>,
@@ -119,6 +124,7 @@ impl<R: Read + Seek> Parser<'_, R> {
 
     /// Reads the body of the document, with its sections.
     pub(super) fn document(&mut self, xml: &[u8]) -> Result<DocumentModel> {
+        self.character_space = character_space(xml);
         let mut story = self.story(xml)?;
         if story.sections.last().map_or(0, |section| section.end_block) < story.blocks.len()
             || story.sections.is_empty()
@@ -144,6 +150,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             section_ranges: story.sections,
             stories: HashMap::new(),
             line_number: Run::default(),
+            counts_pages: false,
             referenced_styles: HashSet::new(),
             warnings: std::mem::take(&mut self.warnings),
         })
@@ -352,8 +359,8 @@ impl<R: Read + Seek> Parser<'_, R> {
     fn is_skipped(&mut self, start: &BytesStart<'_>, name: &str, story: &mut Story) -> bool {
         match name {
             "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tcPrChange"
-            | "trPrChange" | "tblGridChange" | "tblPrExChange" | "tblPrEx" | "moveFrom"
-            | "sdtPr" | "sdtEndPr" => true,
+            | "trPrChange" | "tblGridChange" | "tblPrExChange" | "moveFrom" | "sdtPr"
+            | "sdtEndPr" => true,
             "del" => story
                 .stack
                 .last()
@@ -429,6 +436,25 @@ impl<R: Read + Seek> Parser<'_, R> {
             return;
         }
         match parent {
+            "checkBox" => {
+                if let Some(field) = story.fields.open.last_mut() {
+                    let on = || {
+                        attribute(start, b"val")
+                            .is_none_or(|value| !matches!(value.as_str(), "0" | "false" | "off"))
+                    };
+                    match name {
+                        "size" => {
+                            field.check_size = attribute(start, b"val")
+                                .and_then(|value| value.parse::<f64>().ok())
+                                .map(|size| (size / 2.0).clamp(1.0, 1638.0));
+                        }
+                        "default" => field.ticked = field.ticked.or(Some(on())),
+                        "checked" => field.ticked = Some(on()),
+                        _ => {}
+                    }
+                }
+                return;
+            }
             "rPr" => {
                 if story.run.is_some() {
                     if name == "rStyle" {
@@ -551,23 +577,28 @@ impl<R: Read + Seek> Parser<'_, R> {
                     let text = character.to_string();
                     let font = attribute(start, b"font").unwrap_or_default();
                     let text = symbol_font_text(&font, &text).unwrap_or(text);
-                    self.open_run(story).text.push_str(&text);
+                    // It makes its line as tall as its own font does.
+                    let mut rest = self.open_run(story).clone();
+                    let mut symbol = rest.clone();
+                    self.end_run(story);
+                    symbol.text = text;
+                    symbol.fonts.latin = Some(font);
+                    story.run = Some(symbol);
+                    self.end_run(story);
+                    rest.text.clear();
+                    story.run = Some(rest);
                 }
             }
             "br" | "cr" => {
                 let character = match attribute(start, b"type").as_deref() {
                     Some("page") => PAGE_BREAK,
                     Some("column") => COLUMN_BREAK,
+                    _ if attribute(start, b"clear").is_some_and(|side| side != "none") => {
+                        CLEAR_BREAK
+                    }
                     _ => '\n',
                 };
-                if character == PAGE_BREAK && !story.tables.is_empty() {
-                    self.warn(
-                        "DOCX page break inside a table cell is laid out as a line break; table pagination may differ from Word",
-                    );
-                    self.open_run(story).text.push('\n');
-                } else {
-                    self.open_run(story).text.push(character);
-                }
+                self.open_run(story).text.push(character);
             }
             "ruby" => {
                 self.end_run(story);
@@ -600,9 +631,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             "fldChar" => self.field_character(start, story),
             "fldSimple" => {
                 let instruction = attribute(start, b"instr").unwrap_or_default();
-                if instruction.split_whitespace().any(|item| item == "PAGE") {
+                if let Some(number) = page_field(&instruction) {
                     story.simple_page_field = true;
-                    story.page_field_pending = true;
+                    story.page_field_pending = Some(number);
                 }
                 story.simple_style_field = self.style_field(&instruction);
             }
@@ -666,9 +697,22 @@ impl<R: Read + Seek> Parser<'_, R> {
             ("tblPr", "tblLayout") => {
                 table.fixed = attribute(start, b"type").as_deref() == Some("fixed");
             }
+            ("tblPr", "tblOverlap") => {
+                table.apart = attribute(start, b"val").as_deref() == Some("never");
+            }
             ("tblPr", "tblpPr") => table.anchor = Some(table_anchor(start)),
-            ("tblBorders", _) => table.borders.apply(start, name),
-            ("tblCellMar", _) => apply_cell_margin(&mut table.margins, start, name),
+            // In a row, these are the exceptions of its `<w:tblPrEx>`.
+            ("tblBorders", _) => match &mut open.row {
+                Some(row) => row.borders.apply(start, name),
+                None => table.borders.apply(start, name),
+            },
+            ("tblCellMar", _) => {
+                let margins = match &mut open.row {
+                    Some(row) => &mut row.margins,
+                    None => &mut table.margins,
+                };
+                apply_cell_margin(margins, start, name);
+            }
             ("tblGrid", "gridCol") => table.grid_widths.push(
                 parse_f64(attribute(start, b"w"), 0.0).clamp(0.0, 31_680.0) / TWIPS_PER_POINT,
             ),
@@ -746,6 +790,11 @@ impl<R: Read + Seek> Parser<'_, R> {
             .push(marker);
     }
 
+    fn push_page_field(&mut self, number: &str, story: &mut Story) {
+        self.open_run(story).text.push_str(number);
+        *self.counts_pages |= number.contains(COUNT_FIELD_START);
+    }
+
     fn style_field(&self, instruction: &str) -> Option<StyleField> {
         self.referenced_styles.as_ref()?;
         StyleField::read(instruction, |name| self.styles.id_of(name))
@@ -768,6 +817,30 @@ impl<R: Read + Seek> Parser<'_, R> {
         }
     }
 
+    /// The box of a form that is ticked or not, in the size that the form
+    /// gives it, or that of the text.
+    fn push_check_box(&mut self, field: &ComplexField, story: &mut Story) {
+        let mut run = match &story.run {
+            Some(run) => run.with_text(""),
+            None => self.new_run(story),
+        };
+        self.end_run(story);
+        let Some(paragraph) = story.paragraph.as_mut().filter(|_| !run.hidden) else {
+            return;
+        };
+        run.settle(self.theme);
+        run.font_size = field.check_size.unwrap_or(run.font_size);
+        let (height, ascent) = run.line_height(false);
+        paragraph.objects.push(Object {
+            content: Content::CheckBox(field.ticked == Some(true)),
+            width: height,
+            height: ascent,
+            effects: [0.0; 4],
+            alt_text: String::new(),
+        });
+        paragraph.runs.push(run.with_text(OBJECT));
+    }
+
     fn field_character(&mut self, start: &BytesStart<'_>, story: &mut Story) {
         let fields = &mut story.fields;
         match attribute(start, b"fldCharType")
@@ -780,7 +853,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 } else {
                     fields.open.push(ComplexField::default());
                 }
-                story.page_field_pending = false;
+                story.page_field_pending = None;
             }
             Some("separate") => {
                 if fields.overflow > 0 {
@@ -790,9 +863,9 @@ impl<R: Read + Seek> Parser<'_, R> {
                 // carries the formatting Word shows; see the end of `t`.
                 if let Some(field) = fields.open.last_mut() {
                     field.style = self.style_field(&field.instruction);
-                    field.page = is_page_field(&field.instruction);
                     field.separated = true;
-                    story.page_field_pending = field.page;
+                    story.page_field_pending = page_field(&field.instruction);
+                    field.page = story.page_field_pending.is_some();
                 }
             }
             Some("end") => {
@@ -803,6 +876,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let Some(field) = fields.open.pop() else {
                     return;
                 };
+                if field.is_check_box() {
+                    if !fields.hides_text() {
+                        self.push_check_box(&field, story);
+                    }
+                    return;
+                }
                 let style = field.style.or_else(|| self.style_field(&field.instruction));
                 if let Some(style) = style {
                     if !fields.hides_text() {
@@ -817,10 +896,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let page = if field.separated {
                     pending
                 } else {
-                    is_page_field(&field.instruction)
+                    page_field(&field.instruction)
                 };
-                if page && !fields.hides_text() {
-                    self.open_run(story).text.push(PAGE_FIELD_MARKER);
+                if let Some(number) = page
+                    && !fields.hides_text()
+                {
+                    self.push_page_field(&number, story);
                 }
             }
             _ => {}
@@ -857,15 +938,15 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
                 if !(story.simple_page_field || story.fields.hides_text()) {
                     self.open_run(story).text.push_str(&text);
-                } else if std::mem::take(&mut story.page_field_pending) {
-                    self.open_run(story).text.push(PAGE_FIELD_MARKER);
+                } else if let Some(number) = story.page_field_pending.take() {
+                    self.push_page_field(&number, story);
                 }
             }
             "fldSimple" => {
                 // A simple field with no cached result still shows its
                 // number, in the paragraph's formatting.
-                if std::mem::take(&mut story.page_field_pending) {
-                    self.open_run(story).text.push(PAGE_FIELD_MARKER);
+                if let Some(number) = story.page_field_pending.take() {
+                    self.push_page_field(&number, story);
                     if !story.stack.iter().any(|item| item == "r") {
                         self.end_run(story);
                     }
@@ -911,9 +992,18 @@ impl<R: Read + Seek> Parser<'_, R> {
                     if let (Some(mut cell), Some(row)) = (open.cell.take(), open.row.as_mut()) {
                         self.finish_blocks(&mut cell.blocks);
                         // The empty paragraph that has to follow a table at
-                        // the end of a cell takes no room.
-                        let after_table =
-                            matches!(cell.blocks.as_slice(), [.., Block::Table(_), _]);
+                        // the end of a cell takes no room, unless a floating
+                        // table reaches up from it.
+                        let after_table = match cell.blocks.as_slice() {
+                            [before @ .., Block::Table(table), _] => {
+                                before.is_empty()
+                                    || table
+                                        .anchor
+                                        .as_ref()
+                                        .is_none_or(|anchor| anchor.vertical.offset >= 0.0)
+                            }
+                            _ => false,
+                        };
                         if (cell.hides_mark || after_table)
                             && let Some(Block::Paragraph(last)) = cell.blocks.last_mut()
                             && last.runs.is_empty()
@@ -993,7 +1083,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 ruby.reading.push(run);
             }
         } else if let Some(paragraph) = story.paragraph.as_mut() {
-            paragraph.runs.push(run);
+            paragraph.runs.extend(run.small_capitals());
         }
     }
 
@@ -1001,7 +1091,8 @@ impl<R: Read + Seek> Parser<'_, R> {
         self.end_run(story);
         if let Some(mut finished) = story.paragraph.take() {
             let mut resolved = self.paragraph_style(story);
-            resolved.settle_indents();
+            let width = Run::character_width(&finished.runs);
+            resolved.settle_indents(width, self.character_space);
             let mut mark = Run::of(self.styles, &resolved);
             for (name, start) in story.mark.drain(..) {
                 if matches!(name.as_str(), "del" | "moveFrom") {
@@ -1018,8 +1109,16 @@ impl<R: Read + Seek> Parser<'_, R> {
             // paragraph's own, unless the list came from the style.
             let mut own = std::mem::take(&mut story.direct);
             own.font_size = resolved.font_size;
-            own.settle_indents();
+            own.settle_indents(width, self.character_space);
             if let Some(id) = own.numbering_id.clone() {
+                let listed = |id: &String| id != "0";
+                let style = self.styles.resolve_in(&story.style_id, None);
+                if !listed(&id) && style.numbering_id.as_ref().is_some_and(listed) {
+                    // Taken off its style's list, it loses the indents too.
+                    resolved.left_indent = own.left_indent;
+                    resolved.first_line_indent = own.first_line_indent;
+                    resolved.below_list = [None, None];
+                }
                 finished.numbering_id = id;
                 finished.numbering_level = own.numbering_level.unwrap_or(0);
             } else if let Some(id) = resolved.numbering_id.clone() {
@@ -1055,6 +1154,10 @@ impl<R: Read + Seek> Parser<'_, R> {
             finished.hidden = mark.hidden || story.fields.hides_text();
             if finished.hidden {
                 finished.joins = Some(Join::Hidden);
+                if finished.runs.iter().all(|run| run.hidden) {
+                    // Nothing is left of a paragraph that is hidden whole.
+                    finished.runs.clear();
+                }
             }
             mark.settle(self.theme);
             finished.mark = mark;
@@ -1286,6 +1389,13 @@ fn finish_table(mut table: Table) -> Table {
     for (own, style) in table.margins.iter_mut().zip(table.style.margins) {
         *own = own.or(style);
     }
+    for row in &mut table.rows {
+        for cell in &mut row.cells {
+            for (own, row) in cell.margins.iter_mut().zip(row.margins) {
+                *own = own.or(row);
+            }
+        }
+    }
     table.indent = table.indent.or(table.style.indent);
     table.alignment = table.alignment.or(table.style.centered);
     table
@@ -1303,6 +1413,28 @@ fn table_width(start: &BytesStart<'_>) -> Option<TableWidth> {
         Some("auto" | "nil") => None,
         _ => Some(TableWidth::Points((number / TWIPS_PER_POINT).min(1_584.0))),
     }
+}
+
+/// What the character grid of the last section adds to each character. The
+/// section's properties stand after the paragraphs whose indents need it.
+fn character_space(xml: &[u8]) -> f64 {
+    let xml = String::from_utf8_lossy(xml);
+    let Some((_, grid)) = xml.rsplit_once(":docGrid ") else {
+        return 0.0;
+    };
+    let grid = grid.split('>').next().unwrap_or_default();
+    let value = |name: &str| {
+        let (_, rest) = grid.split_once(name)?;
+        rest.trim_start_matches(['=', '"', '\''])
+            .split(['"', '\''])
+            .next()
+    };
+    if !matches!(value(":type"), Some("linesAndChars" | "snapToChars")) {
+        return 0.0;
+    }
+    value(":charSpace")
+        .and_then(|space| space.parse::<f64>().ok())
+        .map_or(0.0, |space| (space / 4_096.0).clamp(-20.0, 50.0))
 }
 
 /// `<w:tblpPr>`.
@@ -1326,7 +1458,15 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
         vertical: Position {
             relative: relative(b"vertAnchor", "paragraph"),
             offset: twips(b"tblpY"),
-            align: attribute(start, b"tblpYSpec").filter(|align| align != "inline"),
+            // Beside the text, a table has no top or bottom to stand at.
+            align: attribute(start, b"tblpYSpec")
+                .filter(|align| align != "inline")
+                .filter(|_| {
+                    matches!(
+                        attribute(start, b"vertAnchor").as_deref(),
+                        Some("page" | "margin")
+                    )
+                }),
             share: None,
         },
         behind: false,
@@ -1517,6 +1657,19 @@ struct ComplexField {
     style: Option<StyleField>,
     separated: bool,
     page: bool,
+    /// The size of a `FORMCHECKBOX`, unless it is that of the text, and
+    /// whether it is ticked.
+    check_size: Option<f64>,
+    ticked: Option<bool>,
+}
+
+impl ComplexField {
+    fn is_check_box(&self) -> bool {
+        self.instruction
+            .split_whitespace()
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("FORMCHECKBOX"))
+    }
 }
 
 /// Word nests fields a few levels deep; a file that opens more is cut off
@@ -1566,9 +1719,40 @@ impl FieldStack {
     }
 }
 
-fn is_page_field(instruction: &str) -> bool {
-    instruction
-        .split_whitespace()
-        .next()
-        .is_some_and(|name| name.eq_ignore_ascii_case("PAGE"))
+/// The mark in the text for a field that counts pages.
+fn page_field(instruction: &str) -> Option<String> {
+    let mut words = instruction.split_whitespace();
+    let kind = match words.next()?.to_ascii_uppercase().as_str() {
+        "PAGE" => 'P',
+        "NUMPAGES" => 'N',
+        "SECTIONPAGES" => 'S',
+        _ => return None,
+    };
+    let mut format = "";
+    while let Some(word) = words.next() {
+        let Some(name) = word.strip_prefix("\\*") else {
+            continue;
+        };
+        let name = if name.is_empty() {
+            words.next().unwrap_or_default()
+        } else {
+            name
+        };
+        let capital = name.starts_with(|letter: char| letter.is_ascii_uppercase());
+        format = match (name.to_ascii_lowercase().as_str(), capital) {
+            ("arabic", _) => "decimal",
+            ("roman", false) => "lowerRoman",
+            ("roman", true) => "upperRoman",
+            ("alphabetic", false) => "lowerLetter",
+            ("alphabetic", true) => "upperLetter",
+            ("ordinal", _) => "ordinal",
+            ("arabicdash", _) => "numberInDash",
+            _ => format,
+        };
+    }
+    Some(if kind == 'P' && format.is_empty() {
+        PAGE_FIELD_MARKER.to_string()
+    } else {
+        format!("{COUNT_FIELD_START}{kind}{format}{COUNT_FIELD_END}")
+    })
 }

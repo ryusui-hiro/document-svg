@@ -19,6 +19,7 @@ use quick_xml::events::Event;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
+use crate::ooxml::font_metrics::is_known;
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
 use layout::{Notes, render_document};
@@ -37,6 +38,10 @@ const MAX_PAGE_POINTS: f64 = 14_400.0;
 /// Characters of a paragraph's text that stand for something else. XML has no
 /// such control characters, and the parser takes them out of the text.
 const PAGE_FIELD_MARKER: char = '\u{4}';
+/// A field that counts pages: `P`, `N` or `S` for `PAGE`, `NUMPAGES` or
+/// `SECTIONPAGES`, and the format its `\*` switch asks for.
+const COUNT_FIELD_START: char = '\u{19}';
+const COUNT_FIELD_END: char = '\u{1a}';
 /// A `STYLEREF` field: its style, and the text that Word left in the file.
 const STYLE_FIELD_START: char = '\u{12}';
 const STYLE_FIELD_PART: char = '\u{13}';
@@ -79,6 +84,8 @@ struct Document<'a, R: Read + Seek> {
     settings: &'a Settings,
     max_events: usize,
     drawings: usize,
+    /// Some field shows how many pages there are.
+    counts_pages: bool,
 }
 
 impl<R: Read + Seek> Document<'_, R> {
@@ -103,7 +110,9 @@ impl<R: Read + Seek> Document<'_, R> {
             shape_types: Default::default(),
             text_box_depth: 0,
             drawing_counter: &mut self.drawings,
+            counts_pages: &mut self.counts_pages,
             referenced_styles: None,
+            character_space: 0.0,
             warnings: Vec::new(),
         };
         let result = read(&mut parser, xml)?;
@@ -157,9 +166,7 @@ fn convert_package<R: Read + Seek>(
         .transpose()?
         .unwrap_or_default();
     let mut styles = styles;
-    if settings.names_word {
-        styles.use_blank_document();
-    }
+    styles.use_blank_document();
     let relationships = package.relationships(document_part, max_events)?;
     let theme = theme(&mut package, &settings, max_events)?;
     let document_xml = package.read(document_part)?;
@@ -171,6 +178,7 @@ fn convert_package<R: Read + Seek>(
         settings: &settings,
         max_events,
         drawings: 0,
+        counts_pages: false,
     };
     let (mut document, _) = reading.part(document_part, &document_xml, |parser, xml| {
         parser.document(xml)
@@ -223,8 +231,9 @@ fn convert_package<R: Read + Seek>(
         document.stories.insert(story_id, blocks);
     }
     document.line_number = run::Run::line_number(&styles);
+    document.counts_pages = reading.counts_pages;
     render_document(
-        document,
+        &document,
         &numbering,
         &notes,
         &settings,
@@ -245,10 +254,42 @@ fn theme<R: Read + Seek>(
         .transpose()?
         .unwrap_or_default();
     theme.use_complex_fonts();
+    if let Some(xml) = package.read_optional("word/fontTable.xml")? {
+        theme.other_names = other_font_names(&xml, max_events)?;
+    }
     if let Some(script) = settings.east_asian_script {
         theme.use_east_asian_fonts(script);
     }
     Ok(theme)
+}
+
+/// The name of `<w:altName>` that `fontTable.xml` gives a font, where the
+/// measures of the font of that name are known.
+fn other_font_names(xml: &[u8], max_events: usize) -> Result<HashMap<String, String>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut buffer = Vec::new();
+    let mut names = HashMap::new();
+    let mut font = String::new();
+    for _ in 0..max_events {
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) | Event::Empty(start) => match local_name(start.name().as_ref()) {
+                b"font" => font = attribute(&start, b"name").unwrap_or_default(),
+                b"altName" => {
+                    let others = attribute(&start, b"val").unwrap_or_default();
+                    if let Some(other) =
+                        others.split(',').map(str::trim).find(|name| is_known(name))
+                    {
+                        names.insert(font.clone(), other.to_owned());
+                    }
+                }
+                _ => {}
+            },
+            Event::Eof => break,
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Ok(names)
 }
 
 /// What `settings.xml` says about the layout.
@@ -261,8 +302,6 @@ struct Settings {
     /// The version of Word whose layout the file asks for: 15 for Word 2013
     /// and later.
     compatibility_mode: u32,
-    /// The file says which version that is.
-    names_word: bool,
     /// `<w:adjustLineHeightInTable>`: the lines in table cells stand on the
     /// line grid of the page too.
     grid_in_tables: bool,
@@ -290,7 +329,6 @@ impl Default for Settings {
             even_and_odd_headers: false,
             east_asian_script: None,
             compatibility_mode: 12,
-            names_word: false,
             grid_in_tables: false,
             compressed_punctuation: false,
             break_before_mark: false,
@@ -303,6 +341,12 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Up to Word 2010, a document that sets punctuation closer sets the
+    /// spaces of any line closer too, where one more word fits then.
+    fn compresses_spaces(&self) -> bool {
+        self.compressed_punctuation && self.compatibility_mode < 15
+    }
+
     fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut settings = Self::default();
         let mut reader = Reader::from_reader(xml);
@@ -365,7 +409,6 @@ impl Settings {
                             if attribute(&start, b"name").as_deref()
                                 == Some("compatibilityMode") =>
                         {
-                            settings.names_word = true;
                             settings.compatibility_mode =
                                 value.and_then(|value| value.parse().ok()).unwrap_or(12);
                         }

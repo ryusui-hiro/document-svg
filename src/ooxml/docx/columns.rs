@@ -71,7 +71,7 @@ impl Layout<'_> {
         let gaps = table
             .spacing
             .map_or(0.0, |gap| gap * 2.0 * (count + 1) as f64);
-        let room = if self.reaches_out() {
+        let room = if self.reaches_out(table) {
             let margins = table_margins(table);
             room + margins[1] + margins[3]
         } else {
