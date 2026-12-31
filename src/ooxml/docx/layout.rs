@@ -194,6 +194,8 @@ pub(super) struct Buffer {
 struct Mark {
     top: f64,
     bottom: f64,
+    /// The space after the paragraph that it ends.
+    after: f64,
     /// Where the piece's nodes, clips and notes end.
     nodes: usize,
     clips: usize,
@@ -218,10 +220,22 @@ impl Buffer {
     /// Splits off the pieces that end within `height`. `None` for either part
     /// that would be empty.
     pub(super) fn split(self, height: f64) -> (Option<Self>, Option<Self>) {
+        self.split_above(height, f64::INFINITY)
+    }
+
+    /// Splits off the pieces that end within `height`, as [`Self::split`]
+    /// does. The space after a paragraph that others follow has to end within
+    /// it too, but may stand in the room of `margin` below.
+    pub(super) fn split_above(self, height: f64, margin: f64) -> (Option<Self>, Option<Self>) {
+        let last = self.marks.len().saturating_sub(1);
         let count = self
             .marks
             .iter()
-            .take_while(|mark| mark.bottom <= height + 0.05)
+            .enumerate()
+            .take_while(|(index, mark)| {
+                let after = if *index == last { 0.0 } else { mark.after };
+                mark.bottom + (after - margin).max(0.0) <= height + 0.05
+            })
             .count();
         let held = |count: usize| count < self.marks.len() && self.marks[count - 1].keeps;
         let count = (1..=count).rev().find(|count| !held(*count)).unwrap_or(0);
@@ -557,6 +571,7 @@ impl Layout<'_> {
         let mark = Mark {
             top,
             bottom: self.y,
+            after: 0.0,
             nodes: self.page.nodes.len(),
             clips: self.page.clips.len(),
             notes: self.pending_notes.len(),
@@ -2291,8 +2306,16 @@ impl Layout<'_> {
                 return Ok(());
             }
         }
+        let line_end = self.y;
         self.y += band.room(2);
         let text_end = self.y;
+        // The border below stands on the page of the last line.
+        if let Some(mark) = self.marks.as_mut().and_then(|marks| marks.last_mut())
+            && mark.bottom.to_bits() == line_end.to_bits()
+        {
+            mark.bottom = text_end;
+            mark.after = style.space_after.unwrap_or(0.0);
+        }
         self.y += style.space_after.unwrap_or(0.0);
         if self.region.breaks && self.y > self.bottom() {
             self.y = self.bottom().max(text_end);
@@ -2334,6 +2357,11 @@ impl Layout<'_> {
                             planned.height + style.space_after.unwrap_or(0.0)
                         } else {
                             planned.height
+                        }
+                        + if planned.line.end == LineEnd::Paragraph {
+                            band.room(2)
+                        } else {
+                            0.0
                         };
                     let over = |foot: f64| foot + notes > self.bottom() + 0.01;
                     let stays = !over(foot) || planned.line.is_page_break();

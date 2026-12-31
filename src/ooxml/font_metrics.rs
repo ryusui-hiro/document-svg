@@ -471,7 +471,11 @@ impl FontMetrics {
     pub(crate) fn advance_in(self, character: char, wide: bool) -> f64 {
         let general = text_advance_factor(character);
         // Word prints the no-break hyphen as a hyphen.
-        let character = if character == '\u{2011}' { '-' } else { character };
+        let character = if character == '\u{2011}' {
+            '-'
+        } else {
+            character
+        };
         if general <= 0.0 || character == '\t' {
             return general;
         }

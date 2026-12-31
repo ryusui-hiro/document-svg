@@ -11,8 +11,8 @@ use super::styles::{ParagraphStyle, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
-    FontMetrics, face_name, is_east_asian, is_known, is_latin_only, is_cjk, is_shared_mark, line_of,
-    plain_name, with_fallback,
+    FontMetrics, face_name, is_cjk, is_east_asian, is_known, is_latin_only, is_shared_mark,
+    line_of, plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
