@@ -7,6 +7,7 @@ use super::model::{
     Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
     VerticalMerge, Wrap,
 };
+use super::styles::Shading;
 use crate::error::Result;
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
 
@@ -35,7 +36,7 @@ struct Place<'t> {
     margins: [f64; 4],
     /// Top, right, bottom, left.
     edges: [Option<BorderLine>; 4],
-    fill: Option<String>,
+    fill: Option<Shading>,
     /// What `<w:tblCellSpacing>` leaves around the cell: top, left, bottom,
     /// right. The margins and the lines at its sides stand inside.
     gaps: Option<[f64; 4]>,
@@ -728,7 +729,11 @@ impl Layout<'_> {
             breaks: false,
             cuts: cuts.to_vec(),
         };
-        let ground = place.fill.clone().or_else(|| self.ground.clone());
+        let ground = place
+            .fill
+            .as_ref()
+            .map(|fill| fill.color.clone())
+            .or_else(|| self.ground.clone());
         let ground = std::mem::replace(&mut self.ground, ground);
         let fitted;
         let blocks = if place.cell.fitted {
@@ -831,6 +836,10 @@ impl Layout<'_> {
             // which paint over it, so anti-aliasing leaves no light seam
             // between two shaded cells.
             let over = |inside: bool| if inside { 0.25 } else { 0.0 };
+            let fill = match &place.fill {
+                Some(shading) if !covered => self.shade(shading),
+                _ => Paint::None,
+            };
             self.push(Node::Path {
                 id: match story {
                     Some(_) => format!("docx-story-table-cell-{id}"),
@@ -851,11 +860,7 @@ impl Layout<'_> {
                     ),
                 },
                 fill_rule: "nonzero".into(),
-                fill: place
-                    .fill
-                    .as_deref()
-                    .filter(|_| !covered)
-                    .map_or(Paint::None, Paint::solid),
+                fill,
                 stroke: Stroke::default(),
                 transform: IDENTITY,
                 clip_id: None,
@@ -1171,7 +1176,7 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
             })
     };
     let total = widths.iter().sum::<f64>();
-    let mut merged = HashMap::<usize, Option<String>>::new();
+    let mut merged = HashMap::<usize, Option<Shading>>::new();
     table
         .rows
         .iter()

@@ -7,12 +7,12 @@ use std::rc::Rc;
 use quick_xml::events::BytesStart;
 
 use super::layout::NoteReference;
-use super::styles::{ParagraphStyle, Styles, shading_fill};
+use super::styles::{ParagraphStyle, Shading, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
-    FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_known, is_latin_only,
-    is_shared_mark, line_of, plain_name, with_fallback,
+    FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_gone, is_known,
+    is_latin_only, is_shared_mark, line_of, plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::symbol_font::symbol_font_text;
@@ -153,7 +153,10 @@ impl Fonts {
             };
             // The font of another name that the document tells stands for one
             // that is not at hand.
-            let other = theme.other_names.get(named).filter(|_| !is_known(named));
+            let other = theme
+                .other_names
+                .get(named)
+                .filter(|_| !is_known(named) || is_gone(&plain_name(named)));
             let named = other.map_or(named, String::as_str);
             (!named.is_empty()).then(|| named.to_owned())
         };
@@ -226,7 +229,7 @@ pub(super) struct Emphasis {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Look {
     pub(super) highlight: Option<Option<String>>,
-    pub(super) shading: Option<Option<String>>,
+    pub(super) shading: Option<Option<Shading>>,
     pub(super) border: Option<Option<BorderLine>>,
     pub(super) emphasis: Option<Option<Emphasis>>,
     /// `<w:spacing>`: points added after each character.
@@ -340,7 +343,7 @@ impl Look {
         self.highlight
             .as_ref()
             .and_then(Option::as_deref)
-            .or_else(|| self.shading.as_ref().and_then(Option::as_deref))
+            .or_else(|| Some(self.shading.as_ref()?.as_ref()?.color.as_str()))
     }
 }
 
@@ -921,6 +924,11 @@ impl Run {
         // Raised text reaches further up, and less far down.
         let offset = self.raised - stands.offset(above, below);
         ((above + offset).max(0.0), (below - offset).max(0.0))
+    }
+
+    /// How far `w:position` raises what stands in the run.
+    pub(super) fn raised(&self) -> f64 {
+        self.raised
     }
 
     /// How far below its line the baseline of the run's text sits.

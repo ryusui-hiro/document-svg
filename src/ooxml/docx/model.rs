@@ -6,7 +6,7 @@ use quick_xml::events::BytesStart;
 
 use super::equation::Equation;
 use super::run::Run;
-use super::styles::{ParagraphStyle, TableStyle, apply_cell_margin};
+use super::styles::{ParagraphStyle, Shading, TableStyle, apply_cell_margin};
 use super::{DEFAULT_PAGE_HEIGHT, DEFAULT_PAGE_WIDTH, MAX_PAGE_POINTS};
 use crate::ir::{
     ClipPath, IDENTITY, MaskDefinition, Matrix, Node, TextAnchor, TilingPatternDefinition,
@@ -365,6 +365,24 @@ impl Object {
     /// How tall a line has to be for it.
     pub(super) fn line_height(&self) -> f64 {
         self.height + self.effects[0] + self.effects[1]
+    }
+
+    /// Swaps its width and height around its middle. What is drawn in it is
+    /// turned already.
+    pub(super) fn lay_on_its_side(&mut self) {
+        let wider = (self.height - self.width) / 2.0;
+        if let Content::Drawing(drawing) = &mut self.content {
+            drawing.shift(wider, -wider);
+        }
+        std::mem::swap(&mut self.width, &mut self.height);
+        // Word counts what the turn needs as room for effects.
+        let [top, bottom, left, right] = &mut self.effects;
+        for side in [top, bottom] {
+            *side = (*side + wider).clamp(0.0, side.max(0.0));
+        }
+        for side in [left, right] {
+            *side = (*side - wider).clamp(0.0, side.max(0.0));
+        }
     }
 
     /// How much of a line it takes.
@@ -838,7 +856,7 @@ pub(super) struct TableCell {
     /// `<w:noWrap>`: the column does not get narrower than the text.
     pub(super) keeps_line: bool,
     /// `<w:shd>`: `Some(None)` takes the one of the table's style off.
-    pub(super) fill: Option<Option<String>>,
+    pub(super) fill: Option<Option<Shading>>,
     pub(super) grid_span: usize,
     /// `<w:tcBorders>`, which win over the table's own borders.
     pub(super) borders: TableBorders,

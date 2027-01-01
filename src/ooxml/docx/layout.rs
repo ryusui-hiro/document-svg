@@ -13,7 +13,8 @@ use super::model::{
 use super::references::StyleTexts;
 use super::run::{Run, Stands};
 use super::styles::{
-    Frame, Justified, Numbering, NumberingCounters, ParagraphStyle, TabLeader, format_list_number,
+    Frame, Justified, Numbering, NumberingCounters, ParagraphStyle, Shading, TabLeader,
+    format_list_number,
 };
 use super::text::{
     Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute, embed_right_to_left,
@@ -32,6 +33,7 @@ use crate::ir::{
 };
 use crate::ooxml::font_metrics::{is_cjk, is_known};
 use crate::ooxml::pptx::embedded::TextBoxPlace;
+use crate::ooxml::pptx::pattern_dots;
 use crate::ooxml::vertical_text::{
     HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical, turn_node,
 };
@@ -191,6 +193,9 @@ struct Exclusion {
     away: (f64, f64),
     /// A floating table takes it.
     table: bool,
+    /// A text frame takes it. A line above it needs room for all of its line
+    /// spacing, and above anything else only for the text.
+    frame: bool,
     /// The corners of the outline that the text follows, if it does.
     outline: Vec<(f64, f64)>,
 }
@@ -2024,8 +2029,14 @@ impl Layout<'_> {
 
     /// The left edge and the width between a paragraph's indents.
     fn text_span(&self, style: &ParagraphStyle) -> (f64, f64) {
-        let left = style.left_indent.unwrap_or(0.0);
-        let right = style.right_indent.unwrap_or(0.0);
+        let (mut left, mut right) = (
+            style.left_indent.unwrap_or(0.0),
+            style.right_indent.unwrap_or(0.0),
+        );
+        if style.right_to_left() {
+            // `w:left` means the side where the lines start.
+            std::mem::swap(&mut left, &mut right);
+        }
         (
             self.region.left + left,
             (self.region.width - self.beside_grid() - left - right).max(12.0),
@@ -2054,6 +2065,8 @@ impl Layout<'_> {
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let (mut above, mut below) = (0.0f64, 0.0f64);
         let mut object = 0.0f64;
+        // How far a lowered object reaches below the line.
+        let mut sunk = 0.0f64;
         // How far the equations of the line reach up and down.
         let mut tall = (0.0f64, 0.0f64);
         // How far the text reaches up without the number of a list item.
@@ -2070,7 +2083,13 @@ impl Layout<'_> {
                         tall = (tall.0.max(reach.0), tall.1.max(reach.1));
                     }
                 } else {
-                    object = object.max(shown.line_height());
+                    let raised = if stands == Stands::Baseline {
+                        run.raised()
+                    } else {
+                        0.0
+                    };
+                    object = object.max(shown.line_height() + raised);
+                    sunk = sunk.max(-raised);
                 }
                 continue;
             }
@@ -2148,7 +2167,7 @@ impl Layout<'_> {
                     .heights(line)
                     .filter(|(run, _)| run.object.is_some())
                     .map(|(run, _)| run.line_height(false).0)
-                    .fold(object.max(height), f64::max)
+                    .fold((object + sunk).max(height), f64::max)
             } else {
                 object
             };
@@ -2158,7 +2177,7 @@ impl Layout<'_> {
                 // counts as text there.
                 if let Some(grid) = self.grid(style) {
                     let (height, ascent) = line_metrics(spacing, (object, object), Some(grid));
-                    return (height, ascent, 0.0);
+                    return (height, ascent - sunk, 0.0);
                 }
                 let extra =
                     if line.end == LineEnd::Paragraph || self.settings.compatibility_mode >= 15 {
@@ -2166,8 +2185,18 @@ impl Layout<'_> {
                     } else {
                         0.0
                     };
-                return (object + extra, object, extra);
+                return (object + extra, object - sunk, extra);
             }
+        }
+        if sunk > below && !matches!(spacing, LineSpacing::Exact(_)) {
+            let (up, extra) = (above.max(object), extra(above + below));
+            return match (spacing, self.grid(style)) {
+                (LineSpacing::Multiple(_), None) => (up + sunk + extra, up, extra),
+                (_, grid) => {
+                    let (height, ascent) = line_metrics(spacing, (up + sunk, up), grid);
+                    (height, ascent, 0.0)
+                }
+            };
         }
         if stands != Stands::Baseline && object > 0.0 {
             let lowered = stands.offset(object, 0.0);
@@ -2225,19 +2254,21 @@ impl Layout<'_> {
 
     /// The gaps between floating objects that a line `height` tall at `y`
     /// goes on through, from left to right, and the `y` at which there are
-    /// any.
+    /// any. `text` is its height without the room below that its line spacing
+    /// adds, and `step` is how far down it is tried next beside an outline.
     /// A line `without_text` stands in a narrower one.
     fn free_spans(
         &self,
         y: f64,
-        (height, step): (f64, f64),
+        (height, text, step): (f64, f64, f64),
         (left, width): (f64, f64),
         without_text: bool,
     ) -> (f64, Vec<(f64, f64)>) {
         let mut y = y;
         for _ in 0..1_024 {
+            let end = |exclusion: &Exclusion| y - 0.5 + if exclusion.frame { height } else { text };
             let near = self.exclusions.iter().filter(|exclusion| {
-                exclusion.top < y + height - 0.5
+                exclusion.top < end(exclusion)
                     && exclusion.bottom > y + 0.01
                     && exclusion.left < left + width
                     && exclusion.right > left
@@ -2247,8 +2278,7 @@ impl Layout<'_> {
             // Beside a table in a cell, less will do.
             let mut tables = matches!(self.region.kind, Kind::Cell { .. });
             for exclusion in near {
-                let Some((from_left, to_right)) = exclusion.reach(y + 0.01, y + height - 0.5)
-                else {
+                let Some((from_left, to_right)) = exclusion.reach(y + 0.01, end(exclusion)) else {
                     continue;
                 };
                 tables &= exclusion.table;
@@ -2446,7 +2476,7 @@ impl Layout<'_> {
             let free = self
                 .free_spans(
                     self.y,
-                    (first_height + after, first_height),
+                    (first_height + after, first_height + after, first_height),
                     self.text_span(style),
                     glyphs.is_without_text(),
                 )
@@ -2475,7 +2505,12 @@ impl Layout<'_> {
             self.used |= self.region.kind == Kind::Body;
             let (height, ascent) = self.blank_line(paragraph);
             self.y = self
-                .free_spans(self.y, (height, height), self.text_span(style), true)
+                .free_spans(
+                    self.y,
+                    (height, height, height),
+                    self.text_span(style),
+                    true,
+                )
                 .0;
             let top = self.y;
             self.number_line(style, 0.0, top + ascent);
@@ -2676,8 +2711,12 @@ impl Layout<'_> {
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
             if !self.exclusions.is_empty() {
-                let (free_y, spans) =
-                    self.free_spans(y, (size.0, size.0 - size.2), span, glyphs.is_without_text());
+                let (free_y, spans) = self.free_spans(
+                    y,
+                    (size.0, size.0 - size.2, size.0 - size.2),
+                    span,
+                    glyphs.is_without_text(),
+                );
                 if free_y != y || spans[0] != span {
                     top = free_y;
                     // The text goes on past an object on the same line. The
@@ -2894,7 +2933,7 @@ impl Layout<'_> {
         let ground = run
             .look
             .background()
-            .or_else(|| style.shading.as_ref().and_then(Option::as_deref))
+            .or_else(|| Some(style.shading.as_ref()?.as_ref()?.color.as_str()))
             .or(self.ground.as_deref());
         if let Some(ground) = ground {
             return if is_dark(ground) {
@@ -2939,7 +2978,11 @@ impl Layout<'_> {
                         self.equation(equation, (segment.x, y), style);
                         continue;
                     }
-                    let lowered = stands.offset(object.height, 0.0);
+                    let lowered = if stands == Stands::Baseline {
+                        -run.raised()
+                    } else {
+                        stands.offset(object.height, 0.0)
+                    };
                     self.object(
                         object,
                         segment.x + object.effects[2],
@@ -3176,6 +3219,43 @@ impl Layout<'_> {
         }
     }
 
+    /// The paint of a `<w:shd>`. Word prints the dots of its stripes a
+    /// quarter of a point wide, counted from the corner of the page.
+    pub(super) fn shade(&mut self, shading: &Shading) -> Paint {
+        const DOT: f64 = 0.25;
+        let Some(hatch) = &shading.hatch else {
+            return Paint::solid(&shading.color);
+        };
+        let id = format!("docx-hatch-{}", self.next_id());
+        let size = 8.0 * DOT;
+        let node = |part: &str, d: String, color: &String| Node::Path {
+            id: format!("{id}-{part}"),
+            d,
+            fill_rule: "nonzero".into(),
+            fill: Paint::solid(color),
+            stroke: Stroke::default(),
+            transform: IDENTITY,
+            clip_id: None,
+            meta: decoration("hatch"),
+        };
+        let back = hatch
+            .back
+            .as_ref()
+            .map(|color| node("back", rectangle(0.0, 0.0, size, size), color));
+        let dots = node("dots", pattern_dots(hatch.rows, DOT), &hatch.front);
+        let nodes = back.into_iter().chain([dots]).collect();
+        self.page.patterns.push(TilingPatternDefinition {
+            id: id.clone(),
+            x: 0.0,
+            y: 0.0,
+            width: size,
+            height: size,
+            transform: IDENTITY,
+            nodes,
+        });
+        Paint::PatternRef { id, opacity: 1.0 }
+    }
+
     /// Draws a paragraph's shading and borders behind its text, down to
     /// `bottom` on this page. `last` says the paragraph ends here.
     fn decorate(&mut self, band: &Band<'_>, bottom: f64, last: bool) {
@@ -3203,13 +3283,14 @@ impl Layout<'_> {
         };
         let (width, height) = ((end - x).max(1.0), (bottom - top).max(0.0));
         let start = self.page.nodes.len();
-        if let Some(Some(fill)) = &band.style.shading {
+        if let Some(Some(shading)) = &band.style.shading {
             let id = self.next_id();
+            let fill = self.shade(shading);
             self.push(Node::Path {
                 id: format!("docx-paragraph-shading-{id}"),
                 d: rectangle(x, top, width, height),
                 fill_rule: "nonzero".into(),
-                fill: Paint::solid(fill),
+                fill,
                 stroke: Stroke::default(),
                 transform: IDENTITY,
                 clip_id: None,
@@ -3497,6 +3578,7 @@ impl Layout<'_> {
             wrap,
             away: (0.0, 0.0),
             table: false,
+            frame: false,
             outline: Vec::new(),
         });
     }
@@ -4218,6 +4300,9 @@ impl Layout<'_> {
                 ],
                 frame.wrap,
             );
+            if let Some(exclusion) = self.exclusions.last_mut() {
+                exclusion.frame = true;
+            }
             if frame.hangs_on_text() && frame.wrap == Wrap::TopAndBottom {
                 // It takes its part of a column like a line of text.
                 let below = std::mem::replace(&mut self.y, y + height);

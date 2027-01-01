@@ -47,7 +47,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                             "anchor" => Place::Floating(Box::new(anchor(frame))),
                             _ => continue,
                         };
-                        if let Some(object) = self.frame(frame, &xml, &mut boxes)? {
+                        if let Some(mut object) = self.frame(frame, &xml, &mut boxes)? {
+                            if matches!(place, Place::InText)
+                                && self.settings.compatibility_mode >= 15
+                                && stands_on_its_side(frame)
+                            {
+                                object.lay_on_its_side();
+                            }
                             in_text += put(paragraph, place, object);
                         }
                     }
@@ -400,6 +406,17 @@ fn put(paragraph: &mut Paragraph, place: Place, object: Object) -> usize {
     }
 }
 
+/// Whether what a frame holds is turned so far that it is wide where it was
+/// high. From Word 2013 on, it takes the room in the text that it then needs.
+fn stands_on_its_side(frame: &Element) -> bool {
+    let turned = frame
+        .find("xfrm")
+        .and_then(|transform| transform.number("rot"))
+        .unwrap_or(0.0)
+        / 60_000.0;
+    (45.0..135.0).contains(&turned.rem_euclid(180.0))
+}
+
 /// Whether a picture is shown whole and upright in a plain frame, so that it
 /// needs no drawing of its own.
 fn is_plain(picture: &Element) -> bool {
@@ -419,6 +436,10 @@ fn is_plain(picture: &Element) -> bool {
                     .is_some_and(|value| matches!(value, "1" | "true"))
             })
     });
+    let viewed = shape
+        .child("scene3d")
+        .and_then(|scene| scene.child("camera")?.child("rot"))
+        .is_some();
     let outlined = shape.child("ln").is_some_and(|line| {
         line.children
             .iter()
@@ -437,7 +458,7 @@ fn is_plain(picture: &Element) -> bool {
                 .iter()
                 .any(|child| !matches!(child.name.as_str(), "extLst"))
         });
-    !(cropped || turned || outlined || shaped || effects)
+    !(cropped || turned || viewed || outlined || shaped || effects)
 }
 
 /// Reads the place of a `wp:anchor`.

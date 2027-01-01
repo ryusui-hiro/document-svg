@@ -1266,6 +1266,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                     finished.runs.clear();
                 }
             }
+            if resolved.right_to_left()
+                && mark.look.complex.is_none()
+                && let Some(size) = mark.look.complex_size
+            {
+                // An empty line there has the size of Arabic and Hebrew.
+                mark.font_size = size;
+            }
             mark.settle(self.theme);
             finished.mark = mark;
             finished.style = resolved;

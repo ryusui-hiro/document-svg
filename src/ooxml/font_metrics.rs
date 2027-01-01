@@ -251,11 +251,19 @@ pub(crate) fn line_of(font_family: &str, bold: bool, italic: bool) -> (f64, f64)
         };
     }
     match name.as_str() {
+        // Word shows Microsoft YaHei for them.
+        _ if is_gone(&name) => line_of("microsoftyahei", bold, italic),
         "symbol" => (1.225, 1.005),
         "wingdings" | "wingdings2" | "wingdings3" | "webdings" => (1.109, 0.899),
         _ if is_japanese(&name) || is_chinese_or_korean(&name) => (1.3, 1.009),
         _ => (1.15, 0.938),
     }
+}
+
+/// Whether a font, by its [`plain_name`], is one of the Chinese ones that
+/// Windows has not had since Vista.
+pub(crate) fn is_gone(name: &str) -> bool {
+    name.ends_with("_gb2312") || name.ends_with("_gbk")
 }
 
 /// How far a font reaches above the baseline and below it, as shares of the
@@ -685,12 +693,15 @@ mod tests {
             "MS PGothic, sans-serif",
             "HGPｺﾞｼｯｸM",
             "ＭＳ Ｐ明朝",
+            "BIZ UDPゴシック",
+            "BIZ UDP明朝 Medium",
         ] {
             let narrow = width(family, text);
             assert!((17.5..20.5).contains(&narrow), "{family}: {narrow}");
         }
         assert_eq!(width("ＭＳ ゴシック", text), full);
         assert_eq!(width("ＭＳ ゴシック", "ABC il"), 3.0);
+        assert_eq!(width("BIZ UDゴシック", "ABC il"), 3.0);
     }
 
     #[test]
