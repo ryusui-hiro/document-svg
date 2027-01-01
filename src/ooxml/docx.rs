@@ -492,8 +492,7 @@ impl Settings {
     fn squeezes_punctuation(&self, justified: Option<styles::Justified>) -> bool {
         self.compressed_punctuation
             && match justified {
-                Some(styles::Justified::AllButLast) => true,
-                Some(styles::Justified::All) => false,
+                Some(styles::Justified::AllButLast | styles::Justified::All) => true,
                 // Only Word 2010 does so in other lines.
                 None | Some(styles::Justified::No) => self.compatibility_mode == 14,
             }

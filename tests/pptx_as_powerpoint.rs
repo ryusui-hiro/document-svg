@@ -140,6 +140,22 @@ fn a_line_break_is_as_high_as_its_own_run_properties_say() {
 }
 
 #[test]
+fn what_the_selection_pane_hides_is_not_drawn() {
+    let shown = shape(
+        [100.0, 100.0, 300.0, 200.0],
+        "",
+        &format!("<a:bodyPr/><a:p>{}</a:p>", run(12, "shown")),
+    );
+    let hidden = shown
+        .replace(r#"name="s"/>"#, r#"name="s" hidden="1"/>"#)
+        .replace("shown", "hidden");
+    assert!(hidden.contains(r#"hidden="1""#));
+    let svg = slide(&format!("{shown}{hidden}"));
+    assert!(svg.contains(">shown<"), "{svg}");
+    assert!(!svg.contains(">hidden<"), "{svg}");
+}
+
+#[test]
 fn numbered_paragraphs_count_by_level_and_start_where_told() {
     let item = |level: usize, scheme: &str, text: &str| {
         format!(

@@ -539,6 +539,11 @@ impl Layout<'_> {
                 pushed = false;
                 self.next_column()?;
                 self.clear_continued();
+                // A picture of the header may reach into the text.
+                if table.anchor.is_none() {
+                    let from = self.region.left + left;
+                    self.y = self.clear_of([from, self.y, from + total, self.y + LEAST_ROW]);
+                }
                 // Header rows taller than the page are not repeated, as in
                 // Word, so they cannot push every row off its page.
                 let header_height = headers.iter().map(|row| row.height).sum::<f64>();
