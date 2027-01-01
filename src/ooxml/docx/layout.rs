@@ -2348,7 +2348,10 @@ impl Layout<'_> {
             } else {
                 NARROWEST_GAP
             };
-            if !gaps.iter().any(|(from, to)| to - from + 0.01 >= word.min(width)) {
+            if !gaps
+                .iter()
+                .any(|(from, to)| to - from + 0.01 >= word.min(width))
+            {
                 gaps.clear();
             }
             gaps.retain(|(from, to)| to - from >= narrowest.min(width));

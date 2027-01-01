@@ -76,8 +76,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                             continue;
                         }
                         let size = (drawing.width, drawing.height);
-                        let Some(content) =
-                            self.shapes(drawing.xml.as_bytes(), size, (0.0, 0.0), true, &mut boxes)?
+                        let Some(content) = self.shapes(
+                            drawing.xml.as_bytes(),
+                            size,
+                            (0.0, 0.0),
+                            true,
+                            &mut boxes,
+                        )?
                         else {
                             continue;
                         };
