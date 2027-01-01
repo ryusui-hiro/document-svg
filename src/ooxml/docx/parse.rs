@@ -1180,6 +1180,7 @@ impl<R: Read + Seek> Parser<'_, R> {
     fn end_paragraph(&mut self, story: &mut Story) {
         self.end_run(story);
         if let Some(mut finished) = story.paragraph.take() {
+            finished.runs = Run::joined(finished.runs);
             if self.settings.balances_widths {
                 finished.runs = Run::balanced(finished.runs);
             }

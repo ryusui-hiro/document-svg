@@ -571,6 +571,41 @@ impl Run {
         }
     }
 
+    /// Puts runs together that Word split only for its own bookkeeping, so
+    /// that the characters on both sides of a split are kerned.
+    pub(super) fn joined(runs: Vec<Self>) -> Vec<Self> {
+        let mut joined = Vec::<Self>::with_capacity(runs.len());
+        for run in runs {
+            match joined.last_mut() {
+                Some(last) if last.goes_on_in(&run) => last.text.push_str(&run.text),
+                _ => joined.push(run),
+            }
+        }
+        joined
+    }
+
+    /// Whether a run is the same as this one but for its text, and kerned.
+    fn goes_on_in(&self, next: &Self) -> bool {
+        let stands_for_text = |run: &Self| {
+            run.object.is_none()
+                && run.note.is_none()
+                && run.ruby.is_none()
+                && !run.is_number
+                && !run.horizontal_in_vertical
+                && !run.text.contains(is_private)
+        };
+        let size = self.font_size + self.shrunk;
+        (self.look.kerning).is_some_and(|least| least > 0.0 && least <= size)
+            && stands_for_text(self)
+            && stands_for_text(next)
+            && self.style_id == next.style_id
+            && self.fonts == next.fonts
+            && self.look == next.look
+            && (self.automatic_color, self.hidden) == (next.automatic_color, next.hidden)
+            && (self.raised, self.shrunk) == (next.raised, next.shrunk)
+            && self.with_text("").run == next.with_text("").run
+    }
+
     /// Letters in a symbol font are that font's pictures; spaces that do not
     /// break and soft hyphens stay what they are.
     pub(super) fn show_pictures(&mut self) {
