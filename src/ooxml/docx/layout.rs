@@ -1272,9 +1272,11 @@ impl Layout<'_> {
         self.start_page()
     }
 
-    /// Writes the page unless nothing is on it.
+    /// Writes the page unless nothing is on it. One with a header alone counts
+    /// where it is all there is of its section.
     fn flush_page(&mut self) -> Result<()> {
-        if self.page.nodes.is_empty() {
+        let blank = !self.used && self.section_first_page != self.page.number;
+        if blank || self.page.nodes.is_empty() {
             return Ok(());
         }
         self.emit_page(false)
