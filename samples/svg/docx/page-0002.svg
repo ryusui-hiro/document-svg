@@ -160,7 +160,7 @@
   <text id="docx-table-text-202" x="431.2" y="200.21489" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$2,250</tspan></text>
   <text id="docx-table-text-203" x="538.1" y="200.21489" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$9,000</tspan></text>
   <path id="docx-table-cell-327" d="M56.7 203.4839h375.25v13.399H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R8C1" data-semantic-role="cell"/>
-  <path id="docx-table-cell-328" d="M431.7 203.4839h106.9v13.399H431.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R8C5" data-semantic-role="cell"/>
+  <path id="docx-table-cell-328" d="M431.7 203.9839h106.9v12.899H431.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R8C5" data-semantic-role="cell"/>
   <path id="docx-table-border-329" d="M56.7 203.7339h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C1" data-semantic-role="cell-border"/>
   <path id="docx-table-border-330" d="M431.7 203.7339v13.149" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C1" data-semantic-role="cell-border"/>
   <path id="docx-table-border-331" d="M56.7 216.8829h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C1" data-semantic-role="cell-border"/>
@@ -178,8 +178,8 @@
   <path id="docx-table-border-341" d="M431.7 230.0318h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C5" data-semantic-role="cell-border"/>
   <text id="docx-table-text-206" x="57.2" y="226.51274" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Expenses cap (travel, at cost)</tspan></text>
   <text id="docx-table-text-207" x="538.1" y="226.51274" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$6,000</tspan></text>
-  <path id="docx-table-cell-342" d="M56.7 229.7818h375.25v13.1489H56.7Z" fill="#13807A" data-content-kind="table-cell" data-source-id="R10C1" data-semantic-role="cell"/>
-  <path id="docx-table-cell-343" d="M431.7 229.7818h106.9v13.1489H431.7Z" fill="#13807A" data-content-kind="table-cell" data-source-id="R10C5" data-semantic-role="cell"/>
+  <path id="docx-table-cell-342" d="M56.7 230.2818h375.25v12.6489H56.7Z" fill="#13807A" data-content-kind="table-cell" data-source-id="R10C1" data-semantic-role="cell"/>
+  <path id="docx-table-cell-343" d="M431.7 230.2818h106.9v12.6489H431.7Z" fill="#13807A" data-content-kind="table-cell" data-source-id="R10C5" data-semantic-role="cell"/>
   <path id="docx-table-border-344" d="M431.7 230.0318v13.1489" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C1" data-semantic-role="cell-border"/>
   <path id="docx-table-border-345" d="M56.7 243.1807h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C1" data-semantic-role="cell-border"/>
   <path id="docx-table-border-346" d="M56.7 230.0318v13.1489" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C1" data-semantic-role="cell-border"/>

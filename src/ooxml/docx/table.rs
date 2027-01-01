@@ -908,7 +908,8 @@ impl Layout<'_> {
                     None => {
                         // It starts below the line that the row above has
                         // drawn.
-                        let line = place.edges[0].as_ref().filter(|_| drawn_above(place));
+                        let hides = place.fill.is_some() && drawn_above(place);
+                        let line = place.edges[0].as_ref().filter(|_| hides);
                         let line = line.map_or(0.0, BorderLine::extent);
                         rectangle(
                             x0 + place.left,

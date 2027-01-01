@@ -60,7 +60,7 @@
 <div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>警告涉及</th><th>发生了什么</th></tr></thead><tbody><tr><td data-label="警告涉及">字体</td><td data-label="发生了什么">文档要求使用一种未嵌入的字体。SVG 会写出该字体名称及备用字体；最终字形由查看器的字体决定。</td></tr><tr><td data-label="警告涉及">效果</td><td data-label="发生了什么">阴影、发光、3-D 或混合模式被简化为最接近的平面形式。</td></tr><tr><td data-label="警告涉及">Word 分页</td><td data-label="发生了什么">Word 没有固定的页面；docsvg 自行排版页面，因此换行和分页位置可能与 Word 不同。</td></tr><tr><td data-label="警告涉及">嵌入对象</td><td data-label="发生了什么">没有可绘制预览的图表、视频或 OLE 对象显示为占位符。</td></tr><tr><td data-label="警告涉及">库形状</td><td data-label="发生了什么">来自未通过 <code>--stencils</code> 传入的形状库的 draw.io 形状，会绘制为带标签的方框。</td></tr></tbody></table></div>
 <p>只要存在任何警告，<code>needs_review</code>（Node.js 中为 <code>needsReview</code>）就为 true。列表为空表示 docsvg 不知道有任何近似处理，而不是保证结果与原应用程序完全一致；字体和渲染引擎仍有差异。</p>
 <h2 id="text">文本保持为文本</h2>
-<p>文本以 SVG <code>&lt;text&gt;</code> 写出，因此可以被选中、搜索，也可以被屏幕阅读器和语言模型读取。有两个例外：<code>--outline-embedded-pdf-text</code> 为了外观精确而把 PDF 嵌入字体绘制为形状；描摹得到的图像完全不含文本。</p>
+<p>文本以 SVG <code>&lt;text&gt;</code> 写出，因此可以被选中、搜索，也可以被屏幕阅读器和语言模型读取。有两个例外：<code>--outline-embedded-pdf-text</code> 为了外观精确而把 PDF 和 Word 文件的嵌入字体绘制为形状；描摹得到的图像完全不含文本。</p>
 <h2 id="reverse">用 reverse 写回</h2>
 <p><code>reverse</code> 把 SVG 页面打包为另一种格式。它不会重建原应用程序的结构：默认情况下，页面会变成幻灯片或文档中的一张矢量图片，而不是可编辑的段落、单元格或幻灯片版式。例外是 draw.io（用 <code>--embed-drawio-source</code> 生成的 SVG 会恢复为可编辑的形状），以及 CAD、CAM 和 3D 格式，它们会以线条和形状的形式接收 SVG 的几何图形。</p>
 <p>加上 <code>--editable</code> 后，PowerPoint、Word、Excel 和 draw.io 输出会根据页面所画的内容重建为可编辑的形状、文本框、段落、单元格和连接线。这仍然是对所画内容的读取，而不是对原文件的读取，因此样式、版式和公式不会恢复，位置和字体是近似的，无法重建的内容保留为图片并在报告中列出。参见<a href="guide-cli.html#reverse-editable">可编辑的形状和文字</a>。</p>
