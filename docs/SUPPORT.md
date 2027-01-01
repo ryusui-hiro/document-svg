@@ -151,12 +151,13 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | preset pattern fill | `pct5`、`pct90`、`narHorz`、`narVert`、`wdUpDiag`、`wdDnDiag`、`dkUpDiag`、`openDmnd`を前景/背景色・alpha付きcompact vector tileへ変換 |
 | cached bar / line / pie / doughnut / area / XY scatter / bubble / radar / stock / surface chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutは系列ごとの輪とhole、XY scatterは数値x/yとmarker/line style、bubbleは面積での大きさ、radarはmarkerとfilled、stockは高値・安値の線と始値・終値の箱を反映。文字の大きさは`c:txPr`とtitleの`sz`（無ければWord/Excelは10pt、PowerPointは18pt）。項目名は、入らないときは折り返し、45度、縦の順に向きを変え、日付は間引く。数値のcategoryは書式（`formatCode`）どおりに書く。色は文書のthemeのaccentと、点ごとの`c:dPt`から取る。立体のグラフ（`bar3DChart`、`line3DChart`、`area3DChart`、`pie3DChart`）は`c:view3D`の向きと遠近、`c:gapDepth`、`c:shape`（円柱、円すい、角すい）に従って奥行きを描き、`standard`の系列は前後に並べる。surfaceは値軸の目盛りごとの帯（`c:bandFmts`またはthemeの色）で塗り、`c:wireframe`は線の網、真上から見るもの（`surfaceChart`）は等高線として描く。円の切り離し（`c:explosion`）も反映する。壁と床の塗り、影、面の質感は描かない。描けない種類は警告する。chartにlegendがある場合は`c:legendPos`どおり右（既定）・右上・左へ最大16項目、上・下へは折り返した行で配置。値軸はExcelの自動目盛り（0起点、5%の余白、1・2・5刻み）または`c:min`/`c:max`で目盛りラベル・`majorGridlines`・軸タイトル・`numFmt`（%、桁区切り）を描き、横棒は第1項目を下に置く（`maxMin`で反転）。bar・line・areaの組み合わせ（combo chart）は同じ項目軸に重ね、別の値軸を使うgroupは右側の第2軸で描く。lineは`crossBetween`どおり項目の中央（`between`、既定）または端（`midCat`）に置き、`c:smooth`は曲線、markerを描く。`c:dLbls`の値・パーセント・項目名・系列名のdata label、系列の`spPr`の色に対応。pieとの組み合わせ、その他のchart typeは未対応placeholder。個別のlegend entry削除、個別のdLbl書式、chart stylingは再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
 | native table | column/row実寸、gridSpan/rowSpan、run書式、alignment、clipをeditable SVGへ変換。塗り・罫線・文字色・太字はtable style（`ppt/tableStyles.xml`と、標準の「中間スタイル2」「表のグリッド線」「スタイルなし」）の`wholeTbl`、`band1H`–`band2V`、`firstRow`/`lastRow`/`firstCol`/`lastCol`、角のcellから取り、cell自身の`a:tcPr`が上書きする。斜めの罫線、縦書きのcellに対応。行の高さは宣言値と文字の高さの大きい方。余白の既定値は左右7.2 pt、上下3.6 pt |
-| outer shadow / glow / effectRef | shape、picture、shape text、table textのdirect `outerShdw`/`glow`と、1-based theme `effectRef`を色・color transform・alpha・radius/distance/direction付きbounded SVG filterへ変換。idx 0とempty/direct clearを保持し、併用時は1 filterへ合成。`a14:hiddenEffects`は可視化しない |
+| outer shadow / glow / effectRef | shape、picture、shape text、table textのdirect `outerShdw`/`glow`と、1-based theme `effectRef`を色・color transform・alpha・radius/distance/direction付きbounded SVG filterへ変換。idx 0とempty/direct clearを保持し、併用時は1 filterへ合成。`a14:hiddenEffects`は可視化しない。枠線付きの画像は、画像と線を1つのgroupにして影を共有する |
 | SmartArt cached diagramDrawing | frame/data/drawing relationship、shape/text/image、txXfrm rotation、theme color transformを解決して対応 |
 | embedded video / audio | poster画像を静的SVG imageとして保持。poster欠落時はplaceholderを描画し、再生不可を警告 |
 | OLE embedded object | 保存済みpreviewを保持。preview欠落時はframe placeholderを描画し、activation不可を警告 |
 | SmartArt再layout | cached diagramDrawingがない場合は未対応 |
-| inner shadow、reflection、soft edge、3D | 未対応 |
+| reflection / soft edge / compound line | `a:reflection`は本体の下辺で折り返したcopyとalpha maskで描く（`blurRad`と傾きは無視し、文字は写さない）。`a:softEdge`はerodeとblurのfilter。`a:ln`の`cmpd`（`dbl`、`thickThin`、`thinThick`、`tri`）は線を分けて描く |
+| inner shadow、3D | 未対応 |
 
 ## XLSX
 
@@ -245,8 +246,12 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | hidden paragraph mark | 段落記号が`w:vanish`・`w:specVanish`または変更履歴で削除済み（`w:del`）の段落は、次の段落と続けて1段落に組む |
 | `w:altChunk` | 未対応。省いたことをwarningで報告 |
 | floating image（page/margin/column/paragraph offset、`wp:align`） | 対応。`wrapSquare`・`wrapTight`・`wrapThrough`・`wrapTopAndBottom`は本文を避けさせる（輪郭ではなく外枠で避ける）。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
+| picture bullet（`w:numPicBullet`） | 文字の大きさの0.9倍の画像をbaselineの上に描く |
 | numbering.xml list | multi-level decimal、letter、Roman、丸数字、漢数字、甲乙、壱弐、bullet、lvlText、indentに対応。SymbolとWingdingsのbullet（Wordの既定の`U+F0B7`、Wingdingsの`§`・`Ø`・`ü`など）と`<w:sym>`、これらのfontとWebdingsを指定した本文の文字（`F0xx`のcodeも）は、そのfontが描く文字（`•`、`▪`、`➢`、`✓`）に置き換える |
 | DrawingML / VML shape and text box | `wps:wsp`、`wpg:wgp`、`wpc:wpc`を、PPTXの図形と同じ形・塗り・線・影で描き、中の文字は図形のtext rectangleに組む（`wrap="none"`、`anchor`、縦書きを含む）。VMLは`path`・`shapetype`・`line`・`rect`・`oval`などに対応。anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。`behindDoc`のものは本文より先（背面）に、前面のものはページの最後に描く |
+| 文字の効果（`w:outline`・`w:shadow`・`w:emboss`・`w:imprint`、`w14:textOutline`・`w14:textFill`・`w14:shadow`・`w14:glow`） | 対応。Wordが書き出したPDFで測ったずれと色で描く。重ねて描く写しは`data-content-kind="text-effect"`で、読み上げと検索の対象にしない。`w14:reflection`と3Dは未対応 |
+| WordArt（`a:prstTxWarp`） | 文字を枠いっぱいに伸ばす。曲線に沿う形（`textArchUp`、`textCircle`など）はまっすぐに描き、`textWave1`などの曲がりは付けない |
+| page background（`w:background`） | `w:displayBackgroundShape`がある文書だけ、色（theme色を含む）・VMLのgradient・画像（`frame`・`tile`）を描く（kindは`page-background`） |
 | framed paragraph (`w:framePr`) | frameの`x`/`y`/`w`とpage/margin基準で配置し、`w:wrap`のとおり本文を避けさせる。段落に付くframeがページに収まらなければ次のページへ送る |
 | wrap polygon | 未対応。外枠で避ける |
 | chart | `wp:inline`／`wp:anchor`の`c:chart`を、PPTXと同じくchart partの保存済み値から`wp:extent`の大きさで描き、inlineは本文の流れに高さを取る。Office 2016のchartex（滝グラフ等）は警告して描かない |

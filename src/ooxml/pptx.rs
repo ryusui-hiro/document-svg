@@ -4129,6 +4129,7 @@ fn apply_default_placeholder_geometry(
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_shape(
     page: &mut Page,
     shape: Shape,

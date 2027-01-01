@@ -348,18 +348,19 @@ impl Buffer {
         (Some(first), Some(rest))
     }
 
-    /// Leaves out the pieces that start below `limit`, and says how far the
+    /// Takes out the pieces that start below `limit`, and says how far the
     /// last of the others goes past it.
-    fn keep_above(&mut self, limit: f64) -> f64 {
+    fn keep_above(&mut self, limit: f64) -> (f64, Vec<Node>) {
         let count = self.marks.partition_point(|mark| mark.top < limit - 0.5);
         let Some(last) = count.checked_sub(1).map(|last| self.marks[last]) else {
-            return 0.0;
+            return (0.0, Vec::new());
         };
+        let mut below = Vec::new();
         if count < self.marks.len() {
             self.marks.truncate(count);
-            self.nodes.truncate(last.nodes);
+            below = self.nodes.split_off(last.nodes.min(self.nodes.len()));
         }
-        last.bottom - limit
+        (last.bottom - limit, below)
     }
 
     pub(super) fn shift(&mut self, x: f64, y: f64) {
@@ -573,14 +574,9 @@ pub(super) fn render_document(
             (!known.pushed.contains(object) && stands(*object)? > before).then_some(before)
         });
         let pushed = crowded.and_then(|page| {
-            known
-                .ahead_of
-                .iter()
-                .copied()
-                .filter(|object| {
-                    page_of(&known, *object) == Some(page) && !known.pushed.contains(object)
-                })
-                .last()
+            known.ahead_of.iter().copied().rfind(|object| {
+                page_of(&known, *object) == Some(page) && !known.pushed.contains(object)
+            })
         });
         let settled = found.ahead == known.ahead;
         found.pushed.clone_from(&known.pushed);
@@ -746,16 +742,40 @@ fn lay_out(
 }
 
 /// The first piece that does not go into this many columns of this height.
-fn past_columns(marks: &[Mark], columns: usize, height: f64) -> Option<usize> {
-    let mut column = 0;
-    let mut start = marks.first()?.top;
-    marks.iter().position(|mark| {
+/// The first column starts at `start`. Pieces that stay together do not go
+/// into columns that are not as high as they are, unless it is `loose`.
+fn past_columns(
+    marks: &[Mark],
+    columns: usize,
+    height: f64,
+    (start, loose): (f64, bool),
+) -> Option<usize> {
+    let (mut column, mut first, mut start) = (0, 0, start);
+    let mut at = 0;
+    while let Some(mark) = marks.get(at) {
         if mark.bottom - start > height + 0.01 {
+            // The pieces that stay together go on together, unless they fill
+            // a column.
+            let held = (first + 1..=at).rev().find(|at| !marks[at - 1].keeps);
+            if held.is_none() && at > first && !loose {
+                return Some(at);
+            }
+            first = held.unwrap_or(at);
+            start = marks[first].top;
             column += 1;
-            start = mark.top;
+            if column == columns {
+                return Some(first);
+            }
+            // One that is taller than a column stands in one all the same.
+            at = first.max(at);
+            if marks[at].bottom - start > height + 0.01 && at == first {
+                at += 1;
+            }
+            continue;
         }
-        column == columns
-    })
+        at += 1;
+    }
+    None
 }
 
 impl Layout<'_> {
@@ -799,12 +819,12 @@ impl Layout<'_> {
         }
     }
 
-    /// Keeps the lines of a paragraph in a note or a table cell together, from
+    /// Keeps the lines of a paragraph that is laid out apart together, from
     /// the mark `from` on. Word 2010 and earlier split those in a cell anywhere
     /// when a page ends in its row.
     fn hold_lines(&mut self, from: usize, style: &ParagraphStyle) {
-        let in_note = matches!(self.region.kind, Kind::Note(_));
-        if self.settings.compatibility_mode < 15 && !in_note {
+        let in_cell = matches!(self.region.kind, Kind::Cell { .. });
+        if self.settings.compatibility_mode < 15 && in_cell {
             return;
         }
         let Some(marks) = self.marks.as_mut().map(|marks| &mut marks[from..]) else {
@@ -1973,7 +1993,13 @@ impl Layout<'_> {
         let mut room = self.bottom() - self.y;
         let (mut pages, mut first) = (0usize, 0usize);
         loop {
-            match past_columns(&buffer.marks[first..], columns, room) {
+            let marks = &buffer.marks[first..];
+            // The space before the first paragraph of the section counts.
+            let start = match marks.first() {
+                Some(mark) if first > 0 => mark.top,
+                _ => 0.0,
+            };
+            match past_columns(marks, columns, room, (start, true)) {
                 None => break,
                 // A piece taller than the page.
                 Some(0) => return Ok(()),
@@ -1986,12 +2012,13 @@ impl Layout<'_> {
         let (Some(start), Some(end)) = (marks.first(), marks.last()) else {
             return Ok(());
         };
+        let start = if first > 0 { start.top } else { 0.0 };
         #[allow(clippy::cast_precision_loss)]
-        let mut low = (end.bottom - start.top) / columns as f64;
+        let mut low = (end.bottom - start) / columns as f64;
         let mut high = room;
         for _ in 0..24 {
             let middle = (low + high) / 2.0;
-            if past_columns(marks, columns, middle).is_none() {
+            if past_columns(marks, columns, middle, (start, false)).is_none() {
                 high = middle;
             } else {
                 low = middle;
@@ -2758,7 +2785,14 @@ impl Layout<'_> {
         }
         self.y += style.space_after.unwrap_or(0.0);
         if self.region.breaks && self.y > self.bottom() {
-            self.y = self.bottom().max(text_end);
+            // The space after the last paragraph of balanced columns stands
+            // above the next section.
+            let foot = if self.column_bottom < self.body.1 {
+                self.y.min(self.body.1)
+            } else {
+                self.bottom()
+            };
+            self.y = foot.max(text_end);
         }
         let end = if band.joined.1 { self.y } else { text_end };
         self.decorate(&band, end, true);
@@ -4536,11 +4570,24 @@ impl Layout<'_> {
             self.stretched_text(buffer, room, widest, place.no_wrap, matrix);
             return;
         }
-        let cut = if place.fits_text {
-            0.0
+        let (cut, below) = if place.fits_text {
+            (0.0, Vec::new())
         } else {
             buffer.keep_above(height - inset_top)
         };
+        // Lines below the box are not seen, but still found and read out.
+        let below = (!below.is_empty()).then(|| {
+            let id = format!("docx-below-box-{}", self.next_id());
+            buffer.nodes.push(Node::Group {
+                id: format!("{id}-group"),
+                nodes: below,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: Some(id.clone()),
+                meta: SourceMeta::default(),
+            });
+            id
+        });
         let free = (height - inset_top - inset_bottom - buffer.height).max(0.0);
         let offset = match place.anchor.as_str() {
             "ctr" => free / 2.0,
@@ -4559,9 +4606,26 @@ impl Layout<'_> {
                 height - inset_top - inset_bottom,
             ],
         );
+        if let Some(id) = below {
+            buffer.clips.push(ClipPath {
+                id,
+                d: rectangle(left, top, width, height),
+                transform: IDENTITY,
+                fill_rule: "nonzero".into(),
+                parent_id: None,
+                additional_paths: Vec::new(),
+            });
+        }
         if matrix[..4] == IDENTITY[..4] && !place.upright {
             if cut > 2.0 {
-                let frame = [left + matrix[4], top + matrix[5], width, height];
+                // A line that is not wrapped goes on past the sides.
+                let aside = if place.no_wrap { MAX_PAGE_POINTS } else { 0.0 };
+                let frame = [
+                    left + matrix[4] - aside,
+                    top + matrix[5],
+                    width + 2.0 * aside,
+                    height,
+                ];
                 self.place_clipped(buffer, (matrix[4], matrix[5]), frame);
             } else {
                 self.place(buffer, matrix[4], matrix[5]);
