@@ -7341,10 +7341,15 @@ fn renders_docx_omml_fraction_scripts_and_radical() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("(a)/(b)+x"));
-    assert!(svg.contains("baseline-shift=\"4\""));
-    assert!(svg.contains("baseline-shift=\"-1\""));
-    assert!(svg.contains("√(z)"));
+    // The parts stand where they are read, and the whole says how it reads.
+    for letter in ["a", "b", "x", "i", "y", "2", "z"] {
+        assert!(
+            svg.contains(&format!(">{letter}</tspan>")),
+            "{letter}: {svg}"
+        );
+    }
+    assert!(svg.contains('√'), "{svg}");
+    assert!(!svg.contains("(a)/(b)"), "{svg}");
 }
 
 #[test]

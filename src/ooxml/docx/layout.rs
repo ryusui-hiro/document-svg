@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use super::drawing::shift_node;
+use super::equation::{Equation, Ink, Step};
 use super::model::{
     Anchor, Block, BorderKind, BorderLine, COLUMN_BREAK, Content, DocumentModel, Drawing,
     LineRestart, LineSpacing, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Rule, Side,
@@ -2016,6 +2017,8 @@ impl Layout<'_> {
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let (mut above, mut below) = (0.0f64, 0.0f64);
         let mut object = 0.0f64;
+        // How far the equations of the line reach up and down.
+        let mut tall = (0.0f64, 0.0f64);
         // How far the text reaches up without the number of a list item.
         let mut text = 0.0f64;
         let stands = stands(style);
@@ -2025,7 +2028,13 @@ impl Layout<'_> {
                 .and_then(|(index, _)| paragraph.objects.get(index))
                 .filter(|shown| !matches!(shown.content, Content::CheckBox(_)))
             {
-                object = object.max(shown.line_height());
+                if let Content::Equation(equation) = &shown.content {
+                    for reach in [equation.reach(), equation.text_reach()] {
+                        tall = (tall.0.max(reach.0), tall.1.max(reach.1));
+                    }
+                } else {
+                    object = object.max(shown.line_height());
+                }
                 continue;
             }
             // A tab does not make its line taller, as the ones in a table of
@@ -2048,6 +2057,30 @@ impl Layout<'_> {
             text = reach.0;
             above = above.max(reach.0);
             below = below.max(reach.1);
+        }
+        if tall != (0.0, 0.0) {
+            if above + below <= 0.0 {
+                (above, below) = paragraph.mark.reach(false, stands);
+                text = above;
+            }
+            above = above.max(object);
+            return match (spacing, self.grid(style)) {
+                (LineSpacing::Multiple(multiple), None) => {
+                    // It makes the line taller without being multiplied.
+                    let (up, down) = (above.max(tall.0), below.max(tall.1));
+                    let extra = (text + below) * (multiple - 1.0);
+                    (up + down + extra, up + extra.min(0.0), extra.max(0.0))
+                }
+                (LineSpacing::Exact(_), _) => {
+                    let (height, ascent) = line_metrics(spacing, (above + below, above), None);
+                    (height, ascent, 0.0)
+                }
+                (_, grid) => {
+                    let (up, down) = (above.max(tall.0), below.max(tall.1));
+                    let (height, ascent) = line_metrics(spacing, (up + down, up), grid);
+                    (height, ascent, 0.0)
+                }
+            };
         }
         // A multiple of the line spacing adds a share of the text's height, not
         // of the picture's.
@@ -2855,6 +2888,10 @@ impl Layout<'_> {
                 && let Some((index, _)) = run.object
             {
                 if let Some(object) = objects.get(index) {
+                    if let Content::Equation(equation) = &object.content {
+                        self.equation(equation, (segment.x, y), style);
+                        continue;
+                    }
                     let lowered = stands.offset(object.height, 0.0);
                     self.object(
                         object,
@@ -3573,6 +3610,121 @@ impl Layout<'_> {
         }
     }
 
+    /// Draws a piece of an equation that starts at (`x`, `y`) on the baseline.
+    fn equation(&mut self, equation: &Equation, (x, y): (f64, f64), style: &ParagraphStyle) {
+        let kind = &self.region.kind;
+        let (prefix, meta) = (kind.id(self.page.number), kind.meta());
+        let meta = SourceMeta {
+            kind: "equation".into(),
+            ..meta
+        };
+        let mut nodes = Vec::new();
+        for ink in &equation.inks {
+            let id = format!("{prefix}-equation-{}", self.next_id());
+            let paint = |run: &Run| {
+                if run.automatic_color {
+                    Paint::solid(self.automatic_color(style, run))
+                } else {
+                    run.fill.clone()
+                }
+            };
+            nodes.push(match ink {
+                Ink::Text {
+                    y: below,
+                    stretch,
+                    runs,
+                } => {
+                    let baseline = y + below;
+                    let runs = runs
+                        .iter()
+                        .map(|(run, places)| {
+                            let fill = paint(run);
+                            let mut text = run.clone().into_text_run();
+                            text.fill = fill;
+                            text.glyph_x_offsets = places.iter().map(|place| x + place).collect();
+                            text
+                        })
+                        .collect::<Vec<_>>();
+                    // A tall bracket is a usual one pulled up and down from
+                    // its middle.
+                    let middle = baseline - 0.275 * runs.first().map_or(0.0, |run| run.font_size);
+                    Node::Text {
+                        id,
+                        x: runs
+                            .first()
+                            .and_then(|run| run.glyph_x_offsets.first())
+                            .copied()
+                            .unwrap_or(x),
+                        y: baseline,
+                        runs,
+                        anchor: TextAnchor::Start,
+                        transform: if (stretch - 1.0).abs() < 1e-9 {
+                            IDENTITY
+                        } else {
+                            [1.0, 0.0, 0.0, *stretch, 0.0, middle * (1.0 - stretch)]
+                        },
+                        opacity: 1.0,
+                        stroke: Stroke::default(),
+                        clip_id: None,
+                        meta: meta.clone(),
+                    }
+                }
+                Ink::Sign {
+                    x: along,
+                    y: below,
+                    centred,
+                    run,
+                } => {
+                    let fill = paint(run);
+                    let mut text = run.clone().into_text_run();
+                    text.fill = fill;
+                    Node::Text {
+                        id,
+                        x: x + along,
+                        y: y + below,
+                        runs: vec![text],
+                        anchor: if *centred {
+                            TextAnchor::Middle
+                        } else {
+                            TextAnchor::Start
+                        },
+                        transform: IDENTITY,
+                        opacity: 1.0,
+                        stroke: Stroke::default(),
+                        clip_id: None,
+                        meta: meta.clone(),
+                    }
+                }
+                Ink::Shape { points, run } => Node::Path {
+                    id,
+                    d: outline(points, x, y),
+                    fill_rule: "nonzero".into(),
+                    fill: paint(run),
+                    stroke: Stroke::default(),
+                    transform: IDENTITY,
+                    clip_id: None,
+                    meta: meta.clone(),
+                },
+            });
+        }
+        if nodes.len() < 2 {
+            self.page.nodes.extend(nodes);
+            return;
+        }
+        let id = format!("{prefix}-equation-{}", self.next_id());
+        self.push(Node::Group {
+            id,
+            nodes,
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta {
+                alt_text: equation.reading.clone(),
+                ..meta
+            },
+        });
+    }
+
     /// The box of a form, in the room of a character as wide as its line is
     /// tall. A cross ticks it.
     fn check_box(&mut self, ticked: bool, x: f64, y: f64, size: f64) {
@@ -3655,6 +3807,8 @@ impl Layout<'_> {
             Content::Drawing(drawing) => self.drawing(drawing, &object.alt_text, x, y),
             Content::Rule(rule) => self.horizontal_line(rule, y + object.height),
             Content::CheckBox(ticked) => self.check_box(*ticked, x, y, object.width),
+            // Drawn with the text of its line.
+            Content::Equation(_) => {}
         }
         if vertical {
             self.keep_upright(start);
@@ -4251,6 +4405,31 @@ fn rename(node: &mut Node) {
     if let Node::Group { nodes, .. } = node {
         nodes.iter_mut().for_each(rename);
     }
+}
+
+/// Path data for the outline of a sign of an equation.
+fn outline(points: &[Step], x: f64, y: f64) -> String {
+    let mut d = String::new();
+    for (index, point) in points.iter().enumerate() {
+        match point {
+            Step::Move(px, py) => {
+                if index > 0 {
+                    d.push_str("Z ");
+                }
+                d.push_str(&format!("M {} {} ", fmt(x + px), fmt(y + py)));
+            }
+            Step::Line(px, py) => d.push_str(&format!("L {} {} ", fmt(x + px), fmt(y + py))),
+            Step::Curve(curve) => {
+                d.push('C');
+                for pair in curve.chunks_exact(2) {
+                    d.push_str(&format!(" {} {}", fmt(x + pair[0]), fmt(y + pair[1])));
+                }
+                d.push(' ');
+            }
+        }
+    }
+    d.push('Z');
+    d
 }
 
 pub(super) fn rectangle(x: f64, y: f64, width: f64, height: f64) -> String {

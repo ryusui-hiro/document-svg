@@ -1,6 +1,8 @@
 mod columns;
 mod drawing;
+mod equation;
 mod layout;
+mod math;
 mod model;
 mod parse;
 mod references;
@@ -395,6 +397,8 @@ struct Settings {
     /// The form of the numbers of footnotes and endnotes.
     footnote_format: String,
     endnote_format: String,
+    /// `<m:mathPr>`: where the limits of large operators go.
+    math_limits: math::Limits,
 }
 
 impl Default for Settings {
@@ -416,6 +420,7 @@ impl Default for Settings {
             character_size: 10.0,
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
+            math_limits: math::Limits::default(),
         }
     }
 }
@@ -497,6 +502,14 @@ impl Settings {
                         }
                         b"doNotUseHTMLParagraphAutoSpacing" => {
                             settings.spacing_adds_up = toggle_value(&start);
+                        }
+                        b"intLim" => {
+                            settings.math_limits.integrals_stacked =
+                                value.as_deref() == Some("undOvr");
+                        }
+                        b"naryLim" => {
+                            settings.math_limits.others_stacked =
+                                value.as_deref() != Some("subSup");
                         }
                         b"balanceSingleByteDoubleByteWidth" => {
                             settings.balances_widths = toggle_value(&start);

@@ -29,6 +29,7 @@ use super::{
 };
 use super::{MAX_PAGE_POINTS, Settings};
 use crate::error::{Error, Result};
+use crate::ir::TextAnchor;
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::vertical_text::{HORIZONTAL_IN_VERTICAL_END, HORIZONTAL_IN_VERTICAL_START};
 use crate::ooxml::{
@@ -106,6 +107,9 @@ struct Story {
     section_stories: StoryReferences,
     section_after_paragraph: Option<(PageSetup, StoryReferences)>,
     sections: Vec<SectionRange>,
+    /// The open paragraph has an equation with a line to itself, which
+    /// stands there.
+    equation: Option<TextAnchor>,
     /// For each open `mc:AlternateContent`, whether a branch was read.
     alternatives: Vec<bool>,
 }
@@ -242,6 +246,11 @@ impl<R: Read + Seek> Parser<'_, R> {
                         reader.read_to_end_into(end.name(), &mut Vec::new())?;
                         let to = position(&reader).min(xml.len());
                         self.read_drawing(&xml[from.min(to)..to], &mut story)?;
+                    } else if matches!(name.as_str(), "oMath" | "oMathPara") {
+                        let end = start.to_end().into_owned();
+                        reader.read_to_end_into(end.name(), &mut Vec::new())?;
+                        let to = position(&reader).min(xml.len());
+                        self.read_equation(&xml[from.min(to)..to], &mut story)?;
                     } else {
                         self.start(&start, &name, &mut story);
                         story.stack.push(name);
@@ -425,6 +434,24 @@ impl<R: Read + Seek> Parser<'_, R> {
         Ok(())
     }
 
+    fn read_equation(&mut self, xml: &[u8], story: &mut Story) -> Result<()> {
+        if story.fields.in_code() || story.fields.hides_text() {
+            return Ok(());
+        }
+        self.end_run(story);
+        let normal = self.new_run(story);
+        let paragraph = story.paragraph.get_or_insert_with(Paragraph::default);
+        // With text before it, it stands in the line like any other.
+        let alone = paragraph
+            .runs
+            .last()
+            .is_none_or(|run| run.text.ends_with('\n') || story.equation.is_some());
+        if let Some(anchor) = self.equation(xml, &normal, alone, paragraph)? {
+            story.equation = Some(anchor);
+        }
+        Ok(())
+    }
+
     /// The open run, or a new one in the paragraph's formatting.
     fn open_run<'s>(&self, story: &'s mut Story) -> &'s mut Run {
         if story.run.is_none() {
@@ -452,7 +479,6 @@ impl<R: Read + Seek> Parser<'_, R> {
     fn start(&mut self, start: &BytesStart<'_>, name: &str, story: &mut Story) {
         let parent = story.stack.last().cloned().unwrap_or_default();
         let parent = parent.as_str();
-        let in_math = story.is_inside("oMath") || story.is_inside("oMathPara");
         if matches!(name, "drawing" | "pict" | "object" | "br" | "sym")
             || (name == "tab" && parent == "r")
         {
@@ -691,17 +717,6 @@ impl<R: Read + Seek> Parser<'_, R> {
             "footnoteRef" | "endnoteRef" | "annotationRef" => {
                 self.open_run(story).text.push(NOTE_NUMBER);
             }
-            "rad" if in_math => self.math_marker(story, "√("),
-            "d" if in_math => self.math_marker(story, "("),
-            "num" if parent == "f" => self.math_marker(story, "("),
-            "acc" | "bar" | "box" | "eqArr" | "func" | "groupChr" | "limLow" | "limUpp" | "m"
-            | "nary"
-                if in_math =>
-            {
-                self.warn(format!(
-                    "DOCX OMML element {name} is rendered as linear text"
-                ));
-            }
             _ => {}
         }
     }
@@ -816,16 +831,6 @@ impl<R: Read + Seek> Parser<'_, R> {
         if TextFlow::from_value(&value).is_none() {
             self.warn(unknown_direction(&value, place));
         }
-    }
-
-    fn math_marker(&mut self, story: &mut Story, text: &str) {
-        let mut marker = self.new_run(story).with_text(text);
-        marker.settle(self.theme);
-        story
-            .paragraph
-            .get_or_insert_with(Paragraph::default)
-            .runs
-            .push(marker);
     }
 
     fn push_page_field(&mut self, number: &str, story: &mut Story) {
@@ -985,13 +990,6 @@ impl<R: Read + Seek> Parser<'_, R> {
     }
 
     fn end(&mut self, name: &str, story: &mut Story) {
-        let parent = story
-            .stack
-            .iter()
-            .rev()
-            .nth(1)
-            .map_or("", String::as_str)
-            .to_owned();
         match name {
             "AlternateContent" => {
                 story.alternatives.pop();
@@ -1066,11 +1064,6 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
             }
             "p" => self.end_paragraph(story),
-            "num" if parent == "f" => self.math_marker(story, ")/("),
-            "den" if parent == "f" => self.math_marker(story, ")"),
-            "rad" | "d" if story.is_inside("oMath") || story.is_inside("oMathPara") => {
-                self.math_marker(story, ")");
-            }
             "tc" => {
                 if let Some(open) = story.tables.last_mut() {
                     open.settle_part();
@@ -1186,6 +1179,16 @@ impl<R: Read + Seek> Parser<'_, R> {
                 finished.runs = Run::balanced(finished.runs);
             }
             let mut resolved = self.paragraph_style(story);
+            if let Some(anchor) = story.equation.take()
+                && finished
+                    .runs
+                    .iter()
+                    .flat_map(|run| run.text.chars())
+                    .all(|character| character == OBJECT || character.is_whitespace())
+            {
+                resolved.alignment = Some(anchor);
+                resolved.justified = None;
+            }
             let width = Run::character_width(&finished.runs);
             resolved.settle_indents(width, self.character_space);
             let mut mark = Run::of(self.styles, &resolved);

@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
+use super::equation::Equation;
 use super::run::Run;
 use super::styles::{ParagraphStyle, TableStyle, apply_cell_margin};
 use super::{DEFAULT_PAGE_HEIGHT, DEFAULT_PAGE_WIDTH, MAX_PAGE_POINTS};
@@ -379,6 +380,8 @@ pub(super) enum Content {
     /// Drawn from its cached values.
     Chart(Box<crate::ooxml::chart::ChartData>),
     Drawing(Box<Drawing>),
+    /// A piece of an equation, which stands on the baseline like text.
+    Equation(Box<Equation>),
     Rule(Rule),
     /// The box of a `FORMCHECKBOX` field, and whether it is ticked. It stands
     /// in the line as a character of its run.
