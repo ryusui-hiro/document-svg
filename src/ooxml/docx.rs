@@ -2,9 +2,11 @@ mod background;
 mod columns;
 mod drawing;
 mod equation;
+mod fonts;
 mod layout;
 mod math;
 mod model;
+mod outlines;
 mod parse;
 mod references;
 mod run;
@@ -24,7 +26,7 @@ use quick_xml::events::Event;
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ooxml::element::Element;
-use crate::ooxml::font_metrics::is_known;
+use crate::ooxml::font_metrics::{is_held, is_known};
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
@@ -156,6 +158,16 @@ fn convert_package<R: Read + Seek>(
         ));
     }
     let max_events = options.max_xml_events;
+    // Held until the last page is written.
+    let (_held, faces) =
+        fonts::held_fonts(&mut package, max_events, options.outline_embedded_pdf_text)?;
+    let mut outliner;
+    let sink: &mut dyn PageConsumer = if faces.is_empty() {
+        sink
+    } else {
+        outliner = outlines::Outliner { faces, sink };
+        &mut outliner
+    };
     let styles = package
         .read_optional("word/styles.xml")?
         .map(|xml| Styles::parse(&xml, max_events))
@@ -325,7 +337,8 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
                         table.device_fonts.remove(&font);
                     }
                 }
-                b"altName" => {
+                // Word takes the document's own font before one of another name.
+                b"altName" if !is_held(&font) => {
                     let others = attribute(&start, b"val").unwrap_or_default();
                     if let Some(other) =
                         others.split(',').map(str::trim).find(|name| is_known(name))

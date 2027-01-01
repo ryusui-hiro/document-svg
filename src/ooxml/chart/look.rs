@@ -1282,7 +1282,8 @@ impl Reader<'_> {
             gap: percent(group, "gapWidth").map(|gap| gap.clamp(0.0, 5.0)),
             overlap: percent(group, "overlap").map(|overlap| overlap.clamp(-1.0, 1.0)),
             labels: group.child("dLbls").map(|labels| self.labels(labels)),
-            markers: flag(group.child("marker")).unwrap_or(false)
+            // Excel marks the points of a line chart that does not say.
+            markers: flag(group.child("marker")).unwrap_or(group.name == "lineChart")
                 || value(group, "radarStyle") == Some("marker"),
             drop_lines: line("dropLines"),
             high_low: line("hiLowLines"),

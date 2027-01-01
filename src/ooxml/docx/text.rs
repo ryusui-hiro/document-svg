@@ -1530,6 +1530,8 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
     let spaced = !backwards
         && segment.runs.iter().any(|run| {
             run.measure().is_spaced()
+            // A program that stretches such a run may leave the next one.
+            || (segment.runs.len() > 1 && run.measure().is_held())
             || run.look.half_spaces
             || (run.look.proportional_digits == Some(true)
                 && run.text.contains(|character: char| character.is_ascii_digit()))

@@ -1100,7 +1100,12 @@ impl Measure {
 
     /// Whether another font would set the text at another width.
     pub(super) fn is_particular(&self) -> bool {
-        self.metrics.is_proportional() || (self.scale - 1.0).abs() > 1e-6
+        self.metrics.is_proportional() || self.metrics.is_held() || (self.scale - 1.0).abs() > 1e-6
+    }
+
+    /// Whether the document holds the font itself.
+    pub(super) fn is_held(&self) -> bool {
+        self.metrics.is_held()
     }
 
     pub(super) fn is_spaced(&self) -> bool {
