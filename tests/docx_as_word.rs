@@ -2980,3 +2980,22 @@ fn a_line_above_a_floating_table_needs_no_room_for_its_line_spacing() {
     assert!(place(300) < 65.0, "{}", place(300));
     assert!(place(200) > 110.0, "{}", place(200));
 }
+
+#[test]
+fn a_chinese_font_that_windows_has_no_more_is_as_high_as_what_word_shows_for_it() {
+    let gap = |fonts: &str| {
+        let run = r#"<w:rPr><w:rFonts w:eastAsia="仿宋_GB2312"/></w:rPr>"#;
+        let line = |text: &str| format!("<w:p><w:r>{run}<w:t>{text}</w:t></w:r></w:p>");
+        let table = format!(r#"<w:fonts xmlns:w="w">{fonts}</w:fonts>"#);
+        let svg = arial_pages(
+            &(line("第一") + &line("第二")),
+            &[("word/fontTable.xml", table.as_bytes())],
+        )
+        .remove(0);
+        position_of(&svg, "第二") - position_of(&svg, "第一")
+    };
+    // Microsoft YaHei, or the font that the document names beside it.
+    assert!(close(gap(""), 17.16), "{}", gap(""));
+    let other = r#"<w:font w:name="仿宋_GB2312"><w:altName w:val="仿宋"/></w:font>"#;
+    assert!(close(gap(other), 13.0), "{}", gap(other));
+}

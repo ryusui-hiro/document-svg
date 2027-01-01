@@ -11,8 +11,8 @@ use super::styles::{ParagraphStyle, Shading, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
-    FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_known, is_latin_only,
-    is_shared_mark, line_of, plain_name, with_fallback,
+    FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_gone, is_known,
+    is_latin_only, is_shared_mark, line_of, plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::symbol_font::symbol_font_text;
@@ -153,7 +153,10 @@ impl Fonts {
             };
             // The font of another name that the document tells stands for one
             // that is not at hand.
-            let other = theme.other_names.get(named).filter(|_| !is_known(named));
+            let other = theme
+                .other_names
+                .get(named)
+                .filter(|_| !is_known(named) || is_gone(&plain_name(named)));
             let named = other.map_or(named, String::as_str);
             (!named.is_empty()).then(|| named.to_owned())
         };
