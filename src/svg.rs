@@ -1003,10 +1003,17 @@ fn write_node<W: Write>(
             // A list of positions counts the spaces that `xml:space` keeps.
             // resvg counts by the element's own `xml:space`, not the
             // `<tspan>`'s: a run that starts with a space had every glyph in
-            // its neighbour's place.
-            let preserved = runs
-                .iter()
-                .any(|run| has_position_list(run) && needs_preserved_space(&run.text, false));
+            // its neighbour's place. It also drops a space at the start or the
+            // end of the text by the element's own, and with it what follows
+            // an equation moved to the left.
+            let at_the_edge = |run: Option<&crate::ir::TextRun>, edge: fn(&str) -> bool| {
+                run.is_some_and(|run| edge(&run.text))
+            };
+            let preserved = at_the_edge(runs.first(), |text| text.starts_with(' '))
+                || at_the_edge(runs.last(), |text| text.ends_with(' '))
+                || runs
+                    .iter()
+                    .any(|run| has_position_list(run) && needs_preserved_space(&run.text, false));
             if preserved {
                 write!(output, " xml:space=\"preserve\"")?;
             }
@@ -2469,7 +2476,7 @@ mod tests {
         );
         assert!(
             svg.contains(
-                "<tspan xml:space=\"preserve\" font-size=\"14\" fill=\"#000000\">  indented</tspan>"
+                " xml:space=\"preserve\"><tspan font-size=\"14\" fill=\"#000000\">  indented</tspan>"
             ),
             "{svg}"
         );

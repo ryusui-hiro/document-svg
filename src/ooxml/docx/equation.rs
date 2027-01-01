@@ -1063,7 +1063,7 @@ fn scripts(
     }
     let gap = script_gap(&base);
     let closer = match &below {
-        Some(below) if below.reading.starts_with(|first: char| first == '1') => 0.02,
+        Some(below) if below.reading.starts_with('1') => 0.02,
         _ => 0.003,
     };
     let mut result = base;
@@ -1606,16 +1606,16 @@ fn glyph(character: char, letters: Letters, look: &Run, size: f64, depth: u8) ->
         let width = run.measure().natural(character);
         return (run, width, 0.0);
     }
-    if letters.script != Script::Roman && (character.is_ascii_alphanumeric()) {
-        if let Some(special) = special_letter(character, letters) {
-            run.text = special.to_string();
-            let share = match letters.script {
-                Script::Monospace => 0.6,
-                Script::DoubleStruck => 0.6,
-                _ => 0.58,
-            };
-            return (run, share * size, 0.0);
-        }
+    if letters.script != Script::Roman
+        && character.is_ascii_alphanumeric()
+        && let Some(special) = special_letter(character, letters)
+    {
+        run.text = special.to_string();
+        let share = match letters.script {
+            Script::Monospace | Script::DoubleStruck => 0.6,
+            _ => 0.58,
+        };
+        return (run, share * size, 0.0);
     }
     let mut share;
     let mut lean = 0.0;
@@ -1656,7 +1656,7 @@ const UPRIGHT_WIDTHS: Widths = Widths;
 
 impl Widths {
     fn width(&self, character: char) -> f64 {
-        let share = match character {
+        match character {
             '∫' => 0.5,
             '⁄' => 0.5513,
             '⟨' | '⟩' => 0.3589,
@@ -1670,8 +1670,7 @@ impl Widths {
             '\u{2003}' => 1.0,
             '\u{200b}' | '\u{2061}'..='\u{2064}' => 0.0,
             _ => FontMetrics::of("Cambria Math").advance_in(character, false),
-        };
-        share
+        }
     }
 }
 

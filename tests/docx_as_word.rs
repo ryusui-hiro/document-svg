@@ -2631,3 +2631,34 @@ fn a_thin_space_does_not_break_a_line() {
     let svg = arial_pages(&narrow, &[]).remove(0);
     assert!(svg.contains(">one\u{2009}two<"), "{svg}");
 }
+
+#[test]
+fn a_table_above_its_paragraph_keeps_its_distance_on_the_next_page() {
+    // The table stands 30 points above its paragraph and does not fit.
+    let table = |up: i32| {
+        let position = format!(
+            r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpX="1" w:tblpY="{up}"/>"#
+        );
+        let row = format!(
+            r#"<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="1600"/></w:trPr>{}{}</w:tr>"#,
+            cell("", &paragraph("in")),
+            cell("", "<w:p/>")
+        );
+        let body = filled(13) + &two_columns(&position, &row) + &paragraph("anchor");
+        let pages = arial_pages(&body, &[]);
+        position_on(&pages, "in")
+    };
+    let (page, at) = table(1);
+    let (higher_page, higher) = table(-200);
+    assert_eq!((page, higher_page), (1, 1));
+    assert!(close(at - higher, 10.0), "{at} {higher}");
+}
+
+/// The page that holds a text, and how far down it stands.
+fn position_on(pages: &[String], text: &str) -> (usize, f64) {
+    let page = pages
+        .iter()
+        .position(|page| page.contains(&format!(">{text}</tspan>")))
+        .unwrap();
+    (page, position(&pages[page], text).1)
+}
