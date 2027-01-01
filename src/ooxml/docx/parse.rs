@@ -307,6 +307,15 @@ impl<R: Read + Seek> Parser<'_, R> {
 
         for index in 1..blocks.len() {
             let (before, after) = blocks.split_at_mut(index);
+            // What follows a paragraph before a table is the text of its first
+            // cell.
+            if let (Some(Block::Paragraph(above)), Some(Block::Table(table))) =
+                (before.last_mut(), after.first())
+                && above.style.contextual_spacing == Some(true)
+                && first_style(table) == Some(&above.style_id)
+            {
+                above.style.space_after = Some(0.0);
+            }
             let (Some(Block::Paragraph(above)), Some(Block::Paragraph(below))) =
                 (before.last_mut(), after.first_mut())
             else {
@@ -1105,19 +1114,6 @@ impl<R: Read + Seek> Parser<'_, R> {
                 if let Some(open) = story.tables.last_mut()
                     && let Some(mut row) = open.row.take()
                 {
-                    // A first row with nothing in it is still a line tall.
-                    let empty = |cell: &TableCell| match cell.blocks.as_slice() {
-                        [Block::Paragraph(only)] => only.hidden && only.runs.is_empty(),
-                        [] => true,
-                        _ => false,
-                    };
-                    if open.table.rows.is_empty() && row.cells.iter().all(empty) {
-                        for cell in row.cells.iter_mut().filter(|cell| cell.hides_mark) {
-                            if let Some(Block::Paragraph(only)) = cell.blocks.first_mut() {
-                                only.hidden = false;
-                            }
-                        }
-                    }
                     self.close_cells(&mut row.cells);
                     open.table.rows.push(row);
                 }
@@ -1127,7 +1123,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 if let Some(open) = story.tables.pop()
                     && depth <= MAX_TABLE_DEPTH
                 {
-                    let table = finish_table(open.table);
+                    let mut table = finish_table(open.table);
+                    if table.spacing.unwrap_or(0.0) <= 0.0
+                        && let Some(row) = table.rows.first_mut()
+                    {
+                        show_empty_row(row);
+                    }
                     story.push_block(Block::Table(Box::new(table)));
                 }
             }
@@ -1194,6 +1195,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 } else if name == "rStyle" {
                     if let Some(id) = attribute(&start, b"val") {
                         mark.apply_style(&self.styles.character(&id));
+                        mark.style_id = Some(id);
                     }
                 } else {
                     mark.apply(&start, &name);
@@ -1475,6 +1477,23 @@ fn conditional_parts(start: &BytesStart<'_>) -> u16 {
 
 fn position(reader: &Reader<&[u8]>) -> usize {
     usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX)
+}
+
+/// The first row of a table whose cells do not stand apart is a line tall with
+/// nothing in it, although its cells hide their marks.
+fn show_empty_row(row: &mut TableRow) {
+    let empty = |cell: &TableCell| match cell.blocks.as_slice() {
+        [Block::Paragraph(only)] => only.hidden && only.runs.is_empty(),
+        [] => true,
+        _ => false,
+    };
+    if row.cells.iter().all(empty) {
+        for cell in row.cells.iter_mut().filter(|cell| cell.hides_mark) {
+            if let Some(Block::Paragraph(only)) = cell.blocks.first_mut() {
+                only.hidden = false;
+            }
+        }
+    }
 }
 
 /// Settles what a table takes from its style.
@@ -1928,4 +1947,12 @@ fn page_field(instruction: &str) -> Option<String> {
     } else {
         format!("{COUNT_FIELD_START}{kind}{format}{COUNT_FIELD_END}")
     })
+}
+
+/// The style of the first paragraph in a table.
+fn first_style(table: &Table) -> Option<&String> {
+    match table.rows.first()?.cells.first()?.blocks.first()? {
+        Block::Paragraph(paragraph) => Some(&paragraph.style_id),
+        Block::Table(table) => first_style(table),
+    }
 }

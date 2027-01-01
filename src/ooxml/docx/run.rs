@@ -25,6 +25,8 @@ const DEFAULT_FONTS: &str = "Calibri, Arial, 'Hiragino Sans', 'Yu Gothic', sans-
 /// or, as DrawingML writes it, by its place in the theme (`+mn-lt`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Fonts {
+    /// The font of Latin letters is not known, and Word shows Calibri.
+    pub(super) missing: bool,
     /// `w:ascii`: the font of the letters, digits and signs of ASCII.
     pub(super) latin: Option<String>,
     /// `w:hAnsi`: that of the other Latin, Greek and Cyrillic ones, where it
@@ -109,6 +111,7 @@ impl Fonts {
                 .filter(|name| !name.trim().is_empty())
         };
         Self {
+            missing: false,
             latin: named(b"asciiTheme", b"ascii"),
             beyond_ascii: named(b"hAnsiTheme", b"hAnsi"),
             east_asian: named(b"eastAsiaTheme", b"eastAsia"),
@@ -154,8 +157,14 @@ impl Fonts {
             let named = other.map_or(named, String::as_str);
             (!named.is_empty()).then(|| named.to_owned())
         };
+        let latin = name(&self.latin).or_else(|| name(&self.beyond_ascii));
+        let missing = latin.as_ref().is_some_and(|font| {
+            let font = font.split(',').next().unwrap_or_default();
+            !is_known(font) && face_name(font).is_none() && !theme.device_fonts.contains(font)
+        });
         Self {
-            latin: name(&self.latin).or_else(|| name(&self.beyond_ascii)),
+            missing,
+            latin,
             beyond_ascii: name(&self.beyond_ascii),
             east_asian: name(&self.east_asian),
             complex: name(&self.complex),
@@ -928,7 +937,8 @@ impl Run {
             self.fonts.latin.as_ref().or(self.fonts.east_asian.as_ref())
         };
         let (height, ascent) = line_of(
-            font.map_or("Calibri", String::as_str),
+            font.filter(|_| !self.fonts.missing || japanese)
+                .map_or("Calibri", String::as_str),
             self.bold,
             self.italic,
         );

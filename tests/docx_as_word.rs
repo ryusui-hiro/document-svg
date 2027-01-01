@@ -891,13 +891,13 @@ fn cells_stand_apart_where_the_table_asks_for_it() {
     )[0];
     let cells = cells(svg);
     // Four points from the edge of the table and between the cells, which
-    // share what is left of the 250 points.
-    assert!(close(cells[0].0, 54.0), "{cells:?}");
+    // share what is left of the 250 points, past half the line at the edge.
+    assert!(close(cells[0].0, 54.5), "{cells:?}");
     assert!(
         close(cells[1].0 - cells[0].0 - cells[0].1, 4.0),
         "{cells:?}"
     );
-    assert!(close(cells[1].0 + cells[1].1, 296.0), "{cells:?}");
+    assert!(close(cells[1].0 + cells[1].1, 296.5), "{cells:?}");
     // A row is the line, the lines over and under its cells, and the gap.
     let gap = position(svg, "three").1 - position(svg, "one").1;
     assert!(close(gap, ARIAL_LINE + 2.0 + 4.0), "{gap}");
@@ -2377,4 +2377,257 @@ fn letters_are_kerned_where_word_split_a_run_for_itself() {
     // Another colour makes it another run.
     let apart = width(&(run("", "AV") + &run(r#"<w:color w:val="FF0000"/>"#, "A")));
     assert!(close(apart, 20.01 - 0.74), "{apart}");
+}
+
+/// A red shape 100 by 50 points, `place` points below the paragraph that it
+/// hangs on, with `wrap` around it.
+fn shape_below(place: u32, wrap: &str) -> String {
+    let place = place * 12700;
+    format!(
+        r#"<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" relativeHeight="1" behindDoc="0"><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>{place}</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="635000"/>{wrap}<a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#
+    )
+}
+
+/// The pages of `body` in Arial under `header`.
+fn headed_pages(body: &str, header: &str, styles: &str) -> Vec<String> {
+    let styles = arial("<w:pPrDefault/>", styles);
+    let header =
+        format!(r#"<w:hdr xmlns:w="w" xmlns:wp="wp" xmlns:a="a" xmlns:wps="wps">{header}</w:hdr>"#);
+    pages_with(
+        body,
+        r#"<w:headerReference w:type="default" r:id="header"/>"#,
+        &[
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/header.xml", header.as_bytes()),
+        ],
+    )
+}
+
+#[test]
+fn a_first_row_that_hides_its_marks_is_empty_where_its_cells_stand_apart() {
+    let height = |spacing: &str| {
+        let empty = "<w:tr>".to_owned() + &cell("<w:hideMark/>", "<w:p/>").repeat(2) + "</w:tr>";
+        let text = "<w:tr>".to_owned() + &cell("", &paragraph("in")).repeat(2) + "</w:tr>";
+        let table = two_columns(spacing, &(empty + &text));
+        let svg = arial_pages(&(table + &paragraph("after")), &[]).remove(0);
+        position(&svg, "in").1
+    };
+    let apart = r#"<w:tblCellSpacing w:w="0" w:type="dxa"/>"#;
+    let wider = r#"<w:tblCellSpacing w:w="15" w:type="dxa"/>"#;
+    assert!(
+        height(apart) > height(wider),
+        "{} {}",
+        height(apart),
+        height(wider)
+    );
+}
+
+#[test]
+fn text_goes_round_what_floats_in_a_header_and_a_header_past_the_page_before() {
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let header = format!("<w:p>{}</w:p>", shape_below(45, square));
+    let pages = headed_pages(&paragraph("text"), &header, "");
+    // The shape stands from 55 to 105 points.
+    assert!(close(position(&pages[0], "text").0, 150.0), "{}", pages[0]);
+
+    // One in the text leaves the header of the next page alone.
+    let body = format!("<w:p>{}</w:p>{BREAK}", shape_below(0, square)) + &paragraph("text");
+    let pages = headed_pages(&body, &paragraph("head"), "");
+    assert!(close(position(&pages[1], "head").0, 50.0), "{}", pages[1]);
+    assert!(close(position(&pages[1], "text").0, 50.0), "{}", pages[1]);
+}
+
+#[test]
+fn a_font_that_is_missing_is_as_high_as_the_one_shown_for_it() {
+    let step = |description: &str| {
+        let fonts = format!(
+            r#"<w:fonts xmlns:w="w"><w:font w:name="Nowhere Sans">{description}</w:font></w:fonts>"#
+        );
+        let line = |text: &str| {
+            format!(
+                r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Nowhere Sans" w:hAnsi="Nowhere Sans"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+            )
+        };
+        let body = line("one") + &line("two");
+        let pages = arial_pages(&body, &[("word/fontTable.xml", fonts.as_bytes())]);
+        position(&pages[0], "two").1 - position(&pages[0], "one").1
+    };
+    // Calibri stands in for a font that the file describes.
+    let described = step(r#"<w:panose1 w:val="020B0604020202020204"/>"#);
+    assert!(close(described, 12.21), "{described}");
+    let (unknown, printer) = (
+        step(""),
+        step(r#"<w:panose1 w:val="020B0604020202020204"/><w:notTrueType/>"#),
+    );
+    assert!(
+        close(unknown, 11.5) && close(printer, 11.5),
+        "{unknown} {printer}"
+    );
+}
+
+#[test]
+fn half_the_line_at_its_edge_moves_a_table_into_the_page() {
+    let start = |mode: u32, width: &str| {
+        let row = format!(
+            "<w:tr>{}{}</w:tr>",
+            cell("", &paragraph("in")),
+            cell("", &paragraph("next"))
+        );
+        let table = two_columns("", &row).replace(
+            r#"<w:left w:val="single" w:sz="8"/>"#,
+            r#"<w:left w:val="single" w:sz="48"/>"#,
+        );
+        let table = table.replace(r#"w:w="5000" w:type="dxa""#, width);
+        let settings = settings(mode, "");
+        let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+        let svg = arial_pages(&table, &extra).remove(0);
+        (position(&svg, "in").0, position(&svg, "next").0)
+    };
+    let points = r#"w:w="5000" w:type="dxa""#;
+    let (old, new) = (start(14, points), start(15, points));
+    assert!(
+        close(new.0 - old.0, 3.0) && close(new.1 - old.1, 3.0),
+        "{old:?} {new:?}"
+    );
+    // A table over the whole width ends as far inside of the other margin.
+    let whole = r#"w:w="5000" w:type="pct""#;
+    let (old, new) = (start(14, whole), start(15, whole));
+    assert!(
+        close(new.0 - old.0, 3.0) && new.1 - old.1 < 1.0,
+        "{old:?} {new:?}"
+    );
+}
+
+#[test]
+fn what_a_shadow_adds_to_a_shape_keeps_text_away() {
+    let place = |wrap: &str| {
+        let body = format!("<w:p>{}</w:p>", shape_below(0, wrap)) + &paragraph("text");
+        position(&arial_pages(&body, &[])[0], "text")
+    };
+    let shadow = r#"<wp:effectExtent l="0" t="0" r="127000" b="254000"/>"#;
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let beside = place(&format!("{shadow}{square}")).0 - place(square).0;
+    assert!(close(beside, 10.0), "{beside}");
+    let over = "<wp:wrapTopAndBottom/>";
+    let below = place(&format!("{shadow}{over}")).1 - place(over).1;
+    assert!(close(below, 20.0), "{below}");
+    // Where the text follows the shape, the shape alone counts.
+    let tight = r#"<wp:wrapTight wrapText="bothSides"/>"#;
+    assert_eq!(place(&format!("{shadow}{tight}")), place(tight));
+}
+
+#[test]
+fn a_tab_to_the_centre_does_not_make_its_line_taller() {
+    let step = |tab: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:rPr><w:sz w:val="60"/></w:rPr>{tab}</w:r><w:r><w:t>one</w:t></w:r></w:p>"#
+        ) + &paragraph("two");
+        let svg = arial_pages(&body, &[]).remove(0);
+        position(&svg, "two").1 - position(&svg, "one").1
+    };
+    let centre = r#"<w:ptab w:relativeTo="margin" w:alignment="center" w:leader="none"/>"#;
+    assert!(close(step(centre), ARIAL_LINE), "{}", step(centre));
+}
+
+#[test]
+fn a_page_break_before_the_end_of_a_section_leaves_no_page_with_a_header_alone() {
+    let section = |text: &str| {
+        format!(
+            r#"{text}<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="header"/>{PAGE}</w:sectPr></w:pPr></w:p>"#
+        )
+    };
+    let count = |body: &str| headed_pages(body, &paragraph("head"), "").len();
+    let text = paragraph("one");
+    assert_eq!(
+        count(&(section(&(text.clone() + BREAK)) + &paragraph("two"))),
+        2
+    );
+    // A section of nothing else has its page.
+    assert_eq!(
+        count(&(section(&text) + &section("") + &paragraph("two"))),
+        3
+    );
+}
+
+#[test]
+fn a_header_takes_the_end_of_the_heading_along() {
+    let styles = r#"<w:style w:type="character" w:styleId="N"><w:name w:val="Name"/></w:style>"#;
+    let header = format!(
+        "<w:p>{}</w:p>{}",
+        field(r#"STYLEREF "Name""#, "Stale"),
+        paragraph("under")
+    );
+    let place = |mark: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:rPr>{mark}</w:rPr></w:pPr><w:r><w:rPr><w:rStyle w:val="N"/></w:rPr><w:t>Part&#xA0;1</w:t></w:r></w:p>"#
+        );
+        let svg = headed_pages(&body, &header, styles).remove(0);
+        // Its spaces break lines there.
+        assert!(svg.contains(">Part 1</tspan>"), "{svg}");
+        position(&svg, "under").1
+    };
+    let more = place(r#"<w:rStyle w:val="N"/>"#) - place("");
+    assert!(close(more, ARIAL_LINE), "{more}");
+}
+
+#[test]
+fn an_empty_part_of_a_table_style_does_not_hide_the_styles_after_it() {
+    let more = r#"<w:style w:type="table" w:styleId="T"><w:name w:val="T"/><w:tblStylePr w:type="firstRow"/></w:style><w:style w:type="paragraph" w:styleId="Big"><w:name w:val="Big"/><w:rPr><w:sz w:val="40"/></w:rPr></w:style>"#;
+    let styles = arial("<w:pPrDefault/>", more);
+    let big = |text: &str| formatted(r#"<w:pStyle w:val="Big"/>"#, text);
+    let body = big("one") + &big("two");
+    let pages = pages_with(&body, "", &[("word/styles.xml", styles.as_bytes())]);
+    let step = position(&pages[0], "two").1 - position(&pages[0], "one").1;
+    assert!(close(step, 2.0 * ARIAL_LINE), "{step}");
+}
+
+#[test]
+fn the_text_of_a_table_counts_as_the_next_paragraph_of_the_same_style() {
+    let place = |properties: &str| {
+        let spaced = format!(r#"<w:spacing w:after="400"/>{properties}"#);
+        let row = format!(
+            "<w:tr>{}{}</w:tr>",
+            cell("", &paragraph("in")),
+            cell("", &paragraph("next"))
+        );
+        let body = formatted(&spaced, "before") + &two_columns("", &row);
+        position(&arial_pages(&body, &[])[0], "in").1
+    };
+    let closer = place("") - place("<w:contextualSpacing/>");
+    assert!(close(closer, 20.0), "{closer}");
+}
+
+#[test]
+fn a_row_moves_on_where_the_line_under_it_does_not_fit() {
+    let rows = |thick: u32| {
+        // 160 points of text leave 40 for the row.
+        let lead = r#"<w:p><w:pPr><w:spacing w:line="3200" w:lineRule="exact"/></w:pPr></w:p>"#;
+        let text = formatted(r#"<w:spacing w:line="760" w:lineRule="exact"/>"#, "in");
+        let row = format!("<w:tr>{}{}</w:tr>", cell("", &text), cell("", "<w:p/>"));
+        let table = two_columns("", &row).replace(
+            r#"<w:bottom w:val="single" w:sz="8"/>"#,
+            &format!(r#"<w:bottom w:val="single" w:sz="{thick}"/>"#),
+        );
+        arial_pages(&(lead.to_owned() + &table), &[]).len()
+    };
+    assert_eq!((rows(4), rows(16)), (1, 2));
+}
+
+#[test]
+fn a_long_row_of_paragraphs_stays_with_the_one_after_it() {
+    let body = filled(5)
+        + &(0..12)
+            .map(|line| formatted("<w:keepNext/><w:keepLines/>", &format!("kept {line}")))
+            .collect::<String>()
+        + &paragraph("last");
+    let pages = arial_pages(&body, &[]);
+    assert!(!pages[0].contains(">kept") && pages[1].contains(">last<"));
+}
+
+#[test]
+fn a_thin_space_does_not_break_a_line() {
+    let body = paragraph(&format!("{} one&#x2009;two", "word ".repeat(11).trim()));
+    let narrow = body.replace("<w:p>", r#"<w:p><w:pPr><w:ind w:right="100"/></w:pPr>"#);
+    let svg = arial_pages(&narrow, &[]).remove(0);
+    assert!(svg.contains(">one\u{2009}two<"), "{svg}");
 }

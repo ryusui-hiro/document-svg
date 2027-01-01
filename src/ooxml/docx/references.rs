@@ -126,6 +126,8 @@ pub(super) struct StyleTexts {
     wanted: HashSet<String>,
     page: HashMap<String, (Styled, Styled)>,
     before: HashMap<String, Styled>,
+    /// The text of the page is set, and with it what its header shows.
+    pub(super) settled: bool,
 }
 
 impl StyleTexts {
@@ -152,12 +154,19 @@ impl StyleTexts {
         while let Some(style) = rest.first().map(|run| run.style_id.clone()) {
             let count = rest.iter().take_while(|run| run.style_id == style).count();
             let (same, after) = rest.split_at(count);
+            // The mark of the paragraph is text with the style too.
+            let marked = after.is_empty() && paragraph.mark.style_id == style;
             // Spaces alone count too: legal texts clear a heading of the
             // header with them.
             if let Some(style) = style.filter(|style| self.wanted.contains(style))
                 && same.iter().any(|run| !run.hidden && !run.text.is_empty())
             {
-                self.add(&style, plain(same.iter()), number);
+                // A space that does not break a line comes out as one that does.
+                let mut text = plain(same.iter()).replace('\u{a0}', " ");
+                if marked {
+                    text.push('\n');
+                }
+                self.add(&style, text, number);
             }
             rest = after;
         }
@@ -216,6 +225,11 @@ impl StyleTexts {
             None => self.before.get(style),
         };
         match found {
+            // Until then, a header is as tall as without the mark, as most
+            // pages start with a text that changes it.
+            Some(found) if !self.settled && kind.eq_ignore_ascii_case(&'t') => {
+                found.text.trim_end_matches('\n').to_owned()
+            }
             // Word counts a paragraph without a number as 0.
             Some(found) if kind.eq_ignore_ascii_case(&'n') && found.number.is_empty() => "0".into(),
             Some(found) if kind.eq_ignore_ascii_case(&'n') => found.number.clone(),

@@ -436,6 +436,8 @@ pub(super) struct Counters {
 
 /// Text boxes in tables in text boxes, and so on.
 const MAX_REGION_DEPTH: usize = 24;
+/// How many paragraphs that are kept with the next are looked at.
+const LONGEST_KEPT: usize = 40;
 
 /// How many pages the document has, and how many each of its sections.
 #[derive(Clone, Debug, Default)]
@@ -858,7 +860,6 @@ impl Layout<'_> {
         self.deepest = self.body.0;
         self.y = self.body.0;
         self.used = false;
-        self.exclusions.clear();
         // The rest of a note is something on the page.
         self.go_on_with_notes();
         self.used = !self.page_notes.is_empty();
@@ -1046,6 +1047,8 @@ impl Layout<'_> {
     }
 
     fn add_page_stories(&mut self) -> Result<(f64, f64)> {
+        // What floats in the body of the page before does not stand here.
+        self.exclusions.clear();
         let first_page = self.page.number == self.section_first_page;
         let even_page = self.on_even_sheet();
         let references = &self.story_references;
@@ -1110,7 +1113,6 @@ impl Layout<'_> {
             self.blocks(footer)?;
         }
         self.pending_notes.clear();
-        self.exclusions.clear();
         Ok((top, bottom))
     }
 
@@ -1132,7 +1134,10 @@ impl Layout<'_> {
         let counters = self.save_counters();
         let (region, y) = (self.region.clone(), self.y);
         let notes = std::mem::take(&mut self.pending_notes);
-        self.add_page_stories()?;
+        self.style_texts.settled = true;
+        let stories = self.add_page_stories();
+        self.style_texts.settled = false;
+        stories?;
         self.restore_counters(counters);
         self.pending_notes = notes;
         self.region = region;
@@ -1272,9 +1277,11 @@ impl Layout<'_> {
         self.start_page()
     }
 
-    /// Writes the page unless nothing is on it.
+    /// Writes the page unless nothing is on it. One with a header alone counts
+    /// where it is all there is of its section.
     fn flush_page(&mut self) -> Result<()> {
-        if self.page.nodes.is_empty() {
+        let blank = !self.used && self.section_first_page != self.page.number;
+        if blank || self.page.nodes.is_empty() {
             return Ok(());
         }
         self.emit_page(false)
@@ -1788,7 +1795,7 @@ impl Layout<'_> {
                         && paragraph.style.frame.is_none()
                         && !paragraph.page_break_before)
             })
-            .take(8)
+            .take(LONGEST_KEPT)
             .count();
         if kept == 0 || kept == blocks.len() {
             return Ok(());
@@ -2023,7 +2030,7 @@ impl Layout<'_> {
             }
             // A tab does not make its line taller, as the ones in a table of
             // contents show, which Word writes in another font and size.
-            if character == '\t' {
+            if is_tab(character) {
                 continue;
             }
             let reach = run.reach(run.fonts.draws_east_asian(character), stands);
