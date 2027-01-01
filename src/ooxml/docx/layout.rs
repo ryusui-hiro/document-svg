@@ -2283,13 +2283,15 @@ impl Layout<'_> {
     /// goes on through, from left to right, and the `y` at which there are
     /// any. `text` is its height without the room below that its line spacing
     /// adds, and `step` is how far down it is tried next beside an outline.
-    /// A line `without_text` stands in a narrower one.
+    /// A line `without_text` stands in a narrower one. One of them takes the
+    /// first `word`, with the indent before it.
     fn free_spans(
         &self,
         y: f64,
         (height, text, step): (f64, f64, f64),
         (left, width): (f64, f64),
         without_text: bool,
+        word: f64,
     ) -> (f64, Vec<(f64, f64)>) {
         let mut y = y;
         for _ in 0..1_024 {
@@ -2346,6 +2348,9 @@ impl Layout<'_> {
             } else {
                 NARROWEST_GAP
             };
+            if !gaps.iter().any(|(from, to)| to - from + 0.01 >= word.min(width)) {
+                gaps.clear();
+            }
             gaps.retain(|(from, to)| to - from >= narrowest.min(width));
             if !gaps.is_empty() {
                 gaps.sort_by(|one, other| one.0.total_cmp(&other.0));
@@ -2506,6 +2511,7 @@ impl Layout<'_> {
                     (first_height + after, first_height + after, first_height),
                     self.text_span(style),
                     glyphs.is_without_text(),
+                    0.0,
                 )
                 .0;
             self.exclusions.extend(own);
@@ -2537,6 +2543,7 @@ impl Layout<'_> {
                     (height, height, height),
                     self.text_span(style),
                     true,
+                    0.0,
                 )
                 .0;
             let top = self.y;
@@ -2743,6 +2750,7 @@ impl Layout<'_> {
                     (size.0, size.0 - size.2, size.0 - size.2),
                     span,
                     glyphs.is_without_text(),
+                    span.1 - room.width + glyphs.word_from(at),
                 );
                 if free_y != y || spans[0] != span {
                     top = free_y;
