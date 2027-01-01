@@ -217,11 +217,11 @@ fn shapes_and_connectors_have_their_own_outlines() {
     // Excel draws the ends of thin lines as if they were two points wide.
     let line = attribute(&svg, "drawing-shape-1-1", "d");
     assert!(
-        line.contains("51.6 0") && line.contains("51.6 28.8"),
+        line.contains("51.6 0") && line.contains("51.6 29.04"),
         "{line}"
     );
     let head = attribute(&svg, "drawing-shape-1-1-arrowhead-1", "d");
-    assert_eq!(head, "M 97.2 31.8 L 103.2 28.8 L 97.2 25.8");
+    assert_eq!(head, "M 97.2 32.04 L 103.2 29.04 L 97.2 26.04");
     let (_, warnings) = outline("notAShape", filled);
     assert!(
         warnings.iter().any(|text| text
@@ -242,7 +242,7 @@ fn a_shape_turned_on_its_side_covers_the_cells_of_its_anchor() {
     );
     let (pages, _) = convert(CALIBRI, &sheet, &turned);
     let svg = &pages[0];
-    // 103.2 by 28.8 points of cells, turned about their middle.
+    // 103.2 by 29.04 points of cells, turned about their middle.
     let points = numbers(attribute(svg, "drawing-shape-1-1", "d"));
     let (left, right) = points
         .iter()
@@ -251,11 +251,14 @@ fn a_shape_turned_on_its_side_covers_the_cells_of_its_anchor() {
             (low.min(*x), high.max(*x))
         });
     assert!(
-        (left - 37.2).abs() < 0.01 && (right - 66.0).abs() < 0.01,
+        (left - 37.08).abs() < 0.01 && (right - 66.12).abs() < 0.01,
         "{points:?}"
     );
     let transform = attribute(svg, "drawing-shape-1-1", "transform");
-    assert!(transform.starts_with("matrix(0 1 -1 0 66 "), "{transform}");
+    assert!(
+        transform.starts_with("matrix(0 1 -1 0 66.12 "),
+        "{transform}"
+    );
 }
 
 /// Shapes take the theme's fills, vertical text and shadows, as on a slide,

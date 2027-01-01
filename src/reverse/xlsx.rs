@@ -1769,7 +1769,13 @@ impl NormalFont {
     }
 
     fn new(family: &str, size: f64) -> Self {
-        let printed = measure(family, size, DEFAULT_ROW_HEIGHT, std::iter::empty());
+        let printed = measure(
+            family,
+            size,
+            DEFAULT_ROW_HEIGHT,
+            std::iter::empty(),
+            std::iter::empty(),
+        );
         Self {
             family: family.to_owned(),
             size,
@@ -1827,15 +1833,18 @@ struct PrintedGrid {
 impl PrintedGrid {
     fn columns(edges: &[f64], normal: &NormalFont) -> Self {
         let digit = screen_digit(&normal.family, normal.size);
-        Self::new(edges, normal.printed_digit / digit, 1.0 / digit)
+        Self::new(edges, normal.printed_digit / digit, 1.0 / digit, f64::round)
     }
 
     fn rows(edges: &[f64], normal: &NormalFont) -> Self {
-        Self::new(edges, 0.75 * normal.printed_row, 0.75)
+        // Excel cuts a row to whole dots.
+        let cut = |dots: f64| (dots + 1e-6).floor();
+        Self::new(edges, 0.75 * normal.printed_row, 0.75, cut)
     }
 
-    /// `printed` is what a pixel is on paper, `written` what it is in the file.
-    fn new(edges: &[f64], printed: f64, written: f64) -> Self {
+    /// `printed` is what a pixel is on paper, `written` what it is in the file,
+    /// and `whole` makes whole dots.
+    fn new(edges: &[f64], printed: f64, written: f64, whole: fn(f64) -> f64) -> Self {
         let mut at = 0.0;
         let mut placed = vec![at];
         let mut sizes = BTreeMap::new();
@@ -1848,7 +1857,7 @@ impl PrintedGrid {
                 pixels.round()
             }
             .max(1.0);
-            at += (pixels * printed / PRINTER_DOT).round() * PRINTER_DOT;
+            at += whole(pixels * printed / PRINTER_DOT) * PRINTER_DOT;
             placed.push(at);
             sizes.insert(index as u32, pixels * written);
         }

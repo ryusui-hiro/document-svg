@@ -4,6 +4,7 @@ use quick_xml::events::BytesStart;
 
 use super::xlsx::{cell_reference, fmt};
 use super::xlsx_color::Palette;
+use super::xlsx_turned::Slant;
 use super::{attribute, parse_f64};
 use crate::ir::{
     GradientStop, IDENTITY, LinearGradient, Matrix, Node, Page, Paint, SourceMeta, Stroke,
@@ -66,6 +67,25 @@ impl BorderLine {
             double: style == Some("double"),
         })
     }
+
+    /// How light the colour is, from 0 to 255.
+    fn luminance(&self) -> u32 {
+        let channel = |start| {
+            let digits = self.color.get(start..start + 2);
+            digits.and_then(|digits| u32::from_str_radix(digits, 16).ok())
+        };
+        let [red, green, blue] = [1, 3, 5].map(|start| channel(start).unwrap_or(0));
+        (red * 299 + green * 587 + blue * 114) / 1000
+    }
+
+    /// Where the cells on both sides of an edge give it a line, Excel draws
+    /// the wider one, or else the darker one.
+    fn yields(own: Option<&Self>, other: Option<&Self>) -> bool {
+        own.zip(other).is_some_and(|(own, other)| {
+            other.width > own.width
+                || (other.width - own.width).abs() < 0.01 && other.luminance() < own.luminance()
+        })
+    }
 }
 
 impl CellBorder {
@@ -107,6 +127,23 @@ impl CellBorder {
                 ..line
             });
         }
+    }
+
+    /// Whether there are lines at the left, right, top and bottom.
+    pub(super) fn sides(&self) -> [bool; 4] {
+        [&self.left, &self.right, &self.top, &self.bottom].map(Option::is_some)
+    }
+
+    /// Whether the line at the left gives way to that at the right of the cell
+    /// before this one.
+    pub(super) fn left_yields(&self, before: &Self) -> bool {
+        BorderLine::yields(self.left.as_ref(), before.right.as_ref())
+    }
+
+    /// Whether the line at the top gives way to that at the foot of the cell
+    /// above this one.
+    pub(super) fn top_yields(&self, above: &Self) -> bool {
+        BorderLine::yields(self.top.as_ref(), above.bottom.as_ref())
     }
 
     pub(super) fn has(&self, side: &str) -> bool {
@@ -160,6 +197,7 @@ impl CellBorder {
         page: &mut Page,
         (row, column): (usize, usize),
         [x, y, width, height]: [f64; 4],
+        slant: &Slant,
     ) {
         let (right, bottom) = (x + width, y + height);
         let sides = [
@@ -177,8 +215,8 @@ impl CellBorder {
             ),
         ];
         for (index, (line, ends)) in sides.into_iter().enumerate() {
-            if let Some(line) = line {
-                line.draw(page, (row, column), index, ends);
+            if let Some(line) = line.filter(|_| slant.shows(index)) {
+                line.draw(page, (row, column), index, slant.place(index, ends, bottom));
             }
         }
     }
@@ -194,6 +232,7 @@ impl CellBorder {
         (row, column): (usize, usize),
         columns: &[f64],
         rows: &[f64],
+        slant: &Slant,
         border: impl Fn(usize, usize) -> Option<&'a CellBorder>,
     ) {
         let (&[x, .., right], &[y, .., bottom]) = (columns, rows) else {
@@ -233,7 +272,7 @@ impl CellBorder {
                 let end = (start + 1..count)
                     .find(|step| line(*step) != here)
                     .unwrap_or(count);
-                if let Some(line) = here {
+                if let Some(line) = here.filter(|_| slant.shows(index)) {
                     let (from, to) = (positions[start], positions[end]);
                     let ends = match index {
                         0 => [x, from, x, to],
@@ -247,7 +286,7 @@ impl CellBorder {
                     } else {
                         cell(start)
                     };
-                    line.draw(page, owner, index, ends);
+                    line.draw(page, owner, index, slant.place(index, ends, bottom));
                 }
                 start = end;
             }
@@ -259,7 +298,7 @@ impl CellBorder {
             bottom: None,
             ..self.clone()
         };
-        diagonals.draw(page, (row, column), [x, y, right - x, bottom - y]);
+        diagonals.draw(page, (row, column), [x, y, right - x, bottom - y], slant);
     }
 }
 

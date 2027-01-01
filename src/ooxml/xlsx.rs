@@ -37,6 +37,7 @@ use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_digit, s
 use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs, runs_of_lines};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::xlsx_table_style::{Look, Table, TableStyles};
+use crate::ooxml::xlsx_turned::{Crossings, Slant, TurnedText, Upright, slope};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, parse_f64, parse_i64,
     text_advance_factor,
@@ -82,6 +83,118 @@ fn rotation_about(angle: f64, cx: f64, cy: f64) -> [f64; 6] {
         cx - cx * cos + cy * sin,
         cy - cx * sin - cy * cos,
     ]
+}
+
+/// Finds the cells of a sheet that stand at an angle.
+struct SheetSlants<'a> {
+    sheet: &'a Sheet,
+    styles: &'a Styles,
+    index: &'a SheetIndex,
+    columns: &'a [f64],
+    rows: &'a [f64],
+}
+
+impl SheetSlants<'_> {
+    /// Merged cells always stand upright.
+    fn slope(&self, row: usize, column: usize) -> Option<f64> {
+        let cell = self.sheet.cells.get(&(row, column))?;
+        if self.index.merged(row, column) {
+            return None;
+        }
+        slope(text_angle(self.styles.cell_style(cell.style_id).rotation))
+    }
+
+    /// Whether a cell has lines at its left, right, top and bottom.
+    fn lines(&self, row: usize, column: usize) -> [bool; 4] {
+        let Some(cell) = self.sheet.cells.get(&(row, column)) else {
+            return [false; 4];
+        };
+        let style = self.styles.cell_style(cell.style_id);
+        let own = self.styles.border(style.border_id).sides();
+        let table = self.sheet.table_look(row, column).border;
+        let table = table.map_or([false; 4], |border| border.sides());
+        [0, 1, 2, 3].map(|side| own[side] || table[side])
+    }
+
+    /// The slope of the line before a column.
+    fn slope_between(&self, row: usize, column: usize) -> Option<f64> {
+        self.slope(row, column)
+            .or_else(|| self.slope(row, column.checked_sub(1)?))
+    }
+
+    /// Whether the line before a column leans over merged cells, which hide it.
+    fn over_merged(&self, row: usize, column: usize, slope: Option<f64>) -> bool {
+        let under = match slope {
+            Some(slope) if slope > 0.0 => Some(column),
+            Some(_) => column.checked_sub(1),
+            None => None,
+        };
+        under.is_some_and(|column| self.index.merged(row, column))
+    }
+
+    /// Where the slanted lines between the cells of a row start and end.
+    fn slanted_lines(&self, row: usize) -> Vec<(f64, f64)> {
+        let height = self.rows[row + 1] - self.rows[row];
+        let mut found = Vec::new();
+        for (&(_, column), _) in self.sheet.cells.range((row, 0)..=(row, usize::MAX)) {
+            if self.slope(row, column).is_none() || column + 1 >= self.columns.len() {
+                continue;
+            }
+            for before in [column, column + 1] {
+                let line =
+                    self.lines(row, before)[0] || before > 0 && self.lines(row, before - 1)[1];
+                if let Some(slope) = self.slope_between(row, before).filter(|_| line)
+                    && !self.over_merged(row, before, Some(slope))
+                {
+                    let x = self.columns[before];
+                    found.push((x, x + slope * height));
+                }
+            }
+        }
+        found
+    }
+
+    /// How the edges of a cell stand, and whether the cell itself is slanted:
+    /// it has turned text, and a line on one of its sides.
+    fn of(
+        &self,
+        (row, column): (usize, usize),
+        (end_row, end_column): (usize, usize),
+        crossings: &mut Crossings,
+    ) -> (Slant, bool) {
+        let own = self.slope(row, column);
+        let left = self.slope_between(row, column);
+        let right = self.slope_between(row, end_column + 1);
+        let bottom = self.slope(end_row + 1, column).and_then(|slope| {
+            let end = self
+                .index
+                .merge_starts
+                .get(&(end_row + 1, column))
+                .map_or(end_row + 1, |range| range.end_row);
+            Some(slope * (self.rows.get(end + 1)? - self.rows[end_row + 1]))
+        });
+        let mut crossed = |slope: Option<f64>, column: usize| {
+            slope.is_none()
+                && crossings.cross(row, self.columns[column], || self.slanted_lines(row))
+        };
+        let hidden = [
+            crossed(left, column) || self.over_merged(row, column, left),
+            crossed(right, end_column + 1) || self.over_merged(row, end_column + 1, right),
+            false,
+            false,
+        ];
+        let slant = Slant {
+            hidden,
+            slopes: [left, right, own, bottom],
+        };
+        let lined = own.is_some()
+            && (self.lines(row, column) != [false; 4]
+                || column > 0 && self.lines(row, column - 1)[1]
+                || self.lines(row, end_column + 1)[0]
+                || row > 0 && self.lines(row - 1, column)[3]
+                || self.lines(end_row + 1, column)[2]);
+        (slant, lined)
+    }
 }
 
 /// Text cut to what a cell can hold, if it is longer.
@@ -444,6 +557,7 @@ fn convert_package<R: Read + Seek>(
         )?;
         fit_row_heights(&mut sheet, &styles)?;
         sheet.measure_for_print(&styles, &mut drawing_objects);
+        sheet.show_formats(&styles, &drawing_objects)?;
         fill_sparklines(
             &mut sheet,
             &workbook,
@@ -1700,6 +1814,20 @@ struct CellStyle {
     shrink_to_fit: bool,
 }
 
+impl CellStyle {
+    /// Under the general alignment numbers sit on the right, and so does text
+    /// that is read downwards; an explicit alignment holds for both.
+    fn anchor(&self, numeric: bool) -> TextAnchor {
+        let right =
+            numeric && self.horizontal == TextAnchor::Start || matches!(self.rotation, 90..=179);
+        if right && !self.horizontal_set {
+            TextAnchor::End
+        } else {
+            self.horizontal
+        }
+    }
+}
+
 /// `<alignment vertical>`. Excel's default is the bottom of the cell.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum VerticalAlignment {
@@ -1707,6 +1835,16 @@ enum VerticalAlignment {
     Center,
     #[default]
     Bottom,
+}
+
+impl From<VerticalAlignment> for Upright {
+    fn from(alignment: VerticalAlignment) -> Self {
+        match alignment {
+            VerticalAlignment::Top => Self::Top,
+            VerticalAlignment::Center => Self::Middle,
+            VerticalAlignment::Bottom => Self::Bottom,
+        }
+    }
 }
 
 impl Default for CellStyle {
@@ -3393,6 +3531,11 @@ struct Sheet {
     default_row_height: f64,
     /// Column widths as the file has them, in digits of the normal font.
     column_digits: HashMap<usize, f64>,
+    /// The styles of whole columns and rows, which the cells that the file
+    /// leaves out have, and the cells it names without a style.
+    column_styles: BTreeMap<usize, usize>,
+    row_styles: BTreeMap<usize, usize>,
+    plain_cells: HashSet<(usize, usize)>,
     default_column_digits: Option<f64>,
     /// Whether the row heights are those Excel prints, not those of the file.
     has_printed_rows: bool,
@@ -3516,6 +3659,9 @@ fn parse_sheet(
         default_column_width: default_column_points(styles.digit_width()),
         default_row_height: DEFAULT_ROW_POINTS,
         column_digits: HashMap::new(),
+        column_styles: BTreeMap::new(),
+        row_styles: BTreeMap::new(),
+        plain_cells: HashSet::new(),
         default_column_digits: None,
         has_printed_rows: false,
         heights_are_stored: false,
@@ -3606,6 +3752,13 @@ fn parse_sheet(
                 b"c" => {
                     let position = cursor.cell(&start);
                     let style_id = parse_i64(attribute(&start, b"s"), 0).max(0) as usize;
+                    if style_id == 0
+                        && let Some((row, column)) = position
+                        && (sheet.column_styles.contains_key(&column)
+                            || sheet.row_styles.contains_key(&row))
+                    {
+                        sheet.plain_cells.insert((row, column));
+                    }
                     if style_id > 0
                         && let Some((row, column)) = position
                     {
@@ -6367,6 +6520,10 @@ fn apply_row(start: &quick_xml::events::BytesStart<'_>, row: usize, sheet: &mut 
     if attribute(start, b"hidden").is_some_and(|value| value == "1" || value == "true") {
         sheet.hidden_rows.insert(row);
     }
+    if attribute(start, b"customFormat").is_some_and(|value| value == "1" || value == "true") {
+        let style = parse_i64(attribute(start, b"s"), 0).max(0) as usize;
+        sheet.row_styles.insert(row, style);
+    }
 }
 
 fn apply_column(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
@@ -6377,7 +6534,11 @@ fn apply_column(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
         column_width_to_points(width, sheet.digit_width)
     });
     let hidden = attribute(start, b"hidden").is_some_and(|value| value == "1" || value == "true");
+    let style = parse_i64(attribute(start, b"style"), 0).max(0) as usize;
     for column in minimum..=maximum.min(16_384) {
+        if style > 0 {
+            sheet.column_styles.insert(column, style);
+        }
         sheet.column_widths.insert(column, width);
         if let Some(digits) = digits.filter(|digits| (0.0..=255.0).contains(digits)) {
             sheet.column_digits.insert(column, digits);
@@ -6826,6 +6987,99 @@ impl Sheet {
         Ok(())
     }
 
+    fn shows_grid(&self) -> bool {
+        if self.print_setup.enabled {
+            self.print_setup.grid_lines
+        } else {
+            self.show_grid_lines
+        }
+    }
+
+    /// Add the cells that the file leaves out where the style of their row, or
+    /// else of their column, has a colour or lines.
+    fn show_formats(&mut self, styles: &Styles, drawings: &[DrawingObject]) -> Result<()> {
+        // White shows only where it covers the gridlines or the background.
+        let white = self.shows_grid() || !self.background_relationship.is_empty();
+        let visible = |style: &usize| {
+            let style = styles.cell_style(*style);
+            styles
+                .fill(style.fill_id)
+                .is_some_and(|fill| white || !fill.eq_ignore_ascii_case("#FFFFFF"))
+                || styles.uneven_fills.contains_key(&style.fill_id)
+                || styles.border(style.border_id).sides() != [false; 4]
+        };
+        if !self
+            .column_styles
+            .values()
+            .chain(self.row_styles.values())
+            .any(visible)
+        {
+            return Ok(());
+        }
+        let (drawing_row, drawing_column) = self.drawing_extent(drawings);
+        let (mut rows, mut columns) = (
+            self.max_row.max(drawing_row),
+            self.max_column.max(drawing_column),
+        );
+        for area in &self.print_areas {
+            if area.end_row < MAX_SHEET_ROW {
+                rows = rows.max(area.end_row);
+            }
+            if area.end_column < MAX_SHEET_COLUMN {
+                columns = columns.max(area.end_column);
+            }
+        }
+        let of_columns = self
+            .column_styles
+            .range(..=columns)
+            .filter(|(_, style)| visible(style))
+            .map(|(column, style)| (*column, *style))
+            .collect::<Vec<_>>();
+        let mut added = Vec::new();
+        'rows: for row in 1..=rows {
+            let whole = self
+                .row_styles
+                .get(&row)
+                .map(|style| (*style, visible(style)));
+            let formats: Box<dyn Iterator<Item = (usize, usize)>> = match whole {
+                Some((_, false)) => continue,
+                Some((style, true)) => Box::new((1..=columns).map(move |column| (column, style))),
+                None => Box::new(of_columns.iter().copied()),
+            };
+            for (column, style_id) in formats {
+                let position = (row, column);
+                if self.cells.contains_key(&position) || self.plain_cells.contains(&position) {
+                    continue;
+                }
+                if added.len() >= MAX_TABLE_CELLS {
+                    self.warnings.push(format!(
+                        "worksheet {}: the formats of whole rows and columns are drawn for the first {MAX_TABLE_CELLS} empty cells only",
+                        self.name
+                    ));
+                    break 'rows;
+                }
+                added.push(position);
+                self.cells.insert(
+                    position,
+                    Cell {
+                        row,
+                        column,
+                        style_id,
+                        ..Cell::default()
+                    },
+                );
+            }
+        }
+        // A merged range looks as the cells that the file has for it.
+        let merged = merged_populated_cells(&self.merges, &self.cells, true)?;
+        for position in added {
+            if merged.contains(&position) {
+                self.cells.remove(&position);
+            }
+        }
+        Ok(())
+    }
+
     /// What an accounting format shows at the left of a cell, given the text
     /// at its right.
     fn lead(
@@ -6868,13 +7122,113 @@ impl Sheet {
             .unwrap_or_default()
     }
 
+    /// Without a print area, Excel prints the columns that the text of the
+    /// last cells runs into as well, as long as they fit the page here.
+    fn widen_for_text(&mut self, styles: &Styles) {
+        if !self.print_areas.is_empty() {
+            return;
+        }
+        let indent_step = 3.0 * styles.font(0).size * text_advance_factor(' ');
+        let mut total = 0.0;
+        let mut starts = vec![0.0; self.max_column + 1];
+        for (column, start) in starts.iter_mut().enumerate().skip(1) {
+            *start = total;
+            total += self.column_width(column);
+        }
+        let mut reaching = Vec::new();
+        let mut cells = self
+            .cells
+            .iter()
+            .filter(|(_, cell)| !cell.value.is_empty())
+            .peekable();
+        while let Some((&(row, column), cell)) = cells.next() {
+            let last = cells.peek().is_none_or(|((next, _), _)| *next != row);
+            let style = styles.cell_style(cell.style_id);
+            if !last
+                || matches!(cell.data_type, "" | "n" | "b" | "e")
+                || style.wrap_text
+                || style.shrink_to_fit
+                || style.center_continuous
+                || style.rotation == STACKED_TEXT
+                || self.hidden_rows.contains(&row)
+                || self.hidden_columns.contains(&column)
+            {
+                continue;
+            }
+            let font = styles.font(style.font_id);
+            let (width, height) = (self.column_width(column), self.row_height(row));
+            let indent = f64::from(style.indent) * indent_step;
+            let text = font.width(&cell.value);
+            let anchor = style.anchor(false);
+            let end = if let Some(angle) = text_angle(style.rotation) {
+                let border = styles.border(style.border_id);
+                let turned = TurnedText {
+                    angle,
+                    family: &font.family,
+                    size: font.size,
+                    width: text,
+                    across: anchor,
+                    upright: style.vertical.into(),
+                    indents: (indent, indent),
+                    slanted: slope(Some(angle)).is_some() && border.sides() != [false; 4],
+                };
+                turned.end([0.0, 0.0, width, height])
+            } else {
+                match anchor {
+                    TextAnchor::Start => 1.5 + indent + text,
+                    TextAnchor::Middle => (width + text) / 2.0,
+                    TextAnchor::End => width,
+                }
+            };
+            let over = end - (total - starts[column]);
+            if over > 0.5 {
+                reaching.push((over, row, column));
+            }
+        }
+        reaching.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // Merged cells keep their text.
+        let Some((mut over, ..)) = reaching.into_iter().take(1_000).find(|(_, row, column)| {
+            !self.merges.iter().any(|range| {
+                (range.start_row..=range.end_row).contains(row)
+                    && (range.start_column..=range.end_column).contains(column)
+            })
+        }) else {
+            return;
+        };
+        let (limit, cells) = if self.fit_pages().is_some_and(|(wide, _)| wide > 0) {
+            (f64::INFINITY, PRINT_PAGE_CELLS)
+        } else if self.print_setup.enabled {
+            let scale = self.print_setup.scale.max(0.01);
+            (self.printable_size().0 / scale, PRINT_PAGE_CELLS)
+        } else {
+            (AUTO_TILE_POINTS, AUTO_TILE_CELLS)
+        };
+        while over > 0.5 && (self.max_column + 1) * self.max_row <= cells {
+            let width = self.column_width(self.max_column + 1);
+            total += width;
+            if total > limit {
+                break;
+            }
+            over -= width;
+            self.max_column += 1;
+        }
+    }
+
     fn measure_for_print(&mut self, styles: &Styles, drawings: &mut [DrawingObject]) {
         if !self.print_setup.enabled {
+            self.widen_for_text(styles);
             return;
         }
         let font = styles.font(0);
         let heights = self.row_heights.values().copied();
-        let measure = measure(&font.family, font.size, self.default_row_height, heights);
+        let digits = self.column_digits.values().copied();
+        let measure = measure(
+            &font.family,
+            font.size,
+            self.default_row_height,
+            heights,
+            digits.chain(self.default_column_digits),
+        );
         let columns = measure.digit / (self.digit_width * 0.75);
         self.default_column_width = self
             .default_column_digits
@@ -6896,6 +7250,7 @@ impl Sheet {
         for drawing in drawings.iter_mut() {
             drawing.anchor.stretch(columns, rows);
         }
+        self.widen_for_text(styles);
         if self.has_printed_rows {
             self.fit_to_dots(drawings);
         }
@@ -6917,6 +7272,9 @@ impl Sheet {
     /// Make columns and rows whole dots of the printer at the print scale, as
     /// Excel does; it cuts a row to whole dots before it scales it.
     fn fit_to_dots(&mut self, drawings: &[DrawingObject]) {
+        let cut = |size: &mut f64| *size = (*size / PRINTER_DOT + 1e-6).floor() * PRINTER_DOT;
+        cut(&mut self.default_row_height);
+        self.row_heights.values_mut().for_each(cut);
         let (row, column) = self.drawing_extent(drawings);
         let area = self.print_areas.first().copied().unwrap_or(MergeRange {
             start_row: 1,
@@ -6938,14 +7296,11 @@ impl Sheet {
         );
         let dots = PRINTER_DOT / scale;
         let round = |size: &mut f64| *size = (*size / dots + 1e-6).round() * dots;
-        let whole = |size: &mut f64| {
-            *size = (*size / PRINTER_DOT + 1e-6).floor() * PRINTER_DOT;
-            round(size);
-        };
+
         round(&mut self.default_column_width);
         self.column_widths.values_mut().for_each(round);
-        whole(&mut self.default_row_height);
-        self.row_heights.values_mut().for_each(whole);
+        round(&mut self.default_row_height);
+        self.row_heights.values_mut().for_each(round);
     }
 
     fn column_width(&self, column: usize) -> f64 {
@@ -7483,6 +7838,23 @@ impl Sheet {
         let printed_cells = row_ranges
             .into_iter()
             .flat_map(|(start, end)| self.cells.range((start, 0)..=(end, usize::MAX)));
+        // Cells with lines around turned text are slanted. They cover the
+        // upright cells that they reach over, and merged cells cover them. All
+        // text is above that.
+        let slants = styles
+            .cell_styles
+            .iter()
+            .any(|style| slope(text_angle(style.rotation)).is_some())
+            .then(|| SheetSlants {
+                sheet: self,
+                styles,
+                index,
+                columns: column_positions,
+                rows: row_positions,
+            });
+        let mut crossings = Crossings::default();
+        let cells_start = page.nodes.len();
+        let [mut upright, mut slanting, mut leaning, mut merged] = [const { Vec::new() }; 4];
         for ((row, column), cell) in printed_cells {
             let row_in_body = *row >= region.start_row && *row <= region.end_row;
             let column_in_body = *column >= region.start_column && *column <= region.end_column;
@@ -7528,6 +7900,10 @@ impl Sheet {
                 conditional_matches,
             );
             let table = self.table_look(*row, *column);
+            let (mut slant, slanted) = slants.as_ref().map_or_else(
+                || (Slant::default(), false),
+                |slants| slants.of((*row, *column), (end_row, end_column), &mut crossings),
+            );
             let cell_fill = conditional
                 .fill
                 .as_deref()
@@ -7567,7 +7943,7 @@ impl Sheet {
                     })
                 };
                 let over = |filled: bool| if filled { 0.25 } else { 0.0 };
-                page.nodes.push(rect_node(
+                let mut node = rect_node(
                     format!("cell-fill-{row}-{column}"),
                     x,
                     y,
@@ -7576,7 +7952,11 @@ impl Sheet {
                     Paint::solid(fill),
                     Stroke::default(),
                     "cell",
-                ));
+                );
+                if let (true, Node::Path { d, .. }) = (slanted, &mut node) {
+                    *d = slant.outline([x, y, cell_width, cell_height]);
+                }
+                page.nodes.push(node);
             }
             if let Some(bar) = &conditional.data_bar {
                 let start_x = x + 1.0 + (cell_width - 2.0) * bar.start.clamp(0.0, 1.0);
@@ -7649,7 +8029,21 @@ impl Sheet {
                 }
             }
             let place = [x, y, cell_width, cell_height];
+
             let border = styles.border(style.border_id);
+            // The cells beside it have to be on this page as well.
+            if !index.merged(*row, *column) {
+                let beside = |row: usize, column: usize| {
+                    let cell = self.cells.get(&(row, column))?;
+                    Some(styles.border(styles.cell_style(cell.style_id).border_id))
+                };
+                slant.hidden[0] |= *column > region.start_column
+                    && column_positions[*column - 1] < x
+                    && beside(*row, *column - 1).is_some_and(|before| border.left_yields(before));
+                slant.hidden[2] |= *row > region.start_row
+                    && row_positions[*row - 1] < y
+                    && beside(*row - 1, *column).is_some_and(|above| border.top_yields(above));
+            }
             let edge = end_row - row + end_column - column;
             if (1..=MAX_MERGE_EDGE).contains(&edge) {
                 border.draw_merged(
@@ -7657,6 +8051,7 @@ impl Sheet {
                     (*row, *column),
                     &column_positions[*column..=end_column + 1],
                     &row_positions[*row..=end_row + 1],
+                    &slant,
                     |row, column| {
                         let cell = self.cells.get(&(row, column))?;
                         Some(styles.border(styles.cell_style(cell.style_id).border_id))
@@ -7667,13 +8062,43 @@ impl Sheet {
                     Some(table) => {
                         let mut border = border.clone();
                         border.add(table);
-                        border.draw(&mut page, (*row, *column), place);
+                        border.draw(&mut page, (*row, *column), place, &slant);
                     }
-                    None => border.draw(&mut page, (*row, *column), place),
+                    None => border.draw(&mut page, (*row, *column), place, &slant),
                 }
             }
             if let Some(border) = &conditional.border {
-                border.draw(&mut page, (*row, *column), place);
+                border.draw(&mut page, (*row, *column), place, &slant);
+            }
+            // A slanted side lies over the cells beside it.
+            if slant.leans(0) || slant.leans(1) {
+                let (sides, others) = page
+                    .nodes
+                    .split_off(node_start)
+                    .into_iter()
+                    .partition::<Vec<_>, _>(|node| {
+                        let Node::Path { id, .. } = node else {
+                            return false;
+                        };
+                        id.starts_with("cell-border-")
+                            && (id.ends_with("-0") && slant.leans(0)
+                                || id.ends_with("-1") && slant.leans(1))
+                    });
+                page.nodes.extend(others);
+                if !sides.is_empty() {
+                    leaning.push(Node::Group {
+                        id: format!("cell-sides-{page_number}-{row}-{column}"),
+                        nodes: sides,
+                        transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
+                        opacity: 1.0,
+                        clip_id: None,
+                        meta: SourceMeta {
+                            kind: "worksheet-cell-region".into(),
+                            source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
+                            ..SourceMeta::default()
+                        },
+                    });
+                }
             }
             if let Some((picture, alt_text)) = self.cell_pictures.get(&(*row, *column)) {
                 // "Place in cell" fits the picture inside the cell, keeping
@@ -7721,6 +8146,16 @@ impl Sheet {
                         ..SourceMeta::default()
                     },
                 });
+            }
+            if slants.is_some() {
+                let layer = if slanted {
+                    &mut slanting
+                } else if index.merged(*row, *column) {
+                    &mut merged
+                } else {
+                    &mut upright
+                };
+                layer.extend(page.nodes.drain(node_start..));
             }
             let mut icon_width = 0.0;
             if let Some((set, band)) = &conditional.icon {
@@ -7849,14 +8284,11 @@ impl Sheet {
                 };
                 // Under the general alignment numbers sit on the right; an
                 // explicit left alignment keeps them left.
-                let anchor =
-                    if style.horizontal == TextAnchor::Start && !style.horizontal_set && numeric
-                        || sides.is_some()
-                    {
-                        TextAnchor::End
-                    } else {
-                        style.horizontal
-                    };
+                let anchor = if sides.is_some() {
+                    TextAnchor::End
+                } else {
+                    style.anchor(numeric)
+                };
                 let text_x = match anchor {
                     TextAnchor::Start => x + 3.0 + indent + icon_width,
                     TextAnchor::Middle => x + text_box_width / 2.0,
@@ -7903,7 +8335,16 @@ impl Sheet {
                 // Excel lets text run into empty neighbours: rightwards when it
                 // is left-aligned, leftwards when right-aligned, both ways when
                 // centred. Numbers, wrapped text and merged cells stay inside.
-                let (clip_left, clip_right) = if spans_run {
+                let (clip_left, clip_right) = if slope(angle).is_some() {
+                    // Text at an angle runs over the cells beside it.
+                    let over = font.width(&cell.value) + cell_height;
+                    let slant = if slanted {
+                        slope(angle).unwrap_or(0.0).abs() * cell_height
+                    } else {
+                        0.0
+                    };
+                    (x - over - slant, x + cell_width + over + slant)
+                } else if spans_run {
                     (x, x + text_box_width)
                 } else if numeric
                     || style.wrap_text
@@ -7970,28 +8411,20 @@ impl Sheet {
                     parent_id: None,
                     additional_paths: Vec::new(),
                 });
-                // Rotated text is one line turned about the centre of the box
-                // it needs, and that box sits in the cell where the alignment
-                // puts it. Stacked letters are centred on one column.
+                // Turned text is one line. Stacked letters are centred on one column.
                 let placements = if let Some(angle) = angle {
-                    let (box_width, box_height) =
-                        rotated_box(font.width(&cell.value), line_height, angle);
-                    let cx = match anchor {
-                        TextAnchor::Start => x + 3.0 + indent + icon_width + box_width / 2.0,
-                        TextAnchor::Middle => x + cell_width / 2.0,
-                        TextAnchor::End => x + cell_width - 3.0 - indent - box_width / 2.0,
+                    let turned = TurnedText {
+                        angle,
+                        family: &font.family,
+                        size: font.size,
+                        width: font.width(&cell.value),
+                        across: anchor,
+                        upright: style.vertical.into(),
+                        indents: (indent + icon_width, indent),
+                        slanted,
                     };
-                    let cy = match style.vertical {
-                        VerticalAlignment::Top => y + 2.0 + box_height / 2.0,
-                        VerticalAlignment::Center => y + cell_height / 2.0,
-                        VerticalAlignment::Bottom => y + cell_height - 2.0 - box_height / 2.0,
-                    };
-                    vec![(
-                        cx,
-                        cy + font.size * 0.36,
-                        TextAnchor::Middle,
-                        rotation_about(angle, cx, cy),
-                    )]
+                    let (cx, cy) = turned.place(place);
+                    vec![(cx, cy, TextAnchor::Middle, rotation_about(angle, cx, cy))]
                 } else if stacked {
                     let column_x = match anchor {
                         TextAnchor::Start => x + 3.0 + indent + font.size / 2.0,
@@ -8188,6 +8621,38 @@ impl Sheet {
                 }
             }
         }
+        // Nothing slanted goes past the last column of the page.
+        slanting.append(&mut leaning);
+        if !slanting.is_empty() {
+            let clip_id = format!("cell-slant-clip-{page_number}");
+            let right = title_width - origin_x + column_positions[region.end_column + 1];
+            page.clips.push(crate::ir::ClipPath {
+                id: clip_id.clone(),
+                d: format!(
+                    "M 0 0 H {} V {} H 0 Z",
+                    fmt(right + 0.5),
+                    fmt(title_height - origin_y + row_positions[region.end_row + 1] + 0.5)
+                ),
+                transform: IDENTITY,
+                fill_rule: "nonzero".into(),
+                parent_id: None,
+                additional_paths: Vec::new(),
+            });
+            slanting = vec![Node::Group {
+                id: format!("cell-slants-{page_number}"),
+                nodes: slanting,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: Some(clip_id),
+                meta: SourceMeta {
+                    kind: "worksheet-cell-region".into(),
+                    ..SourceMeta::default()
+                },
+            }];
+        }
+        let layers = [upright, slanting, merged];
+        page.nodes
+            .splice(cells_start..cells_start, layers.into_iter().flatten());
         for (group_index, group) in self.sparklines.iter().enumerate() {
             for (index, sparkline) in group.sparklines.iter().enumerate() {
                 let (row, column) = sparkline.target;
@@ -8279,11 +8744,7 @@ impl Sheet {
                 fmt(width)
             ));
         }
-        let shows_grid = if self.print_setup.enabled {
-            self.print_setup.grid_lines
-        } else {
-            self.show_grid_lines
-        };
+        let shows_grid = self.shows_grid();
         // A sheet that hides its grid, or is printed without, keeps the grid's path unstroked, as
         // `hidden-grid` rather than `grid`: it draws nothing but still
         // records the columns and rows, which `reverse` reads back.
