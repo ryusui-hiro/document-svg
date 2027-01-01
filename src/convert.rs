@@ -6133,8 +6133,8 @@ pub struct ConvertOptions {
     pub include_metadata: bool,
     pub precision: usize,
     pub jobs: usize,
-    /// Render embedded PDF fonts as exact glyph outlines instead of editable
-    /// substitute-font text. This improves fidelity but requires the caller to
+    /// Render the fonts embedded in PDF and Word files as exact glyph outlines
+    /// instead of editable substitute-font text. This improves fidelity but requires the caller to
     /// verify the source font's outline/embedding rights.
     pub outline_embedded_pdf_text: bool,
     /// The password of an encrypted PDF: the one that opens it or the one of

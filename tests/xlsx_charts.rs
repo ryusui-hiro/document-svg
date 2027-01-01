@@ -312,6 +312,20 @@ fn pie_labels_show_percentages_and_smoothed_lines_are_curves() {
     assert!((numbers(d)[0] - axis[0]).abs() < 0.01);
 }
 
+#[test]
+fn a_line_chart_that_says_nothing_of_markers_has_them() {
+    let marked = |marker: &str| {
+        let chart = format!(
+            r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>{}{marker}<c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#,
+            series(0, "Trend", &MONTHS, &["3", "7", "2", "6"], "")
+        );
+        chart_pages(&chart)[0].contains(&format!("id=\"{PREFIX}-line-point-0-3\""))
+    };
+    assert!(marked(""));
+    assert!(marked(r#"<c:marker val="1"/>"#));
+    assert!(!marked(r#"<c:marker val="0"/>"#));
+}
+
 const COMMENTS: &str = r#"<comments><authors><author>Reviewer</author></authors><commentList><comment ref="B3" authorId="0"><text><r><t>Reviewer:</t></r><r><t xml:space="preserve">
 Estimate; the final figure is due in April.</t></r></text></comment><comment ref="A2" authorId="0"><text><t>Checked.</t></text></comment></commentList></comments>"#;
 

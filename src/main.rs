@@ -149,7 +149,7 @@ struct ConvertArgs {
     #[arg(long, default_value_t = 5)]
     precision: usize,
 
-    /// Outline embedded PDF fonts for maximum fidelity instead of editable text.
+    /// Outline embedded PDF and Word fonts instead of writing editable text.
     #[arg(long)]
     outline_embedded_pdf_text: bool,
 

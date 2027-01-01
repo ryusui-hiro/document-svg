@@ -1,5 +1,7 @@
 //! Lays out the tables of a Word document.
 
+mod upright;
+
 use std::collections::HashMap;
 
 use super::layout::{
@@ -172,6 +174,9 @@ type Carried = HashMap<usize, Buffer>;
 
 impl Layout<'_> {
     pub(super) fn table(&mut self, table: &Table) -> Result<()> {
+        if self.holds_tables_upright() {
+            return self.upright_table(table);
+        }
         let widths = self.column_widths(table, self.region.width);
         if widths.is_empty() {
             return Ok(());
@@ -324,6 +329,11 @@ impl Layout<'_> {
             rows: table.rows.iter().take(count + 1).cloned().collect(),
             ..table.clone()
         };
+        if self.holds_tables_upright() {
+            let room = self.physical.text_width();
+            let widths = self.on_the_sheet(|layout| layout.column_widths(table, room));
+            return Ok(widths.iter().sum());
+        }
         let widths = self.column_widths(table, self.region.width);
         let counters = self.save_counters();
         let rows = self.lay_out_rows(&head, &widths)?;
@@ -656,6 +666,12 @@ impl Layout<'_> {
                 .map(|(_, length)| *length)
                 .fold(LEAST_ROW, f64::max);
             row.height = match row.row.height {
+                // The bottom margin comes on top of an exact height too, though
+                // the top one does not.
+                Some((height, true)) if table.spacing.is_none() => {
+                    let margins = row.cells.iter().map(|place| place.margins[2]);
+                    height + margins.fold(0.0, f64::max)
+                }
                 Some((height, true)) => height,
                 _ => content.max(row.least_height()),
             };
@@ -742,6 +758,10 @@ impl Layout<'_> {
             kind,
             breaks: false,
             cuts: cuts.to_vec(),
+            downward: match place.flow {
+                TextFlow::Horizontal => self.region.downward,
+                flow => matches!(flow, TextFlow::Downward | TextFlow::DownwardLeftToRight),
+            },
         };
         let ground = place
             .fill
@@ -838,6 +858,25 @@ impl Layout<'_> {
             self.drawn_row
                 .is_some_and(|(drawn, end)| drawn == above && (end - y).abs() < 0.01)
         });
+        // Two cells share the line between them, and the row above has drawn
+        // the one between the rows.
+        let above = index
+            .checked_sub(1)
+            .filter(|above| {
+                self.drawn_row
+                    .is_some_and(|(drawn, end)| drawn == *above && (end - y).abs() < 0.01)
+            })
+            .map(|above| &rows[above]);
+        let drawn_above = |place: &Place<'_>| {
+            above.is_some_and(|row| {
+                row.cells.iter().any(|cell| {
+                    cell.edges[2].is_some()
+                        && !cell.goes_on
+                        && cell.left <= place.left + 0.01
+                        && cell.left + cell.width >= place.left + place.width - 0.01
+                })
+            })
+        };
         // The top cell of a merged block has painted all of it, and its text
         // stands there.
         let covered = |place: &Place<'_>| place.rows == 0 && goes_on;
@@ -866,12 +905,19 @@ impl Layout<'_> {
                         (place.width - left - right).max(0.0),
                         (tall - top - bottom).max(0.0),
                     ),
-                    None => rectangle(
-                        x0 + place.left,
-                        y,
-                        place.width + over(place.left + place.width < end - 0.01),
-                        tall + over(index + 1 < rows.len()),
-                    ),
+                    None => {
+                        // It starts below the line that the row above has
+                        // drawn.
+                        let hides = place.fill.is_some() && drawn_above(place);
+                        let line = place.edges[0].as_ref().filter(|_| hides);
+                        let line = line.map_or(0.0, BorderLine::extent);
+                        rectangle(
+                            x0 + place.left,
+                            y + line,
+                            place.width + over(place.left + place.width < end - 0.01),
+                            tall - line + over(index + 1 < rows.len()),
+                        )
+                    }
                 },
                 fill_rule: "nonzero".into(),
                 fill,
@@ -892,25 +938,6 @@ impl Layout<'_> {
             });
         }
         let border_kind = format!("{prefix}table-border");
-        // Two cells share the line between them, and the row above has drawn
-        // the one between the rows.
-        let above = index
-            .checked_sub(1)
-            .filter(|above| {
-                self.drawn_row
-                    .is_some_and(|(drawn, end)| drawn == *above && (end - y).abs() < 0.01)
-            })
-            .map(|above| &rows[above]);
-        let drawn_above = |place: &Place<'_>| {
-            above.is_some_and(|row| {
-                row.cells.iter().any(|cell| {
-                    cell.edges[2].is_some()
-                        && !cell.goes_on
-                        && cell.left <= place.left + 0.01
-                        && cell.left + cell.width >= place.left + place.width - 0.01
-                })
-            })
-        };
         if row.cells.iter().any(|place| place.gaps.is_some()) {
             self.spaced_edges(rows, index, [x0, y, end, height], &border_kind);
         }

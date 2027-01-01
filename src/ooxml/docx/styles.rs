@@ -137,8 +137,10 @@ impl ParagraphBorders {
             }
             _ => return,
         };
+        // `nil` takes the space away with the line; `none` leaves it.
         self.space[side] = Some(
             attribute(start, b"space")
+                .filter(|_| attribute(start, b"val").as_deref() != Some("nil"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .filter(|value| value.is_finite())
                 .map_or(0.0, |value| value.clamp(0.0, 31.0)),
@@ -152,6 +154,16 @@ impl ParagraphBorders {
         }
         for (own, other) in self.space.iter_mut().zip(other.space) {
             *own = other.or(*own);
+        }
+    }
+
+    /// What `none` with a space keeps free above (0) or below (2) the text.
+    pub(super) fn unpainted(&self, side: usize) -> f64 {
+        let line = [&self.lines.top, &None, &self.lines.bottom][side];
+        if matches!(line, Some(None)) {
+            self.space[side].unwrap_or(0.0)
+        } else {
+            0.0
         }
     }
 
@@ -320,6 +332,17 @@ impl ParagraphStyle {
         self.bidi == Some(true)
     }
 
+    /// The properties that two kinds of style switch off together.
+    fn toggles(&mut self) -> [&mut Option<bool>; 5] {
+        [
+            &mut self.bold,
+            &mut self.italic,
+            &mut self.strike,
+            &mut self.hidden,
+            &mut self.caps,
+        ]
+    }
+
     pub(super) fn merge(&mut self, other: &Self) {
         macro_rules! inherit {
             ($field:ident) => {
@@ -419,6 +442,11 @@ impl ParagraphStyle {
     /// Whether the paragraph has shading or borders of its own to draw.
     pub(super) fn decorated(&self) -> bool {
         matches!(self.shading, Some(Some(_))) || self.borders.sides().iter().any(Option::is_some)
+    }
+
+    /// Whether its borders take room, drawn or not.
+    pub(super) fn bordered(&self) -> bool {
+        self.decorated() || self.borders.unpainted(0) > 0.0 || self.borders.unpainted(2) > 0.0
     }
 
     /// How far the shading and borders reach left and right of the page's
@@ -675,6 +703,17 @@ impl TableStyle {
             (Some("tblPr"), "jc") => self.centered = table_alignment(start),
             _ => self.whole.apply(start, name, stack),
         }
+    }
+
+    /// The lines of all cells and of those that `kinds` name, in that order.
+    pub(super) fn borders_of<'a>(
+        &'a self,
+        kinds: &'a [&str],
+    ) -> impl Iterator<Item = (&'a str, &'a TableBorders)> {
+        let parts = kinds
+            .iter()
+            .filter_map(|kind| Some((*kind, &self.parts.get(*kind)?.borders)));
+        std::iter::once(("", &self.whole.borders)).chain(parts)
     }
 
     /// The look of the cells that `kinds` name, the first ones weakest.
@@ -938,7 +977,11 @@ impl Styles {
             };
             current = parent;
         }
+        let mut own = ParagraphStyle::default();
         for style in chain.into_iter().rev() {
+            if table.is_some() {
+                own.merge(style);
+            }
             if style.numbering_level.is_some()
                 || style.numbering_id.as_ref().is_some_and(|id| id != "0")
             {
@@ -958,6 +1001,15 @@ impl Styles {
                 result.first_line_indent = None;
             }
             result.merge(style);
+        }
+        if let Some(table) = table {
+            // What the table's style and the paragraph's both switch on is off.
+            for (at, toggle) in result.toggles().into_iter().enumerate() {
+                let on = |style: &ParagraphStyle| *style.clone().toggles()[at] == Some(true);
+                if on(table) && on(&own) && !on(&self.default) {
+                    *toggle = Some(false);
+                }
+            }
         }
         result
     }
@@ -1774,15 +1826,18 @@ pub(super) fn apply_style_property(
             style.snap_to_grid = Some(toggle_value(start));
         }
         "ind" => {
-            style.left_indent = attribute(start, b"left")
+            // Word writes 22 inches where the indent hangs on the characters.
+            const UNKNOWN: f64 = 31_680.0 / TWIPS_PER_POINT;
+            let left = attribute(start, b"left")
                 .or_else(|| attribute(start, b"start"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value / TWIPS_PER_POINT);
+            style.left_indent = left.filter(|value| *value < UNKNOWN);
             style.right_indent = attribute(start, b"right")
                 .or_else(|| attribute(start, b"end"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value / TWIPS_PER_POINT);
-            style.first_line_indent = first_line_twips(start);
+            style.first_line_indent = first_line_twips(start).filter(|value| value.abs() < UNKNOWN);
             // Word writes an indent in characters beside the twips it came
             // to, and goes by the characters. They are in hundredths, and 0
             // stands for "not in characters".
@@ -1797,6 +1852,14 @@ pub(super) fn apply_style_property(
             style.first_line_chars = characters(b"hangingChars")
                 .map(|value| -value)
                 .or_else(|| characters(b"firstLineChars"));
+            if left.is_some()
+                && style.left_indent.is_none()
+                && style.left_chars.is_none()
+                && style.first_line_chars.is_some_and(|value| value < 0.0)
+            {
+                // The first line starts at the margin then.
+                style.left_chars = Some(0.0);
+            }
         }
         _ => {}
     }

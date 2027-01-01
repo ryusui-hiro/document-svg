@@ -57,7 +57,7 @@ jq '{source_format, page_count, pages: [.pages[] | {number, warnings}]}' out/sow
 
 ## テキストはテキストのまま {#text}
 
-テキストは SVG の `<text>` として書き出すので、選択や検索ができ、スクリーンリーダーや言語モデルも読めます。例外は 2 つです。`--outline-embedded-pdf-text` は、見た目を正確にするために PDF の埋め込みフォントを図形として描画します。また、トレースした画像にはテキストが一切含まれません。
+テキストは SVG の `<text>` として書き出すので、選択や検索ができ、スクリーンリーダーや言語モデルも読めます。例外は 2 つです。`--outline-embedded-pdf-text` は、見た目を正確にするために PDF と Word ファイルの埋め込みフォントを図形として描画します。また、トレースした画像にはテキストが一切含まれません。
 
 ## reverse で書き戻す {#reverse}
 

@@ -2,9 +2,11 @@ mod background;
 mod columns;
 mod drawing;
 mod equation;
+mod fonts;
 mod layout;
 mod math;
 mod model;
+mod outlines;
 mod parse;
 mod references;
 mod run;
@@ -24,7 +26,7 @@ use quick_xml::events::Event;
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ooxml::element::Element;
-use crate::ooxml::font_metrics::is_known;
+use crate::ooxml::font_metrics::{is_held, is_known};
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
@@ -156,6 +158,16 @@ fn convert_package<R: Read + Seek>(
         ));
     }
     let max_events = options.max_xml_events;
+    // Held until the last page is written.
+    let (_held, faces) =
+        fonts::held_fonts(&mut package, max_events, options.outline_embedded_pdf_text)?;
+    let mut outliner;
+    let sink: &mut dyn PageConsumer = if faces.is_empty() {
+        sink
+    } else {
+        outliner = outlines::Outliner { faces, sink };
+        &mut outliner
+    };
     let styles = package
         .read_optional("word/styles.xml")?
         .map(|xml| Styles::parse(&xml, max_events))
@@ -325,7 +337,8 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
                         table.device_fonts.remove(&font);
                     }
                 }
-                b"altName" => {
+                // Word takes the document's own font before one of another name.
+                b"altName" if !is_held(&font) => {
                     let others = attribute(&start, b"val").unwrap_or_default();
                     if let Some(other) =
                         others.split(',').map(str::trim).find(|name| is_known(name))
@@ -422,9 +435,11 @@ struct Settings {
     /// What `DOCPROPERTY` fields show: the properties of the document that
     /// are text.
     properties: HashMap<String, String>,
-    /// The form of the numbers of footnotes and endnotes.
-    footnote_format: String,
-    endnote_format: String,
+    /// The numbers of footnotes and endnotes.
+    /// Whether the rules over the footnotes and the endnotes are those of the
+    /// file, which the settings name then.
+    own_separators: (bool, bool),
+    note_numbers: [model::NoteNumbers; 2],
     /// `<m:mathPr>`: where the limits of large operators go.
     math_limits: math::Limits,
 }
@@ -447,8 +462,8 @@ impl Default for Settings {
             spacing_adds_up: false,
             properties: HashMap::new(),
             character_size: 10.0,
-            footnote_format: "decimal".into(),
-            endnote_format: "lowerRoman".into(),
+            own_separators: (false, false),
+            note_numbers: Default::default(),
             math_limits: math::Limits::default(),
         }
     }
@@ -490,13 +505,12 @@ impl Settings {
                     match local_name(start.name().as_ref()) {
                         b"footnotePr" => endnotes = false,
                         b"endnotePr" => endnotes = true,
-                        b"numFmt" => {
-                            let format = value.unwrap_or_else(|| "decimal".into());
-                            if endnotes {
-                                settings.endnote_format = format;
-                            } else {
-                                settings.footnote_format = format;
-                            }
+                        b"footnote" => settings.own_separators.0 = true,
+                        b"endnote" => settings.own_separators.1 = true,
+                        name @ (b"numFmt" | b"numStart" | b"numRestart") => {
+                            let name = String::from_utf8_lossy(name);
+                            settings.note_numbers[usize::from(endnotes)]
+                                .read(&name, &value.unwrap_or_default());
                         }
                         b"defaultTabStop" => {
                             let points = parse_f64(value, 0.0) / TWIPS_PER_POINT;

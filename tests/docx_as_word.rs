@@ -674,6 +674,107 @@ fn a_row_with_a_height_does_not_grow_for_text_that_runs_up() {
 }
 
 #[test]
+fn the_bottom_margin_of_a_cell_comes_on_top_of_an_exact_row_height() {
+    let height = |margins: &str| {
+        let row = format!(
+            r#"<w:tr><w:trPr><w:trHeight w:val="800" w:hRule="exact"/></w:trPr>{}{}</w:tr>"#,
+            cell(&format!("<w:tcMar>{margins}</w:tcMar>"), &paragraph("one")),
+            cell("", &paragraph("two"))
+        );
+        let svg = &arial_pages(&(two_columns("", &row) + &paragraph("after")), &[])[0];
+        position(svg, "after").1
+    };
+    let plain = height("");
+    assert!(close(height(r#"<w:top w:w="100" w:type="dxa"/>"#), plain));
+    assert!(close(
+        height(r#"<w:bottom w:w="100" w:type="dxa"/>"#),
+        plain + 5.0
+    ));
+}
+
+#[test]
+fn a_shaded_row_does_not_hide_the_line_over_it() {
+    let line =
+        r#"<w:tcBorders><w:bottom w:val="single" w:sz="12" w:color="0000FF"/></w:tcBorders>"#;
+    let shading = r#"<w:shd w:val="clear" w:fill="FFFF00"/>"#;
+    let rows = "<w:tr>".to_owned()
+        + &cell(line, "<w:p/>").repeat(2)
+        + "</w:tr><w:tr>"
+        + &cell(shading, "<w:p/>").repeat(2)
+        + "</w:tr>";
+    let svg = &arial_pages(&two_columns("", &rows), &[])[0];
+    // The fill starts below the line, whose middle is 0.75 further up.
+    let down = |sign: &str| {
+        let end = svg.find(sign).unwrap();
+        let path = attribute(&svg[svg[..end].rfind("<path ").unwrap()..], "d").unwrap();
+        let place = path.split([' ', 'h', 'H']).nth(1).unwrap();
+        place.parse::<f64>().unwrap()
+    };
+    let gap = down(r##"fill="#FFFF00""##) - down(r##"stroke="#0000FF""##);
+    assert!(close(gap, 0.75), "{gap}");
+}
+
+#[test]
+fn what_two_kinds_of_style_make_bold_is_not() {
+    let styles = arial(
+        "<w:pPrDefault/>",
+        r#"<w:style w:type="paragraph" w:styleId="Head"><w:rPr><w:b/></w:rPr></w:style><w:style w:type="character" w:styleId="Strong"><w:rPr><w:b/></w:rPr></w:style><w:style w:type="table" w:styleId="Grid"><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>"#,
+    );
+    let text = |style: &str, run: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr>{style}</w:pPr><w:r><w:rPr>{run}</w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let head = r#"<w:pStyle w:val="Head"/>"#;
+    let strong = r#"<w:rStyle w:val="Strong"/>"#;
+    let row = "<w:tr>".to_owned()
+        + &cell("", &(text("", "", "one") + &text(head, "", "two")))
+        + &cell("", &text(head, strong, "three"))
+        + "</w:tr>";
+    let look = r#"<w:tblStyle w:val="Grid"/><w:tblLook w:firstRow="1"/>"#;
+    let body = text(head, "", "four")
+        + &text("", strong, "five")
+        + &text(head, strong, "six")
+        + &text(head, &format!("{strong}<w:b/>"), "seven")
+        + &two_columns(look, &row);
+    let svg = &pages_with(&body, "", &[("word/styles.xml", styles.as_bytes())])[0];
+    for (text, bold) in [
+        ("one", true),
+        ("two", false),
+        ("three", true),
+        ("four", true),
+        ("five", true),
+        ("six", false),
+        ("seven", true),
+    ] {
+        let end = svg.find(&format!(">{text}</tspan>")).unwrap();
+        let start = svg[..end].rfind("<text ").unwrap();
+        let is = svg[start..end].contains(r#"font-weight="700""#);
+        assert_eq!(is, bold, "{text}");
+    }
+}
+
+#[test]
+fn the_first_column_of_a_table_style_has_its_own_line_on_the_right() {
+    let styles = arial(
+        "<w:pPrDefault/>",
+        r#"<w:style w:type="table" w:styleId="Grid"><w:tblStylePr w:type="firstCol"><w:tcPr><w:tcBorders><w:right w:val="single" w:sz="8" w:color="0000FF"/></w:tcBorders></w:tcPr></w:tblStylePr><w:tblStylePr w:type="band1Horz"><w:tcPr><w:tcBorders><w:right w:val="single" w:sz="8" w:color="FF0000"/><w:insideV w:val="nil"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style>"#,
+    );
+    let row = "<w:tr>".to_owned() + &cell("", "<w:p/>").repeat(2) + "</w:tr>";
+    let look =
+        r#"<w:tblStyle w:val="Grid"/><w:tblLook w:firstRow="0" w:firstColumn="1" w:noHBand="0"/>"#;
+    let body = two_columns(look, &row);
+    let svg = &pages_with(&body, "", &[("word/styles.xml", styles.as_bytes())])[0];
+    for color in ["#0000FF", "#FF0000"] {
+        assert_eq!(
+            svg.matches(&format!(r#"stroke="{color}""#)).count(),
+            1,
+            "{svg}"
+        );
+    }
+}
+
+#[test]
 fn a_horizontal_line_stands_on_a_line_of_its_own() {
     let rule = |attributes: &str| {
         format!(
@@ -696,6 +797,7 @@ fn a_horizontal_line_stands_on_a_line_of_its_own() {
         .collect::<Vec<_>>();
     // The first has lighter edges below and at the right.
     assert_eq!(rules.len(), 4, "{rules:?}");
+    assert!(rules[0].contains(r##"fill="#112233""##), "{rules:?}");
     // From margin to margin, and half as wide at the right.
     let across = |element: &str| {
         let d = attribute(element, "d").unwrap();

@@ -148,7 +148,7 @@ fn main() -> Result<(), Error> {
 | `include_metadata` | `true` | SVG内へ由来情報と警告metadataを含めるか |
 | `precision` | 5 | SVG数値の小数精度 |
 | `jobs` | 1 | PDFページworker数。0は無効 |
-| `outline_embedded_pdf_text` | `false` | PDF埋め込みfontをpath化して見た目を優先。文字編集性を失い、権利確認warningが出る |
+| `outline_embedded_pdf_text` | `false` | PDFとWordファイル（DOCX）の埋め込みfontをpath化して見た目を優先。文字編集性を失い、権利確認warningが出る |
 
 これらは品質調整だけでなく、信頼できない入力による過大なメモリ・CPU使用を抑える
 安全上限です。生成AIは「変換を成功させるため」という理由だけで無制限に増やしては

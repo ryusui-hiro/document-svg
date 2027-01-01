@@ -109,8 +109,9 @@ Paragraphs are laid out onto pages using the document's page size, margins, styl
 - **Tables** get the widths of their columns as Word works them out each time it opens the file: from what the cells ask for, their longest words and the room, not from the widths that the file last had. Cells that stand apart (`tblCellSpacing`) have lines of their own, and striped shading is drawn as stripes.
 - **Ruby** stands over its text, **line numbers** in the margin, and a **horizontal line** on a line of its own.
 - **Equations** look as in Word: fractions, roots, scripts, sums and integrals with their limits, brackets that grow, matrices, accents and braces. Every letter stays text, so that it can be found and copied, and a screen reader hears the equation as a line such as `x=(-b±√(b^2-4ac))/2a`. They are set in Cambria, or in the reader's own serif font where it is missing.
-- **Footnotes, forms and page counts**: a long footnote goes on at the foot of the next page, the check boxes of a form are drawn ticked or empty, and a total such as "page 1 of 12" is the number of pages that docsvg made.
+- **Footnotes, forms and page counts**: a long footnote goes on at the foot of the next page, notes stand in the columns of their section and are counted anew on each page or in each section where the file says so, the check boxes of a form are drawn ticked or empty, and a total such as "page 1 of 12" is the number of pages that docsvg made.
 - **Right-to-left languages**: Arabic and Hebrew have the font, size and weight the document gives for them. The first column of such a table stands at the right, and tab stops and indents count from there, with the bullets and numbers of lists.
+- **Fonts embedded in the document** (*Embed fonts in the file* in Word) give the widths and line heights of their text, so lines break where they do in Word. With `--outline-embedded-pdf-text` their letters are drawn too.
 - **Not drawn**: content kept inside the file in another format (`altChunk`), which a warning names.
 
 Line breaks are computed by docsvg rather than by Word, so a line can break at a different word and a page can end a line earlier or later. Check the report for anything else that was approximated.
@@ -142,12 +143,12 @@ The table compares pages with the PDFs that Word, Excel and PowerPoint exported 
 
 EMF and WMF pictures, such as a chart pasted from another program, are drawn from the same instructions that Office follows, EMF+ included. A hatched EMF+ brush comes out in the mean of its two colours, and instructions that turn round the colours under them are left out.
 
-Pictures and letters of Word documents have the effects of Word: soft edges, reflections, glows, double lines, outlined and embossed text, and WordArt stretched over its box. WordArt along a curve is drawn straight, a shadow laid down in perspective is drawn upright, a reflection leaves out the border of its picture, and fonts embedded in a document are not used. Comments in the margin are drawn as notes at the foot of the page. A page background is drawn only where the document shows it in Word.
+Pictures and letters of Word documents have the effects of Word: soft edges, reflections, glows, double lines, outlined and embossed text, and WordArt stretched over its box. WordArt along a curve is drawn straight, and a shadow laid down in perspective is drawn upright. Comments in the margin are drawn as notes at the foot of the page. A page background is drawn only where the document shows it in Word.
 
 What to do when it matters:
 
 - **The page must be the same as in Office:** export a PDF from Office and convert that. The file then says where every letter stands.
-- **The font is not on the reader's computer:** the text keeps the width it has in the document, but the letters have other shapes. Install the font there, or convert the PDF with `--outline-embedded-pdf-text`.
+- **The font is not on the reader's computer:** the text keeps the width it has in the document, but the letters have other shapes. Install the font there, or convert with `--outline-embedded-pdf-text`, which draws the letters of fonts embedded in a PDF or a Word file.
 - **You want to know which pages to look at:** read `warnings` in the report. A shape without an outline of its own is drawn as its box, and rows of unknown height, chart types that are not drawn and formulas that could not be worked out are named there.
 
 ## Checking the result {#checking}

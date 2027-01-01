@@ -1112,6 +1112,13 @@ impl DrawingPatternFill {
     }
 }
 
+impl Shape {
+    /// Whether Office draws the edges of the shape in depth.
+    fn has_depth(&self) -> bool {
+        self.lit && self.raised
+    }
+}
+
 #[derive(Clone, Debug)]
 struct ShapeShadow {
     effect: OuterShadow,
@@ -4278,11 +4285,19 @@ fn append_shape(
                 shape.y + shape.height / 2.0,
             ),
         );
+        // The line is reflected too.
+        let line = if matches!(shape.stroke.paint, Paint::None) {
+            0.0
+        } else if shape.kind == ShapeKind::Picture && !shape.has_depth() {
+            shape.stroke.width
+        } else {
+            shape.stroke.width / 2.0
+        };
         let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| {
             crate::ir::transform_point(
                 turned,
-                shape.x + shape.width * x,
-                shape.y + shape.height * y,
+                shape.x - line + (shape.width + 2.0 * line) * x,
+                shape.y - line + (shape.height + 2.0 * line) * y,
             )
         });
         (reflection, corners, shape.id.clone())
@@ -4464,7 +4479,7 @@ fn append_shape_itself(
             .map(|mut node| {
                 // It lies all outside the picture, unless that is raised.
                 if let Node::Path { d, .. } = &mut node
-                    && !(shape.lit && shape.raised)
+                    && !shape.has_depth()
                     && let Some(around) = compound_line::around(d, shape.stroke.width / 2.0)
                 {
                     *d = around;

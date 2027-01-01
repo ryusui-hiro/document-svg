@@ -57,7 +57,7 @@ A warning is document-svg telling you that it could not draw something exactly. 
 
 ## Text stays text {#text}
 
-Text is written as SVG `<text>`, so it can be selected, searched and read by screen readers and language models. Two exceptions: `--outline-embedded-pdf-text` draws embedded PDF fonts as shapes for exact appearance, and traced images contain no text at all.
+Text is written as SVG `<text>`, so it can be selected, searched and read by screen readers and language models. Two exceptions: `--outline-embedded-pdf-text` draws the fonts embedded in PDF and Word files as shapes for exact appearance, and traced images contain no text at all.
 
 ## Writing back with reverse {#reverse}
 

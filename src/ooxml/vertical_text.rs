@@ -272,7 +272,7 @@ fn split_line(
                 };
                 let center_x = cursor + width / 2.0 - shift;
                 let (from_line, own) = above_baseline(run);
-                let center_y = y - run.font_size * from_line - shift;
+                let center_y = y - run.baseline_shift - run.font_size * from_line - shift;
                 // Word does not press a wide run into its em (it ignores
                 // `vertCompress`); the run reaches across the column.
                 let text = match piece {
@@ -287,6 +287,7 @@ fn split_line(
                         text,
                         glyph_x_offsets: Vec::new(),
                         target_advance: None,
+                        baseline_shift: 0.0,
                         ..(*run).clone()
                     }],
                     anchor: TextAnchor::Middle,

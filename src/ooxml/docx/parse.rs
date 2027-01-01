@@ -9,12 +9,13 @@ use std::rc::Rc;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::layout::NOTE_SEPARATOR;
+use super::layout::{NOTE_GOES_ON, NOTE_SEPARATOR};
 use super::model::{
-    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, Content,
-    DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object, PAGE_BREAK, PageSetup,
-    Paragraph, Position, SectionRange, Side, StoryReferences, Table, TableBorders, TableCell,
-    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line, past,
+    Anchor, Block, BorderLine, CLEAR_BREAK, CLEAR_LEFT_BREAK, CLEAR_RIGHT_BREAK, COLUMN_BREAK,
+    CellAlign, Columns, Content, DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object,
+    PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side, StoryReferences, Table,
+    TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap,
+    border_line, past,
 };
 use super::references::StyleField;
 use super::run::{Ruby, RubyAlign, Run};
@@ -198,6 +199,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                         .min(xml.len());
                     let id = match attribute(&start, b"type").as_deref() {
                         Some("separator") => NOTE_SEPARATOR.into(),
+                        Some("continuationNotice") => NOTE_GOES_ON.into(),
                         None | Some("normal") if id.parse::<u64>().is_ok() => id,
                         _ => {
                             buffer.clear();
@@ -337,8 +339,8 @@ impl<R: Read + Seek> Parser<'_, R> {
             else {
                 continue;
             };
-            if above.style.decorated()
-                && below.style.decorated()
+            if above.style.bordered()
+                && below.style.bordered()
                 && above.style.same_decoration(&below.style)
             {
                 above.joined.1 = true;
@@ -561,7 +563,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             (story.run.as_mut(), attribute(start, b"val"))
                             && !(contents && self.styles.is_hyperlink(&id))
                         {
-                            run.apply_style(&self.styles.character(&id));
+                            run.apply_character_style(&self.styles.character(&id));
                             run.style_id = Some(id);
                         }
                     } else if let Some(run) = story.run.as_mut() {
@@ -688,10 +690,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let character = match attribute(start, b"type").as_deref() {
                     Some("page") => PAGE_BREAK,
                     Some("column") => COLUMN_BREAK,
-                    _ if attribute(start, b"clear").is_some_and(|side| side != "none") => {
-                        CLEAR_BREAK
-                    }
-                    _ => '\n',
+                    _ => match attribute(start, b"clear").as_deref() {
+                        Some("all") => CLEAR_BREAK,
+                        Some("left") => CLEAR_LEFT_BREAK,
+                        Some("right") => CLEAR_RIGHT_BREAK,
+                        _ => '\n',
+                    },
                 };
                 self.open_run(story).text.push(character);
             }
@@ -870,6 +874,10 @@ impl<R: Read + Seek> Parser<'_, R> {
         let value = attribute(start, b"val").unwrap_or_default();
         if TextFlow::from_value(&value).is_none() {
             self.warn(unknown_direction(&value, place));
+        } else if place == "section" && matches!(&*value, "tbLrV" | "lrV" | "tbRlV" | "rlV") {
+            self.warn(format!(
+                "DOCX section text direction {value} is laid out horizontally; Word sets its lines top to bottom, one to the right of the other"
+            ));
         }
     }
 
@@ -1237,7 +1245,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     finished.joins = Some(Join::Deleted);
                 } else if name == "rStyle" {
                     if let Some(id) = attribute(&start, b"val") {
-                        mark.apply_style(&self.styles.character(&id));
+                        mark.apply_character_style(&self.styles.character(&id));
                         mark.style_id = Some(id);
                     }
                 } else {
@@ -1466,25 +1474,30 @@ impl OpenTable {
         if cell.fill.is_none() {
             cell.fill.clone_from(&part.fill);
         }
-        // Inside a banded row or a heading row the lines between its cells
-        // are its inside ones.
-        let mut borders = TableBorders {
-            top: part.borders.top.clone(),
-            bottom: part.borders.bottom.clone(),
-            falling: part.borders.falling.clone(),
-            rising: part.borders.rising.clone(),
-            ..TableBorders::default()
-        };
-        borders.left = if column == 0 {
-            part.borders.left.clone()
-        } else {
-            part.borders.inside_vertical.clone()
-        };
-        borders.right = if last_column {
-            part.borders.right.clone()
-        } else {
-            part.borders.inside_vertical.clone()
-        };
+        let mut borders = TableBorders::default();
+        for (kind, part) in style.borders_of(&kinds) {
+            // A column or a corner has sides of its own. Inside a banded row or
+            // a heading row, the lines between its cells are its inside ones.
+            let upright = ["Col", "Vert", "Cell"]
+                .iter()
+                .any(|end| kind.ends_with(end));
+            let side = |at_edge: bool, edge: &Option<Option<BorderLine>>| {
+                if upright || at_edge {
+                    edge.clone()
+                } else {
+                    part.inside_vertical.clone()
+                }
+            };
+            borders.merge(&TableBorders {
+                top: part.top.clone(),
+                bottom: part.bottom.clone(),
+                falling: part.falling.clone(),
+                rising: part.rising.clone(),
+                left: side(column == 0, &part.left),
+                right: side(last_column, &part.right),
+                ..TableBorders::default()
+            });
+        }
         borders.merge(&cell.borders);
         cell.borders = borders;
         self.part = Some(part);
@@ -1726,6 +1739,14 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         }
         (_, "pgBorders") => {
             page.borders_from_page = attribute(start, b"offsetFrom").as_deref() == Some("page");
+        }
+        ("footnotePr" | "endnotePr", "numFmt" | "numStart" | "numRestart") => {
+            let kind = usize::from(parent == "endnotePr");
+            let value = attribute(start, b"val").unwrap_or_default();
+            page.note_numbers[kind].read(name, &value);
+        }
+        (_, "footnoteColumns") => {
+            page.note_columns = parse_i64(attribute(start, b"val"), 0).clamp(0, 45) as usize;
         }
         (_, "cols") => {
             page.columns = Columns {

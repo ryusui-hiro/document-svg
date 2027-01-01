@@ -1,8 +1,11 @@
 //! Lays a Word document out on pages.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+mod feet;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
+use self::feet::{FootNote, MOST_TRIES, NoteColumns, NoteCounts, count_by_page, filled, learn};
 use super::background::Background;
 use super::drawing::{shift_masks, shift_node};
 use super::equation::{Equation, Ink, Step};
@@ -18,9 +21,9 @@ use super::styles::{
     format_list_number,
 };
 use super::text::{
-    Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute, embed_right_to_left,
-    is_tab, justify, line_metrics, line_room, place_line, run_width, runs_width, split_at_rubies,
-    squeeze_into, text_runs,
+    Beside, Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute,
+    embed_right_to_left, is_tab, justify, line_metrics, line_room, place_line, run_width,
+    runs_width, split_at_rubies, squeeze_into, text_runs,
 };
 use super::{
     COUNT_FIELD_END, COUNT_FIELD_START, MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START,
@@ -43,6 +46,9 @@ use crate::ooxml::vertical_text::{
 pub(super) const NARROWEST_GAP: f64 = 72.0;
 /// What the paragraph with the rule over the footnotes goes by among them.
 pub(super) const NOTE_SEPARATOR: &str = "separator";
+
+/// And what stands below a part of a note that goes on on the next page.
+pub(super) const NOTE_GOES_ON: &str = "continuationNotice";
 
 /// The notes of a document by their ids.
 #[derive(Default)]
@@ -179,6 +185,8 @@ pub(super) struct Region {
     /// Where, in the text of a table cell, pages end: a row of a table in it
     /// splits there.
     pub(super) cuts: Vec<f64>,
+    /// The lines run down the page, with the characters on their middle.
+    pub(super) downward: bool,
 }
 
 /// The room a floating object takes from the text around it.
@@ -358,6 +366,25 @@ impl Buffer {
         (Some(first), Some(rest))
     }
 
+    /// Puts another one below.
+    fn append(&mut self, mut other: Self) {
+        other.shift(0.0, self.height);
+        for mark in &mut other.marks {
+            mark.top += self.height;
+            mark.bottom += self.height;
+            mark.nodes += self.nodes.len();
+            mark.clips += self.clips.len();
+            mark.notes += self.notes.len();
+        }
+        self.nodes.append(&mut other.nodes);
+        self.clips.append(&mut other.clips);
+        self.masks.append(&mut other.masks);
+        self.patterns.append(&mut other.patterns);
+        self.marks.append(&mut other.marks);
+        self.notes.append(&mut other.notes);
+        self.height += other.height;
+    }
+
     /// Takes out the pieces that start below `limit`, and says how far the
     /// last of the others goes past it.
     fn keep_above(&mut self, limit: f64) -> (f64, Vec<Node>) {
@@ -467,9 +494,9 @@ pub(super) struct Layout<'a> {
     node_counter: usize,
     numbering_counters: NumberingCounters,
     /// The notes at the foot of this page.
-    page_notes: Vec<(NoteReference, Buffer)>,
+    page_notes: Vec<FootNote>,
     /// What is left of the notes that go on at the foot of the next page.
-    note_rest: Vec<(NoteReference, Buffer)>,
+    note_rest: Vec<FootNote>,
     /// How far down the lines reach that stay with the paragraph before them.
     kept_until: f64,
     /// How many of the last lines of this paragraph go to the next page with
@@ -480,7 +507,7 @@ pub(super) struct Layout<'a> {
     in_line: (usize, f64),
     /// Laid out for a line that did not fit any more.
     note_buffers: HashMap<NoteReference, Buffer>,
-    note_numbers: HashMap<NoteReference, usize>,
+    note_numbers: NoteCounts,
     endnotes: Vec<NoteReference>,
     /// The number of the note being laid out.
     current_note: String,
@@ -511,7 +538,7 @@ pub(super) struct Layout<'a> {
 #[derive(Clone)]
 pub(super) struct Counters {
     numbering: NumberingCounters,
-    notes: HashMap<NoteReference, usize>,
+    notes: NoteCounts,
     endnotes: Vec<NoteReference>,
 }
 
@@ -535,6 +562,13 @@ struct PageCounts {
     pushed: HashSet<usize>,
     /// The page that each object at a fixed place is on, in their order.
     stands: Vec<(usize, usize)>,
+    /// How much room the notes of a page need that stand in columns.
+    feet: BTreeMap<usize, f64>,
+    /// The pages where that was not known yet.
+    crowded: Vec<(usize, f64)>,
+    /// The notes at the foot of pages that start to count anew, and the number
+    /// of each.
+    numbers: HashMap<NoteReference, usize>,
 }
 
 /// Takes the pages of a document that is laid out to count them.
@@ -561,13 +595,29 @@ pub(super) fn render_document(
     // Text goes round an object that hangs on a later paragraph too, where
     // that stands at a fixed place of the page. Once the text has made room,
     // the paragraph can stand on another page, and so on.
-    let tries = if document.blocks.iter().any(Block::holds_fixed) {
+    let tries = if document.blocks.iter().any(Block::holds_fixed) || document.tables_hang() {
         6
     } else {
         usize::from(document.counts_pages)
     };
     let mut left = tries;
-    for _ in 0..3 * tries {
+    let notes_in_columns = settings.compatibility_mode >= 15
+        && !notes.footnotes.is_empty()
+        && document.section_ranges.iter().any(|section| {
+            section
+                .setup
+                .columns
+                .places(section.setup.text_width())
+                .len()
+                > 1
+        });
+    let most = if notes_in_columns { MOST_TRIES } else { 0 };
+    let notes_by_page = !notes.footnotes.is_empty() && count_by_page(document, settings);
+    if notes_by_page {
+        left = left.max(6);
+    }
+    let tries = if notes_by_page { tries.max(3) } else { tries };
+    for _ in 0..most.max(3 * tries) {
         // What cannot be laid out fails once more below, with its pages.
         let Ok((_, mut found)) = render(known.clone(), &mut NoPages) else {
             break;
@@ -591,7 +641,11 @@ pub(super) fn render_document(
                 page_of(&known, *object) == Some(page) && !known.pushed.contains(object)
             })
         });
-        let settled = found.ahead == known.ahead;
+        found.feet = std::mem::take(&mut known.feet);
+        learn(&mut found.feet, &found.crowded);
+        let settled = found.ahead == known.ahead
+            && found.crowded.is_empty()
+            && found.numbers == known.numbers;
         found.pushed.clone_from(&known.pushed);
         known = found;
         if let Some(pushed) = pushed {
@@ -621,7 +675,10 @@ pub(super) fn render_document(
         if settled {
             break;
         }
-        left -= 1;
+        if !known.crowded.is_empty() {
+            continue;
+        }
+        left = left.saturating_sub(1);
         if left == 0 {
             known.ahead.clear();
             known.ahead_of.clear();
@@ -663,6 +720,7 @@ fn lay_out(
             kind: Kind::Body,
             breaks: true,
             cuts: Vec::new(),
+            downward: first.setup.vertical(),
         },
         columns: Vec::new(),
         column: 0,
@@ -929,6 +987,14 @@ impl Layout<'_> {
         self.take_notes(buffer.notes);
     }
 
+    /// As [`Self::place`], at a place of the sheet that a vertical section
+    /// does not turn.
+    pub(super) fn place_upright(&mut self, buffer: Buffer, x: f64, y: f64) {
+        let start = self.page.nodes.len();
+        self.place(buffer, x, y);
+        self.keep_upright(start);
+    }
+
     /// As [`Self::place`], turned by `matrix`, with East Asian characters
     /// stood upright again where `upright` asks for it.
     pub(super) fn place_turned(&mut self, mut buffer: Buffer, matrix: Matrix, upright: bool) {
@@ -984,40 +1050,60 @@ impl Layout<'_> {
         for note in notes {
             if self.marks.is_some() {
                 self.pending_notes.push(note);
-            } else if !self.page_notes.iter().any(|(known, _)| *known == note)
+            } else if !self.page_notes.iter().any(|known| known.note == note)
                 && let Ok(Some(buffer)) = self.note_buffer(&note)
             {
                 self.note_buffers.remove(&note);
-                self.add_note(note, buffer, (self.body.1 - self.body.0) * 0.8);
+                self.number_on_page(&note);
+                let columns = self.note_columns();
+                // What was split already has room here.
+                let room = if buffer.broken {
+                    f64::INFINITY
+                } else {
+                    filled((self.body.1 - self.body.0) * 0.8, columns.len())
+                };
+                self.add_note(note, buffer, columns, (room, false));
             }
         }
     }
 
     /// Puts a note, or as much of it as `room` is there for, at the foot of
     /// the page, and the rest of it at the foot of the next.
-    fn add_note(&mut self, note: NoteReference, buffer: Buffer, room: f64) {
+    fn add_note(
+        &mut self,
+        note: NoteReference,
+        buffer: Buffer,
+        columns: NoteColumns,
+        (room, goes_on): (f64, bool),
+    ) {
+        let part = |buffer: Buffer| FootNote {
+            note: note.clone(),
+            buffer,
+            columns: columns.clone(),
+            goes_on,
+        };
         if buffer.height <= room + 0.05 {
-            self.page_notes.push((note, buffer));
+            self.page_notes.push(part(buffer));
             return;
         }
-        match buffer.split(room) {
+        match self.split_note(buffer, room) {
             // What fits on no page is cut off by this one.
-            (None, Some(rest)) if self.page_notes.is_empty() => self.page_notes.push((note, rest)),
+            (None, Some(rest)) if self.page_notes.is_empty() => self.page_notes.push(part(rest)),
             (first, rest) => {
-                self.page_notes
-                    .extend(first.map(|first| (note.clone(), first)));
-                self.note_rest.extend(rest.map(|rest| (note, rest)));
+                self.page_notes.extend(first.map(part));
+                self.note_rest.extend(rest.map(part));
             }
         }
     }
 
     /// Goes on with the notes that the page before had no room for.
     fn go_on_with_notes(&mut self) {
-        let mut room = self.body.1 - self.body.0 - self.separator_room(&self.notes.footnotes).0;
-        for (note, buffer) in std::mem::take(&mut self.note_rest) {
-            let height = buffer.height;
-            self.add_note(note, buffer, room);
-            room -= height;
+        let height = self.body.1 - self.body.0 - self.separator_room(false).0;
+        let mut taken = 0.0;
+        for rest in std::mem::take(&mut self.note_rest) {
+            let room = filled(height, rest.columns.len()) - taken;
+            taken += rest.buffer.height;
+            self.add_note(rest.note, rest.buffer, rest.columns, (room, true));
         }
     }
 
@@ -1128,6 +1214,7 @@ impl Layout<'_> {
             kind: Kind::Body,
             breaks: true,
             cuts: Vec::new(),
+            downward: self.physical.vertical(),
         };
     }
 
@@ -1174,16 +1261,7 @@ impl Layout<'_> {
         if !self.region.breaks {
             return f64::INFINITY;
         }
-        let notes = self
-            .page_notes
-            .iter()
-            .map(|(_, buffer)| buffer.height)
-            .sum::<f64>();
-        let notes = if self.page_notes.is_empty() {
-            0.0
-        } else {
-            notes + self.separator_room(&self.notes.footnotes).0
-        };
+        let notes = self.foot(&[]);
         // What the columns were not made for stays on the page.
         let bottom = if self.column + 1 == self.columns.len() {
             self.body.1
@@ -1305,6 +1383,7 @@ impl Layout<'_> {
             kind: Kind::Story { footer },
             breaks: false,
             cuts: Vec::new(),
+            downward: false,
         };
         let mut top = setup.margin_top;
         let mut bottom = setup.height - setup.margin_bottom;
@@ -1459,13 +1538,20 @@ impl Layout<'_> {
         // A page that nothing stands on yet is the first of the new section.
         let takes_over = setup.continuous && setup.same_paper(&self.physical) && !self.used;
         if !takes_over {
+            self.finish_notes()?;
             self.flush_page()?;
         }
         // Where odd and even pages have headers or margins of their own, two odd pages
         // do not follow one another: Word leaves the back of the sheet
         // between them blank.
         let last = isize::try_from(self.page.number).unwrap_or(0) - 1 + self.page_offset;
-        let odd = match setup.number_start {
+        // A section that starts on an odd page has an odd number there, the next
+        // one where the number that it names is even, and so for even pages.
+        let number_start = setup.number_start.map(|start| match setup.starts_odd {
+            Some(odd) if odd == start.is_multiple_of(2) => start.saturating_add(1),
+            _ => start,
+        });
+        let odd = match number_start {
             Some(start) => self
                 .settings
                 .two_sided()
@@ -1482,7 +1568,7 @@ impl Layout<'_> {
         self.upright.clear();
         self.story_references.clone_from(story_references);
         self.section_first_page = page_number;
-        if let Some(start) = setup.number_start {
+        if let Some(start) = number_start {
             self.page_offset = isize::try_from(start)
                 .unwrap_or(0)
                 .saturating_sub(isize::try_from(page_number).unwrap_or(0));
@@ -1499,11 +1585,20 @@ impl Layout<'_> {
         self.start_page()
     }
 
+    /// A note can go on past the page that the text of its section ends on.
+    fn finish_notes(&mut self) -> Result<()> {
+        while !self.note_rest.is_empty() {
+            self.next_page()?;
+            self.used = true;
+        }
+        Ok(())
+    }
+
     /// Writes the page unless nothing is on it. One with a header alone counts
     /// where it is all there is of its section.
     fn flush_page(&mut self) -> Result<()> {
         let blank = !self.used && self.section_first_page != self.page.number;
-        if blank || self.page.nodes.is_empty() {
+        if blank || (self.page.nodes.is_empty() && self.page_notes.is_empty()) {
             return Ok(());
         }
         self.emit_page(false)
@@ -1513,11 +1608,7 @@ impl Layout<'_> {
     /// that page like any other empty trailing page left nothing to write, so
     /// a blank document failed with "input contains no renderable pages".
     fn finish_document(&mut self) -> Result<()> {
-        // A note can go on past the page that the text ends on.
-        while !self.note_rest.is_empty() {
-            self.next_page()?;
-            self.used = true;
-        }
+        self.finish_notes()?;
         self.column_separators();
         if self.pages_emitted == 0 {
             return self.emit_page(false);
@@ -1534,6 +1625,7 @@ impl Layout<'_> {
         self.refresh_stories()?;
         self.column_separators();
         self.align_page();
+        self.tell_crowded_foot();
         self.add_page_notes();
         self.turn_page();
         if !self.layers.is_empty() {
@@ -1722,21 +1814,6 @@ impl Layout<'_> {
     // Notes.
 
     /// The number a note goes by.
-    fn note_label(&mut self, note: &NoteReference) -> String {
-        let count = self
-            .note_numbers
-            .keys()
-            .filter(|known| known.kind == note.kind)
-            .count();
-        let number = *self.note_numbers.entry(note.clone()).or_insert(count + 1);
-        let format = match note.kind {
-            'F' => &self.settings.footnote_format,
-            'E' => &self.settings.endnote_format,
-            _ => "decimal",
-        };
-        format_list_number(number, format)
-    }
-
     /// Lays a note out for the foot of the page. `None` when the file lacks
     /// it.
     fn note_buffer(&mut self, note: &NoteReference) -> Result<Option<Buffer>> {
@@ -1751,17 +1828,22 @@ impl Layout<'_> {
             ));
             return Ok(None);
         };
-        let label = self.note_label(note);
+        let label = if note.id == NOTE_GOES_ON {
+            String::new()
+        } else {
+            self.note_label(note)
+        };
         let previous = std::mem::replace(&mut self.current_note, label);
         let region = Region {
             left: 0.0,
             width: self
-                .columns
+                .note_columns()
                 .first()
                 .map_or(self.setup.text_width(), |(_, width)| *width),
             kind: Kind::Note(note.clone()),
             breaks: false,
             cuts: Vec::new(),
+            downward: self.physical.vertical(),
         };
         let ground = self.ground.take();
         let color = self.text_color.take();
@@ -1775,30 +1857,14 @@ impl Layout<'_> {
         Ok(Some(buffer))
     }
 
-    fn add_page_notes(&mut self) {
-        if self.page_notes.is_empty() {
-            return;
-        }
-        let notes = std::mem::take(&mut self.page_notes);
-        let height = notes.iter().map(|(_, buffer)| buffer.height).sum::<f64>();
-        let mut y = (self.body.1 - height).max(self.body.0);
-        let (room, rule) = self.separator_room(&self.notes.footnotes);
-        let (left, width) = self
-            .columns
-            .first()
-            .copied()
-            .unwrap_or((self.setup.margin_left, self.setup.text_width()));
-        self.note_separator(left, width, y - room + rule);
-        for (_, buffer) in notes {
-            let height = buffer.height;
-            self.place(buffer, left, y);
-            y += height;
-        }
-    }
-
     /// How tall the paragraph is that holds the rule over the notes, and how
-    /// far down the rule stands in it, which is on the line's baseline.
-    fn separator_room(&self, notes: &HashMap<String, Vec<Block>>) -> (f64, f64) {
+    /// far down the rule stands in it, which is where a dash would.
+    fn separator_room(&self, endnotes: bool) -> (f64, f64) {
+        let (notes, listed) = if endnotes {
+            (&self.notes.endnotes, self.settings.own_separators.1)
+        } else {
+            (&self.notes.footnotes, self.settings.own_separators.0)
+        };
         let paragraph = notes
             .get(NOTE_SEPARATOR)
             .and_then(|blocks| blocks.first())
@@ -1810,15 +1876,23 @@ impl Layout<'_> {
             return (13.8, 11.5);
         };
         let style = &paragraph.style;
+        let mark = &paragraph.mark;
+        let dash = mark.dash_height();
+        // Word takes the paragraph from the file only where the settings name
+        // it, and else one of its own without any spacing.
+        if !listed {
+            let (height, ascent) = mark.line_height(false);
+            return (height, ascent - dash);
+        }
         let (height, ascent) = line_metrics(
             style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
-            paragraph.mark.line_height(false),
+            mark.line_height(false),
             None,
         );
         let before = style.space_before.unwrap_or(0.0);
         (
             before + height + style.space_after.unwrap_or(0.0),
-            before + ascent + 0.5,
+            before + ascent - dash,
         )
     }
 
@@ -1855,7 +1929,7 @@ impl Layout<'_> {
         if endnotes.is_empty() {
             return Ok(());
         }
-        let (room, rule) = self.separator_room(&self.notes.endnotes);
+        let (room, rule) = self.separator_room(true);
         if self.y + room * 2.0 > self.bottom() {
             self.next_column()?;
         }
@@ -1887,20 +1961,18 @@ impl Layout<'_> {
     /// How much room notes need at the foot of the page, but for the ones
     /// that stand there, and the last of them.
     fn room_for(&mut self, notes: &[NoteReference]) -> Result<(f64, Option<Buffer>)> {
-        let mut room = 0.0;
-        let mut last = None;
+        let mut more = Vec::new();
         for note in notes {
-            if !self.page_notes.iter().any(|(known, _)| known == note)
+            if !self.page_notes.iter().any(|known| known.note == *note)
                 && let Some(buffer) = self.note_buffer(note)?
             {
-                room += buffer.height;
-                last = Some(buffer);
+                more.push(buffer);
             }
         }
-        if room > 0.0 && self.page_notes.is_empty() {
-            room += self.separator_room(&self.notes.footnotes).0;
+        if more.iter().all(|buffer| buffer.height <= 0.0) {
+            return Ok((0.0, more.pop()));
         }
-        Ok((room, last))
+        Ok((self.foot(&more) - self.foot(&[]), more.pop()))
     }
 
     pub(super) fn save_counters(&self) -> Counters {
@@ -2180,7 +2252,7 @@ impl Layout<'_> {
         // for its first lines only.
         let (mut notes, last) = self.room_for(&references)?;
         if let Some(last) = last {
-            notes -= last.height - last.first_height();
+            notes = (notes - last.height + last.first_height()).max(0.0);
         }
         if notes > 0.0 || !self.page_notes.is_empty() {
             height += over_notes;
@@ -2318,7 +2390,7 @@ impl Layout<'_> {
         let mut tall = (0.0f64, 0.0f64);
         // How far the text reaches up without the number of a list item.
         let mut text = 0.0f64;
-        let stands = stands(style);
+        let stands = self.stands(style);
         for (run, character) in glyphs.heights(line) {
             if let Some(shown) = run
                 .object
@@ -2405,7 +2477,14 @@ impl Layout<'_> {
                 .run_at(line)
                 .filter(|_| line.end != LineEnd::Paragraph)
                 .unwrap_or(&paragraph.mark);
-            let (height, ascent) = run.line_height(false);
+            let (mut height, mut ascent) = run.line_height(false);
+            if line.end == LineEnd::Page && glyphs.ends_with(line) {
+                // The mark of the paragraph stands behind the page break.
+                let mark = paragraph.mark.line_height(false);
+                if mark.0 > height {
+                    (height, ascent) = mark;
+                }
+            }
             (above, below) = (ascent, height - ascent);
             text = above;
             let tallest = object;
@@ -2499,14 +2578,25 @@ impl Layout<'_> {
         (height, ascent, extra(above + below).max(under))
     }
 
+    /// What the characters of a line have at one height: their baseline, or
+    /// their middle in vertical text, unless the paragraph says otherwise.
+    fn stands(&self, style: &ParagraphStyle) -> Stands {
+        style.stands.unwrap_or(if self.region.downward {
+            Stands::Center
+        } else {
+            Stands::Baseline
+        })
+    }
+
     /// The height of an empty paragraph's line.
     fn blank_line(&self, paragraph: &Paragraph) -> (f64, f64) {
         let style = &paragraph.style;
         let mark = &paragraph.mark;
-        let japanese = mark.fonts.east_asian.is_some()
+        let japanese = mark.fonts.prefers_east_asian == Some(true)
+            && mark.fonts.east_asian.is_some()
             && self.setup.line_grid.is_some()
             && style.snap_to_grid != Some(false);
-        let (above, below) = mark.reach(japanese, stands(style));
+        let (above, below) = mark.reach(japanese, self.stands(style));
         line_metrics(
             style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
             (above + below, above),
@@ -2531,9 +2621,17 @@ impl Layout<'_> {
         let mut y = y;
         for _ in 0..1_024 {
             let end = |exclusion: &Exclusion| y - 0.5 + if exclusion.frame { height } else { text };
+            // Word keeps a line clear of an outline that it only touches.
+            let touch = |exclusion: &Exclusion| {
+                if exclusion.outline.is_empty() {
+                    0.01
+                } else {
+                    -0.01
+                }
+            };
             let near = self.exclusions.iter().filter(|exclusion| {
                 exclusion.top < end(exclusion)
-                    && exclusion.bottom > y + 0.01
+                    && exclusion.bottom > y + touch(exclusion)
                     && exclusion.left < left + width
                     && exclusion.right > left
             });
@@ -2542,7 +2640,9 @@ impl Layout<'_> {
             // Beside a table in a cell, less will do.
             let mut tables = matches!(self.region.kind, Kind::Cell { .. });
             for exclusion in near {
-                let Some((from_left, to_right)) = exclusion.reach(y + 0.01, end(exclusion)) else {
+                let Some((from_left, to_right)) =
+                    exclusion.reach(y + touch(exclusion), end(exclusion))
+                else {
                     continue;
                 };
                 tables &= exclusion.table;
@@ -2601,8 +2701,10 @@ impl Layout<'_> {
     }
 
     /// Where the text goes on after a line from `top` to `bottom` that ends
-    /// with a break past the floating objects beside it.
-    fn below_floats(&self, top: f64, bottom: f64) -> f64 {
+    /// with a break past the floating objects beside it, or past those on one
+    /// `side` of the place that the line has.
+    fn below_floats(&self, top: f64, bottom: f64, place: (f64, f64), side: Option<Beside>) -> f64 {
+        let middle = place.0 + place.1 / 2.0;
         let (left, right) = (self.region.left, self.region.left + self.region.width);
         self.exclusions
             .iter()
@@ -2611,6 +2713,11 @@ impl Layout<'_> {
                     && exclusion.bottom > top
                     && exclusion.left < right
                     && exclusion.right > left
+                    && match side {
+                        None => true,
+                        Some(Beside::Left) => exclusion.left < middle,
+                        Some(Beside::Right) => exclusion.right > middle,
+                    }
             })
             .map(|exclusion| exclusion.bottom)
             .fold(bottom, f64::max)
@@ -2884,11 +2991,20 @@ impl Layout<'_> {
                             0.0
                         };
                     let over = |foot: f64| foot + notes > self.bottom() + 0.01;
-                    let stays = !over(foot) || planned.line.is_page_break();
+                    // A page break without any text goes past the foot, though on a
+                    // page that is quite full it stands on the next one, which
+                    // stays empty.
+                    let room = self.bottom() + style.space_before.unwrap_or(0.0) - planned.top;
+                    let stays = !over(foot)
+                        || planned.line.is_page_break()
+                            && (room > 0.05 || planned.next < glyphs.len());
                     if let Some(last) = last.filter(|_| refers && over(foot.max(self.kept_until))) {
-                        let others = notes - last.height;
-                        let room = self.bottom() - foot.max(self.kept_until) - others;
-                        if last.first_height() <= room {
+                        let left = self.bottom() - foot.max(self.kept_until);
+                        let room = self.room_for_last(&references, (notes, left), &last)?;
+                        let notice = self
+                            .continuation_notice()
+                            .map_or(0.0, |notice| notice.height);
+                        if last.first_height() + notice <= room {
                             fit += 1;
                             cut = references.pop().map(|note| (fit, note, last, room));
                             break;
@@ -2925,10 +3041,15 @@ impl Layout<'_> {
                 fit = planned.len();
             }
             if let Some((_, note, buffer, room)) = cut.filter(|cut| cut.0 == fit)
-                && let (Some(first), Some(rest)) = buffer.split(room)
+                && let (Some(first), Some(rest)) = self.split_note(buffer, room)
             {
                 self.note_buffers.insert(note.clone(), first);
-                self.note_rest.push((note, rest));
+                self.note_rest.push(FootNote {
+                    note,
+                    buffer: rest,
+                    columns: self.note_columns(),
+                    goes_on: true,
+                });
             }
             let done = fit == planned.len();
             let mut numbered = None;
@@ -3027,8 +3148,14 @@ impl Layout<'_> {
                         let Some(beyond) = spans.get(index + 1) else {
                             break;
                         };
-                        if line.end != LineEnd::Full {
-                            break;
+                        match line.end {
+                            LineEnd::Full => {}
+                            // With nothing to go past on the left, the text
+                            // goes on past the object on its right.
+                            LineEnd::Clear(Some(side @ Beside::Left))
+                                if self.below_floats(top, top + size.0, place, Some(side))
+                                    == top + size.0 => {}
+                            _ => break,
                         }
                         if glyphs.breaks_word(next) {
                             // The first word is too long for the gap.
@@ -3059,11 +3186,11 @@ impl Layout<'_> {
                 next,
             });
             y = top + size.0;
-            if end == LineEnd::Clear {
-                y = self.below_floats(top, y);
+            if let LineEnd::Clear(side) = end {
+                y = self.below_floats(top, y, place, side);
             }
             at = next;
-            if !matches!(end, LineEnd::Full | LineEnd::Break | LineEnd::Clear) {
+            if !matches!(end, LineEnd::Full | LineEnd::Break | LineEnd::Clear(_)) {
                 return planned;
             }
         }
@@ -3183,7 +3310,7 @@ impl Layout<'_> {
                 Some(Justified::AllButLast) => {
                     let last = match planned.line.end {
                         LineEnd::Full => false,
-                        LineEnd::Break | LineEnd::Clear => self.settings.loose_line_breaks,
+                        LineEnd::Break | LineEnd::Clear(_) => self.settings.loose_line_breaks,
                         _ => true,
                     };
                     justify(
@@ -3254,7 +3381,7 @@ impl Layout<'_> {
         let y = top + ascent;
         let id_prefix = self.region.kind.id(self.page.number);
         let meta = self.region.kind.meta();
-        let stands = stands(style);
+        let stands = self.stands(style);
         for mut segment in segments.into_iter().flat_map(split_at_rubies) {
             if let Some((start, end, leader, paint)) = segment.leader.take() {
                 self.tab_leader(&id_prefix, &meta, (start, end, y), leader, paint);
@@ -3913,6 +4040,7 @@ impl Layout<'_> {
             kind: self.region.kind.text_box(),
             breaks: false,
             cuts: Vec::new(),
+            downward: place.upright,
         };
         let counters = self.save_counters();
         let buffer = self.capture(region, |layout| layout.blocks(&text.blocks));
@@ -4126,6 +4254,16 @@ impl Layout<'_> {
         if let Some(exclusion) = self.exclusions.last_mut() {
             exclusion.table = true;
         }
+    }
+
+    /// Where the floating tables between `top` and `bottom` end at the right.
+    pub(super) fn tables_between(&self, top: f64, bottom: f64) -> impl Iterator<Item = f64> {
+        self.exclusions
+            .iter()
+            .filter(move |other| {
+                other.table && !other.ahead && other.top < bottom - 1.0 && other.bottom > top + 1.0
+            })
+            .map(|other| other.right)
     }
 
     /// Where a table in the text starts that would stand over
@@ -4693,6 +4831,7 @@ impl Layout<'_> {
             kind: self.region.kind.text_box(),
             breaks: false,
             cuts: Vec::new(),
+            downward: place.upright,
         };
         let color = std::mem::replace(&mut self.text_color, place.color.clone());
         let ground = self.ground.take();
@@ -4966,6 +5105,7 @@ impl Layout<'_> {
             kind: self.region.kind.clone(),
             breaks: false,
             cuts: Vec::new(),
+            downward: matches!(flow, TextFlow::Downward | TextFlow::DownwardLeftToRight),
         };
         let section_flow = std::mem::take(&mut self.physical.flow);
         let buffer = self.capture(region, |layout| layout.blocks(&plain));
@@ -5299,7 +5439,7 @@ fn note_references(glyphs: &Glyphs, line: &Line, layout: &Layout<'_>) -> Vec<Not
         if let Some(note) = &run.note
             && note.kind != 'E'
             && !references.contains(note)
-            && !layout.page_notes.iter().any(|(known, _)| known == note)
+            && !layout.page_notes.iter().any(|known| known.note == *note)
         {
             references.push(note.clone());
         }
@@ -5384,9 +5524,13 @@ impl Band<'_> {
         } else {
             self.joined.1
         };
-        self.style.borders.sides()[side]
-            .filter(|_| !joined)
-            .map_or(0.0, |(line, space)| line.extent() + space)
+        if joined {
+            return 0.0;
+        }
+        self.style.borders.sides()[side].map_or_else(
+            || self.style.borders.unpainted(side),
+            |(line, space)| line.extent() + space,
+        )
     }
 }
 
@@ -5477,10 +5621,6 @@ fn is_dark(color: &str) -> bool {
 }
 
 /// How the text of a paragraph's lines stands.
-fn stands(style: &ParagraphStyle) -> Stands {
-    style.stands.unwrap_or_default()
-}
-
 /// The side that `inside` and `outside` stand for: the inner edge of an even
 /// page is its right one.
 fn on_sheet(align: &str, even: bool) -> &str {

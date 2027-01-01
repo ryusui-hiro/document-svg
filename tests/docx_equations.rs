@@ -269,6 +269,43 @@ fn brackets_and_roots_grow_with_what_they_hold() {
 }
 
 #[test]
+fn what_stands_between_items_grows_only_where_it_is_a_line() {
+    let grown = |sign: &str| {
+        let item = fraction(&run("a"), &run("b"));
+        let svg = inline(&format!(
+            r#"<m:d><m:dPr><m:sepChr m:val="{sign}"/></m:dPr><m:e>{item}</m:e><m:e>{item}</m:e></m:d>"#
+        ));
+        svg.matches(r#"transform="matrix(1 0 0 1."#).count() - 2
+    };
+    assert_eq!(grown("|"), 1);
+    assert_eq!(grown(";"), 0);
+}
+
+#[test]
+fn a_label_over_or_under_an_arrow_on_the_line_is_small() {
+    let arrow = |position: &str, line: &str| {
+        let svg = inline(&format!(
+            r#"{}<m:groupChr><m:groupChrPr><m:chr m:val="→"/><m:pos m:val="{position}"/><m:vertJc m:val="{line}"/></m:groupChrPr><m:e>{}</m:e></m:groupChr>"#,
+            run("a"),
+            run("y")
+        ));
+        // Between them stands the room around a relation.
+        let gap = letter(&svg, 'y').x - letter(&svg, 'a').x;
+        assert!(gap > 7.5, "{gap}");
+        let (beside, label) = (letter(&svg, 'a'), letter(&svg, 'y'));
+        (label.y - beside.y, label.size / beside.size)
+    };
+    // The text on the line, and the arrow over or under it.
+    assert_eq!(arrow("top", "bot"), (0.0, 1.0));
+    assert_eq!(arrow("bot", "top"), (0.0, 1.0));
+    // The arrow on the line.
+    let (down, size) = arrow("top", "top");
+    assert!(down > 3.0 && size < 0.8, "{down} {size}");
+    let (up, size) = arrow("bot", "bot");
+    assert!(up < -5.0 && size < 0.8, "{up} {size}");
+}
+
+#[test]
 fn a_matrix_has_rows_and_columns() {
     let row = |left: &str, right: &str| {
         format!(

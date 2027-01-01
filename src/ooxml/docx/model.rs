@@ -20,9 +20,11 @@ pub(super) const OBJECT: char = '\u{11}';
 /// `<w:br w:type="page">` and `<w:br w:type="column">` in the text.
 pub(super) const PAGE_BREAK: char = '\u{5}';
 pub(super) const COLUMN_BREAK: char = '\u{6}';
-/// Stands in the text for a line break with `w:clear`: the text goes on below
-/// the floating objects beside it.
+/// Stand in the text for a line break with `w:clear`: the text goes on below
+/// the floating objects beside it, all of them or those on one side.
 pub(super) const CLEAR_BREAK: char = '\u{15}';
+pub(super) const CLEAR_LEFT_BREAK: char = '\u{16}';
+pub(super) const CLEAR_RIGHT_BREAK: char = '\u{17}';
 
 #[derive(Clone, Debug)]
 pub(super) struct PageSetup {
@@ -56,6 +58,11 @@ pub(super) struct PageSetup {
     /// Whether the `<w:docGrid>` has characters.
     pub(super) character_grid: bool,
     pub(super) columns: Columns,
+    /// `<w:footnotePr>` and `<w:endnotePr>` of the section.
+    pub(super) note_numbers: [NoteNumbers; 2],
+    /// `<w15:footnoteColumns>`: how many columns the notes at the foot of a
+    /// page stand in, or 0 for as many as the text.
+    pub(super) note_columns: usize,
     /// `<w:type w:val="continuous">`: the section goes on where the one
     /// before it ended.
     pub(super) continuous: bool,
@@ -221,6 +228,8 @@ impl Default for PageSetup {
             character_space: 0.0,
             character_grid: false,
             columns: Columns::default(),
+            note_numbers: Default::default(),
+            note_columns: 0,
             continuous: false,
             starts_odd: None,
             mirrored: false,
@@ -953,9 +962,11 @@ impl TextFlow {
     }
 
     /// The direction of a section. Word sets only `tbRl` (Strict `rl`) as
-    /// vertical writing and `lrTbV` (`tbV`) at section level; it does not
-    /// respect `btLr`, `rlV` (`tbRlV`) or `lrV` (`tbLrV`) there and lays such
-    /// a section out horizontally ([MS-OI29500] on §17.18.93, notes b to d).
+    /// vertical writing and `lrTbV` (`tbV`) at section level; for `btLr`,
+    /// `rlV` (`tbRlV`) and `lrV` (`tbLrV`) [MS-OI29500] says (on §17.18.93,
+    /// notes b to d) that it lays such a section out horizontally. Word 365
+    /// writes the last two with lines from left to right, which is not done
+    /// here; a warning says so.
     pub(super) fn of_section(value: &str) -> Self {
         match value {
             "tbRl" | "rl" => Self::Downward,
@@ -1037,6 +1048,40 @@ impl Block {
     }
 }
 
+/// How notes are numbered, as far as the file says so.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NoteNumbers {
+    pub(super) format: Option<String>,
+    pub(super) start: Option<usize>,
+    pub(super) restart: Option<NoteRestart>,
+}
+
+impl NoteNumbers {
+    /// Reads a `<w:numFmt>`, a `<w:numStart>` or a `<w:numRestart>`.
+    pub(super) fn read(&mut self, name: &str, value: &str) {
+        match name {
+            "numFmt" => self.format = Some(value.to_owned()),
+            "numStart" => self.start = value.parse().ok(),
+            "numRestart" => {
+                self.restart = Some(match value {
+                    "eachPage" => NoteRestart::Page,
+                    "eachSect" => NoteRestart::Section,
+                    _ => NoteRestart::Never,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum NoteRestart {
+    #[default]
+    Never,
+    Page,
+    Section,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct DocumentModel {
     /// The styles that headers and footers show the text of.
@@ -1050,6 +1095,20 @@ pub(super) struct DocumentModel {
     pub(super) counts_pages: bool,
     pub(super) background: Option<Background>,
     pub(super) warnings: Vec<String>,
+}
+
+impl DocumentModel {
+    /// Whether tables may hang beside text that stands before them, as they
+    /// do in vertical text.
+    pub(super) fn tables_hang(&self) -> bool {
+        self.section_ranges
+            .iter()
+            .any(|section| section.setup.vertical())
+            && self
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::Table(_)))
+    }
 }
 
 #[derive(Clone, Debug)]

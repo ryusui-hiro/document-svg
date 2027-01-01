@@ -503,9 +503,27 @@ impl Run {
     pub(super) fn line_number(styles: &Styles) -> Self {
         let mut run = Self::normal(styles);
         if let Some(id) = styles.id_of("line number") {
-            run.apply_style(&styles.character(&id));
+            run.apply_character_style(&styles.character(&id));
         }
         run
+    }
+
+    /// Applies a character style, which switches off what the paragraph's
+    /// style has switched on too.
+    pub(super) fn apply_character_style(&mut self, style: &ParagraphStyle) {
+        let mut style = style.clone();
+        for (own, toggle) in [
+            (self.bold, &mut style.bold),
+            (self.italic, &mut style.italic),
+            (self.line_through, &mut style.strike),
+            (self.hidden, &mut style.hidden),
+            (self.capitals, &mut style.caps),
+        ] {
+            if own && *toggle == Some(true) {
+                *toggle = Some(false);
+            }
+        }
+        self.apply_style(&style);
     }
 
     pub(super) fn apply_style(&mut self, style: &ParagraphStyle) {
@@ -520,21 +538,21 @@ impl Run {
         if let Some(italic) = style.italic {
             self.italic = italic;
         }
-        if let Some(underline) = style.underline {
-            self.underline = underline;
-        }
         if let Some(strike) = style.strike {
             self.line_through = strike;
-        }
-        if let Some(color) = &style.color {
-            self.automatic_color = color.is_none();
-            self.fill = Paint::solid(color.as_deref().unwrap_or("#000000"));
         }
         if let Some(hidden) = style.hidden {
             self.hidden = hidden;
         }
         if let Some(capitals) = style.caps {
             self.capitals = capitals;
+        }
+        if let Some(underline) = style.underline {
+            self.underline = underline;
+        }
+        if let Some(color) = &style.color {
+            self.automatic_color = color.is_none();
+            self.fill = Paint::solid(color.as_deref().unwrap_or("#000000"));
         }
         if let Some(alignment) = &style.vertical_alignment {
             self.set_vertical_alignment(alignment);
@@ -937,6 +955,18 @@ impl Run {
         ((above + offset).max(0.0), (below - offset).max(0.0))
     }
 
+    /// How far above the baseline the rule over the notes of a page stands.
+    pub(super) fn dash_height(&self) -> f64 {
+        let font = self.fonts.latin.as_deref().unwrap_or("Calibri");
+        let share = match font {
+            name if name.starts_with("Aptos") => 0.333,
+            name if name.starts_with("Noto") => 0.293,
+            name if name.starts_with("Calibri") => 0.216,
+            _ => 0.228,
+        };
+        self.font_size * share
+    }
+
     /// How far `w:position` raises what stands in the run.
     pub(super) fn raised(&self) -> f64 {
         self.raised
@@ -1100,7 +1130,12 @@ impl Measure {
 
     /// Whether another font would set the text at another width.
     pub(super) fn is_particular(&self) -> bool {
-        self.metrics.is_proportional() || (self.scale - 1.0).abs() > 1e-6
+        self.metrics.is_proportional() || self.metrics.is_held() || (self.scale - 1.0).abs() > 1e-6
+    }
+
+    /// Whether the document holds the font itself.
+    pub(super) fn is_held(&self) -> bool {
+        self.metrics.is_held()
     }
 
     pub(super) fn is_spaced(&self) -> bool {
