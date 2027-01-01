@@ -345,7 +345,7 @@ impl Layout<'_> {
             }
         }
         if table.anchor.is_none()
-            && self.region.breaks
+            && (self.region.breaks || matches!(self.region.kind, Kind::Story { .. }))
             && let Some(first) = rows.first()
         {
             let from = self.region.left + left;
