@@ -775,6 +775,10 @@ pub fn parse_svg_elements(svg_content: &str) -> Result<SvgVectorDocument> {
                             }
                         } else if k == "transform" {
                             elem_tf = parse_transform(&v);
+                        } else if k == "data-semantic-role" && v == "cad:letters" {
+                            // The strokes of a text that is there as well.
+                            d_str.clear();
+                            break;
                         }
                     }
                     if !d_str.is_empty() {

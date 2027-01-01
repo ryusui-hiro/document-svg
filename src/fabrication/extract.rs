@@ -612,6 +612,12 @@ fn read_entity(document: &DxfDocument, index: usize, entity: &Entity, outline: &
         Entity::Hatch { .. } => "HATCH",
         Entity::Dimension { .. } => "DIMENSION",
         Entity::Leader { .. } => "LEADER",
+        Entity::Annotation { kind, .. } => kind,
+        Entity::Face { .. } => "3DFACE",
+        Entity::Wipeout { .. } => "WIPEOUT",
+        Entity::Image { .. } => "IMAGE",
+        Entity::Viewport { .. } => "VIEWPORT",
+        Entity::Ray { .. } => "RAY",
     };
     let source = SourceRef {
         kind: "dxf-entity".into(),
@@ -783,6 +789,11 @@ fn read_entity(document: &DxfDocument, index: usize, entity: &Entity, outline: &
             "SOLID fills are not outlines: draw their boundary as a polyline",
             false,
         ),
+        Entity::Face { .. } => ignore(
+            outline,
+            "3DFACE surfaces are not outlines: draw their boundary as a polyline",
+            false,
+        ),
         Entity::Hatch { .. } => ignore(
             outline,
             "hatch fills are not used: the outline comes from boundary entities",
@@ -792,6 +803,11 @@ fn read_entity(document: &DxfDocument, index: usize, entity: &Entity, outline: &
         | Entity::MText { .. }
         | Entity::Dimension { .. }
         | Entity::Leader { .. }
+        | Entity::Annotation { .. }
+        | Entity::Wipeout { .. }
+        | Entity::Image { .. }
+        | Entity::Viewport { .. }
+        | Entity::Ray { .. }
         | Entity::Point { .. } => ignore(outline, "an annotation, not an outline", true),
     }
 }

@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1200pt" height="927.27273pt" viewBox="0 0 1200 927.27273" data-source-format="dxf" data-source-page="1" font-family="sans-serif, Arial, &apos;Hiragino Sans&apos;" font-size="38.18182">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200pt" height="927.27273pt" viewBox="0 0 1200 927.27273" data-source-format="dxf" data-source-page="1" font-family="sans-serif, Arial, &apos;Hiragino Sans&apos;" font-size="34.28136">
   <title>CAD Drawing</title>
   <metadata id="docsvg-metadata">{"page":1,"nodes":4,"warnings":[]}</metadata>
   <rect width="1200" height="927.27273" fill="#FFFFFF" data-role="page-background"/>
+  <g id="layer-WALLS" data-semantic-role="cad:layer:WALLS">
+    <path d="M54.54545 872.72727h1090.9091" fill="none" stroke="#000000" stroke-width="0.64935" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1145.45455 872.72727V54.54545" fill="none" stroke="#000000" stroke-width="0.64935" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1145.45455 54.54545H54.54545" fill="none" stroke="#000000" stroke-width="0.64935" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M54.54545 54.54545v818.18182" fill="none" stroke="#000000" stroke-width="0.64935" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M463.63636 872.72727V54.54545" fill="none" stroke="#000000" stroke-width="0.64935" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
   <g id="layer-DOORS" data-semantic-role="cad:layer:DOORS">
-    <path d="M463.63636 654.54545l109.09091-109.0909" fill="none" stroke="#ff0000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M572.72727 654.54545a109.09091 109.09091 0 0 0-109.09091-109.0909" fill="none" stroke="#ff0000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M463.63636 654.54545l109.09091-109.0909" fill="none" stroke="#ff0000" stroke-width="0.64935" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M572.72727 654.54545a109.09091 109.09091 0 0 0-109.09091-109.0909" fill="none" stroke="#ff0000" stroke-width="0.64935" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g id="layer-FURNITURE" data-semantic-role="cad:layer:FURNITURE">
-    <path d="M695.45455 463.63636a122.72727 122.72727 0 1 0 245.45454 0 122.72727 122.72727 0 1 0-245.45454 0Z" fill="none" stroke="#00ff00" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M940.90909 463.63636a122.72727 122.72727 0 0 0-245.45454 0 122.72727 122.72727 0 0 0 245.45454 0Z" fill="none" stroke="#00ff00" stroke-width="0.64935" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g id="layer-TEXT" data-semantic-role="cad:layer:TEXT">
-    <text x="190.90909" y="436.36364"><tspan fill="#00ffff">CONFERENCE ROOM</tspan></text>
-    <text x="681.81818" y="190.90909"><tspan fill="#00ffff">OFFICE 101</tspan></text>
-  </g>
-  <g id="layer-WALLS" data-semantic-role="cad:layer:WALLS">
-    <path d="M54.54545 872.72727h1090.9091" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M1145.45455 872.72727V54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M1145.45455 54.54545H54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M54.54545 54.54545v818.18182" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M463.63636 872.72727V54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="81.81818" y="436.36364"><tspan textLength="360" lengthAdjust="spacingAndGlyphs" fill="#00ffff">CONFERENCE ROOM</tspan></text>
+    <text x="681.81818" y="190.90909"><tspan textLength="208.63636" lengthAdjust="spacingAndGlyphs" fill="#00ffff">OFFICE 101</tspan></text>
   </g>
 </svg>
