@@ -229,7 +229,7 @@ impl Frame {
                 _ => Some((twips("h"), false)),
             },
             horizontal: value("hAnchor").unwrap_or("text").into(),
-            vertical: value("vAnchor").unwrap_or("text").into(),
+            vertical: value("vAnchor").unwrap_or("margin").into(),
             horizontal_align: value("xAlign").map(str::to_owned),
             vertical_align: value("yAlign")
                 .filter(|value| *value != "inline")
@@ -253,7 +253,12 @@ impl Frame {
             && value("wrap").is_none()
             && matches!(frame.horizontal_align.as_deref(), None | Some("left"))
             && frame.vertical_align.is_none();
-        (!names_nothing).then_some(frame)
+        // How Word writes that a paragraph is not in the frame of its style.
+        let cancels = value("w") == Some("0")
+            && value("hRule") == Some("auto")
+            && value("wrap") == Some("auto")
+            && (value("yAlign") == Some("inline") || frame.y == 0.0);
+        (!names_nothing && !cancels).then_some(frame)
     }
 }
 

@@ -2999,3 +2999,149 @@ fn a_chinese_font_that_windows_has_no_more_is_as_high_as_what_word_shows_for_it(
     let other = r#"<w:font w:name="仿宋_GB2312"><w:altName w:val="仿宋"/></w:font>"#;
     assert!(close(gap(other), 13.0), "{}", gap(other));
 }
+
+#[test]
+fn a_floating_table_without_a_vertical_anchor_stands_at_the_margin() {
+    let table = r#"<w:tbl><w:tblPr><w:tblpPr w:horzAnchor="margin" w:tblpY="2000"/><w:tblW w:w="2000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+    let place = |lines: usize| {
+        let body = paragraph("line").repeat(lines) + table + &paragraph("after");
+        position_of(&arial_pages(&body, &[])[0], "cell")
+    };
+    // 100 points below the margin, whatever stands before the table.
+    assert!(place(1) > 150.0, "{}", place(1));
+    assert!(close(place(1), place(3)));
+}
+
+#[test]
+fn a_paragraph_can_leave_the_frame_of_its_style() {
+    let framed = r#"<w:style w:type="paragraph" w:styleId="Framed"><w:name w:val="Framed"/><w:pPr><w:framePr w:w="3000" w:h="400" w:wrap="auto" w:vAnchor="page" w:hAnchor="page" w:x="2000" w:y="4000"/></w:pPr></w:style>"#;
+    let styles = arial("<w:pPrDefault/>", framed);
+    let place = |more: &str| {
+        let body = formatted(&format!(r#"<w:pStyle w:val="Framed"/>{more}"#), "text");
+        position(
+            &pages_with(&body, "", &[("word/styles.xml", styles.as_bytes())])[0],
+            "text",
+        )
+    };
+    let (x, y) = place("");
+    assert!(close(x, 100.0) && y > 200.0, "{x} {y}");
+    let (x, y) = place(
+        r#"<w:framePr w:w="0" w:hRule="auto" w:wrap="auto" w:vAnchor="margin" w:hAnchor="text" w:xAlign="left" w:yAlign="inline"/>"#,
+    );
+    assert!(close(x, 50.0) && y < 65.0, "{x} {y}");
+}
+
+#[test]
+fn text_goes_round_an_object_that_hangs_on_a_later_paragraph() {
+    let picture = |from: &str| {
+        format!(
+            r#"<w:p><w:r><w:drawing><wp:anchor simplePos="0" behindDoc="0"><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="{from}"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="508000"/><wp:wrapTopAndBottom/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r><w:r><w:t>anchor</w:t></w:r></w:p>"#
+        )
+    };
+    let places = |from: &str| {
+        let body = paragraph("first") + &paragraph("second") + &picture(from);
+        let svg = arial_pages(&body, &[("word/media/image1.png", &png())]).remove(0);
+        ["first", "second", "anchor"].map(|text| position_of(&svg, text))
+    };
+    let [first, second, anchor] = places("paragraph");
+    // The picture is 40 points high and stands at the top of the page.
+    let [moved, second_moved, anchor_moved] = places("margin");
+    assert!(close(moved, first + 40.0), "{first} {moved}");
+    assert!(close(second_moved, second + 40.0));
+    assert!(close(anchor_moved, anchor), "{anchor} {anchor_moved}");
+}
+
+#[test]
+fn a_picture_wider_than_its_room_starts_at_the_left() {
+    let left = |width: u32| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline><wp:extent cx="{}" cy="254000"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#,
+            width * 12_700
+        );
+        let svg = pages_with(&body, "", &[("word/media/image1.png", &png())]).remove(0);
+        let at = svg.find("<image ").unwrap();
+        attribute(&svg[at..], "x").unwrap().parse::<f64>().unwrap()
+    };
+    // The text is 300 points wide.
+    assert!(close(left(200), 100.0), "{}", left(200));
+    assert!(close(left(340), 50.0), "{}", left(340));
+}
+
+#[test]
+fn a_word_that_finds_no_room_beside_an_object_goes_below_it() {
+    let place = |text: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:drawing><wp:anchor simplePos="0" behindDoc="0"><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="2540000" cy="508000"/><wp:wrapSquare wrapText="bothSides"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        );
+        let svg = arial_pages(&body, &[("word/media/image1.png", &png())]).remove(0);
+        position(&svg, text)
+    };
+    // The picture is 200 points wide and 40 high.
+    let (x, y) = place("short");
+    assert!(close(x, 250.0) && y < 65.0, "{x} {y}");
+    let (x, y) = place(&"long".repeat(8));
+    assert!(close(x, 50.0) && y > 90.0, "{x} {y}");
+}
+
+#[test]
+fn proportional_digits_are_as_wide_as_they_look() {
+    let width = |more: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:highlight w:val="yellow"/>{more}</w:rPr><w:t>11</w:t></w:r></w:p>"#
+        );
+        let svg = arial_pages(&body, &[]).remove(0);
+        let at = svg.find(r##"fill="#FFFF00""##).expect(&svg);
+        let mark = &svg[svg[..at].rfind('<').unwrap()..];
+        attribute(mark, "width")
+            .or_else(|| {
+                let path = attribute(mark, "d")?;
+                let (_, rest) = path.split_once('h')?;
+                Some(rest.split('v').next()?.to_owned())
+            })
+            .unwrap()
+            .parse::<f64>()
+            .unwrap()
+    };
+    assert!(close(width(""), 10.0), "{}", width(""));
+    let narrow = width(r#"<w14:numSpacing w14:val="proportional"/>"#);
+    assert!((narrow - 7.07).abs() < 0.05, "{narrow}");
+    assert!(close(width(r#"<w14:numSpacing w14:val="tabular"/>"#), 10.0));
+}
+
+#[test]
+fn a_number_that_fits_nowhere_loses_its_sign_first() {
+    let table = r#"<w:tbl><w:tblPr><w:tblW w:w="440" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="440"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>-2.16</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let svg = arial_pages(table, &[]).remove(0);
+    // The cell is 22 points wide, and the number 22.79.
+    let (_, y) = position(&svg, "2.16");
+    assert!(close(y, 59.4 + ARIAL_LINE), "{svg}");
+}
+
+#[test]
+fn shares_that_add_up_to_less_than_a_table_divide_it() {
+    let cell = |text: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="50" w:type="pct"/></w:tcPr>{}</w:tc>"#,
+            paragraph(text)
+        )
+    };
+    let body = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl><w:p/>"#,
+        cell("a"),
+        cell(&"word".repeat(4))
+    );
+    let svg = arial_pages(&body, &[]).remove(0);
+    let (left, _) = position(&svg, "a");
+    let (right, _) = position(&svg, &"word".repeat(4));
+    assert!((right - left - 150.0).abs() < 7.0, "{left} {right}");
+}
+
+#[test]
+fn a_shape_is_as_large_as_its_frame() {
+    let body = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5080000" cy="127000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="123456"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
+    let svg = pages(body).remove(0);
+    let at = svg.find(r##"fill="#123456""##).expect(&svg);
+    let shape = &svg[svg[..at].rfind('<').unwrap()..];
+    let path = attribute(shape, "d").expect(&svg);
+    assert!(path.contains("h100v50"), "{path}");
+}

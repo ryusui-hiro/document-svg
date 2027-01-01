@@ -378,7 +378,14 @@ impl Glyphs {
                         None => (line(end, LineEnd::Paragraph), end),
                     };
                 }
-                let (end, next) = chance.unwrap_or((index, index));
+                // A number that fits nowhere loses its sign first.
+                let (end, next) = chance.unwrap_or_else(|| {
+                    let end = (from + 1..index)
+                        .rev()
+                        .find(|&end| self.list[end - 1].character == '-')
+                        .unwrap_or(index);
+                    (end, end)
+                });
                 return (line(end, LineEnd::Full), next);
             }
             cursor += seam + glyph.width;
@@ -423,6 +430,20 @@ impl Glyphs {
                         || (character.is_numeric()
                             && index > from + 1
                             && !is_space(self.list[index - 2].character)))))
+    }
+
+    /// The width of the piece from `from` that no line may end in.
+    pub(super) fn word_from(&self, from: usize) -> f64 {
+        let count = (from..self.list.len())
+            .take_while(|&index| {
+                let character = self.list[index].character;
+                break_of(character).is_none()
+                    && !is_tab(character)
+                    && !is_space(character)
+                    && (index == from || !self.may_break(from, index))
+            })
+            .count();
+        self.width(from..from + count)
     }
 
     /// The width of the longest piece that no line may end in, with `first`
@@ -1093,6 +1114,19 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             })
             .collect::<Vec<_>>();
         let (before, after) = box_edges(&runs);
+        // A line that is wider than its room, as with a large picture, starts
+        // at the left all the same.
+        if let Some(start) = place.start.filter(|_| share > 0.0)
+            && runs.iter().any(|run| run.object.is_some())
+            && place.x + ends - share * (before + runs_width(&runs) + after) < start
+        {
+            return split_at_objects(LineSegment {
+                x: start + before,
+                anchor: TextAnchor::Start,
+                runs,
+                leader: None,
+            });
+        }
         return split_at_objects(LineSegment {
             x: place.x + between_edges(place.anchor, before, after) + ends,
             anchor: place.anchor,
@@ -1491,6 +1525,8 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         && segment.runs.iter().any(|run| {
             run.measure().is_spaced()
             || run.look.half_spaces
+            || (run.look.proportional_digits == Some(true)
+                && run.text.contains(|character: char| character.is_ascii_digit()))
             || run.grid_space != (0.0, 0.0)
             || run.compressed
             || run.squeeze != 0.0

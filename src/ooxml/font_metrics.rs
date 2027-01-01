@@ -570,6 +570,28 @@ impl FontMetrics {
         }
     }
 
+    /// The width of a digit where a document asks for digits that are as wide
+    /// as they look (`<w14:numSpacing>`), if that differs. Only those of Times
+    /// New Roman are known, from a PDF file that Word wrote.
+    pub(crate) fn proportional_digit(self, character: char) -> Option<f64> {
+        let Some(Metrics::Known(family)) = self.latin else {
+            return None;
+        };
+        let serif = metrics("Times New Roman");
+        let same = matches!(serif, Some(Metrics::Known(known)) if std::ptr::eq(known, family));
+        if !same || self.bold || self.italic {
+            return None;
+        }
+        let units = match character {
+            '0' => 1_067,
+            '1' => 724,
+            '3' | '7' => 939,
+            '5' => 981,
+            _ => return None,
+        };
+        Some(f64::from(units) / 2_048.0)
+    }
+
     /// The width of `text` at a font size of 1.
     pub(crate) fn width(self, text: &str) -> f64 {
         text.chars().map(|character| self.advance(character)).sum()
