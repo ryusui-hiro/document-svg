@@ -26,7 +26,7 @@ fn pages_with(body: &str, section: &str, extra: &[(&str, &[u8])]) -> Vec<String>
         let part = name.trim_start_matches("word/").trim_end_matches(".xml");
         if matches!(
             part,
-            "settings" | "numbering" | "header" | "footnotes" | "fontTable"
+            "settings" | "numbering" | "header" | "footer" | "footnotes" | "fontTable"
         ) {
             relationships += &format!(
                 r#"<Relationship Id="{part}" Type="{office}/{part}" Target="{part}.xml"/>"#
@@ -2313,4 +2313,68 @@ fn a_cell_leaves_out_the_space_after_its_last_paragraph_beside_its_style() {
     };
     let (plain, left_out) = (step(""), step("<w:contextualSpacing/>"));
     assert!(close(plain - left_out, 10.0), "{plain} {left_out}");
+}
+
+#[test]
+fn the_edge_of_a_box_takes_room_before_a_space_too() {
+    // Each box is 4 points wider than its text, and a space follows it.
+    let boxed = r#"<w:r><w:rPr><w:bdr w:val="single" w:sz="16" w:space="0"/></w:rPr><w:t>boxed</w:t></w:r><w:r><w:t xml:space="preserve"> text </w:t></w:r>"#;
+    let wraps = |runs: &str, right: u32| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:ind w:right="{right}"/></w:pPr>{}<w:r><w:t>end</w:t></w:r></w:p>"#,
+            runs.repeat(4)
+        );
+        arial_pages(&body, &[])[0].contains(">end<")
+    };
+    let plain = boxed.replace(r#"<w:bdr w:val="single" w:sz="16" w:space="0"/>"#, "");
+    // The text is 212 points wide, and 16 more with its boxes.
+    let right = (300 - 224) * 20;
+    assert!(!wraps(&plain, right) && wraps(boxed, right));
+}
+
+#[test]
+fn a_table_in_a_footer_starts_below_the_frame_before_it() {
+    let frame = r#"<w:p><w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/></w:pPr></w:p>"#;
+    let wide = cell("", &paragraph("right")).replace("2000", "4000");
+    let row = format!("<w:tr>{}{wide}</w:tr>", cell("", &paragraph("foot")));
+    let table = two_columns("", &row)
+        .replace(r#"w:w="5000""#, r#"w:w="6000""#)
+        .replace(r#"w:w="3000""#, r#"w:w="4000""#);
+    let lines = |before: &str| {
+        let footer = format!(r#"<w:ftr xmlns:w="w">{before}{table}<w:p/></w:ftr>"#);
+        let styles = arial("<w:pPrDefault/>", "");
+        let pages = pages_with(
+            &filled(20),
+            r#"<w:footerReference w:type="default" r:id="footer"/><w:pgMar w:top="1000" w:right="1000" w:bottom="200" w:left="1000" w:header="200" w:footer="1000"/>"#,
+            &[
+                ("word/styles.xml", styles.as_bytes()),
+                ("word/footer.xml", footer.as_bytes()),
+            ],
+        );
+        pages[0].matches(">fill ").count()
+    };
+    // The frame is a line high, which the body goes without.
+    assert_eq!(lines("") - lines(frame), 1);
+}
+
+#[test]
+fn letters_are_kerned_where_word_split_a_run_for_itself() {
+    let run = |more: &str, text: &str| {
+        format!(r#"<w:r><w:rPr><w:kern w:val="2"/>{more}</w:rPr><w:t>{text}</w:t></w:r>"#)
+    };
+    let width = |runs: &str| {
+        let body = format!(
+            r#"<w:p>{runs}<w:r><w:drawing><wp:inline><wp:extent cx="127000" cy="127000"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        );
+        let svg = arial_pages(&body, &[("word/media/image1.png", &png())]).remove(0);
+        let image = &svg[svg.find("<image ").unwrap()..];
+        attribute(image, "x").unwrap().parse::<f64>().unwrap() - 50.0
+    };
+    let whole = width(&run("", "AVA"));
+    // Arial sets A and V closer, by 0.074 of the size.
+    assert!(close(whole, 20.01 - 1.48), "{whole}");
+    assert!(close(width(&(run("", "AV") + &run("", "A"))), whole));
+    // Another colour makes it another run.
+    let apart = width(&(run("", "AV") + &run(r#"<w:color w:val="FF0000"/>"#, "A")));
+    assert!(close(apart, 20.01 - 0.74), "{apart}");
 }
