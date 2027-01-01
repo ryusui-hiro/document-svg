@@ -4056,6 +4056,8 @@ impl Layout<'_> {
         for source in runs {
             let mut source = source.clone();
             if source.text.contains(STYLE_FIELD_START) {
+                // A condition can be about the number of the page.
+                source.text = self.page_numbers(&source.text, &mut ahead);
                 source.text = self.style_texts.fill(&source.text);
             }
             if source
