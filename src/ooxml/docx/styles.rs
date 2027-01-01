@@ -1258,8 +1258,17 @@ impl Numbering {
                         }
                         b"rFonts" => {
                             if let Some((_, level)) = level.as_mut() {
-                                level.font = attribute(&start, b"ascii")
-                                    .or_else(|| attribute(&start, b"hAnsi"));
+                                let fonts = [b"ascii".as_slice(), b"hAnsi".as_slice()]
+                                    .map(|name| attribute(&start, name));
+                                let [ascii, beyond] = fonts;
+                                // A bullet like “·” is no letter of ASCII.
+                                let is_beyond =
+                                    |character| ('\u{a1}'..='\u{ff}').contains(&character);
+                                level.font = if level.text.chars().any(is_beyond) {
+                                    beyond.or(ascii)
+                                } else {
+                                    ascii.or(beyond)
+                                };
                             }
                         }
                         b"lvlJc" => {

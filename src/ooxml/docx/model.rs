@@ -314,7 +314,7 @@ pub(super) struct Paragraph {
     pub(super) joined: (bool, bool),
     /// The line to the joined paragraph above, which is that one's, with the
     /// space below it, and the space above the line to the one below.
-    pub(super) between: (Option<(BorderLine, f64)>, f64),
+    pub(super) between: Between,
     /// The formatting of the paragraph mark, which an empty line is as tall
     /// as.
     pub(super) mark: Run,
@@ -330,6 +330,10 @@ pub(super) struct Paragraph {
     /// The paragraph holds a section's properties.
     pub(super) ends_section: bool,
 }
+
+/// The line between two paragraphs in one box and its distance from the text,
+/// and the room below the first of them.
+pub(super) type Between = (Option<(BorderLine, f64)>, f64);
 
 /// Why there is no line break between a paragraph and the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

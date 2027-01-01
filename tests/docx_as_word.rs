@@ -3399,3 +3399,64 @@ fn a_table_that_is_a_share_of_an_unsized_cell_keeps_its_picture_whole() {
     assert!(!cut(r#"<w:tblW w:w="2000" w:type="pct"/>"#));
     assert!(cut(r#"<w:tblW w:w="700" w:type="dxa"/>"#));
 }
+
+#[test]
+fn a_bracket_that_ends_a_distributed_line_gives_its_empty_half() {
+    // Six characters of ten points in 55.
+    let narrow = r#"<w:ind w:right="4890"/><w:jc w:val="distribute"/>"#;
+    let text = "年月（年月）";
+    assert_eq!(mincho_lines(15, COMPRESSED, "", narrow, text), [text]);
+    assert_eq!(mincho_lines(15, "", "", narrow, text).len(), 2);
+}
+
+#[test]
+fn an_empty_paragraph_at_the_end_goes_on_to_a_page_of_its_own() {
+    // The page has room for 17 lines.
+    let end = |lines: usize, empty: &str| {
+        let body = paragraph("line").repeat(lines) + empty;
+        arial_pages(&body, &[]).len()
+    };
+    assert_eq!(end(16, "<w:p/>"), 1);
+    assert_eq!(end(17, "<w:p/>"), 2);
+    // Only its mark needs the room, not what the spacing of its line adds.
+    let wide = r#"<w:p><w:pPr><w:spacing w:line="480" w:lineRule="auto"/></w:pPr></w:p>"#;
+    assert_eq!(end(16, wide), 1);
+}
+
+#[test]
+fn a_line_ends_between_hyphens() {
+    let text = format!("one {} two", "-".repeat(120));
+    let svg = arial_pages(&paragraph(&text), &[]).remove(0);
+    assert!(svg.contains(">one ---"), "{svg}");
+}
+
+#[test]
+fn a_table_that_moves_to_the_next_page_stands_below_a_picture_of_the_header() {
+    // The picture stands from 20 to 80 points down the page; the text starts
+    // at 50.
+    let shape = r#"<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" relativeHeight="1" behindDoc="0"><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>254000</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="762000"/><wp:wrapSquare wrapText="bothSides"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#;
+    let header = format!(
+        r#"<w:hdr xmlns:w="w" xmlns:wp="wp" xmlns:a="a" xmlns:wps="wps"><w:p>{shape}</w:p></w:hdr>"#
+    );
+    let row = |text: &str| {
+        format!(
+            r#"<w:tr><w:trPr><w:trHeight w:val="1000"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
+            paragraph(text)
+        )
+    };
+    let table = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>{}</w:tbl><w:p/>"#,
+        ["one", "two", "three", "four"].map(row).concat()
+    );
+    let styles = arial("<w:pPrDefault/>", "");
+    let pages = pages_with(
+        &table,
+        r#"<w:headerReference w:type="default" r:id="header"/>"#,
+        &[
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/header.xml", header.as_bytes()),
+        ],
+    );
+    let (first, next) = (position(&pages[0], "one").1, position(&pages[1], "four").1);
+    assert!(close(first, next) && first > 80.0, "{first} {next}");
+}

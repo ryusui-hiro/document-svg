@@ -443,7 +443,8 @@ impl Glyphs {
                     && (character.is_alphanumeric()
                         || matches!(character, '«' | '“' | '(' | '\u{a0}')))
                 || (before == '-'
-                    && (character.is_alphabetic()
+                    && (character == '-'
+                        || character.is_alphabetic()
                         || matches!(character, '«' | '“' | '(')
                         // Not the sign of a number.
                         || (character.is_numeric()

@@ -70,12 +70,12 @@ fn has_pictures(font: &str) -> bool {
 }
 
 /// The markers of this program, and the characters of symbol fonts.
-fn is_private(character: char) -> bool {
+pub(super) fn is_private(character: char) -> bool {
     ('\u{e000}'..='\u{f8ff}').contains(&character)
 }
 
 /// Symbol, Wingdings and their like, which draw pictures for characters.
-fn is_symbol_font(name: &str) -> bool {
+pub(super) fn is_symbol_font(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase();
     name == "symbol" || name == "webdings" || name.starts_with("wingdings")
 }
