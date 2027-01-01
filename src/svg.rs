@@ -1613,7 +1613,32 @@ pub(crate) fn convert(
 
     let doc = parse_svg_elements(svg_str)?;
     let mut page = Page::new(1, doc.width, doc.height, "SVG");
-    page.embedded_source = Some(svg_str.to_string());
+    // The page carries a copy of its source, so data that the SVG only hides
+    // (a long base64 text in its metadata, bytes behind a picture) must not
+    // come along with it.
+    page.embedded_source = match crate::picture_contents::clean_svg(&bytes, 1) {
+        Ok(None) => Some(svg_str.to_string()),
+        Ok(Some(cleaned)) => {
+            if cleaned.removed_bytes > 0 {
+                page.warn(format!(
+                    "{} byte(s) that are not part of the drawing (long data in the SVG's metadata, or after the end of its pictures) are left out of the copy of the source kept in the page",
+                    cleaned.removed_bytes
+                ));
+            }
+            for part in cleaned.removed_parts {
+                page.warn(format!(
+                    "{part} removed from the copy of the source kept in the page"
+                ));
+            }
+            String::from_utf8(cleaned.svg).ok()
+        }
+        Err(reason) => {
+            page.warn(format!(
+                "the source is not kept in the page, so a reverse conversion restores a picture: {reason}"
+            ));
+            None
+        }
+    };
     let user_to_page = root_view_box_transform(svg_str, doc.width, doc.height);
     page.source_space = Some(crate::ir::SourceSpace {
         name: "svg-user-space".into(),

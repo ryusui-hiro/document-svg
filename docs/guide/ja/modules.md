@@ -61,6 +61,7 @@ src/
 | パス | 役割 | 読み始める場所 |
 |---|---|---|
 | `src/ir.rs` | `Page`、`Node`、`Paint`、`Stroke` など、すべての読み込み処理が作るモデル | `pub struct Page` |
+| `src/picture_contents.rs` | 埋め込み画像がページに持ち込めるもの。描かれる部分だけを残し、画像の後ろのデータ、大きなメタデータ、SVG 画像の中のスクリプトを警告付きで除く | `clean` |
 | `src/svg.rs` | `write_page` と `SvgOptions`。SVG のテキストを書くのはここだけです | `pub fn write_page` |
 | `src/svg/` | SVG の読み戻し（`reader.rs`）、色と形状。`reverse` と `transform` が使います | `reader.rs` |
 | `src/svgz.rs` | gzip で圧縮した `.svgz` の読み書き | `encoder` |

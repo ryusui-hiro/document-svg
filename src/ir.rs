@@ -417,7 +417,8 @@ impl Page {
     /// a page size that is not a finite positive number, and paths whose
     /// data carries `inf` or `NaN`. Numeric fields are already written as
     /// finite numbers; path data is preformatted by each reader, so a
-    /// non-finite coordinate survives into it as text.
+    /// non-finite coordinate survives into it as text. Pictures lose what
+    /// is not part of the drawing on the way.
     pub(crate) fn drop_undrawable(&mut self) {
         let drawable = |length: f64| length.is_finite() && length > 0.0;
         if !(drawable(self.width) && drawable(self.height)) {
@@ -462,6 +463,7 @@ impl Page {
                 "{dropped} path(s) had non-finite coordinates and were omitted"
             ));
         }
+        crate::picture_contents::clean(self);
         shrink_svg_images(&mut self.nodes);
         drop_empty_images(&mut self.nodes);
         if let Some(source) = &self.embedded_source {

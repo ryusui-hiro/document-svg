@@ -61,6 +61,7 @@ src/
 | 路径 | 用途 | 从这里开始阅读 |
 |---|---|---|
 | `src/ir.rs` | `Page`、`Node`、`Paint`、`Stroke` 以及每个读取器构建的模型的其余部分 | `pub struct Page` |
+| `src/picture_contents.rs` | 嵌入图片可以带进页面的内容：只保留会画出来的部分，去掉图片之后的数据、很大的元数据和 SVG 图片里的脚本，并给出警告 | `clean` |
 | `src/svg.rs` | `write_page` 和 `SvgOptions`：唯一写出 SVG 文本的地方 | `pub fn write_page` |
 | `src/svg/` | 读回 SVG（`reader.rs`）、颜色和几何，供 `reverse` 和 `transform` 使用 | `reader.rs` |
 | `src/svgz.rs` | gzip 压缩的 `.svgz` 的读取和写出 | `encoder` |

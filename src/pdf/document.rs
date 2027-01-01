@@ -1,7 +1,7 @@
 //! Facts read from the document and its pages before drawing: inherited page
 //! boxes, `/UserUnit`, resources and the page matrix, the optional content
 //! groups the default configuration hides, geospatial viewports, and whether
-//! the file carries embedded files, signatures or an XFA form.
+//! the file carries embedded files, scripts, signatures or an XFA form.
 
 use std::collections::HashSet;
 
@@ -318,6 +318,48 @@ pub(super) fn has_catalog_embedded_file(document: &Document) -> bool {
         }
     }
     false
+}
+
+/// Whether opening the document in a viewer would run a script or start a
+/// program: document-level JavaScript, or an action on opening, closing,
+/// saving or printing. Going to a page on opening is not one of them. The
+/// actions are only recognised, never followed.
+pub(super) fn has_document_script(document: &Document) -> bool {
+    const LIMIT: usize = 64;
+    let runs = |object: &Object| {
+        let mut current = Some(object);
+        for _ in 0..LIMIT {
+            let Some(action) = current
+                .and_then(|object| document.dereference(object).ok())
+                .and_then(|(_, object)| object.as_dict().ok())
+            else {
+                return false;
+            };
+            if action
+                .get_deref(b"S", document)
+                .and_then(Object::as_name)
+                .is_ok_and(|kind| kind == b"JavaScript" || kind == b"Launch")
+            {
+                return true;
+            }
+            current = action.get(b"Next").ok();
+        }
+        false
+    };
+    let Ok(catalog) = document.catalog() else {
+        return false;
+    };
+    catalog.get(b"OpenAction").is_ok_and(runs)
+        || catalog
+            .get_deref(b"AA", document)
+            .and_then(Object::as_dict)
+            .is_ok_and(|actions| actions.iter().take(LIMIT).any(|(_, action)| runs(action)))
+        || catalog
+            .get_deref(b"Names", document)
+            .and_then(Object::as_dict)
+            .and_then(|names| names.get_deref(b"JavaScript", document))
+            .and_then(Object::as_dict)
+            .is_ok_and(|tree| tree.has(b"Names") || tree.has(b"Kids"))
 }
 
 /// Observe populated signature values, not the appearance of a seal. Only

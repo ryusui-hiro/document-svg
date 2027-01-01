@@ -740,7 +740,7 @@ fn embedded_source_too_long_for_one_attribute_is_left_out() {
     // 10,000,000 bytes once escaped, libxml2 refuses the attribute and rsvg
     // the whole page; each `"` here is escaped to six bytes.
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><!--{}--><rect width="5" height="5"/></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="5"/><text x="1" y="9">{}</text></svg>"#,
         "\"".repeat(1_700_000)
     );
     let (report, pages) = convert_svgs("long-source.svg", svg.as_bytes());
@@ -1185,4 +1185,319 @@ fn cbz_stops_at_the_total_of_the_images_it_has_read() {
             if message == "ZIP package expands beyond 1000 bytes in total at entry 3.png"),
         "{error}"
     );
+}
+
+// --- what a picture may bring along ------------------------------------------
+//
+// The hidden data here is made-up text. Nothing in these files can run.
+
+const HIDDEN: &[u8] = b"MZ harmless test data, not a program. ";
+
+fn red_png() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[200, 30, 30]).unwrap();
+    writer.finish().unwrap();
+    bytes
+}
+
+fn pptx_with_picture(name: &str, picture: &[u8]) -> Vec<u8> {
+    let relationships = format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/{name}"/></Relationships>"#
+    );
+    zip(&[
+        (
+            "ppt/presentation.xml",
+            br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>"#,
+        ),
+        (
+            "ppt/slides/slide1.xml",
+            br#"<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="r"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="2" name="Logo"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId1"/></p:blipFill><p:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="1270000" cy="635000"/></a:xfrm></p:spPr></p:pic></p:spTree></p:cSld></p:sld>"#,
+        ),
+        (
+            "ppt/slides/_rels/slide1.xml.rels",
+            relationships.as_bytes(),
+        ),
+        (&format!("ppt/media/{name}"), picture),
+    ])
+}
+
+/// The bytes of the only picture on the only page.
+fn picture_on(page: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    let start = page.find(";base64,").expect("no picture") + ";base64,".len();
+    let end = start + page[start..].find('"').unwrap();
+    base64::engine::general_purpose::STANDARD
+        .decode(&page[start..end])
+        .unwrap()
+}
+
+#[test]
+fn a_picture_keeps_its_drawing_and_leaves_hidden_data_behind() {
+    let png = red_png();
+    let (report, pages) = convert_svgs("plain.pptx", &pptx_with_picture("image1.png", &png));
+    assert!(
+        all_warnings(&report).is_empty(),
+        "{:?}",
+        all_warnings(&report)
+    );
+    assert_eq!(picture_on(&pages[0]), png);
+
+    let mut padded = png.clone();
+    padded.extend(HIDDEN.repeat(4_000));
+    let (report, pages) = convert_svgs("hidden.pptx", &pptx_with_picture("image1.png", &padded));
+    assert_eq!(picture_on(&pages[0]), png);
+    let warnings = all_warnings(&report);
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("not part of the drawing")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_file_under_a_picture_name_is_left_out_with_a_warning() {
+    let (report, pages) = convert_svgs(
+        "renamed.pptx",
+        &pptx_with_picture("image1.png", &HIDDEN.repeat(4_000)),
+    );
+    assert!(!pages[0].contains("<image"), "{}", pages[0]);
+    let warnings = all_warnings(&report);
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("not an image, though it is declared as image/png")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn an_svg_picture_of_a_slide_only_draws() {
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><metadata>{}</metadata><script>x()</script><rect width="10" height="10" fill="#c81e1e" onclick="x()"/><image href="https://example.invalid/a.png" width="1" height="1"/></svg>"##,
+        "QUJD".repeat(60_000)
+    );
+    let (report, pages) = convert_svgs(
+        "logo.pptx",
+        &pptx_with_picture("image1.svg", svg.as_bytes()),
+    );
+    let kept = String::from_utf8(picture_on(&pages[0])).unwrap();
+    assert!(
+        kept.contains(r##"<rect width="10" height="10" fill="#c81e1e"/>"##),
+        "{kept}"
+    );
+    for gone in ["script", "onclick", "example.invalid", "QUJDQUJD"] {
+        assert!(!kept.contains(gone), "{gone} is still there");
+    }
+    let warnings = all_warnings(&report);
+    for said in ["scripts and event handlers", "links and references"] {
+        assert!(
+            warnings.iter().any(|warning| warning.contains(said)),
+            "{said}: {warnings:?}"
+        );
+    }
+}
+
+#[test]
+fn the_source_kept_in_an_svg_page_leaves_long_metadata_out() {
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><metadata id="payload">{}</metadata><rect width="256" height="256" fill="#2060c0"/></svg>"##,
+        "QUJD".repeat(60_000)
+    );
+    let (report, pages) = convert_svgs("logo.svg", svg.as_bytes());
+    assert!(!pages[0].contains("QUJDQUJD"));
+    assert!(
+        pages[0].contains("content=\"") && pages[0].contains("#2060c0"),
+        "{}",
+        pages[0]
+    );
+    let warnings = all_warnings(&report);
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("240000 byte(s)")),
+        "{warnings:?}"
+    );
+
+    let small = svg.replace(&"QUJD".repeat(60_000), "an ordinary note");
+    let (report, pages) = convert_svgs("small.svg", small.as_bytes());
+    assert!(
+        all_warnings(&report).is_empty(),
+        "{:?}",
+        all_warnings(&report)
+    );
+    assert!(pages[0].contains("an ordinary note"));
+}
+
+/// An EMF of a red rectangle: header, solid brush, rectangle, end of file.
+fn rectangle_emf() -> Vec<u8> {
+    let words: [i32; 40] = [
+        1,
+        88,
+        0,
+        0,
+        200,
+        100,
+        0,
+        0,
+        5292,
+        2646,
+        0x464D_4520,
+        0x10000,
+        160,
+        5,
+        2,
+        0,
+        0,
+        0,
+        1024,
+        768,
+        270,
+        203,
+        39,
+        24,
+        1,
+        0,
+        0xFF,
+        0,
+        37,
+        12,
+        1,
+        43,
+        24,
+        10,
+        10,
+        190,
+        90,
+        14,
+        20,
+        0,
+    ];
+    let mut bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    bytes.extend(16i32.to_le_bytes());
+    bytes.extend(20i32.to_le_bytes());
+    bytes
+}
+
+fn visio_with_picture(emf: &[u8]) -> Vec<u8> {
+    zip(&[
+        (
+            "_rels/.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/document" Target="visio/document.xml"/></Relationships>"#,
+        ),
+        (
+            "visio/document.xml",
+            br#"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"#,
+        ),
+        (
+            "visio/_rels/document.xml.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="http://schemas.microsoft.com/visio/2010/relationships/pages" Target="pages/pages.xml"/></Relationships>"#,
+        ),
+        (
+            "visio/pages/pages.xml",
+            br#"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Page-1"><PageSheet><Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"#,
+        ),
+        (
+            "visio/pages/_rels/pages.xml.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/page" Target="page1.xml"/></Relationships>"#,
+        ),
+        (
+            "visio/pages/page1.xml",
+            br#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Shapes><Shape ID="1" Type="Foreign"><Cell N="PinX" V="2"/><Cell N="PinY" V="9"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="LocPinX" V="1"/><Cell N="LocPinY" V="0.5"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="rId7"/></ForeignData></Shape></Shapes></PageContents>"#,
+        ),
+        (
+            "visio/pages/_rels/page1.xml.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.emf"/></Relationships>"#,
+        ),
+        ("visio/media/image1.emf", emf),
+    ])
+}
+
+#[test]
+fn a_damaged_metafile_in_a_visio_drawing_is_a_warning() {
+    let good = rectangle_emf();
+    let (_, pages) = convert_svgs("good.vsdx", &visio_with_picture(&good));
+    assert!(
+        pages[0].contains("data:image/svg+xml;base64,"),
+        "{}",
+        pages[0]
+    );
+    // One damaged word at a time: the reader of metafiles gives up on some
+    // of them with a panic, which must stay with the picture.
+    let mut refused = 0;
+    for offset in (0..good.len()).step_by(4) {
+        for value in [u32::MAX, 0x7FFF_FFFF, 0] {
+            let mut damaged = good.clone();
+            damaged[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            let report = expect_page("damaged.vsdx", &visio_with_picture(&damaged));
+            refused += usize::from(!all_warnings(&report).is_empty());
+        }
+    }
+    assert!(refused > 0);
+}
+
+#[test]
+fn macros_and_controls_of_an_office_file_are_named() {
+    let plain = docx_body("<w:p><w:r><w:t>Hello</w:t></w:r></w:p>");
+    let report = expect_page("plain.docx", &plain);
+    assert!(
+        all_warnings(&report).is_empty(),
+        "{:?}",
+        all_warnings(&report)
+    );
+
+    let mut writer = zip::ZipWriter::new_append(Cursor::new(plain)).unwrap();
+    for name in ["word/vbaProject.bin", "word/activeX/activeX1.xml"] {
+        writer
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(HIDDEN).unwrap();
+    }
+    let bytes = writer.finish().unwrap().into_inner();
+    let warnings = all_warnings(&expect_page("macros.docm", &bytes));
+    for said in ["contains macros", "ActiveX controls"] {
+        assert!(
+            warnings.iter().any(|warning| warning.contains(said)),
+            "{said}: {warnings:?}"
+        );
+    }
+}
+
+fn pdf_with_catalog(entries: &str) -> Vec<u8> {
+    format!(
+        "%PDF-1.7\n1 0 obj\n<</Type/Catalog/Pages 2 0 R{entries}>>\nendobj\n2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>\nendobj\n4 0 obj\n<</S/JavaScript/JS(app.beep\\(0\\))>>\nendobj\ntrailer\n<</Size 5/Root 1 0 R>>\n%%EOF\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn a_pdf_that_would_run_a_script_when_opened_says_so() {
+    let says = |entries: &str| {
+        all_warnings(&expect_page("open.pdf", &pdf_with_catalog(entries)))
+            .iter()
+            .any(|warning| warning.contains("script or an action"))
+    };
+    for entries in [
+        "/OpenAction 4 0 R",
+        "/OpenAction<</S/GoTo/D[3 0 R/Fit]/Next 4 0 R>>",
+        "/OpenAction<</S/Launch/F(a.txt)>>",
+        "/AA<</WC 4 0 R>>",
+        "/Names<</JavaScript<</Names[(a)4 0 R]>>>>",
+    ] {
+        assert!(says(entries), "{entries}");
+    }
+    for entries in [
+        "",
+        "/OpenAction[3 0 R/Fit]",
+        "/OpenAction<</S/GoTo/D[3 0 R/Fit]>>",
+    ] {
+        assert!(!says(entries), "{entries}");
+    }
 }

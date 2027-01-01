@@ -246,6 +246,7 @@ fn validate_svg_href(value: &str, depth: usize) -> Result<()> {
         || lower.starts_with("data:image/jpeg;")
         || lower.starts_with("data:image/gif;")
         || lower.starts_with("data:image/webp;")
+        || lower.starts_with("data:image/bmp;")
     {
         return Ok(());
     }
@@ -281,11 +282,11 @@ fn validate_svg_href(value: &str, depth: usize) -> Result<()> {
 /// accessibility and application data, never style, paint or links. Only
 /// the attribute name decides, so `style`, presentation attributes and
 /// `href` stay checked.
-fn is_inert_text_attribute(key: &str) -> bool {
+pub(crate) fn is_inert_text_attribute(key: &str) -> bool {
     key == "content" || key.starts_with("aria-") || key.starts_with("data-")
 }
 
-fn validate_css_references(value: &str) -> Result<()> {
+pub(crate) fn validate_css_references(value: &str) -> Result<()> {
     let lower = value.to_ascii_lowercase();
     if lower.contains('\\') || lower.contains("/*") {
         return Err(Error::InvalidInput(

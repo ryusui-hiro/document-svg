@@ -175,6 +175,34 @@ impl<R: Read + Seek> ZipPackage<R> {
             .collect()
     }
 
+    /// What the package holds that Office could run. It is never read here,
+    /// so it cannot reach the output; saying so tells a reader of the page
+    /// what the original file would bring along. Only names are looked at.
+    pub fn active_content_warnings(&self) -> Vec<String> {
+        let names = self
+            .entries()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| entry.name.to_ascii_lowercase())
+            .collect::<Vec<_>>();
+        let mut warnings = Vec::new();
+        if names
+            .iter()
+            .any(|name| name.ends_with("vbaproject.bin") || name.contains("/macrosheets/"))
+        {
+            warnings.push(
+                "the document contains macros; they were not run and are not in the output".into(),
+            );
+        }
+        if names.iter().any(|name| name.contains("/activex/")) {
+            warnings.push(
+                "the document contains ActiveX controls; they were not run and are not in the output"
+                    .into(),
+            );
+        }
+        warnings
+    }
+
     /// Refuse the package if its central directory declares an entry larger
     /// than the entry limit, or entries that together pass the expanded
     /// total, whether or not those entries will be read.

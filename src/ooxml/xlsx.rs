@@ -151,7 +151,10 @@ pub(crate) fn convert(
     let file_name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned());
-    convert_package(package, file_name, options, sink)
+    let active = package.active_content_warnings();
+    let mut warnings = convert_package(package, file_name, options, sink)?;
+    warnings.extend(active);
+    Ok(warnings)
 }
 
 pub(crate) fn convert_bytes(
@@ -160,7 +163,10 @@ pub(crate) fn convert_bytes(
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
     let package = ZipPackage::from_bytes(bytes, options.max_zip_entry_bytes)?;
-    convert_package(package, None, options, sink)
+    let active = package.active_content_warnings();
+    let mut warnings = convert_package(package, None, options, sink)?;
+    warnings.extend(active);
+    Ok(warnings)
 }
 
 fn convert_package<R: Read + Seek>(

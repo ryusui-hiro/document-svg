@@ -41,9 +41,9 @@ use blend::isolate_blended_page_content;
 use codec::{InlineImageSpec, ccitt_spec_from_stream};
 use content::{decode_ascii_hex, is_pdf_delimiter, page_content_with_limit};
 use document::{
-    has_catalog_embedded_file, has_geospatial_viewport, has_signature_data, has_xfa_form,
-    hidden_optional_content_groups, inherited_page_array, inherited_page_number, page_matrix,
-    page_resource_dicts, page_user_unit, visible_page_box,
+    has_catalog_embedded_file, has_document_script, has_geospatial_viewport, has_signature_data,
+    has_xfa_form, hidden_optional_content_groups, inherited_page_array, inherited_page_number,
+    page_matrix, page_resource_dicts, page_user_unit, visible_page_box,
 };
 use font::{FontDecoder, build_font_decoders};
 #[cfg(test)]
@@ -167,6 +167,11 @@ pub(crate) fn convert_bytes(
     if has_catalog_embedded_file(&document) {
         warnings.push(
             "PDF contains one or more embedded files. Their contents are not converted or included in page text.".into(),
+        );
+    }
+    if has_document_script(&document) {
+        warnings.push(
+            "PDF contains a script or an action that starts a program when it is opened. It was not run and is not in the output.".into(),
         );
     }
     if has_signature_data(&document) {
