@@ -1361,7 +1361,12 @@ pub(super) fn squeeze_into(segments: &mut [LineSegment], room: f64) {
 /// Makes a line end at `end`, as `w:jc="both"` does: the spaces share the
 /// difference and, in a line of Japanese, the gaps after its characters too.
 /// The last line of a paragraph is only ever made shorter.
-pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeezes: bool) {
+pub(super) fn justify(
+    segments: &mut [LineSegment],
+    (end, backwards): (f64, bool),
+    last: bool,
+    squeezes: bool,
+) {
     let after_tab = segments.len() > 1;
     let Some(segment) = segments.last_mut() else {
         return;
@@ -1371,8 +1376,9 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     }
     let room = match segment.anchor {
         TextAnchor::Start => end - segment.x,
-        // Right-to-left text starts at the right.
-        TextAnchor::End if !after_tab => segment.x - end,
+        // Right-to-left text starts at the right. Any other that ends at a
+        // place stands at a tab stop.
+        TextAnchor::End if !after_tab && backwards => segment.x - end,
         _ => return,
     };
     let missing = room - runs_width(&segment.runs) - box_edges(&segment.runs).1;

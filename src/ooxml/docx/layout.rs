@@ -2804,7 +2804,7 @@ impl Layout<'_> {
                     };
                     justify(
                         &mut segments,
-                        if backwards { left } else { left + width },
+                        (if backwards { left } else { left + width }, backwards),
                         last,
                         self.settings.compressed_punctuation,
                     );
@@ -2812,7 +2812,7 @@ impl Layout<'_> {
                 Some(Justified::All) if !backwards => distribute(&mut segments, room),
                 None if self.settings.compresses_spaces() => {
                     let end = if backwards { left } else { left + width };
-                    justify(&mut segments, end, true, false);
+                    justify(&mut segments, (end, backwards), true, false);
                 }
                 _ => {}
             }
@@ -3553,8 +3553,10 @@ impl Layout<'_> {
             };
         let x = place(&anchor.horizontal, horizontal, width, even);
         let mut y = place(&anchor.vertical, vertical, height, false);
-        // Word keeps what hangs on a paragraph on the page.
+        // Word keeps what hangs on a paragraph on the page, unless it lies
+        // over or under the text.
         if !boxed
+            && anchor.wrap != Wrap::None
             && matches!(anchor.vertical.relative.as_str(), "paragraph" | "line" | "")
             && y + height > setup.height
         {
