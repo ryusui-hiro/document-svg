@@ -1,6 +1,8 @@
 //! VML, the drawings of Word 2007 and before (`w:pict`, `w:object`), put
 //! into the DrawingML that Word writes for the same shape today.
 
+mod outline;
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -318,7 +320,24 @@ impl ShapeTypes {
             r#"<p:sp><p:nvSpPr><p:cNvPr id="1" name="{name}"/></p:nvSpPr><p:spPr>{transform}{geometry}{fill}{outline}{}</p:spPr>"#,
             shadow(shape)
         );
-        write_text(shape, &style, place, unit, xml);
+        // The place of the text in the shape.
+        let margins = kind
+            .filter(|_| unit > 1.0 && geometry.starts_with("<a:custGeom>"))
+            .and_then(|kind| {
+                let size = shape
+                    .attribute("coordsize")
+                    .or_else(|| kind.attribute("coordsize"));
+                outline::text_margins(shape, kind, pair(size)?)
+            })
+            .map_or([0.0; 4], |[left, top, right, bottom]| {
+                [
+                    left * place.width,
+                    top * place.height,
+                    right * place.width,
+                    bottom * place.height,
+                ]
+            });
+        write_text(shape, &style, place, (unit, margins), xml);
         xml.push_str("</p:sp>");
     }
 
@@ -372,6 +391,26 @@ impl ShapeTypes {
             }
             _ => {}
         }
+        // What a file draws itself, or by the formulas of its type.
+        let own = shape.attribute("path");
+        let plain =
+            number.is_some_and(|number| matches!(number, 1 | 20 | 32..=40 | 75 | 136..=175 | 202));
+        let typed = kind.and_then(|kind| kind.attribute("path"));
+        if let Some(path) = own.or(typed.filter(|_| !plain)) {
+            let given = |name: &str| {
+                pair(
+                    shape
+                        .attribute(name)
+                        .or_else(|| kind.and_then(|kind| kind.attribute(name))),
+                )
+            };
+            let size = given("coordsize").unwrap_or((1_000.0, 1_000.0));
+            let origin = given("coordorigin").unwrap_or((0.0, 0.0));
+            let values = outline::Values::of(shape, kind, size);
+            if let Some(paths) = outline::geometry(path, &values, origin, size) {
+                return format!("<a:custGeom><a:pathLst>{paths}</a:pathLst></a:custGeom>");
+            }
+        }
         if let Some(name) = number.and_then(|number| {
             PRESETS
                 .iter()
@@ -391,23 +430,16 @@ impl ShapeTypes {
                     guide("adj1", 1.0 - 2.0 * side.unwrap_or(5_400.0) / 21_600.0)
                         + &guide("adj2", (1.0 - head / 21_600.0) * place.width / short)
                 }
+                (Some(85..=88), first, _) => {
+                    let short = place.width.min(place.height).max(0.01);
+                    let round = first.unwrap_or(1_800.0) / 21_600.0 * place.height / short;
+                    guide(if number < Some(87) { "adj" } else { "adj1" }, round)
+                }
                 _ => String::new(),
             };
             return preset(name, guides);
         }
-        let path = shape
-            .attribute("path")
-            .or_else(|| kind.and_then(|kind| kind.attribute("path")));
-        let size = pair(
-            shape
-                .attribute("coordsize")
-                .or_else(|| kind.and_then(|kind| kind.attribute("coordsize"))),
-        )
-        .unwrap_or((1_000.0, 1_000.0));
-        let origin = pair(shape.attribute("coordorigin")).unwrap_or((0.0, 0.0));
-        path.filter(|path| !path.contains('@'))
-            .and_then(|path| custom_path(path, origin, size))
-            .unwrap_or_else(|| preset("rect", String::new()))
+        preset("rect", String::new())
     }
 
     fn outline(&self, shape: &Element, color: Option<&str>, weight: Option<&str>) -> String {
@@ -832,7 +864,13 @@ fn shadow(shape: &Element) -> String {
 }
 
 /// The place of the shape's text box, or the words of a WordArt.
-fn write_text(shape: &Element, style: &Style<'_>, place: &Place, unit: f64, xml: &mut String) {
+fn write_text(
+    shape: &Element,
+    style: &Style<'_>,
+    place: &Place,
+    (unit, margins): (f64, [f64; 4]),
+    xml: &mut String,
+) {
     if let Some(words) = shape
         .find("textpath")
         .and_then(|path| Some((path, path.attribute("string")?)))
@@ -890,6 +928,9 @@ fn write_text(shape: &Element, style: &Style<'_>, place: &Place, unit: f64, xml:
                 *inset = value.max(0.0);
             }
         }
+    }
+    for (inset, margin) in insets.iter_mut().zip(margins) {
+        *inset += margin;
     }
     let anchor = match style.get("v-text-anchor").unwrap_or_default() {
         anchor if anchor.starts_with("middle") => "ctr",
@@ -1024,155 +1065,6 @@ fn polyline(points: &str, place: &Place) -> String {
         (place.width * 100.0).max(1.0),
         (place.height * 100.0).max(1.0)
     )
-}
-
-/// The outline of a drawn shape: `m`, `l`, `c` and their relative kinds,
-/// quarter ellipses, `x` and `e`. Other commands end the outline.
-fn custom_path(path: &str, origin: (f64, f64), size: (f64, f64)) -> Option<String> {
-    let mut steps = String::new();
-    let mut current = (0.0, 0.0);
-    let point =
-        |(x, y): (f64, f64)| format!(r#"<a:pt x="{:.0}" y="{:.0}"/>"#, x - origin.0, y - origin.1);
-    let mut rest = path;
-    let mut drawn = false;
-    while !rest.is_empty() {
-        let letters = rest
-            .find(|character: char| !character.is_ascii_alphabetic())
-            .unwrap_or(rest.len());
-        let (command, after) = rest.split_at(letters);
-        let end = after
-            .find(|character: char| character.is_ascii_alphabetic())
-            .unwrap_or(after.len());
-        let (arguments, next) = after.split_at(end);
-        rest = next;
-        if command.is_empty() && arguments.is_empty() {
-            break;
-        }
-        let numbers = numbers(arguments);
-        // `x`, `e`, `nf` and `ns` take no numbers, and may run into the next
-        // command: `xe`, `xem`.
-        let mut command = command;
-        loop {
-            if let Some(after) = command.strip_prefix('x') {
-                if drawn {
-                    steps.push_str("<a:close/>");
-                }
-                command = after;
-            } else if let Some(after) = command
-                .strip_prefix('e')
-                .or_else(|| command.strip_prefix("nf"))
-                .or_else(|| command.strip_prefix("ns"))
-            {
-                command = after;
-            } else {
-                break;
-            }
-        }
-        let pairs = || {
-            numbers
-                .chunks(2)
-                .map(|pair| (pair[0], pair.get(1).copied().unwrap_or(0.0)))
-        };
-        match command {
-            "" => {}
-            "m" | "t" => {
-                let (x, y) = pairs().next().unwrap_or((0.0, 0.0));
-                current = if command == "t" {
-                    (current.0 + x, current.1 + y)
-                } else {
-                    (x, y)
-                };
-                let _ = write!(steps, "<a:moveTo>{}</a:moveTo>", point(current));
-            }
-            "l" | "r" => {
-                for (x, y) in pairs() {
-                    current = if command == "r" {
-                        (current.0 + x, current.1 + y)
-                    } else {
-                        (x, y)
-                    };
-                    drawn = true;
-                    let _ = write!(steps, "<a:lnTo>{}</a:lnTo>", point(current));
-                }
-            }
-            "c" | "v" => {
-                let points: Vec<_> = pairs().collect();
-                for curve in points.chunks_exact(3) {
-                    let start = if command == "v" { current } else { (0.0, 0.0) };
-                    let place = |(x, y): (f64, f64)| (start.0 + x, start.1 + y);
-                    let _ = write!(
-                        steps,
-                        "<a:cubicBezTo>{}{}{}</a:cubicBezTo>",
-                        point(place(curve[0])),
-                        point(place(curve[1])),
-                        point(place(curve[2]))
-                    );
-                    current = place(curve[2]);
-                    drawn = true;
-                }
-            }
-            "qx" | "qy" => {
-                const ROUND: f64 = 0.552_284_75;
-                let mut sideways = command == "qx";
-                for end in pairs() {
-                    let (dx, dy) = (end.0 - current.0, end.1 - current.1);
-                    let (first, second) = if sideways {
-                        (
-                            (current.0 + dx * ROUND, current.1),
-                            (end.0, end.1 - dy * ROUND),
-                        )
-                    } else {
-                        (
-                            (current.0, current.1 + dy * ROUND),
-                            (end.0 - dx * ROUND, end.1),
-                        )
-                    };
-                    let _ = write!(
-                        steps,
-                        "<a:cubicBezTo>{}{}{}</a:cubicBezTo>",
-                        point(first),
-                        point(second),
-                        point(end)
-                    );
-                    current = end;
-                    drawn = true;
-                    sideways = !sideways;
-                }
-            }
-            _ => return None,
-        }
-        if steps.len() > 1 << 20 {
-            return None;
-        }
-    }
-    drawn.then(|| {
-        format!(
-            r#"<a:custGeom><a:pathLst><a:path w="{:.0}" h="{:.0}">{steps}</a:path></a:pathLst></a:custGeom>"#,
-            size.0.max(1.0),
-            size.1.max(1.0)
-        )
-    })
-}
-
-/// Numbers with commas between them, where nothing stands for 0.
-fn numbers(arguments: &str) -> Vec<f64> {
-    let arguments = arguments.trim();
-    if arguments.is_empty() {
-        return Vec::new();
-    }
-    arguments
-        .split(',')
-        .flat_map(|part| {
-            let part = part.trim();
-            if part.is_empty() {
-                vec![0.0]
-            } else {
-                part.split_whitespace()
-                    .map(|value| value.parse::<f64>().unwrap_or(0.0))
-                    .collect()
-            }
-        })
-        .collect()
 }
 
 fn escape(value: &str) -> String {

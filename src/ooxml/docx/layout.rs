@@ -4515,11 +4515,12 @@ impl Layout<'_> {
         }
     }
 
-    /// Whether something in the text of a cell is too wide for it. Word cuts
-    /// it there.
+    /// Whether something in the text of a cell or a text box goes past its
+    /// sides. Word cuts it there.
     pub(super) fn past_cell(&self, x: f64, width: f64) -> bool {
-        matches!(self.region.kind, Kind::Cell { .. })
-            && x + width > self.region.left + self.region.width + 0.5
+        let (left, right) = (self.region.left, self.region.left + self.region.width);
+        matches!(self.region.kind, Kind::Cell { .. } | Kind::TextBox { .. })
+            && (x < left - 0.5 || x + width > right + 0.5)
     }
 
     /// Runs `draw`, and cuts what it draws at the edges of the cell.
