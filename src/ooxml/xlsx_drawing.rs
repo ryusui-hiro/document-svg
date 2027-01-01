@@ -1654,23 +1654,22 @@ fn handle_end(
             }
         }
         "grpSp" if object.is_none() => {
-            if let Some(group) = groups.pop() {
-                if groups.is_empty()
-                    && let Some(anchor) = anchor.as_mut()
-                {
-                    // As for a shape, the cells are those that a group covers
-                    // once it is turned.
-                    let on_its_side =
-                        (45.0..135.0).contains(&group.transform.rotation.rem_euclid(180.0));
-                    anchor.frame = group.transform.rectangle().map(|[x, y, width, height]| {
-                        if on_its_side && anchor.kind == "twoCellAnchor" {
-                            let (x, y) = (x + width / 2.0, y + height / 2.0);
-                            [x - height / 2.0, y - width / 2.0, height, width]
-                        } else {
-                            [x, y, width, height]
-                        }
-                    });
-                }
+            if let Some(group) = groups.pop()
+                && groups.is_empty()
+                && let Some(anchor) = anchor.as_mut()
+            {
+                // As for a shape, the cells are those that a group covers
+                // once it is turned.
+                let on_its_side =
+                    (45.0..135.0).contains(&group.transform.rotation.rem_euclid(180.0));
+                anchor.frame = group.transform.rectangle().map(|[x, y, width, height]| {
+                    if on_its_side && anchor.kind == "twoCellAnchor" {
+                        let (x, y) = (x + width / 2.0, y + height / 2.0);
+                        [x - height / 2.0, y - width / 2.0, height, width]
+                    } else {
+                        [x, y, width, height]
+                    }
+                });
             }
         }
         "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor" => {
