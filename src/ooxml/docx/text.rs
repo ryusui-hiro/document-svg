@@ -1518,6 +1518,8 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         && segment.runs.iter().any(|run| {
             run.measure().is_spaced()
             || run.look.half_spaces
+            || (run.look.proportional_digits == Some(true)
+                && run.text.contains(|character: char| character.is_ascii_digit()))
             || run.grid_space != (0.0, 0.0)
             || run.compressed
             || run.squeeze != 0.0

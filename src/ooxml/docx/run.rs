@@ -252,6 +252,8 @@ pub(super) struct Look {
     pub(super) complex_size: Option<f64>,
     pub(super) complex_bold: Option<bool>,
     pub(super) complex_italic: Option<bool>,
+    /// `<w14:numSpacing>`: whether digits are as wide as they look.
+    pub(super) proportional_digits: Option<bool>,
     /// What a full-width character has after it besides `spacing`.
     pub(super) wide_spacing: f64,
     /// The spaces are half an em wide, whatever the font has.
@@ -270,7 +272,7 @@ impl Look {
         inherit!(
             highlight, shading, border, emphasis, spacing, scale, raised, fit
         );
-        inherit!(small_capitals, kerning);
+        inherit!(small_capitals, kerning, proportional_digits);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
@@ -329,6 +331,7 @@ impl Look {
                     (width > 0.0).then(|| (width, attribute(start, b"id").unwrap_or_default()));
             }
             "kern" => self.kerning = Some(parse_f64(attribute(start, b"val"), 0.0) / 2.0),
+            "numSpacing" => self.proportional_digits = Some(value() == "proportional"),
             "position" => {
                 self.raised =
                     Some((parse_f64(attribute(start, b"val"), 0.0) / 2.0).clamp(-1_584.0, 1_584.0));
@@ -907,6 +910,7 @@ impl Run {
             kerned: (self.look.kerning)
                 .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
             half_spaces: self.look.half_spaces,
+            proportional_digits: self.look.proportional_digits == Some(true),
         }
     }
 
@@ -1025,6 +1029,7 @@ pub(super) struct Measure {
     own_signs: bool,
     kerned: bool,
     half_spaces: bool,
+    proportional_digits: bool,
 }
 
 impl Measure {
@@ -1032,6 +1037,12 @@ impl Measure {
     pub(super) fn natural(&self, character: char) -> f64 {
         let share = if character == ' ' && self.half_spaces {
             0.5
+        } else if let Some(width) = self
+            .proportional_digits
+            .then(|| self.metrics.proportional_digit(character))
+            .flatten()
+        {
+            width
         } else if self.pictures {
             self.metrics.advance_in(character, false)
         } else if is_shared_mark(character)
