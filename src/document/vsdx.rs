@@ -161,7 +161,7 @@ fn metafile_href(bytes: &[u8], label: &str) -> std::result::Result<String, Strin
             "{label} larger than the {MAX_VSDX_METAFILE_BYTES}-byte conversion limit"
         ));
     }
-    match emf_core::converter::convert_to_svg(bytes) {
+    match crate::metafile::metafile_to_svg(bytes) {
         Ok(svg) => Ok(format!(
             "data:image/svg+xml;base64,{}",
             BASE64_STANDARD.encode(svg)

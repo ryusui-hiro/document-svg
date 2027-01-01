@@ -111,7 +111,29 @@ impl Bitmap {
                 file.resize(needed, 0);
             }
         }
-        Self::decoded(&file, ImageFormat::Bmp)
+        let mut bitmap = Self::decoded(&file, ImageFormat::Bmp)?;
+        if bits == 32 && matches!(read_u32(header, 16)?, 0 | 3) {
+            bitmap.read_alpha(
+                file.get(14 + length..)?,
+                read_u32(header, 8)?.cast_signed() > 0,
+            );
+        }
+        Some(bitmap)
+    }
+
+    /// Takes the fourth byte of each dot of a 32-bit bitmap, which readers of
+    /// picture files leave out. Zero in all of them means nothing.
+    fn read_alpha(&mut self, dots: &[u8], upwards: bool) {
+        let (width, height) = (self.pixels.width() as usize, self.pixels.height() as usize);
+        let alphas = || dots.iter().skip(3).step_by(4).take(width * height);
+        if width == 0 || alphas().all(|alpha| *alpha == 0) {
+            return;
+        }
+        for (index, alpha) in alphas().enumerate() {
+            let (column, row) = (index % width, index / width);
+            let row = if upwards { height - 1 - row } else { row };
+            self.pixels.get_pixel_mut(column as u32, row as u32).0[3] = *alpha;
+        }
     }
 
     /// A bitmap with its dots straight after its header.
@@ -133,11 +155,9 @@ impl Bitmap {
         let mut pixels = reader.decode().ok()?.to_rgba8();
         // Windows leaves the fourth byte of a dot at zero where it means
         // nothing, and shows the dot.
-        if format == ImageFormat::Bmp {
-            if pixels.pixels().all(|pixel| pixel.0[3] == 0) {
-                for pixel in pixels.pixels_mut() {
-                    pixel.0[3] = 255;
-                }
+        if format == ImageFormat::Bmp && pixels.pixels().all(|pixel| pixel.0[3] == 0) {
+            for pixel in pixels.pixels_mut() {
+                pixel.0[3] = 255;
             }
         }
         Some(Self { pixels })

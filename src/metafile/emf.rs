@@ -635,7 +635,21 @@ impl Player {
             },
         };
         let [x, y, width, height] = source;
-        let (x, mut y, width, height) = (x?, y?, width?, height?);
+        let (mut x, mut y, mut width, mut height) = (x?, y?, width?, height?);
+        if matches!(kind, 76 | 77 | 114 | 116) {
+            // The source has logical units of its own.
+            let mut matrix = IDENTITY;
+            for (index, value) in matrix.iter_mut().enumerate() {
+                *value = record.f32(52 + index * 4)?;
+            }
+            let [a, _, _, d, e, f] = matrix;
+            if a != 0.0 && d != 0.0 {
+                x = (f64::from(x) * a + e).round() as i32;
+                y = (f64::from(y) * d + f).round() as i32;
+                width = (f64::from(width) * a).round() as i32;
+                height = (f64::from(height) * d).round() as i32;
+            }
+        }
         if matches!(kind, 80 | 81) {
             // These count from the last line of a bitmap.
             y = bitmap
