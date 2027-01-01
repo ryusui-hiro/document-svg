@@ -104,7 +104,7 @@ impl Layout<'_> {
         if notes.peek().is_none() {
             return known;
         }
-        let mut height = self.separator_room(&self.notes.footnotes).0;
+        let mut height = self.separator_room(false).0;
         while let Some((columns, first)) = notes.next() {
             let mut group = vec![first];
             while let Some((_, buffer)) = notes.next_if(|(other, _)| *other == columns) {
@@ -141,7 +141,7 @@ impl Layout<'_> {
             }
         }
         others -= last.height;
-        let height = self.foot(&[]) + left - self.separator_room(&self.notes.footnotes).0;
+        let height = self.foot(&[]) + left - self.separator_room(false).0;
         Ok(filled(height, columns.len()) - others)
     }
 
@@ -160,7 +160,7 @@ impl Layout<'_> {
     }
 
     pub(super) fn add_page_notes(&mut self) {
-        let (room, rule) = self.separator_room(&self.notes.footnotes);
+        let (room, rule) = self.separator_room(false);
         let mut notes = std::mem::take(&mut self.page_notes);
         // From the last ones up: what stands there, and how high it reaches.
         let mut tops = Vec::<(f64, f64, f64)>::new();

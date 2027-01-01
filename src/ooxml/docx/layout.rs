@@ -1053,7 +1053,7 @@ impl Layout<'_> {
 
     /// Goes on with the notes that the page before had no room for.
     fn go_on_with_notes(&mut self) {
-        let height = self.body.1 - self.body.0 - self.separator_room(&self.notes.footnotes).0;
+        let height = self.body.1 - self.body.0 - self.separator_room(false).0;
         let mut taken = 0.0;
         for rest in std::mem::take(&mut self.note_rest) {
             let room = filled(height, rest.columns.len()) - taken;
@@ -1812,8 +1812,13 @@ impl Layout<'_> {
     }
 
     /// How tall the paragraph is that holds the rule over the notes, and how
-    /// far down the rule stands in it, which is on the line's baseline.
-    fn separator_room(&self, notes: &HashMap<String, Vec<Block>>) -> (f64, f64) {
+    /// far down the rule stands in it, which is where a dash would.
+    fn separator_room(&self, endnotes: bool) -> (f64, f64) {
+        let (notes, listed) = if endnotes {
+            (&self.notes.endnotes, self.settings.own_separators.1)
+        } else {
+            (&self.notes.footnotes, self.settings.own_separators.0)
+        };
         let paragraph = notes
             .get(NOTE_SEPARATOR)
             .and_then(|blocks| blocks.first())
@@ -1825,15 +1830,23 @@ impl Layout<'_> {
             return (13.8, 11.5);
         };
         let style = &paragraph.style;
+        let mark = &paragraph.mark;
+        let dash = mark.dash_height();
+        // Word takes the paragraph from the file only where the settings name
+        // it, and else one of its own without any spacing.
+        if !listed {
+            let (height, ascent) = mark.line_height(false);
+            return (height, ascent - dash);
+        }
         let (height, ascent) = line_metrics(
             style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
-            paragraph.mark.line_height(false),
+            mark.line_height(false),
             None,
         );
         let before = style.space_before.unwrap_or(0.0);
         (
             before + height + style.space_after.unwrap_or(0.0),
-            before + ascent + 0.5,
+            before + ascent - dash,
         )
     }
 
@@ -1870,7 +1883,7 @@ impl Layout<'_> {
         if endnotes.is_empty() {
             return Ok(());
         }
-        let (room, rule) = self.separator_room(&self.notes.endnotes);
+        let (room, rule) = self.separator_room(true);
         if self.y + room * 2.0 > self.bottom() {
             self.next_column()?;
         }

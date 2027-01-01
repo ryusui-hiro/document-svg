@@ -436,6 +436,9 @@ struct Settings {
     /// are text.
     properties: HashMap<String, String>,
     /// The form of the numbers of footnotes and endnotes.
+    /// Whether the rules over the footnotes and the endnotes are those of the
+    /// file, which the settings name then.
+    own_separators: (bool, bool),
     footnote_format: String,
     endnote_format: String,
     /// `<m:mathPr>`: where the limits of large operators go.
@@ -460,6 +463,7 @@ impl Default for Settings {
             spacing_adds_up: false,
             properties: HashMap::new(),
             character_size: 10.0,
+            own_separators: (false, false),
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
             math_limits: math::Limits::default(),
@@ -503,6 +507,8 @@ impl Settings {
                     match local_name(start.name().as_ref()) {
                         b"footnotePr" => endnotes = false,
                         b"endnotePr" => endnotes = true,
+                        b"footnote" => settings.own_separators.0 = true,
+                        b"endnote" => settings.own_separators.1 = true,
                         b"numFmt" => {
                             let format = value.unwrap_or_else(|| "decimal".into());
                             if endnotes {

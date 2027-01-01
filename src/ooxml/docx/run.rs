@@ -937,6 +937,18 @@ impl Run {
         ((above + offset).max(0.0), (below - offset).max(0.0))
     }
 
+    /// How far above the baseline the rule over the notes of a page stands.
+    pub(super) fn dash_height(&self) -> f64 {
+        let font = self.fonts.latin.as_deref().unwrap_or("Calibri");
+        let share = match font {
+            name if name.starts_with("Aptos") => 0.333,
+            name if name.starts_with("Noto") => 0.293,
+            name if name.starts_with("Calibri") => 0.216,
+            _ => 0.228,
+        };
+        self.font_size * share
+    }
+
     /// How far `w:position` raises what stands in the run.
     pub(super) fn raised(&self) -> f64 {
         self.raised
