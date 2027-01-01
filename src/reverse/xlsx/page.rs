@@ -22,18 +22,16 @@ use super::super::scene::{
     Stroke, TextBlock, TextLine,
 };
 use super::{BorderSide, Cell, CellStyle, CellValue, Font, parse_display_number};
+use crate::ooxml::font_metrics::{line_of, reach_of};
+use crate::ooxml::xlsx::TextGaps;
 
 /// Excel lays columns and rows out in whole pixels at 96 dpi. These are the
 /// points one takes on paper, in a workbook whose normal font is Calibri at 11
 /// points: a column is printed wider than it is shown, and a row lower.
 const COLUMN_PIXEL: f64 = 47.0 / 7.0 * 0.12;
 const ROW_PIXEL: f64 = 0.72;
-/// The padding docsvg's workbook reader, like Excel, leaves between a cell's
-/// side and its text.
-const CELL_PADDING: f64 = 3.0;
-/// Where a cell's text baseline sits below the cell's middle, as a share of
-/// the font size, when the text is centred vertically.
-const BASELINE_BELOW_MIDDLE: f64 = 0.36;
+/// The space between a side of a text box and its text.
+const BOX_PADDING: f64 = 3.0;
 /// Half the height of the row band a line of text gets, as a share of its
 /// font size: tall enough for ascenders, short enough that lines set 1.15
 /// apart do not overlap.
@@ -255,15 +253,19 @@ fn text_part<'a>(line: &'a TextLine, block: &TextBlock) -> TextPart<'a> {
     let size = line.max_size().max(1.0);
     let width = line.estimated_width() * 1.1 + 2.0;
     let x = line.origin.x;
+    let gaps = TextGaps::on_paper(1.0);
+    let gap = gaps.across;
     let (left, right) = match line.anchor {
-        Anchor::Start => (x - CELL_PADDING, x + width + CELL_PADDING),
-        Anchor::Middle => (
-            x - width / 2.0 - CELL_PADDING,
-            x + width / 2.0 + CELL_PADDING,
-        ),
-        Anchor::End => (x - width - CELL_PADDING, x + CELL_PADDING),
+        Anchor::Start => (x - gap.0, x + width + gap.2),
+        Anchor::Middle => {
+            let half = width / 2.0 + gap.0;
+            (x - gap.1 - half, x - gap.1 + half)
+        }
+        Anchor::End => (x - width - gap.0, x + gap.2),
     };
-    let middle = line.origin.y - BASELINE_BELOW_MIDDLE * size;
+    let (above, below) = reach_of(&line.runs[0].family);
+    let down = gaps.down.map_or(0.0, |(_, middle, _)| middle);
+    let middle = line.origin.y - (above - below) / 2.0 * size - down;
     TextPart {
         line,
         left,
@@ -792,14 +794,24 @@ fn text_box(text: &TextPart<'_>, placement: &Placement, counts: &mut Counts) -> 
     }
     let line = text.line;
     let size = line.max_size().max(1.0);
-    let width = line.estimated_width() * 1.1 + 2.0 + 2.0 * CELL_PADDING;
-    let height = size * 1.2;
+    let width = line.estimated_width() * 1.1 + 2.0 + 2.0 * BOX_PADDING;
+    // Of the font that has the most above its baseline.
+    let (line_height, rise) = line
+        .runs
+        .iter()
+        .map(|run| {
+            let (height, rise) = line_of(&run.family, run.bold, run.italic);
+            (height * run.size, rise * run.size)
+        })
+        .reduce(|a, b| if b.1 > a.1 { b } else { a })
+        .unwrap_or((size * 1.2, size));
+    let height = line_height.max(size * 1.2);
     let left = match line.anchor {
-        Anchor::Start => -CELL_PADDING,
+        Anchor::Start => -BOX_PADDING,
         Anchor::Middle => -width / 2.0,
-        Anchor::End => CELL_PADDING - width,
+        Anchor::End => BOX_PADDING - width,
     };
-    let top = -size;
+    let top = -rise;
     let (sin, cos) = text.rotation.to_radians().sin_cos();
     let local = (left + width / 2.0, top + height / 2.0);
     let center = Point {
@@ -827,7 +839,7 @@ fn text_box(text: &TextPart<'_>, placement: &Placement, counts: &mut Counts) -> 
         .iter()
         .map(|run| drawingml::text_run(run, 1.0))
         .collect::<String>();
-    let inset = placement.length(CELL_PADDING);
+    let inset = placement.length(BOX_PADDING);
     let body = format!(
         r#"<xdr:spPr>{}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="{inset}" tIns="0" rIns="{inset}" bIns="0" rtlCol="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="{alignment}"/>{runs}</a:p></xdr:txBody>"#,
         frame(placement, &bounds, &rotation),

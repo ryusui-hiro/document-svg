@@ -1021,712 +1021,712 @@
       <path id="cell-fill-133-8" d="M449.88 1882.56h44.16v18.96h-44.16Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-text-region-4-4-1" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A4">
-      <text id="cell-text-4-1" x="3" y="67.5" clip-path="url(#cell-clip-4-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Region</tspan></text>
+      <text id="cell-text-4-1" x="2.35" y="67.76086" clip-path="url(#cell-clip-4-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Region</tspan></text>
     </g>
     <g id="cell-text-region-4-4-2" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B4">
-      <text id="cell-text-4-2" x="80.28" y="67.5" clip-path="url(#cell-clip-4-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Country</tspan></text>
+      <text id="cell-text-4-2" x="79.63" y="67.76086" clip-path="url(#cell-clip-4-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Country</tspan></text>
     </g>
     <g id="cell-text-region-4-4-3" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C4">
-      <text id="cell-text-4-3" x="160.32" y="67.5" clip-path="url(#cell-clip-4-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Product</tspan></text>
+      <text id="cell-text-4-3" x="159.67" y="67.76086" clip-path="url(#cell-clip-4-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Product</tspan></text>
     </g>
     <g id="cell-text-region-4-4-4" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D4">
-      <text id="cell-text-4-4" x="243.12" y="67.5" clip-path="url(#cell-clip-4-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Month</tspan></text>
+      <text id="cell-text-4-4" x="242.47" y="67.76086" clip-path="url(#cell-clip-4-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Month</tspan></text>
     </g>
     <g id="cell-text-region-4-4-5" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E4">
-      <text id="cell-text-4-5" x="325.44" y="67.5" text-anchor="end" clip-path="url(#cell-clip-4-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Units</tspan></text>
+      <text id="cell-text-4-5" x="327.44" y="67.76086" text-anchor="end" clip-path="url(#cell-clip-4-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Units</tspan></text>
     </g>
     <g id="cell-text-region-4-4-6" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F4">
-      <text id="cell-text-4-6" x="380.64" y="67.5" text-anchor="end" clip-path="url(#cell-clip-4-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Unit price</tspan></text>
+      <text id="cell-text-4-6" x="382.64" y="67.76086" text-anchor="end" clip-path="url(#cell-clip-4-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Unit price</tspan></text>
     </g>
     <g id="cell-text-region-4-4-7" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G4">
-      <text id="cell-text-4-7" x="446.88" y="67.5" text-anchor="end" clip-path="url(#cell-clip-4-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Revenue</tspan></text>
+      <text id="cell-text-4-7" x="448.88" y="67.76086" text-anchor="end" clip-path="url(#cell-clip-4-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Revenue</tspan></text>
     </g>
     <g id="cell-text-region-4-4-8" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H4">
-      <text id="cell-text-4-8" x="491.04" y="67.5" text-anchor="end" clip-path="url(#cell-clip-4-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Margin</tspan></text>
+      <text id="cell-text-4-8" x="493.04" y="67.76086" text-anchor="end" clip-path="url(#cell-clip-4-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Margin</tspan></text>
     </g>
     <g id="cell-text-region-4-102-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A102">
-      <text id="cell-text-102-1" x="3" y="1455.18" clip-path="url(#cell-clip-102-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A102" data-semantic-role="cell"><tspan fill="#1F2933">APAC</tspan></text>
+      <text id="cell-text-102-1" x="2.35" y="1455.44086" clip-path="url(#cell-clip-102-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A102" data-semantic-role="cell"><tspan fill="#1F2933">APAC</tspan></text>
     </g>
     <g id="cell-text-region-4-102-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B102">
-      <text id="cell-text-102-2" x="80.28" y="1455.18" clip-path="url(#cell-clip-102-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B102" data-semantic-role="cell"><tspan fill="#1F2933">Singapore</tspan></text>
+      <text id="cell-text-102-2" x="79.63" y="1455.44086" clip-path="url(#cell-clip-102-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B102" data-semantic-role="cell"><tspan fill="#1F2933">Singapore</tspan></text>
     </g>
     <g id="cell-text-region-4-102-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C102">
-      <text id="cell-text-102-3" x="160.32" y="1455.18" clip-path="url(#cell-clip-102-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C102" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-102-3" x="159.67" y="1455.44086" clip-path="url(#cell-clip-102-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C102" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-102-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D102">
-      <text id="cell-text-102-4" x="286.8" y="1455.18" text-anchor="end" clip-path="url(#cell-clip-102-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D102" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-102-4" x="288.8" y="1455.44086" text-anchor="end" clip-path="url(#cell-clip-102-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D102" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-102-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E102">
-      <text id="cell-text-102-5" x="325.44" y="1455.18" text-anchor="end" clip-path="url(#cell-clip-102-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E102" data-semantic-role="cell"><tspan fill="#1F2933">693</tspan></text>
+      <text id="cell-text-102-5" x="327.44" y="1455.44086" text-anchor="end" clip-path="url(#cell-clip-102-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E102" data-semantic-role="cell"><tspan fill="#1F2933">693</tspan></text>
     </g>
     <g id="cell-text-region-4-102-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F102">
-      <text id="cell-text-102-6" x="380.64" y="1455.18" text-anchor="end" clip-path="url(#cell-clip-102-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F102" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-102-6" x="382.64" y="1455.44086" text-anchor="end" clip-path="url(#cell-clip-102-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F102" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-102-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G102">
-      <text id="cell-text-102-7" x="446.88" y="1455.18" text-anchor="end" clip-path="url(#cell-clip-102-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G102" data-semantic-role="cell"><tspan fill="#1F2933">$79,695</tspan></text>
+      <text id="cell-text-102-7" x="448.88" y="1455.44086" text-anchor="end" clip-path="url(#cell-clip-102-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G102" data-semantic-role="cell"><tspan fill="#1F2933">$79,695</tspan></text>
     </g>
     <g id="cell-text-region-4-102-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H102">
-      <text id="cell-text-102-8" x="491.04" y="1455.18" text-anchor="end" clip-path="url(#cell-clip-102-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H102" data-semantic-role="cell"><tspan fill="#1F2933">80.5%</tspan></text>
+      <text id="cell-text-102-8" x="493.04" y="1455.44086" text-anchor="end" clip-path="url(#cell-clip-102-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H102" data-semantic-role="cell"><tspan fill="#1F2933">80.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-103-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A103">
-      <text id="cell-text-103-1" x="3" y="1469.34" clip-path="url(#cell-clip-103-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A103" data-semantic-role="cell"><tspan fill="#1F2933">APAC</tspan></text>
+      <text id="cell-text-103-1" x="2.35" y="1469.60086" clip-path="url(#cell-clip-103-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A103" data-semantic-role="cell"><tspan fill="#1F2933">APAC</tspan></text>
     </g>
     <g id="cell-text-region-4-103-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B103">
-      <text id="cell-text-103-2" x="80.28" y="1469.34" clip-path="url(#cell-clip-103-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B103" data-semantic-role="cell"><tspan fill="#1F2933">Singapore</tspan></text>
+      <text id="cell-text-103-2" x="79.63" y="1469.60086" clip-path="url(#cell-clip-103-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B103" data-semantic-role="cell"><tspan fill="#1F2933">Singapore</tspan></text>
     </g>
     <g id="cell-text-region-4-103-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C103">
-      <text id="cell-text-103-3" x="160.32" y="1469.34" clip-path="url(#cell-clip-103-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C103" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-103-3" x="159.67" y="1469.60086" clip-path="url(#cell-clip-103-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C103" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-103-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D103">
-      <text id="cell-text-103-4" x="286.8" y="1469.34" text-anchor="end" clip-path="url(#cell-clip-103-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D103" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-103-4" x="288.8" y="1469.60086" text-anchor="end" clip-path="url(#cell-clip-103-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D103" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-103-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E103">
-      <text id="cell-text-103-5" x="325.44" y="1469.34" text-anchor="end" clip-path="url(#cell-clip-103-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E103" data-semantic-role="cell"><tspan fill="#1F2933">775</tspan></text>
+      <text id="cell-text-103-5" x="327.44" y="1469.60086" text-anchor="end" clip-path="url(#cell-clip-103-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E103" data-semantic-role="cell"><tspan fill="#1F2933">775</tspan></text>
     </g>
     <g id="cell-text-region-4-103-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F103">
-      <text id="cell-text-103-6" x="380.64" y="1469.34" text-anchor="end" clip-path="url(#cell-clip-103-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F103" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-103-6" x="382.64" y="1469.60086" text-anchor="end" clip-path="url(#cell-clip-103-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F103" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-103-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G103">
-      <text id="cell-text-103-7" x="446.88" y="1469.34" text-anchor="end" clip-path="url(#cell-clip-103-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G103" data-semantic-role="cell"><tspan fill="#1F2933">$89,125</tspan></text>
+      <text id="cell-text-103-7" x="448.88" y="1469.60086" text-anchor="end" clip-path="url(#cell-clip-103-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G103" data-semantic-role="cell"><tspan fill="#1F2933">$89,125</tspan></text>
     </g>
     <g id="cell-text-region-4-103-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H103">
-      <text id="cell-text-103-8" x="491.04" y="1469.34" text-anchor="end" clip-path="url(#cell-clip-103-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H103" data-semantic-role="cell"><tspan fill="#1F2933">83.0%</tspan></text>
+      <text id="cell-text-103-8" x="493.04" y="1469.60086" text-anchor="end" clip-path="url(#cell-clip-103-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H103" data-semantic-role="cell"><tspan fill="#1F2933">83.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-104-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A104">
-      <text id="cell-text-104-1" x="3" y="1483.5" clip-path="url(#cell-clip-104-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A104" data-semantic-role="cell"><tspan fill="#1F2933">APAC</tspan></text>
+      <text id="cell-text-104-1" x="2.35" y="1483.76086" clip-path="url(#cell-clip-104-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A104" data-semantic-role="cell"><tspan fill="#1F2933">APAC</tspan></text>
     </g>
     <g id="cell-text-region-4-104-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B104">
-      <text id="cell-text-104-2" x="80.28" y="1483.5" clip-path="url(#cell-clip-104-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B104" data-semantic-role="cell"><tspan fill="#1F2933">Singapore</tspan></text>
+      <text id="cell-text-104-2" x="79.63" y="1483.76086" clip-path="url(#cell-clip-104-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B104" data-semantic-role="cell"><tspan fill="#1F2933">Singapore</tspan></text>
     </g>
     <g id="cell-text-region-4-104-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C104">
-      <text id="cell-text-104-3" x="160.32" y="1483.5" clip-path="url(#cell-clip-104-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C104" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-104-3" x="159.67" y="1483.76086" clip-path="url(#cell-clip-104-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C104" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-104-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D104">
-      <text id="cell-text-104-4" x="286.8" y="1483.5" text-anchor="end" clip-path="url(#cell-clip-104-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D104" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-104-4" x="288.8" y="1483.76086" text-anchor="end" clip-path="url(#cell-clip-104-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D104" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-104-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E104">
-      <text id="cell-text-104-5" x="325.44" y="1483.5" text-anchor="end" clip-path="url(#cell-clip-104-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E104" data-semantic-role="cell"><tspan fill="#1F2933">965</tspan></text>
+      <text id="cell-text-104-5" x="327.44" y="1483.76086" text-anchor="end" clip-path="url(#cell-clip-104-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E104" data-semantic-role="cell"><tspan fill="#1F2933">965</tspan></text>
     </g>
     <g id="cell-text-region-4-104-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F104">
-      <text id="cell-text-104-6" x="380.64" y="1483.5" text-anchor="end" clip-path="url(#cell-clip-104-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F104" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-104-6" x="382.64" y="1483.76086" text-anchor="end" clip-path="url(#cell-clip-104-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F104" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-104-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G104">
-      <text id="cell-text-104-7" x="446.88" y="1483.5" text-anchor="end" clip-path="url(#cell-clip-104-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G104" data-semantic-role="cell"><tspan fill="#1F2933">$110,975</tspan></text>
+      <text id="cell-text-104-7" x="448.88" y="1483.76086" text-anchor="end" clip-path="url(#cell-clip-104-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G104" data-semantic-role="cell"><tspan fill="#1F2933">$110,975</tspan></text>
     </g>
     <g id="cell-text-region-4-104-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H104">
-      <text id="cell-text-104-8" x="491.04" y="1483.5" text-anchor="end" clip-path="url(#cell-clip-104-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H104" data-semantic-role="cell"><tspan fill="#1F2933">83.5%</tspan></text>
+      <text id="cell-text-104-8" x="493.04" y="1483.76086" text-anchor="end" clip-path="url(#cell-clip-104-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H104" data-semantic-role="cell"><tspan fill="#1F2933">83.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-105-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A105">
-      <text id="cell-text-105-1" x="3" y="1497.66" clip-path="url(#cell-clip-105-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A105" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">APAC total</tspan></text>
+      <text id="cell-text-105-1" x="2.35" y="1497.92086" clip-path="url(#cell-clip-105-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A105" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">APAC total</tspan></text>
     </g>
     <g id="cell-text-region-4-105-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E105">
-      <text id="cell-text-105-5" x="325.44" y="1497.66" text-anchor="end" clip-path="url(#cell-clip-105-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E105" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">17,497</tspan></text>
+      <text id="cell-text-105-5" x="327.44" y="1497.92086" text-anchor="end" clip-path="url(#cell-clip-105-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E105" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">17,497</tspan></text>
     </g>
     <g id="cell-text-region-4-105-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G105">
-      <text id="cell-text-105-7" x="446.88" y="1497.66" text-anchor="end" clip-path="url(#cell-clip-105-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G105" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">$9,502,840</tspan></text>
+      <text id="cell-text-105-7" x="448.88" y="1497.92086" text-anchor="end" clip-path="url(#cell-clip-105-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G105" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">$9,502,840</tspan></text>
     </g>
     <g id="cell-text-region-4-105-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H105">
-      <text id="cell-text-105-8" x="491.04" y="1497.66" text-anchor="end" clip-path="url(#cell-clip-105-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H105" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">74.3%</tspan></text>
+      <text id="cell-text-105-8" x="493.04" y="1497.92086" text-anchor="end" clip-path="url(#cell-clip-105-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H105" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">74.3%</tspan></text>
     </g>
     <g id="cell-text-region-4-107-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A107">
-      <text id="cell-text-107-1" x="3" y="1525.98" clip-path="url(#cell-clip-107-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A107" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-107-1" x="2.35" y="1526.24086" clip-path="url(#cell-clip-107-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A107" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-107-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B107">
-      <text id="cell-text-107-2" x="80.28" y="1525.98" clip-path="url(#cell-clip-107-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B107" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-107-2" x="79.63" y="1526.24086" clip-path="url(#cell-clip-107-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B107" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-107-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C107">
-      <text id="cell-text-107-3" x="160.32" y="1525.98" clip-path="url(#cell-clip-107-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C107" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
+      <text id="cell-text-107-3" x="159.67" y="1526.24086" clip-path="url(#cell-clip-107-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C107" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
     </g>
     <g id="cell-text-region-4-107-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D107">
-      <text id="cell-text-107-4" x="286.8" y="1525.98" text-anchor="end" clip-path="url(#cell-clip-107-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D107" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-107-4" x="288.8" y="1526.24086" text-anchor="end" clip-path="url(#cell-clip-107-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D107" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-107-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E107">
-      <text id="cell-text-107-5" x="325.44" y="1525.98" text-anchor="end" clip-path="url(#cell-clip-107-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E107" data-semantic-role="cell"><tspan fill="#1F2933">155</tspan></text>
+      <text id="cell-text-107-5" x="327.44" y="1526.24086" text-anchor="end" clip-path="url(#cell-clip-107-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E107" data-semantic-role="cell"><tspan fill="#1F2933">155</tspan></text>
     </g>
     <g id="cell-text-region-4-107-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F107">
-      <text id="cell-text-107-6" x="380.64" y="1525.98" text-anchor="end" clip-path="url(#cell-clip-107-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F107" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
+      <text id="cell-text-107-6" x="382.64" y="1526.24086" text-anchor="end" clip-path="url(#cell-clip-107-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F107" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
     </g>
     <g id="cell-text-region-4-107-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G107">
-      <text id="cell-text-107-7" x="446.88" y="1525.98" text-anchor="end" clip-path="url(#cell-clip-107-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G107" data-semantic-role="cell"><tspan fill="#1F2933">$285,200</tspan></text>
+      <text id="cell-text-107-7" x="448.88" y="1526.24086" text-anchor="end" clip-path="url(#cell-clip-107-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G107" data-semantic-role="cell"><tspan fill="#1F2933">$285,200</tspan></text>
     </g>
     <g id="cell-text-region-4-107-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H107">
-      <text id="cell-text-107-8" x="491.04" y="1525.98" text-anchor="end" clip-path="url(#cell-clip-107-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H107" data-semantic-role="cell"><tspan fill="#1F2933">77.0%</tspan></text>
+      <text id="cell-text-107-8" x="493.04" y="1526.24086" text-anchor="end" clip-path="url(#cell-clip-107-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H107" data-semantic-role="cell"><tspan fill="#1F2933">77.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-108-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A108">
-      <text id="cell-text-108-1" x="3" y="1540.14" clip-path="url(#cell-clip-108-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A108" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-108-1" x="2.35" y="1540.40086" clip-path="url(#cell-clip-108-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A108" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-108-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B108">
-      <text id="cell-text-108-2" x="80.28" y="1540.14" clip-path="url(#cell-clip-108-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B108" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-108-2" x="79.63" y="1540.40086" clip-path="url(#cell-clip-108-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B108" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-108-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C108">
-      <text id="cell-text-108-3" x="160.32" y="1540.14" clip-path="url(#cell-clip-108-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C108" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
+      <text id="cell-text-108-3" x="159.67" y="1540.40086" clip-path="url(#cell-clip-108-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C108" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
     </g>
     <g id="cell-text-region-4-108-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D108">
-      <text id="cell-text-108-4" x="286.8" y="1540.14" text-anchor="end" clip-path="url(#cell-clip-108-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D108" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-108-4" x="288.8" y="1540.40086" text-anchor="end" clip-path="url(#cell-clip-108-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D108" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-108-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E108">
-      <text id="cell-text-108-5" x="325.44" y="1540.14" text-anchor="end" clip-path="url(#cell-clip-108-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E108" data-semantic-role="cell"><tspan fill="#1F2933">131</tspan></text>
+      <text id="cell-text-108-5" x="327.44" y="1540.40086" text-anchor="end" clip-path="url(#cell-clip-108-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E108" data-semantic-role="cell"><tspan fill="#1F2933">131</tspan></text>
     </g>
     <g id="cell-text-region-4-108-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F108">
-      <text id="cell-text-108-6" x="380.64" y="1540.14" text-anchor="end" clip-path="url(#cell-clip-108-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F108" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
+      <text id="cell-text-108-6" x="382.64" y="1540.40086" text-anchor="end" clip-path="url(#cell-clip-108-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F108" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
     </g>
     <g id="cell-text-region-4-108-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G108">
-      <text id="cell-text-108-7" x="446.88" y="1540.14" text-anchor="end" clip-path="url(#cell-clip-108-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G108" data-semantic-role="cell"><tspan fill="#1F2933">$241,040</tspan></text>
+      <text id="cell-text-108-7" x="448.88" y="1540.40086" text-anchor="end" clip-path="url(#cell-clip-108-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G108" data-semantic-role="cell"><tspan fill="#1F2933">$241,040</tspan></text>
     </g>
     <g id="cell-text-region-4-108-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H108">
-      <text id="cell-text-108-8" x="491.04" y="1540.14" text-anchor="end" clip-path="url(#cell-clip-108-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H108" data-semantic-role="cell"><tspan fill="#1F2933">79.0%</tspan></text>
+      <text id="cell-text-108-8" x="493.04" y="1540.40086" text-anchor="end" clip-path="url(#cell-clip-108-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H108" data-semantic-role="cell"><tspan fill="#1F2933">79.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-109-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A109">
-      <text id="cell-text-109-1" x="3" y="1554.3" clip-path="url(#cell-clip-109-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A109" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-109-1" x="2.35" y="1554.56086" clip-path="url(#cell-clip-109-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A109" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-109-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B109">
-      <text id="cell-text-109-2" x="80.28" y="1554.3" clip-path="url(#cell-clip-109-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B109" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-109-2" x="79.63" y="1554.56086" clip-path="url(#cell-clip-109-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B109" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-109-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C109">
-      <text id="cell-text-109-3" x="160.32" y="1554.3" clip-path="url(#cell-clip-109-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C109" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
+      <text id="cell-text-109-3" x="159.67" y="1554.56086" clip-path="url(#cell-clip-109-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C109" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
     </g>
     <g id="cell-text-region-4-109-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D109">
-      <text id="cell-text-109-4" x="286.8" y="1554.3" text-anchor="end" clip-path="url(#cell-clip-109-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D109" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-109-4" x="288.8" y="1554.56086" text-anchor="end" clip-path="url(#cell-clip-109-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D109" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-109-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E109">
-      <text id="cell-text-109-5" x="325.44" y="1554.3" text-anchor="end" clip-path="url(#cell-clip-109-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E109" data-semantic-role="cell"><tspan fill="#1F2933">164</tspan></text>
+      <text id="cell-text-109-5" x="327.44" y="1554.56086" text-anchor="end" clip-path="url(#cell-clip-109-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E109" data-semantic-role="cell"><tspan fill="#1F2933">164</tspan></text>
     </g>
     <g id="cell-text-region-4-109-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F109">
-      <text id="cell-text-109-6" x="380.64" y="1554.3" text-anchor="end" clip-path="url(#cell-clip-109-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F109" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
+      <text id="cell-text-109-6" x="382.64" y="1554.56086" text-anchor="end" clip-path="url(#cell-clip-109-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F109" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
     </g>
     <g id="cell-text-region-4-109-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G109">
-      <text id="cell-text-109-7" x="446.88" y="1554.3" text-anchor="end" clip-path="url(#cell-clip-109-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G109" data-semantic-role="cell"><tspan fill="#1F2933">$301,760</tspan></text>
+      <text id="cell-text-109-7" x="448.88" y="1554.56086" text-anchor="end" clip-path="url(#cell-clip-109-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G109" data-semantic-role="cell"><tspan fill="#1F2933">$301,760</tspan></text>
     </g>
     <g id="cell-text-region-4-109-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H109">
-      <text id="cell-text-109-8" x="491.04" y="1554.3" text-anchor="end" clip-path="url(#cell-clip-109-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H109" data-semantic-role="cell"><tspan fill="#1F2933">78.0%</tspan></text>
+      <text id="cell-text-109-8" x="493.04" y="1554.56086" text-anchor="end" clip-path="url(#cell-clip-109-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H109" data-semantic-role="cell"><tspan fill="#1F2933">78.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-110-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A110">
-      <text id="cell-text-110-1" x="3" y="1568.46" clip-path="url(#cell-clip-110-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A110" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-110-1" x="2.35" y="1568.72086" clip-path="url(#cell-clip-110-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A110" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-110-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B110">
-      <text id="cell-text-110-2" x="80.28" y="1568.46" clip-path="url(#cell-clip-110-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B110" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-110-2" x="79.63" y="1568.72086" clip-path="url(#cell-clip-110-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B110" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-110-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C110">
-      <text id="cell-text-110-3" x="160.32" y="1568.46" clip-path="url(#cell-clip-110-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C110" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
+      <text id="cell-text-110-3" x="159.67" y="1568.72086" clip-path="url(#cell-clip-110-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C110" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
     </g>
     <g id="cell-text-region-4-110-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D110">
-      <text id="cell-text-110-4" x="286.8" y="1568.46" text-anchor="end" clip-path="url(#cell-clip-110-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D110" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-110-4" x="288.8" y="1568.72086" text-anchor="end" clip-path="url(#cell-clip-110-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D110" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-110-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E110">
-      <text id="cell-text-110-5" x="325.44" y="1568.46" text-anchor="end" clip-path="url(#cell-clip-110-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E110" data-semantic-role="cell"><tspan fill="#1F2933">181</tspan></text>
+      <text id="cell-text-110-5" x="327.44" y="1568.72086" text-anchor="end" clip-path="url(#cell-clip-110-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E110" data-semantic-role="cell"><tspan fill="#1F2933">181</tspan></text>
     </g>
     <g id="cell-text-region-4-110-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F110">
-      <text id="cell-text-110-6" x="380.64" y="1568.46" text-anchor="end" clip-path="url(#cell-clip-110-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F110" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
+      <text id="cell-text-110-6" x="382.64" y="1568.72086" text-anchor="end" clip-path="url(#cell-clip-110-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F110" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
     </g>
     <g id="cell-text-region-4-110-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G110">
-      <text id="cell-text-110-7" x="446.88" y="1568.46" text-anchor="end" clip-path="url(#cell-clip-110-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G110" data-semantic-role="cell"><tspan fill="#1F2933">$173,760</tspan></text>
+      <text id="cell-text-110-7" x="448.88" y="1568.72086" text-anchor="end" clip-path="url(#cell-clip-110-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G110" data-semantic-role="cell"><tspan fill="#1F2933">$173,760</tspan></text>
     </g>
     <g id="cell-text-region-4-110-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H110">
-      <text id="cell-text-110-8" x="491.04" y="1568.46" text-anchor="end" clip-path="url(#cell-clip-110-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H110" data-semantic-role="cell"><tspan fill="#1F2933">75.5%</tspan></text>
+      <text id="cell-text-110-8" x="493.04" y="1568.72086" text-anchor="end" clip-path="url(#cell-clip-110-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H110" data-semantic-role="cell"><tspan fill="#1F2933">75.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-111-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A111">
-      <text id="cell-text-111-1" x="3" y="1582.62" clip-path="url(#cell-clip-111-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A111" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-111-1" x="2.35" y="1582.88086" clip-path="url(#cell-clip-111-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A111" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-111-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B111">
-      <text id="cell-text-111-2" x="80.28" y="1582.62" clip-path="url(#cell-clip-111-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B111" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-111-2" x="79.63" y="1582.88086" clip-path="url(#cell-clip-111-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B111" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-111-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C111">
-      <text id="cell-text-111-3" x="160.32" y="1582.62" clip-path="url(#cell-clip-111-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C111" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
+      <text id="cell-text-111-3" x="159.67" y="1582.88086" clip-path="url(#cell-clip-111-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C111" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
     </g>
     <g id="cell-text-region-4-111-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D111">
-      <text id="cell-text-111-4" x="286.8" y="1582.62" text-anchor="end" clip-path="url(#cell-clip-111-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D111" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-111-4" x="288.8" y="1582.88086" text-anchor="end" clip-path="url(#cell-clip-111-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D111" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-111-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E111">
-      <text id="cell-text-111-5" x="325.44" y="1582.62" text-anchor="end" clip-path="url(#cell-clip-111-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E111" data-semantic-role="cell"><tspan fill="#1F2933">202</tspan></text>
+      <text id="cell-text-111-5" x="327.44" y="1582.88086" text-anchor="end" clip-path="url(#cell-clip-111-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E111" data-semantic-role="cell"><tspan fill="#1F2933">202</tspan></text>
     </g>
     <g id="cell-text-region-4-111-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F111">
-      <text id="cell-text-111-6" x="380.64" y="1582.62" text-anchor="end" clip-path="url(#cell-clip-111-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F111" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
+      <text id="cell-text-111-6" x="382.64" y="1582.88086" text-anchor="end" clip-path="url(#cell-clip-111-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F111" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
     </g>
     <g id="cell-text-region-4-111-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G111">
-      <text id="cell-text-111-7" x="446.88" y="1582.62" text-anchor="end" clip-path="url(#cell-clip-111-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G111" data-semantic-role="cell"><tspan fill="#1F2933">$193,920</tspan></text>
+      <text id="cell-text-111-7" x="448.88" y="1582.88086" text-anchor="end" clip-path="url(#cell-clip-111-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G111" data-semantic-role="cell"><tspan fill="#1F2933">$193,920</tspan></text>
     </g>
     <g id="cell-text-region-4-111-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H111">
-      <text id="cell-text-111-8" x="491.04" y="1582.62" text-anchor="end" clip-path="url(#cell-clip-111-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H111" data-semantic-role="cell"><tspan fill="#1F2933">75.5%</tspan></text>
+      <text id="cell-text-111-8" x="493.04" y="1582.88086" text-anchor="end" clip-path="url(#cell-clip-111-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H111" data-semantic-role="cell"><tspan fill="#1F2933">75.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-112-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A112">
-      <text id="cell-text-112-1" x="3" y="1596.78" clip-path="url(#cell-clip-112-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A112" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-112-1" x="2.35" y="1597.04086" clip-path="url(#cell-clip-112-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A112" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-112-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B112">
-      <text id="cell-text-112-2" x="80.28" y="1596.78" clip-path="url(#cell-clip-112-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B112" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-112-2" x="79.63" y="1597.04086" clip-path="url(#cell-clip-112-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B112" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-112-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C112">
-      <text id="cell-text-112-3" x="160.32" y="1596.78" clip-path="url(#cell-clip-112-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C112" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
+      <text id="cell-text-112-3" x="159.67" y="1597.04086" clip-path="url(#cell-clip-112-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C112" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
     </g>
     <g id="cell-text-region-4-112-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D112">
-      <text id="cell-text-112-4" x="286.8" y="1596.78" text-anchor="end" clip-path="url(#cell-clip-112-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D112" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-112-4" x="288.8" y="1597.04086" text-anchor="end" clip-path="url(#cell-clip-112-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D112" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-112-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E112">
-      <text id="cell-text-112-5" x="325.44" y="1596.78" text-anchor="end" clip-path="url(#cell-clip-112-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E112" data-semantic-role="cell"><tspan fill="#1F2933">251</tspan></text>
+      <text id="cell-text-112-5" x="327.44" y="1597.04086" text-anchor="end" clip-path="url(#cell-clip-112-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E112" data-semantic-role="cell"><tspan fill="#1F2933">251</tspan></text>
     </g>
     <g id="cell-text-region-4-112-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F112">
-      <text id="cell-text-112-6" x="380.64" y="1596.78" text-anchor="end" clip-path="url(#cell-clip-112-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F112" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
+      <text id="cell-text-112-6" x="382.64" y="1597.04086" text-anchor="end" clip-path="url(#cell-clip-112-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F112" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
     </g>
     <g id="cell-text-region-4-112-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G112">
-      <text id="cell-text-112-7" x="446.88" y="1596.78" text-anchor="end" clip-path="url(#cell-clip-112-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G112" data-semantic-role="cell"><tspan fill="#1F2933">$240,960</tspan></text>
+      <text id="cell-text-112-7" x="448.88" y="1597.04086" text-anchor="end" clip-path="url(#cell-clip-112-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G112" data-semantic-role="cell"><tspan fill="#1F2933">$240,960</tspan></text>
     </g>
     <g id="cell-text-region-4-112-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H112">
-      <text id="cell-text-112-8" x="491.04" y="1596.78" text-anchor="end" clip-path="url(#cell-clip-112-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H112" data-semantic-role="cell"><tspan fill="#1F2933">75.5%</tspan></text>
+      <text id="cell-text-112-8" x="493.04" y="1597.04086" text-anchor="end" clip-path="url(#cell-clip-112-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H112" data-semantic-role="cell"><tspan fill="#1F2933">75.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-113-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A113">
-      <text id="cell-text-113-1" x="3" y="1610.94" clip-path="url(#cell-clip-113-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A113" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-113-1" x="2.35" y="1611.20086" clip-path="url(#cell-clip-113-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A113" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-113-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B113">
-      <text id="cell-text-113-2" x="80.28" y="1610.94" clip-path="url(#cell-clip-113-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B113" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-113-2" x="79.63" y="1611.20086" clip-path="url(#cell-clip-113-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B113" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-113-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C113">
-      <text id="cell-text-113-3" x="160.32" y="1610.94" clip-path="url(#cell-clip-113-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C113" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
+      <text id="cell-text-113-3" x="159.67" y="1611.20086" clip-path="url(#cell-clip-113-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C113" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
     </g>
     <g id="cell-text-region-4-113-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D113">
-      <text id="cell-text-113-4" x="286.8" y="1610.94" text-anchor="end" clip-path="url(#cell-clip-113-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D113" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-113-4" x="288.8" y="1611.20086" text-anchor="end" clip-path="url(#cell-clip-113-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D113" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-113-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E113">
-      <text id="cell-text-113-5" x="325.44" y="1610.94" text-anchor="end" clip-path="url(#cell-clip-113-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E113" data-semantic-role="cell"><tspan fill="#1F2933">91</tspan></text>
+      <text id="cell-text-113-5" x="327.44" y="1611.20086" text-anchor="end" clip-path="url(#cell-clip-113-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E113" data-semantic-role="cell"><tspan fill="#1F2933">91</tspan></text>
     </g>
     <g id="cell-text-region-4-113-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F113">
-      <text id="cell-text-113-6" x="380.64" y="1610.94" text-anchor="end" clip-path="url(#cell-clip-113-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F113" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
+      <text id="cell-text-113-6" x="382.64" y="1611.20086" text-anchor="end" clip-path="url(#cell-clip-113-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F113" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
     </g>
     <g id="cell-text-region-4-113-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G113">
-      <text id="cell-text-113-7" x="446.88" y="1610.94" text-anchor="end" clip-path="url(#cell-clip-113-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G113" data-semantic-role="cell"><tspan fill="#1F2933">$222,950</tspan></text>
+      <text id="cell-text-113-7" x="448.88" y="1611.20086" text-anchor="end" clip-path="url(#cell-clip-113-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G113" data-semantic-role="cell"><tspan fill="#1F2933">$222,950</tspan></text>
     </g>
     <g id="cell-text-region-4-113-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H113">
-      <text id="cell-text-113-8" x="491.04" y="1610.94" text-anchor="end" clip-path="url(#cell-clip-113-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H113" data-semantic-role="cell"><tspan fill="#1F2933">64.5%</tspan></text>
+      <text id="cell-text-113-8" x="493.04" y="1611.20086" text-anchor="end" clip-path="url(#cell-clip-113-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H113" data-semantic-role="cell"><tspan fill="#1F2933">64.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-114-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A114">
-      <text id="cell-text-114-1" x="3" y="1625.1" clip-path="url(#cell-clip-114-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A114" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-114-1" x="2.35" y="1625.36086" clip-path="url(#cell-clip-114-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A114" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-114-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B114">
-      <text id="cell-text-114-2" x="80.28" y="1625.1" clip-path="url(#cell-clip-114-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B114" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-114-2" x="79.63" y="1625.36086" clip-path="url(#cell-clip-114-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B114" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-114-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C114">
-      <text id="cell-text-114-3" x="160.32" y="1625.1" clip-path="url(#cell-clip-114-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C114" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
+      <text id="cell-text-114-3" x="159.67" y="1625.36086" clip-path="url(#cell-clip-114-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C114" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
     </g>
     <g id="cell-text-region-4-114-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D114">
-      <text id="cell-text-114-4" x="286.8" y="1625.1" text-anchor="end" clip-path="url(#cell-clip-114-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D114" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-114-4" x="288.8" y="1625.36086" text-anchor="end" clip-path="url(#cell-clip-114-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D114" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-114-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E114">
-      <text id="cell-text-114-5" x="325.44" y="1625.1" text-anchor="end" clip-path="url(#cell-clip-114-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E114" data-semantic-role="cell"><tspan fill="#1F2933">76</tspan></text>
+      <text id="cell-text-114-5" x="327.44" y="1625.36086" text-anchor="end" clip-path="url(#cell-clip-114-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E114" data-semantic-role="cell"><tspan fill="#1F2933">76</tspan></text>
     </g>
     <g id="cell-text-region-4-114-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F114">
-      <text id="cell-text-114-6" x="380.64" y="1625.1" text-anchor="end" clip-path="url(#cell-clip-114-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F114" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
+      <text id="cell-text-114-6" x="382.64" y="1625.36086" text-anchor="end" clip-path="url(#cell-clip-114-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F114" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
     </g>
     <g id="cell-text-region-4-114-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G114">
-      <text id="cell-text-114-7" x="446.88" y="1625.1" text-anchor="end" clip-path="url(#cell-clip-114-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G114" data-semantic-role="cell"><tspan fill="#1F2933">$186,200</tspan></text>
+      <text id="cell-text-114-7" x="448.88" y="1625.36086" text-anchor="end" clip-path="url(#cell-clip-114-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G114" data-semantic-role="cell"><tspan fill="#1F2933">$186,200</tspan></text>
     </g>
     <g id="cell-text-region-4-114-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H114">
-      <text id="cell-text-114-8" x="491.04" y="1625.1" text-anchor="end" clip-path="url(#cell-clip-114-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H114" data-semantic-role="cell"><tspan fill="#1F2933">67.5%</tspan></text>
+      <text id="cell-text-114-8" x="493.04" y="1625.36086" text-anchor="end" clip-path="url(#cell-clip-114-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H114" data-semantic-role="cell"><tspan fill="#1F2933">67.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-115-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A115">
-      <text id="cell-text-115-1" x="3" y="1639.26" clip-path="url(#cell-clip-115-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A115" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-115-1" x="2.35" y="1639.52086" clip-path="url(#cell-clip-115-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A115" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-115-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B115">
-      <text id="cell-text-115-2" x="80.28" y="1639.26" clip-path="url(#cell-clip-115-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B115" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-115-2" x="79.63" y="1639.52086" clip-path="url(#cell-clip-115-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B115" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-115-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C115">
-      <text id="cell-text-115-3" x="160.32" y="1639.26" clip-path="url(#cell-clip-115-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C115" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
+      <text id="cell-text-115-3" x="159.67" y="1639.52086" clip-path="url(#cell-clip-115-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C115" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
     </g>
     <g id="cell-text-region-4-115-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D115">
-      <text id="cell-text-115-4" x="286.8" y="1639.26" text-anchor="end" clip-path="url(#cell-clip-115-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D115" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-115-4" x="288.8" y="1639.52086" text-anchor="end" clip-path="url(#cell-clip-115-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D115" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-115-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E115">
-      <text id="cell-text-115-5" x="325.44" y="1639.26" text-anchor="end" clip-path="url(#cell-clip-115-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E115" data-semantic-role="cell"><tspan fill="#1F2933">95</tspan></text>
+      <text id="cell-text-115-5" x="327.44" y="1639.52086" text-anchor="end" clip-path="url(#cell-clip-115-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E115" data-semantic-role="cell"><tspan fill="#1F2933">95</tspan></text>
     </g>
     <g id="cell-text-region-4-115-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F115">
-      <text id="cell-text-115-6" x="380.64" y="1639.26" text-anchor="end" clip-path="url(#cell-clip-115-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F115" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
+      <text id="cell-text-115-6" x="382.64" y="1639.52086" text-anchor="end" clip-path="url(#cell-clip-115-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F115" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
     </g>
     <g id="cell-text-region-4-115-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G115">
-      <text id="cell-text-115-7" x="446.88" y="1639.26" text-anchor="end" clip-path="url(#cell-clip-115-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G115" data-semantic-role="cell"><tspan fill="#1F2933">$232,750</tspan></text>
+      <text id="cell-text-115-7" x="448.88" y="1639.52086" text-anchor="end" clip-path="url(#cell-clip-115-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G115" data-semantic-role="cell"><tspan fill="#1F2933">$232,750</tspan></text>
     </g>
     <g id="cell-text-region-4-115-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H115">
-      <text id="cell-text-115-8" x="491.04" y="1639.26" text-anchor="end" clip-path="url(#cell-clip-115-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H115" data-semantic-role="cell"><tspan fill="#1F2933">66.5%</tspan></text>
+      <text id="cell-text-115-8" x="493.04" y="1639.52086" text-anchor="end" clip-path="url(#cell-clip-115-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H115" data-semantic-role="cell"><tspan fill="#1F2933">66.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-116-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A116">
-      <text id="cell-text-116-1" x="3" y="1653.42" clip-path="url(#cell-clip-116-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A116" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-116-1" x="2.35" y="1653.68086" clip-path="url(#cell-clip-116-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A116" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-116-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B116">
-      <text id="cell-text-116-2" x="80.28" y="1653.42" clip-path="url(#cell-clip-116-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B116" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-116-2" x="79.63" y="1653.68086" clip-path="url(#cell-clip-116-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B116" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-116-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C116">
-      <text id="cell-text-116-3" x="160.32" y="1653.42" clip-path="url(#cell-clip-116-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C116" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-116-3" x="159.67" y="1653.68086" clip-path="url(#cell-clip-116-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C116" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-116-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D116">
-      <text id="cell-text-116-4" x="286.8" y="1653.42" text-anchor="end" clip-path="url(#cell-clip-116-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D116" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-116-4" x="288.8" y="1653.68086" text-anchor="end" clip-path="url(#cell-clip-116-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D116" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-116-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E116">
-      <text id="cell-text-116-5" x="325.44" y="1653.42" text-anchor="end" clip-path="url(#cell-clip-116-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E116" data-semantic-role="cell"><tspan fill="#1F2933">922</tspan></text>
+      <text id="cell-text-116-5" x="327.44" y="1653.68086" text-anchor="end" clip-path="url(#cell-clip-116-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E116" data-semantic-role="cell"><tspan fill="#1F2933">922</tspan></text>
     </g>
     <g id="cell-text-region-4-116-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F116">
-      <text id="cell-text-116-6" x="380.64" y="1653.42" text-anchor="end" clip-path="url(#cell-clip-116-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F116" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-116-6" x="382.64" y="1653.68086" text-anchor="end" clip-path="url(#cell-clip-116-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F116" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-116-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G116">
-      <text id="cell-text-116-7" x="446.88" y="1653.42" text-anchor="end" clip-path="url(#cell-clip-116-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G116" data-semantic-role="cell"><tspan fill="#1F2933">$106,030</tspan></text>
+      <text id="cell-text-116-7" x="448.88" y="1653.68086" text-anchor="end" clip-path="url(#cell-clip-116-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G116" data-semantic-role="cell"><tspan fill="#1F2933">$106,030</tspan></text>
     </g>
     <g id="cell-text-region-4-116-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H116">
-      <text id="cell-text-116-8" x="491.04" y="1653.42" text-anchor="end" clip-path="url(#cell-clip-116-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H116" data-semantic-role="cell"><tspan fill="#1F2933">83.0%</tspan></text>
+      <text id="cell-text-116-8" x="493.04" y="1653.68086" text-anchor="end" clip-path="url(#cell-clip-116-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H116" data-semantic-role="cell"><tspan fill="#1F2933">83.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-117-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A117">
-      <text id="cell-text-117-1" x="3" y="1667.58" clip-path="url(#cell-clip-117-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A117" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-117-1" x="2.35" y="1667.84086" clip-path="url(#cell-clip-117-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A117" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-117-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B117">
-      <text id="cell-text-117-2" x="80.28" y="1667.58" clip-path="url(#cell-clip-117-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B117" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-117-2" x="79.63" y="1667.84086" clip-path="url(#cell-clip-117-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B117" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-117-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C117">
-      <text id="cell-text-117-3" x="160.32" y="1667.58" clip-path="url(#cell-clip-117-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C117" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-117-3" x="159.67" y="1667.84086" clip-path="url(#cell-clip-117-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C117" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-117-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D117">
-      <text id="cell-text-117-4" x="286.8" y="1667.58" text-anchor="end" clip-path="url(#cell-clip-117-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D117" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-117-4" x="288.8" y="1667.84086" text-anchor="end" clip-path="url(#cell-clip-117-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D117" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-117-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E117">
-      <text id="cell-text-117-5" x="325.44" y="1667.58" text-anchor="end" clip-path="url(#cell-clip-117-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E117" data-semantic-role="cell"><tspan fill="#1F2933">1,029</tspan></text>
+      <text id="cell-text-117-5" x="327.44" y="1667.84086" text-anchor="end" clip-path="url(#cell-clip-117-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E117" data-semantic-role="cell"><tspan fill="#1F2933">1,029</tspan></text>
     </g>
     <g id="cell-text-region-4-117-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F117">
-      <text id="cell-text-117-6" x="380.64" y="1667.58" text-anchor="end" clip-path="url(#cell-clip-117-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F117" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-117-6" x="382.64" y="1667.84086" text-anchor="end" clip-path="url(#cell-clip-117-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F117" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-117-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G117">
-      <text id="cell-text-117-7" x="446.88" y="1667.58" text-anchor="end" clip-path="url(#cell-clip-117-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G117" data-semantic-role="cell"><tspan fill="#1F2933">$118,335</tspan></text>
+      <text id="cell-text-117-7" x="448.88" y="1667.84086" text-anchor="end" clip-path="url(#cell-clip-117-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G117" data-semantic-role="cell"><tspan fill="#1F2933">$118,335</tspan></text>
     </g>
     <g id="cell-text-region-4-117-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H117">
-      <text id="cell-text-117-8" x="491.04" y="1667.58" text-anchor="end" clip-path="url(#cell-clip-117-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H117" data-semantic-role="cell"><tspan fill="#1F2933">80.5%</tspan></text>
+      <text id="cell-text-117-8" x="493.04" y="1667.84086" text-anchor="end" clip-path="url(#cell-clip-117-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H117" data-semantic-role="cell"><tspan fill="#1F2933">80.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-118-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A118">
-      <text id="cell-text-118-1" x="3" y="1681.74" clip-path="url(#cell-clip-118-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A118" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-118-1" x="2.35" y="1682.00086" clip-path="url(#cell-clip-118-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A118" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-118-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B118">
-      <text id="cell-text-118-2" x="80.28" y="1681.74" clip-path="url(#cell-clip-118-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B118" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
+      <text id="cell-text-118-2" x="79.63" y="1682.00086" clip-path="url(#cell-clip-118-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B118" data-semantic-role="cell"><tspan fill="#1F2933">Brazil</tspan></text>
     </g>
     <g id="cell-text-region-4-118-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C118">
-      <text id="cell-text-118-3" x="160.32" y="1681.74" clip-path="url(#cell-clip-118-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C118" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-118-3" x="159.67" y="1682.00086" clip-path="url(#cell-clip-118-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C118" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-118-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D118">
-      <text id="cell-text-118-4" x="286.8" y="1681.74" text-anchor="end" clip-path="url(#cell-clip-118-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D118" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-118-4" x="288.8" y="1682.00086" text-anchor="end" clip-path="url(#cell-clip-118-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D118" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-118-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E118">
-      <text id="cell-text-118-5" x="325.44" y="1681.74" text-anchor="end" clip-path="url(#cell-clip-118-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E118" data-semantic-role="cell"><tspan fill="#1F2933">1,279</tspan></text>
+      <text id="cell-text-118-5" x="327.44" y="1682.00086" text-anchor="end" clip-path="url(#cell-clip-118-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E118" data-semantic-role="cell"><tspan fill="#1F2933">1,279</tspan></text>
     </g>
     <g id="cell-text-region-4-118-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F118">
-      <text id="cell-text-118-6" x="380.64" y="1681.74" text-anchor="end" clip-path="url(#cell-clip-118-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F118" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-118-6" x="382.64" y="1682.00086" text-anchor="end" clip-path="url(#cell-clip-118-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F118" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-118-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G118">
-      <text id="cell-text-118-7" x="446.88" y="1681.74" text-anchor="end" clip-path="url(#cell-clip-118-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G118" data-semantic-role="cell"><tspan fill="#1F2933">$147,085</tspan></text>
+      <text id="cell-text-118-7" x="448.88" y="1682.00086" text-anchor="end" clip-path="url(#cell-clip-118-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G118" data-semantic-role="cell"><tspan fill="#1F2933">$147,085</tspan></text>
     </g>
     <g id="cell-text-region-4-118-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H118">
-      <text id="cell-text-118-8" x="491.04" y="1681.74" text-anchor="end" clip-path="url(#cell-clip-118-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H118" data-semantic-role="cell"><tspan fill="#1F2933">83.0%</tspan></text>
+      <text id="cell-text-118-8" x="493.04" y="1682.00086" text-anchor="end" clip-path="url(#cell-clip-118-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H118" data-semantic-role="cell"><tspan fill="#1F2933">83.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-119-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A119">
-      <text id="cell-text-119-1" x="3" y="1695.9" clip-path="url(#cell-clip-119-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A119" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-119-1" x="2.35" y="1696.16086" clip-path="url(#cell-clip-119-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A119" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-119-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B119">
-      <text id="cell-text-119-2" x="80.28" y="1695.9" clip-path="url(#cell-clip-119-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B119" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-119-2" x="79.63" y="1696.16086" clip-path="url(#cell-clip-119-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B119" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-119-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C119">
-      <text id="cell-text-119-3" x="160.32" y="1695.9" clip-path="url(#cell-clip-119-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C119" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
+      <text id="cell-text-119-3" x="159.67" y="1696.16086" clip-path="url(#cell-clip-119-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C119" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
     </g>
     <g id="cell-text-region-4-119-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D119">
-      <text id="cell-text-119-4" x="286.8" y="1695.9" text-anchor="end" clip-path="url(#cell-clip-119-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D119" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-119-4" x="288.8" y="1696.16086" text-anchor="end" clip-path="url(#cell-clip-119-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D119" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-119-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E119">
-      <text id="cell-text-119-5" x="325.44" y="1695.9" text-anchor="end" clip-path="url(#cell-clip-119-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E119" data-semantic-role="cell"><tspan fill="#1F2933">113</tspan></text>
+      <text id="cell-text-119-5" x="327.44" y="1696.16086" text-anchor="end" clip-path="url(#cell-clip-119-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E119" data-semantic-role="cell"><tspan fill="#1F2933">113</tspan></text>
     </g>
     <g id="cell-text-region-4-119-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F119">
-      <text id="cell-text-119-6" x="380.64" y="1695.9" text-anchor="end" clip-path="url(#cell-clip-119-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F119" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
+      <text id="cell-text-119-6" x="382.64" y="1696.16086" text-anchor="end" clip-path="url(#cell-clip-119-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F119" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
     </g>
     <g id="cell-text-region-4-119-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G119">
-      <text id="cell-text-119-7" x="446.88" y="1695.9" text-anchor="end" clip-path="url(#cell-clip-119-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G119" data-semantic-role="cell"><tspan fill="#1F2933">$207,920</tspan></text>
+      <text id="cell-text-119-7" x="448.88" y="1696.16086" text-anchor="end" clip-path="url(#cell-clip-119-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G119" data-semantic-role="cell"><tspan fill="#1F2933">$207,920</tspan></text>
     </g>
     <g id="cell-text-region-4-119-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H119">
-      <text id="cell-text-119-8" x="491.04" y="1695.9" text-anchor="end" clip-path="url(#cell-clip-119-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H119" data-semantic-role="cell"><tspan fill="#1F2933">77.0%</tspan></text>
+      <text id="cell-text-119-8" x="493.04" y="1696.16086" text-anchor="end" clip-path="url(#cell-clip-119-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H119" data-semantic-role="cell"><tspan fill="#1F2933">77.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-120-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A120">
-      <text id="cell-text-120-1" x="3" y="1710.06" clip-path="url(#cell-clip-120-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A120" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-120-1" x="2.35" y="1710.32086" clip-path="url(#cell-clip-120-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A120" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-120-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B120">
-      <text id="cell-text-120-2" x="80.28" y="1710.06" clip-path="url(#cell-clip-120-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B120" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-120-2" x="79.63" y="1710.32086" clip-path="url(#cell-clip-120-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B120" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-120-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C120">
-      <text id="cell-text-120-3" x="160.32" y="1710.06" clip-path="url(#cell-clip-120-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C120" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
+      <text id="cell-text-120-3" x="159.67" y="1710.32086" clip-path="url(#cell-clip-120-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C120" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
     </g>
     <g id="cell-text-region-4-120-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D120">
-      <text id="cell-text-120-4" x="286.8" y="1710.06" text-anchor="end" clip-path="url(#cell-clip-120-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D120" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-120-4" x="288.8" y="1710.32086" text-anchor="end" clip-path="url(#cell-clip-120-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D120" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-120-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E120">
-      <text id="cell-text-120-5" x="325.44" y="1710.06" text-anchor="end" clip-path="url(#cell-clip-120-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E120" data-semantic-role="cell"><tspan fill="#1F2933">95</tspan></text>
+      <text id="cell-text-120-5" x="327.44" y="1710.32086" text-anchor="end" clip-path="url(#cell-clip-120-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E120" data-semantic-role="cell"><tspan fill="#1F2933">95</tspan></text>
     </g>
     <g id="cell-text-region-4-120-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F120">
-      <text id="cell-text-120-6" x="380.64" y="1710.06" text-anchor="end" clip-path="url(#cell-clip-120-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F120" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
+      <text id="cell-text-120-6" x="382.64" y="1710.32086" text-anchor="end" clip-path="url(#cell-clip-120-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F120" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
     </g>
     <g id="cell-text-region-4-120-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G120">
-      <text id="cell-text-120-7" x="446.88" y="1710.06" text-anchor="end" clip-path="url(#cell-clip-120-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G120" data-semantic-role="cell"><tspan fill="#1F2933">$174,800</tspan></text>
+      <text id="cell-text-120-7" x="448.88" y="1710.32086" text-anchor="end" clip-path="url(#cell-clip-120-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G120" data-semantic-role="cell"><tspan fill="#1F2933">$174,800</tspan></text>
     </g>
     <g id="cell-text-region-4-120-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H120">
-      <text id="cell-text-120-8" x="491.04" y="1710.06" text-anchor="end" clip-path="url(#cell-clip-120-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H120" data-semantic-role="cell"><tspan fill="#1F2933">78.5%</tspan></text>
+      <text id="cell-text-120-8" x="493.04" y="1710.32086" text-anchor="end" clip-path="url(#cell-clip-120-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H120" data-semantic-role="cell"><tspan fill="#1F2933">78.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-121-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A121">
-      <text id="cell-text-121-1" x="3" y="1724.22" clip-path="url(#cell-clip-121-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A121" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-121-1" x="2.35" y="1724.48086" clip-path="url(#cell-clip-121-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A121" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-121-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B121">
-      <text id="cell-text-121-2" x="80.28" y="1724.22" clip-path="url(#cell-clip-121-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B121" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-121-2" x="79.63" y="1724.48086" clip-path="url(#cell-clip-121-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B121" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-121-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C121">
-      <text id="cell-text-121-3" x="160.32" y="1724.22" clip-path="url(#cell-clip-121-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C121" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
+      <text id="cell-text-121-3" x="159.67" y="1724.48086" clip-path="url(#cell-clip-121-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C121" data-semantic-role="cell"><tspan fill="#1F2933">Forecast Studio</tspan></text>
     </g>
     <g id="cell-text-region-4-121-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D121">
-      <text id="cell-text-121-4" x="286.8" y="1724.22" text-anchor="end" clip-path="url(#cell-clip-121-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D121" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-121-4" x="288.8" y="1724.48086" text-anchor="end" clip-path="url(#cell-clip-121-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D121" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-121-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E121">
-      <text id="cell-text-121-5" x="325.44" y="1724.22" text-anchor="end" clip-path="url(#cell-clip-121-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E121" data-semantic-role="cell"><tspan fill="#1F2933">120</tspan></text>
+      <text id="cell-text-121-5" x="327.44" y="1724.48086" text-anchor="end" clip-path="url(#cell-clip-121-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E121" data-semantic-role="cell"><tspan fill="#1F2933">120</tspan></text>
     </g>
     <g id="cell-text-region-4-121-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F121">
-      <text id="cell-text-121-6" x="380.64" y="1724.22" text-anchor="end" clip-path="url(#cell-clip-121-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F121" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
+      <text id="cell-text-121-6" x="382.64" y="1724.48086" text-anchor="end" clip-path="url(#cell-clip-121-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F121" data-semantic-role="cell"><tspan fill="#1F2933">$1,840.00</tspan></text>
     </g>
     <g id="cell-text-region-4-121-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G121">
-      <text id="cell-text-121-7" x="446.88" y="1724.22" text-anchor="end" clip-path="url(#cell-clip-121-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G121" data-semantic-role="cell"><tspan fill="#1F2933">$220,800</tspan></text>
+      <text id="cell-text-121-7" x="448.88" y="1724.48086" text-anchor="end" clip-path="url(#cell-clip-121-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G121" data-semantic-role="cell"><tspan fill="#1F2933">$220,800</tspan></text>
     </g>
     <g id="cell-text-region-4-121-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H121">
-      <text id="cell-text-121-8" x="491.04" y="1724.22" text-anchor="end" clip-path="url(#cell-clip-121-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H121" data-semantic-role="cell"><tspan fill="#1F2933">77.0%</tspan></text>
+      <text id="cell-text-121-8" x="493.04" y="1724.48086" text-anchor="end" clip-path="url(#cell-clip-121-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H121" data-semantic-role="cell"><tspan fill="#1F2933">77.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-122-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A122">
-      <text id="cell-text-122-1" x="3" y="1738.38" clip-path="url(#cell-clip-122-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A122" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-122-1" x="2.35" y="1738.64086" clip-path="url(#cell-clip-122-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A122" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-122-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B122">
-      <text id="cell-text-122-2" x="80.28" y="1738.38" clip-path="url(#cell-clip-122-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B122" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-122-2" x="79.63" y="1738.64086" clip-path="url(#cell-clip-122-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B122" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-122-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C122">
-      <text id="cell-text-122-3" x="160.32" y="1738.38" clip-path="url(#cell-clip-122-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C122" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
+      <text id="cell-text-122-3" x="159.67" y="1738.64086" clip-path="url(#cell-clip-122-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C122" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
     </g>
     <g id="cell-text-region-4-122-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D122">
-      <text id="cell-text-122-4" x="286.8" y="1738.38" text-anchor="end" clip-path="url(#cell-clip-122-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D122" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-122-4" x="288.8" y="1738.64086" text-anchor="end" clip-path="url(#cell-clip-122-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D122" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-122-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E122">
-      <text id="cell-text-122-5" x="325.44" y="1738.38" text-anchor="end" clip-path="url(#cell-clip-122-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E122" data-semantic-role="cell"><tspan fill="#1F2933">132</tspan></text>
+      <text id="cell-text-122-5" x="327.44" y="1738.64086" text-anchor="end" clip-path="url(#cell-clip-122-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E122" data-semantic-role="cell"><tspan fill="#1F2933">132</tspan></text>
     </g>
     <g id="cell-text-region-4-122-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F122">
-      <text id="cell-text-122-6" x="380.64" y="1738.38" text-anchor="end" clip-path="url(#cell-clip-122-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F122" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
+      <text id="cell-text-122-6" x="382.64" y="1738.64086" text-anchor="end" clip-path="url(#cell-clip-122-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F122" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
     </g>
     <g id="cell-text-region-4-122-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G122">
-      <text id="cell-text-122-7" x="446.88" y="1738.38" text-anchor="end" clip-path="url(#cell-clip-122-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G122" data-semantic-role="cell"><tspan fill="#1F2933">$126,720</tspan></text>
+      <text id="cell-text-122-7" x="448.88" y="1738.64086" text-anchor="end" clip-path="url(#cell-clip-122-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G122" data-semantic-role="cell"><tspan fill="#1F2933">$126,720</tspan></text>
     </g>
     <g id="cell-text-region-4-122-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H122">
-      <text id="cell-text-122-8" x="491.04" y="1738.38" text-anchor="end" clip-path="url(#cell-clip-122-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H122" data-semantic-role="cell"><tspan fill="#1F2933">75.5%</tspan></text>
+      <text id="cell-text-122-8" x="493.04" y="1738.64086" text-anchor="end" clip-path="url(#cell-clip-122-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H122" data-semantic-role="cell"><tspan fill="#1F2933">75.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-123-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A123">
-      <text id="cell-text-123-1" x="3" y="1752.54" clip-path="url(#cell-clip-123-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A123" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-123-1" x="2.35" y="1752.80086" clip-path="url(#cell-clip-123-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A123" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-123-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B123">
-      <text id="cell-text-123-2" x="80.28" y="1752.54" clip-path="url(#cell-clip-123-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B123" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-123-2" x="79.63" y="1752.80086" clip-path="url(#cell-clip-123-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B123" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-123-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C123">
-      <text id="cell-text-123-3" x="160.32" y="1752.54" clip-path="url(#cell-clip-123-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C123" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
+      <text id="cell-text-123-3" x="159.67" y="1752.80086" clip-path="url(#cell-clip-123-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C123" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
     </g>
     <g id="cell-text-region-4-123-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D123">
-      <text id="cell-text-123-4" x="286.8" y="1752.54" text-anchor="end" clip-path="url(#cell-clip-123-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D123" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-123-4" x="288.8" y="1752.80086" text-anchor="end" clip-path="url(#cell-clip-123-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D123" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-123-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E123">
-      <text id="cell-text-123-5" x="325.44" y="1752.54" text-anchor="end" clip-path="url(#cell-clip-123-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E123" data-semantic-role="cell"><tspan fill="#1F2933">147</tspan></text>
+      <text id="cell-text-123-5" x="327.44" y="1752.80086" text-anchor="end" clip-path="url(#cell-clip-123-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E123" data-semantic-role="cell"><tspan fill="#1F2933">147</tspan></text>
     </g>
     <g id="cell-text-region-4-123-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F123">
-      <text id="cell-text-123-6" x="380.64" y="1752.54" text-anchor="end" clip-path="url(#cell-clip-123-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F123" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
+      <text id="cell-text-123-6" x="382.64" y="1752.80086" text-anchor="end" clip-path="url(#cell-clip-123-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F123" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
     </g>
     <g id="cell-text-region-4-123-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G123">
-      <text id="cell-text-123-7" x="446.88" y="1752.54" text-anchor="end" clip-path="url(#cell-clip-123-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G123" data-semantic-role="cell"><tspan fill="#1F2933">$141,120</tspan></text>
+      <text id="cell-text-123-7" x="448.88" y="1752.80086" text-anchor="end" clip-path="url(#cell-clip-123-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G123" data-semantic-role="cell"><tspan fill="#1F2933">$141,120</tspan></text>
     </g>
     <g id="cell-text-region-4-123-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H123">
-      <text id="cell-text-123-8" x="491.04" y="1752.54" text-anchor="end" clip-path="url(#cell-clip-123-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H123" data-semantic-role="cell"><tspan fill="#1F2933">72.5%</tspan></text>
+      <text id="cell-text-123-8" x="493.04" y="1752.80086" text-anchor="end" clip-path="url(#cell-clip-123-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H123" data-semantic-role="cell"><tspan fill="#1F2933">72.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-124-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A124">
-      <text id="cell-text-124-1" x="3" y="1766.7" clip-path="url(#cell-clip-124-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A124" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-124-1" x="2.35" y="1766.96086" clip-path="url(#cell-clip-124-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A124" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-124-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B124">
-      <text id="cell-text-124-2" x="80.28" y="1766.7" clip-path="url(#cell-clip-124-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B124" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-124-2" x="79.63" y="1766.96086" clip-path="url(#cell-clip-124-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B124" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-124-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C124">
-      <text id="cell-text-124-3" x="160.32" y="1766.7" clip-path="url(#cell-clip-124-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C124" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
+      <text id="cell-text-124-3" x="159.67" y="1766.96086" clip-path="url(#cell-clip-124-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C124" data-semantic-role="cell"><tspan fill="#1F2933">Signal Hub</tspan></text>
     </g>
     <g id="cell-text-region-4-124-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D124">
-      <text id="cell-text-124-4" x="286.8" y="1766.7" text-anchor="end" clip-path="url(#cell-clip-124-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D124" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-124-4" x="288.8" y="1766.96086" text-anchor="end" clip-path="url(#cell-clip-124-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D124" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-124-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E124">
-      <text id="cell-text-124-5" x="325.44" y="1766.7" text-anchor="end" clip-path="url(#cell-clip-124-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E124" data-semantic-role="cell"><tspan fill="#1F2933">182</tspan></text>
+      <text id="cell-text-124-5" x="327.44" y="1766.96086" text-anchor="end" clip-path="url(#cell-clip-124-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E124" data-semantic-role="cell"><tspan fill="#1F2933">182</tspan></text>
     </g>
     <g id="cell-text-region-4-124-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F124">
-      <text id="cell-text-124-6" x="380.64" y="1766.7" text-anchor="end" clip-path="url(#cell-clip-124-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F124" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
+      <text id="cell-text-124-6" x="382.64" y="1766.96086" text-anchor="end" clip-path="url(#cell-clip-124-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F124" data-semantic-role="cell"><tspan fill="#1F2933">$960.00</tspan></text>
     </g>
     <g id="cell-text-region-4-124-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G124">
-      <text id="cell-text-124-7" x="446.88" y="1766.7" text-anchor="end" clip-path="url(#cell-clip-124-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G124" data-semantic-role="cell"><tspan fill="#1F2933">$174,720</tspan></text>
+      <text id="cell-text-124-7" x="448.88" y="1766.96086" text-anchor="end" clip-path="url(#cell-clip-124-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G124" data-semantic-role="cell"><tspan fill="#1F2933">$174,720</tspan></text>
     </g>
     <g id="cell-text-region-4-124-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H124">
-      <text id="cell-text-124-8" x="491.04" y="1766.7" text-anchor="end" clip-path="url(#cell-clip-124-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H124" data-semantic-role="cell"><tspan fill="#1F2933">72.5%</tspan></text>
+      <text id="cell-text-124-8" x="493.04" y="1766.96086" text-anchor="end" clip-path="url(#cell-clip-124-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H124" data-semantic-role="cell"><tspan fill="#1F2933">72.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-125-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A125">
-      <text id="cell-text-125-1" x="3" y="1780.86" clip-path="url(#cell-clip-125-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A125" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-125-1" x="2.35" y="1781.12086" clip-path="url(#cell-clip-125-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A125" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-125-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B125">
-      <text id="cell-text-125-2" x="80.28" y="1780.86" clip-path="url(#cell-clip-125-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B125" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-125-2" x="79.63" y="1781.12086" clip-path="url(#cell-clip-125-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B125" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-125-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C125">
-      <text id="cell-text-125-3" x="160.32" y="1780.86" clip-path="url(#cell-clip-125-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C125" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
+      <text id="cell-text-125-3" x="159.67" y="1781.12086" clip-path="url(#cell-clip-125-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C125" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
     </g>
     <g id="cell-text-region-4-125-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D125">
-      <text id="cell-text-125-4" x="286.8" y="1780.86" text-anchor="end" clip-path="url(#cell-clip-125-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D125" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-125-4" x="288.8" y="1781.12086" text-anchor="end" clip-path="url(#cell-clip-125-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D125" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-125-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E125">
-      <text id="cell-text-125-5" x="325.44" y="1780.86" text-anchor="end" clip-path="url(#cell-clip-125-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E125" data-semantic-role="cell"><tspan fill="#1F2933">66</tspan></text>
+      <text id="cell-text-125-5" x="327.44" y="1781.12086" text-anchor="end" clip-path="url(#cell-clip-125-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E125" data-semantic-role="cell"><tspan fill="#1F2933">66</tspan></text>
     </g>
     <g id="cell-text-region-4-125-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F125">
-      <text id="cell-text-125-6" x="380.64" y="1780.86" text-anchor="end" clip-path="url(#cell-clip-125-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F125" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
+      <text id="cell-text-125-6" x="382.64" y="1781.12086" text-anchor="end" clip-path="url(#cell-clip-125-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F125" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
     </g>
     <g id="cell-text-region-4-125-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G125">
-      <text id="cell-text-125-7" x="446.88" y="1780.86" text-anchor="end" clip-path="url(#cell-clip-125-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G125" data-semantic-role="cell"><tspan fill="#1F2933">$161,700</tspan></text>
+      <text id="cell-text-125-7" x="448.88" y="1781.12086" text-anchor="end" clip-path="url(#cell-clip-125-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G125" data-semantic-role="cell"><tspan fill="#1F2933">$161,700</tspan></text>
     </g>
     <g id="cell-text-region-4-125-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H125">
-      <text id="cell-text-125-8" x="491.04" y="1780.86" text-anchor="end" clip-path="url(#cell-clip-125-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H125" data-semantic-role="cell"><tspan fill="#1F2933">66.0%</tspan></text>
+      <text id="cell-text-125-8" x="493.04" y="1781.12086" text-anchor="end" clip-path="url(#cell-clip-125-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H125" data-semantic-role="cell"><tspan fill="#1F2933">66.0%</tspan></text>
     </g>
     <g id="cell-text-region-4-126-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A126">
-      <text id="cell-text-126-1" x="3" y="1795.02" clip-path="url(#cell-clip-126-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A126" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-126-1" x="2.35" y="1795.28086" clip-path="url(#cell-clip-126-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A126" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-126-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B126">
-      <text id="cell-text-126-2" x="80.28" y="1795.02" clip-path="url(#cell-clip-126-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B126" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-126-2" x="79.63" y="1795.28086" clip-path="url(#cell-clip-126-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B126" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-126-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C126">
-      <text id="cell-text-126-3" x="160.32" y="1795.02" clip-path="url(#cell-clip-126-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C126" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
+      <text id="cell-text-126-3" x="159.67" y="1795.28086" clip-path="url(#cell-clip-126-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C126" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
     </g>
     <g id="cell-text-region-4-126-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D126">
-      <text id="cell-text-126-4" x="286.8" y="1795.02" text-anchor="end" clip-path="url(#cell-clip-126-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D126" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-126-4" x="288.8" y="1795.28086" text-anchor="end" clip-path="url(#cell-clip-126-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D126" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-126-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E126">
-      <text id="cell-text-126-5" x="325.44" y="1795.02" text-anchor="end" clip-path="url(#cell-clip-126-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E126" data-semantic-role="cell"><tspan fill="#1F2933">55</tspan></text>
+      <text id="cell-text-126-5" x="327.44" y="1795.28086" text-anchor="end" clip-path="url(#cell-clip-126-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E126" data-semantic-role="cell"><tspan fill="#1F2933">55</tspan></text>
     </g>
     <g id="cell-text-region-4-126-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F126">
-      <text id="cell-text-126-6" x="380.64" y="1795.02" text-anchor="end" clip-path="url(#cell-clip-126-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F126" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
+      <text id="cell-text-126-6" x="382.64" y="1795.28086" text-anchor="end" clip-path="url(#cell-clip-126-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F126" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
     </g>
     <g id="cell-text-region-4-126-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G126">
-      <text id="cell-text-126-7" x="446.88" y="1795.02" text-anchor="end" clip-path="url(#cell-clip-126-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G126" data-semantic-role="cell"><tspan fill="#1F2933">$134,750</tspan></text>
+      <text id="cell-text-126-7" x="448.88" y="1795.28086" text-anchor="end" clip-path="url(#cell-clip-126-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G126" data-semantic-role="cell"><tspan fill="#1F2933">$134,750</tspan></text>
     </g>
     <g id="cell-text-region-4-126-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H126">
-      <text id="cell-text-126-8" x="491.04" y="1795.02" text-anchor="end" clip-path="url(#cell-clip-126-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H126" data-semantic-role="cell"><tspan fill="#1F2933">67.5%</tspan></text>
+      <text id="cell-text-126-8" x="493.04" y="1795.28086" text-anchor="end" clip-path="url(#cell-clip-126-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H126" data-semantic-role="cell"><tspan fill="#1F2933">67.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-127-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A127">
-      <text id="cell-text-127-1" x="3" y="1809.18" clip-path="url(#cell-clip-127-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A127" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-127-1" x="2.35" y="1809.44086" clip-path="url(#cell-clip-127-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A127" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-127-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B127">
-      <text id="cell-text-127-2" x="80.28" y="1809.18" clip-path="url(#cell-clip-127-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B127" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-127-2" x="79.63" y="1809.44086" clip-path="url(#cell-clip-127-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B127" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-127-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C127">
-      <text id="cell-text-127-3" x="160.32" y="1809.18" clip-path="url(#cell-clip-127-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C127" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
+      <text id="cell-text-127-3" x="159.67" y="1809.44086" clip-path="url(#cell-clip-127-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C127" data-semantic-role="cell"><tspan fill="#1F2933">Data Pipeline</tspan></text>
     </g>
     <g id="cell-text-region-4-127-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D127">
-      <text id="cell-text-127-4" x="286.8" y="1809.18" text-anchor="end" clip-path="url(#cell-clip-127-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D127" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-127-4" x="288.8" y="1809.44086" text-anchor="end" clip-path="url(#cell-clip-127-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D127" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-127-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E127">
-      <text id="cell-text-127-5" x="325.44" y="1809.18" text-anchor="end" clip-path="url(#cell-clip-127-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E127" data-semantic-role="cell"><tspan fill="#1F2933">69</tspan></text>
+      <text id="cell-text-127-5" x="327.44" y="1809.44086" text-anchor="end" clip-path="url(#cell-clip-127-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E127" data-semantic-role="cell"><tspan fill="#1F2933">69</tspan></text>
     </g>
     <g id="cell-text-region-4-127-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F127">
-      <text id="cell-text-127-6" x="380.64" y="1809.18" text-anchor="end" clip-path="url(#cell-clip-127-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F127" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
+      <text id="cell-text-127-6" x="382.64" y="1809.44086" text-anchor="end" clip-path="url(#cell-clip-127-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F127" data-semantic-role="cell"><tspan fill="#1F2933">$2,450.00</tspan></text>
     </g>
     <g id="cell-text-region-4-127-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G127">
-      <text id="cell-text-127-7" x="446.88" y="1809.18" text-anchor="end" clip-path="url(#cell-clip-127-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G127" data-semantic-role="cell"><tspan fill="#1F2933">$169,050</tspan></text>
+      <text id="cell-text-127-7" x="448.88" y="1809.44086" text-anchor="end" clip-path="url(#cell-clip-127-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G127" data-semantic-role="cell"><tspan fill="#1F2933">$169,050</tspan></text>
     </g>
     <g id="cell-text-region-4-127-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H127">
-      <text id="cell-text-127-8" x="491.04" y="1809.18" text-anchor="end" clip-path="url(#cell-clip-127-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H127" data-semantic-role="cell"><tspan fill="#1F2933">67.5%</tspan></text>
+      <text id="cell-text-127-8" x="493.04" y="1809.44086" text-anchor="end" clip-path="url(#cell-clip-127-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H127" data-semantic-role="cell"><tspan fill="#1F2933">67.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-128-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A128">
-      <text id="cell-text-128-1" x="3" y="1823.34" clip-path="url(#cell-clip-128-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A128" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-128-1" x="2.35" y="1823.60086" clip-path="url(#cell-clip-128-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A128" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-128-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B128">
-      <text id="cell-text-128-2" x="80.28" y="1823.34" clip-path="url(#cell-clip-128-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B128" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-128-2" x="79.63" y="1823.60086" clip-path="url(#cell-clip-128-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B128" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-128-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C128">
-      <text id="cell-text-128-3" x="160.32" y="1823.34" clip-path="url(#cell-clip-128-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C128" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-128-3" x="159.67" y="1823.60086" clip-path="url(#cell-clip-128-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C128" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-128-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D128">
-      <text id="cell-text-128-4" x="286.8" y="1823.34" text-anchor="end" clip-path="url(#cell-clip-128-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D128" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
+      <text id="cell-text-128-4" x="288.8" y="1823.60086" text-anchor="end" clip-path="url(#cell-clip-128-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D128" data-semantic-role="cell"><tspan fill="#1F2933">Jul 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-128-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E128">
-      <text id="cell-text-128-5" x="325.44" y="1823.34" text-anchor="end" clip-path="url(#cell-clip-128-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E128" data-semantic-role="cell"><tspan fill="#1F2933">671</tspan></text>
+      <text id="cell-text-128-5" x="327.44" y="1823.60086" text-anchor="end" clip-path="url(#cell-clip-128-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E128" data-semantic-role="cell"><tspan fill="#1F2933">671</tspan></text>
     </g>
     <g id="cell-text-region-4-128-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F128">
-      <text id="cell-text-128-6" x="380.64" y="1823.34" text-anchor="end" clip-path="url(#cell-clip-128-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F128" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-128-6" x="382.64" y="1823.60086" text-anchor="end" clip-path="url(#cell-clip-128-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F128" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-128-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G128">
-      <text id="cell-text-128-7" x="446.88" y="1823.34" text-anchor="end" clip-path="url(#cell-clip-128-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G128" data-semantic-role="cell"><tspan fill="#1F2933">$77,165</tspan></text>
+      <text id="cell-text-128-7" x="448.88" y="1823.60086" text-anchor="end" clip-path="url(#cell-clip-128-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G128" data-semantic-role="cell"><tspan fill="#1F2933">$77,165</tspan></text>
     </g>
     <g id="cell-text-region-4-128-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H128">
-      <text id="cell-text-128-8" x="491.04" y="1823.34" text-anchor="end" clip-path="url(#cell-clip-128-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H128" data-semantic-role="cell"><tspan fill="#1F2933">83.5%</tspan></text>
+      <text id="cell-text-128-8" x="493.04" y="1823.60086" text-anchor="end" clip-path="url(#cell-clip-128-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H128" data-semantic-role="cell"><tspan fill="#1F2933">83.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-129-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A129">
-      <text id="cell-text-129-1" x="3" y="1837.5" clip-path="url(#cell-clip-129-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A129" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-129-1" x="2.35" y="1837.76086" clip-path="url(#cell-clip-129-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A129" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-129-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B129">
-      <text id="cell-text-129-2" x="80.28" y="1837.5" clip-path="url(#cell-clip-129-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B129" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-129-2" x="79.63" y="1837.76086" clip-path="url(#cell-clip-129-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B129" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-129-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C129">
-      <text id="cell-text-129-3" x="160.32" y="1837.5" clip-path="url(#cell-clip-129-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C129" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-129-3" x="159.67" y="1837.76086" clip-path="url(#cell-clip-129-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C129" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-129-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D129">
-      <text id="cell-text-129-4" x="286.8" y="1837.5" text-anchor="end" clip-path="url(#cell-clip-129-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D129" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
+      <text id="cell-text-129-4" x="288.8" y="1837.76086" text-anchor="end" clip-path="url(#cell-clip-129-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D129" data-semantic-role="cell"><tspan fill="#1F2933">Aug 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-129-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E129">
-      <text id="cell-text-129-5" x="325.44" y="1837.5" text-anchor="end" clip-path="url(#cell-clip-129-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E129" data-semantic-role="cell"><tspan fill="#1F2933">748</tspan></text>
+      <text id="cell-text-129-5" x="327.44" y="1837.76086" text-anchor="end" clip-path="url(#cell-clip-129-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E129" data-semantic-role="cell"><tspan fill="#1F2933">748</tspan></text>
     </g>
     <g id="cell-text-region-4-129-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F129">
-      <text id="cell-text-129-6" x="380.64" y="1837.5" text-anchor="end" clip-path="url(#cell-clip-129-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F129" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-129-6" x="382.64" y="1837.76086" text-anchor="end" clip-path="url(#cell-clip-129-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F129" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-129-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G129">
-      <text id="cell-text-129-7" x="446.88" y="1837.5" text-anchor="end" clip-path="url(#cell-clip-129-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G129" data-semantic-role="cell"><tspan fill="#1F2933">$86,020</tspan></text>
+      <text id="cell-text-129-7" x="448.88" y="1837.76086" text-anchor="end" clip-path="url(#cell-clip-129-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G129" data-semantic-role="cell"><tspan fill="#1F2933">$86,020</tspan></text>
     </g>
     <g id="cell-text-region-4-129-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H129">
-      <text id="cell-text-129-8" x="491.04" y="1837.5" text-anchor="end" clip-path="url(#cell-clip-129-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H129" data-semantic-role="cell"><tspan fill="#1F2933">83.5%</tspan></text>
+      <text id="cell-text-129-8" x="493.04" y="1837.76086" text-anchor="end" clip-path="url(#cell-clip-129-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H129" data-semantic-role="cell"><tspan fill="#1F2933">83.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-130-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A130">
-      <text id="cell-text-130-1" x="3" y="1851.66" clip-path="url(#cell-clip-130-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A130" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+      <text id="cell-text-130-1" x="2.35" y="1851.92086" clip-path="url(#cell-clip-130-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A130" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
     </g>
     <g id="cell-text-region-4-130-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B130">
-      <text id="cell-text-130-2" x="80.28" y="1851.66" clip-path="url(#cell-clip-130-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B130" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
+      <text id="cell-text-130-2" x="79.63" y="1851.92086" clip-path="url(#cell-clip-130-2)" data-content-kind="cell-text" data-source-id="Q3 sales!B130" data-semantic-role="cell"><tspan fill="#1F2933">Mexico</tspan></text>
     </g>
     <g id="cell-text-region-4-130-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C130">
-      <text id="cell-text-130-3" x="160.32" y="1851.66" clip-path="url(#cell-clip-130-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C130" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
+      <text id="cell-text-130-3" x="159.67" y="1851.92086" clip-path="url(#cell-clip-130-3)" data-content-kind="cell-text" data-source-id="Q3 sales!C130" data-semantic-role="cell"><tspan fill="#1F2933">Insight Seats</tspan></text>
     </g>
     <g id="cell-text-region-4-130-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D130">
-      <text id="cell-text-130-4" x="286.8" y="1851.66" text-anchor="end" clip-path="url(#cell-clip-130-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D130" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
+      <text id="cell-text-130-4" x="288.8" y="1851.92086" text-anchor="end" clip-path="url(#cell-clip-130-4)" data-content-kind="cell-text" data-source-id="Q3 sales!D130" data-semantic-role="cell"><tspan fill="#1F2933">Sep 2026</tspan></text>
     </g>
     <g id="cell-text-region-4-130-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E130">
-      <text id="cell-text-130-5" x="325.44" y="1851.66" text-anchor="end" clip-path="url(#cell-clip-130-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E130" data-semantic-role="cell"><tspan fill="#1F2933">930</tspan></text>
+      <text id="cell-text-130-5" x="327.44" y="1851.92086" text-anchor="end" clip-path="url(#cell-clip-130-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E130" data-semantic-role="cell"><tspan fill="#1F2933">930</tspan></text>
     </g>
     <g id="cell-text-region-4-130-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F130">
-      <text id="cell-text-130-6" x="380.64" y="1851.66" text-anchor="end" clip-path="url(#cell-clip-130-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F130" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
+      <text id="cell-text-130-6" x="382.64" y="1851.92086" text-anchor="end" clip-path="url(#cell-clip-130-6)" data-content-kind="cell-text" data-source-id="Q3 sales!F130" data-semantic-role="cell"><tspan fill="#1F2933">$115.00</tspan></text>
     </g>
     <g id="cell-text-region-4-130-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G130">
-      <text id="cell-text-130-7" x="446.88" y="1851.66" text-anchor="end" clip-path="url(#cell-clip-130-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G130" data-semantic-role="cell"><tspan fill="#1F2933">$106,950</tspan></text>
+      <text id="cell-text-130-7" x="448.88" y="1851.92086" text-anchor="end" clip-path="url(#cell-clip-130-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G130" data-semantic-role="cell"><tspan fill="#1F2933">$106,950</tspan></text>
     </g>
     <g id="cell-text-region-4-130-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H130">
-      <text id="cell-text-130-8" x="491.04" y="1851.66" text-anchor="end" clip-path="url(#cell-clip-130-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H130" data-semantic-role="cell"><tspan fill="#1F2933">83.5%</tspan></text>
+      <text id="cell-text-130-8" x="493.04" y="1851.92086" text-anchor="end" clip-path="url(#cell-clip-130-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H130" data-semantic-role="cell"><tspan fill="#1F2933">83.5%</tspan></text>
     </g>
     <g id="cell-text-region-4-131-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A131">
-      <text id="cell-text-131-1" x="3" y="1865.82" clip-path="url(#cell-clip-131-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A131" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">Latin America total</tspan></text>
+      <text id="cell-text-131-1" x="2.35" y="1866.08086" clip-path="url(#cell-clip-131-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A131" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">Latin America total</tspan></text>
     </g>
     <g id="cell-text-region-4-131-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E131">
-      <text id="cell-text-131-5" x="325.44" y="1865.82" text-anchor="end" clip-path="url(#cell-clip-131-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E131" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">7,904</tspan></text>
+      <text id="cell-text-131-5" x="327.44" y="1866.08086" text-anchor="end" clip-path="url(#cell-clip-131-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E131" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">7,904</tspan></text>
     </g>
     <g id="cell-text-region-4-131-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G131">
-      <text id="cell-text-131-7" x="446.88" y="1865.82" text-anchor="end" clip-path="url(#cell-clip-131-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G131" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">$4,231,705</tspan></text>
+      <text id="cell-text-131-7" x="448.88" y="1866.08086" text-anchor="end" clip-path="url(#cell-clip-131-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G131" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">$4,231,705</tspan></text>
     </g>
     <g id="cell-text-region-4-131-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H131">
-      <text id="cell-text-131-8" x="491.04" y="1865.82" text-anchor="end" clip-path="url(#cell-clip-131-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H131" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">74.8%</tspan></text>
+      <text id="cell-text-131-8" x="493.04" y="1866.08086" text-anchor="end" clip-path="url(#cell-clip-131-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H131" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">74.8%</tspan></text>
     </g>
     <g id="cell-text-region-4-133-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A133">
-      <text id="cell-text-133-1" x="3" y="1898.94" clip-path="url(#cell-clip-133-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A133" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Grand total</tspan></text>
+      <text id="cell-text-133-1" x="2.35" y="1899.20086" clip-path="url(#cell-clip-133-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A133" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Grand total</tspan></text>
     </g>
     <g id="cell-text-region-4-133-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E133">
-      <text id="cell-text-133-5" x="325.44" y="1898.94" text-anchor="end" clip-path="url(#cell-clip-133-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E133" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">78,844</tspan></text>
+      <text id="cell-text-133-5" x="327.44" y="1899.20086" text-anchor="end" clip-path="url(#cell-clip-133-5)" data-content-kind="cell-text" data-source-id="Q3 sales!E133" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">78,844</tspan></text>
     </g>
     <g id="cell-text-region-4-133-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G133">
-      <text id="cell-text-133-7" x="446.88" y="1898.94" text-anchor="end" clip-path="url(#cell-clip-133-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G133" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">$42,397,045</tspan></text>
+      <text id="cell-text-133-7" x="448.88" y="1899.20086" text-anchor="end" clip-path="url(#cell-clip-133-7)" data-content-kind="cell-text" data-source-id="Q3 sales!G133" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">$42,397,045</tspan></text>
     </g>
     <g id="cell-text-region-4-133-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H133">
-      <text id="cell-text-133-8" x="491.04" y="1898.94" text-anchor="end" clip-path="url(#cell-clip-133-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H133" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">74.4%</tspan></text>
+      <text id="cell-text-133-8" x="493.04" y="1899.20086" text-anchor="end" clip-path="url(#cell-clip-133-8)" data-content-kind="cell-text" data-source-id="Q3 sales!H133" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">74.4%</tspan></text>
     </g>
   </g>
 </svg>

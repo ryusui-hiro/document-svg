@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::{FontMetrics, is_cjk, reach_of};
+use crate::ooxml::font_metrics::{FontMetrics, east_asian_of, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
@@ -136,6 +136,51 @@ impl Line {
             .unwrap_or_else(|| reach_of(style.latin.as_deref().unwrap_or_default()));
         height - height / share * descent / (ascent + descent)
     }
+
+    /// How high a single-spaced line is on an Excel sheet, where the fonts
+    /// of its text say, and how far below its top the baseline is.
+    fn on_sheet(&self, style: &PptxTextStyle, theme: &Theme) -> (f64, f64) {
+        let (above, below) = self
+            .parts
+            .iter()
+            .flat_map(|(_, runs)| runs)
+            .map(|run| sheet_line(&run.run))
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .unwrap_or_else(|| {
+                sheet_line(&TextRun {
+                    font_family: style.latin.clone().unwrap_or(theme.minor_font.clone()),
+                    font_size: self.size,
+                    ..TextRun::default()
+                })
+            });
+        (above + below, above)
+    }
+}
+
+/// How far the line of a run reaches above its baseline and below it, in the
+/// fonts that its characters are set in.
+fn sheet_line(run: &TextRun) -> (f64, f64) {
+    let reach = |font: &str| {
+        let (height, above) = line_of(font, run.bold, run.italic);
+        (above * run.font_size, (height - above) * run.font_size)
+    };
+    let (mut above, mut below) = (0.0_f64, 0.0_f64);
+    for (font, used) in [
+        (
+            run.font_family.as_str(),
+            run.text.is_empty() || run.text.chars().any(|c| !is_cjk(c)),
+        ),
+        (
+            east_asian_of(&run.font_family),
+            run.text.chars().any(is_cjk),
+        ),
+    ] {
+        if used {
+            let (up, down) = reach(font);
+            (above, below) = (above.max(up), below.max(down));
+        }
+    }
+    (above, below)
 }
 
 #[derive(Clone, Debug)]
@@ -171,9 +216,36 @@ pub(super) struct LaidOutText {
     /// A paragraph wrapped past `MAX_PPTX_PARAGRAPH_LINES`.
     pub(super) truncated: bool,
     width: f64,
+    /// Where each line ends, those of empty paragraphs too.
+    ends: Vec<f64>,
 }
 
 impl LaidOutText {
+    /// Leaves out the lines that do not fit in `room`, but for the first one,
+    /// and returns whether any of them has text.
+    pub(super) fn cut(&mut self, room: f64) -> bool {
+        let fits = |end: &f64| *end <= room + 0.05;
+        if self.ends.last().is_none_or(fits) {
+            return false;
+        }
+        let first = self.ends[0];
+        self.height = self
+            .ends
+            .iter()
+            .copied()
+            .take_while(|end| fits(end))
+            .last()
+            .unwrap_or(first);
+        let mut cut = false;
+        for paragraph in &mut self.paragraphs {
+            let count = paragraph.lines.len();
+            paragraph.lines.retain(|line| line.top < self.height - 0.05);
+            cut |= paragraph.lines.len() < count;
+        }
+        self.paragraphs
+            .retain(|paragraph| !paragraph.lines.is_empty());
+        cut
+    }
     /// Makes the box as narrow as its longest line and returns how much
     /// narrower that is.
     pub(super) fn gather(&mut self) -> f64 {
@@ -219,6 +291,7 @@ pub(super) fn lay_out_text(
         height: 0.0,
         truncated: false,
         width,
+        ends: Vec::new(),
     };
     let mut numbers = Numbers::default();
     let text_scale = shape.text_scale.unwrap_or(1.0);
@@ -261,7 +334,20 @@ pub(super) fn lay_out_text(
             if index > 0 {
                 result.height += spacing(paragraph_spacing.before, size);
             }
-            result.height += line_height(size) + spacing(paragraph_spacing.after, size);
+            let share = if text_styles.on_sheet {
+                let run = TextRun {
+                    font_family: style.latin.clone().unwrap_or(theme.minor_font.clone()),
+                    font_size: 1.0,
+                    ..TextRun::default()
+                };
+                let (above, below) = sheet_line(&run);
+                (above + below) / PPTX_LINE_HEIGHT
+            } else {
+                1.0
+            };
+            result.height += line_height(size) * share;
+            result.ends.push(result.height);
+            result.height += spacing(paragraph_spacing.after, size);
             continue;
         }
         let runs = paragraph
@@ -373,10 +459,24 @@ pub(super) fn lay_out_text(
             if line_index == 0 && index > 0 {
                 result.height += spacing(paragraph_spacing.before, line.size);
             }
-            let height = line_height(line.size);
             line.top = result.height;
-            line.baseline = line.top + line.rise(height, line_spacing, &style);
+            let height = if text_styles.on_sheet {
+                let (single, rise) = line.on_sheet(&style, theme);
+                let height = match line_spacing {
+                    Some(TextSpacing::Percent(share)) => single * share,
+                    Some(TextSpacing::Points(points)) => points,
+                    None => single,
+                };
+                // Closer and wider lines gain and lose at their top.
+                line.baseline = line.top + rise + height - single;
+                height
+            } else {
+                let height = line_height(line.size);
+                line.baseline = line.top + line.rise(height, line_spacing, &style);
+                height
+            };
             result.height += height;
+            result.ends.push(result.height);
         }
         let last_size = lines.last().map_or(style.font_size, |line| line.size);
         result.height += spacing(paragraph_spacing.after, last_size);

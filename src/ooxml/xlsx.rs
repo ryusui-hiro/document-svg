@@ -15,7 +15,7 @@ use crate::ir::{
     TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, ChartSeries};
-use crate::ooxml::font_metrics::{FontMetrics, with_fallback};
+use crate::ooxml::font_metrics::{FontMetrics, reach_of, with_fallback};
 use crate::ooxml::line_break::breaks_between;
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill};
@@ -33,8 +33,14 @@ use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
-use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_digit, screen_line};
-use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs, runs_of_lines};
+use crate::ooxml::xlsx_print::{
+    PRINTER_DOT, is_fixed_ms_font, is_line_known, measure, paper_line, printed_size, screen_digit,
+    screen_line,
+};
+use crate::ooxml::xlsx_rich::{
+    CellRuns, RAISED_SIZE, RichRun, parse_rich_cells, parse_shared_rich_runs, raised_by,
+    runs_of_lines,
+};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::xlsx_table_style::{Look, Table, TableStyles};
 use crate::ooxml::xlsx_turned::{Crossings, Slant, TurnedText, Upright, slope};
@@ -83,6 +89,36 @@ fn rotation_about(angle: f64, cx: f64, cy: f64) -> [f64; 6] {
         cx - cx * cos + cy * sin,
         cy - cx * sin - cy * cos,
     ]
+}
+
+/// What is left between the text of a cell and its sides, in points.
+pub(crate) struct TextGaps {
+    /// At the left, how far to the right of the middle centred text stands,
+    /// and at the right.
+    pub(crate) across: (f64, f64, f64),
+    /// At the top, how far below the middle, and at the bottom.
+    pub(crate) down: Option<(f64, f64, f64)>,
+    /// How much wider than its room a wrapped line may be.
+    pub(crate) slack: f64,
+}
+
+impl TextGaps {
+    const ON_SCREEN: Self = Self {
+        across: (3.0, 0.0, 3.0),
+        down: None,
+        slack: 0.0,
+    };
+
+    /// As measured in PDFs that Excel wrote at scales from 61% to 100%. Part
+    /// of each gap is the same on paper at every scale.
+    pub(crate) fn on_paper(scale: f64) -> Self {
+        let scale = scale.max(0.01);
+        Self {
+            across: (1.05 + 1.3 / scale, 1.0, 1.0),
+            down: Some((1.0 / scale, 0.35 / scale, 0.2 / scale)),
+            slack: 0.2 / scale,
+        }
+    }
 }
 
 /// Finds the cells of a sheet that stand at an angle.
@@ -335,7 +371,7 @@ fn convert_package<R: Read + Seek>(
         .find_map(|(id, _)| workbook_relationships.target(id, workbook_part))
         .unwrap_or_else(|| "xl/theme/theme1.xml".into());
     let theme_xml = package.read_optional(&theme_part)?;
-    let shape_theme = match &theme_xml {
+    let mut shape_theme = match &theme_xml {
         Some(xml) => Theme::parse(xml, options.max_xml_events)?,
         None => Theme::default(),
     };
@@ -352,6 +388,11 @@ fn convert_package<R: Read + Seek>(
         .transpose()?
         .unwrap_or_default();
     styles.date_1904 = workbook.date_1904;
+    // Text in shapes and charts that names no East Asian font has the one
+    // that the theme gives for the language of the workbook.
+    if let Some(script) = styles.script() {
+        shape_theme.use_east_asian_fonts(script);
+    }
     let mut pictures = PictureCache::default();
     let cell_images = parse_cell_images(
         &mut package,
@@ -681,7 +722,8 @@ fn convert_package<R: Read + Seek>(
                 },
                 output_page_number + 1,
                 |text, size, width| {
-                    wrap_cell_text(text, FontMetrics::of(&font.family), size, width)
+                    let metrics = FontMetrics::of(&font.family);
+                    wrap_cell_text(text, |character| size * metrics.advance(character), width)
                 },
             );
             for page in pages {
@@ -704,11 +746,11 @@ fn convert_package<R: Read + Seek>(
 /// `width`: after a space or between Japanese characters, but not before a
 /// closing mark such as 。 or 」. A word longer than the whole width is broken
 /// between characters.
-fn wrap_cell_text(text: &str, metrics: FontMetrics, font_size: f64, width: f64) -> Vec<String> {
+fn wrap_cell_text(text: &str, advance: impl Fn(char) -> f64, width: f64) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
         let characters = paragraph.chars().collect::<Vec<_>>();
-        let advance = |character: char| font_size * metrics.advance(character);
+
         let line = |range: std::ops::Range<usize>| characters[range].iter().collect::<String>();
         let (mut start, mut used) = (0usize, 0.0f64);
         let mut chance = None;
@@ -724,7 +766,7 @@ fn wrap_cell_text(text: &str, metrics: FontMetrics, font_size: f64, width: f64) 
                 let end = chance.take().unwrap_or(index);
                 lines.push(line(start..end).trim_end_matches(' ').to_owned());
                 start = end;
-                used = characters[start..index].iter().copied().map(advance).sum();
+                used = characters[start..index].iter().copied().map(&advance).sum();
             }
             used += advance(character);
         }
@@ -780,9 +822,9 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
         } else if style.wrap_text {
             let indent = f64::from(style.indent) * 3.0 * font.size * text_advance_factor(' ');
             let width = (sheet.column_width(*column) - 6.0 - indent).max(font.size);
-            line_height * wrap_cell_text(&cell.value, font.metrics(), font.size, width).len() as f64
-        } else if font.size <= normal_size {
-            // The default height has room for a line of the normal font.
+            line_height * wrap_cell_text(&cell.value, font.advances(None), width).len() as f64
+        } else if font.size <= normal_size && !is_line_known(&font.family) {
+            // The default height most likely has room for it.
             continue;
         } else {
             line_height
@@ -1706,6 +1748,8 @@ struct FontStyle {
     italic: bool,
     underline: bool,
     strike: bool,
+    /// How far a superscript stands above the line, as a share of its size.
+    raised: f64,
 }
 
 impl FontStyle {
@@ -1724,6 +1768,84 @@ impl FontStyle {
         (self.metrics().is_particular() && text.chars().any(|c| !c.is_whitespace()))
             .then(|| self.width(text))
     }
+
+    /// How far each character moves the next one; at a print scale, in whole
+    /// dots of the printer.
+    fn advances(&self, scale: Option<f64>) -> impl Fn(char) -> f64 + use<> {
+        let (metrics, size) = (self.metrics(), self.size);
+        let printed = scale.map(|scale| {
+            let scale = scale.max(0.01);
+            (printed_size(size, scale), PRINTER_DOT / scale)
+        });
+        // Where half a character is not a whole dot, ＭＳ 明朝 and
+        // ＭＳ ゴシック make it one more.
+        let fixed = is_fixed_ms_font(&self.family);
+        move |character| {
+            let share = metrics.advance(character);
+            match printed {
+                Some((dots, dot)) if fixed => (dots * 0.5).ceil() * (share * 2.0).round() * dot,
+                Some((dots, dot)) => (dots * share).round() * dot,
+                None => size * share,
+            }
+        }
+    }
+
+    /// The size its text is drawn in.
+    fn size_on_line(&self) -> f64 {
+        if self.raised == 0.0 {
+            self.size
+        } else {
+            self.size * RAISED_SIZE
+        }
+    }
+
+    /// The font of a run in a cell of this one, with the cell's scaled by
+    /// `scale`.
+    fn of_run(&self, run: &RichRun, scale: f64) -> Self {
+        Self {
+            family: run.family.clone().unwrap_or_else(|| self.family.clone()),
+            size: run.size.map_or(self.size, |size| size * scale),
+            bold: run.bold.unwrap_or(self.bold),
+            italic: run.italic.unwrap_or(self.italic),
+            underline: run.underline.unwrap_or(self.underline),
+            strike: run.strike.unwrap_or(self.strike),
+            raised: run.raised.unwrap_or(self.raised),
+            ..self.clone()
+        }
+    }
+
+    /// Where the baselines of rich lines are below the top of the first one,
+    /// and how high all of them are. Two lines in this font would be
+    /// `line_height` apart; larger and raised text takes more.
+    fn rich_baselines(
+        &self,
+        lines: &[Vec<RichRun>],
+        scale: f64,
+        line_height: f64,
+    ) -> (Vec<f64>, f64) {
+        let (above, below) = reach_of(&self.family);
+        let between = line_height - (above + below) * self.size;
+        let mut used = 0.0_f64;
+        let mut baselines = Vec::with_capacity(lines.len());
+        for (index, line) in lines.iter().enumerate() {
+            let (above, below) = line
+                .iter()
+                .map(|run| {
+                    let font = self.of_run(run, scale);
+                    let (above, below) = reach_of(&font.family);
+                    let (size, raised) = (font.size_on_line(), font.raised * font.size);
+                    (above * size + raised, below * size - raised)
+                })
+                .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+                .unwrap_or((above * self.size, below * self.size));
+            if index > 0 {
+                used += between;
+            }
+            baselines.push(used + above);
+            used += above + below;
+        }
+        (baselines, used)
+    }
 }
 
 impl Default for FontStyle {
@@ -1737,6 +1859,7 @@ impl Default for FontStyle {
             italic: false,
             underline: false,
             strike: false,
+            raised: 0.0,
         }
     }
 }
@@ -2098,6 +2221,16 @@ impl Styles {
             .get(&style.number_format_id)
             .and_then(|code| format_text(text, &number_format_sections(code)))
             .map_or_else(|| Arc::clone(text), Arc::from)
+    }
+
+    /// The East Asian script of the workbook's normal font, by its ISO code.
+    fn script(&self) -> Option<&'static str> {
+        match self.font(0).charset {
+            129 => Some("Hang"),
+            134 => Some("Hans"),
+            136 => Some("Hant"),
+            _ => self.is_japanese().then_some("Jpan"),
+        }
     }
 
     /// Whether Japanese Excel made the workbook: its normal font is a
@@ -3242,6 +3375,11 @@ fn style_event(
         "u" if in_fonts => {
             if let Some(font) = font.as_mut() {
                 font.underline = attribute(start, b"val").as_deref() != Some("none");
+            }
+        }
+        "vertAlign" if in_fonts => {
+            if let Some(font) = font.as_mut() {
+                font.raised = raised_by(start);
             }
         }
         "strike" if in_fonts => {
@@ -7233,13 +7371,13 @@ impl Sheet {
         self.default_column_width = self
             .default_column_digits
             .map_or(self.default_column_width * columns, |digits| {
-                digits * measure.digit
+                measure.column(digits)
             });
         for (column, width) in &mut self.column_widths {
             *width = self
                 .column_digits
                 .get(column)
-                .map_or(*width * columns, |digits| digits * measure.digit);
+                .map_or(*width * columns, |digits| measure.column(*digits));
         }
         let rows = measure.rows.unwrap_or(1.0);
         self.has_printed_rows = measure.rows.is_some();
@@ -7270,9 +7408,13 @@ impl Sheet {
     }
 
     /// Make columns and rows whole dots of the printer at the print scale, as
-    /// Excel does; it cuts a row to whole dots before it scales it.
+    /// Excel does; it makes them whole dots before it scales them.
     fn fit_to_dots(&mut self, drawings: &[DrawingObject]) {
-        let cut = |size: &mut f64| *size = (*size / PRINTER_DOT + 1e-6).floor() * PRINTER_DOT;
+        // A row that is nearly a dot more has it, as measured.
+        let cut = |size: &mut f64| *size = (*size / PRINTER_DOT + 0.1).floor() * PRINTER_DOT;
+        let near = |size: &mut f64| *size = (*size / PRINTER_DOT + 1e-6).round() * PRINTER_DOT;
+        near(&mut self.default_column_width);
+        self.column_widths.values_mut().for_each(near);
         cut(&mut self.default_row_height);
         self.row_heights.values_mut().for_each(cut);
         let (row, column) = self.drawing_extent(drawings);
@@ -7772,7 +7914,8 @@ impl Sheet {
                 let scaled_height = height * scale;
                 let offset_x = self.print_setup.margin_left
                     + if self.print_setup.center_horizontal {
-                        (printable_width - scaled_width).max(0.0) / 2.0
+                        // Excel counts a little more than the columns.
+                        ((printable_width - scaled_width) / 2.0 - 1.4 * scale).max(0.0)
                     } else {
                         0.0
                     };
@@ -7853,6 +7996,11 @@ impl Sheet {
                 rows: row_positions,
             });
         let mut crossings = Crossings::default();
+        let gaps = if self.print_setup.enabled {
+            TextGaps::on_paper(content_scale)
+        } else {
+            TextGaps::ON_SCREEN
+        };
         let cells_start = page.nodes.len();
         let [mut upright, mut slanting, mut leaning, mut merged] = [const { Vec::new() }; 4];
         for ((row, column), cell) in printed_cells {
@@ -8289,10 +8437,11 @@ impl Sheet {
                 } else {
                     style.anchor(numeric)
                 };
+                let (left, middle, right) = gaps.across;
                 let text_x = match anchor {
-                    TextAnchor::Start => x + 3.0 + indent + icon_width,
-                    TextAnchor::Middle => x + text_box_width / 2.0,
-                    TextAnchor::End => x + cell_width - 3.0 - indent,
+                    TextAnchor::Start => x + left + indent + icon_width,
+                    TextAnchor::Middle => x + text_box_width / 2.0 + middle,
+                    TextAnchor::End => x + cell_width - right - indent,
                 };
                 let angle = text_angle(style.rotation);
                 let stacked = style.rotation == STACKED_TEXT;
@@ -8305,33 +8454,52 @@ impl Sheet {
                 } else if style.wrap_text && angle.is_none() && !numeric {
                     wrap_cell_text(
                         &cell.value,
-                        font.metrics(),
-                        font.size,
-                        (text_box_width - 6.0 - indent).max(font.size),
+                        font.advances(self.print_setup.enabled.then_some(content_scale)),
+                        (text_box_width - left - right - indent + gaps.slack).max(font.size),
                     )
+                } else if style.wrap_text {
+                    // A wrapped number has no room for the space at its end
+                    // that its format leaves.
+                    vec![shown.trim_end().to_string()]
                 } else {
                     vec![shown.to_string()]
                 };
                 let line_height = font.size
-                    * if stacked {
-                        STACKED_LINE_FACTOR
-                    } else if self.print_setup.enabled {
+                    * if self.print_setup.enabled {
                         paper_line(&font.family, font.size)
+                    } else if stacked {
+                        STACKED_LINE_FACTOR
                     } else {
                         screen_line(&font.family, font.size)
                     };
                 let block_height = line_height * lines.len() as f64;
-                let block_top = match style.vertical {
-                    VerticalAlignment::Top => y,
-                    VerticalAlignment::Center => y + (cell_height - block_height) / 2.0,
-                    VerticalAlignment::Bottom => y + cell_height - block_height,
+                // Where the block starts: what is left of the cell's height, and
+                // how much of that stands above the block.
+                let spare = cell_height - block_height;
+                let block_top = y + match style.vertical {
+                    VerticalAlignment::Top => 0.0,
+                    VerticalAlignment::Center => spare / 2.0,
+                    VerticalAlignment::Bottom => spare,
                 };
                 // A line's baseline sits where it did when every cell was one
                 // centred line: half a line down plus a little under half the
                 // font size.
-                let baseline = |index: usize| {
-                    block_top + line_height * index as f64 + (line_height + font.size * 0.72) / 2.0
+                let first = match gaps.down {
+                    Some(down) => {
+                        let (above, below) = reach_of(&font.family);
+                        let (above, below) = (above * font.size, below * font.size);
+                        let between = line_height * (lines.len() as f64 - 1.0);
+                        let spare = cell_height - between - above - below;
+                        y + above
+                            + match style.vertical {
+                                VerticalAlignment::Top => down.0,
+                                VerticalAlignment::Center => spare / 2.0 + down.1,
+                                VerticalAlignment::Bottom => spare - down.2,
+                            }
+                    }
+                    None => block_top + (line_height + font.size * 0.72) / 2.0,
                 };
+                let baseline = |index: usize| first + line_height * index as f64;
                 // Excel lets text run into empty neighbours: rightwards when it
                 // is left-aligned, leftwards when right-aligned, both ways when
                 // centred. Numbers, wrapped text and merged cells stay inside.
@@ -8428,7 +8596,7 @@ impl Sheet {
                 } else if stacked {
                     let column_x = match anchor {
                         TextAnchor::Start => x + 3.0 + indent + font.size / 2.0,
-                        TextAnchor::Middle => x + cell_width / 2.0,
+                        TextAnchor::Middle => x + cell_width / 2.0 + middle / 2.0,
                         TextAnchor::End => x + cell_width - 3.0 - indent - font.size / 2.0,
                     };
                     (0..lines.len())
@@ -8461,6 +8629,21 @@ impl Sheet {
                         let lines = drawn.iter().map(|(_, (line, _))| line.clone());
                         runs_of_lines(runs, &lines.collect::<Vec<_>>())
                     });
+                if let Some(lines) = rich_lines.as_deref().filter(|_| angle.is_none())
+                    && let Some(down) = gaps.down
+                {
+                    let baselines = font.rich_baselines(lines, font_scale, line_height);
+                    let (baselines, used) = baselines;
+                    let spare = cell_height - used;
+                    let top = y + match style.vertical {
+                        VerticalAlignment::Top => down.0,
+                        VerticalAlignment::Center => spare / 2.0 + down.1,
+                        VerticalAlignment::Bottom => spare - down.2,
+                    };
+                    for ((_, (_, place)), baseline) in drawn.iter_mut().zip(baselines) {
+                        place.1 = top + baseline;
+                    }
+                }
                 let mut copied_clip = false;
                 for (line_index, (line, (line_x, line_y, line_anchor, line_transform))) in &drawn {
                     let line_index = *line_index;
@@ -8470,14 +8653,16 @@ impl Sheet {
                         .unwrap_or(&font.color);
                     let rich = rich_lines.as_ref().and_then(|lines| lines.get(line_index));
                     let plain_run = |text: String| TextRun {
-                        target_advance: font.target_advance(&text),
+                        target_advance: font
+                            .target_advance(&text)
+                            .map(|advance| advance * font.size_on_line() / font.size),
                         text,
                         font_family: font.family.clone(),
-                        font_size: font.size,
+                        font_size: font.size_on_line(),
                         bold: font.bold,
                         italic: font.italic,
                         fill: Paint::solid(cell_color),
-                        baseline_shift: 0.0,
+                        baseline_shift: font.raised * font.size,
                         glyph_x_offsets: Vec::new(),
                         underline: font.underline,
                         line_through: font.strike,
@@ -8494,31 +8679,25 @@ impl Sheet {
                         Some(runs) => runs
                             .iter()
                             .take(MAX_CELL_TEXT_PIECES)
-                            .map(|run| TextRun {
-                                target_advance: FontStyle {
-                                    family: run
-                                        .family
-                                        .clone()
-                                        .unwrap_or_else(|| font.family.clone()),
-                                    size: run.size.map_or(font.size, |size| size * font_scale),
-                                    bold: run.bold.unwrap_or(font.bold),
-                                    ..FontStyle::default()
+                            .map(|run| {
+                                let font = font.of_run(run, font_scale);
+                                let size = font.size_on_line();
+                                TextRun {
+                                    target_advance: font
+                                        .target_advance(&run.text)
+                                        .map(|advance| advance * size / font.size),
+                                    text: run.text.clone(),
+                                    font_size: size,
+                                    bold: font.bold,
+                                    italic: font.italic,
+                                    fill: Paint::solid(run.color.as_deref().unwrap_or(cell_color)),
+                                    baseline_shift: font.raised * font.size,
+                                    glyph_x_offsets: Vec::new(),
+                                    underline: font.underline,
+                                    line_through: font.strike,
+                                    font_family: font.family,
+                                    ..TextRun::default()
                                 }
-                                .target_advance(&run.text),
-                                text: run.text.clone(),
-                                font_family: run
-                                    .family
-                                    .clone()
-                                    .unwrap_or_else(|| font.family.clone()),
-                                font_size: run.size.map_or(font.size, |size| size * font_scale),
-                                bold: run.bold.unwrap_or(font.bold),
-                                italic: run.italic.unwrap_or(font.italic),
-                                fill: Paint::solid(run.color.as_deref().unwrap_or(cell_color)),
-                                baseline_shift: 0.0,
-                                glyph_x_offsets: Vec::new(),
-                                underline: run.underline.unwrap_or(font.underline),
-                                line_through: run.strike.unwrap_or(font.strike),
-                                ..TextRun::default()
                             })
                             .chain(rest.filter(|rest| !rest.is_empty()).map(|rest| {
                                 plain_run(rest.iter().map(|run| run.text.as_str()).collect())
@@ -8981,12 +9160,23 @@ impl Sheet {
                 },
             }];
         }
-        self.draw_header_footer(&mut page, styles, region_index, region_count);
+        self.draw_header_footer(
+            &mut page,
+            styles,
+            (region_index, region_count),
+            content_scale,
+        );
         Ok(page)
     }
 
     /// Draw the header and footer of the `sequence`-th of `count` pages.
-    fn draw_header_footer(&self, page: &mut Page, styles: &Styles, sequence: usize, count: usize) {
+    fn draw_header_footer(
+        &self,
+        page: &mut Page,
+        styles: &Styles,
+        (sequence, count): (usize, usize),
+        scale: f64,
+    ) {
         if self.header_footer.is_empty() {
             return;
         }
@@ -9018,6 +9208,7 @@ impl Sheet {
                 right: self.print_setup.margin_right,
                 header: self.print_setup.margin_header,
                 footer: self.print_setup.margin_footer,
+                scale,
             },
         );
     }
@@ -9107,7 +9298,7 @@ impl Sheet {
             print_setup: setup,
             ..self.clone()
         };
-        chart_sheet.draw_header_footer(&mut page, styles, 1, 1);
+        chart_sheet.draw_header_footer(&mut page, styles, (1, 1), 1.0);
         page
     }
 }
