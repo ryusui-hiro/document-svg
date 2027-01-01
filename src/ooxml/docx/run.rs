@@ -15,6 +15,7 @@ use crate::ooxml::font_metrics::{
     is_shared_mark, line_of, plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
+use crate::ooxml::symbol_font::symbol_font_text;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
 
 /// The fonts of a document that names none.
@@ -568,6 +569,27 @@ impl Run {
                 self.look.apply(start, name);
             }
         }
+    }
+
+    /// Letters in a symbol font are that font's pictures; spaces that do not
+    /// break and soft hyphens stay what they are.
+    pub(super) fn show_pictures(&mut self) {
+        let Some(font) = self
+            .fonts
+            .latin
+            .as_deref()
+            .filter(|font| is_symbol_font(font))
+        else {
+            return;
+        };
+        self.text = (self.text)
+            .split_inclusive(['\u{a0}', '\u{ad}'])
+            .map(|part| {
+                let letters = part.trim_end_matches(['\u{a0}', '\u{ad}']);
+                let shown = symbol_font_text(font, letters).unwrap_or_else(|| letters.to_owned());
+                shown + &part[letters.len()..]
+            })
+            .collect();
     }
 
     /// Puts what the properties ask for into the IR's fields, once all of

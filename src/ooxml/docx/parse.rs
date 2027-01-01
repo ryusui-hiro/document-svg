@@ -30,7 +30,6 @@ use super::{
 use super::{MAX_PAGE_POINTS, Settings};
 use crate::error::{Error, Result};
 use crate::ooxml::pptx::Theme;
-use crate::ooxml::symbol_font::symbol_font_text;
 use crate::ooxml::vertical_text::{HORIZONTAL_IN_VERTICAL_END, HORIZONTAL_IN_VERTICAL_START};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, parse_f64, parse_i64,
@@ -596,14 +595,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                     .and_then(|code| u32::from_str_radix(&code, 16).ok())
                     .and_then(char::from_u32)
                 {
-                    let text = character.to_string();
                     let font = attribute(start, b"font").unwrap_or_default();
-                    let text = symbol_font_text(&font, &text).unwrap_or(text);
                     // It makes its line as tall as its own font does.
                     let mut rest = self.open_run(story).clone();
                     let mut symbol = rest.clone();
                     self.end_run(story);
-                    symbol.text = text;
+                    symbol.text = character.to_string();
                     symbol.fonts.beyond_ascii = Some(font.clone());
                     symbol.fonts.latin = Some(font);
                     story.run = Some(symbol);
@@ -1165,6 +1162,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         }
         for mut run in run.by_font(self.theme) {
             run.settle(self.theme);
+            run.show_pictures();
             if let Some((ruby, _)) = story
                 .ruby
                 .as_mut()
