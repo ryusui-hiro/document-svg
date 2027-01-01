@@ -2534,10 +2534,8 @@ impl Layout<'_> {
             self.continued = false;
             before = 0.0;
         }
+        // What hangs on the paragraph counts from above the space before it.
         let paragraph_top = self.y;
-        self.y += before;
-        // Its own floating objects do not push a paragraph down as a whole.
-        let others = self.exclusions.len();
         for (anchor, object) in paragraph
             .floating
             .iter()
@@ -2552,6 +2550,7 @@ impl Layout<'_> {
         {
             self.floating_object(anchor, object)?;
         }
+        self.y += before;
         if !self.exclusions.is_empty() && first_height > 0.0 {
             // A paragraph of one line stands above a table or an object
             // without text beside it only with the space after it, and any starts below
@@ -2563,7 +2562,6 @@ impl Layout<'_> {
                 .space_after
                 .filter(|_| single && self.exclusions.iter().any(band))
                 .unwrap_or(0.0);
-            let own = self.exclusions.split_off(others.min(self.exclusions.len()));
             let free = self
                 .free_spans(
                     self.y,
@@ -2573,7 +2571,6 @@ impl Layout<'_> {
                     0.0,
                 )
                 .0;
-            self.exclusions.extend(own);
             if free > self.y + 0.01 {
                 self.y = free + before;
             }
