@@ -211,6 +211,21 @@ pub(crate) struct PrintMeasure {
     /// The height of rows on paper against the stored one, where the normal
     /// font is one that was measured.
     pub rows: Option<f64>,
+    /// The pixels of a digit on the screen that the columns are whole on.
+    pixels: Option<f64>,
+}
+
+impl PrintMeasure {
+    /// The width in points of a column this many digits wide. Excel writes
+    /// that number cut to 1/256, and prints with what it was before.
+    pub fn column(&self, digits: f64) -> f64 {
+        let whole = self.pixels.and_then(|digit| {
+            let pixels = (digits * digit).round();
+            (((pixels / digit * 256.0).floor() / 256.0 - digits).abs() < 0.001)
+                .then_some(pixels / digit)
+        });
+        whole.unwrap_or(digits) * self.digit
+    }
 }
 
 /// The measure of a sheet with these row heights beside the default one and
@@ -225,7 +240,8 @@ pub(crate) fn measure(
     let dots = (size / PRINTER_DOT).round();
     let digit = (FontMetrics::of(first_name(family)).advance('0') * dots).round();
     let line = Line::of(family);
-    let resolution = screen_resolution(family, size, default_row, heights, widths);
+    let resolution = screen_resolution(family, size, default_row, heights, widths.clone());
+    let pixels = screen_digit(family, size * resolution / 96.0);
     let screen = line.on_screen(size, resolution);
     let rows = line
         .on_paper(size)
@@ -234,6 +250,7 @@ pub(crate) fn measure(
     PrintMeasure {
         digit: digit.max(1.0) * PRINTER_DOT,
         rows,
+        pixels: whole_columns(widths, pixels).then_some(pixels),
     }
 }
 

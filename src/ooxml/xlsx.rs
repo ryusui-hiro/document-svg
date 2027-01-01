@@ -7259,13 +7259,13 @@ impl Sheet {
         self.default_column_width = self
             .default_column_digits
             .map_or(self.default_column_width * columns, |digits| {
-                digits * measure.digit
+                measure.column(digits)
             });
         for (column, width) in &mut self.column_widths {
             *width = self
                 .column_digits
                 .get(column)
-                .map_or(*width * columns, |digits| digits * measure.digit);
+                .map_or(*width * columns, |digits| measure.column(*digits));
         }
         let rows = measure.rows.unwrap_or(1.0);
         self.has_printed_rows = measure.rows.is_some();
@@ -8350,10 +8350,10 @@ impl Sheet {
                     vec![shown.to_string()]
                 };
                 let line_height = font.size
-                    * if stacked {
-                        STACKED_LINE_FACTOR
-                    } else if self.print_setup.enabled {
+                    * if self.print_setup.enabled {
                         paper_line(&font.family, font.size)
+                    } else if stacked {
+                        STACKED_LINE_FACTOR
                     } else {
                         screen_line(&font.family, font.size)
                     };
@@ -8369,7 +8369,7 @@ impl Sheet {
                 // A line's baseline sits where it did when every cell was one
                 // centred line: half a line down plus a little under half the
                 // font size.
-                let first = match gaps.down.filter(|_| !stacked) {
+                let first = match gaps.down {
                     Some(down) => {
                         let (above, below) = reach_of(&font.family);
                         let (above, below) = (above * font.size, below * font.size);
@@ -8481,7 +8481,7 @@ impl Sheet {
                 } else if stacked {
                     let column_x = match anchor {
                         TextAnchor::Start => x + 3.0 + indent + font.size / 2.0,
-                        TextAnchor::Middle => x + cell_width / 2.0,
+                        TextAnchor::Middle => x + cell_width / 2.0 + middle / 2.0,
                         TextAnchor::End => x + cell_width - 3.0 - indent - font.size / 2.0,
                     };
                     (0..lines.len())
