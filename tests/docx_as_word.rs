@@ -2662,3 +2662,138 @@ fn position_on(pages: &[String], text: &str) -> (usize, f64) {
         .unwrap();
     (page, position(&pages[page], text).1)
 }
+
+/// A paragraph that holds a picture, `down` points below its start and
+/// `width` by 50 points in size, with the text beside it as `wrap` says.
+fn beside(width: u32, down: u32, wrap: &str, text: &str) -> String {
+    format!(
+        r#"<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" relativeHeight="1" behindDoc="0"><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>{}</wp:posOffset></wp:positionV><wp:extent cx="{}" cy="635000"/>{wrap}<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r><w:r><w:t>{text}</w:t></w:r></w:p>"#,
+        down * 12_700,
+        width * 12_700
+    )
+}
+
+/// A tight wrap along an outline with the given corners.
+fn outlined(corners: &[(u32, u32)]) -> String {
+    let corners = corners
+        .iter()
+        .map(|(x, y)| format!(r#"<wp:lineTo x="{x}" y="{y}"/>"#))
+        .collect::<String>();
+    format!(
+        r#"<wp:wrapTight wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/>{corners}</wp:wrapPolygon></wp:wrapTight>"#
+    )
+}
+
+#[test]
+fn text_follows_the_outline_of_a_tightly_wrapped_picture() {
+    // A triangle whose right edge runs from the whole width to nothing.
+    let slope = outlined(&[(21_600, 0), (0, 21_600)]);
+    let words = (0..24)
+        .map(|word| format!("w{word:02} "))
+        .collect::<String>();
+    let svg = arial_pages(&beside(200, 0, &slope, words.trim()), &[]).remove(0);
+    let starts = svg
+        .split("<text ")
+        .filter(|element| element.contains(">w"))
+        .filter_map(|element| attribute(&format!(" {element}"), "x")?.parse::<f64>().ok())
+        .collect::<Vec<_>>();
+    assert!(starts.len() >= 2, "{starts:?}");
+    assert!(starts[0] > 240.0 && starts[0] < 251.0, "{starts:?}");
+    // 11.5 of 50 points further down, the edge is as much of 200 to the left.
+    assert!(close(starts[0] - starts[1], 46.0), "{starts:?}");
+}
+
+#[test]
+fn text_steps_past_an_outline_line_by_line() {
+    let whole = [(0, 21_600), (21_600, 21_600), (21_600, 0)];
+    let place = |wrap: &str| {
+        let body = beside(300, 20, wrap, "anchor") + &paragraph("after");
+        let svg = arial_pages(&body, &[]).remove(0);
+        position(&svg, "after").1 - position(&svg, "anchor").1
+    };
+    // The picture ends 70 points down. Past a square one the text goes on
+    // right there, past an outline after as many whole lines as it takes.
+    let square = place(r#"<wp:wrapSquare wrapText="bothSides"/>"#);
+    assert!(close(square, 70.0), "{square}");
+    let outline = place(&outlined(&whole));
+    assert!(close(outline, 7.0 * ARIAL_LINE), "{outline}");
+}
+
+#[test]
+fn a_drawing_over_the_text_can_run_off_the_page() {
+    let text = formatted(r#"<w:spacing w:line="3600" w:lineRule="exact"/>"#, "lead");
+    let drawing =
+        text_box("", r#"wrap="square""#, &paragraph("boxed")).replace("508000", "1524000");
+    let svg = arial_pages(&(text + &drawing), &[]).remove(0);
+    // 50 + 180 + 20 down, though 120 points do not fit there.
+    let (_, y) = position(&svg, "boxed");
+    assert!((250.0..262.0).contains(&y), "{y}");
+}
+
+#[test]
+fn a_right_tab_stop_holds_in_a_justified_line() {
+    let line = |align: &str| {
+        let properties = format!(
+            r#"<w:tabs><w:tab w:val="center" w:pos="2000"/><w:tab w:val="right" w:pos="5000"/></w:tabs>{align}"#
+        );
+        let body = format!(
+            r#"<w:p><w:pPr>{properties}</w:pPr><w:r><w:rPr><w:spacing w:val="-3"/></w:rPr><w:tab/><w:tab/><w:t>two words</w:t></w:r></w:p>"#
+        );
+        let svg = arial_pages(&body, &[]).remove(0);
+        let at = svg.find("two words").unwrap();
+        svg[svg[..at].rfind("<text ").unwrap()..at].to_owned()
+    };
+    assert_eq!(line(r#"<w:jc w:val="both"/>"#), line(""));
+}
+
+#[test]
+fn spaces_before_the_next_tab_stand_past_a_right_tab_stop() {
+    let place = |text: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="1000"/><w:tab w:val="left" w:pos="1400"/></w:tabs></w:pPr><w:r><w:tab/><w:t xml:space="preserve">{text}</w:t><w:tab/><w:t>item</w:t></w:r></w:p>"#
+        );
+        let svg = arial_pages(&body, &[]).remove(0);
+        (
+            svg.clone(),
+            position(&svg, text).0,
+            position(&svg, "item").0,
+        )
+    };
+    let (_, plain, item) = place("(a)");
+    let (svg, spaced, same) = place("(a) ");
+    // The text ends at the stop, so the space ends 2.78 points past it.
+    assert!(close(spaced - plain, 2.78), "{svg}");
+    assert!(close(item, same), "{svg}");
+}
+
+#[test]
+fn a_text_box_knows_no_frames() {
+    let framed = formatted(
+        r#"<w:framePr w:hSpace="187" w:wrap="notBeside" w:vAnchor="text" w:hAnchor="page" w:x="546" w:y="141"/>"#,
+        "framed",
+    );
+    let place = |content: &str| {
+        let body = text_box("", r#"wrap="square""#, content);
+        position(&arial_pages(&body, &[])[0], "framed")
+    };
+    assert_eq!(place(&framed), place(&paragraph("framed")));
+}
+
+#[test]
+fn a_style_taken_off_the_list_below_it_loses_the_indents_too() {
+    let numbering: &[u8] = br#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let more = r#"<w:style w:type="paragraph" w:styleId="Item"><w:name w:val="Item"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr><w:ind w:left="1000" w:hanging="400"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Note"><w:name w:val="Note"/><w:basedOn w:val="Item"/><w:pPr><w:numPr><w:numId w:val="0"/></w:numPr><w:ind w:left="600"/></w:pPr></w:style>"#;
+    let styles = arial("<w:pPrDefault/>", more);
+    let body = formatted(r#"<w:pStyle w:val="Note"/>"#, "note");
+    let pages = pages_with(
+        &body,
+        "",
+        &[
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/numbering.xml", numbering),
+        ],
+    );
+    // 30 points in, and no first line that hangs out.
+    let (x, _) = position(&pages[0], "note");
+    assert!(close(x, 80.0), "{x}");
+}

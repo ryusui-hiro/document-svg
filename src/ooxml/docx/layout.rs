@@ -224,7 +224,7 @@ impl Exclusion {
                 right = right.max(x1);
             }
         }
-        (left < right).then(|| (left - self.away.0, right + self.away.1))
+        (left < right).then_some((left - self.away.0, right + self.away.1))
     }
 }
 
