@@ -2054,6 +2054,8 @@ impl Layout<'_> {
         let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let (mut above, mut below) = (0.0f64, 0.0f64);
         let mut object = 0.0f64;
+        // How far a lowered object reaches below the line.
+        let mut sunk = 0.0f64;
         // How far the equations of the line reach up and down.
         let mut tall = (0.0f64, 0.0f64);
         // How far the text reaches up without the number of a list item.
@@ -2070,7 +2072,13 @@ impl Layout<'_> {
                         tall = (tall.0.max(reach.0), tall.1.max(reach.1));
                     }
                 } else {
-                    object = object.max(shown.line_height());
+                    let raised = if stands == Stands::Baseline {
+                        run.raised()
+                    } else {
+                        0.0
+                    };
+                    object = object.max(shown.line_height() + raised);
+                    sunk = sunk.max(-raised);
                 }
                 continue;
             }
@@ -2148,7 +2156,7 @@ impl Layout<'_> {
                     .heights(line)
                     .filter(|(run, _)| run.object.is_some())
                     .map(|(run, _)| run.line_height(false).0)
-                    .fold(object.max(height), f64::max)
+                    .fold((object + sunk).max(height), f64::max)
             } else {
                 object
             };
@@ -2158,7 +2166,7 @@ impl Layout<'_> {
                 // counts as text there.
                 if let Some(grid) = self.grid(style) {
                     let (height, ascent) = line_metrics(spacing, (object, object), Some(grid));
-                    return (height, ascent, 0.0);
+                    return (height, ascent - sunk, 0.0);
                 }
                 let extra =
                     if line.end == LineEnd::Paragraph || self.settings.compatibility_mode >= 15 {
@@ -2166,8 +2174,18 @@ impl Layout<'_> {
                     } else {
                         0.0
                     };
-                return (object + extra, object, extra);
+                return (object + extra, object - sunk, extra);
             }
+        }
+        if sunk > below && !matches!(spacing, LineSpacing::Exact(_)) {
+            let (up, extra) = (above.max(object), extra(above + below));
+            return match (spacing, self.grid(style)) {
+                (LineSpacing::Multiple(_), None) => (up + sunk + extra, up, extra),
+                (_, grid) => {
+                    let (height, ascent) = line_metrics(spacing, (up + sunk, up), grid);
+                    (height, ascent, 0.0)
+                }
+            };
         }
         if stands != Stands::Baseline && object > 0.0 {
             let lowered = stands.offset(object, 0.0);
@@ -2939,7 +2957,11 @@ impl Layout<'_> {
                         self.equation(equation, (segment.x, y), style);
                         continue;
                     }
-                    let lowered = stands.offset(object.height, 0.0);
+                    let lowered = if stands == Stands::Baseline {
+                        -run.raised()
+                    } else {
+                        stands.offset(object.height, 0.0)
+                    };
                     self.object(
                         object,
                         segment.x + object.effects[2],

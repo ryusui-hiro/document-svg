@@ -2797,3 +2797,54 @@ fn a_style_taken_off_the_list_below_it_loses_the_indents_too() {
     let (x, _) = position(&pages[0], "note");
     assert!(close(x, 80.0), "{x}");
 }
+
+/// A line with a shape of 60 by 20 points between two words, raised by
+/// `position` half points and turned by `turn` degrees.
+fn line_with_shape(position: i32, turn: i32) -> String {
+    format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">before </w:t></w:r><w:r><w:rPr><w:position w:val="{position}"/></w:rPr><w:drawing><wp:inline><wp:extent cx="762000" cy="254000"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr><a:xfrm rot="{}"><a:off x="0" y="0"/><a:ext cx="762000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="AA5500"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r><w:r><w:t>after</w:t></w:r></w:p>"#,
+        turn * 60_000
+    )
+}
+
+#[test]
+fn a_raised_or_lowered_picture_moves_and_its_line_grows_with_it() {
+    let places = |position: i32| {
+        let body = line_with_shape(position, 0) + &paragraph("next");
+        let svg = arial_pages(&body, &[]).remove(0);
+        (position_of(&svg, "after"), position_of(&svg, "next"))
+    };
+    let (plain, next) = places(0);
+    assert!(close(plain, 50.0 + 20.0), "{plain}");
+    // Raised by 5 points, it needs as much more room over the line.
+    let (raised, after) = places(10);
+    assert!(close(raised, plain + 5.0) && close(after, next + 5.0));
+    // Lowered by 8, less over the line and 8 points under it, where the text
+    // reached 2.1.
+    let (lowered, after) = places(-16);
+    assert!(close(lowered, plain - 8.0), "{lowered}");
+    assert!(close(after, next - 2.12), "{after} {next}");
+}
+
+#[test]
+fn a_picture_on_its_side_takes_the_room_it_needs() {
+    let places = |turn: i32, mode: u32| {
+        let svg = arial_pages(
+            &line_with_shape(0, turn),
+            &[("word/settings.xml", settings(mode, "").as_bytes())],
+        )
+        .remove(0);
+        let (x, _) = position(&svg, "after");
+        (x, position_of(&svg, "after"))
+    };
+    let (x, y) = places(0, 15);
+    let (turned_x, turned_y) = places(90, 15);
+    assert!(close(turned_x, x - 40.0) && close(turned_y, y + 40.0));
+    // Up to Word 2010, the room stayed that of the picture upright.
+    assert_eq!(places(90, 14), (x, y));
+}
+
+/// How far down a text stands.
+fn position_of(svg: &str, text: &str) -> f64 {
+    position(svg, text).1
+}

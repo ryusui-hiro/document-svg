@@ -923,6 +923,11 @@ impl Run {
         ((above + offset).max(0.0), (below - offset).max(0.0))
     }
 
+    /// How far `w:position` raises what stands in the run.
+    pub(super) fn raised(&self) -> f64 {
+        self.raised
+    }
+
     /// How far below its line the baseline of the run's text sits.
     pub(super) fn offset(&self, japanese: bool, stands: Stands) -> f64 {
         let (above, below) = self.edges(japanese);

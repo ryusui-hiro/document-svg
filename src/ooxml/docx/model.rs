@@ -367,6 +367,24 @@ impl Object {
         self.height + self.effects[0] + self.effects[1]
     }
 
+    /// Swaps its width and height around its middle. What is drawn in it is
+    /// turned already.
+    pub(super) fn lay_on_its_side(&mut self) {
+        let wider = (self.height - self.width) / 2.0;
+        if let Content::Drawing(drawing) = &mut self.content {
+            drawing.shift(wider, -wider);
+        }
+        std::mem::swap(&mut self.width, &mut self.height);
+        // Word counts what the turn needs as room for effects.
+        let [top, bottom, left, right] = &mut self.effects;
+        for side in [top, bottom] {
+            *side = (*side + wider).clamp(0.0, side.max(0.0));
+        }
+        for side in [left, right] {
+            *side = (*side - wider).clamp(0.0, side.max(0.0));
+        }
+    }
+
     /// How much of a line it takes.
     pub(super) fn line_width(&self) -> f64 {
         self.width + self.effects[2] + self.effects[3]
