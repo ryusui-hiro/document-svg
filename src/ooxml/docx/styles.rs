@@ -756,7 +756,8 @@ impl Styles {
                         "basedOn" if current_id.is_some() => {
                             current_based_on = attribute(&start, b"val");
                         }
-                        "tblStylePr" => {
+                        // Pages of Apple writes empty ones, which never end.
+                        "tblStylePr" if opened => {
                             part =
                                 attribute(&start, b"type").map(|kind| (kind, TablePart::default()));
                         }

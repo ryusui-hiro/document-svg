@@ -307,6 +307,15 @@ impl<R: Read + Seek> Parser<'_, R> {
 
         for index in 1..blocks.len() {
             let (before, after) = blocks.split_at_mut(index);
+            // What follows a paragraph before a table is the text of its first
+            // cell.
+            if let (Some(Block::Paragraph(above)), Some(Block::Table(table))) =
+                (before.last_mut(), after.first())
+                && above.style.contextual_spacing == Some(true)
+                && first_style(table) == Some(&above.style_id)
+            {
+                above.style.space_after = Some(0.0);
+            }
             let (Some(Block::Paragraph(above)), Some(Block::Paragraph(below))) =
                 (before.last_mut(), after.first_mut())
             else {
@@ -1938,4 +1947,12 @@ fn page_field(instruction: &str) -> Option<String> {
     } else {
         format!("{COUNT_FIELD_START}{kind}{format}{COUNT_FIELD_END}")
     })
+}
+
+/// The style of the first paragraph in a table.
+fn first_style(table: &Table) -> Option<&String> {
+    match table.rows.first()?.cells.first()?.blocks.first()? {
+        Block::Paragraph(paragraph) => Some(&paragraph.style_id),
+        Block::Table(table) => first_style(table),
+    }
 }
