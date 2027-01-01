@@ -17,8 +17,9 @@ use quick_xml::events::Event;
 use super::font_metrics::{FontMetrics, reach_of};
 use super::xlsx_print::paper_line;
 use crate::error::{Error, Result};
-use crate::ir::{IDENTITY, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
-use crate::ooxml::xlsx_drawing::{LoadedPicture, PictureCache};
+use crate::ir::{ClipPath, IDENTITY, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
+use crate::ooxml::vml::PictureLook;
+use crate::ooxml::xlsx_drawing::{LoadedPicture, PictureCache, rectangle_path};
 use crate::ooxml::{Relationships, ZipPackage, attribute, decode_xml_reference, local_name};
 
 #[derive(Clone, Debug, Default)]
@@ -165,6 +166,8 @@ pub(super) struct HeaderPicture {
     pub picture: LoadedPicture,
     pub width: f64,
     pub height: f64,
+    /// What is cut off it, and what is done to its colours.
+    pub look: PictureLook,
 }
 
 /// A CSS length from a VML `style`, in points.
@@ -254,6 +257,9 @@ pub(super) fn parse_header_pictures(
                                             picture,
                                             width,
                                             height,
+                                            look: PictureLook::read(|name| {
+                                                attribute(&start, name.as_bytes())
+                                            }),
                                         },
                                     );
                                 }
@@ -773,16 +779,42 @@ pub(super) fn render_header_footer(
                                 && size.width > 0.0
                                 && size.above > 0.0
                             {
+                                let y = top + line.height() - size.above - gap;
+                                let mut place = [x, y, size.width, size.above];
+                                let mut clip_id = None;
+                                if let Some([left, upper, right, lower]) = picture.look.crop() {
+                                    let clip = format!("{id}-crop");
+                                    page.clips.push(ClipPath {
+                                        id: clip.clone(),
+                                        d: rectangle_path(place),
+                                        transform: IDENTITY,
+                                        fill_rule: "nonzero".into(),
+                                        parent_id: None,
+                                        additional_paths: Vec::new(),
+                                    });
+                                    clip_id = Some(clip);
+                                    let whole = [
+                                        size.width / (1.0 - left - right),
+                                        size.above / (1.0 - upper - lower),
+                                    ];
+                                    place = [
+                                        x - whole[0] * left,
+                                        y - whole[1] * upper,
+                                        whole[0],
+                                        whole[1],
+                                    ];
+                                }
+                                let [image_x, image_y, width, height] = place;
                                 page.nodes.push(Node::Image {
                                     id,
                                     href: picture.picture.href.clone(),
-                                    x,
-                                    y: top + line.height() - size.above - gap,
-                                    width: size.width,
-                                    height: size.above,
+                                    x: image_x,
+                                    y: image_y,
+                                    width,
+                                    height,
                                     transform: IDENTITY,
                                     opacity: 1.0,
-                                    clip_id: None,
+                                    clip_id,
                                     meta: SourceMeta {
                                         kind: if is_header {
                                             "page-header-image"
@@ -791,6 +823,7 @@ pub(super) fn render_header_footer(
                                         }
                                         .into(),
                                         source_id: format!("{}!{picture_id}", fields.sheet),
+                                        image_effects: picture.look.effects.clone(),
                                         ..SourceMeta::default()
                                     },
                                 });
@@ -871,6 +904,7 @@ mod tests {
                         },
                         width: 24.0,
                         height: 18.0,
+                        look: super::PictureLook::default(),
                     },
                 )
             })

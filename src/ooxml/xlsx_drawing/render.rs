@@ -30,7 +30,7 @@ pub(super) fn about_centre(
     ]
 }
 
-fn rectangle_path(rectangle: [f64; 4]) -> String {
+pub(in crate::ooxml) fn rectangle_path(rectangle: [f64; 4]) -> String {
     format!(
         "M {} {} H {} V {} H {} Z",
         fmt(rectangle[0]),
@@ -304,9 +304,11 @@ fn named_nodes(object: &DrawingObject, nodes: &[Node], id: &str) -> Vec<Node> {
         Node::Path { id, .. } if id.contains("-end-") => "drawing-arrowhead",
         Node::Text { .. } => "drawing-text",
         Node::Path { .. } => "drawing-shape",
-        _ => "",
+        Node::Image { .. } => "drawing-image",
+        Node::Group { .. } => "",
     };
-    let mut counts = [0usize; 3];
+    let is_picture = matches!(object.content, DrawingContent::Picture { .. });
+    let mut counts = [0usize; 4];
     let mut nodes = nodes.to_vec();
     nodes.retain(|node| !matches!(node, Node::Path { meta, .. } if meta.kind == "background"));
     for (index, node) in nodes.iter_mut().enumerate() {
@@ -316,8 +318,12 @@ fn named_nodes(object: &DrawingObject, nodes: &[Node], id: &str) -> Vec<Node> {
             counts[at]
         };
         let name = match kind {
+            "drawing-image" => match number(3) {
+                1 if is_picture => id.to_owned(),
+                more => format!("{id}-image-{more}"),
+            },
             "drawing-shape" => match number(0) {
-                1 => id.to_owned(),
+                1 if !is_picture => id.to_owned(),
                 more => format!("{id}-part-{more}"),
             },
             "drawing-arrowhead" => format!("{id}-arrowhead-{}", number(1)),
@@ -341,7 +347,7 @@ fn named_nodes(object: &DrawingObject, nodes: &[Node], id: &str) -> Vec<Node> {
             meta.kind = kind.into();
         }
         meta.source_id.clone_from(&object.name);
-        if kind == "drawing-shape" {
+        if kind == "drawing-shape" && !is_picture || kind == "drawing-image" && is_picture {
             meta.alt_text.clone_from(&object.alt_text);
         }
     }

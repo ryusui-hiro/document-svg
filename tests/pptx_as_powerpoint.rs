@@ -1093,3 +1093,46 @@ fn lines_turn_and_end_as_their_shape_or_its_style_says() {
     let round = line(r#" cap="rnd""#, dots);
     assert!(round.contains("stroke-dasharray=\"0.01 11.99\""), "{round}");
 }
+
+#[test]
+fn a_shape_turned_in_depth_is_drawn_as_its_camera_sees_it() {
+    let camera = |name: &str| {
+        format!(
+            r#"<a:scene3d><a:camera prst="{name}"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>"#
+        )
+    };
+    // The transforms of the outline and of the text.
+    let drawn = |of_shape: &str, of_text: &str| {
+        let svg = slide(&shape(
+            [100.0, 100.0, 200.0, 100.0],
+            &format!(
+                r#"<a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="112233"/></a:solidFill>{of_shape}"#
+            ),
+            &format!(
+                r#"<a:bodyPr>{of_text}</a:bodyPr><a:p>{}</a:p>"#,
+                run(18, "Aij")
+            ),
+        ));
+        ["fill=\"#112233\"", ">Aij<"].map(|mark| {
+            let at = svg.rfind(mark).unwrap();
+            let element = svg[..at].rfind('\n').unwrap();
+            let element = &svg[element..at];
+            attribute(element, "transform").unwrap_or_default()
+        })
+    };
+    let flat = drawn("", "");
+    assert_eq!(flat, ["", ""]);
+    let right = camera("isometricRightUp");
+    let [outline, text] = drawn(&right, "");
+    assert!(outline.starts_with("matrix(.7071"), "{outline}");
+    assert_eq!(outline, text);
+    // A camera for the text alone leaves the shape as it is, and one for the
+    // shape counts for both.
+    let alone = drawn("", &right);
+    assert_eq!(alone, [String::new(), text]);
+    assert_eq!(drawn(&camera("perspectiveFront"), &right), flat);
+    assert_ne!(
+        drawn(&camera("isometricTopUp"), ""),
+        [outline.clone(), outline]
+    );
+}

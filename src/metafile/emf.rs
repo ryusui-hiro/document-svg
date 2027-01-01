@@ -344,6 +344,10 @@ impl Player {
                     dashes,
                 );
                 pen.visible &= brush != 1;
+                if pen.cosmetic {
+                    // It is a pixel wide whatever it says.
+                    pen.width = 0.0;
+                }
                 Object::Pen(pen)
             }
         };

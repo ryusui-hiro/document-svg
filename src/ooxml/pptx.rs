@@ -1,3 +1,4 @@
+mod camera;
 mod color;
 pub(super) mod embedded;
 mod frames;
@@ -36,6 +37,7 @@ use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_i64, relationship_attribute,
 };
+use camera::Camera;
 pub(in crate::ooxml) use color::drawingml_preset_color;
 pub(crate) use color::transformed_drawingml_color;
 use color::{
@@ -826,6 +828,9 @@ struct Shape {
     /// contour: Office draws only the two together in depth.
     lit: bool,
     raised: bool,
+    /// What looks at the shape, and at the text of one without its own.
+    camera: Option<Camera>,
+    text_camera: Option<Camera>,
     /// `flipH` and `flipV` on the shape's own `<a:xfrm>`.
     flip_horizontal: bool,
     flip_vertical: bool,
@@ -2369,16 +2374,25 @@ fn apply_start(
                 shape.flip_vertical = is_true(attribute(start, b"flipV"));
             }
         }
-        // A camera that looks straight at a shape only turns it, the other
-        // way round than `<a:xfrm>` does.
+        "camera" if parent == "scene3d" => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let camera = Some(Camera::preset(start));
+                if stack.iter().any(|item| item == "bodyPr") {
+                    shape.text_camera = camera;
+                } else {
+                    shape.camera = camera;
+                }
+            }
+        }
         "rot" if parent == "camera" => {
             if let Some(shape) = shape.as_deref_mut() {
-                let angle = |key: &[u8]| {
-                    let degrees = parse_i64(attribute(start, key), 0) as f64 / 60_000.0;
-                    (degrees + 180.0).rem_euclid(360.0) - 180.0
+                let camera = if stack.iter().any(|item| item == "bodyPr") {
+                    &mut shape.text_camera
+                } else {
+                    &mut shape.camera
                 };
-                if angle(b"lat").abs() <= 10.0 && angle(b"lon").abs() <= 10.0 {
-                    shape.rotation -= angle(b"rev");
+                if let Some(camera) = camera {
+                    camera.turn(start);
                 }
             }
         }
@@ -4373,10 +4387,27 @@ fn append_shape_itself(
     // Text turns with the shape, but is never mirrored: PowerPoint writes it
     // upside down in a shape flipped top to bottom, and as usual in one
     // flipped left to right.
-    let unflipped = compose(
-        shape.group_transform.unwrap_or(IDENTITY),
-        rotation_matrix(shape.rotation, center_x, center_y),
-    );
+    let seen_by = |camera: Option<Camera>| {
+        compose(
+            shape.group_transform.unwrap_or(IDENTITY),
+            compose(
+                camera.map_or(IDENTITY, |camera| camera.matrix(center_x, center_y)),
+                rotation_matrix(shape.rotation, center_x, center_y),
+            ),
+        )
+    };
+    if shape
+        .camera
+        .or(shape.text_camera)
+        .is_some_and(|camera| camera.narrows())
+    {
+        page.warn(format!(
+            "PPTX shape {} is turned in depth with perspective; it is drawn turned, but without the perspective",
+            shape.id
+        ));
+    }
+    let unflipped = seen_by(shape.camera);
+    let text_unflipped = seen_by(shape.camera.or(shape.text_camera));
     let transform = compose(
         unflipped,
         flip_matrix(
@@ -4841,7 +4872,10 @@ fn append_shape_itself(
     }
     let flip_turn = if shape.flip_vertical { 180.0 } else { 0.0 };
     let text_transform = compose(
-        compose(unflipped, rotation_matrix(flip_turn, center_x, center_y)),
+        compose(
+            text_unflipped,
+            rotation_matrix(flip_turn, center_x, center_y),
+        ),
         rotation_matrix(
             shape.text_rotation + vertical_turn,
             text_x + text_width / 2.0,
