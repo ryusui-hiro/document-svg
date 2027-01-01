@@ -161,7 +161,8 @@ impl StyleTexts {
             if let Some(style) = style.filter(|style| self.wanted.contains(style))
                 && same.iter().any(|run| !run.hidden && !run.text.is_empty())
             {
-                let mut text = plain(same.iter());
+                // A space that does not break a line comes out as one that does.
+                let mut text = plain(same.iter()).replace('\u{a0}', " ");
                 if marked {
                     text.push('\n');
                 }
