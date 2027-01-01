@@ -142,11 +142,12 @@ impl Row<'_> {
             let line = header
                 .cells
                 .iter()
-                .find(|above| {
-                    above.column <= cell.column
-                        && cell.column + cell.span <= above.column + above.span
+                .filter(|above| {
+                    above.column < cell.column + cell.span
+                        && cell.column < above.column + above.span
                 })
-                .and_then(|above| above.edges[2].clone());
+                .filter_map(|above| above.edges[2].clone())
+                .max_by(|one, other| one.extent().total_cmp(&other.extent()));
             let extent = |line: &Option<BorderLine>| line.as_ref().map_or(0.0, BorderLine::extent);
             let more = extent(&line) - extent(&cell.edges[0]);
             if more > 0.0 {
@@ -505,7 +506,12 @@ impl Layout<'_> {
                         self.draw_row(&headers, header, left, height, texts, &mut Carried::new());
                         self.y += height;
                     }
-                    if let Some(header) = headers.last() {
+                    // Word 2013 leaves the row as tall as it was under the row
+                    // before it.
+                    if let Some(header) = headers
+                        .last()
+                        .filter(|_| self.settings.compatibility_mode < 15)
+                    {
                         height += rows[index].stand_under(header);
                     }
                 }
