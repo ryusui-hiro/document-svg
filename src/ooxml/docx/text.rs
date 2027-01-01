@@ -715,7 +715,7 @@ impl Glyphs {
         &'a self,
         line: &'a Line,
     ) -> impl Iterator<Item = (&'a Run, char)> + 'a {
-        let mut last = (usize::MAX, false);
+        let mut last = (usize::MAX, false, false);
         let runs = &self.runs;
         self.list[line.range.clone()]
             .iter()
@@ -725,6 +725,7 @@ impl Glyphs {
                 let key = (
                     glyph.run,
                     runs[glyph.run].fonts.draws_east_asian(glyph.character),
+                    is_tab(glyph.character),
                 );
                 std::mem::replace(&mut last, key) != key
             })

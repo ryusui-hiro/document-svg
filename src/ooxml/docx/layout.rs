@@ -2408,6 +2408,7 @@ impl Layout<'_> {
             let (height, ascent) = run.line_height(false);
             (above, below) = (ascent, height - ascent);
             text = above;
+            let tallest = object;
             let object = if object > 0.0 {
                 // It is no lower than the text that could stand there.
                 glyphs
@@ -2422,9 +2423,15 @@ impl Layout<'_> {
                 // A picture with a line to itself is as high as the line. Up
                 // to Word 2010, only the mark at the end of the paragraph
                 // counts as text there.
+                // However the text stands beside one, it takes the whole line.
+                let lowered = sunk + stands.offset(tallest, 0.0);
                 if let Some(grid) = self.grid(style) {
                     let (height, ascent) = line_metrics(spacing, (object, object), Some(grid));
-                    return (height, ascent - sunk, 0.0);
+                    return (height, ascent - lowered, 0.0);
+                }
+                if let LineSpacing::AtLeast(minimum) = spacing {
+                    let height = object.max(minimum);
+                    return (height, height - lowered, 0.0);
                 }
                 let extra =
                     if line.end == LineEnd::Paragraph || self.settings.compatibility_mode >= 15 {
@@ -2432,7 +2439,7 @@ impl Layout<'_> {
                     } else {
                         0.0
                     };
-                return (object + extra, object - sunk, extra);
+                return (object + extra, object - lowered, extra);
             }
         }
         if sunk > below && !matches!(spacing, LineSpacing::Exact(_)) {
@@ -2450,6 +2457,10 @@ impl Layout<'_> {
             let extra = extra(above + below);
             let above = above.max(object - lowered);
             let height = above + below.max(lowered);
+            if matches!(spacing, LineSpacing::Exact(_)) || self.grid(style).is_some() {
+                let (height, ascent) = line_metrics(spacing, (height, above), self.grid(style));
+                return (height, ascent, 0.0);
+            }
             let taller = match spacing {
                 LineSpacing::AtLeast(minimum) => (minimum - height).max(0.0),
                 _ => 0.0,
@@ -2465,6 +2476,10 @@ impl Layout<'_> {
             }
             if let Some(grid) = self.grid(style) {
                 let (height, ascent) = line_metrics(spacing, (object + below, object), Some(grid));
+                return (height, ascent, 0.0);
+            }
+            if let LineSpacing::AtLeast(_) = spacing {
+                let (height, ascent) = line_metrics(spacing, (object + below, object), None);
                 return (height, ascent, 0.0);
             }
             let extra = extra(above + below);
@@ -5458,13 +5473,9 @@ fn is_dark(color: &str) -> bool {
     0.299 * f64::from(red) + 0.587 * f64::from(green) + 0.114 * f64::from(blue) < 61.0
 }
 
-/// How the text of a paragraph's lines stands. An exact line sets everything
-/// on its baseline.
+/// How the text of a paragraph's lines stands.
 fn stands(style: &ParagraphStyle) -> Stands {
-    match style.line_spacing {
-        Some(LineSpacing::Exact(_)) => Stands::Baseline,
-        _ => style.stands.unwrap_or_default(),
-    }
+    style.stands.unwrap_or_default()
 }
 
 /// The side that `inside` and `outside` stand for: the inner edge of an even
