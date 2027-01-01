@@ -509,7 +509,7 @@ impl FontMetrics {
             None if !wide => {
                 MISSING.and_then(|family| family.face(self.bold, self.italic).advance(character))
             }
-            None => return general,
+            None => return borrowed_sign(character).unwrap_or(general),
         };
         let known = known.or_else(|| match self.latin {
             Some(Metrics::Known(family)) if !wide && character < '\u{530}' => {
