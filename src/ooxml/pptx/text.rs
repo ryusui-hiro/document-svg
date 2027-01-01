@@ -330,7 +330,8 @@ pub(super) fn lay_out_text(
             line_spacing.map_or(size * PPTX_LINE_HEIGHT, |spacing| spacing.line_height(size))
         };
         if paragraph.runs.is_empty() {
-            let size = (paragraph.end_font_size.unwrap_or(style.font_size) * text_scale).max(1.0);
+            let size = paragraph.end_font_size.unwrap_or(style.font_size);
+            let size = scaled_size(size, text_scale);
             if index > 0 {
                 result.height += spacing(paragraph_spacing.before, size);
             }
@@ -347,7 +348,9 @@ pub(super) fn lay_out_text(
             };
             result.height += line_height(size) * share;
             result.ends.push(result.height);
-            result.height += spacing(paragraph_spacing.after, size);
+            if index + 1 < shape.paragraphs.len() {
+                result.height += spacing(paragraph_spacing.after, size);
+            }
             continue;
         }
         let runs = paragraph
@@ -478,8 +481,11 @@ pub(super) fn lay_out_text(
             result.height += height;
             result.ends.push(result.height);
         }
-        let last_size = lines.last().map_or(style.font_size, |line| line.size);
-        result.height += spacing(paragraph_spacing.after, last_size);
+        // The space after the last paragraph is not part of the text.
+        if index + 1 < shape.paragraphs.len() {
+            let last_size = lines.last().map_or(style.font_size, |line| line.size);
+            result.height += spacing(paragraph_spacing.after, last_size);
+        }
         result.paragraphs.push(LaidOutParagraph {
             index,
             anchor,
@@ -496,6 +502,15 @@ pub(super) fn lay_out_text(
     result
 }
 
+/// The size of text that is shrunk to fit its box: whole points.
+fn scaled_size(size: f64, scale: f64) -> f64 {
+    if scale < 1.0 {
+        (size * scale).round().max(1.0)
+    } else {
+        size.max(1.0)
+    }
+}
+
 /// Applies the styles a run inherits. Small capitals become two sizes.
 fn style_run(
     source: &Run,
@@ -507,7 +522,7 @@ fn style_run(
     if run.font_size <= 0.0 {
         run.font_size = style.font_size;
     }
-    run.font_size *= text_scale;
+    run.font_size = scaled_size(run.font_size, text_scale);
     let latin = source.latin.as_ref().or(style.latin.as_ref());
     let east_asian = source.east_asian.as_ref().or(style.east_asian.as_ref());
     run.font_family = font_stack(
