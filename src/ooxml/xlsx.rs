@@ -7798,7 +7798,8 @@ impl Sheet {
                 let scaled_height = height * scale;
                 let offset_x = self.print_setup.margin_left
                     + if self.print_setup.center_horizontal {
-                        (printable_width - scaled_width).max(0.0) / 2.0
+                        // Excel counts a little more than the columns.
+                        ((printable_width - scaled_width) / 2.0 - 1.4 * scale).max(0.0)
                     } else {
                         0.0
                     };
