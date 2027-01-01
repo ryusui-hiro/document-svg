@@ -1769,7 +1769,13 @@ impl NormalFont {
     }
 
     fn new(family: &str, size: f64) -> Self {
-        let printed = measure(family, size, DEFAULT_ROW_HEIGHT, std::iter::empty());
+        let printed = measure(
+            family,
+            size,
+            DEFAULT_ROW_HEIGHT,
+            std::iter::empty(),
+            std::iter::empty(),
+        );
         Self {
             family: family.to_owned(),
             size,

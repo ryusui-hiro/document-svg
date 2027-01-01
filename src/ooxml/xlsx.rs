@@ -557,6 +557,7 @@ fn convert_package<R: Read + Seek>(
         )?;
         fit_row_heights(&mut sheet, &styles)?;
         sheet.measure_for_print(&styles, &mut drawing_objects);
+        sheet.show_formats(&styles, &drawing_objects)?;
         fill_sparklines(
             &mut sheet,
             &workbook,
@@ -3530,6 +3531,11 @@ struct Sheet {
     default_row_height: f64,
     /// Column widths as the file has them, in digits of the normal font.
     column_digits: HashMap<usize, f64>,
+    /// The styles of whole columns and rows, which the cells that the file
+    /// leaves out have, and the cells it names without a style.
+    column_styles: BTreeMap<usize, usize>,
+    row_styles: BTreeMap<usize, usize>,
+    plain_cells: HashSet<(usize, usize)>,
     default_column_digits: Option<f64>,
     /// Whether the row heights are those Excel prints, not those of the file.
     has_printed_rows: bool,
@@ -3653,6 +3659,9 @@ fn parse_sheet(
         default_column_width: default_column_points(styles.digit_width()),
         default_row_height: DEFAULT_ROW_POINTS,
         column_digits: HashMap::new(),
+        column_styles: BTreeMap::new(),
+        row_styles: BTreeMap::new(),
+        plain_cells: HashSet::new(),
         default_column_digits: None,
         has_printed_rows: false,
         heights_are_stored: false,
@@ -3743,6 +3752,13 @@ fn parse_sheet(
                 b"c" => {
                     let position = cursor.cell(&start);
                     let style_id = parse_i64(attribute(&start, b"s"), 0).max(0) as usize;
+                    if style_id == 0
+                        && let Some((row, column)) = position
+                        && (sheet.column_styles.contains_key(&column)
+                            || sheet.row_styles.contains_key(&row))
+                    {
+                        sheet.plain_cells.insert((row, column));
+                    }
                     if style_id > 0
                         && let Some((row, column)) = position
                     {
@@ -6504,6 +6520,10 @@ fn apply_row(start: &quick_xml::events::BytesStart<'_>, row: usize, sheet: &mut 
     if attribute(start, b"hidden").is_some_and(|value| value == "1" || value == "true") {
         sheet.hidden_rows.insert(row);
     }
+    if attribute(start, b"customFormat").is_some_and(|value| value == "1" || value == "true") {
+        let style = parse_i64(attribute(start, b"s"), 0).max(0) as usize;
+        sheet.row_styles.insert(row, style);
+    }
 }
 
 fn apply_column(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
@@ -6514,7 +6534,11 @@ fn apply_column(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
         column_width_to_points(width, sheet.digit_width)
     });
     let hidden = attribute(start, b"hidden").is_some_and(|value| value == "1" || value == "true");
+    let style = parse_i64(attribute(start, b"style"), 0).max(0) as usize;
     for column in minimum..=maximum.min(16_384) {
+        if style > 0 {
+            sheet.column_styles.insert(column, style);
+        }
         sheet.column_widths.insert(column, width);
         if let Some(digits) = digits.filter(|digits| (0.0..=255.0).contains(digits)) {
             sheet.column_digits.insert(column, digits);
@@ -6963,6 +6987,99 @@ impl Sheet {
         Ok(())
     }
 
+    fn shows_grid(&self) -> bool {
+        if self.print_setup.enabled {
+            self.print_setup.grid_lines
+        } else {
+            self.show_grid_lines
+        }
+    }
+
+    /// Add the cells that the file leaves out where the style of their row, or
+    /// else of their column, has a colour or lines.
+    fn show_formats(&mut self, styles: &Styles, drawings: &[DrawingObject]) -> Result<()> {
+        // White shows only where it covers the gridlines or the background.
+        let white = self.shows_grid() || !self.background_relationship.is_empty();
+        let visible = |style: &usize| {
+            let style = styles.cell_style(*style);
+            styles
+                .fill(style.fill_id)
+                .is_some_and(|fill| white || !fill.eq_ignore_ascii_case("#FFFFFF"))
+                || styles.uneven_fills.contains_key(&style.fill_id)
+                || styles.border(style.border_id).sides() != [false; 4]
+        };
+        if !self
+            .column_styles
+            .values()
+            .chain(self.row_styles.values())
+            .any(visible)
+        {
+            return Ok(());
+        }
+        let (drawing_row, drawing_column) = self.drawing_extent(drawings);
+        let (mut rows, mut columns) = (
+            self.max_row.max(drawing_row),
+            self.max_column.max(drawing_column),
+        );
+        for area in &self.print_areas {
+            if area.end_row < MAX_SHEET_ROW {
+                rows = rows.max(area.end_row);
+            }
+            if area.end_column < MAX_SHEET_COLUMN {
+                columns = columns.max(area.end_column);
+            }
+        }
+        let of_columns = self
+            .column_styles
+            .range(..=columns)
+            .filter(|(_, style)| visible(style))
+            .map(|(column, style)| (*column, *style))
+            .collect::<Vec<_>>();
+        let mut added = Vec::new();
+        'rows: for row in 1..=rows {
+            let whole = self
+                .row_styles
+                .get(&row)
+                .map(|style| (*style, visible(style)));
+            let formats: Box<dyn Iterator<Item = (usize, usize)>> = match whole {
+                Some((_, false)) => continue,
+                Some((style, true)) => Box::new((1..=columns).map(move |column| (column, style))),
+                None => Box::new(of_columns.iter().copied()),
+            };
+            for (column, style_id) in formats {
+                let position = (row, column);
+                if self.cells.contains_key(&position) || self.plain_cells.contains(&position) {
+                    continue;
+                }
+                if added.len() >= MAX_TABLE_CELLS {
+                    self.warnings.push(format!(
+                        "worksheet {}: the formats of whole rows and columns are drawn for the first {MAX_TABLE_CELLS} empty cells only",
+                        self.name
+                    ));
+                    break 'rows;
+                }
+                added.push(position);
+                self.cells.insert(
+                    position,
+                    Cell {
+                        row,
+                        column,
+                        style_id,
+                        ..Cell::default()
+                    },
+                );
+            }
+        }
+        // A merged range looks as the cells that the file has for it.
+        let merged = merged_populated_cells(&self.merges, &self.cells, true)?;
+        for position in added {
+            if merged.contains(&position) {
+                self.cells.remove(&position);
+            }
+        }
+        Ok(())
+    }
+
     /// What an accounting format shows at the left of a cell, given the text
     /// at its right.
     fn lead(
@@ -7104,7 +7221,14 @@ impl Sheet {
         }
         let font = styles.font(0);
         let heights = self.row_heights.values().copied();
-        let measure = measure(&font.family, font.size, self.default_row_height, heights);
+        let digits = self.column_digits.values().copied();
+        let measure = measure(
+            &font.family,
+            font.size,
+            self.default_row_height,
+            heights,
+            digits.chain(self.default_column_digits),
+        );
         let columns = measure.digit / (self.digit_width * 0.75);
         self.default_column_width = self
             .default_column_digits
@@ -8620,11 +8744,7 @@ impl Sheet {
                 fmt(width)
             ));
         }
-        let shows_grid = if self.print_setup.enabled {
-            self.print_setup.grid_lines
-        } else {
-            self.show_grid_lines
-        };
+        let shows_grid = self.shows_grid();
         // A sheet that hides its grid, or is printed without, keeps the grid's path unstroked, as
         // `hidden-grid` rather than `grid`: it draws nothing but still
         // records the columns and rows, which `reverse` reads back.

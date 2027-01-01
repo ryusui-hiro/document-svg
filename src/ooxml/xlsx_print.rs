@@ -57,6 +57,11 @@ impl Line {
                 gap: 2.0,
                 dots: 11.0,
             },
+            "arial" => Self::Of {
+                height: 1.149,
+                gap: 2.0,
+                dots: 8.0,
+            },
             _ => Self::Unknown,
         }
     }
@@ -111,21 +116,50 @@ pub(super) fn paper_line(family: &str, size: f64) -> f64 {
     points.map_or(SCREEN_LINE, |points| points / size.max(1.0))
 }
 
+/// Whether columns of these widths, in digits, are whole pixels where a digit
+/// has `digit` of them. Excel cuts the quotient to 1/256. Widths without a
+/// fraction say nothing.
+fn whole_columns(widths: impl Iterator<Item = f64>, digit: f64) -> bool {
+    let (mut whole, mut all) = (0usize, 0usize);
+    for width in widths.filter(|width| width.fract() > 0.0).take(1_000) {
+        let pixels = (width * digit).round();
+        let written = (pixels / digit * 256.0).floor() / 256.0;
+        all += 1;
+        whole += usize::from((written - width).abs() < 0.001);
+    }
+    all > 0 && whole * 10 >= all * 9
+}
+
 /// The pixels to the inch of the screen a sheet with this normal font was
-/// made on: the one whose default row is that of the sheet, or else the first
-/// that has whole pixels for its row heights, as Excel gives them.
+/// made on: the one whose default row is that of the sheet, or else the one
+/// that has whole pixels for its columns, or the first that has them for its
+/// row heights, as Excel gives them.
 fn screen_resolution(
-    line: Line,
+    family: &str,
     size: f64,
     default_row: f64,
     heights: impl Iterator<Item = f64> + Clone,
+    widths: impl Iterator<Item = f64> + Clone,
 ) -> f64 {
+    let line = Line::of(family);
     const RESOLUTIONS: [f64; 3] = [96.0, 144.0, 120.0];
     let shown = |resolution: f64| {
         let height = line.on_screen(size, resolution)? * 72.0 / resolution;
-        ((height - default_row).abs() < 0.26).then_some(resolution)
+        let off = (height - default_row).abs();
+        (off < 0.26).then_some((off, resolution))
     };
-    if let Some(resolution) = RESOLUTIONS.into_iter().find_map(shown) {
+    if let Some((_, resolution)) = RESOLUTIONS
+        .into_iter()
+        .filter_map(shown)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+    {
+        return resolution;
+    }
+    let columns = |resolution: &f64| {
+        let digit = screen_digit(family, size * resolution / 96.0);
+        whole_columns(widths.clone(), digit)
+    };
+    if let Some(resolution) = RESOLUTIONS.into_iter().find(columns) {
         return resolution;
     }
     let whole = |height: f64, resolution: f64| {
@@ -179,18 +213,19 @@ pub(crate) struct PrintMeasure {
     pub rows: Option<f64>,
 }
 
-/// The measure of a sheet with these row heights beside the default one, in a
-/// workbook whose normal font is `family` at `size` points.
+/// The measure of a sheet with these row heights beside the default one and
+/// these column widths in digits, in a workbook whose normal font is `family` at `size` points.
 pub(crate) fn measure(
     family: &str,
     size: f64,
     default_row: f64,
     heights: impl Iterator<Item = f64> + Clone,
+    widths: impl Iterator<Item = f64> + Clone,
 ) -> PrintMeasure {
     let dots = (size / PRINTER_DOT).round();
     let digit = (FontMetrics::of(first_name(family)).advance('0') * dots).round();
     let line = Line::of(family);
-    let resolution = screen_resolution(line, size, default_row, heights);
+    let resolution = screen_resolution(family, size, default_row, heights, widths);
     let screen = line.on_screen(size, resolution);
     let rows = line
         .on_paper(size)
@@ -213,29 +248,59 @@ mod tests {
     #[test]
     fn columns_and_rows_have_the_dots_excel_printed_them_with() {
         // ＭＳ 明朝 9: a column of 5 is 22.8 points, two rows of 12 are 21.72.
-        let mincho = measure("ＭＳ 明朝", 9.0, 12.0, [24.0].into_iter());
+        let mincho = measure("ＭＳ 明朝", 9.0, 12.0, [24.0].into_iter(), [].into_iter());
         assert!((dots(5.0 * mincho.digit) - 190.0).abs() < 0.01);
         assert!((dots(24.0) * mincho.rows.unwrap() - 181.0).abs() < 0.5);
         // ＭＳ Ｐゴシック 11 at 98%: a column of 25.625 is 138.6 points and a
         // row of 24 is 21.24.
-        let gothic = measure("ＭＳ Ｐゴシック", 11.0, 13.5, [24.0].into_iter());
+        let gothic = measure(
+            "ＭＳ Ｐゴシック",
+            11.0,
+            13.5,
+            [24.0].into_iter(),
+            [].into_iter(),
+        );
         assert!((0.98 * dots(25.625 * gothic.digit) - 1155.0).abs() < 1.0);
         assert!((0.98 * dots(24.0) * gothic.rows.unwrap() - 177.0).abs() < 0.8);
         // メイリオ 9 on a screen with 144 pixels to the inch: a row of 58 is
         // 60.5 points.
-        let meiryo = measure("メイリオ", 9.0, 14.5, [29.0, 8.25].into_iter());
+        let meiryo = measure(
+            "メイリオ",
+            9.0,
+            14.5,
+            [29.0, 8.25].into_iter(),
+            [].into_iter(),
+        );
         assert!((58.0 * meiryo.rows.unwrap() - 60.5).abs() < 0.1);
+        // Arial 10 where the screen has 120 pixels to the inch: a row of 13.2
+        // is 103 dots.
+        let arial = measure("Arial", 10.0, 13.2, [].into_iter(), [].into_iter());
+        assert!((dots(13.2) * arial.rows.unwrap() - 103.0).abs() < 0.1);
+        // Only the widths say that this sheet was made on such a screen; its
+        // rows of 31.5 are 264 dots.
+        let widths = [3.88671875, 4.109375];
+        let calibri = measure(
+            "Calibri",
+            11.0,
+            15.9,
+            [31.5].into_iter(),
+            widths.into_iter(),
+        );
+        assert_eq!((dots(31.5) * calibri.rows.unwrap()).floor(), 264.0);
         // Calibri 11: a row of 66 on a screen with 96 is 532 dots, and one of
         // 14.5 on the same as above about 14.5 points.
-        let calibri = measure("Calibri", 11.0, 15.0, [66.0].into_iter());
+        let calibri = measure("Calibri", 11.0, 15.0, [66.0].into_iter(), [].into_iter());
         assert_eq!((dots(66.0) * calibri.rows.unwrap()).floor(), 532.0);
-        let calibri = measure("Calibri", 11.0, 14.5, [].into_iter());
+        let calibri = measure("Calibri", 11.0, 14.5, [].into_iter(), [].into_iter());
         assert!((14.5 * calibri.rows.unwrap() - 14.5).abs() < 0.05);
     }
 
     #[test]
     fn a_font_that_was_not_measured_keeps_its_rows() {
-        assert_eq!(measure("Impact", 11.0, 15.0, [].into_iter()).rows, None);
+        assert_eq!(
+            measure("Impact", 11.0, 15.0, [].into_iter(), [].into_iter()).rows,
+            None
+        );
     }
 
     #[test]
