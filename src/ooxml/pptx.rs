@@ -4507,7 +4507,7 @@ fn append_shape(
         // Word keeps text clear of the half of the outline that is inside,
         // and of one that has a width but no paint.
         let line = match shape.stroke.paint {
-            Paint::None if !shape.has_direct_line_width => 0.0,
+            Paint::None if !shape.has_direct_line_width && !shape.style.has_line() => 0.0,
             _ => shape.stroke.width,
         };
         page.nodes.push(embedded::text_box_place(

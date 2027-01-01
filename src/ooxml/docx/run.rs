@@ -813,6 +813,7 @@ impl Run {
             spacing: self.look.spacing.unwrap_or(0.0),
             wide_spacing: self.look.wide_spacing,
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
+            pictures: self.fonts.latin.as_deref().is_some_and(is_symbol_font),
             kerned: (self.look.kerning)
                 .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
             half_spaces: self.look.half_spaces,
@@ -922,6 +923,8 @@ pub(super) struct Measure {
     spacing: f64,
     wide_spacing: f64,
     prefers_east_asian: bool,
+    /// The font is a symbol font, which draws every character itself.
+    pictures: bool,
     kerned: bool,
     half_spaces: bool,
 }
@@ -931,6 +934,8 @@ impl Measure {
     pub(super) fn natural(&self, character: char) -> f64 {
         let share = if character == ' ' && self.half_spaces {
             0.5
+        } else if self.pictures {
+            self.metrics.advance_in(character, false)
         } else if is_shared_mark(character) || is_shared_symbol(character) {
             self.metrics.advance_in(character, self.prefers_east_asian)
         } else {
