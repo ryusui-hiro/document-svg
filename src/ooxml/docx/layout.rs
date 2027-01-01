@@ -858,7 +858,6 @@ impl Layout<'_> {
         self.deepest = self.body.0;
         self.y = self.body.0;
         self.used = false;
-        self.exclusions.clear();
         // The rest of a note is something on the page.
         self.go_on_with_notes();
         self.used = !self.page_notes.is_empty();
@@ -1112,7 +1111,6 @@ impl Layout<'_> {
             self.blocks(footer)?;
         }
         self.pending_notes.clear();
-        self.exclusions.clear();
         Ok((top, bottom))
     }
 
