@@ -815,6 +815,8 @@ pub(super) fn line_metrics(
     (natural, ascent): (f64, f64),
     grid: Option<f64>,
 ) -> (f64, f64) {
+    // At least nothing leaves the line its own height on a grid too.
+    let grid = grid.filter(|_| !matches!(spacing, LineSpacing::AtLeast(..=0.0)));
     if let (Some(pitch), LineSpacing::Multiple(_) | LineSpacing::AtLeast(_)) = (grid, spacing) {
         // The line takes as many lines of the grid as it needs, times its
         // spacing, with the text in the middle.

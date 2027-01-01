@@ -2848,3 +2848,135 @@ fn a_picture_on_its_side_takes_the_room_it_needs() {
 fn position_of(svg: &str, text: &str) -> f64 {
     position(svg, text).1
 }
+
+/// The element that holds `text`, up to it.
+fn start_of<'a>(svg: &'a str, text: &str) -> &'a str {
+    let at = svg.find(text).unwrap_or_else(|| panic!("no {text}: {svg}"));
+    &svg[svg[..at].rfind("<text ").unwrap()..at]
+}
+
+#[test]
+fn a_right_to_left_paragraph_is_indented_from_the_right() {
+    let numbering = "<w:numbering xmlns:w=\"w\"><w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"•\"/><w:pPr><w:ind w:left=\"720\" w:hanging=\"360\"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/></w:num></w:numbering>";
+    let body = formatted(r#"<w:bidi/><w:ind w:left="400" w:right="1000"/>"#, "نص")
+        + &formatted(
+            r#"<w:bidi/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
+            "بند",
+        );
+    let svg = arial_pages(&body, &[("word/numbering.xml", numbering.as_bytes())]).remove(0);
+    let end = |text: &str| {
+        let element = start_of(&svg, text);
+        assert_eq!(attribute(element, "text-anchor").as_deref(), Some("end"));
+        attribute(element, "x").unwrap().parse::<f64>().unwrap()
+    };
+    // The text ends at the right margin, at 350.
+    assert!(close(end("نص"), 330.0), "{svg}");
+    assert!(close(end("•"), 332.0), "{svg}");
+    assert!(close(end("بند"), 314.0), "{svg}");
+}
+
+#[test]
+fn joined_letters_stay_together_in_a_justified_line() {
+    let words = "كلمة\u{a0}أخرى ".repeat(12);
+    let body = formatted(r#"<w:bidi/><w:jc w:val="both"/>"#, words.trim_end());
+    let svg = arial_pages(&body, &[]).remove(0);
+    let element = start_of(&svg, "كلمة");
+    assert_eq!(attribute(element, "x").as_deref(), Some("350"), "{svg}");
+    assert!(svg.contains("word-spacing="), "{svg}");
+}
+
+#[test]
+fn an_empty_right_to_left_line_has_the_size_of_its_script() {
+    let gap = |bidi: &str| {
+        let empty = format!(
+            r#"<w:p><w:pPr>{bidi}<w:rPr><w:sz w:val="20"/><w:szCs w:val="40"/></w:rPr></w:pPr></w:p>"#
+        );
+        let svg = arial_pages(&(paragraph("one") + &empty + &paragraph("two")), &[]).remove(0);
+        position_of(&svg, "two") - position_of(&svg, "one")
+    };
+    // Arial's line is 1.15 times its size high.
+    assert!(close(gap("<w:bidi/>") - gap(""), 11.5));
+}
+
+#[test]
+fn a_tab_passes_a_right_stop_where_the_hanging_indent_ends() {
+    let place = |stop: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:tabs>{stop}</w:tabs><w:ind w:left="540" w:hanging="360"/></w:pPr><w:r><w:t>1</w:t><w:tab/><w:t>item</w:t></w:r></w:p>"#
+        );
+        position(&arial_pages(&body, &[])[0], "item").0
+    };
+    let x = place(r#"<w:tab w:val="right" w:pos="540"/>"#);
+    assert!(close(x, 77.0) && close(x, place("")), "{x}");
+}
+
+#[test]
+fn striped_shading_is_drawn_as_stripes() {
+    let table = |pattern: &str| {
+        let body = format!(
+            r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:shd w:val="{pattern}" w:color="auto" w:fill="auto"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"#
+        );
+        pages(&body).remove(0)
+    };
+    let svg = table("thinDiagStripe");
+    // Eight dots of a quarter of a point, two of them black, which rise to
+    // the right.
+    let pattern = &svg[svg.find("<pattern ").expect(&svg)..];
+    assert_eq!(attribute(pattern, "width").as_deref(), Some("2"));
+    assert!(pattern.contains("M1.5 0H2v.25h-.5Zm-.25.25h.5"));
+    assert!(svg.contains(r#"fill="url(#docx-hatch-"#), "{svg}");
+    assert!(!table("clear").contains("<pattern "));
+}
+
+#[test]
+fn a_camera_turns_a_picture_the_other_way_round() {
+    let turned = |view: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1016000" cy="254000"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm{view}</pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        );
+        let svg = pages_with(&body, "", &[("word/media/image1.png", &png())]).remove(0);
+        let at = svg.find("<image ").unwrap();
+        attribute(&svg[at..], "transform")
+    };
+    let size = r#"<a:off x="0" y="0"/><a:ext cx="1016000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"/>"#;
+    let camera = |angle: i32| {
+        format!(
+            r#">{size}<a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="0" rev="{angle}"/></a:camera></a:scene3d>"#
+        )
+    };
+    assert_eq!(
+        turned(&camera(5_400_000)),
+        turned(&format!(r#" rot="16200000">{size}"#))
+    );
+    assert_ne!(turned(&camera(5_400_000)), turned(&camera(0)));
+}
+
+#[test]
+fn a_line_at_least_nothing_high_keeps_off_the_grid() {
+    let gap = |line: u32| {
+        let spacing = format!(r#"<w:spacing w:line="{line}" w:lineRule="atLeast"/>"#);
+        let body = formatted(&spacing, "一行目") + &formatted(&spacing, "二行目");
+        let pages = pages_with(
+            &body,
+            r#"<w:docGrid w:type="lines" w:linePitch="360"/>"#,
+            &[],
+        );
+        position_of(&pages[0], "二行目") - position_of(&pages[0], "一行目")
+    };
+    assert!(close(gap(0), 13.0), "{}", gap(0));
+    assert!(close(gap(1), 18.0), "{}", gap(1));
+}
+
+#[test]
+fn a_line_above_a_floating_table_needs_no_room_for_its_line_spacing() {
+    let place = |down: u32| {
+        let table = format!(
+            r#"<w:tbl><w:tblPr><w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpY="{down}"/><w:tblW w:w="6000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="1000"/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+        );
+        let line = formatted(r#"<w:spacing w:line="480" w:lineRule="auto"/>"#, "above");
+        position_of(&arial_pages(&(table + &line), &[])[0], "above")
+    };
+    // The text is 11.5 points high, and its line twice that.
+    assert!(place(300) < 65.0, "{}", place(300));
+    assert!(place(200) > 110.0, "{}", place(200));
+}

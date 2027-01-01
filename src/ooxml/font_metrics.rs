@@ -685,12 +685,15 @@ mod tests {
             "MS PGothic, sans-serif",
             "HGPｺﾞｼｯｸM",
             "ＭＳ Ｐ明朝",
+            "BIZ UDPゴシック",
+            "BIZ UDP明朝 Medium",
         ] {
             let narrow = width(family, text);
             assert!((17.5..20.5).contains(&narrow), "{family}: {narrow}");
         }
         assert_eq!(width("ＭＳ ゴシック", text), full);
         assert_eq!(width("ＭＳ ゴシック", "ABC il"), 3.0);
+        assert_eq!(width("BIZ UDゴシック", "ABC il"), 3.0);
     }
 
     #[test]

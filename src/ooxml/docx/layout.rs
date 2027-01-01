@@ -193,6 +193,9 @@ struct Exclusion {
     away: (f64, f64),
     /// A floating table takes it.
     table: bool,
+    /// A text frame takes it. A line above it needs room for all of its line
+    /// spacing, and above anything else only for the text.
+    frame: bool,
     /// The corners of the outline that the text follows, if it does.
     outline: Vec<(f64, f64)>,
 }
@@ -2251,19 +2254,21 @@ impl Layout<'_> {
 
     /// The gaps between floating objects that a line `height` tall at `y`
     /// goes on through, from left to right, and the `y` at which there are
-    /// any.
+    /// any. `text` is its height without the room below that its line spacing
+    /// adds, and `step` is how far down it is tried next beside an outline.
     /// A line `without_text` stands in a narrower one.
     fn free_spans(
         &self,
         y: f64,
-        (height, step): (f64, f64),
+        (height, text, step): (f64, f64, f64),
         (left, width): (f64, f64),
         without_text: bool,
     ) -> (f64, Vec<(f64, f64)>) {
         let mut y = y;
         for _ in 0..1_024 {
+            let end = |exclusion: &Exclusion| y - 0.5 + if exclusion.frame { height } else { text };
             let near = self.exclusions.iter().filter(|exclusion| {
-                exclusion.top < y + height - 0.5
+                exclusion.top < end(exclusion)
                     && exclusion.bottom > y + 0.01
                     && exclusion.left < left + width
                     && exclusion.right > left
@@ -2273,8 +2278,7 @@ impl Layout<'_> {
             // Beside a table in a cell, less will do.
             let mut tables = matches!(self.region.kind, Kind::Cell { .. });
             for exclusion in near {
-                let Some((from_left, to_right)) = exclusion.reach(y + 0.01, y + height - 0.5)
-                else {
+                let Some((from_left, to_right)) = exclusion.reach(y + 0.01, end(exclusion)) else {
                     continue;
                 };
                 tables &= exclusion.table;
@@ -2472,7 +2476,7 @@ impl Layout<'_> {
             let free = self
                 .free_spans(
                     self.y,
-                    (first_height + after, first_height),
+                    (first_height + after, first_height + after, first_height),
                     self.text_span(style),
                     glyphs.is_without_text(),
                 )
@@ -2501,7 +2505,12 @@ impl Layout<'_> {
             self.used |= self.region.kind == Kind::Body;
             let (height, ascent) = self.blank_line(paragraph);
             self.y = self
-                .free_spans(self.y, (height, height), self.text_span(style), true)
+                .free_spans(
+                    self.y,
+                    (height, height, height),
+                    self.text_span(style),
+                    true,
+                )
                 .0;
             let top = self.y;
             self.number_line(style, 0.0, top + ascent);
@@ -2702,8 +2711,12 @@ impl Layout<'_> {
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
             if !self.exclusions.is_empty() {
-                let (free_y, spans) =
-                    self.free_spans(y, (size.0, size.0 - size.2), span, glyphs.is_without_text());
+                let (free_y, spans) = self.free_spans(
+                    y,
+                    (size.0, size.0 - size.2, size.0 - size.2),
+                    span,
+                    glyphs.is_without_text(),
+                );
                 if free_y != y || spans[0] != span {
                     top = free_y;
                     // The text goes on past an object on the same line. The
@@ -3565,6 +3578,7 @@ impl Layout<'_> {
             wrap,
             away: (0.0, 0.0),
             table: false,
+            frame: false,
             outline: Vec::new(),
         });
     }
@@ -4286,6 +4300,9 @@ impl Layout<'_> {
                 ],
                 frame.wrap,
             );
+            if let Some(exclusion) = self.exclusions.last_mut() {
+                exclusion.frame = true;
+            }
             if frame.hangs_on_text() && frame.wrap == Wrap::TopAndBottom {
                 // It takes its part of a column like a line of text.
                 let below = std::mem::replace(&mut self.y, y + height);
