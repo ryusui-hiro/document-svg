@@ -97,12 +97,15 @@ struct TextGaps {
     across: (f64, f64, f64),
     /// At the top, how far below the middle, and at the bottom.
     down: Option<(f64, f64, f64)>,
+    /// How much wider than its room a wrapped line may be.
+    slack: f64,
 }
 
 impl TextGaps {
     const ON_SCREEN: Self = Self {
         across: (3.0, 0.0, 3.0),
         down: None,
+        slack: 0.0,
     };
 
     /// As measured in PDFs that Excel wrote at scales from 61% to 100%. Part
@@ -112,6 +115,7 @@ impl TextGaps {
         Self {
             across: (1.05 + 1.3 / scale, 1.0, 1.0),
             down: Some((1.0 / scale, 0.35 / scale, 0.2 / scale)),
+            slack: 0.2 / scale,
         }
     }
 }
@@ -8450,7 +8454,7 @@ impl Sheet {
                     wrap_cell_text(
                         &cell.value,
                         font.advances(self.print_setup.enabled.then_some(content_scale)),
-                        (text_box_width - left - right - indent).max(font.size),
+                        (text_box_width - left - right - indent + gaps.slack).max(font.size),
                     )
                 } else if style.wrap_text {
                     // A wrapped number has no room for the space at its end
