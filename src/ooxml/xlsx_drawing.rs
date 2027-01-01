@@ -20,7 +20,7 @@ use crate::ir::{
     ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, MaskDefinition,
     Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
 };
-use crate::ooxml::chart::{ChartData, ChartTheme, parse_chart};
+use crate::ooxml::chart::{ChartData, ChartTheme, choice_is_drawn, not_drawn, read_chart};
 use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::LineEnd;
 use crate::ooxml::pptx::embedded::draw_sheet_shape;
@@ -667,8 +667,17 @@ pub(super) fn parse_drawing(
                     // take the Fallback.
                     "Choice" => {
                         if let Some(state) = alternate.last_mut() {
-                            state.branch_active = false;
-                            if state.parent_active {
+                            state.branch_active = state.parent_active
+                                && !state.selected
+                                && choice_is_drawn(
+                                    xml,
+                                    to,
+                                    relationships,
+                                    drawing_part,
+                                    context.package,
+                                );
+                            state.selected |= state.branch_active;
+                            if state.parent_active && !state.branch_active {
                                 skipped_choice_name = Some(String::new());
                                 skipped_choice_chart =
                                     attribute(&start, b"Requires").is_some_and(|value| {
@@ -1760,16 +1769,6 @@ fn finish_object(
                 ));
                 return Ok(());
             }
-            if relationships
-                .relationship_type(&finished.chart_relationship)
-                .is_some_and(|kind| kind.ends_with("/chartEx"))
-            {
-                warnings.push(format!(
-                    "chart {} uses an Excel 2016 chart type (chartex), which is not rendered",
-                    finished.name
-                ));
-                return Ok(());
-            }
             let Some(chart_part) = relationships.target(&finished.chart_relationship, drawing_part)
             else {
                 warnings.push(format!(
@@ -1782,9 +1781,15 @@ fn finish_object(
                 warnings.push(format!("chart part {chart_part} is missing"));
                 return Ok(());
             };
-            let chart = parse_chart(
+            if let Some(reason) = not_drawn(&chart_xml) {
+                warnings.push(format!("chart {} {reason}", finished.name));
+                return Ok(());
+            }
+            let chart = read_chart(
+                &chart_part,
                 &chart_xml,
                 &ChartTheme::of(context.shape_theme, true, 10.0),
+                context.package,
                 context.max_events,
             )?;
             warnings.extend(chart.warning());

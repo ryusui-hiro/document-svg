@@ -998,6 +998,21 @@ fn fill_chart_series_from_cells(
     styles: &Styles,
     max_events: usize,
 ) -> Result<()> {
+    for series in chart_data_mut(objects).flat_map(|chart| &mut chart.series) {
+        let references = &mut series.references;
+        for reference in [
+            &mut references.name,
+            &mut references.categories,
+            &mut references.values,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(range) = workbook.chart_names.get(reference.as_str()) {
+                reference.clone_from(range);
+            }
+        }
+    }
     let references = chart_data_mut(objects)
         .flat_map(|chart| {
             chart
@@ -1373,6 +1388,9 @@ struct WorkbookInfo {
     print_areas: HashMap<String, Vec<MergeRange>>,
     print_titles: HashMap<String, PrintTitles>,
     defined_names: HashMap<String, CellTarget>,
+    /// The ranges behind the names that Excel gives the data of its newer
+    /// charts.
+    chart_names: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -1465,7 +1483,7 @@ fn parse_workbook(xml: &[u8], max_events: usize, max_sheets: usize) -> Result<Wo
         }
     }
     let print_titles = parse_workbook_print_titles(xml, &result, max_events)?;
-    let defined_names = parse_workbook_defined_names(xml, max_events)?;
+    let (defined_names, chart_names) = parse_workbook_defined_names(xml, max_events)?;
     Ok(WorkbookInfo {
         sheets: result,
         sheet_states,
@@ -1473,13 +1491,15 @@ fn parse_workbook(xml: &[u8], max_events: usize, max_sheets: usize) -> Result<Wo
         print_areas,
         print_titles,
         defined_names,
+        chart_names,
     })
 }
 
 fn parse_workbook_defined_names(
     xml: &[u8],
     max_events: usize,
-) -> Result<HashMap<String, CellTarget>> {
+) -> Result<(HashMap<String, CellTarget>, HashMap<String, String>)> {
+    let mut chart_names = HashMap::new();
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
@@ -1507,10 +1527,12 @@ fn parse_workbook_defined_names(
                 value.push_str(&decode_xlsx_reference(&reference, "defined name")?);
             }
             Event::End(end) if local_name(end.name().as_ref()) == b"definedName" => {
-                if let Some(name) = name.take()
-                    && let Some(target) = parse_named_cell_target(&value)
-                {
-                    output.insert(name, target);
+                if let Some(name) = name.take() {
+                    if name.starts_with("_xlchart.") {
+                        chart_names.insert(name, value.trim().to_owned());
+                    } else if let Some(target) = parse_named_cell_target(&value) {
+                        output.insert(name, target);
+                    }
                 }
             }
             Event::Eof => break,
@@ -1518,7 +1540,7 @@ fn parse_workbook_defined_names(
         }
         buffer.clear();
     }
-    Ok(output)
+    Ok((output, chart_names))
 }
 
 fn parse_named_cell_target(value: &str) -> Option<CellTarget> {

@@ -414,16 +414,16 @@ impl ChartLook {
     }
 }
 
-struct Reader<'a> {
+pub(super) struct Reader<'a> {
     theme: &'a ChartTheme<'a>,
-    /// `c:clrMapOvr` of the chart.
-    colors: HashMap<String, String>,
-    text: Font,
+    /// `c:clrMapOvr` of the chart, and colours of its own.
+    pub colors: HashMap<String, String>,
+    pub text: Font,
     /// The chart has depth, and is drawn in the full colour of the text.
     depth: bool,
 }
 
-fn flag(element: Option<&Element>) -> Option<bool> {
+pub(super) fn flag(element: Option<&Element>) -> Option<bool> {
     element.map(|element| {
         element
             .attribute("val")
@@ -486,38 +486,11 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
     let empty = Element::default();
     let chart = space.child("chart").unwrap_or(&empty);
     let area = chart.child("plotArea").unwrap_or(&empty);
-    let family = match (theme.latin.trim(), theme.east_asian.trim()) {
-        ("", east_asian) => east_asian.to_owned(),
-        (latin, "") => latin.to_owned(),
-        (latin, east_asian) => stack(latin, east_asian),
-    };
-    let mut reader = Reader {
-        theme,
-        depth: area
-            .children
-            .iter()
-            .any(|child| child.name.ends_with("3DChart")),
-        colors: HashMap::new(),
-        text: Font {
-            family,
-            size: theme.text_size,
-            bold: false,
-            italic: false,
-            fill: Paint::solid("#000000"),
-        },
-    };
-    if let Some(map) = space
-        .child("clrMapOvr")
-        .map(|map| map.child("overrideClrMapping").unwrap_or(map))
-    {
-        for name in ["bg1", "tx1", "bg2", "tx2"] {
-            if let Some(color) = map.attribute(name) {
-                reader.colors.insert(name.into(), color.into());
-            }
-        }
-    }
-    let color = reader.scheme("tx1").unwrap_or_else(|| "#000000".into());
-    reader.text.fill = Paint::solid(color);
+    let mut reader = Reader::of(theme, space);
+    reader.depth = area
+        .children
+        .iter()
+        .any(|child| child.name.ends_with("3DChart"));
     let font = reader.font(space.child("txPr"), &reader.text);
     reader.text = font.clone();
     let style = space
@@ -669,9 +642,59 @@ fn place(parent: &Element) -> Option<Place> {
     (place.x.is_some() || place.y.is_some() || place.width.is_some()).then_some(place)
 }
 
+impl<'a> Reader<'a> {
+    /// A reader of the `chartSpace` element `space`.
+    pub fn of(theme: &'a ChartTheme<'a>, space: &Element) -> Self {
+        let family = match (theme.latin.trim(), theme.east_asian.trim()) {
+            ("", east_asian) => east_asian.to_owned(),
+            (latin, "") => latin.to_owned(),
+            (latin, east_asian) => stack(latin, east_asian),
+        };
+        let mut reader = Self {
+            theme,
+            depth: false,
+            colors: HashMap::new(),
+            text: Font {
+                family,
+                size: theme.text_size,
+                bold: false,
+                italic: false,
+                fill: Paint::solid("#000000"),
+            },
+        };
+        if let Some(map) = space
+            .child("clrMapOvr")
+            .map(|map| map.child("overrideClrMapping").unwrap_or(map))
+        {
+            for name in ["bg1", "tx1", "bg2", "tx2"] {
+                if let Some(color) = map.attribute(name) {
+                    reader.colors.insert(name.into(), color.into());
+                }
+            }
+        }
+        let color = reader.scheme("tx1").unwrap_or_else(|| "#000000".into());
+        reader.text.fill = Paint::solid(color);
+        reader
+    }
+}
+
+/// Stands for the colour of a series (`phClr`) until it is known.
+pub(super) const SERIES_COLOR: &str = "#SERIES";
+
 impl Reader<'_> {
-    fn scheme(&self, name: &str) -> Option<String> {
+    /// The colour of text with only `share` of it left, as the charts of
+    /// Office lighten it.
+    pub fn faded(&self, share: f64) -> String {
+        let color = self.scheme("tx1").unwrap_or_else(|| "#000000".into());
+        let color = transformed_drawingml_color(&color, "lumMod", share * 100_000.0);
+        transformed_drawingml_color(&color, "lumOff", (1.0 - share) * 100_000.0)
+    }
+
+    pub fn scheme(&self, name: &str) -> Option<String> {
         let name = self.colors.get(name).map_or(name, String::as_str);
+        if name == SERIES_COLOR {
+            return Some(name.to_owned());
+        }
         let name = match name {
             "tx1" => "dk1",
             "bg1" => "lt1",
@@ -691,7 +714,7 @@ impl Reader<'_> {
     }
 
     /// The colour of a `solidFill` and the like, with its opacity.
-    fn color(&self, parent: &Element) -> Option<(String, f64)> {
+    pub fn color(&self, parent: &Element) -> Option<(String, f64)> {
         let element = parent.children.iter().find(|child| {
             matches!(
                 child.name.as_str(),
@@ -798,7 +821,7 @@ impl Reader<'_> {
         })))
     }
 
-    fn shape(&self, element: Option<&Element>) -> Shape {
+    pub fn shape(&self, element: Option<&Element>) -> Shape {
         self.shape_with(element, 0.75)
     }
 
@@ -818,7 +841,7 @@ impl Reader<'_> {
     }
 
     /// An `a:ln` that says what its paint is.
-    fn line(&self, line: &Element, width: f64) -> Option<Stroke> {
+    pub fn line(&self, line: &Element, width: f64) -> Option<Stroke> {
         let paint = self.fill(line)?;
         if paint == Paint::None {
             return Some(Stroke::default());
@@ -854,7 +877,7 @@ impl Reader<'_> {
         })
     }
 
-    fn stroke(&self, shape: Option<&Element>, standard: &Stroke) -> Stroke {
+    pub fn stroke(&self, shape: Option<&Element>, standard: &Stroke) -> Stroke {
         let Some(line) = shape.and_then(|shape| shape.child("ln")) else {
             return standard.clone();
         };
@@ -890,7 +913,7 @@ impl Reader<'_> {
     }
 
     /// The font of an `a:defRPr` or `a:rPr`.
-    fn run_font(&self, properties: Option<&Element>, base: &Font) -> Font {
+    pub fn run_font(&self, properties: Option<&Element>, base: &Font) -> Font {
         let Some(properties) = properties else {
             return base.clone();
         };
@@ -929,7 +952,7 @@ impl Reader<'_> {
     }
 
     /// The font of a `c:txPr`, or of the first paragraph of a `c:rich`.
-    fn font(&self, text: Option<&Element>, base: &Font) -> Font {
+    pub fn font(&self, text: Option<&Element>, base: &Font) -> Font {
         self.run_font(
             text.and_then(|text| text.child("p"))
                 .and_then(|paragraph| paragraph.child("pPr"))
@@ -938,7 +961,7 @@ impl Reader<'_> {
         )
     }
 
-    fn lines(&self, rich: &Element, base: &Font) -> Vec<Vec<(Font, String)>> {
+    pub fn lines(&self, rich: &Element, base: &Font) -> Vec<Vec<(Font, String)>> {
         let mut lines = Vec::new();
         for paragraph in rich.children.iter().filter(|child| child.name == "p") {
             let font = self.run_font(

@@ -240,7 +240,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 Event::Start(start) => {
                     let name =
                         String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                    if self.is_skipped(&start, &name, &mut story) {
+                    if self.is_skipped(
+                        &start,
+                        &name,
+                        &xml[position(&reader).min(xml.len())..],
+                        &mut story,
+                    ) {
                         let end = start.to_end().into_owned();
                         reader.read_to_end_into(end.name(), &mut Vec::new())?;
                     } else if matches!(name.as_str(), "drawing" | "pict" | "object") {
@@ -261,7 +266,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 Event::Empty(start) => {
                     let name =
                         String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                    if !self.is_skipped(&start, &name, &mut story) {
+                    if !self.is_skipped(&start, &name, &[], &mut story) {
                         self.start(&start, &name, &mut story);
                         story.stack.push(name.clone());
                         self.end(&name, &mut story);
@@ -394,8 +399,14 @@ impl<R: Read + Seek> Parser<'_, R> {
 
     /// Whether an element is left unread: text that a revision took out, the
     /// properties before a change, and the branch of `mc:AlternateContent`
-    /// that is not taken.
-    fn is_skipped(&mut self, start: &BytesStart<'_>, name: &str, story: &mut Story) -> bool {
+    /// that is not taken. `rest` is what follows the start of the element.
+    fn is_skipped(
+        &mut self,
+        start: &BytesStart<'_>,
+        name: &str,
+        rest: &[u8],
+        story: &mut Story,
+    ) -> bool {
         match name {
             "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tcPrChange"
             | "trPrChange" | "tblGridChange" | "tblPrExChange" | "moveFrom" | "sdtPr"
@@ -410,9 +421,18 @@ impl<R: Read + Seek> Parser<'_, R> {
                     matches!(namespace, "wps" | "wpg" | "wpc" | "wp14")
                         || namespace.starts_with("w1")
                 });
+                let known = known
+                    || requires.starts_with("cx")
+                        && crate::ooxml::chart::choice_is_drawn(
+                            rest,
+                            0,
+                            self.relationships,
+                            self.part,
+                            self.package,
+                        );
                 if !known && requires.starts_with("cx") {
                     self.warn(
-                        "a chart uses an Office 2016 chart type (chartex), which is not rendered",
+                        "a chart uses an Office 2016 chart type (chartex) that needs map data or is not known; its fallback was drawn instead",
                     );
                 }
                 match story.alternatives.last_mut() {

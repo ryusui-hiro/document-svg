@@ -1662,7 +1662,14 @@ fn parse_slide(
                     if let Some(state) = alternate_content.last_mut() {
                         state.branch_active = state.parent_active
                             && !state.selected
-                            && alternate_choice_is_supported(&start);
+                            && (alternate_choice_is_supported(&start)
+                                || crate::ooxml::chart::choice_is_drawn(
+                                    xml,
+                                    usize::try_from(reader.buffer_position()).unwrap_or(xml.len()),
+                                    relationships,
+                                    slide_part,
+                                    package,
+                                ));
                         state.selected |= state.branch_active;
                     }
                     stack.push(name);
