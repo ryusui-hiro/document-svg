@@ -443,7 +443,8 @@ impl Glyphs {
                     && (character.is_alphanumeric()
                         || matches!(character, '«' | '“' | '(' | '\u{a0}')))
                 || (before == '-'
-                    && (character.is_alphabetic()
+                    && (character == '-'
+                        || character.is_alphabetic()
                         || matches!(character, '«' | '“' | '(')
                         // Not the sign of a number.
                         || (character.is_numeric()
@@ -1277,6 +1278,32 @@ fn trailing_spaces(runs: &[Run]) -> f64 {
         }
     }
     0.0
+}
+
+/// Takes the line under the spaces at the end of a line of text away.
+pub(super) fn without_last_underline(mut runs: Vec<Run>) -> Vec<Run> {
+    if trailing_spaces(&runs) == 0.0 {
+        return runs;
+    }
+    let mut spaces = Vec::new();
+    while let Some(mut run) = runs.pop() {
+        let length = run.text.trim_end_matches(' ').len();
+        if length == 0 {
+            run.underline = false;
+            spaces.push(run);
+            continue;
+        }
+        if run.underline && length < run.text.len() {
+            let mut end = run.with_text(&run.text[length..]);
+            end.underline = false;
+            spaces.push(end);
+            run.text.truncate(length);
+        }
+        runs.push(run);
+        break;
+    }
+    runs.extend(spaces.into_iter().rev());
+    runs
 }
 
 /// How wide the edges of the boxes are that the first and the last run of

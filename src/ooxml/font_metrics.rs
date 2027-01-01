@@ -887,6 +887,9 @@ pub(crate) fn with_fallback(name: &str) -> String {
         "lucida console",
     ]) {
         "monospace"
+    } else if has(&["helvetica", "univers", "frutiger", "arial", "sans"]) {
+        // “Helvetica 55 Roman” is upright, not one with serifs.
+        "sans-serif"
     } else if has(&[
         "times",
         "garamond",
@@ -975,6 +978,7 @@ mod tests {
         for (name, generic) in [
             ("ＭＳ Ｐゴシック", ", sans-serif"),
             ("HGPｺﾞｼｯｸM", ", sans-serif"),
+            ("Helvetica 55 Roman", ", sans-serif"),
             ("MS PGothic", ", sans-serif"),
             ("ＭＳ 明朝", ", serif"),
             ("Yu Mincho", ", serif"),

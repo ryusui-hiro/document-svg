@@ -251,7 +251,7 @@ struct HtmlImageBudget {
 /// `<meta charset>` / `http-equiv` declaration or an XML declaration names in
 /// the first 1024 bytes, as browsers do. Older Japanese and European pages are
 /// often Shift_JIS, EUC-JP or windows-1252 and say so only there.
-fn decode_html_bytes(bytes: Vec<u8>) -> Result<(String, Option<String>)> {
+pub(crate) fn decode_html_bytes(bytes: Vec<u8>) -> Result<(String, Option<String>)> {
     let bytes = match String::from_utf8(bytes) {
         Ok(text) => return Ok((text, None)),
         Err(error) => error.into_bytes(),

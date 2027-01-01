@@ -314,7 +314,7 @@ pub(super) struct Paragraph {
     pub(super) joined: (bool, bool),
     /// The line to the joined paragraph above, which is that one's, with the
     /// space below it, and the space above the line to the one below.
-    pub(super) between: (Option<(BorderLine, f64)>, f64),
+    pub(super) between: Between,
     /// The formatting of the paragraph mark, which an empty line is as tall
     /// as.
     pub(super) mark: Run,
@@ -330,6 +330,10 @@ pub(super) struct Paragraph {
     /// The paragraph holds a section's properties.
     pub(super) ends_section: bool,
 }
+
+/// The line between two paragraphs in one box and its distance from the text,
+/// and the room below the first of them.
+pub(super) type Between = (Option<(BorderLine, f64)>, f64);
 
 /// Why there is no line break between a paragraph and the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -496,6 +500,8 @@ pub(super) struct Anchor {
     pub(super) outline: Vec<(f64, f64)>,
     /// How many characters and page breaks of its paragraph stand before it.
     pub(super) after: (usize, usize),
+    /// It is turned so far that it is wide where it was high.
+    pub(super) on_its_side: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -663,6 +669,8 @@ pub(super) enum BorderKind {
     },
     Dotted,
     Dashed,
+    /// `dashSmallGap`.
+    DashedClose,
     DotDash,
     DotDotDash,
 }
@@ -685,6 +693,7 @@ impl BorderLine {
             | BorderKind::Thick { .. } => Vec::new(),
             BorderKind::Dotted => vec![unit, unit],
             BorderKind::Dashed => vec![unit * 4.0, unit * 3.0],
+            BorderKind::DashedClose => vec![unit * 4.0, unit],
             BorderKind::DotDash => vec![unit * 4.0, unit * 2.0, unit, unit * 2.0],
             BorderKind::DotDotDash => {
                 vec![unit * 4.0, unit * 2.0, unit, unit * 2.0, unit, unit * 2.0]
@@ -757,7 +766,8 @@ pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
             },
         },
         "dotted" => BorderKind::Dotted,
-        "dashed" | "dashSmallGap" | "dashDotStroked" => BorderKind::Dashed,
+        "dashed" | "dashDotStroked" => BorderKind::Dashed,
+        "dashSmallGap" => BorderKind::DashedClose,
         "dotDash" => BorderKind::DotDash,
         "dotDotDash" => BorderKind::DotDotDash,
         _ => BorderKind::Single,

@@ -1480,6 +1480,49 @@ fn a_font_goes_by_its_other_name() {
 }
 
 #[test]
+fn an_underline_without_a_kind_is_none() {
+    let run = |line: &str| format!(r#"<w:p><w:r><w:rPr>{line}</w:rPr><w:t>word</w:t></w:r></w:p>"#);
+    let svg = arial_pages(&run(r#"<w:u w:color="000000"/>"#), &[]).remove(0);
+    assert!(!svg.contains("underline"), "{svg}");
+    let svg = arial_pages(&run(r#"<w:u w:val="single"/>"#), &[]).remove(0);
+    assert!(svg.contains("underline"), "{svg}");
+}
+
+#[test]
+fn the_line_under_a_text_ends_before_the_spaces_at_its_end() {
+    let body = r#"<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">one two   </w:t></w:r></w:p>"#;
+    let svg = arial_pages(body, &[]).remove(0);
+    let line = &svg[svg.find("underline").unwrap()..];
+    assert!(line.contains(">one two</tspan>"), "{svg}");
+    let settings = r#"<w:settings xmlns:w="w"><w:compat><w:ulTrailSpace/></w:compat></w:settings>"#;
+    let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+    let svg = arial_pages(body, &extra).remove(0);
+    let line = &svg[svg.find("underline").unwrap()..];
+    assert!(line.contains("one two  "), "{svg}");
+}
+
+#[test]
+fn text_that_runs_up_a_cell_may_be_a_hair_too_long() {
+    // Four characters of 11 points in a cell 43.6 or 43 points high.
+    for (height, lines) in [(872, 1), (860, 2)] {
+        let body = format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="{height}" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:textDirection w:val="tbRlV"/></w:tcPr><w:p><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>申込機関</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        );
+        let svg = arial_pages(&body, &[]).remove(0);
+        // Each column starts with a character half its height down.
+        let columns = svg.matches(r#" x="5.5""#).count();
+        assert_eq!(columns, lines, "{svg}");
+    }
+}
+
+#[test]
+fn dashes_with_small_gaps_stand_close() {
+    let body = r#"<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/><w:tblBorders><w:bottom w:val="dashSmallGap" w:sz="8" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p/></w:tc></w:tr></w:tbl><w:p/>"#;
+    let svg = arial_pages(body, &[]).remove(0);
+    assert!(svg.contains(r#"stroke-dasharray="4 1""#), "{svg}");
+}
+
+#[test]
 fn pairs_of_letters_are_kerned_from_the_size_on_that_the_text_names() {
     let width = |from: u32| {
         let body = format!(
@@ -3355,4 +3398,95 @@ fn a_table_that_is_a_share_of_an_unsized_cell_keeps_its_picture_whole() {
     };
     assert!(!cut(r#"<w:tblW w:w="2000" w:type="pct"/>"#));
     assert!(cut(r#"<w:tblW w:w="700" w:type="dxa"/>"#));
+}
+
+#[test]
+fn a_bracket_that_ends_a_distributed_line_gives_its_empty_half() {
+    // Six characters of ten points in 55.
+    let narrow = r#"<w:ind w:right="4890"/><w:jc w:val="distribute"/>"#;
+    let text = "年月（年月）";
+    assert_eq!(mincho_lines(15, COMPRESSED, "", narrow, text), [text]);
+    assert_eq!(mincho_lines(15, "", "", narrow, text).len(), 2);
+}
+
+#[test]
+fn an_empty_paragraph_at_the_end_goes_on_to_a_page_of_its_own() {
+    // The page has room for 17 lines.
+    let end = |lines: usize, empty: &str| {
+        let body = paragraph("line").repeat(lines) + empty;
+        arial_pages(&body, &[]).len()
+    };
+    assert_eq!(end(16, "<w:p/>"), 1);
+    assert_eq!(end(17, "<w:p/>"), 2);
+    // Only its mark needs the room, not what the spacing of its line adds.
+    let wide = r#"<w:p><w:pPr><w:spacing w:line="480" w:lineRule="auto"/></w:pPr></w:p>"#;
+    assert_eq!(end(16, wide), 1);
+}
+
+#[test]
+fn a_line_ends_between_hyphens() {
+    let text = format!("one {} two", "-".repeat(120));
+    let svg = arial_pages(&paragraph(&text), &[]).remove(0);
+    assert!(svg.contains(">one ---"), "{svg}");
+}
+
+#[test]
+fn a_table_that_moves_to_the_next_page_stands_below_a_picture_of_the_header() {
+    // The picture stands from 20 to 80 points down the page; the text starts
+    // at 50.
+    let shape = r#"<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" relativeHeight="1" behindDoc="0"><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>254000</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="762000"/><wp:wrapSquare wrapText="bothSides"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#;
+    let header = format!(
+        r#"<w:hdr xmlns:w="w" xmlns:wp="wp" xmlns:a="a" xmlns:wps="wps"><w:p>{shape}</w:p></w:hdr>"#
+    );
+    let row = |text: &str| {
+        format!(
+            r#"<w:tr><w:trPr><w:trHeight w:val="1000"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
+            paragraph(text)
+        )
+    };
+    let table = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>{}</w:tbl><w:p/>"#,
+        ["one", "two", "three", "four"].map(row).concat()
+    );
+    let styles = arial("<w:pPrDefault/>", "");
+    let pages = pages_with(
+        &table,
+        r#"<w:headerReference w:type="default" r:id="header"/>"#,
+        &[
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/header.xml", header.as_bytes()),
+        ],
+    );
+    let (first, next) = (position(&pages[0], "one").1, position(&pages[1], "four").1);
+    assert!(close(first, next) && first > 80.0, "{first} {next}");
+}
+
+#[test]
+fn a_framed_heading_moves_along_with_the_text_after_it() {
+    // 14 lines end at 211 of the 250 points, and the heading with the two
+    // lines after it needs 34.5: 4.5 short with a frame of four points.
+    let side =
+        |name: &str| format!(r#"<w:{name} w:val="single" w:sz="16" w:space="2" w:color="auto"/>"#);
+    let frame = format!("<w:pBdr>{}{}</w:pBdr>", side("top"), side("bottom"));
+    let heading = |frame: &str| formatted(&format!("<w:keepNext/>{frame}"), "heading");
+    let text = paragraph(&"word ".repeat(60));
+    let pages = |frame: &str| {
+        arial_pages(
+            &(paragraph("line").repeat(14) + &heading(frame) + &text),
+            &[],
+        )
+    };
+    assert!(pages("")[0].contains("heading"));
+    assert!(pages(&frame)[1].contains("heading"));
+}
+
+#[test]
+fn a_bullet_beyond_ascii_is_set_in_the_font_for_such_characters() {
+    let numbering = r#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="·"/><w:rPr><w:rFonts w:ascii="Verdana" w:hAnsi="Symbol"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let item = formatted(
+        r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
+        "item",
+    );
+    let svg = arial_pages(&item, &[("word/numbering.xml", numbering.as_bytes())]).remove(0);
+    assert!(svg.contains('•') && !svg.contains("Verdana"), "{svg}");
 }

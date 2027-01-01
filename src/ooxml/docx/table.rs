@@ -20,6 +20,9 @@ use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
 const CELL_MARGIN: f64 = 0.5;
 /// The least height of a row.
 const LEAST_ROW: f64 = 1.5;
+/// Text that runs up or down a cell may be this much longer than the cell is
+/// high before it wraps.
+const TURNED_SLACK: f64 = 0.6;
 
 /// Where a cell stands, and what goes into it.
 #[derive(Clone)]
@@ -536,6 +539,11 @@ impl Layout<'_> {
                 pushed = false;
                 self.next_column()?;
                 self.clear_continued();
+                // A picture of the header may reach into the text.
+                if table.anchor.is_none() {
+                    let from = self.region.left + left;
+                    self.y = self.clear_of([from, self.y, from + total, self.y + LEAST_ROW]);
+                }
                 // Header rows taller than the page are not repeated, as in
                 // Word, so they cannot push every row off its page.
                 let header_height = headers.iter().map(|row| row.height).sum::<f64>();
@@ -761,6 +769,10 @@ impl Layout<'_> {
             downward: match place.flow {
                 TextFlow::Horizontal => self.region.downward,
                 flow => matches!(flow, TextFlow::Downward | TextFlow::DownwardLeftToRight),
+            },
+            slack: match place.flow {
+                TextFlow::Horizontal => 0.0,
+                _ => TURNED_SLACK,
             },
         };
         let ground = place

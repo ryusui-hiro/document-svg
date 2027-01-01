@@ -1,4 +1,5 @@
 mod background;
+mod chunk;
 mod columns;
 mod drawing;
 mod equation;
@@ -158,6 +159,13 @@ fn convert_package<R: Read + Seek>(
         ));
     }
     let max_events = options.max_xml_events;
+    let brought = chunk::take_in(
+        &mut package,
+        &chunk::Limits {
+            entry_bytes: options.max_zip_entry_bytes,
+            events: max_events,
+        },
+    )?;
     // Held until the last page is written.
     let (_held, faces) =
         fonts::held_fonts(&mut package, max_events, options.outline_embedded_pdf_text)?;
@@ -221,6 +229,7 @@ fn convert_package<R: Read + Seek>(
     let (mut document, _) = reading.part(document_part, &document_xml, |parser, xml| {
         parser.document(xml)
     })?;
+    document.warnings.extend(brought);
     let notes = Notes {
         footnotes: reading.notes("word/footnotes.xml", "footnote", &mut document.warnings)?,
         endnotes: reading.notes("word/endnotes.xml", "endnote", &mut document.warnings)?,
@@ -426,6 +435,9 @@ struct Settings {
     /// `<w:doNotExpandShiftReturn>`: a justified line that ends in a line
     /// break is not spread.
     loose_line_breaks: bool,
+    /// `<w:ulTrailSpace>`: the line under a text goes on under the spaces that
+    /// its line ends in.
+    underlines_last_spaces: bool,
     /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
     /// the space before the next add up, where the larger one is enough.
     spacing_adds_up: bool,
@@ -459,6 +471,7 @@ impl Default for Settings {
             strict_line_ends: false,
             break_before_mark: false,
             loose_line_breaks: false,
+            underlines_last_spaces: false,
             spacing_adds_up: false,
             properties: HashMap::new(),
             character_size: 10.0,
@@ -479,8 +492,7 @@ impl Settings {
     fn squeezes_punctuation(&self, justified: Option<styles::Justified>) -> bool {
         self.compressed_punctuation
             && match justified {
-                Some(styles::Justified::AllButLast) => true,
-                Some(styles::Justified::All) => false,
+                Some(styles::Justified::AllButLast | styles::Justified::All) => true,
                 // Only Word 2010 does so in other lines.
                 None | Some(styles::Justified::No) => self.compatibility_mode == 14,
             }
@@ -543,6 +555,9 @@ impl Settings {
                         b"splitPgBreakAndParaMark" => {
                             settings.break_before_mark = toggle_value(&start);
                         }
+                        b"ulTrailSpace" => {
+                            settings.underlines_last_spaces = toggle_value(&start);
+                        }
                         b"doNotExpandShiftReturn" => {
                             settings.loose_line_breaks = toggle_value(&start);
                         }
@@ -598,10 +613,10 @@ fn in_paragraph_mark(stack: &[String]) -> bool {
         .is_some_and(|item| item == "pPr")
 }
 
-/// `<w:u w:val="…">`: every kind of line underlines but `none`. With no
-/// value Word draws a single line.
-fn underline_value(start: &quick_xml::events::BytesStart<'_>) -> bool {
-    attribute(start, b"val").as_deref() != Some("none")
+/// `<w:u w:val="…">`: every kind of line underlines but `none`. Without a kind
+/// (`<w:u w:color="000000"/>`) Word draws none.
+fn underline_value(start: &quick_xml::events::BytesStart<'_>) -> Option<bool> {
+    attribute(start, b"val").map(|kind| kind != "none")
 }
 
 fn toggle_value(start: &quick_xml::events::BytesStart<'_>) -> bool {

@@ -602,7 +602,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         match name {
             "AlternateContent" => story.alternatives.push(false),
             "altChunk" => self.warn(
-                "DOCX text stored as another document (altChunk), which Word reads in when it opens the file, is left out",
+                "DOCX text stored as another document (altChunk) of a kind that is not read, such as RTF, is left out",
             ),
             "sectPr" => {
                 story.page = story.page.next_section();
@@ -1613,6 +1613,7 @@ fn frame_anchor(frame: &super::styles::Frame) -> Anchor {
     Anchor {
         outline: Vec::new(),
         after: (0, 0),
+        on_its_side: false,
         horizontal: place(
             &frame.horizontal,
             "column",
@@ -1678,6 +1679,7 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
     Anchor {
         outline: Vec::new(),
         after: (0, 0),
+        on_its_side: false,
         horizontal: Position {
             relative: relative(b"horzAnchor", "column", "column"),
             offset: twips(b"tblpX"),

@@ -452,6 +452,17 @@ fn wingdings_2_character(code: u32) -> Option<char> {
         0xE8 => '✶',
         0xE9 => '✴',
         0xEA => '✹',
+        0xEB => '✷',
+        0xEC => '✷',
+        0xED => '✹',
+        0xEE => '✹',
+        0xEF => '✦',
+        0xF0 => '✦',
+        0xF1 => '✯',
+        0xF2 => '✶',
+        0xF3 => '✹',
+        0xF6 => '※',
+        0xF7 => '⁂',
         _ => return None,
     })
 }

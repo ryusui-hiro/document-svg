@@ -119,6 +119,7 @@ impl Layout<'_> {
             breaks: false,
             cuts: Vec::new(),
             downward: false,
+            slack: 0.0,
         };
         self.on_the_sheet(|layout| {
             layout.capture(region, |layout| layout.table_rows(part, widths, Some(0.0)))

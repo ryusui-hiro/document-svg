@@ -45,11 +45,18 @@ impl<R: Read + Seek> Parser<'_, R> {
                     for frame in &element.children {
                         let place = match frame.name.as_str() {
                             "inline" => Place::InText,
+                            // The selection pane hides it.
+                            "anchor" if is_hidden(frame) => continue,
                             // Word lets no picture float in a text box.
                             "anchor" if self.text_box_depth > 0 && frame.find("pic").is_some() => {
                                 Place::InText
                             }
-                            "anchor" => Place::Floating(Box::new(anchor(frame))),
+                            "anchor" => {
+                                let mut anchor = anchor(frame);
+                                anchor.on_its_side = self.settings.compatibility_mode >= 15
+                                    && stands_on_its_side(frame);
+                                Place::Floating(Box::new(anchor))
+                            }
                             _ => continue,
                         };
                         if let Some(mut object) = self.frame(frame, &xml, &mut boxes)? {
@@ -491,6 +498,14 @@ fn put(paragraph: &mut Paragraph, place: Place, object: Object) -> usize {
     }
 }
 
+/// Whether a floating object is one that the selection pane hides.
+fn is_hidden(frame: &Element) -> bool {
+    frame
+        .child("docPr")
+        .and_then(|properties| properties.attribute("hidden"))
+        .is_some_and(|value| matches!(value, "1" | "true" | "on"))
+}
+
 /// Whether what a frame holds is turned so far that it is wide where it was
 /// high. From Word 2013 on, it takes the room in the text that it then needs.
 fn stands_on_its_side(frame: &Element) -> bool {
@@ -639,6 +654,7 @@ fn anchor(frame: &Element) -> Anchor {
             .find_map(|name| frame.child(name)?.child("wrapPolygon"))
             .map_or_else(Vec::new, outline),
         after: (0, 0),
+        on_its_side: false,
     }
 }
 

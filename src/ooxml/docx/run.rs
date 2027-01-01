@@ -70,12 +70,12 @@ fn has_pictures(font: &str) -> bool {
 }
 
 /// The markers of this program, and the characters of symbol fonts.
-fn is_private(character: char) -> bool {
+pub(super) fn is_private(character: char) -> bool {
     ('\u{e000}'..='\u{f8ff}').contains(&character)
 }
 
 /// Symbol, Wingdings and their like, which draw pictures for characters.
-fn is_symbol_font(name: &str) -> bool {
+pub(super) fn is_symbol_font(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase();
     name == "symbol" || name == "webdings" || name.starts_with("wingdings")
 }
@@ -577,7 +577,7 @@ impl Run {
             }
             "b" => self.bold = toggle_value(start),
             "i" => self.italic = toggle_value(start),
-            "u" => self.underline = underline_value(start),
+            "u" => self.underline = underline_value(start).unwrap_or(self.underline),
             "strike" | "dstrike" => self.line_through = toggle_value(start),
             "vertAlign" => {
                 self.set_vertical_alignment(&attribute(start, b"val").unwrap_or_default());
