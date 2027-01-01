@@ -5,6 +5,7 @@
 use std::fs::{self, File};
 use std::io::Write;
 
+#[allow(dead_code)]
 mod common;
 
 use document_svg::{ConvertOptions, convert_path};
@@ -889,9 +890,9 @@ fn a_partly_transparent_picture_shows_what_is_behind_it() {
     let picture = image::ImageReader::new(std::io::Cursor::new(data))
         .with_guessed_format()
         .unwrap();
-    let mut decoder = picture.into_decoder().unwrap();
+    let decoder = picture.into_decoder().unwrap();
     assert_eq!(
-        image::ImageDecoder::original_color_type(&mut decoder),
+        image::ImageDecoder::original_color_type(&decoder),
         image::ExtendedColorType::Rgb8
     );
 }
