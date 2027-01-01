@@ -1629,7 +1629,7 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
             share: None,
         },
         vertical: Position {
-            relative: relative(b"vertAnchor", "paragraph"),
+            relative: relative(b"vertAnchor", "margin"),
             offset: twips(b"tblpY"),
             // Beside the text, a table has no top or bottom to stand at.
             align: attribute(start, b"tblpYSpec")
