@@ -8981,12 +8981,23 @@ impl Sheet {
                 },
             }];
         }
-        self.draw_header_footer(&mut page, styles, region_index, region_count);
+        self.draw_header_footer(
+            &mut page,
+            styles,
+            (region_index, region_count),
+            content_scale,
+        );
         Ok(page)
     }
 
     /// Draw the header and footer of the `sequence`-th of `count` pages.
-    fn draw_header_footer(&self, page: &mut Page, styles: &Styles, sequence: usize, count: usize) {
+    fn draw_header_footer(
+        &self,
+        page: &mut Page,
+        styles: &Styles,
+        (sequence, count): (usize, usize),
+        scale: f64,
+    ) {
         if self.header_footer.is_empty() {
             return;
         }
@@ -9018,6 +9029,7 @@ impl Sheet {
                 right: self.print_setup.margin_right,
                 header: self.print_setup.margin_header,
                 footer: self.print_setup.margin_footer,
+                scale,
             },
         );
     }
@@ -9107,7 +9119,7 @@ impl Sheet {
             print_setup: setup,
             ..self.clone()
         };
-        chart_sheet.draw_header_footer(&mut page, styles, 1, 1);
+        chart_sheet.draw_header_footer(&mut page, styles, (1, 1), 1.0);
         page
     }
 }

@@ -14,12 +14,12 @@ use std::io::{Read, Seek};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
+use super::font_metrics::{FontMetrics, reach_of};
+use super::xlsx_print::paper_line;
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::xlsx_drawing::{LoadedPicture, PictureCache};
-use crate::ooxml::{
-    Relationships, ZipPackage, attribute, decode_xml_reference, local_name, text_advance_factor,
-};
+use crate::ooxml::{Relationships, ZipPackage, attribute, decode_xml_reference, local_name};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct HeaderFooter {
@@ -31,6 +31,11 @@ pub(super) struct HeaderFooter {
     pub first_footer: String,
     pub different_first: bool,
     pub different_odd_even: bool,
+    /// `scaleWithDoc="0"`: the text keeps its size when the sheet is scaled.
+    pub keeps_size: bool,
+    /// `alignWithMargins="0"`: the text starts at the usual margins, whatever
+    /// those of the sheet are.
+    pub own_margins: bool,
     /// `<legacyDrawingHF r:id>`: the VML part with the header and footer pictures.
     pub picture_relationship: String,
 }
@@ -103,6 +108,12 @@ pub(super) fn parse_header_footer(xml: &[u8], max_events: usize) -> Result<Heade
                         };
                         result.different_first = flag(b"differentFirst");
                         result.different_odd_even = flag(b"differentOddEven");
+                        let off = |key: &[u8]| {
+                            attribute(&start, key)
+                                .is_some_and(|value| value == "0" || value == "false")
+                        };
+                        result.keeps_size = off(b"scaleWithDoc");
+                        result.own_margins = off(b"alignWithMargins");
                     }
                     b"oddHeader" | b"oddFooter" | b"evenHeader" | b"evenFooter"
                     | b"firstHeader" | b"firstFooter" => {
@@ -551,19 +562,68 @@ fn parse_sections(
     sections
 }
 
-fn item_size(item: &Item, picture: Option<&HeaderPicture>) -> (f64, f64) {
-    match item {
-        Item::Text {
-            text, font_size, ..
-        } => (
-            text.chars()
-                .map(|character| font_size * text_advance_factor(character))
-                .sum(),
-            font_size * 1.2,
-        ),
-        Item::Picture => picture.map_or((0.0, 0.0), |picture| (picture.width, picture.height)),
+/// The room a piece of a line takes, in points.
+#[derive(Clone, Copy, Default)]
+struct Extent {
+    width: f64,
+    /// Above and below the baseline.
+    above: f64,
+    below: f64,
+    /// From one line to the next.
+    pitch: f64,
+}
+
+impl Extent {
+    fn of(item: &Item, picture: Option<&HeaderPicture>) -> Self {
+        match item {
+            Item::Text {
+                text,
+                font_family,
+                font_size,
+                bold,
+                ..
+            } => {
+                let (above, below) = reach_of(font_family);
+                Self {
+                    width: FontMetrics::of(font_family).bold(*bold).width(text) * font_size,
+                    above: above * font_size,
+                    below: below * font_size,
+                    pitch: paper_line(font_family, *font_size) * font_size,
+                }
+            }
+            Item::Picture => picture.map_or_else(Self::default, |picture| Self {
+                width: picture.width,
+                above: picture.height,
+                below: 0.0,
+                pitch: picture.height,
+            }),
+        }
+    }
+
+    /// The room of a line with both.
+    fn beside(self, other: Self) -> Self {
+        Self {
+            width: self.width + other.width,
+            above: self.above.max(other.above),
+            below: self.below.max(other.below),
+            pitch: self.pitch.max(other.pitch),
+        }
+    }
+
+    fn height(self) -> f64 {
+        self.above + self.below
     }
 }
+
+/// How near to the edge of the paper a printer comes.
+const EDGE: f64 = 12.0;
+/// What Excel leaves between the margin and a header or a footer.
+const HEADER_GAP: f64 = 1.1;
+const FOOTER_GAP: f64 = 1.9;
+
+/// The margins at the sides that Excel gives a header that does not follow
+/// those of the sheet.
+const OWN_MARGIN: f64 = 0.7 * 72.0;
 
 /// Page geometry the header and footer are laid out against, in points.
 pub(super) struct PageMargins {
@@ -571,6 +631,8 @@ pub(super) struct PageMargins {
     pub right: f64,
     pub header: f64,
     pub footer: f64,
+    /// The print scale, which the text has too.
+    pub scale: f64,
 }
 
 /// Draw the header and footer of one page onto it.
@@ -582,6 +644,16 @@ pub(super) fn render_header_footer(
     margins: &PageMargins,
 ) {
     let (header, footer, suffix) = header_footer.for_page(fields.sequence);
+    let scale = if header_footer.keeps_size {
+        1.0
+    } else {
+        margins.scale
+    };
+    let (left_margin, right_margin) = if header_footer.own_margins {
+        (OWN_MARGIN, OWN_MARGIN)
+    } else {
+        (margins.left, margins.right)
+    };
     let mut unsupported = Vec::new();
     for (value, is_header) in [(header, true), (footer, false)] {
         if value.is_empty() {
@@ -612,31 +684,39 @@ pub(super) fn render_header_footer(
             let lines = lines
                 .into_iter()
                 .filter(|line| !line.is_empty())
-                .map(|line| {
+                .map(|mut line| {
+                    for item in &mut line {
+                        if let Item::Text { font_size, .. } = item {
+                            *font_size *= scale;
+                        }
+                    }
                     let sizes = line
                         .iter()
-                        .map(|item| item_size(item, picture))
+                        .map(|item| Extent::of(item, picture))
                         .collect::<Vec<_>>();
-                    let width = sizes.iter().map(|size| size.0).sum::<f64>();
-                    let height = sizes.iter().map(|size| size.1).fold(0.0, f64::max);
-                    (line, sizes, width, height)
+                    let whole = sizes
+                        .iter()
+                        .copied()
+                        .fold(Extent::default(), Extent::beside);
+                    (line, sizes, whole)
                 })
                 .collect::<Vec<_>>();
-            let total_height = lines.iter().map(|line| line.3).sum::<f64>();
+            let last = lines.last().map_or(0.0, |(.., line)| line.height());
+            let others = lines.iter().rev().skip(1);
+            let total_height = last + others.map(|(.., line)| line.pitch).sum::<f64>();
             let mut top = if is_header {
-                margins.header
+                margins.header.max(EDGE) + HEADER_GAP
             } else {
-                page.height - margins.footer - total_height
+                page.height - margins.footer.max(EDGE) - FOOTER_GAP - total_height
             };
-            for (line_index, (items, sizes, width, height)) in lines.into_iter().enumerate() {
+            for (line_index, (items, sizes, line)) in lines.into_iter().enumerate() {
+                let width = line.width;
                 let mut x = match section {
-                    Section::Left => margins.left,
+                    Section::Left => left_margin,
                     Section::Center => (page.width - width) / 2.0,
-                    Section::Right => page.width - margins.right - width,
+                    Section::Right => page.width - right_margin - width,
                 };
-                for (item_index, (item, (item_width, item_height))) in
-                    items.into_iter().zip(sizes).enumerate()
-                {
+                for (item_index, (item, size)) in items.into_iter().zip(sizes).enumerate() {
                     let id = format!(
                         "{}-{}-{}-{}-{}",
                         if is_header {
@@ -660,8 +740,7 @@ pub(super) fn render_header_footer(
                         } => page.nodes.push(Node::Text {
                             id,
                             x,
-                            // Baselines share the line's bottom, less a descent.
-                            y: top + height - font_size * 0.25,
+                            y: top + line.above,
                             runs: vec![TextRun {
                                 text,
                                 font_family,
@@ -689,16 +768,16 @@ pub(super) fn render_header_footer(
                         }),
                         Item::Picture => {
                             if let Some(picture) = picture
-                                && item_width > 0.0
-                                && item_height > 0.0
+                                && size.width > 0.0
+                                && size.above > 0.0
                             {
                                 page.nodes.push(Node::Image {
                                     id,
                                     href: picture.picture.href.clone(),
                                     x,
-                                    y: top + height - item_height,
-                                    width: item_width,
-                                    height: item_height,
+                                    y: top + line.height() - size.above,
+                                    width: size.width,
+                                    height: size.above,
                                     transform: IDENTITY,
                                     opacity: 1.0,
                                     clip_id: None,
@@ -716,9 +795,9 @@ pub(super) fn render_header_footer(
                             }
                         }
                     }
-                    x += item_width;
+                    x += size.width;
                 }
-                top += height;
+                top += line.pitch;
             }
         }
     }
