@@ -684,6 +684,64 @@ fn list_items_start_with_a_picture() {
 }
 
 #[test]
+fn text_follows_a_picture_as_wide_as_the_indent_hangs() {
+    let numbering = r#"<w:numbering xmlns:w="w" xmlns:v="v" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:numPicBullet w:numPicBulletId="0"><w:pict><v:shape style="width:12pt;height:12pt"><v:imagedata r:id="bullet"/></v:shape></w:pict></w:numPicBullet><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlPicBulletId w:val="0"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let item = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:rPr><w:sz w:val="40"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>項目</w:t></w:r></w:p>"#;
+    let related = r#"<Relationships><Relationship Id="bullet" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>"#;
+    let svg = pages_with(
+        item,
+        "",
+        &[
+            ("word/numbering.xml", numbering),
+            ("word/_rels/numbering.xml.rels", related),
+        ],
+    )
+    .remove(0);
+    assert!(close(position(&svg, "項目").0, 68.0), "{svg}");
+}
+
+#[test]
+fn what_the_selection_pane_hides_is_not_drawn() {
+    let with = |hidden: &str| {
+        let object = floating("", AT_MARGIN, NO_EFFECTS, "<wp:wrapNone/>", 40).replace(
+            "<wp:wrapNone/>",
+            &format!(r#"<wp:wrapNone/><wp:docPr id="1" name="logo"{hidden}/>"#),
+        );
+        page(&format!("<w:p>{object}</w:p>"))
+    };
+    assert!(with("").contains("#12BFD8"));
+    assert!(!with(r#" hidden="1""#).contains("#12BFD8"));
+}
+
+#[test]
+fn what_is_turned_on_its_side_is_aligned_by_the_room_it_takes() {
+    // 100 points wide and 40 high before it is turned.
+    let place_at = |across: &str| {
+        let place = format!(
+            r#"<wp:positionH relativeFrom="margin">{across}</wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>"#
+        );
+        let object = floating("", &place, NO_EFFECTS, "<wp:wrapNone/>", 40)
+            .replace("<a:xfrm>", r#"<a:xfrm rot="5400000">"#);
+        let today = r#"<w:settings xmlns:w="w"><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#;
+        let body = format!("<w:p>{object}</w:p>");
+        let svg = pages_with(&body, "", &[("word/settings.xml", today)]).remove(0);
+        attribute(element(&svg, "#12BFD8"), "transform")
+            .unwrap()
+            .to_owned()
+    };
+    // Its right side stands at 120 points when its upright box starts at the
+    // margin, which is at 50, and at 90 when it starts there itself.
+    assert_eq!(
+        place_at("<wp:posOffset>0</wp:posOffset>"),
+        "matrix(0 1 -1 0 120 20)"
+    );
+    assert_eq!(
+        place_at("<wp:align>left</wp:align>"),
+        "matrix(0 1 -1 0 90 20)"
+    );
+}
+
+#[test]
 fn a_cropped_picture_with_a_shadow_stays_in_its_outline() {
     let oval = r#"<a:ln w="25400"><a:solidFill><a:srgbClr val="333333"/></a:solidFill></a:ln><a:effectLst><a:outerShdw blurRad="25400" dist="25400" dir="5400000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>"#;
     let graphic = picture("", oval).replace("prst=\"rect\"", "prst=\"ellipse\"");

@@ -435,6 +435,9 @@ struct Settings {
     /// `<w:doNotExpandShiftReturn>`: a justified line that ends in a line
     /// break is not spread.
     loose_line_breaks: bool,
+    /// `<w:ulTrailSpace>`: the line under a text goes on under the spaces that
+    /// its line ends in.
+    underlines_last_spaces: bool,
     /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
     /// the space before the next add up, where the larger one is enough.
     spacing_adds_up: bool,
@@ -468,6 +471,7 @@ impl Default for Settings {
             strict_line_ends: false,
             break_before_mark: false,
             loose_line_breaks: false,
+            underlines_last_spaces: false,
             spacing_adds_up: false,
             properties: HashMap::new(),
             character_size: 10.0,
@@ -552,6 +556,9 @@ impl Settings {
                         b"splitPgBreakAndParaMark" => {
                             settings.break_before_mark = toggle_value(&start);
                         }
+                        b"ulTrailSpace" => {
+                            settings.underlines_last_spaces = toggle_value(&start);
+                        }
                         b"doNotExpandShiftReturn" => {
                             settings.loose_line_breaks = toggle_value(&start);
                         }
@@ -607,10 +614,10 @@ fn in_paragraph_mark(stack: &[String]) -> bool {
         .is_some_and(|item| item == "pPr")
 }
 
-/// `<w:u w:val="…">`: every kind of line underlines but `none`. With no
-/// value Word draws a single line.
-fn underline_value(start: &quick_xml::events::BytesStart<'_>) -> bool {
-    attribute(start, b"val").as_deref() != Some("none")
+/// `<w:u w:val="…">`: every kind of line underlines but `none`. Without a kind
+/// (`<w:u w:color="000000"/>`) Word draws none.
+fn underline_value(start: &quick_xml::events::BytesStart<'_>) -> Option<bool> {
+    attribute(start, b"val").map(|kind| kind != "none")
 }
 
 fn toggle_value(start: &quick_xml::events::BytesStart<'_>) -> bool {

@@ -1480,6 +1480,49 @@ fn a_font_goes_by_its_other_name() {
 }
 
 #[test]
+fn an_underline_without_a_kind_is_none() {
+    let run = |line: &str| format!(r#"<w:p><w:r><w:rPr>{line}</w:rPr><w:t>word</w:t></w:r></w:p>"#);
+    let svg = arial_pages(&run(r#"<w:u w:color="000000"/>"#), &[]).remove(0);
+    assert!(!svg.contains("underline"), "{svg}");
+    let svg = arial_pages(&run(r#"<w:u w:val="single"/>"#), &[]).remove(0);
+    assert!(svg.contains("underline"), "{svg}");
+}
+
+#[test]
+fn the_line_under_a_text_ends_before_the_spaces_at_its_end() {
+    let body = r#"<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">one two   </w:t></w:r></w:p>"#;
+    let svg = arial_pages(body, &[]).remove(0);
+    let line = &svg[svg.find("underline").unwrap()..];
+    assert!(line.contains(">one two</tspan>"), "{svg}");
+    let settings = r#"<w:settings xmlns:w="w"><w:compat><w:ulTrailSpace/></w:compat></w:settings>"#;
+    let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+    let svg = arial_pages(body, &extra).remove(0);
+    let line = &svg[svg.find("underline").unwrap()..];
+    assert!(line.contains("one two  "), "{svg}");
+}
+
+#[test]
+fn text_that_runs_up_a_cell_may_be_a_hair_too_long() {
+    // Four characters of 11 points in a cell 43.6 or 43 points high.
+    for (height, lines) in [(872, 1), (860, 2)] {
+        let body = format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="{height}" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:textDirection w:val="tbRlV"/></w:tcPr><w:p><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>申込機関</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        );
+        let svg = arial_pages(&body, &[]).remove(0);
+        // Each column starts with a character half its height down.
+        let columns = svg.matches(r#" x="5.5""#).count();
+        assert_eq!(columns, lines, "{svg}");
+    }
+}
+
+#[test]
+fn dashes_with_small_gaps_stand_close() {
+    let body = r#"<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/><w:tblBorders><w:bottom w:val="dashSmallGap" w:sz="8" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p/></w:tc></w:tr></w:tbl><w:p/>"#;
+    let svg = arial_pages(body, &[]).remove(0);
+    assert!(svg.contains(r#"stroke-dasharray="4 1""#), "{svg}");
+}
+
+#[test]
 fn pairs_of_letters_are_kerned_from_the_size_on_that_the_text_names() {
     let width = |from: u32| {
         let body = format!(

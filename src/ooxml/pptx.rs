@@ -2,6 +2,7 @@ mod color;
 pub(super) mod embedded;
 mod frames;
 mod geometry;
+mod hidden;
 mod presets;
 mod reflection;
 mod style;
@@ -171,7 +172,7 @@ fn convert_package<R: Read + Seek>(
                 "PPTX slide relationship {relationship_id} is missing or external"
             )));
         };
-        let slide_xml = package.read(&slide_part)?;
+        let slide_xml = hidden::without_hidden(package.read(&slide_part)?, false);
         let mut layout_shows_master = true;
         let relationships = package.relationships(&slide_part, options.max_xml_events)?;
         let empty_placeholders = HashMap::new();
@@ -185,7 +186,7 @@ fn convert_package<R: Read + Seek>(
         if let Some(layout_part) =
             relationship_target_of_type(&relationships, &slide_part, "/slideLayout")
         {
-            let layout_xml = package.read(&layout_part)?;
+            let layout_xml = hidden::without_hidden(package.read(&layout_part)?, true);
             layout_shows_master = shows_inherited_shapes(&layout_xml);
             let layout_relationships =
                 package.relationships(&layout_part, options.max_xml_events)?;
@@ -193,7 +194,7 @@ fn convert_package<R: Read + Seek>(
             if let Some(master_part) =
                 relationship_target_of_type(&layout_relationships, &layout_part, "/slideMaster")
             {
-                let master_xml = package.read(&master_part)?;
+                let master_xml = hidden::without_hidden(package.read(&master_part)?, true);
                 let master_relationships =
                     package.relationships(&master_part, options.max_xml_events)?;
                 if let Some(master_theme_part) =

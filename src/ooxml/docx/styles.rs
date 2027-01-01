@@ -1645,7 +1645,7 @@ fn apply_text_property(
         "sz" => style.font_size = Some(half_points(start)),
         "b" => style.bold = Some(toggle_value(start)),
         "i" => style.italic = Some(toggle_value(start)),
-        "u" => style.underline = Some(underline_value(start)),
+        "u" => style.underline = underline_value(start).or(style.underline),
         "strike" | "dstrike" => style.strike = Some(toggle_value(start)),
         "vanish" => style.hidden = Some(toggle_value(start)),
         "caps" => style.caps = Some(toggle_value(start)),

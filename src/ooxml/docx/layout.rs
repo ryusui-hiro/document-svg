@@ -23,7 +23,7 @@ use super::styles::{
 use super::text::{
     Beside, Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute,
     embed_right_to_left, is_tab, justify, line_metrics, line_room, place_line, run_width,
-    runs_width, split_at_rubies, squeeze_into, text_runs,
+    runs_width, split_at_rubies, squeeze_into, text_runs, without_last_underline,
 };
 use super::{
     COUNT_FIELD_END, COUNT_FIELD_START, MAX_PAGE_POINTS, NOTE_FIELD_END, NOTE_FIELD_START,
@@ -187,6 +187,8 @@ pub(super) struct Region {
     pub(super) cuts: Vec<f64>,
     /// The lines run down the page, with the characters on their middle.
     pub(super) downward: bool,
+    /// How far text may stand out of the end of a line before it wraps.
+    pub(super) slack: f64,
 }
 
 /// The room a floating object takes from the text around it.
@@ -721,6 +723,7 @@ fn lay_out(
             breaks: true,
             cuts: Vec::new(),
             downward: first.setup.vertical(),
+            slack: 0.0,
         },
         columns: Vec::new(),
         column: 0,
@@ -1215,6 +1218,7 @@ impl Layout<'_> {
             breaks: true,
             cuts: Vec::new(),
             downward: self.physical.vertical(),
+            slack: 0.0,
         };
     }
 
@@ -1384,6 +1388,7 @@ impl Layout<'_> {
             breaks: false,
             cuts: Vec::new(),
             downward: false,
+            slack: 0.0,
         };
         let mut top = setup.margin_top;
         let mut bottom = setup.height - setup.margin_bottom;
@@ -1844,6 +1849,7 @@ impl Layout<'_> {
             breaks: false,
             cuts: Vec::new(),
             downward: self.physical.vertical(),
+            slack: 0.0,
         };
         let ground = self.ground.take();
         let color = self.text_color.take();
@@ -3125,6 +3131,7 @@ impl Layout<'_> {
         loop {
             let (mut top, mut place) = (y, span);
             let mut room = line_room(style, place.1, at == 0, self.settings);
+            room.width += self.region.slack;
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
             if !self.exclusions.is_empty() {
@@ -3143,6 +3150,7 @@ impl Layout<'_> {
                         place = *free;
                         room = line_room(style, place.1, at == 0, self.settings);
                         room.start += place.0 - span.0;
+                        room.width += self.region.slack;
                         (line, next) = glyphs.line(at, &room);
                         size = self.line_size(glyphs, &line, paragraph);
                         let Some(beyond) = spans.get(index + 1) else {
@@ -3275,6 +3283,11 @@ impl Layout<'_> {
             (across - x, TextAnchor::Start, across - left - width)
         } else {
             (x, anchor, left)
+        };
+        let runs = if self.settings.underlines_last_spaces {
+            runs
+        } else {
+            without_last_underline(runs)
         };
         let mut segments = place_line(
             runs,
@@ -4041,6 +4054,7 @@ impl Layout<'_> {
             breaks: false,
             cuts: Vec::new(),
             downward: place.upright,
+            slack: 0.0,
         };
         let counters = self.save_counters();
         let buffer = self.capture(region, |layout| layout.blocks(&text.blocks));
@@ -4368,7 +4382,19 @@ impl Layout<'_> {
             }
         };
         let [above, below, before, after] = effects;
-        let x = place(&anchor.horizontal, horizontal, width, (before, after), even);
+        // What is turned on its side is aligned by the room that it then
+        // takes, though an offset is still that of its upright box.
+        let wider = if anchor.on_its_side {
+            (height - width) / 2.0
+        } else {
+            0.0
+        };
+        let x = if anchor.horizontal.align.is_some() {
+            let taken = width + 2.0 * wider;
+            wider + place(&anchor.horizontal, horizontal, taken, (before, after), even)
+        } else {
+            place(&anchor.horizontal, horizontal, width, (before, after), even)
+        };
         let sides = (above + inner.0, below + inner.1);
         let mut y = match anchor.vertical.align.as_deref() {
             Some("inside" | "outside") if vertical.1 == 0.0 => vertical.0,
@@ -4832,6 +4858,7 @@ impl Layout<'_> {
             breaks: false,
             cuts: Vec::new(),
             downward: place.upright,
+            slack: 0.0,
         };
         let color = std::mem::replace(&mut self.text_color, place.color.clone());
         let ground = self.ground.take();
@@ -5106,6 +5133,7 @@ impl Layout<'_> {
             breaks: false,
             cuts: Vec::new(),
             downward: matches!(flow, TextFlow::Downward | TextFlow::DownwardLeftToRight),
+            slack: 0.0,
         };
         let section_flow = std::mem::take(&mut self.physical.flow);
         let buffer = self.capture(region, |layout| layout.blocks(&plain));
@@ -5335,7 +5363,8 @@ impl Layout<'_> {
                 content: Content::Picture(picture.href.clone()),
                 width: height * ratio,
                 height,
-                effects: [0.0; 4],
+                // One as wide as the indent hangs leaves the text there.
+                effects: [0.0, 0.0, 0.0, -0.15],
                 alt_text: String::new(),
             },
         );

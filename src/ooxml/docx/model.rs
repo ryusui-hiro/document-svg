@@ -496,6 +496,8 @@ pub(super) struct Anchor {
     pub(super) outline: Vec<(f64, f64)>,
     /// How many characters and page breaks of its paragraph stand before it.
     pub(super) after: (usize, usize),
+    /// It is turned so far that it is wide where it was high.
+    pub(super) on_its_side: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -663,6 +665,8 @@ pub(super) enum BorderKind {
     },
     Dotted,
     Dashed,
+    /// `dashSmallGap`.
+    DashedClose,
     DotDash,
     DotDotDash,
 }
@@ -685,6 +689,7 @@ impl BorderLine {
             | BorderKind::Thick { .. } => Vec::new(),
             BorderKind::Dotted => vec![unit, unit],
             BorderKind::Dashed => vec![unit * 4.0, unit * 3.0],
+            BorderKind::DashedClose => vec![unit * 4.0, unit],
             BorderKind::DotDash => vec![unit * 4.0, unit * 2.0, unit, unit * 2.0],
             BorderKind::DotDotDash => {
                 vec![unit * 4.0, unit * 2.0, unit, unit * 2.0, unit, unit * 2.0]
@@ -757,7 +762,8 @@ pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
             },
         },
         "dotted" => BorderKind::Dotted,
-        "dashed" | "dashSmallGap" | "dashDotStroked" => BorderKind::Dashed,
+        "dashed" | "dashDotStroked" => BorderKind::Dashed,
+        "dashSmallGap" => BorderKind::DashedClose,
         "dotDash" => BorderKind::DotDash,
         "dotDotDash" => BorderKind::DotDotDash,
         _ => BorderKind::Single,

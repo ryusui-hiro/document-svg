@@ -577,7 +577,7 @@ impl Run {
             }
             "b" => self.bold = toggle_value(start),
             "i" => self.italic = toggle_value(start),
-            "u" => self.underline = underline_value(start),
+            "u" => self.underline = underline_value(start).unwrap_or(self.underline),
             "strike" | "dstrike" => self.line_through = toggle_value(start),
             "vertAlign" => {
                 self.set_vertical_alignment(&attribute(start, b"val").unwrap_or_default());
