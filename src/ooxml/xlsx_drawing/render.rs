@@ -6,7 +6,7 @@ use crate::ir::{
     ClipPath, IDENTITY, Matrix, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
 };
 use crate::ooxml::chart::render_chart;
-use crate::ooxml::line_end::end_shapes;
+use crate::ooxml::line_end::{end_shapes, without_ends};
 use crate::ooxml::pptx::preset_outline;
 
 /// `translate(c) · rotate(θ) · scale(sx, sy) · translate(−c)`.
@@ -76,6 +76,7 @@ pub(in crate::ooxml) fn render_object(
             picture,
             crop,
             outline,
+            raised,
             effects,
             opacity,
         } => {
@@ -132,12 +133,14 @@ pub(in crate::ooxml) fn render_object(
                 },
             });
             if let Some(outline) = outline {
+                // It lies all outside the picture, unless that is raised.
+                let by = if *raised { 0.0 } else { outline.width / 2.0 };
                 nodes.push(Node::Path {
                     id: format!("{id}-outline"),
-                    d: rectangle_path(rectangle),
+                    d: rectangle_path([x - by, y - by, width + 2.0 * by, height + 2.0 * by]),
                     fill_rule: "nonzero".into(),
                     fill: Paint::None,
-                    stroke: outline.clone(),
+                    stroke: (**outline).clone(),
                     transform: flip,
                     clip_id: None,
                     meta: SourceMeta {
@@ -201,9 +204,12 @@ pub(in crate::ooxml) fn render_object(
                 ));
                 rectangle_path([x, y, width, height])
             });
+            let [head, tail] = &shape.line_ends;
+            let open = matches!(shape.fill, Paint::None)
+                .then(|| without_ends(&outline, &shape.stroke, head.as_ref(), tail.as_ref()));
             nodes.push(Node::Path {
                 id: id.into(),
-                d: outline.clone(),
+                d: open.flatten().unwrap_or_else(|| outline.clone()),
                 fill_rule: "nonzero".into(),
                 fill: place_paint(&shape.fill, x, y, width, height),
                 stroke: shape.stroke.clone(),
@@ -216,7 +222,6 @@ pub(in crate::ooxml) fn render_object(
                     ..SourceMeta::default()
                 },
             });
-            let [head, tail] = &shape.line_ends;
             let ends = end_shapes(&outline, &shape.stroke, head.as_ref(), tail.as_ref());
             for (index, end) in ends.into_iter().enumerate() {
                 nodes.push(Node::Path {

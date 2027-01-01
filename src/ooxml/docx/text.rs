@@ -250,6 +250,11 @@ impl Glyphs {
             .sum()
     }
 
+    /// How far into its line the glyph at `index` stands, in the first line.
+    pub(super) fn along(&self, index: usize) -> f64 {
+        self.width(0..index.min(self.list.len()))
+    }
+
     pub(super) fn len(&self) -> usize {
         self.list.len()
     }
@@ -710,7 +715,7 @@ impl Glyphs {
         &'a self,
         line: &'a Line,
     ) -> impl Iterator<Item = (&'a Run, char)> + 'a {
-        let mut last = (usize::MAX, false);
+        let mut last = (usize::MAX, false, false);
         let runs = &self.runs;
         self.list[line.range.clone()]
             .iter()
@@ -720,6 +725,7 @@ impl Glyphs {
                 let key = (
                     glyph.run,
                     runs[glyph.run].fonts.draws_east_asian(glyph.character),
+                    is_tab(glyph.character),
                 );
                 std::mem::replace(&mut last, key) != key
             })

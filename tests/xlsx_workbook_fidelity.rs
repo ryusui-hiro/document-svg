@@ -325,10 +325,11 @@ fn draws_connectors_with_their_flip_and_arrowhead() {
     let connector = element(summary, "Arrow connector");
     assert_eq!(attribute(connector, "stroke"), "#C00000");
     // Flipped vertically: unflipped it would run from (382.08, 106.44) down to
-    // (536.88, 150); the flip is written into the coordinates.
+    // (536.88, 150); the flip is written into the coordinates. The line ends
+    // inside its arrowhead.
     assert_eq!(
         attribute(&common::absolute(connector), "d"),
-        "M 382.08 150 L 536.88 106.44"
+        "M 382.08 150 L 531.826 107.862"
     );
     let head = summary
         .find("data-content-kind=\"drawing-arrowhead\" data-source-id=\"Arrow connector\"")

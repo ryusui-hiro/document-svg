@@ -6,7 +6,10 @@ use std::collections::{HashMap, HashSet};
 use super::super::element::Element;
 use super::super::font_metrics::{FontMetrics, reach_of, with_fallback};
 use super::super::gradient::blended_stops;
-use super::super::pptx::{Theme, drawingml_preset_color, preset_dash, transformed_drawingml_color};
+use super::super::pptx::{
+    Theme, drawingml_preset_color, line_cap, preset_dash, shorten_dashes,
+    transformed_drawingml_color,
+};
 use super::{CHART_COLORS, palette_color};
 use crate::error::Result;
 use crate::ir::{GradientStop, LineCap, LineJoin, LinearGradient, Paint, Stroke, TextRun};
@@ -854,14 +857,10 @@ impl Reader<'_> {
             paint => paint,
         };
         let width = line.number("w").map_or(width, |width| width / EMU);
-        Some(Stroke {
+        let mut stroke = Stroke {
             paint,
             width,
-            line_cap: match line.attribute("cap") {
-                Some("rnd") => LineCap::Round,
-                Some("sq") => LineCap::Square,
-                _ => LineCap::Butt,
-            },
+            line_cap: line.attribute("cap").map_or(LineCap::Butt, line_cap),
             line_join: if line.child("miter").is_some() {
                 LineJoin::Miter
             } else {
@@ -874,7 +873,9 @@ impl Reader<'_> {
                 width,
             ),
             ..Stroke::default()
-        })
+        };
+        shorten_dashes(&mut stroke);
+        Some(stroke)
     }
 
     pub fn stroke(&self, shape: Option<&Element>, standard: &Stroke) -> Stroke {

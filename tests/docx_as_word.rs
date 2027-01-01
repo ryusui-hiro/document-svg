@@ -3145,3 +3145,112 @@ fn a_shape_is_as_large_as_its_frame() {
     let path = attribute(shape, "d").expect(&svg);
     assert!(path.contains("h100v50"), "{path}");
 }
+
+/// A picture of 40 points in the text.
+const PICTURE: &str = r#"<w:r><w:drawing><wp:inline><wp:extent cx="508000" cy="508000"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr><a:xfrm><a:ext cx="508000" cy="508000"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#;
+
+#[test]
+fn a_line_at_least_so_high_is_so_with_a_picture_too() {
+    let next = |least: u32| {
+        let spacing = format!(
+            r#"<w:pPr><w:spacing w:line="{}" w:lineRule="atLeast"/></w:pPr>"#,
+            least * 20
+        );
+        let svg = &pages(&format!(
+            "<w:p>{spacing}{PICTURE}</w:p>{}",
+            paragraph("next")
+        ))[0];
+        position_of(svg, "next")
+    };
+    assert!(
+        close(next(70) - next(60), 10.0),
+        "{} {}",
+        next(70),
+        next(60)
+    );
+    assert!(close(next(20), next(10)), "{} {}", next(20), next(10));
+}
+
+#[test]
+fn text_stands_beside_a_picture_as_its_paragraph_says() {
+    let place = |alignment: &str, section: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:textAlignment w:val="{alignment}"/></w:pPr>{PICTURE}<w:r><w:t>beside</w:t></w:r></w:p>"#
+        );
+        position_of(&pages_with(&body, section, &[])[0], "beside")
+    };
+    for section in ["", r#"<w:docGrid w:type="lines" w:linePitch="360"/>"#] {
+        let [top, center, baseline] =
+            ["top", "center", "baseline"].map(|alignment| place(alignment, section));
+        assert!(top + 10.0 < center, "{section}: {top} {center}");
+        assert!(center + 10.0 < baseline, "{section}: {center} {baseline}");
+    }
+}
+
+#[test]
+fn text_after_a_tab_counts_in_how_high_its_line_is() {
+    let next = |size: u32| {
+        let body = format!(
+            r#"<w:p><w:r><w:t>a</w:t></w:r><w:r><w:rPr><w:sz w:val="{size}"/></w:rPr><w:tab/><w:t>big</w:t></w:r></w:p>{}"#,
+            paragraph("next")
+        );
+        position_of(&pages(&body)[0], "next")
+    };
+    assert!(next(60) - next(20) > 20.0, "{} {}", next(60), next(20));
+}
+
+#[test]
+fn shading_goes_on_between_paragraphs_with_the_same_indents() {
+    let first = |second: &str| {
+        let shaded = |color: &str, more: &str| {
+            formatted(
+                &format!(
+                    r#"<w:shd w:val="clear" w:fill="{color}"/><w:spacing w:after="400"/>{more}"#
+                ),
+                "text",
+            )
+        };
+        let body = shaded("C0D0E0", "") + &shaded("E0D0C0", second) + &paragraph("last");
+        let svg = pages(&body).remove(0);
+        let at = svg.find("#C0D0E0").unwrap();
+        let start = svg[..at].rfind('<').unwrap();
+        attribute(&svg[start..], "d").unwrap()
+    };
+    let together = first("");
+    let apart = first(r#"<w:ind w:left="400"/>"#);
+    assert!(together.contains("v32.9688"), "{together}");
+    assert!(apart.contains("v12.9688"), "{apart}");
+}
+
+#[test]
+fn a_picture_widens_its_column() {
+    let first = |content: &str| {
+        let body = format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="300"/><w:gridCol w:w="300"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr><w:p>{content}</w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>{}</w:tc></w:tr></w:tbl>"#,
+            paragraph("second")
+        );
+        position(&pages(&body)[0], "second").0
+    };
+    let wider = first(PICTURE) - first("<w:r><w:t>a</w:t></w:r>");
+    assert!(wider > 25.0, "{wider}");
+}
+
+#[test]
+fn a_table_that_is_a_share_of_an_unsized_cell_keeps_its_picture_whole() {
+    let nested = |properties: &str| {
+        format!(
+            r#"<w:tbl><w:tblPr>{properties}<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="700"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p>{PICTURE}</w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        )
+    };
+    let cut = |properties: &str| {
+        let body = format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="1750"/></w:tblGrid><w:tr><w:tc><w:tcPr/>{}</w:tc></w:tr></w:tbl><w:p/>"#,
+            nested(properties)
+        );
+        let picture = png();
+        pages_with(&body, "", &[("word/media/image1.png", &picture)])[0]
+            .contains("clip-path=\"url(#docx-effects-")
+    };
+    assert!(!cut(r#"<w:tblW w:w="2000" w:type="pct"/>"#));
+    assert!(cut(r#"<w:tblW w:w="700" w:type="dxa"/>"#));
+}

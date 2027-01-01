@@ -125,6 +125,45 @@ fn beside(line: &[Point], closed: bool, by: f64) -> Vec<Point> {
         .collect()
 }
 
+/// Lines as a path.
+fn path<'a>(lines: impl IntoIterator<Item = (Vec<Point>, &'a bool)>) -> String {
+    let mut path = String::new();
+    for (line, closed) in lines {
+        for (index, (x, y)) in line.into_iter().enumerate() {
+            let command = if index == 0 { 'M' } else { 'L' };
+            let _ = write!(
+                path,
+                "{command}{} {}",
+                crate::svg::number(x, 4),
+                crate::svg::number(y, 4)
+            );
+        }
+        if *closed {
+            path.push('Z');
+        }
+    }
+    path
+}
+
+/// The outline of an area `by` outside its edge. `None` for one that is not
+/// closed.
+pub(crate) fn around(d: &str, by: f64) -> Option<String> {
+    let lines = lines(d)?;
+    if lines.iter().any(|(line, closed)| !closed || line.len() < 3) {
+        return None;
+    }
+    Some(path(lines.iter().map(|(line, closed)| {
+        // Twice the area, and above zero where the inside is to the right.
+        let area: f64 = (0..line.len())
+            .map(|index| {
+                let (from, to) = (line[index], line[(index + 1) % line.len()]);
+                from.0 * to.1 - to.0 * from.1
+            })
+            .sum();
+        (beside(line, true, -by * area.signum()), closed)
+    })))
+}
+
 /// A path with its line drawn as the strokes of a compound one, or as it was.
 pub(crate) fn split(node: Node, compound: &str) -> Vec<Node> {
     let Node::Path {
@@ -172,21 +211,11 @@ pub(crate) fn split(node: Node, compound: &str) -> Vec<Node> {
     }
     for (index, (start, end)) in strokes.iter().enumerate() {
         let by = ((start + end) / 2.0 - 0.5) * stroke.width;
-        let mut path = String::new();
-        for (line, closed) in &lines {
-            for (index, (x, y)) in beside(line, *closed, by).into_iter().enumerate() {
-                let command = if index == 0 { 'M' } else { 'L' };
-                let _ = write!(
-                    path,
-                    "{command}{} {}",
-                    crate::svg::number(x, 4),
-                    crate::svg::number(y, 4)
-                );
-            }
-            if *closed {
-                path.push('Z');
-            }
-        }
+        let path = path(
+            lines
+                .iter()
+                .map(|(line, closed)| (beside(line, *closed, by), closed)),
+        );
         let id = if parts.is_empty() {
             id.clone()
         } else {

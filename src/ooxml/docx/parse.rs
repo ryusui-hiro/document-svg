@@ -14,7 +14,7 @@ use super::model::{
     Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, Content,
     DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object, PAGE_BREAK, PageSetup,
     Paragraph, Position, SectionRange, Side, StoryReferences, Table, TableBorders, TableCell,
-    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line,
+    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line, past,
 };
 use super::references::StyleField;
 use super::run::{Ruby, RubyAlign, Run};
@@ -450,8 +450,17 @@ impl<R: Read + Seek> Parser<'_, R> {
     }
 
     fn read_drawing(&mut self, xml: &[u8], story: &mut Story) -> Result<()> {
+        let open = story.run.as_ref().map_or("", |run| run.text.as_str());
         let paragraph = story.paragraph.get_or_insert_with(Paragraph::default);
+        let known = paragraph.floating.len();
         let in_text = self.drawing(xml, paragraph)?;
+        if paragraph.floating.len() > known {
+            let text = paragraph.runs.iter().map(|run| run.text.as_str());
+            let after = text.chain([open]).fold((0, 0), past);
+            for (anchor, _) in &mut paragraph.floating[known..] {
+                anchor.after = after;
+            }
+        }
         if in_text > 0 {
             let objects = OBJECT.to_string().repeat(in_text);
             self.open_run(story).text.push_str(&objects);
@@ -1590,6 +1599,7 @@ fn frame_anchor(frame: &super::styles::Frame) -> Anchor {
     let (across, down) = frame.space;
     Anchor {
         outline: Vec::new(),
+        after: (0, 0),
         horizontal: place(
             &frame.horizontal,
             "column",
@@ -1654,6 +1664,7 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
     };
     Anchor {
         outline: Vec::new(),
+        after: (0, 0),
         horizontal: Position {
             relative: relative(b"horzAnchor", "column", "column"),
             offset: twips(b"tblpX"),

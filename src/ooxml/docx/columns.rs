@@ -4,8 +4,8 @@
 //! widths that the cells ask for and from their text. The rules were found by
 //! comparing with PDFs that Word exported.
 
-use super::layout::Layout;
-use super::model::{Block, Table, TableCell, TableRow, TableWidth, TextFlow};
+use super::layout::{Kind, Layout};
+use super::model::{Block, OBJECT, Table, TableCell, TableRow, TableWidth, TextFlow};
 use super::table::{cell_margins, table_margins};
 
 /// How close the widths kept in the file have to be to the ones worked out
@@ -89,7 +89,8 @@ impl Layout<'_> {
         let grid = (table.grid_widths.len() >= count
             && table.grid_widths.iter().take(count).sum::<f64>() > 1.0)
             .then(|| &table.grid_widths[..count]);
-        if table.fixed {
+        let nested = matches!(self.region.kind, Kind::Cell { .. });
+        if table.fixed && !(nested && follows_contents(table)) {
             return fixed_widths(table, count, grid, given, room);
         }
         let rows = table
@@ -273,7 +274,7 @@ impl Layout<'_> {
             Some(TableWidth::Points(width)) => Some(width),
             _ => None,
         };
-        if table.fixed {
+        if table.fixed && !follows_contents(table) {
             let width = own.unwrap_or_else(|| {
                 fixed_widths(table, count, grid, None, f64::INFINITY)
                     .iter()
@@ -346,7 +347,7 @@ fn short(block: &Block, width: f64) -> bool {
         + style.first_line_indent.unwrap_or(0.0).max(0.0);
     let (mut word, mut longest) = (0.0f64, 0.0f64);
     for run in &paragraph.runs {
-        if run.object.is_some() {
+        if run.text.contains(OBJECT) {
             return false;
         }
         let spacing = run.look.spacing.unwrap_or(0.0).max(0.0);
@@ -442,12 +443,13 @@ fn spread_text(within: &mut [Column], (least, most): (f64, f64), given: Option<f
     if lacks > 0.0 {
         // As long as the columns are wide enough together, none has to be
         // wider than it asks to be.
-        let loose = total - within.iter().map(|column| column.least).sum::<f64>();
+        let words = within.iter().map(|column| column.least).sum::<f64>();
         for column in &mut *within {
-            column.least += if total >= least {
-                lacks * (size(column) - column.least) / loose
+            column.least = if total >= least {
+                column.least + lacks * (size(column) - column.least) / (total - words)
             } else {
-                lacks * size(column) / total
+                // Its words count once more beside what it asks for.
+                least * (size(column) + column.least) / (total + words)
             };
         }
     }
@@ -623,6 +625,18 @@ fn shared_total(columns: &[Column], room: f64) -> f64 {
         });
     }
     total.min(room)
+}
+
+/// A table in a cell that is a share of a width not known yet, with cells
+/// that ask for none: for Word it is as wide as its contents need, though its
+/// columns are fixed.
+fn follows_contents(table: &Table) -> bool {
+    matches!(table.width, Some(TableWidth::Share(_)))
+        && table
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .all(|cell| cell.width.is_none())
 }
 
 /// The columns of a table with `<w:tblLayout w:type="fixed">`.

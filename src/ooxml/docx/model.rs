@@ -332,9 +332,30 @@ pub(super) enum Join {
     Deleted,
 }
 
+/// Counts on the characters and the page breaks of some text.
+pub(super) fn past((characters, breaks): (usize, usize), text: &str) -> (usize, usize) {
+    (
+        characters + text.chars().count(),
+        breaks + text.matches(PAGE_BREAK).count(),
+    )
+}
+
 impl Paragraph {
+    /// A hidden paragraph that is there for what hangs on it.
+    pub(super) fn only_holds_drawings(&self) -> bool {
+        self.hidden && self.runs.is_empty() && !self.floating.is_empty()
+    }
+
     /// Puts the text of `first`, whose mark does not show, before this one's.
     pub(super) fn join(&mut self, first: Self, join: Join) {
+        let before = first
+            .runs
+            .iter()
+            .fold((0, 0), |before, run| past(before, &run.text));
+        for (anchor, _) in &mut self.floating {
+            anchor.after.0 += before.0;
+            anchor.after.1 += before.1;
+        }
         self.runs.splice(0..0, first.runs);
         self.objects.splice(0..0, first.objects);
         self.floating.splice(0..0, first.floating);
@@ -464,6 +485,8 @@ pub(super) struct Anchor {
     /// `wp:wrapPolygon`: the outline that text follows instead of the box, in
     /// shares of its width and height.
     pub(super) outline: Vec<(f64, f64)>,
+    /// How many characters and page breaks of its paragraph stand before it.
+    pub(super) after: (usize, usize),
 }
 
 #[derive(Clone, Debug, Default)]

@@ -437,9 +437,7 @@ impl ParagraphStyle {
     /// Whether one box stands around both. Their shading and the line between
     /// them may differ.
     pub(super) fn same_decoration(&self, other: &Self) -> bool {
-        let boxed = self.borders.sides()[..4].iter().any(Option::is_some);
-        (boxed || self.shading == other.shading)
-            && self.borders.lines == other.borders.lines
+        self.borders.lines == other.borders.lines
             && self.borders.space[..4] == other.borders.space[..4]
             && self.frame == other.frame
             && {

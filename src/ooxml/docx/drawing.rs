@@ -34,6 +34,7 @@ impl<R: Read + Seek> Parser<'_, R> {
     /// Reads a `w:drawing`, `w:pict` or `w:object` into the paragraph.
     /// Returns how many of its objects stand in the text.
     pub(super) fn drawing(&mut self, xml: &[u8], paragraph: &mut Paragraph) -> Result<usize> {
+        let xml = &*centred_gradients(xml);
         let (xml, boxes) = self.take_text_boxes(xml)?;
         let tree = Element::parse(&xml, self.max_events)?;
         let mut boxes = boxes;
@@ -450,6 +451,33 @@ fn with_frame(xml: &[u8], (width, height): (f64, f64), kept: bool) -> Cow<'_, [u
     Cow::Owned(framed)
 }
 
+/// Word sets a gradient that runs outwards as a circle around the middle of
+/// its shape, whatever `a:fillToRect` says.
+fn centred_gradients(xml: &[u8]) -> Cow<'_, [u8]> {
+    const START: &[u8] = b"path path=\"circle\"><a:fillToRect";
+    let find = |from: usize| {
+        xml[from..]
+            .windows(START.len())
+            .position(|window| window == START)
+            .map(|at| from + at + START.len())
+    };
+    let mut output = Vec::new();
+    let mut done = 0usize;
+    while let Some(at) = find(done) {
+        let Some(end) = xml[at..].iter().position(|byte| *byte == b'>') else {
+            break;
+        };
+        output.extend_from_slice(&xml[done..at]);
+        output.extend_from_slice(br#" l="50000" t="50000" r="50000" b="50000""#);
+        done = at + end - usize::from(end > 0 && xml[at + end - 1] == b'/');
+    }
+    if output.is_empty() {
+        return Cow::Borrowed(xml);
+    }
+    output.extend_from_slice(&xml[done..]);
+    Cow::Owned(output)
+}
+
 fn put(paragraph: &mut Paragraph, place: Place, object: Object) -> usize {
     match place {
         Place::InText => {
@@ -521,7 +549,15 @@ fn is_plain(picture: &Element) -> bool {
 /// Reads the place of a `wp:anchor`.
 fn anchor(frame: &Element) -> Anchor {
     let position = |name: &str| {
-        let Some(position) = frame.child(name) else {
+        // A share of the page comes as an alternative to an offset.
+        let position = frame.child(name).or_else(|| {
+            frame
+                .children
+                .iter()
+                .filter(|child| child.name == "AlternateContent")
+                .find_map(|child| child.find(name))
+        });
+        let Some(position) = position else {
             return Position::default();
         };
         let text = |name: &str| {
@@ -602,6 +638,7 @@ fn anchor(frame: &Element) -> Anchor {
             .iter()
             .find_map(|name| frame.child(name)?.child("wrapPolygon"))
             .map_or_else(Vec::new, outline),
+        after: (0, 0),
     }
 }
 

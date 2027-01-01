@@ -23,14 +23,14 @@ use quick_xml::{NsReader, Reader};
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{
-    ClipPath, GlowEffect, GradientStop, Hyperlink, IDENTITY, ImageColorEffect, LineJoin,
+    ClipPath, GlowEffect, GradientStop, Hyperlink, IDENTITY, ImageColorEffect, LineCap, LineJoin,
     LinearGradient, Matrix, Node, OuterShadow, Page, Paint, RadialGradient, SourceMeta, Stroke,
     TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
 use crate::ooxml::compound_line;
 use crate::ooxml::font_metrics::with_fallback;
 use crate::ooxml::gradient::blended_stops;
-use crate::ooxml::line_end::{LineEnd, end_shapes};
+use crate::ooxml::line_end::{LineEnd, end_shapes, without_ends};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_i64, relationship_attribute,
@@ -817,6 +817,14 @@ struct Shape {
     has_direct_line_paint: bool,
     has_direct_line_width: bool,
     has_direct_dash: bool,
+    /// How the line turns corners and ends, where the shape, its placeholder
+    /// or its style says so.
+    line_join: Option<LineJoin>,
+    line_cap: Option<LineCap>,
+    /// `<a:scene3d>`, and an `<a:sp3d>` whose edges are raised or have a
+    /// contour: Office draws only the two together in depth.
+    lit: bool,
+    raised: bool,
     /// `flipH` and `flipV` on the shape's own `<a:xfrm>`.
     flip_horizontal: bool,
     flip_vertical: bool,
@@ -2545,6 +2553,7 @@ fn apply_start(
                 shape.has_direct_line_width = width.is_some();
                 shape.stroke.width = parse_i64(width, 12_700) as f64 / EMU_PER_POINT;
                 shape.compound_line = attribute(start, b"cmpd").unwrap_or_default();
+                shape.line_cap = attribute(start, b"cap").map(|cap| line_cap(&cap));
             }
         }
         "custDash" if target == PaintTarget::ShapeStroke => {
@@ -2654,12 +2663,29 @@ fn apply_start(
         }
         "round" if target == PaintTarget::ShapeStroke => {
             if let Some(shape) = shape.as_deref_mut() {
-                shape.stroke.line_join = LineJoin::Round;
+                shape.line_join = Some(LineJoin::Round);
+            }
+        }
+        "miter" if target == PaintTarget::ShapeStroke => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.line_join = Some(LineJoin::Miter);
+            }
+        }
+        "scene3d" if parent == "spPr" => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.lit = true;
+            }
+        }
+        "bevelT" | "bevelB" | "contourClr"
+            if parent == "sp3d" && stack.iter().any(|item| item == "spPr") =>
+        {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.raised = true;
             }
         }
         "bevel" if target == PaintTarget::ShapeStroke => {
             if let Some(shape) = shape.as_deref_mut() {
-                shape.stroke.line_join = LineJoin::Bevel;
+                shape.line_join = Some(LineJoin::Bevel);
             }
         }
         "pattFill" if target == PaintTarget::ShapeFill => {
@@ -3480,6 +3506,78 @@ fn finalize_shape_pattern(page: &mut Page, shape: &mut Shape, id_namespace: &str
     };
 }
 
+/// A gradient whose colours run from its middle to the four sides, as
+/// rectangles in one another: one gradient from the top to the bottom, and
+/// over it, left and right of the middle, one from side to side.
+fn square_gradient(page: &mut Page, shape: &mut Shape, id_namespace: &str) {
+    let Paint::RadialGradient(gradient) = &shape.fill else {
+        return;
+    };
+    let (width, height) = (shape.width, shape.height);
+    // The outline of a rectangle is one too.
+    let square = match shape.gradient.kind.as_str() {
+        "rect" => true,
+        "shape" => !shape.custom_geometry && matches!(shape.preset.as_str(), "" | "rect"),
+        _ => false,
+    };
+    if !square || width <= 0.0 || height <= 0.0 {
+        return;
+    }
+    let id = format!("{id_namespace}-gradient-{}", page.patterns.len() + 1);
+    let (x, y) = (gradient.cx - shape.x, gradient.cy - shape.y);
+    // Out from the middle both ways.
+    let both_ways = |middle: f64| {
+        let at = |share: f64, stop: &GradientStop| GradientStop {
+            offset: share.clamp(0.0, 1.0),
+            ..stop.clone()
+        };
+        let middle = middle.clamp(0.0, 1.0);
+        let back = gradient
+            .stops
+            .iter()
+            .rev()
+            .map(|stop| at(middle * (1.0 - stop.offset), stop));
+        let on = gradient
+            .stops
+            .iter()
+            .map(|stop| at(middle + (1.0 - middle) * stop.offset, stop));
+        back.chain(on).collect::<Vec<_>>()
+    };
+    let linear = |x2: f64, y2: f64, stops: Vec<GradientStop>| {
+        Paint::LinearGradient(Box::new(LinearGradient {
+            x1: 0.0,
+            y1: 0.0,
+            x2,
+            y2,
+            stops,
+        }))
+    };
+    let nodes = vec![
+        pattern_fill_node(
+            &id,
+            1,
+            format!("M 0 0 H {width} V {height} H 0 Z"),
+            linear(0.0, height, both_ways(y / height)),
+        ),
+        pattern_fill_node(
+            &id,
+            2,
+            format!("M 0 0 L {x} {y} L {width} 0 V {height} L {x} {y} L 0 {height} Z"),
+            linear(width, 0.0, both_ways(x / width)),
+        ),
+    ];
+    page.patterns.push(TilingPatternDefinition {
+        id: id.clone(),
+        x: shape.x,
+        y: shape.y,
+        width,
+        height,
+        transform: IDENTITY,
+        nodes,
+    });
+    shape.fill = Paint::PatternRef { id, opacity: 1.0 };
+}
+
 fn pattern_fill_node(id: &str, index: usize, d: String, fill: Paint) -> Node {
     Node::Path {
         id: format!("{id}-cell-{index}"),
@@ -3596,6 +3694,8 @@ fn inherit_from(shape: &mut Shape, geometry: &ShapeGeometry) {
         shape.has_direct_dash = true;
         shape.stroke.dash_array.clone_from(&look.stroke.dash_array);
     }
+    shape.line_join = shape.line_join.or(look.line_join);
+    shape.line_cap = shape.line_cap.or(look.line_cap);
 }
 
 /// `lIns`, `rIns`, `tIns` and `bIns` of an `<a:bodyPr>`, in points.
@@ -3784,6 +3884,28 @@ pub(in crate::ooxml) fn preset_dash(name: Option<&str>, width: f64) -> Vec<f64> 
         _ => &[],
     };
     pattern.iter().map(|part| part * width.max(0.25)).collect()
+}
+
+/// `cap` of an `<a:ln>`.
+pub(in crate::ooxml) fn line_cap(name: &str) -> LineCap {
+    match name {
+        "rnd" => LineCap::Round,
+        "sq" => LineCap::Square,
+        _ => LineCap::Butt,
+    }
+}
+
+/// What the ends of its dashes add to a line comes off the dashes, so that
+/// round dots stay apart.
+pub(in crate::ooxml) fn shorten_dashes(stroke: &mut Stroke) {
+    if stroke.line_cap == LineCap::Butt {
+        return;
+    }
+    for pair in stroke.dash_array.chunks_exact_mut(2) {
+        let cut = stroke.width.min(pair[0] - 0.01).max(0.0);
+        pair[0] -= cut;
+        pair[1] += cut;
+    }
 }
 
 /// The placeholders of a master, or those of a layout with what they take
@@ -4227,6 +4349,10 @@ fn append_shape_itself(
     take_group_scale(&mut shape);
     finalize_shape_gradient(&mut shape);
     finalize_shape_pattern(page, &mut shape, id_namespace);
+    square_gradient(page, &mut shape, id_namespace);
+    shape.stroke.line_join = shape.line_join.unwrap_or(LineJoin::Round);
+    shape.stroke.line_cap = shape.line_cap.unwrap_or_default();
+    shorten_dashes(&mut shape.stroke);
     let (center_x, center_y) = (shape.x + shape.width / 2.0, shape.y + shape.height / 2.0);
     // Text turns with the shape, but is never mirrored: PowerPoint writes it
     // upside down in a shape flipped top to bottom, and as usual in one
@@ -4334,7 +4460,17 @@ fn append_shape_itself(
                 .push(border("backdrop", shape.fill.clone(), Stroke::default()));
         }
         let border = (!matches!(shape.stroke.paint, Paint::None))
-            .then(|| border("border", Paint::None, shape.stroke.clone()));
+            .then(|| border("border", Paint::None, shape.stroke.clone()))
+            .map(|mut node| {
+                // It lies all outside the picture, unless that is raised.
+                if let Node::Path { d, .. } = &mut node
+                    && !(shape.lit && shape.raised)
+                    && let Some(around) = compound_line::around(d, shape.stroke.width / 2.0)
+                {
+                    *d = around;
+                }
+                node
+            });
         let crop_clip_id = (image_geometry.cropped || outline.is_some()).then(|| {
             let clip_id = format!(
                 "pptx-picture-crop-{}-{}",
@@ -4610,9 +4746,18 @@ fn append_shape_itself(
         if layers.shades.is_empty()
             && (layers.outline.is_none() || matches!(shape.fill, Paint::None))
         {
+            let line = layers.outline.take().unwrap_or(path_data);
+            let open = matches!(shape.fill, Paint::None).then(|| {
+                without_ends(
+                    &line,
+                    &shape.stroke,
+                    shape.head_end.as_ref(),
+                    shape.tail_end.as_ref(),
+                )
+            });
             page.nodes.extend(outlined(node(
                 "",
-                layers.outline.take().unwrap_or(path_data),
+                open.flatten().unwrap_or(line),
                 shape.fill.clone(),
                 shape.stroke.clone(),
             )));

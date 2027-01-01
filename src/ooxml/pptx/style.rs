@@ -8,10 +8,11 @@ use quick_xml::events::{BytesStart, Event};
 use super::color::drawingml_preset_color;
 use super::theme::Theme;
 use super::{
-    EMU_PER_POINT, GradientStop, Paint, Shape, ShapeKind, preset_dash, transformed_alpha,
+    EMU_PER_POINT, GradientStop, Paint, Shape, ShapeKind, line_cap, preset_dash, transformed_alpha,
     transformed_drawingml_color,
 };
 use crate::error::{Error, Result};
+use crate::ir::{LineCap, LineJoin};
 use crate::ooxml::{attribute, color_from_hex, local_name, parse_i64};
 
 /// Entries read from one list of a format scheme. Office writes three.
@@ -140,6 +141,10 @@ pub(super) fn apply_shape_style(shape: &mut Shape, theme: &Theme) {
         return;
     };
     let line = theme.format.line(reference.index);
+    if let Some(line) = line {
+        shape.line_join = shape.line_join.or(line.join);
+        shape.line_cap = shape.line_cap.or(line.cap);
+    }
     if !shape.has_direct_line_paint {
         shape.stroke.paint = match line {
             Some(line) => match line.fill.first_color(&reference, theme) {
@@ -270,6 +275,8 @@ struct StyleLine {
     width: f64,
     fill: StyleFill,
     dash: Option<String>,
+    join: Option<LineJoin>,
+    cap: Option<LineCap>,
 }
 
 /// The theme's `<a:fmtScheme>`: the fills, lines and background fills that
@@ -294,6 +301,8 @@ impl Default for FormatScheme {
                     width,
                     fill: solid(),
                     dash: None,
+                    join: None,
+                    cap: None,
                 })
                 .collect(),
             backgrounds: vec![solid(), solid(), solid()],
@@ -416,6 +425,8 @@ fn read_scheme_event(
                 _ => StyleFill::Solid(StyleColor::placeholder()),
             },
             dash: None,
+            join: None,
+            cap: attribute(start, b"cap").map(|cap| line_cap(&cap)),
         });
         return;
     }
@@ -428,6 +439,9 @@ fn read_scheme_event(
         }
         "gradFill" => entry.fill = new_gradient(),
         "prstDash" => entry.dash = attribute(start, b"val"),
+        "round" => entry.join = Some(LineJoin::Round),
+        "bevel" => entry.join = Some(LineJoin::Bevel),
+        "miter" => entry.join = Some(LineJoin::Miter),
         "gs" => {
             if let StyleFill::Gradient { stops, .. } = &mut entry.fill
                 && stops.len() < MAX_STYLE_STOPS
