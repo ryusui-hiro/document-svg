@@ -402,9 +402,9 @@ fn the_business_fixture_prints_its_outline_comments_charts_and_drawings() {
     assert!(!charts.contains("not supported"));
     // Drawings: the picture fills the merged range B3:D8 from its offset,
     // and the group's members are scaled from 480 by 320 child units into
-    // F3:I13. On paper a column of 48 points is 51.6 and a row of 15 is 14.4.
+    // F3:I13. On paper a column of 48 points is 51.6 and a row of 15 is 14.52.
     let drawings = &pages[7];
-    let (across, down) = (51.6 / 48.0, 0.96);
+    let (across, down) = (51.6 / 48.0, 0.968);
     let picture = element(drawings, "drawing-image-8-1");
     let box_of = |tag: &str| ["x", "y", "width", "height"].map(|name| number(tag, name));
     let [x, y, width, height] = box_of(picture);

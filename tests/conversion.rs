@@ -27573,7 +27573,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     assert!(label[label.rfind("<tspan").unwrap()..].contains(r#"font-weight="700""#));
     let shape = &svg[svg.find(r#"id="drawing-shape-1-1""#).unwrap()..];
     let shape = &shape[..shape.find("/>").unwrap()];
-    assert!(shape.contains(r#"d="M5.52 0 0 7.5""#), "{shape}");
+    assert!(shape.contains(r#"d="M5.52 0 0 7.26""#), "{shape}");
     assert!(shape.contains(r#"fill="none""#), "{shape}");
     assert!(shape.contains(r#"stroke-opacity="0.5""#), "{shape}");
     assert!(svg.contains(r##"flood-color="#0000FF""##), "{svg}");

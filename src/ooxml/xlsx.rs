@@ -7272,6 +7272,9 @@ impl Sheet {
     /// Make columns and rows whole dots of the printer at the print scale, as
     /// Excel does; it cuts a row to whole dots before it scales it.
     fn fit_to_dots(&mut self, drawings: &[DrawingObject]) {
+        let cut = |size: &mut f64| *size = (*size / PRINTER_DOT + 1e-6).floor() * PRINTER_DOT;
+        cut(&mut self.default_row_height);
+        self.row_heights.values_mut().for_each(cut);
         let (row, column) = self.drawing_extent(drawings);
         let area = self.print_areas.first().copied().unwrap_or(MergeRange {
             start_row: 1,
@@ -7293,14 +7296,11 @@ impl Sheet {
         );
         let dots = PRINTER_DOT / scale;
         let round = |size: &mut f64| *size = (*size / dots + 1e-6).round() * dots;
-        let whole = |size: &mut f64| {
-            *size = (*size / PRINTER_DOT + 1e-6).floor() * PRINTER_DOT;
-            round(size);
-        };
+
         round(&mut self.default_column_width);
         self.column_widths.values_mut().for_each(round);
-        whole(&mut self.default_row_height);
-        self.row_heights.values_mut().for_each(whole);
+        round(&mut self.default_row_height);
+        self.row_heights.values_mut().for_each(round);
     }
 
     fn column_width(&self, column: usize) -> f64 {
@@ -7849,8 +7849,8 @@ impl Sheet {
                 sheet: self,
                 styles,
                 index,
-                columns: &column_positions,
-                rows: &row_positions,
+                columns: column_positions,
+                rows: row_positions,
             });
         let mut crossings = Crossings::default();
         let cells_start = page.nodes.len();

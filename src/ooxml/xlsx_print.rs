@@ -9,7 +9,7 @@
 //!
 //! The rules were read off the cell borders in PDFs that Excel 2010, 2019
 //! and Microsoft 365 wrote from workbooks in ＭＳ 明朝 9, ＭＳ Ｐゴシック 11,
-//! メイリオ 9, Meiryo UI 11 and Calibri 11. Other
+//! メイリオ 9, Meiryo UI 11, Calibri 11 and Arial 10. Other
 //! fonts, 游ゴシック among them, keep the row heights of the file.
 
 use crate::ooxml::font_metrics::{FontMetrics, plain_name};

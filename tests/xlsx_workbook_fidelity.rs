@@ -198,7 +198,7 @@ fn leaves_hidden_sheets_out_as_excel_prints_and_says_so() {
 fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
     let pictures = page("Pictures (1/4)");
     // Column A is 20 characters wide, 112.8 pt on paper; rows of 15 pt are
-    // 14.4 pt there. Pictures follow the cells.
+    // 14.52 pt there. Pictures follow the cells.
     let png = picture(pictures, "PNG picture");
     let png = png.as_str();
     assert!(png.contains("data:image/png;base64,"));
@@ -209,7 +209,7 @@ fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
             number(png, "width"),
             number(png, "height")
         ),
-        (112.8, 19.2, 85.94286, 57.6)
+        (112.8, 19.32, 85.94286, 58.08)
     );
     assert_eq!(attribute(png, "aria-label"), "Quadrant PNG");
     let jpeg = picture(pictures, "JPEG picture");
@@ -218,12 +218,12 @@ fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
     // B9:D14, two columns by five rows.
     assert_eq!(
         (number(jpeg, "width"), number(jpeg, "height")),
-        (103.2, 72.0)
+        (103.2, 72.6)
     );
     let gif = picture(pictures, "GIF picture");
     let gif = gif.as_str();
     assert!(gif.contains("data:image/gif;base64,"));
-    assert_eq!((number(gif, "x"), number(gif, "y")), (429.71429, 28.8));
+    assert_eq!((number(gif, "x"), number(gif, "y")), (429.71429, 29.04));
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn crops_pictures_with_src_rect() {
         .unwrap()..];
     assert!(
         common::absolute(&definition[..200])
-            .contains("M 112.8 220.8 L 164.4 220.8 L 164.4 278.4 L 112.8 278.4 Z"),
+            .contains("M 112.8 222.6 L 164.4 222.6 L 164.4 280.68 L 112.8 280.68 Z"),
         "{}",
         &definition[..200]
     );
@@ -257,7 +257,7 @@ fn rotates_and_flips_pictures() {
         .map(|at| &pictures[pictures[..at].rfind("<g").unwrap()..at])
         .expect("rotated picture group");
     assert!(
-        rotation.contains("matrix(0 1 -1 0 506.17143 194.62857)"),
+        rotation.contains("matrix(0 1 -1 0 509.05143 197.50857)"),
         "{rotation}"
     );
     let flipped = element(pictures, "Flipped picture");
@@ -294,16 +294,16 @@ fn draws_groups_with_their_members_scaled_into_the_anchor() {
     let summary = page("Summary");
     // The group was resized to half its children's extent; its anchor
     // spans G2:J6, on paper x 382.08 to 536.88 (column A is 124.08 pt, the
-    // rest 51.6) and y 19.2 to 76.8. Each member takes its half.
+    // rest 51.6) and y 19.32 to 77.4. Each member takes its half.
     let ellipse = element(summary, "Group ellipse");
     let square = element(summary, "Group square");
     assert_eq!(
         attribute(&common::absolute(ellipse), "d"),
-        "M 382.08 48 A 38.7 28.8 0 1 0 459.48 48 A 38.7 28.8 0 1 0 382.08 48 Z"
+        "M 382.08 48.36 A 38.7 29.04 0 1 0 459.48 48.36 A 38.7 29.04 0 1 0 382.08 48.36 Z"
     );
     assert_eq!(
         attribute(&common::absolute(square), "d"),
-        "M 459.48 19.2 L 536.88 19.2 L 536.88 76.8 L 459.48 76.8 Z"
+        "M 459.48 19.32 L 536.88 19.32 L 536.88 77.4 L 459.48 77.4 Z"
     );
 }
 
@@ -324,18 +324,18 @@ fn draws_connectors_with_their_flip_and_arrowhead() {
     let summary = page("Summary");
     let connector = element(summary, "Arrow connector");
     assert_eq!(attribute(connector, "stroke"), "#C00000");
-    // Flipped vertically: unflipped it would run from (382.08, 105.6) down to
-    // (536.88, 148.8); the flip is written into the coordinates.
+    // Flipped vertically: unflipped it would run from (382.08, 106.44) down to
+    // (536.88, 150); the flip is written into the coordinates.
     assert_eq!(
         attribute(&common::absolute(connector), "d"),
-        "M 382.08 148.8 L 536.88 105.6"
+        "M 382.08 150 L 536.88 106.44"
     );
     let head = summary
         .find("data-content-kind=\"drawing-arrowhead\" data-source-id=\"Arrow connector\"")
         .map(|at| &summary[summary[..at].rfind("<path").unwrap()..at])
         .expect("arrowhead");
     assert!(
-        common::absolute(head).contains("d=\"M 536.88 105.6 L "),
+        common::absolute(head).contains("d=\"M 536.88 106.44 L "),
         "{head}"
     );
 }
@@ -397,11 +397,11 @@ fn draws_pictures_placed_in_cells() {
     let first = element(gallery, "Gallery!B2");
     assert_eq!(attribute(first, "data-content-kind"), "cell-picture");
     assert_eq!(attribute(first, "aria-label"), "Placed quadrant picture");
-    // B2 is 57.6 pt high on paper; the 80 x 60 px picture fits its height,
+    // B2 is 58.08 pt high on paper; the 80 x 60 px picture fits its height,
     // centred.
     assert_eq!(
         (number(first, "width"), number(first, "height")),
-        (74.13333, 55.6)
+        (74.84444, 56.13333)
     );
     let second = element(gallery, "Gallery!B3");
     assert_eq!(number(second, "width"), number(second, "height"));
