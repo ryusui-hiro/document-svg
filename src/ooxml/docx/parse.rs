@@ -353,6 +353,23 @@ impl<R: Read + Seek> Parser<'_, R> {
         }
     }
 
+    /// `<w:contextualSpacing>` at the end of a cell: what follows is the next
+    /// cell, or the end of the row, which has the document's default style.
+    fn close_cells(&self, cells: &mut [TableCell]) {
+        let mut next = self.styles.normal().unwrap_or_default().to_owned();
+        for cell in cells.iter_mut().rev() {
+            if let Some(Block::Paragraph(last)) = cell.blocks.last_mut()
+                && last.style.contextual_spacing == Some(true)
+                && last.style_id == next
+            {
+                last.style.space_after = Some(0.0);
+            }
+            if let Some(Block::Paragraph(first)) = cell.blocks.first() {
+                next.clone_from(&first.style_id);
+            }
+        }
+    }
+
     /// Whether an element is left unread: text that a revision took out, the
     /// properties before a change, and the branch of `mc:AlternateContent`
     /// that is not taken.
@@ -1104,6 +1121,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             }
                         }
                     }
+                    self.close_cells(&mut row.cells);
                     open.table.rows.push(row);
                 }
             }
