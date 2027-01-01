@@ -436,6 +436,8 @@ pub(super) struct Counters {
 
 /// Text boxes in tables in text boxes, and so on.
 const MAX_REGION_DEPTH: usize = 24;
+/// How many paragraphs that are kept with the next are looked at.
+const LONGEST_KEPT: usize = 40;
 
 /// How many pages the document has, and how many each of its sections.
 #[derive(Clone, Debug, Default)]
@@ -1793,7 +1795,7 @@ impl Layout<'_> {
                         && paragraph.style.frame.is_none()
                         && !paragraph.page_break_before)
             })
-            .take(8)
+            .take(LONGEST_KEPT)
             .count();
         if kept == 0 || kept == blocks.len() {
             return Ok(());
