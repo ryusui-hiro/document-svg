@@ -2907,7 +2907,7 @@ fn converts_pptx_connector_glow_to_bounded_svg_filter() {
     assert_eq!(svg.matches("filter=\"url(#glow-").count(), 1);
     assert!(svg.contains("id=\"glow-pptx-slide-1-1\""));
     assert!(svg.contains("stdDeviation=\"2.5\" result=\"glow-blur\""));
-    assert!(svg.contains("flood-color=\"#FF7A1F\""));
+    assert!(svg.contains("flood-color=\"#FF6F00\""));
     assert!(svg.contains("flood-opacity=\"0.7\" result=\"glow-color\""));
     assert!(svg.contains("<feMergeNode in=\"glow\"/>"));
 }
@@ -3589,10 +3589,10 @@ fn converts_high_frequency_pptx_preset_geometries() {
     assert!(svg.contains("data-source-id=\"Left brace\""));
     assert!(svg.contains(&common::path("M 160 10 A 50 40 0 0 1 210 50")));
     assert!(svg.contains(&common::path("M 230 10 L 255 10 L 255 90 L 330 90")));
-    assert!(svg.contains(&common::path("M 372 10 L 450 10 L 450 90 L 350 90 Z")));
+    assert!(svg.contains(&common::path("M 350 26 L 450 10 L 450 90 L 350 90 Z")));
     assert!(svg.contains("data-source-id=\"Cylinder\""));
-    assert!(svg.contains(&common::path("M 620 10 L 660 50 L 620 90 L 580 50 Z")));
-    assert!(svg.contains(&common::path("M 60 150 L 110 230 L 10 230 Z")));
+    assert!(svg.contains(&common::path("M 580 50 L 620 10 L 660 50 L 620 90 Z")));
+    assert!(svg.contains(&common::path("M 10 230 L 60 150 L 110 230 Z")));
     assert!(!svg.contains("transform=\"scale("));
 }
 

@@ -838,6 +838,8 @@ struct Shape {
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
     duotone_color_index: usize,
+    /// The colour of a run before its link took it.
+    fill_before_link: Option<Paint>,
     /// How much of the picture is seen through: 1 less `a:alphaModFix`.
     image_transparency: f64,
     /// The line's `a:headEnd` and `a:tailEnd`.
@@ -3061,9 +3063,21 @@ fn apply_start(
                 paragraph.end_font_size = Some((size / 100.0).clamp(1.0, 4_000.0));
             }
         }
+        // A link that keeps the colour of its text.
+        "hlinkClr" if attribute(start, b"val").as_deref() == Some("tx") => {
+            if let Some(run) = current_run
+                && let Some(fill) = shape.and_then(|shape| shape.fill_before_link.take())
+            {
+                run.fill = fill;
+            }
+        }
         "hlinkClick" => {
             if let Some(run) = current_run {
+                if let Some(shape) = shape {
+                    shape.fill_before_link = Some(run.fill.clone());
+                }
                 run.fill = Paint::solid(theme.color("hlink"));
+                run.underline = true;
             }
         }
         _ => {}

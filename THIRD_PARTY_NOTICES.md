@@ -32,6 +32,14 @@ ECMA-376, Office Open XML File Formats, 5th edition, Part 1 (© Ecma
 International), which its copyright notice allows for products that implement
 the standard.
 
+## PowerPoint, Word and Excel preset shapes
+
+`src/ooxml/pptx/preset_shapes.txt` gives the guides, paths and text rectangles of
+the preset shapes of DrawingML in a shorter form, taken from
+`presetShapeDefinitions.xml` of ECMA-376, Office Open XML File Formats, 5th
+edition, Part 1 (© Ecma International), which its copyright notice allows for
+products that implement the standard.
+
 ## E57 reference test data
 
 `tests/fixtures/sample_e57_bunny.e57` is the `BunnyDouble.e57` XYZ reference file
