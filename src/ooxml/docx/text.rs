@@ -756,7 +756,7 @@ fn has_seam(run: &Run) -> bool {
 
 /// Space that a line may end at.
 fn is_space(character: char) -> bool {
-    character.is_whitespace() && !matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}')
+    character.is_whitespace() && !matches!(character, '\u{a0}' | '\u{2007}' | '\u{2009}' | '\u{202f}')
 }
 
 /// How a character that breaks a line ends it.
