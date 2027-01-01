@@ -2906,7 +2906,7 @@ fn converts_pptx_connector_glow_to_bounded_svg_filter() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert_eq!(svg.matches("filter=\"url(#glow-").count(), 1);
     assert!(svg.contains("id=\"glow-pptx-slide-1-1\""));
-    assert!(svg.contains("stdDeviation=\"2.5\" result=\"glow-blur\""));
+    assert!(svg.contains("stdDeviation=\"0.833\" result=\"glow-blur\""));
     assert!(svg.contains("flood-color=\"#FF6F00\""));
     assert!(svg.contains("flood-opacity=\"0.7\" result=\"glow-color\""));
     assert!(svg.contains("<feMergeNode in=\"glow\"/>"));

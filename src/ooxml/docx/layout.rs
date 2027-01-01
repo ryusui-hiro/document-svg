@@ -7,8 +7,8 @@ use super::drawing::shift_node;
 use super::equation::{Equation, Ink, Step};
 use super::model::{
     Anchor, Block, BorderKind, BorderLine, COLUMN_BREAK, Content, DocumentModel, Drawing,
-    LineRestart, LineSpacing, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Rule, Side,
-    StoryReferences, TextFlow, Wrap,
+    LineRestart, LineSpacing, OBJECT, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Rule,
+    Side, StoryReferences, TextFlow, Wrap,
 };
 use super::references::StyleTexts;
 use super::run::{Run, Stands};
@@ -347,6 +347,20 @@ impl Buffer {
         (Some(first), Some(rest))
     }
 
+    /// Leaves out the pieces that start below `limit`, and says how far the
+    /// last of the others goes past it.
+    fn keep_above(&mut self, limit: f64) -> f64 {
+        let count = self.marks.partition_point(|mark| mark.top < limit - 0.5);
+        let Some(last) = count.checked_sub(1).map(|last| self.marks[last]) else {
+            return 0.0;
+        };
+        if count < self.marks.len() {
+            self.marks.truncate(count);
+            self.nodes.truncate(last.nodes);
+        }
+        last.bottom - limit
+    }
+
     pub(super) fn shift(&mut self, x: f64, y: f64) {
         for node in &mut self.nodes {
             shift_node(node, x, y);
@@ -400,6 +414,9 @@ pub(super) struct Layout<'a> {
     column: usize,
     pub(super) column_top: f64,
     column_bottom: f64,
+    /// How many pages on the columns of this section come out even, and how
+    /// tall they are there.
+    balanced: Option<(usize, f64)>,
     /// How far down the columns so far reach.
     deepest: f64,
     /// The text area of this page, between the header and the footer.
@@ -575,6 +592,7 @@ fn lay_out(
         column: 0,
         column_top: 0.0,
         column_bottom: 0.0,
+        balanced: None,
         deepest: 0.0,
         body: (0.0, 0.0),
         cell_margin: 0.0,
@@ -655,6 +673,19 @@ fn lay_out(
     layout.add_endnotes()?;
     layout.finish_document()?;
     Ok((deduplicate(layout.warnings), layout.counts))
+}
+
+/// The first piece that does not go into this many columns of this height.
+fn past_columns(marks: &[Mark], columns: usize, height: f64) -> Option<usize> {
+    let mut column = 0;
+    let mut start = marks.first()?.top;
+    marks.iter().position(|mark| {
+        if mark.bottom - start > height + 0.01 {
+            column += 1;
+            start = mark.top;
+        }
+        column == columns
+    })
 }
 
 impl Layout<'_> {
@@ -917,6 +948,13 @@ impl Layout<'_> {
         self.column = 0;
         self.column_top = self.body.0;
         self.column_bottom = self.body.1;
+        self.balanced = self.balanced.and_then(|(pages, height)| {
+            if pages > 1 {
+                return Some((pages - 1, height));
+            }
+            self.column_bottom = (self.column_top + height + 0.1).min(self.body.1);
+            None
+        });
         self.deepest = self.body.0;
         self.y = self.body.0;
         self.used = false;
@@ -1037,7 +1075,13 @@ impl Layout<'_> {
         } else {
             notes + self.separator_room(&self.notes.footnotes).0
         };
-        self.column_bottom.min(self.body.1 - notes)
+        // What the columns were not made for stays on the page.
+        let bottom = if self.column + 1 == self.columns.len() {
+            self.body.1
+        } else {
+            self.column_bottom
+        };
+        bottom.min(self.body.1 - notes)
     }
 
     fn page_value(&self, ahead: usize) -> usize {
@@ -1273,6 +1317,7 @@ impl Layout<'_> {
         setup: &PageSetup,
         story_references: &StoryReferences,
     ) -> Result<()> {
+        self.balanced = None;
         if let Some(numbers) = setup.line_numbers
             && (numbers.restart == LineRestart::Section || self.setup.line_numbers.is_none())
         {
@@ -1819,32 +1864,39 @@ impl Layout<'_> {
         let buffer = self.capture(region, |layout| layout.blocks(blocks))?;
         self.restore_counters(counters);
         let columns = self.columns.len();
-        #[allow(clippy::cast_precision_loss)]
-        let mut low = buffer.height / columns as f64;
-        let mut high = self.bottom() - self.y;
-        let fits = |height: f64| {
-            let mut used = 1usize;
-            let mut start = 0.0;
-            for mark in &buffer.marks {
-                if mark.bottom - start > height + 0.01 {
-                    used += 1;
-                    start = mark.top;
-                }
+        // The pages that the section fills before its last one.
+        let mut room = self.bottom() - self.y;
+        let (mut pages, mut first) = (0usize, 0usize);
+        loop {
+            match past_columns(&buffer.marks[first..], columns, room) {
+                None => break,
+                // A piece taller than the page.
+                Some(0) => return Ok(()),
+                Some(passed) => first += passed,
             }
-            used <= columns
-        };
-        if !fits(high) {
-            return Ok(());
+            pages += 1;
+            room = self.body.1 - self.body.0;
         }
+        let marks = &buffer.marks[first..];
+        let (Some(start), Some(end)) = (marks.first(), marks.last()) else {
+            return Ok(());
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let mut low = (end.bottom - start.top) / columns as f64;
+        let mut high = room;
         for _ in 0..24 {
             let middle = (low + high) / 2.0;
-            if fits(middle) {
+            if past_columns(marks, columns, middle).is_none() {
                 high = middle;
             } else {
                 low = middle;
             }
         }
-        self.column_bottom = (self.column_top + high + 0.1).min(self.column_bottom);
+        if pages == 0 {
+            self.column_bottom = (self.column_top + high + 0.1).min(self.column_bottom);
+        } else {
+            self.balanced = Some((pages, high));
+        }
         Ok(())
     }
 
@@ -2393,13 +2445,17 @@ impl Layout<'_> {
             self.continued = self.settings.compatibility_mode >= 15;
         }
         let style = &paragraph.style;
-        let runs = self.numbered_runs(paragraph);
+        let mut runs = self.numbered_runs(paragraph);
         let numbers = runs.len() - paragraph.runs.len();
         // A hidden mark that stands alone counts in its list and shows
         // nothing, its number included.
         if paragraph.hidden && paragraph.runs.is_empty() && paragraph.floating.is_empty() {
             return Ok(());
         }
+        let with_picture = (numbers > 0)
+            .then(|| self.with_picture_bullet(paragraph, &mut runs[0]))
+            .flatten();
+        let paragraph = with_picture.as_ref().unwrap_or(paragraph);
         let runs = self.materialize_fields(&runs);
         let mut glyphs = self.glyphs(&runs, paragraph);
         if numbers > 0 && !style.right_to_left() {
@@ -4133,6 +4189,11 @@ impl Layout<'_> {
         let Ok(mut buffer) = buffer else {
             return;
         };
+        let cut = if place.fits_text {
+            0.0
+        } else {
+            buffer.keep_above(height - inset_top)
+        };
         let free = (height - inset_top - inset_bottom - buffer.height).max(0.0);
         let offset = match place.anchor.as_str() {
             "ctr" => free / 2.0,
@@ -4143,7 +4204,12 @@ impl Layout<'_> {
         buffer.notes.clear();
         buffer.shift(left + inset_left + start, top + inset_top + offset);
         if matrix[..4] == IDENTITY[..4] && !place.upright {
-            self.place(buffer, matrix[4], matrix[5]);
+            if cut > 2.0 {
+                let frame = [left + matrix[4], top + matrix[5], width, height];
+                self.place_clipped(buffer, (matrix[4], matrix[5]), frame);
+            } else {
+                self.place(buffer, matrix[4], matrix[5]);
+            }
         } else {
             self.place_turned(buffer, matrix, place.upright);
         }
@@ -4462,6 +4528,37 @@ impl Layout<'_> {
         std::iter::once(number)
             .chain(paragraph.runs.iter().cloned())
             .collect()
+    }
+
+    /// The paragraph with the picture that stands in place of its bullet, as
+    /// high as 0.9 of the text and on its line.
+    fn with_picture_bullet(&self, paragraph: &Paragraph, number: &mut Run) -> Option<Paragraph> {
+        let picture = self
+            .numbering
+            .picture(&paragraph.numbering_id, paragraph.numbering_level)?;
+        let suffix = self
+            .numbering
+            .level(&paragraph.numbering_id, paragraph.numbering_level)
+            .map_or("\t", |level| level.suffix);
+        let height = number.font_size * 0.9;
+        let ratio = if picture.ratio > 0.0 {
+            picture.ratio
+        } else {
+            1.0
+        };
+        number.text = format!("{OBJECT}{suffix}");
+        let mut paragraph = paragraph.clone();
+        paragraph.objects.insert(
+            0,
+            Object {
+                content: Content::Picture(picture.href.clone()),
+                width: height * ratio,
+                height,
+                effects: [0.0; 4],
+                alt_text: String::new(),
+            },
+        );
+        Some(paragraph)
     }
 
     /// Puts the page number and the numbers of notes into the text.

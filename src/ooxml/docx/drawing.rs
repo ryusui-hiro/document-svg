@@ -544,10 +544,15 @@ fn anchor(frame: &Element) -> Anchor {
         let more = effects.and_then(|extent| extent.number(side));
         (frame.number(name).unwrap_or(0.0).max(0.0) + more.unwrap_or(0.0).max(0.0)) / EMU_PER_POINT
     };
+    let wraps = ["wrapTopAndBottom", "wrapSquare", "wrapTight", "wrapThrough"]
+        .iter()
+        .any(|name| frame.child(name).is_some());
     Anchor {
         horizontal,
         vertical,
-        behind: is_on("behindDoc"),
+        // What the text goes round is never behind it, whatever the file
+        // says.
+        behind: is_on("behindDoc") && !wraps,
         level: frame.number("relativeHeight").unwrap_or(0.0) as i64,
         wrap: if frame.child("wrapTopAndBottom").is_some() {
             Wrap::TopAndBottom

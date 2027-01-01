@@ -24,6 +24,7 @@ use crate::error::{Error, Result};
 use crate::ooxml::element::Element;
 use crate::ooxml::font_metrics::is_known;
 use crate::ooxml::pptx::Theme;
+use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
 use layout::{Notes, render_document};
 use model::{Block, BorderLine, LineSpacing, TableBorders, TextFlow, border_line};
@@ -158,11 +159,24 @@ fn convert_package<R: Read + Seek>(
         .map(|xml| Styles::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
-    let numbering = package
+    let mut numbering = package
         .read_optional("word/numbering.xml")?
         .map(|xml| Numbering::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
+    if !numbering.pictures.is_empty() {
+        let part = "word/numbering.xml";
+        let relationships = package.relationships(part, max_events)?;
+        for picture in numbering.pictures.values_mut() {
+            // Without its picture the level still has a character.
+            if let Some(target) = relationships.target(&picture.relationship, part)
+                && let Some(bytes) = package.read_optional(&target)?
+                && let Ok(loaded) = picture_from_bytes(&target, bytes)
+            {
+                picture.href = loaded.href;
+            }
+        }
+    }
     let settings = package
         .read_optional("word/settings.xml")?
         .map(|xml| Settings::parse(&xml, max_events))

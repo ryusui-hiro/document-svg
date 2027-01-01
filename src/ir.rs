@@ -33,6 +33,10 @@ pub enum ImageColorEffect {
         light: String,
     },
     Grayscale,
+    /// Black below this share of light, and white above it.
+    Threshold {
+        level: f64,
+    },
     Luminance {
         brightness: f64,
         contrast: f64,

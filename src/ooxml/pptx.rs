@@ -2907,6 +2907,13 @@ fn apply_start(
                 shape.image_effects.push(ImageColorEffect::Grayscale);
             }
         }
+        "biLevel" if stack.iter().any(|item| item == "blip") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.image_effects.push(ImageColorEffect::Threshold {
+                    level: parse_i64(attribute(start, b"thresh"), 50_000) as f64 / 100_000.0,
+                });
+            }
+        }
         "lum" if stack.iter().any(|item| item == "blip") => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.image_effects.push(ImageColorEffect::Luminance {
