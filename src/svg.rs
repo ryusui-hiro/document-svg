@@ -540,7 +540,30 @@ fn write_drawingml_effect_definitions<W: Write>(
                 number(bottom - top + padding * 2.0, precision),
             )?;
             let image_input = write_image_color_effects(output, &meta.image_effects, precision)?;
-            let alpha_input = if meta.image_effects.is_empty() {
+            let image_input = if let Some(radius) = meta.soft_edge {
+                // Measured in pictures that Word exported: half is seen 0.92
+                // of the radius inside the edge.
+                let radius = radius.clamp(0.0, 512.0);
+                writeln!(
+                    output,
+                    "      <feMorphology in=\"SourceAlpha\" operator=\"erode\" radius=\"{}\" result=\"soft-body\"/>",
+                    number(radius * 0.92, precision)
+                )?;
+                writeln!(
+                    output,
+                    "      <feGaussianBlur in=\"soft-body\" stdDeviation=\"{}\" result=\"soft-alpha\"/>",
+                    number(radius / 3.0, precision)
+                )?;
+                writeln!(
+                    output,
+                    "      <feComposite in=\"{}\" in2=\"soft-alpha\" operator=\"in\" result=\"soft-edged\"/>",
+                    image_input
+                )?;
+                "soft-edged".to_owned()
+            } else {
+                image_input
+            };
+            let alpha_input = if meta.image_effects.is_empty() && meta.soft_edge.is_none() {
                 "SourceAlpha"
             } else {
                 image_input.as_str()
@@ -572,11 +595,17 @@ fn write_drawingml_effect_definitions<W: Write>(
                 )?;
             }
             if let Some(glow) = &meta.glow {
+                // Office fills half of the radius and lets the rest fade.
                 writeln!(
                     output,
-                    "      <feGaussianBlur in=\"{}\" stdDeviation=\"{}\" result=\"glow-blur\"/>",
+                    "      <feMorphology in=\"{}\" operator=\"dilate\" radius=\"{}\" result=\"glow-body\"/>",
                     alpha_input,
                     number(glow_radius / 2.0, precision)
+                )?;
+                writeln!(
+                    output,
+                    "      <feGaussianBlur in=\"glow-body\" stdDeviation=\"{}\" result=\"glow-blur\"/>",
+                    number(glow_radius / 6.0, precision)
                 )?;
                 writeln!(
                     output,
@@ -652,22 +681,44 @@ fn write_image_color_effects<W: Write>(
                     input, result
                 )?;
             }
+            ImageColorEffect::Threshold { level } => {
+                let gray = format!("{result}-gray");
+                writeln!(
+                    output,
+                    "      <feColorMatrix in=\"{}\" type=\"matrix\" values=\"0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0\" result=\"{}\"/>",
+                    input, gray
+                )?;
+                let intercept = number(0.5 - 255.0 * level.clamp(0.0, 1.0), precision);
+                let channel = |name| {
+                    format!(
+                        "<feFunc{name} type=\"linear\" slope=\"255\" intercept=\"{intercept}\"/>"
+                    )
+                };
+                writeln!(
+                    output,
+                    "      <feComponentTransfer in=\"{}\" result=\"{}\">{}{}{}</feComponentTransfer>",
+                    gray,
+                    result,
+                    channel("R"),
+                    channel("G"),
+                    channel("B")
+                )?;
+            }
             ImageColorEffect::Luminance {
                 brightness,
                 contrast,
             } => {
-                let contrast = contrast.clamp(-0.999, 0.999);
-                let (contrast_slope, contrast_intercept) = if contrast >= 0.0 {
-                    let slope = 1.0 / (1.0 - contrast);
-                    (slope, 0.5 - slope * 0.5)
-                } else {
-                    let slope = 1.0 + contrast;
-                    (slope, 0.5 - slope * 0.5)
-                };
+                // Read off pictures that Office exported with -70%, 0 and
+                // 30% contrast. At 100% only black and white are left.
+                let contrast = contrast.clamp(-1.0, 0.999);
                 let brightness = brightness.clamp(-1.0, 1.0);
-                let brightness_slope = 1.0 - brightness.abs();
-                let slope = contrast_slope * brightness_slope;
-                let intercept = contrast_intercept * brightness_slope + brightness.max(0.0);
+                let (slope, lift) = if contrast > 0.0 {
+                    let slope = (1.0 + contrast) / (1.0 - contrast.powi(4));
+                    (slope, slope)
+                } else {
+                    (1.0 + contrast, 1.0 + contrast / 2.0)
+                };
+                let intercept = 0.5 - slope * 0.5 + brightness * lift;
                 writeln!(
                     output,
                     "      <feComponentTransfer in=\"{}\" result=\"{}\"><feFuncR type=\"linear\" slope=\"{}\" intercept=\"{}\"/><feFuncG type=\"linear\" slope=\"{}\" intercept=\"{}\"/><feFuncB type=\"linear\" slope=\"{}\" intercept=\"{}\"/></feComponentTransfer>",
@@ -751,6 +802,13 @@ fn drawingml_filter_prefix(meta: &crate::ir::SourceMeta) -> Option<&'static str>
     let shadow = meta.outer_shadow.is_some();
     let glow = meta.glow.is_some();
     let image = !meta.image_effects.is_empty();
+    if meta.soft_edge.is_some() {
+        return Some(if shadow || glow || image {
+            "drawingml-effects"
+        } else {
+            "soft-edge"
+        });
+    }
     match (shadow, glow, image) {
         (false, false, false) => None,
         (true, false, false) => Some("outer-shadow"),

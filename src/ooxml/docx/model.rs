@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
+use super::background::Background;
 use super::equation::Equation;
 use super::run::Run;
 use super::styles::{ParagraphStyle, Shading, TableStyle, apply_cell_margin};
@@ -67,6 +68,9 @@ pub(super) struct PageSetup {
     /// `w:offsetFrom="page"`: that distance is from the edge of the page,
     /// not from the text.
     pub(super) borders_from_page: bool,
+    /// `<w:vAlign>`: where the text stands on a page that it does not fill,
+    /// from 0 for the top to 1 for the bottom.
+    pub(super) vertical_align: f64,
     /// `<w:pgNumType>`: the number of the section's first page, and the form
     /// of the numbers.
     pub(super) number_start: Option<usize>,
@@ -222,6 +226,7 @@ impl Default for PageSetup {
             mirrored: false,
             borders: Default::default(),
             borders_from_page: false,
+            vertical_align: 0.0,
             number_start: None,
             number_format: None,
             line_numbers: None,
@@ -298,6 +303,9 @@ pub(super) struct Paragraph {
     /// Whether the paragraph above, and the one below, share this one's
     /// shading and borders, which then run on without a gap.
     pub(super) joined: (bool, bool),
+    /// The line to the joined paragraph above, which is that one's, with the
+    /// space below it, and the space above the line to the one below.
+    pub(super) between: (Option<(BorderLine, f64)>, f64),
     /// The formatting of the paragraph mark, which an empty line is as tall
     /// as.
     pub(super) mark: Run,
@@ -427,6 +435,8 @@ pub(super) const RULE_WIDTH: f64 = 1e7;
 /// stand among `nodes`.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Drawing {
+    /// It is a picture, not a shape.
+    pub(super) is_picture: bool,
     pub(super) nodes: Vec<Node>,
     pub(super) clips: Vec<ClipPath>,
     pub(super) masks: Vec<MaskDefinition>,
@@ -1015,6 +1025,7 @@ pub(super) struct DocumentModel {
     pub(super) line_number: Run,
     /// Some field shows how many pages there are.
     pub(super) counts_pages: bool,
+    pub(super) background: Option<Background>,
     pub(super) warnings: Vec<String>,
 }
 

@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use super::layout::{Buffer, Counters, Kind, Layout, NARROWEST_GAP, Region, rectangle};
+use super::layout::{
+    Buffer, Counters, Kind, Layout, NARROWEST_GAP, Region, bound_effects, rectangle,
+};
 use super::model::{
     Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
     VerticalMerge, Wrap,
@@ -199,7 +201,7 @@ impl Layout<'_> {
         let buffer = self.capture(region, |layout| layout.table_rows(table, widths, Some(0.0)))?;
         let height = buffer.height;
         let setup = self.setup.clone();
-        let (mut x, mut y) = self.float_place(anchor, (width, height), &setup, self.y);
+        let (mut x, mut y) = self.float_place(anchor, (width, height), [0.0; 4], &setup, self.y);
         if self.reaches_out(table) && !table.framed && anchor.horizontal.align.is_none() {
             x -= table_margins(table)[1];
         }
@@ -272,7 +274,10 @@ impl Layout<'_> {
         if anchor.wrap != Wrap::TopAndBottom {
             self.keeps_away(left, right);
         }
-        self.tell_text_before(&anchor.vertical);
+        self.tell_text_before(
+            &anchor.vertical,
+            std::ptr::from_ref(&anchor.vertical) as usize,
+        );
         Ok(true)
     }
 
@@ -1052,8 +1057,9 @@ impl Layout<'_> {
                 CellAlign::Bottom => free,
             };
             let place_at = (x + left, y + top + offset);
+            let mut text = text;
+            bound_effects(&mut text.clips, [-left, -top - offset, place.width, height]);
             if flow == TextFlow::HorizontalTurnedEastAsian {
-                let mut text = text;
                 text.shift(place_at.0, place_at.1);
                 self.place_turned(text, IDENTITY, true);
             } else if exact && text.height + top > height + 0.5 {

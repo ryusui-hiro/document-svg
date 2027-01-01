@@ -1198,6 +1198,11 @@ fn handle_start(
         "grayscl" if stack.iter().any(|item| item == "blip") => {
             object.image_effects.push(ImageColorEffect::Grayscale);
         }
+        "biLevel" if stack.iter().any(|item| item == "blip") => {
+            object.image_effects.push(ImageColorEffect::Threshold {
+                level: parse_f64(attribute(start, b"thresh"), 50_000.0) / 100_000.0,
+            });
+        }
         "lum" if stack.iter().any(|item| item == "blip") => {
             let share =
                 |key: &[u8]| (parse_f64(attribute(start, key), 0.0) / 100_000.0).clamp(-1.0, 1.0);

@@ -8,6 +8,7 @@ use quick_xml::events::Event;
 
 use super::model::{Side, Wrap};
 use super::run::{Fonts, Look, Stands};
+use super::text_effects::is_effect;
 use super::{
     BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow, border_line,
     in_paragraph_mark, toggle_value, underline_value,
@@ -433,9 +434,13 @@ impl ParagraphStyle {
         }
     }
 
+    /// Whether one box stands around both. Their shading and the line between
+    /// them may differ.
     pub(super) fn same_decoration(&self, other: &Self) -> bool {
-        self.shading == other.shading
-            && self.borders == other.borders
+        let boxed = self.borders.sides()[..4].iter().any(Option::is_some);
+        (boxed || self.shading == other.shading)
+            && self.borders.lines == other.borders.lines
+            && self.borders.space[..4] == other.borders.space[..4]
             && self.frame == other.frame
             && {
                 let (one, two) = (self.decorated_indents(), other.decorated_indents());
@@ -1009,6 +1014,18 @@ pub(super) struct Numbering {
     /// `<w:pStyle>` of a level: the level a style's `<w:numPr>` stands for
     /// when it names none.
     style_levels: HashMap<(String, String), usize>,
+    /// `<w:numPicBullet>`, by its number.
+    pub(super) pictures: HashMap<String, PictureBullet>,
+}
+
+/// A picture that stands before the paragraphs of a list.
+#[derive(Clone, Debug, Default)]
+pub(super) struct PictureBullet {
+    pub(super) relationship: String,
+    /// Its width over its height.
+    pub(super) ratio: f64,
+    /// Once it is read.
+    pub(super) href: String,
 }
 
 /// Where each list stands while a document is laid out.
@@ -1043,6 +1060,8 @@ pub(super) struct NumberLevel {
     /// `<w:lvlJc>`: how much of the number stands left of the indent, from 0
     /// to 1.
     pub(super) back: f64,
+    /// `<w:lvlPicBulletId>`.
+    picture: Option<String>,
 }
 
 impl Default for NumberLevel {
@@ -1058,11 +1077,52 @@ impl Default for NumberLevel {
             text_style: ParagraphStyle::default(),
             suffix: "\t",
             back: 0.0,
+            picture: None,
+        }
+    }
+}
+
+impl PictureBullet {
+    fn read(&mut self, start: &quick_xml::events::BytesStart<'_>) {
+        let id = match local_name(start.name().as_ref()) {
+            b"imagedata" => attribute(start, b"id"),
+            b"blip" => attribute(start, b"embed"),
+            b"shape" => {
+                let style = attribute(start, b"style").unwrap_or_default();
+                let length = |name: &str| {
+                    style.split(';').find_map(|part| {
+                        let (key, value) = part.split_once(':')?;
+                        let value = value.trim().strip_suffix("pt")?;
+                        (key.trim() == name).then(|| value.parse::<f64>().ok())?
+                    })
+                };
+                if let (Some(width), Some(height)) = (length("width"), length("height"))
+                    && width > 0.0
+                    && height > 0.0
+                {
+                    self.ratio = (width / height).clamp(0.05, 20.0);
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(id) = id
+            && self.relationship.is_empty()
+        {
+            self.relationship = id;
         }
     }
 }
 
 impl Numbering {
+    /// The picture that stands before a paragraph at this level.
+    pub(super) fn picture(&self, number_id: &str, level: usize) -> Option<&PictureBullet> {
+        let id = self.level(number_id, level)?.picture.as_ref()?;
+        self.pictures
+            .get(id)
+            .filter(|picture| !picture.href.is_empty())
+    }
+
     pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut reader = Reader::from_reader(xml);
         reader.config_mut().trim_text(true);
@@ -1077,6 +1137,7 @@ impl Numbering {
         let mut linked = HashMap::<String, String>::new();
         let mut styled = HashMap::<String, String>::new();
         let mut in_run_properties = false;
+        let mut picture = None::<(String, PictureBullet)>;
         let mut events = 0usize;
         loop {
             events += 1;
@@ -1097,8 +1158,20 @@ impl Numbering {
                             &mut level.text_style,
                         );
                     }
+                    if let Some((_, picture)) = picture.as_mut() {
+                        picture.read(&start);
+                    }
                     match local_name(start.name().as_ref()) {
                         b"rPr" => in_run_properties = true,
+                        b"numPicBullet" => {
+                            picture = attribute(&start, b"numPicBulletId")
+                                .map(|id| (id, PictureBullet::default()));
+                        }
+                        b"lvlPicBulletId" => {
+                            if let Some((_, level)) = level.as_mut() {
+                                level.picture = attribute(&start, b"val");
+                            }
+                        }
                         b"abstractNum" => abstract_id = attribute(&start, b"abstractNumId"),
                         b"lvl" => {
                             level = Some((
@@ -1205,6 +1278,7 @@ impl Numbering {
                 }
                 Event::End(end) => match local_name(end.name().as_ref()) {
                     b"rPr" => in_run_properties = false,
+                    b"numPicBullet" => result.pictures.extend(picture.take()),
                     b"lvl" => {
                         if let Some((index, level)) = level.take() {
                             if let Some(id) = &abstract_id {
@@ -1545,6 +1619,13 @@ pub(super) fn apply_style_property(
 ) {
     if stack.last().is_some_and(|item| item == "rPr") {
         apply_text_property(start, name, stack, style);
+        return;
+    }
+    // What is inside of `<w14:textOutline>` and the others.
+    if stack.iter().any(|item| item == "rPr") && is_effect(start) {
+        if !in_paragraph_mark(stack) {
+            style.look.effects.apply(start, name);
+        }
         return;
     }
     match name {

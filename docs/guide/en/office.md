@@ -142,6 +142,8 @@ The table compares pages with the PDFs that Word, Excel and PowerPoint exported 
 
 EMF and WMF pictures, such as a chart pasted from another program, are drawn from the same instructions that Office follows, EMF+ included. A hatched EMF+ brush comes out in the mean of its two colours, and instructions that turn round the colours under them are left out.
 
+Pictures and letters of Word documents have the effects of Word: soft edges, reflections, glows, double lines, outlined and embossed text, and WordArt stretched over its box. WordArt along a curve is drawn straight, a shadow laid down in perspective is drawn upright, and fonts embedded in a document are not used. Comments in the margin are drawn as notes at the foot of the page. A page background is drawn only where the document shows it in Word.
+
 What to do when it matters:
 
 - **The page must be the same as in Office:** export a PDF from Office and convert that. The file then says where every letter stands.

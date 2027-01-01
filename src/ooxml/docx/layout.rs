@@ -1,14 +1,15 @@
 //! Lays a Word document out on pages.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
-use super::drawing::shift_node;
+use super::background::Background;
+use super::drawing::{shift_masks, shift_node};
 use super::equation::{Equation, Ink, Step};
 use super::model::{
     Anchor, Block, BorderKind, BorderLine, COLUMN_BREAK, Content, DocumentModel, Drawing,
-    LineRestart, LineSpacing, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Rule, Side,
-    StoryReferences, TextFlow, Wrap,
+    LineRestart, LineSpacing, OBJECT, Object, PAGE_BREAK, PageSetup, Paragraph, Position, Rule,
+    Side, StoryReferences, TextFlow, Wrap,
 };
 use super::references::StyleTexts;
 use super::run::{Run, Stands};
@@ -239,7 +240,7 @@ impl Exclusion {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Buffer {
     nodes: Vec<Node>,
-    clips: Vec<ClipPath>,
+    pub(super) clips: Vec<ClipPath>,
     masks: Vec<MaskDefinition>,
     patterns: Vec<TilingPatternDefinition>,
     /// The lines and other pieces between which it may be split.
@@ -347,6 +348,21 @@ impl Buffer {
         (Some(first), Some(rest))
     }
 
+    /// Takes out the pieces that start below `limit`, and says how far the
+    /// last of the others goes past it.
+    fn keep_above(&mut self, limit: f64) -> (f64, Vec<Node>) {
+        let count = self.marks.partition_point(|mark| mark.top < limit - 0.5);
+        let Some(last) = count.checked_sub(1).map(|last| self.marks[last]) else {
+            return (0.0, Vec::new());
+        };
+        let mut below = Vec::new();
+        if count < self.marks.len() {
+            self.marks.truncate(count);
+            below = self.nodes.split_off(last.nodes.min(self.nodes.len()));
+        }
+        (last.bottom - limit, below)
+    }
+
     pub(super) fn shift(&mut self, x: f64, y: f64) {
         for node in &mut self.nodes {
             shift_node(node, x, y);
@@ -354,6 +370,7 @@ impl Buffer {
         for clip in &mut self.clips {
             clip.transform = compose([1.0, 0.0, 0.0, 1.0, x, y], clip.transform);
         }
+        shift_masks(&mut self.masks, x, y);
     }
 }
 
@@ -400,6 +417,9 @@ pub(super) struct Layout<'a> {
     column: usize,
     pub(super) column_top: f64,
     column_bottom: f64,
+    /// How many pages on the columns of this section come out even, and how
+    /// tall they are there.
+    balanced: Option<(usize, f64)>,
     /// How far down the columns so far reach.
     deepest: f64,
     /// The text area of this page, between the header and the footer.
@@ -417,6 +437,11 @@ pub(super) struct Layout<'a> {
     /// How many nodes the header and the footer have. All of the body stands
     /// in front of them.
     story_nodes: usize,
+    /// The line that is being set is as tall as it says, whatever is in it.
+    exact_line: bool,
+    background: Option<&'a Background>,
+    /// Objects of this page that are placed on it, not by the text.
+    on_page: HashSet<String>,
     /// How many clips, masks and patterns they have.
     story_parts: [usize; 3],
     /// Something of the body is on the page.
@@ -490,6 +515,13 @@ struct PageCounts {
     /// The room that objects at fixed places of a page take from text before
     /// the paragraph that they hang on.
     ahead: Vec<(usize, Exclusion)>,
+    /// The objects that do so, by where they are in memory.
+    ahead_of: Vec<usize>,
+    /// Those that would push the paragraph that they hang on off their page:
+    /// both stand on the next one.
+    pushed: HashSet<usize>,
+    /// The page that each object at a fixed place is on, in their order.
+    stands: Vec<(usize, usize)>,
 }
 
 /// Takes the pages of a document that is laid out to count them.
@@ -517,22 +549,70 @@ pub(super) fn render_document(
     // that stands at a fixed place of the page. Once the text has made room,
     // the paragraph can stand on another page, and so on.
     let tries = if document.blocks.iter().any(Block::holds_fixed) {
-        4
+        6
     } else {
         usize::from(document.counts_pages)
     };
-    for turn in 1..=tries {
+    let mut left = tries;
+    for _ in 0..3 * tries {
         // What cannot be laid out fails once more below, with its pages.
-        let Ok((_, found)) = render(known.clone(), &mut NoPages) else {
+        let Ok((_, mut found)) = render(known.clone(), &mut NoPages) else {
             break;
         };
+        let page_of = |counts: &PageCounts, object: usize| {
+            let at = counts.ahead_of.iter().position(|other| *other == object)?;
+            Some(counts.ahead.get(at)?.0)
+        };
+        let stands = |object: usize| {
+            let (_, page) = found.stands.iter().find(|(other, _)| *other == object)?;
+            Some(*page)
+        };
+        // The objects come onto a page one after the other, and the last one
+        // is what pushed the text on.
+        let crowded = known.ahead_of.iter().find_map(|object| {
+            let before = page_of(&known, *object)?;
+            (!known.pushed.contains(object) && stands(*object)? > before).then_some(before)
+        });
+        let pushed = crowded.and_then(|page| {
+            known.ahead_of.iter().copied().rfind(|object| {
+                page_of(&known, *object) == Some(page) && !known.pushed.contains(object)
+            })
+        });
         let settled = found.ahead == known.ahead;
+        found.pushed.clone_from(&known.pushed);
         known = found;
+        if let Some(pushed) = pushed {
+            // What comes after it has to find its page again.
+            let order = |object: usize| known.stands.iter().position(|(other, _)| *other == object);
+            let at = order(pushed);
+            let later = known
+                .pushed
+                .iter()
+                .copied()
+                .filter(|object| order(*object) > at)
+                .collect::<Vec<_>>();
+            for object in later {
+                known.pushed.remove(&object);
+            }
+            known.pushed.insert(pushed);
+            let keeps = known
+                .ahead_of
+                .iter()
+                .map(|object| *object != pushed)
+                .collect::<Vec<_>>();
+            let mut keep = keeps.iter().copied();
+            known.ahead.retain(|_| keep.next().unwrap_or(true));
+            known.ahead_of.retain(|object| *object != pushed);
+            continue;
+        }
         if settled {
             break;
         }
-        if turn == tries {
+        left -= 1;
+        if left == 0 {
             known.ahead.clear();
+            known.ahead_of.clear();
+            break;
         }
     }
     render(known, sink).map(|(warnings, _)| warnings)
@@ -575,6 +655,7 @@ fn lay_out(
         column: 0,
         column_top: 0.0,
         column_bottom: 0.0,
+        balanced: None,
         deepest: 0.0,
         body: (0.0, 0.0),
         cell_margin: 0.0,
@@ -583,6 +664,9 @@ fn lay_out(
         continued: false,
         layers: HashMap::new(),
         story_nodes: 0,
+        on_page: HashSet::new(),
+        exact_line: false,
+        background: document.background.as_ref(),
         story_parts: [0; 3],
         used: false,
         style_texts: StyleTexts::new(document.referenced_styles.clone()),
@@ -657,6 +741,43 @@ fn lay_out(
     Ok((deduplicate(layout.warnings), layout.counts))
 }
 
+/// The first piece that does not go into this many columns of this height.
+/// The first column starts at `start`. Pieces that stay together do not go
+/// into columns that are not as high as they are, unless it is `loose`.
+fn past_columns(
+    marks: &[Mark],
+    columns: usize,
+    height: f64,
+    (start, loose): (f64, bool),
+) -> Option<usize> {
+    let (mut column, mut first, mut start) = (0, 0, start);
+    let mut at = 0;
+    while let Some(mark) = marks.get(at) {
+        if mark.bottom - start > height + 0.01 {
+            // The pieces that stay together go on together, unless they fill
+            // a column.
+            let held = (first + 1..=at).rev().find(|at| !marks[at - 1].keeps);
+            if held.is_none() && at > first && !loose {
+                return Some(at);
+            }
+            first = held.unwrap_or(at);
+            start = marks[first].top;
+            column += 1;
+            if column == columns {
+                return Some(first);
+            }
+            // One that is taller than a column stands in one all the same.
+            at = first.max(at);
+            if marks[at].bottom - start > height + 0.01 && at == first {
+                at += 1;
+            }
+            continue;
+        }
+        at += 1;
+    }
+    None
+}
+
 impl Layout<'_> {
     pub(super) fn warn_once(&mut self, warning: String) {
         if !self.warnings.contains(&warning) {
@@ -698,12 +819,12 @@ impl Layout<'_> {
         }
     }
 
-    /// Keeps the lines of a paragraph in a note or a table cell together, from
+    /// Keeps the lines of a paragraph that is laid out apart together, from
     /// the mark `from` on. Word 2010 and earlier split those in a cell anywhere
     /// when a page ends in its row.
     fn hold_lines(&mut self, from: usize, style: &ParagraphStyle) {
-        let in_note = matches!(self.region.kind, Kind::Note(_));
-        if self.settings.compatibility_mode < 15 && !in_note {
+        let in_cell = matches!(self.region.kind, Kind::Cell { .. });
+        if self.settings.compatibility_mode < 15 && in_cell {
             return;
         }
         let Some(marks) = self.marks.as_mut().map(|marks| &mut marks[from..]) else {
@@ -802,6 +923,11 @@ impl Layout<'_> {
         }
         for clip in &mut buffer.clips {
             clip.transform = compose(matrix, clip.transform);
+        }
+        for node in buffer.masks.iter_mut().flat_map(|mask| &mut mask.nodes) {
+            if let Node::Path { transform, .. } = node {
+                *transform = compose(matrix, *transform);
+            }
         }
         self.page.clips.append(&mut buffer.clips);
         self.page.masks.append(&mut buffer.masks);
@@ -917,6 +1043,13 @@ impl Layout<'_> {
         self.column = 0;
         self.column_top = self.body.0;
         self.column_bottom = self.body.1;
+        self.balanced = self.balanced.and_then(|(pages, height)| {
+            if pages > 1 {
+                return Some((pages - 1, height));
+            }
+            self.column_bottom = (self.column_top + height + 0.1).min(self.body.1);
+            None
+        });
         self.deepest = self.body.0;
         self.y = self.body.0;
         self.used = false;
@@ -1037,7 +1170,13 @@ impl Layout<'_> {
         } else {
             notes + self.separator_room(&self.notes.footnotes).0
         };
-        self.column_bottom.min(self.body.1 - notes)
+        // What the columns were not made for stays on the page.
+        let bottom = if self.column + 1 == self.columns.len() {
+            self.body.1
+        } else {
+            self.column_bottom
+        };
+        bottom.min(self.body.1 - notes)
     }
 
     fn page_value(&self, ahead: usize) -> usize {
@@ -1273,6 +1412,7 @@ impl Layout<'_> {
         setup: &PageSetup,
         story_references: &StoryReferences,
     ) -> Result<()> {
+        self.balanced = None;
         if let Some(numbers) = setup.line_numbers
             && (numbers.restart == LineRestart::Section || self.setup.line_numbers.is_none())
         {
@@ -1379,6 +1519,7 @@ impl Layout<'_> {
         self.count_page();
         self.refresh_stories()?;
         self.column_separators();
+        self.align_page();
         self.add_page_notes();
         self.turn_page();
         if !self.layers.is_empty() {
@@ -1396,6 +1537,9 @@ impl Layout<'_> {
         self.add_page_borders();
         self.settle_horizontal_in_vertical();
         self.warn_of_fonts();
+        if let Some(background) = self.background {
+            background.draw(&mut self.page);
+        }
         self.page.warnings.clone_from(&self.warnings);
         let next_number = self.page.number + 1;
         let finished = std::mem::replace(
@@ -1408,12 +1552,38 @@ impl Layout<'_> {
             ),
         );
         self.upright.clear();
+        self.on_page.clear();
         self.sink.consume(finished)?;
         self.pages_emitted += 1;
         if create_next {
             self.start_page()?;
         }
         Ok(())
+    }
+
+    /// Moves the text of a page that it does not fill to the middle or the
+    /// foot, `<w:vAlign>`, and leaves what has its place on the page.
+    fn align_page(&mut self) {
+        let share = self.physical.vertical_align;
+        if share == 0.0 || self.physical.vertical() {
+            return;
+        }
+        let free = (self.bottom().min(self.body.1) - self.deepest.max(self.y)) * share;
+        if free < 0.01 {
+            return;
+        }
+        let start = self.story_nodes.min(self.page.nodes.len());
+        for node in &mut self.page.nodes[start..] {
+            if !self.on_page.contains(node_id(node)) {
+                shift_node(node, 0.0, free);
+            }
+        }
+        let clips = self.story_parts[0].min(self.page.clips.len());
+        for clip in &mut self.page.clips[clips..] {
+            clip.transform = compose([1.0, 0.0, 0.0, 1.0, 0.0, free], clip.transform);
+        }
+        let masks = self.story_parts[1].min(self.page.masks.len());
+        shift_masks(&mut self.page.masks[masks..], 0.0, free);
     }
 
     /// Names the fonts of the page whose widths are not known, as the lines
@@ -1819,32 +1989,46 @@ impl Layout<'_> {
         let buffer = self.capture(region, |layout| layout.blocks(blocks))?;
         self.restore_counters(counters);
         let columns = self.columns.len();
-        #[allow(clippy::cast_precision_loss)]
-        let mut low = buffer.height / columns as f64;
-        let mut high = self.bottom() - self.y;
-        let fits = |height: f64| {
-            let mut used = 1usize;
-            let mut start = 0.0;
-            for mark in &buffer.marks {
-                if mark.bottom - start > height + 0.01 {
-                    used += 1;
-                    start = mark.top;
-                }
+        // The pages that the section fills before its last one.
+        let mut room = self.bottom() - self.y;
+        let (mut pages, mut first) = (0usize, 0usize);
+        loop {
+            let marks = &buffer.marks[first..];
+            // The space before the first paragraph of the section counts.
+            let start = match marks.first() {
+                Some(mark) if first > 0 => mark.top,
+                _ => 0.0,
+            };
+            match past_columns(marks, columns, room, (start, true)) {
+                None => break,
+                // A piece taller than the page.
+                Some(0) => return Ok(()),
+                Some(passed) => first += passed,
             }
-            used <= columns
-        };
-        if !fits(high) {
-            return Ok(());
+            pages += 1;
+            room = self.body.1 - self.body.0;
         }
+        let marks = &buffer.marks[first..];
+        let (Some(start), Some(end)) = (marks.first(), marks.last()) else {
+            return Ok(());
+        };
+        let start = if first > 0 { start.top } else { 0.0 };
+        #[allow(clippy::cast_precision_loss)]
+        let mut low = (end.bottom - start) / columns as f64;
+        let mut high = room;
         for _ in 0..24 {
             let middle = (low + high) / 2.0;
-            if fits(middle) {
+            if past_columns(marks, columns, middle, (start, false)).is_none() {
                 high = middle;
             } else {
                 low = middle;
             }
         }
-        self.column_bottom = (self.column_top + high + 0.1).min(self.column_bottom);
+        if pages == 0 {
+            self.column_bottom = (self.column_top + high + 0.1).min(self.column_bottom);
+        } else {
+            self.balanced = Some((pages, high));
+        }
         Ok(())
     }
 
@@ -2393,13 +2577,17 @@ impl Layout<'_> {
             self.continued = self.settings.compatibility_mode >= 15;
         }
         let style = &paragraph.style;
-        let runs = self.numbered_runs(paragraph);
+        let mut runs = self.numbered_runs(paragraph);
         let numbers = runs.len() - paragraph.runs.len();
         // A hidden mark that stands alone counts in its list and shows
         // nothing, its number included.
         if paragraph.hidden && paragraph.runs.is_empty() && paragraph.floating.is_empty() {
             return Ok(());
         }
+        let with_picture = (numbers > 0)
+            .then(|| self.with_picture_bullet(paragraph, &mut runs[0]))
+            .flatten();
+        let paragraph = with_picture.as_ref().unwrap_or(paragraph);
         let runs = self.materialize_fields(&runs);
         let mut glyphs = self.glyphs(&runs, paragraph);
         if numbers > 0 && !style.right_to_left() {
@@ -2443,12 +2631,11 @@ impl Layout<'_> {
         };
         // The mark of a section break takes no line of its own, unless it
         // is all there is of a section that the next one goes on below.
-        if blank
-            && (paragraph.hidden || (paragraph.ends_section && !self.goes_on))
-            && paragraph.floating.is_empty()
-        {
+        let no_line = blank && paragraph.ends_section && !self.goes_on;
+        if blank && (paragraph.hidden || no_line) && paragraph.floating.is_empty() {
             return Ok(());
         }
+        let first_height = if no_line { 0.0 } else { first_height };
         // An empty paragraph at the very end does not make a page of its own.
         let carried = !(blank && last && paragraph.floating.is_empty());
         if self.region.breaks
@@ -2467,21 +2654,31 @@ impl Layout<'_> {
         // An object that is aligned with the paragraph takes it along to the
         // next page where it does not fit on this one.
         let aligned = |(anchor, object): &(Anchor, Object)| {
-            anchor.vertical.align.is_some()
-                && matches!(anchor.vertical.relative.as_str(), "paragraph" | "line")
+            matches!(anchor.vertical.relative.as_str(), "paragraph" | "line")
                 && anchor.wrap != Wrap::None
-                && self.y + before + object.height > self.body.1
+                && self.y + anchor.vertical.offset + object.height > self.body.1 + 0.05
                 && object.height <= self.body.1 - self.body.0
         };
-        if self.region.breaks && !self.at_page_top() && paragraph.floating.iter().any(aligned) {
+        let pushed = |(anchor, _): &(Anchor, Object)| {
+            !self.totals.pushed.is_empty()
+                && self
+                    .totals
+                    .pushed
+                    .contains(&(std::ptr::from_ref(&anchor.vertical) as usize))
+        };
+        if self.region.breaks
+            && !self.at_page_top()
+            && paragraph
+                .floating
+                .iter()
+                .any(|floating| aligned(floating) || pushed(floating))
+        {
             self.next_column()?;
             self.continued = false;
             before = 0.0;
         }
+        // What hangs on the paragraph counts from above the space before it.
         let paragraph_top = self.y;
-        self.y += before;
-        // Its own floating objects do not push a paragraph down as a whole.
-        let others = self.exclusions.len();
         for (anchor, object) in paragraph
             .floating
             .iter()
@@ -2496,6 +2693,10 @@ impl Layout<'_> {
         {
             self.floating_object(anchor, object)?;
         }
+        if no_line {
+            return Ok(());
+        }
+        self.y += before;
         if !self.exclusions.is_empty() && first_height > 0.0 {
             // A paragraph of one line stands above a table or an object
             // without text beside it only with the space after it, and any starts below
@@ -2507,7 +2708,6 @@ impl Layout<'_> {
                 .space_after
                 .filter(|_| single && self.exclusions.iter().any(band))
                 .unwrap_or(0.0);
-            let own = self.exclusions.split_off(others.min(self.exclusions.len()));
             let free = self
                 .free_spans(
                     self.y,
@@ -2517,7 +2717,6 @@ impl Layout<'_> {
                     0.0,
                 )
                 .0;
-            self.exclusions.extend(own);
             if free > self.y + 0.01 {
                 self.y = free + before;
             }
@@ -2525,8 +2724,11 @@ impl Layout<'_> {
         let mut band = Band {
             style,
             joined: paragraph.joined,
+            between: &paragraph.between,
             first: true,
             node: self.page.nodes.len(),
+            clip: self.page.clips.len(),
+            above: paragraph_top,
             top: if paragraph.joined.0 {
                 paragraph_top
             } else {
@@ -2583,7 +2785,14 @@ impl Layout<'_> {
         }
         self.y += style.space_after.unwrap_or(0.0);
         if self.region.breaks && self.y > self.bottom() {
-            self.y = self.bottom().max(text_end);
+            // The space after the last paragraph of balanced columns stands
+            // above the next section.
+            let foot = if self.column_bottom < self.body.1 {
+                self.y.min(self.body.1)
+            } else {
+                self.bottom()
+            };
+            self.y = foot.max(text_end);
         }
         let end = if band.joined.1 { self.y } else { text_end };
         self.decorate(&band, end, true);
@@ -2864,6 +3073,7 @@ impl Layout<'_> {
     /// Draws one line.
     fn place_text(&mut self, paragraph: &Paragraph, glyphs: &Glyphs, planned: &Planned) {
         let style = &paragraph.style;
+        self.exact_line = matches!(style.line_spacing, Some(LineSpacing::Exact(_)));
         let runs = glyphs.runs(&planned.line);
         let (left, width) = planned.span;
         let first_indent = if planned.line.first {
@@ -3053,6 +3263,14 @@ impl Layout<'_> {
             }
             self.run_grounds(&segment, top, height);
             self.emphasis_marks(&segment, &id_prefix, &meta, y);
+            if segment
+                .runs
+                .iter()
+                .any(|run| run.look.effects.drawn.is_some())
+            {
+                self.push_drawn_text(&segment, &id_prefix, &meta, y);
+                continue;
+            }
             let (x, anchor, runs) = text_runs(&segment);
             let id = self.next_id();
             self.push(Node::Text {
@@ -3067,6 +3285,110 @@ impl Layout<'_> {
                 clip_id: None,
                 meta: meta.clone(),
             });
+        }
+    }
+
+    /// Text that has effects, each piece with the same ones by itself.
+    fn push_drawn_text(
+        &mut self,
+        segment: &LineSegment,
+        id_prefix: &str,
+        meta: &SourceMeta,
+        y: f64,
+    ) {
+        let mut x = super::text::left_edge(segment);
+        for runs in segment
+            .runs
+            .chunk_by(|a, b| a.look.effects.drawn == b.look.effects.drawn)
+        {
+            let width = runs.iter().map(run_width).sum::<f64>();
+            let (left, _, mut text) = text_runs(&LineSegment {
+                x,
+                anchor: TextAnchor::Start,
+                runs: runs.to_vec(),
+                leader: None,
+            });
+            x += width;
+            let (mut stroke, mut copies) = (Stroke::default(), Vec::new());
+            let mut meta = meta.clone();
+            if let Some(drawn) = runs.first().and_then(|run| run.look.effects.drawn.clone()) {
+                let size = runs.iter().map(|run| run.font_size).fold(0.0, f64::max);
+                let place = [left, y - size * 0.9, width, size * 1.15];
+                if let Some(color) = drawn.color() {
+                    for run in &mut text {
+                        run.fill = color.clone();
+                    }
+                }
+                let own = text.first().map_or(Paint::None, |run| run.fill.clone());
+                stroke = drawn.stroke(&own);
+                copies = drawn
+                    .copies
+                    .iter()
+                    .map(|copy| {
+                        let mut text = text.clone();
+                        if let Some((color, opacity)) = &copy.color {
+                            for run in &mut text {
+                                run.fill = Paint::Solid {
+                                    color: color.clone(),
+                                    opacity: *opacity,
+                                };
+                            }
+                        }
+                        let center = (
+                            place[0] + place[2] * copy.center.0,
+                            place[1] + place[3] * copy.center.1,
+                        );
+                        let transform = [
+                            copy.scale.0,
+                            0.0,
+                            0.0,
+                            copy.scale.1,
+                            copy.offset.0 + center.0 * (1.0 - copy.scale.0),
+                            copy.offset.1 + center.1 * (1.0 - copy.scale.1),
+                        ];
+                        (copy.front, text, transform)
+                    })
+                    .collect();
+                if let Some(paint) = drawn.paint(place) {
+                    for run in &mut text {
+                        run.fill = paint.clone();
+                    }
+                }
+                meta.outer_shadow.clone_from(&drawn.shadow);
+                meta.glow.clone_from(&drawn.glow);
+            }
+            let own = (true, text, IDENTITY);
+            let (front, behind): (Vec<_>, Vec<_>) = copies.into_iter().partition(|copy| copy.0);
+            let at = behind.len();
+            for (index, (_, runs, transform)) in
+                behind.into_iter().chain([own]).chain(front).enumerate()
+            {
+                let id = self.next_id();
+                self.push(Node::Text {
+                    id: format!("{id_prefix}-{id}"),
+                    x: left,
+                    y,
+                    runs,
+                    anchor: TextAnchor::Start,
+                    transform,
+                    opacity: 1.0,
+                    stroke: if index == at {
+                        stroke.clone()
+                    } else {
+                        Stroke::default()
+                    },
+                    clip_id: None,
+                    meta: if index == at {
+                        meta.clone()
+                    } else {
+                        SourceMeta {
+                            // Nobody is to read it twice.
+                            actual_text: Some(String::new()),
+                            ..decoration("text-effect")
+                        }
+                    },
+                });
+            }
         }
     }
 
@@ -3297,6 +3619,12 @@ impl Layout<'_> {
     /// Draws a paragraph's shading and borders behind its text, down to
     /// `bottom` on this page. `last` says the paragraph ends here.
     fn decorate(&mut self, band: &Band<'_>, bottom: f64, last: bool) {
+        if !matches!(self.region.kind, Kind::Cell { .. } | Kind::TextBox { .. }) {
+            let (top, bottom) = (band.above, if last { self.y } else { bottom });
+            if let Some(clips) = self.page.clips.get_mut(band.clip..) {
+                bound_effects(clips, [-1e5, top, 2e5, bottom - top]);
+            }
+        }
         let top = band.top;
         if !band.style.decorated() || bottom <= top {
             return;
@@ -3345,10 +3673,10 @@ impl Layout<'_> {
         self.push_edges(edges, [x, top, width, height], "paragraph-border", "");
         if band.first
             && band.joined.0
-            && let Some((line, space)) = sides[4]
+            && let Some((line, _)) = &band.between.0
         {
             let edges = [Some(line.clone()), None, None, None];
-            let y = top + space + line.extent() / 2.0;
+            let y = top + line.extent() / 2.0;
             self.push_edges(edges, [x, y, width, 0.0], "paragraph-border", "");
         }
         // Behind the text that is already laid out.
@@ -3574,16 +3902,25 @@ impl Layout<'_> {
         let (x, y) = if vertical {
             self.warn_paragraph_anchor(&anchor.vertical.relative);
             let setup = self.physical.clone();
-            self.float_place(anchor, size, &setup, setup.margin_top)
+            self.float_place(anchor, size, object.effects, &setup, setup.margin_top)
         } else {
             let setup = self.setup.clone();
-            self.float_place(anchor, size, &setup, self.y)
+            self.float_place(anchor, size, object.effects, &setup, self.y)
         };
         if !matches!(anchor.vertical.relative.as_str(), "page" | "margin") {
             self.reach = self.reach.max(y + size.1);
         }
         let start = self.page.nodes.len();
         self.object(object, x, y, Some(anchor));
+        if matches!(anchor.vertical.relative.as_str(), "page" | "margin")
+            && self.physical.vertical_align > 0.0
+        {
+            self.on_page.extend(
+                self.page.nodes[start..]
+                    .iter()
+                    .map(|node| node_id(node).to_owned()),
+            );
+        }
         let layer = (anchor.behind, anchor.level);
         self.layers.extend(
             self.page.nodes[start..]
@@ -3603,14 +3940,22 @@ impl Layout<'_> {
             );
             self.keeps_away(left, right);
             self.follow_outline(&anchor.outline, [x, y, size.0, size.1]);
-            self.tell_text_before(&anchor.vertical);
+            self.tell_text_before(
+                &anchor.vertical,
+                std::ptr::from_ref(&anchor.vertical) as usize,
+            );
         }
         Ok(())
     }
 
     /// Remembers the last room kept free for the text above the paragraph
     /// that the object hangs on, if that text stands in it.
-    pub(super) fn tell_text_before(&mut self, place: &Position) {
+    /// `key` is where the object is in memory: the document stays there from
+    /// one try to the next.
+    pub(super) fn tell_text_before(&mut self, place: &Position, key: usize) {
+        if self.region.kind == Kind::Body && place.is_fixed() {
+            self.counts.stands.push((key, self.page.number));
+        }
         let Some(exclusion) = self.exclusions.last() else {
             return;
         };
@@ -3624,6 +3969,7 @@ impl Layout<'_> {
                 ..exclusion.clone()
             };
             self.counts.ahead.push((self.page.number, exclusion));
+            self.counts.ahead_of.push(key);
         }
     }
 
@@ -3718,6 +4064,8 @@ impl Layout<'_> {
         &self,
         anchor: &Anchor,
         (width, height): (f64, f64),
+        // What its effects add above, below, before and after it.
+        effects: [f64; 4],
         setup: &PageSetup,
         paragraph: f64,
     ) -> (f64, f64) {
@@ -3750,23 +4098,27 @@ impl Layout<'_> {
             _ => (paragraph, 0.0),
         };
         let even = self.on_even_sheet();
-        let place =
-            |position: &Position, (from, extent): (f64, f64), size: f64, even: bool| match position
-                .align
-                .as_deref()
-                .map(|align| on_sheet(align, even))
-            {
-                Some("center") => from + (extent - size) / 2.0,
-                Some("right" | "bottom") => from + extent - size,
-                Some(_) => from,
-                None => {
-                    from + position
-                        .share
-                        .map_or(position.offset, |share| share * extent)
-                }
-            };
-        let x = place(&anchor.horizontal, horizontal, width, even);
-        let mut y = place(&anchor.vertical, vertical, height, false);
+        let place = |position: &Position,
+                     (from, extent): (f64, f64),
+                     size: f64,
+                     (near, far): (f64, f64),
+                     even: bool| match position
+            .align
+            .as_deref()
+            .map(|align| on_sheet(align, even))
+        {
+            Some("center") => from + (extent - size + near - far) / 2.0,
+            Some("right" | "bottom") => from + extent - size - far,
+            Some(_) => from + near,
+            None => {
+                from + position
+                    .share
+                    .map_or(position.offset, |share| share * extent + near)
+            }
+        };
+        let [above, below, before, after] = effects;
+        let x = place(&anchor.horizontal, horizontal, width, (before, after), even);
+        let mut y = place(&anchor.vertical, vertical, height, (above, below), false);
         // Word keeps what hangs on a paragraph on the page, unless it lies
         // over or under the text.
         if !boxed
@@ -4019,8 +4371,18 @@ impl Layout<'_> {
                         ..SourceMeta::default()
                     },
                 });
+                if anchor.is_none() && self.exact_line {
+                    self.cut_effects(start, self.page.clips.len(), true);
+                }
             }
-            Content::Drawing(drawing) => self.drawing(drawing, &object.alt_text, x, y),
+            Content::Drawing(drawing) => {
+                let clips = self.page.clips.len();
+                self.drawing(drawing, &object.alt_text, x, y);
+                if anchor.is_none() {
+                    let whole = drawing.is_picture && self.exact_line;
+                    self.cut_effects(start, clips, whole);
+                }
+            }
             Content::Rule(rule) => self.horizontal_line(rule, y + object.height),
             Content::CheckBox(ticked) => self.check_box(*ticked, x, y, object.width),
             // Drawn with the text of its line.
@@ -4028,6 +4390,69 @@ impl Layout<'_> {
         }
         if vertical {
             self.keep_upright(start);
+        }
+    }
+
+    /// What an effect adds around a picture in the text shows no further than
+    /// the picture's paragraph reaches, or its cell or text box. How far that
+    /// is gets known later: see [`bound_effects`]. The `whole` picture is cut
+    /// so in a line that is not as tall as it.
+    fn cut_effects(&mut self, nodes: usize, clips: usize, whole: bool) {
+        let mut name = None;
+        for index in nodes..self.page.nodes.len() {
+            let (Node::Path { clip_id, meta, .. }
+            | Node::Image { clip_id, meta, .. }
+            | Node::Group { clip_id, meta, .. }) = &mut self.page.nodes[index]
+            else {
+                continue;
+            };
+            if !whole
+                && meta.outer_shadow.is_none()
+                && meta.glow.is_none()
+                && meta.kind != "reflection"
+            {
+                continue;
+            }
+            let own = clip_id.take();
+            let id = name
+                .get_or_insert_with(|| {
+                    self.node_counter += 1;
+                    format!("{EFFECT_CLIP}{}", self.node_counter)
+                })
+                .clone();
+            let outermost = own.as_ref().and_then(|own| {
+                let mut at = self.page.clips[clips..]
+                    .iter()
+                    .position(|clip| clip.id == *own)?;
+                // A chain of clips is never longer than their number.
+                for _ in clips..self.page.clips.len() {
+                    let Some(parent) = &self.page.clips[clips + at].parent_id else {
+                        break;
+                    };
+                    at = self.page.clips[clips..]
+                        .iter()
+                        .position(|clip| clip.id == *parent)?;
+                }
+                Some(clips + at)
+            });
+            if let Some(outermost) = outermost {
+                if self.page.clips[outermost].parent_id.is_none() {
+                    self.page.clips[outermost].parent_id = Some(id);
+                }
+                *clip_id = own;
+            } else {
+                *clip_id = own.or(Some(id));
+            }
+        }
+        if let Some(id) = name {
+            self.page.clips.push(ClipPath {
+                id,
+                d: rectangle(-1e5, -1e5, 2e5, 2e5),
+                transform: IDENTITY,
+                fill_rule: "nonzero".into(),
+                parent_id: None,
+                additional_paths: Vec::new(),
+            });
         }
     }
 
@@ -4102,12 +4527,14 @@ impl Layout<'_> {
         let room = (width - inset_left - inset_right).max(6.0);
         let mut along = room;
         let mut start = 0.0;
-        if place.no_wrap {
+        let mut widest = 0.0f64;
+        if place.no_wrap || place.stretched {
             for block in blocks {
                 let Block::Paragraph(paragraph) = block else {
                     continue;
                 };
                 let natural = self.natural_width(paragraph) + 0.1;
+                widest = widest.max(natural);
                 if natural > along {
                     along = natural;
                     start = match paragraph.style.anchor() {
@@ -4133,6 +4560,34 @@ impl Layout<'_> {
         let Ok(mut buffer) = buffer else {
             return;
         };
+        if place.stretched {
+            let box_height = if place.fits_text {
+                buffer.height
+            } else {
+                height - inset_top - inset_bottom
+            };
+            let room = [left + inset_left, top + inset_top, room, box_height];
+            self.stretched_text(buffer, room, widest, place.no_wrap, matrix);
+            return;
+        }
+        let (cut, below) = if place.fits_text {
+            (0.0, Vec::new())
+        } else {
+            buffer.keep_above(height - inset_top)
+        };
+        // Lines below the box are not seen, but still found and read out.
+        let below = (!below.is_empty()).then(|| {
+            let id = format!("docx-below-box-{}", self.next_id());
+            buffer.nodes.push(Node::Group {
+                id: format!("{id}-group"),
+                nodes: below,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: Some(id.clone()),
+                meta: SourceMeta::default(),
+            });
+            id
+        });
         let free = (height - inset_top - inset_bottom - buffer.height).max(0.0);
         let offset = match place.anchor.as_str() {
             "ctr" => free / 2.0,
@@ -4142,11 +4597,118 @@ impl Layout<'_> {
         // Notes cannot hang on a text box.
         buffer.notes.clear();
         buffer.shift(left + inset_left + start, top + inset_top + offset);
+        bound_effects(
+            &mut buffer.clips,
+            [
+                left + inset_left,
+                top + inset_top,
+                width - inset_left - inset_right,
+                height - inset_top - inset_bottom,
+            ],
+        );
+        if let Some(id) = below {
+            buffer.clips.push(ClipPath {
+                id,
+                d: rectangle(left, top, width, height),
+                transform: IDENTITY,
+                fill_rule: "nonzero".into(),
+                parent_id: None,
+                additional_paths: Vec::new(),
+            });
+        }
         if matrix[..4] == IDENTITY[..4] && !place.upright {
-            self.place(buffer, matrix[4], matrix[5]);
+            if cut > 2.0 {
+                // A line that is not wrapped goes on past the sides.
+                let aside = if place.no_wrap { MAX_PAGE_POINTS } else { 0.0 };
+                let frame = [
+                    left + matrix[4] - aside,
+                    top + matrix[5],
+                    width + 2.0 * aside,
+                    height,
+                ];
+                self.place_clipped(buffer, (matrix[4], matrix[5]), frame);
+            } else {
+                self.place(buffer, matrix[4], matrix[5]);
+            }
         } else {
             self.place_turned(buffer, matrix, place.upright);
         }
+    }
+
+    /// WordArt: what is seen of the letters fills the box.
+    fn stretched_text(
+        &mut self,
+        mut buffer: Buffer,
+        [left, top, width, height]: [f64; 4],
+        wide: f64,
+        own_width: bool,
+        matrix: Matrix,
+    ) {
+        buffer.notes.clear();
+        let (mut ink, mut start) = ((f64::INFINITY, f64::NEG_INFINITY), f64::INFINITY);
+        for node in &buffer.nodes {
+            let Node::Text {
+                x, y, runs, anchor, ..
+            } = node
+            else {
+                continue;
+            };
+            start = start.min(match anchor {
+                TextAnchor::Start => *x,
+                TextAnchor::Middle => x - wide / 2.0,
+                TextAnchor::End => x - wide,
+            });
+            for run in runs {
+                let any = |letters: &dyn Fn(char) -> bool| run.text.chars().any(letters);
+                let over = if any(&|letter| !"acegmnopqrsuvwxyz.,-_ ".contains(letter)) {
+                    0.72
+                } else {
+                    0.52
+                };
+                let under = if any(&|letter| "gjpqy,;Q_()[]{}".contains(letter)) {
+                    0.21
+                } else {
+                    0.0
+                };
+                ink.0 = ink.0.min(y - run.font_size * over);
+                ink.1 = ink.1.max(y + run.font_size * under);
+            }
+        }
+
+        if !(ink.1 > ink.0 && wide > 0.0 && width > 0.0 && height > 0.0) {
+            self.place_turned(buffer, matrix, false);
+            return;
+        }
+        let across = if own_width { 1.0 } else { width / wide };
+        let down = height / (ink.1 - ink.0);
+        let left = if own_width {
+            left + (width - wide) / 2.0
+        } else {
+            left
+        };
+        // Lines and shadows stay as they are.
+        let size = (across * down).sqrt();
+        for node in &mut buffer.nodes {
+            if let Node::Text { stroke, meta, .. } = node {
+                stroke.width /= size;
+                if let Some(shadow) = &mut meta.outer_shadow {
+                    shadow.distance /= size;
+                    shadow.blur_radius /= size;
+                }
+                if let Some(glow) = &mut meta.glow {
+                    glow.radius /= size;
+                }
+            }
+        }
+        let stretch = [
+            across,
+            0.0,
+            0.0,
+            down,
+            left - start * across,
+            top - ink.0 * down,
+        ];
+        self.place_turned(buffer, compose(matrix, stretch), false);
     }
 
     /// A vertical section places Word's anchored pictures, text boxes and
@@ -4369,10 +4931,13 @@ impl Layout<'_> {
                     && paragraph.runs.iter().all(|run| run.text.trim().is_empty())
             });
             if !empty || self.settings.compatibility_mode >= 15 {
-                self.tell_text_before(&Position {
-                    relative: frame.vertical.clone(),
-                    ..Position::default()
-                });
+                self.tell_text_before(
+                    &Position {
+                        relative: frame.vertical.clone(),
+                        ..Position::default()
+                    },
+                    std::ptr::from_ref(frame) as usize,
+                );
             }
             if frame.hangs_on_text() && frame.wrap == Wrap::TopAndBottom {
                 // It takes its part of a column like a line of text.
@@ -4462,6 +5027,37 @@ impl Layout<'_> {
         std::iter::once(number)
             .chain(paragraph.runs.iter().cloned())
             .collect()
+    }
+
+    /// The paragraph with the picture that stands in place of its bullet, as
+    /// high as 0.9 of the text and on its line.
+    fn with_picture_bullet(&self, paragraph: &Paragraph, number: &mut Run) -> Option<Paragraph> {
+        let picture = self
+            .numbering
+            .picture(&paragraph.numbering_id, paragraph.numbering_level)?;
+        let suffix = self
+            .numbering
+            .level(&paragraph.numbering_id, paragraph.numbering_level)
+            .map_or("\t", |level| level.suffix);
+        let height = number.font_size * 0.9;
+        let ratio = if picture.ratio > 0.0 {
+            picture.ratio
+        } else {
+            1.0
+        };
+        number.text = format!("{OBJECT}{suffix}");
+        let mut paragraph = paragraph.clone();
+        paragraph.objects.insert(
+            0,
+            Object {
+                content: Content::Picture(picture.href.clone()),
+                width: height * ratio,
+                height,
+                effects: [0.0; 4],
+                alt_text: String::new(),
+            },
+        );
+        Some(paragraph)
     }
 
     /// Puts the page number and the numbers of notes into the text.
@@ -4569,15 +5165,37 @@ fn note_references(glyphs: &Glyphs, line: &Line, layout: &Layout<'_>) -> Vec<Not
     references
 }
 
+/// How the clips start that cut the effects of pictures in the text, as long
+/// as nothing says where.
+const EFFECT_CLIP: &str = "docx-effects-";
+
+/// Cuts the effects of the pictures in some text at this box.
+pub(super) fn bound_effects(clips: &mut [ClipPath], [x, y, width, height]: [f64; 4]) {
+    for clip in clips {
+        if clip.id.starts_with(EFFECT_CLIP) && clip.fill_rule == "nonzero" {
+            clip.d = rectangle(x, y, width, height);
+            clip.transform = IDENTITY;
+            // Nothing further out cuts them again.
+            clip.fill_rule = "evenodd".into();
+        }
+    }
+}
+
 /// A paragraph's shading and borders while its lines are laid out.
 struct Band<'a> {
     style: &'a ParagraphStyle,
     /// See [`Paragraph::joined`].
     joined: (bool, bool),
+    /// See [`Paragraph::between`].
+    between: &'a (Option<(BorderLine, f64)>, f64),
     /// Whether the paragraph starts on this page.
     first: bool,
     /// Where the page's nodes stood before the text.
     node: usize,
+    /// And its clips.
+    clip: usize,
+    /// Where it starts with the space above it.
+    above: f64,
     top: f64,
     left: f64,
     width: f64,
@@ -4588,6 +5206,8 @@ impl Band<'_> {
     fn restart(&mut self, layout: &Layout<'_>) {
         self.first = false;
         self.node = layout.page.nodes.len();
+        self.clip = layout.page.clips.len();
+        self.above = layout.y;
         self.top = layout.y;
         self.left = layout.region.left;
         self.width = layout.region.width;
@@ -4595,11 +5215,12 @@ impl Band<'_> {
 
     /// What the top (0) or bottom (2) border takes from the flow.
     fn room(&self, side: usize) -> f64 {
-        if side == 0
-            && self.joined.0
-            && let Some((line, space)) = self.style.borders.sides()[4]
-        {
-            return line.extent() + 2.0 * space;
+        if side == 0 && self.joined.0 {
+            let between = self.between.0.as_ref();
+            return between.map_or(0.0, |(line, space)| line.extent() + space);
+        }
+        if side == 2 && self.joined.1 {
+            return self.between.1;
         }
         let joined = if side == 0 {
             self.joined.0

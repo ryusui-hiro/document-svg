@@ -15,11 +15,11 @@ use super::model::{
 use super::parse::Parser;
 use super::run::Run;
 use crate::error::Result;
-use crate::ir::{Matrix, Node, compose};
+use crate::ir::{MaskDefinition, Matrix, Node, compose};
 use crate::ooxml::element::Element;
-use crate::ooxml::local_name;
 use crate::ooxml::pptx::embedded::{TEXT_BOX_ELEMENT, draw_shapes};
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
+use crate::ooxml::{Relationships, local_name};
 
 /// Text boxes hold paragraphs that may hold text boxes; Word nests none.
 pub(super) const MAX_TEXT_BOX_DEPTH: usize = 4;
@@ -44,6 +44,10 @@ impl<R: Read + Seek> Parser<'_, R> {
                     for frame in &element.children {
                         let place = match frame.name.as_str() {
                             "inline" => Place::InText,
+                            // Word lets no picture float in a text box.
+                            "anchor" if self.text_box_depth > 0 && frame.find("pic").is_some() => {
+                                Place::InText
+                            }
                             "anchor" => Place::Floating(Box::new(anchor(frame))),
                             _ => continue,
                         };
@@ -168,7 +172,8 @@ impl<R: Read + Seek> Parser<'_, R> {
         });
         let effects = frame.child("effectExtent").map_or([0.0; 4], |extent| {
             ["t", "b", "l", "r"].map(|side| {
-                (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(0.0, size.1.max(1.0))
+                let least = if frame.name == "anchor" { -size.1 } else { 0.0 };
+                (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(least, size.1.max(1.0))
             })
         });
         let Some(data) = frame
@@ -213,7 +218,11 @@ impl<R: Read + Seek> Parser<'_, R> {
                 .and_then(|place| place.number("rot"))
                 .is_some_and(|angle| angle != 0.0);
             let kept = turned || data.child("wpc").is_some();
-            self.shapes(xml, size, origin, kept, boxes)?
+            let mut content = self.shapes(xml, size, origin, kept, boxes)?;
+            if let Some(Content::Drawing(drawing)) = &mut content {
+                drawing.is_picture = data.child("pic").is_some();
+            }
+            content
         } else if data.find("blip").is_some() {
             self.picture(data)?
         } else {
@@ -323,7 +332,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("SmartArt cached drawing {part} is missing"));
             return Ok(None);
         };
-        self.shapes(&xml, size, (0.0, 0.0), true, boxes)
+        // Its pictures are its own.
+        let relationships = self.package.relationships(&part, self.max_events)?;
+        self.shapes_of((&relationships, &part), &xml, size, (0.0, 0.0), true, boxes)
     }
 
     /// Draws DrawingML shapes, moving `origin` to (0, 0). The size that the
@@ -336,13 +347,33 @@ impl<R: Read + Seek> Parser<'_, R> {
         kept: bool,
         boxes: &mut [Option<TextBox>],
     ) -> Result<Option<Content>> {
+        self.shapes_of(
+            (self.relationships, self.part),
+            xml,
+            size,
+            origin,
+            kept,
+            boxes,
+        )
+    }
+
+    /// As [`Self::shapes`], of a part with these relationships.
+    fn shapes_of(
+        &mut self,
+        (relationships, part): (&Relationships, &str),
+        xml: &[u8],
+        size: (f64, f64),
+        origin: (f64, f64),
+        kept: bool,
+        boxes: &mut [Option<TextBox>],
+    ) -> Result<Option<Content>> {
         *self.drawing_counter += 1;
         let page = draw_shapes(
             &with_frame(xml, size, kept),
             (size.0.max(1.0), size.1.max(1.0)),
             self.theme,
-            self.relationships,
-            self.part,
+            relationships,
+            part,
             self.package,
             self.max_events,
             &format!("drawing-{}", self.drawing_counter),
@@ -351,6 +382,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(warning);
         }
         let mut drawing = Drawing {
+            is_picture: false,
             nodes: page
                 .nodes
                 .into_iter()
@@ -544,10 +576,15 @@ fn anchor(frame: &Element) -> Anchor {
         let more = effects.and_then(|extent| extent.number(side));
         (frame.number(name).unwrap_or(0.0).max(0.0) + more.unwrap_or(0.0).max(0.0)) / EMU_PER_POINT
     };
+    let wraps = ["wrapTopAndBottom", "wrapSquare", "wrapTight", "wrapThrough"]
+        .iter()
+        .any(|name| frame.child(name).is_some());
     Anchor {
         horizontal,
         vertical,
-        behind: is_on("behindDoc"),
+        // What the text goes round is never behind it, whatever the file
+        // says.
+        behind: is_on("behindDoc") && !wraps,
         level: frame.number("relativeHeight").unwrap_or(0.0) as i64,
         wrap: if frame.child("wrapTopAndBottom").is_some() {
             Wrap::TopAndBottom
@@ -598,6 +635,14 @@ impl Drawing {
         for clip in &mut self.clips {
             clip.transform = compose([1.0, 0.0, 0.0, 1.0, x, y], clip.transform);
         }
+        shift_masks(&mut self.masks, x, y);
+    }
+}
+
+/// Moves masks along with the nodes that they are for.
+pub(super) fn shift_masks(masks: &mut [MaskDefinition], x: f64, y: f64) {
+    for node in masks.iter_mut().flat_map(|mask| &mut mask.nodes) {
+        shift_node(node, x, y);
     }
 }
 
@@ -629,6 +674,15 @@ pub(super) fn shift_node(node: &mut Node, x: f64, y: f64) {
         } if still(transform) => {
             *left += x;
             *top += y;
+        }
+        // The clips of what is in a group are moved by themselves, and the
+        // group's transform would move them once more.
+        Node::Group {
+            nodes, transform, ..
+        } if still(transform) && !nodes.is_empty() => {
+            for node in nodes {
+                shift_node(node, x, y);
+            }
         }
         Node::Path { transform, .. }
         | Node::Text { transform, .. }

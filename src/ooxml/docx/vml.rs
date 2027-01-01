@@ -270,6 +270,7 @@ impl ShapeTypes {
                     .and_then(fraction)
                     .map_or(0.0, |share| share * 100_000.0)
             };
+            let effects = picture_effects(image);
             let border = if shape.attribute("stroked").is_some_and(is_true) {
                 self.outline(shape, setting("strokecolor"), setting("strokeweight"))
             } else {
@@ -277,7 +278,7 @@ impl ShapeTypes {
             };
             let _ = write!(
                 xml,
-                r#"<p:pic><p:nvPicPr><p:cNvPr id="1" name="{name}"/></p:nvPicPr><p:blipFill><a:blip r:embed="{}"/><a:srcRect l="{:.0}" t="{:.0}" r="{:.0}" b="{:.0}"/></p:blipFill><p:spPr>{transform}<a:prstGeom prst="rect"/>{border}</p:spPr></p:pic>"#,
+                r#"<p:pic><p:nvPicPr><p:cNvPr id="1" name="{name}"/></p:nvPicPr><p:blipFill><a:blip r:embed="{}">{effects}</a:blip><a:srcRect l="{:.0}" t="{:.0}" r="{:.0}" b="{:.0}"/></p:blipFill><p:spPr>{transform}<a:prstGeom prst="rect"/>{border}</p:spPr></p:pic>"#,
                 escape(id),
                 crop("cropleft"),
                 crop("croptop"),
@@ -436,6 +437,16 @@ impl ShapeTypes {
             "shortdashdotdot" => "sysDashDotDot",
             _ => "solid",
         };
+        let compound = match stroke
+            .and_then(|stroke| stroke.attribute("linestyle"))
+            .unwrap_or_default()
+        {
+            "thinThin" => "dbl",
+            "thinThick" => "thinThick",
+            "thickThin" => "thickThin",
+            "thickBetweenThin" => "tri",
+            _ => "sng",
+        };
         let end = |name: &str, element: &str| {
             let kind = match stroke.and_then(|stroke| stroke.attribute(name))? {
                 "block" => "triangle",
@@ -448,7 +459,7 @@ impl ShapeTypes {
             Some(format!(r#"<a:{element} type="{kind}"/>"#))
         };
         format!(
-            r#"<a:ln w="{:.0}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:prstDash val="{dash}"/>{}{}</a:ln>"#,
+            r#"<a:ln w="{:.0}" cmpd="{compound}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:prstDash val="{dash}"/>{}{}</a:ln>"#,
             width * EMU_PER_POINT,
             end("startarrow", "headEnd").unwrap_or_default(),
             end("endarrow", "tailEnd").unwrap_or_default(),
@@ -663,8 +674,47 @@ fn fraction(value: &str) -> Option<f64> {
     share.is_finite().then(|| share.clamp(-1.0, 1.0))
 }
 
+/// What `<v:imagedata>` does to the colours of its picture, in DrawingML.
+/// Word writes a washed-out picture as `gain="19661f" blacklevel="22938f"`.
+fn picture_effects(image: &Element) -> String {
+    let number = |name: &str| {
+        let value = image.attribute(name)?.trim();
+        let (value, unit) = match value.strip_suffix('f') {
+            Some(value) => (value, 65_536.0),
+            None => (value, 1.0),
+        };
+        value
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .map(|value| value / unit)
+    };
+    let gain = number("gain").unwrap_or(1.0).max(0.0);
+    let contrast = if gain > 1.0 {
+        1.0 - 1.0 / gain
+    } else {
+        gain - 1.0
+    };
+    let bright = (number("blacklevel").unwrap_or(0.0) * 2.0).clamp(-1.0, 1.0);
+    let mut effects = String::new();
+    if image.attribute("bilevel").is_some_and(is_true) {
+        effects.push_str(r#"<a:biLevel thresh="50000"/>"#);
+    } else if image.attribute("grayscale").is_some_and(is_true) {
+        effects.push_str("<a:grayscl/>");
+    }
+    if contrast != 0.0 || bright != 0.0 {
+        let _ = write!(
+            effects,
+            r#"<a:lum bright="{:.0}" contrast="{:.0}"/>"#,
+            bright * 100_000.0,
+            contrast * 100_000.0
+        );
+    }
+    effects
+}
+
 /// `#rrggbb`, `#rgb` or a name, with Word's palette index after it.
-fn color_value(value: &str) -> Option<String> {
+pub(super) fn color_value(value: &str) -> Option<String> {
     let value = value.split_whitespace().next()?;
     if let Some(hex) = value.strip_prefix('#') {
         return match hex.len() {
@@ -732,6 +782,28 @@ fn fill(shape: &Element, color: Option<&str>) -> String {
             paint(&color),
             paint(&second),
         );
+    }
+    if let Some(fill) = element
+        && let Some(kind @ ("frame" | "tile")) = fill.attribute("type")
+        && let Some(id) = fill
+            .attribute("r:id")
+            .or_else(|| fill.attribute("relid"))
+            .or_else(|| fill.attribute("id"))
+    {
+        let id = escape(id);
+        let seen = element
+            .and_then(|fill| fill.attribute("opacity"))
+            .and_then(fraction)
+            .filter(|opacity| *opacity < 1.0)
+            .map_or_else(String::new, |opacity| {
+                format!(r#"<a:alphaModFix amt="{:.0}"/>"#, opacity * 100_000.0)
+            });
+        let way = if kind == "tile" {
+            "<a:tile/>"
+        } else {
+            "<a:stretch><a:fillRect/></a:stretch>"
+        };
+        return format!(r#"<a:blipFill><a:blip r:embed="{id}">{seen}</a:blip>{way}</a:blipFill>"#);
     }
     format!("<a:solidFill>{}</a:solidFill>", paint(&color))
 }
@@ -883,6 +955,10 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
         .get("z-index")
         .and_then(|value| value.parse::<f64>().ok())
         .unwrap_or(0.0) as i64;
+    let wraps = matches!(
+        wrap.and_then(|wrap| wrap.attribute("type")),
+        Some("square" | "tight" | "through" | "topAndBottom")
+    );
     Anchor {
         outline: Vec::new(),
         horizontal: Position {
@@ -897,8 +973,14 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             align: align("vertical"),
             share: None,
         },
-        behind: level < 0,
-        level,
+        // What the text goes round is never behind it.
+        behind: level < 0 && !wraps,
+        // Where DrawingML says that it is, this counts from the other end.
+        level: if level < 0 && wraps {
+            level + 503_316_480
+        } else {
+            level
+        },
         wrap: match wrap.and_then(|wrap| wrap.attribute("type")) {
             Some("square" | "tight" | "through") => Wrap::Square(Side::Both),
             Some("topAndBottom") => Wrap::TopAndBottom,

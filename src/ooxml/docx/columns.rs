@@ -97,7 +97,7 @@ impl Layout<'_> {
             .iter()
             .map(|row| spots(row, count))
             .collect::<Vec<_>>();
-        let columns = self.columns(table, &rows, count, grid, given);
+        let columns = self.columns(table, &rows, count, grid, (given, room));
         let widths = share_out(&columns, given, room);
         match grid {
             Some(grid) if is_result(grid, &widths, &columns, given.unwrap_or(room)) => {
@@ -114,7 +114,7 @@ impl Layout<'_> {
         rows: &[Vec<Spot<'_>>],
         count: usize,
         grid: Option<&[f64]>,
-        given: Option<f64>,
+        (given, room): (Option<f64>, f64),
     ) -> Vec<Column> {
         let mut columns = vec![Column::default(); count];
         for spot in rows.iter().flatten().filter(|spot| spot.span == 1) {
@@ -142,17 +142,23 @@ impl Layout<'_> {
                 Wish::Points(width) => Some(sum + width),
                 _ => None,
             });
-        let settled =
-            asked.is_some_and(|asked| given.is_none_or(|given| (given - asked).abs() < 0.5));
+        let settled = asked.is_some_and(|asked| match given {
+            Some(given) => (given - asked).abs() < 0.5,
+            None => asked < room + 0.5,
+        });
+        // Where they ask for more, none gets what it asks for.
+        let crowded = given.is_none() && asked.is_some_and(|asked| asked >= room + 0.5);
         for spot in rows.iter().flatten().filter(|spot| spot.span == 1) {
-            if let Some((least, most)) = self.cell_widths(table, spot, &columns, settled) {
+            if let Some((least, most)) = self.cell_widths(table, spot, &columns, (settled, crowded))
+            {
                 let column = &mut columns[spot.column];
                 column.least = column.least.max(least);
                 column.most = column.most.max(most);
             }
         }
         for spot in rows.iter().flatten().filter(|spot| spot.span > 1) {
-            if let Some((least, most)) = self.cell_widths(table, spot, &columns, settled) {
+            if let Some((least, most)) = self.cell_widths(table, spot, &columns, (settled, crowded))
+            {
                 spread_text(
                     &mut columns[spot.column..spot.column + spot.span],
                     (least, most),
@@ -170,7 +176,7 @@ impl Layout<'_> {
         table: &Table,
         spot: &Spot<'_>,
         columns: &[Column],
-        settled: bool,
+        (settled, crowded): (bool, bool),
     ) -> Option<(f64, f64)> {
         let within = &columns[spot.column..spot.column + spot.span];
         // The width of a table that has none hangs on the text of the columns
@@ -219,7 +225,7 @@ impl Layout<'_> {
         if spot.cell.keeps_line {
             least = match spot.cell.width {
                 // Though never narrower than its longest word.
-                Some(TableWidth::Points(width)) => (width - around).max(least),
+                Some(TableWidth::Points(width)) if !crowded => (width - around).max(least),
                 _ => most,
             };
         }
@@ -280,7 +286,7 @@ impl Layout<'_> {
             .iter()
             .map(|row| spots(row, count))
             .collect::<Vec<_>>();
-        let columns = self.columns(table, &rows, count, grid, own);
+        let columns = self.columns(table, &rows, count, grid, (own, f64::INFINITY));
         let least = columns.iter().map(|column| column.least).sum::<f64>();
         let most = columns
             .iter()

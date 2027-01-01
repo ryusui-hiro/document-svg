@@ -2906,7 +2906,7 @@ fn converts_pptx_connector_glow_to_bounded_svg_filter() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert_eq!(svg.matches("filter=\"url(#glow-").count(), 1);
     assert!(svg.contains("id=\"glow-pptx-slide-1-1\""));
-    assert!(svg.contains("stdDeviation=\"2.5\" result=\"glow-blur\""));
+    assert!(svg.contains("stdDeviation=\"0.83333\" result=\"glow-blur\""));
     assert!(svg.contains("flood-color=\"#FF6F00\""));
     assert!(svg.contains("flood-opacity=\"0.7\" result=\"glow-color\""));
     assert!(svg.contains("<feMergeNode in=\"glow\"/>"));
@@ -3476,7 +3476,7 @@ fn converts_pptx_image_color_effects_and_composes_crop_shadow() {
     assert!(svg.contains("id=\"pptx-slide-1-1-source\""));
     assert!(svg.contains("id=\"image-effects-pptx-slide-1-2\""));
     assert!(svg.contains("id=\"image-effects-pptx-slide-1-3\""));
-    assert!(svg.contains("slope=\"1.1\" intercept=\"0.01\""));
+    assert!(svg.contains("slope=\"1.2019231\" intercept=\"0.0432692\""));
     assert!(svg.contains("id=\"image-effects-pptx-slide-1-4\""));
     assert!(svg.contains("mode=\"difference\""));
     assert!(svg.contains("flood-color=\"#FFFFFF\" flood-opacity=\"0\""));

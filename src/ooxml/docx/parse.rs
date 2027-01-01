@@ -22,6 +22,7 @@ use super::styles::{
     Numbering, ParagraphStyle, Styles, TablePart, apply_cell_margin, apply_style_property,
     shading_fill, table_alignment, table_points,
 };
+use super::text_effects::is_effect;
 use super::vml::ShapeTypes;
 use super::{
     CENTER_TAB, COUNT_FIELD_END, COUNT_FIELD_START, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER,
@@ -154,6 +155,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             stories: HashMap::new(),
             line_number: Run::default(),
             counts_pages: false,
+            background: None,
             referenced_styles: HashSet::new(),
             warnings: std::mem::take(&mut self.warnings),
         })
@@ -336,6 +338,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             {
                 above.joined.1 = true;
                 below.joined.0 = true;
+                below.between.0 =
+                    above.style.borders.sides()[4].map(|(line, space)| (line.clone(), space));
+                above.between.1 = below.style.borders.sides()[4].map_or(0.0, |(_, space)| space);
             }
             // There is none between the items of one list either.
             if !above.numbering_id.is_empty()
@@ -488,6 +493,12 @@ impl<R: Read + Seek> Parser<'_, R> {
             section_property(start, name, parent, story);
             if name == "textDirection" {
                 self.check_direction(start, "section");
+            }
+            return;
+        }
+        if parent != "rPr" && story.is_inside("rPr") && is_effect(start) {
+            if let Some(run) = story.run.as_mut() {
+                run.look.effects.apply(start, name);
             }
             return;
         }
@@ -1742,6 +1753,14 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
             page.margin_left = twips(b"left", 1_440) + twips(b"gutter", 0).max(0.0);
             page.header = twips(b"header", 720);
             page.footer = twips(b"footer", 720);
+        }
+        (_, "vAlign") => {
+            page.vertical_align = match attribute(start, b"val").as_deref() {
+                Some("center") => 0.5,
+                Some("bottom") => 1.0,
+                // `both` spreads the paragraphs over the page.
+                _ => 0.0,
+            };
         }
         (_, "docGrid") => {
             let kind = attribute(start, b"type");

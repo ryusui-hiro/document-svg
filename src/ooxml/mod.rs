@@ -1,4 +1,5 @@
 pub(crate) mod chart;
+mod compound_line;
 pub(crate) mod docx;
 mod element;
 pub(crate) mod font_metrics;

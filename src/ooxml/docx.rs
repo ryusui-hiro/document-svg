@@ -1,3 +1,4 @@
+mod background;
 mod columns;
 mod drawing;
 mod equation;
@@ -10,6 +11,7 @@ mod run;
 mod styles;
 mod table;
 mod text;
+mod text_effects;
 mod vml;
 
 use std::collections::{HashMap, HashSet};
@@ -24,6 +26,7 @@ use crate::error::{Error, Result};
 use crate::ooxml::element::Element;
 use crate::ooxml::font_metrics::is_known;
 use crate::ooxml::pptx::Theme;
+use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
 use layout::{Notes, render_document};
 use model::{Block, BorderLine, LineSpacing, TableBorders, TextFlow, border_line};
@@ -158,11 +161,24 @@ fn convert_package<R: Read + Seek>(
         .map(|xml| Styles::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
-    let numbering = package
+    let mut numbering = package
         .read_optional("word/numbering.xml")?
         .map(|xml| Numbering::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
+    if !numbering.pictures.is_empty() {
+        let part = "word/numbering.xml";
+        let relationships = package.relationships(part, max_events)?;
+        for picture in numbering.pictures.values_mut() {
+            // Without its picture the level still has a character.
+            if let Some(target) = relationships.target(&picture.relationship, part)
+                && let Some(bytes) = package.read_optional(&target)?
+                && let Ok(loaded) = picture_from_bytes(&target, bytes)
+            {
+                picture.href = loaded.href;
+            }
+        }
+    }
     let settings = package
         .read_optional("word/settings.xml")?
         .map(|xml| Settings::parse(&xml, max_events))
@@ -242,6 +258,16 @@ fn convert_package<R: Read + Seek>(
     }
     document.line_number = run::Run::line_number(&styles);
     document.counts_pages = reading.counts_pages;
+    if settings.shows_background {
+        document.background = background::Background::read(
+            &document_xml,
+            reading.package,
+            &relationships,
+            document_part,
+            &theme,
+            max_events,
+        )?;
+    }
     let settings = Settings {
         character_size: run::Run::normal(&styles).font_size,
         ..settings
@@ -357,6 +383,8 @@ fn text_properties(xml: &[u8], max_events: usize) -> HashMap<String, String> {
 
 /// What `settings.xml` says about the layout.
 struct Settings {
+    /// `<w:displayBackgroundShape>`: the page's background shows.
+    shows_background: bool,
     /// `<w:defaultTabStop>`, in points.
     default_tab: f64,
     even_and_odd_headers: bool,
@@ -404,6 +432,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            shows_background: false,
             default_tab: DEFAULT_TAB_STOP,
             even_and_odd_headers: false,
             mirror_margins: false,
@@ -476,6 +505,9 @@ impl Settings {
                             }
                         }
                         b"mirrorMargins" => settings.mirror_margins = toggle_value(&start),
+                        b"displayBackgroundShape" => {
+                            settings.shows_background = toggle_value(&start);
+                        }
                         b"evenAndOddHeaders" => {
                             settings.even_and_odd_headers = toggle_value(&start)
                         }
