@@ -1,7 +1,7 @@
 //! The presentation theme (colours, fonts, effect styles) and the slide
 //! master's text styles.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -39,6 +39,9 @@ pub(crate) struct Theme {
     effect_styles: Vec<ThemeEffectStyle>,
     /// The other names that a Word document gives its fonts.
     pub(crate) other_names: HashMap<String, String>,
+    /// The fonts of a Word document that are no TrueType fonts for
+    /// text, as far as it tells.
+    pub(crate) device_fonts: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -76,6 +79,7 @@ impl Default for Theme {
             script_fonts: HashMap::new(),
             effect_styles: Vec::new(),
             other_names: HashMap::new(),
+            device_fonts: HashSet::new(),
         }
     }
 }
