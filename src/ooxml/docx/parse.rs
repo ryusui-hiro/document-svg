@@ -1105,19 +1105,6 @@ impl<R: Read + Seek> Parser<'_, R> {
                 if let Some(open) = story.tables.last_mut()
                     && let Some(mut row) = open.row.take()
                 {
-                    // A first row with nothing in it is still a line tall.
-                    let empty = |cell: &TableCell| match cell.blocks.as_slice() {
-                        [Block::Paragraph(only)] => only.hidden && only.runs.is_empty(),
-                        [] => true,
-                        _ => false,
-                    };
-                    if open.table.rows.is_empty() && row.cells.iter().all(empty) {
-                        for cell in row.cells.iter_mut().filter(|cell| cell.hides_mark) {
-                            if let Some(Block::Paragraph(only)) = cell.blocks.first_mut() {
-                                only.hidden = false;
-                            }
-                        }
-                    }
                     self.close_cells(&mut row.cells);
                     open.table.rows.push(row);
                 }
@@ -1127,7 +1114,10 @@ impl<R: Read + Seek> Parser<'_, R> {
                 if let Some(open) = story.tables.pop()
                     && depth <= MAX_TABLE_DEPTH
                 {
-                    let table = finish_table(open.table);
+                    let mut table = finish_table(open.table);
+                    if let [row] = table.rows.as_mut_slice() {
+                        show_empty_row(row);
+                    }
                     story.push_block(Block::Table(Box::new(table)));
                 }
             }
@@ -1475,6 +1465,23 @@ fn conditional_parts(start: &BytesStart<'_>) -> u16 {
 
 fn position(reader: &Reader<&[u8]>) -> usize {
     usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX)
+}
+
+/// The only row of a table is a line tall with nothing in it, although its
+/// cells hide their marks.
+fn show_empty_row(row: &mut TableRow) {
+    let empty = |cell: &TableCell| match cell.blocks.as_slice() {
+        [Block::Paragraph(only)] => only.hidden && only.runs.is_empty(),
+        [] => true,
+        _ => false,
+    };
+    if row.cells.iter().all(empty) {
+        for cell in row.cells.iter_mut().filter(|cell| cell.hides_mark) {
+            if let Some(Block::Paragraph(only)) = cell.blocks.first_mut() {
+                only.hidden = false;
+            }
+        }
+    }
 }
 
 /// Settles what a table takes from its style.
