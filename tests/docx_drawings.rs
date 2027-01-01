@@ -903,7 +903,9 @@ fn a_picture_has_its_border_around_it() {
     // And what is above its paragraph is cut.
     assert!(cut, "{flat}");
     // That of a raised one lies over its edge.
-    let (_, raised) = bordered(r#"<a:sp3d><a:bevelT w="25400" h="25400"/></a:sp3d>"#);
+    let bevel = r#"<a:sp3d><a:bevelT w="25400" h="25400"/></a:sp3d>"#;
+    assert_eq!(bordered(bevel).1, flat);
+    let (_, raised) = bordered(&format!("<a:scene3d/>{bevel}"));
     assert!(raised.contains(" d=\"M0 0"), "{raised}");
 }
 

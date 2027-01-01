@@ -76,6 +76,7 @@ pub(in crate::ooxml) fn render_object(
             picture,
             crop,
             outline,
+            raised,
             effects,
             opacity,
         } => {
@@ -132,12 +133,14 @@ pub(in crate::ooxml) fn render_object(
                 },
             });
             if let Some(outline) = outline {
+                // It lies all outside the picture, unless that is raised.
+                let by = if *raised { 0.0 } else { outline.width / 2.0 };
                 nodes.push(Node::Path {
                     id: format!("{id}-outline"),
-                    d: rectangle_path(rectangle),
+                    d: rectangle_path([x - by, y - by, width + 2.0 * by, height + 2.0 * by]),
                     fill_rule: "nonzero".into(),
                     fill: Paint::None,
-                    stroke: outline.clone(),
+                    stroke: (**outline).clone(),
                     transform: flip,
                     clip_id: None,
                     meta: SourceMeta {

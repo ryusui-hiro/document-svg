@@ -221,7 +221,7 @@ fn shapes_and_connectors_have_their_own_outlines() {
         "{line}"
     );
     let head = attribute(&svg, "drawing-shape-1-1-arrowhead-1", "d");
-    assert_eq!(head, "M 97.2 32.04 L 103.2 29.04 L 97.2 26.04");
+    assert_eq!(head, "M 96.456 32.54 L 102.456 29.04 L 96.456 25.54");
     let (_, warnings) = outline("notAShape", filled);
     assert!(
         warnings.iter().any(|text| text

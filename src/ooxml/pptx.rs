@@ -821,7 +821,9 @@ struct Shape {
     /// or its style says so.
     line_join: Option<LineJoin>,
     line_cap: Option<LineCap>,
-    /// `<a:sp3d>`: the edges are raised or have a contour.
+    /// `<a:scene3d>`, and an `<a:sp3d>` whose edges are raised or have a
+    /// contour: Office draws only the two together in depth.
+    lit: bool,
     raised: bool,
     /// `flipH` and `flipV` on the shape's own `<a:xfrm>`.
     flip_horizontal: bool,
@@ -2669,6 +2671,11 @@ fn apply_start(
                 shape.line_join = Some(LineJoin::Miter);
             }
         }
+        "scene3d" if parent == "spPr" => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.lit = true;
+            }
+        }
         "bevelT" | "bevelB" | "contourClr"
             if parent == "sp3d" && stack.iter().any(|item| item == "spPr") =>
         {
@@ -3507,7 +3514,13 @@ fn square_gradient(page: &mut Page, shape: &mut Shape, id_namespace: &str) {
         return;
     };
     let (width, height) = (shape.width, shape.height);
-    if shape.gradient.kind != "rect" || width <= 0.0 || height <= 0.0 {
+    // The outline of a rectangle is one too.
+    let square = match shape.gradient.kind.as_str() {
+        "rect" => true,
+        "shape" => !shape.custom_geometry && matches!(shape.preset.as_str(), "" | "rect"),
+        _ => false,
+    };
+    if !square || width <= 0.0 || height <= 0.0 {
         return;
     }
     let id = format!("{id_namespace}-gradient-{}", page.patterns.len() + 1);
@@ -4451,7 +4464,7 @@ fn append_shape_itself(
             .map(|mut node| {
                 // It lies all outside the picture, unless that is raised.
                 if let Node::Path { d, .. } = &mut node
-                    && !shape.raised
+                    && !(shape.lit && shape.raised)
                     && let Some(around) = compound_line::around(d, shape.stroke.width / 2.0)
                 {
                     *d = around;

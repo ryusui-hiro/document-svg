@@ -17,14 +17,15 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
 use crate::ir::{
-    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, MaskDefinition,
-    Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
+    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LineJoin, LinearGradient,
+    MaskDefinition, Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun,
+    TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, ChartTheme, choice_is_drawn, not_drawn, read_chart};
 use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::LineEnd;
 use crate::ooxml::pptx::embedded::draw_sheet_shape;
-use crate::ooxml::pptx::{Theme, transformed_drawingml_color};
+use crate::ooxml::pptx::{Theme, line_cap, transformed_drawingml_color};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, text_advance_factor,
@@ -244,9 +245,10 @@ pub(super) enum DrawingContent {
         picture: LoadedPicture,
         /// `<a:srcRect>` as fractions of the picture: left, top, right, bottom.
         crop: Option<[f64; 4]>,
-        /// The picture's own border, `<a:ln>` in its `spPr`, drawn over
-        /// its edge.
-        outline: Option<Stroke>,
+        /// The picture's own border, `<a:ln>` in its `spPr`, drawn around
+        /// it, or over its edge where that is raised.
+        outline: Option<Box<Stroke>>,
+        raised: bool,
         /// Recolouring from its `a:blip`.
         effects: Vec<ImageColorEffect>,
         /// `a:alphaModFix`.
@@ -457,6 +459,12 @@ struct ObjectBuilder {
     adjustments: HashMap<String, f64>,
     dash: Vec<f64>,
     line_cap: LineCap,
+    /// Round unless the file says otherwise.
+    line_join: LineJoin,
+    /// `<a:scene3d>`, and an `<a:sp3d>` whose edges are raised or have a
+    /// contour.
+    lit: bool,
+    raised: bool,
     vertical: TextAnchor,
     insets: [f64; 4],
     font_family: Option<String>,
@@ -510,6 +518,9 @@ impl ObjectBuilder {
             adjustments: HashMap::new(),
             dash: Vec::new(),
             line_cap: LineCap::Butt,
+            line_join: LineJoin::Round,
+            lit: false,
+            raised: false,
             vertical: TextAnchor::Start,
             insets: [7.2, 3.6, 7.2, 3.6],
             font_family: None,
@@ -1058,12 +1069,12 @@ fn handle_start(
                 object.stroke_width =
                     Some(parse_i64(Some(width), 9_525).max(0) as f64 / EMU_PER_POINT);
             }
-            object.line_cap = match attribute(start, b"cap").as_deref() {
-                Some("rnd") => LineCap::Round,
-                Some("sq") => LineCap::Square,
-                _ => LineCap::Butt,
-            };
+            object.line_cap = attribute(start, b"cap").map_or(LineCap::Butt, |cap| line_cap(&cap));
         }
+        "miter" if parent == "ln" => object.line_join = LineJoin::Miter,
+        "bevel" if parent == "ln" => object.line_join = LineJoin::Bevel,
+        "scene3d" if parent == "spPr" => object.lit = true,
+        "bevelT" | "bevelB" | "contourClr" if parent == "sp3d" => object.raised = true,
         "custDash" if parent == "ln" => object.dash.clear(),
         // Dash and gap lengths in 100000ths of the line width.
         "ds" if parent == "custDash" && object.dash.len() < MAX_DASH_STOPS => {
@@ -1784,12 +1795,17 @@ fn finish_object(
                         .stroke_paint
                         .clone()
                         .filter(|paint| *paint != Paint::None)
-                        .map(|paint| Stroke {
-                            paint,
-                            width: finished.stroke_width.unwrap_or(0.75),
-                            miter_limit: 10.0,
-                            ..Stroke::default()
+                        .map(|paint| {
+                            Box::new(Stroke {
+                                paint,
+                                width: finished.stroke_width.unwrap_or(0.75),
+                                line_cap: finished.line_cap,
+                                line_join: finished.line_join,
+                                miter_limit: 10.0,
+                                ..Stroke::default()
+                            })
                         }),
+                    raised: finished.lit && finished.raised,
                     effects: finished.image_effects.clone(),
                     opacity: finished.image_opacity,
                 },
@@ -1902,6 +1918,7 @@ fn finish_object(
                     paint: stroke_paint,
                     width: finished.stroke_width.unwrap_or(0.75),
                     line_cap: finished.line_cap,
+                    line_join: finished.line_join,
                     dash_array: finished.dash,
                     miter_limit: 10.0,
                     ..Stroke::default()

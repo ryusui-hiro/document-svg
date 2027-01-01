@@ -1027,16 +1027,13 @@ fn red_line(svg: &str) -> &str {
 
 #[test]
 fn a_line_ends_where_its_arrowhead_begins() {
-    let line = |kind: &str| {
-        let svg = outlined(
-            "rect",
-            &format!(r#"<a:ln w="127000">{RED}<a:tailEnd type="{kind}"/></a:ln>"#),
-            "",
-        );
-        svg
-    };
     // A rectangle has no ends.
-    assert!(line("triangle").contains("M20 30"));
+    let closed = outlined(
+        "rect",
+        &format!(r#"<a:ln w="127000">{RED}<a:tailEnd type="triangle"/></a:ln>"#),
+        "",
+    );
+    assert!(closed.contains("M20 30"));
     let arrow = |kind: &str| {
         let svg = slide(&format!(
             r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="s"/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="254000" y="381000"/><a:ext cx="1270000" cy="0"/></a:xfrm><a:prstGeom prst="line"/><a:ln w="127000">{RED}<a:tailEnd type="{kind}"/></a:ln></p:spPr></p:cxnSp>"#

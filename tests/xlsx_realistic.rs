@@ -354,6 +354,18 @@ fn a_picture_draws_its_own_border() {
     assert_eq!(attribute(outline, "stroke"), "#1F4E79");
     assert_eq!(attribute(outline, "stroke-width"), "3");
     assert_eq!(attribute(outline, "fill"), "none");
+    // It runs around the picture, and turns its corners round.
+    assert_eq!(attribute(outline, "stroke-linejoin"), "round");
+    let number = |name| -> f64 {
+        attribute(element(&svg, "drawing-image-1-1"), name)
+            .parse()
+            .unwrap()
+    };
+    let corner = format!("M{} {}", number("x") - 1.5, number("y") - 1.5);
+    assert!(
+        attribute(outline, "d").starts_with(&corner),
+        "{outline} {corner}"
+    );
     assert!(svg.contains("id=\"drawing-image-1-2\""));
     assert!(!svg.contains("drawing-image-1-2-outline"));
 }
