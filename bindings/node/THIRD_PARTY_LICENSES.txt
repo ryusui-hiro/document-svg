@@ -1441,7 +1441,6 @@ crossbeam-utils 0.8.23 — LICENSE-APACHE
 data-url 0.3.2 — LICENSE-APACHE
 displaydoc 0.2.7 — LICENSE-APACHE
 either 1.19.0 — LICENSE-APACHE
-embedded-io 0.7.1 — LICENSE-APACHE
 equivalent 1.0.3 — LICENSE-APACHE
 errno 0.3.15 — LICENSE-APACHE
 euclid 0.22.14 — LICENSE-APACHE
@@ -1485,7 +1484,6 @@ unicode-normalization 0.1.26 — LICENSE-APACHE
 unicode-properties 0.1.5 — LICENSE-APACHE
 unicode-segmentation 1.14.0 — LICENSE-APACHE
 unicode-vo 0.1.0 — LICENSE-APACHE
-unicode-width 0.2.3 — LICENSE-APACHE
 url 2.5.9 — LICENSE-APACHE
 uuid 1.29.3 — LICENSE-APACHE
 vcpkg 0.2.15 — LICENSE-APACHE
@@ -4607,65 +4605,6 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-embedded-io 0.7.1 — LICENSE-MIT
-Text SHA-256: 47674f8b7d98c232c6f81346c4cfe48933d913a9e257d7a522ad9f42e3dd61e1
-
-Copyright (c) 2023 The embedded-io authors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-========================================================================
-
-emf-core 0.1.2 — LICENSE
-wmf-core 0.1.3 — LICENSE
-Text SHA-256: 5b55b824fe7c2babf4a6e8745dffa8f41282c8304a293861f48eeddd022c5a2c
-
-MIT License
-
-Copyright (c) 2024 mythrnr
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-========================================================================
-
 encoding 0.2.33 — AUTHORS.txt
 Text SHA-256: b955fe9267f4b86cdb1407b3bfb630a3edac87b69a6778d0446620e366b7a915
 
@@ -6749,7 +6688,6 @@ unicode-bidi 0.3.18 — LICENSE-MIT
 unicode-normalization 0.1.26 — LICENSE-MIT
 unicode-properties 0.1.5 — LICENSE-MIT
 unicode-segmentation 1.14.0 — LICENSE-MIT
-unicode-width 0.2.3 — LICENSE-MIT
 Text SHA-256: 7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0
 
 Copyright (c) 2015 The Rust Project Developers
@@ -11190,34 +11128,6 @@ SOFTWARE.
 
 ========================================================================
 
-strum 0.28.0 — LICENSE
-strum_macros 0.28.0 — LICENSE
-Text SHA-256: 8bce3b45e49ecd1461f223b46de133d8f62cd39f745cfdaf81bee554b908bd42
-
-MIT License
-
-Copyright (c) 2019 Peter Glotfelty
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-========================================================================
-
 svgtypes 0.16.2 — AUTHORS
 Text SHA-256: f49d7e15695022ed1dcd72eb88adf16c9e3fa7f2de63cd71963ba233d3d51264
 
@@ -11751,7 +11661,6 @@ authorization of the copyright holder.
 unicode-normalization 0.1.26 — COPYRIGHT
 unicode-properties 0.1.5 — COPYRIGHT
 unicode-segmentation 1.14.0 — COPYRIGHT
-unicode-width 0.2.3 — COPYRIGHT
 Text SHA-256: 23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d
 
 Licensed under the Apache License, Version 2.0

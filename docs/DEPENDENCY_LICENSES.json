@@ -1127,34 +1127,6 @@
       ]
     },
     {
-      "name": "embedded-io",
-      "version": "0.7.1",
-      "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/embedded-io/0.7.1",
-      "notice_files": [
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "47674f8b7d98c232c6f81346c4cfe48933d913a9e257d7a522ad9f42e3dd61e1"
-        }
-      ]
-    },
-    {
-      "name": "emf-core",
-      "version": "0.1.2",
-      "license": "MIT",
-      "source": "https://crates.io/crates/emf-core/0.1.2",
-      "notice_files": [
-        {
-          "path": "LICENSE",
-          "sha256": "5b55b824fe7c2babf4a6e8745dffa8f41282c8304a293861f48eeddd022c5a2c"
-        }
-      ]
-    },
-    {
       "name": "encoding",
       "version": "0.2.33",
       "license": "MIT",
@@ -3723,30 +3695,6 @@
       ]
     },
     {
-      "name": "strum",
-      "version": "0.28.0",
-      "license": "MIT",
-      "source": "https://crates.io/crates/strum/0.28.0",
-      "notice_files": [
-        {
-          "path": "LICENSE",
-          "sha256": "8bce3b45e49ecd1461f223b46de133d8f62cd39f745cfdaf81bee554b908bd42"
-        }
-      ]
-    },
-    {
-      "name": "strum_macros",
-      "version": "0.28.0",
-      "license": "MIT",
-      "source": "https://crates.io/crates/strum_macros/0.28.0",
-      "notice_files": [
-        {
-          "path": "LICENSE",
-          "sha256": "8bce3b45e49ecd1461f223b46de133d8f62cd39f745cfdaf81bee554b908bd42"
-        }
-      ]
-    },
-    {
       "name": "svgtypes",
       "version": "0.16.2",
       "license": "Apache-2.0 OR MIT",
@@ -4263,26 +4211,6 @@
       ]
     },
     {
-      "name": "unicode-width",
-      "version": "0.2.3",
-      "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/unicode-width/0.2.3",
-      "notice_files": [
-        {
-          "path": "COPYRIGHT",
-          "sha256": "23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d"
-        },
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0"
-        }
-      ]
-    },
-    {
       "name": "url",
       "version": "2.5.9",
       "license": "MIT OR Apache-2.0",
@@ -4651,18 +4579,6 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "cb5aedb296c5246d1f22e9099f925a65146f9f0d6b4eebba97fd27a6cdbbab2d"
-        }
-      ]
-    },
-    {
-      "name": "wmf-core",
-      "version": "0.1.3",
-      "license": "MIT",
-      "source": "https://crates.io/crates/wmf-core/0.1.3",
-      "notice_files": [
-        {
-          "path": "LICENSE",
-          "sha256": "5b55b824fe7c2babf4a6e8745dffa8f41282c8304a293861f48eeddd022c5a2c"
         }
       ]
     },
@@ -5859,7 +5775,7 @@
     }
   ],
   "lockfiles": {
-    "Cargo.lock": "f513619c93f7ca7bac0c41af7212adcc4f7296fc31f54e5aa566ca20346a646a",
+    "Cargo.lock": "badcdacb681d4bea2fd98edcc1fbffdb16c5da9c97fb36c83091add8a5091b84",
     "bindings/node/package-lock.json": "39f8150f4236a16b24b8a9b8bfe7ef2fce3f942749137406abefacf591850e35"
   }
 }

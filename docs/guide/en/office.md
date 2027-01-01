@@ -140,6 +140,8 @@ The table compares pages with the PDFs that Word, Excel and PowerPoint exported 
 | Charts | 79% (74% within 1 point) | not measured | Measured on charts that Excel exported, 3-D ones among them. Office leaves out names on a crowded axis by rules that were worked out from examples, legends can stand 1 or 2 points off, and the walls of 3-D charts are drawn without their thickness. |
 | Word | 90% on average over 274 documents (88% within 1 point) | 264 of 274 | Word does not say in the file where lines end, and docsvg works it out from the widths of some 120 fonts. A font whose widths it does not know gets those of Calibri, which Word shows in place of a missing font; a line can end elsewhere, and a warning names the font. Once a page break has moved, everything after it moves with it. Equations have their shape, but parts of one in mixed sizes, and the second line of a long one, can stand a few points off. WordArt bent to an outline, and fields that docsvg does not work out, such as `IF` outside headers and footers, also differ, as do PDFs that Word itself exported with a substitute for a missing font. |
 
+EMF and WMF pictures, such as a chart pasted from another program, are drawn from the same instructions that Office follows, EMF+ included. A hatched EMF+ brush comes out in the mean of its two colours, and instructions that turn round the colours under them are left out.
+
 What to do when it matters:
 
 - **The page must be the same as in Office:** export a PDF from Office and convert that. The file then says where every letter stands.

@@ -489,9 +489,8 @@ fn docx_margins_wider_than_the_page_are_clamped() {
 
 #[test]
 fn emf_header_bounds_wider_than_i32_are_an_error() {
-    // `right - left` over i32::MIN..i32::MAX overflowed inside emf-core: a
-    // panic in a debug build, and in a release build a 4294967295-point page
-    // past what rsvg draws.
+    // `right - left` over i32::MIN..i32::MAX is a 4294967295-point page, past
+    // what rsvg draws.
     let bounds = [i32::MIN, i32::MIN, i32::MAX, i32::MAX];
     let mut emf = Vec::new();
     emf.extend(1u32.to_le_bytes());

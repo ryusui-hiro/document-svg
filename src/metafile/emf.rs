@@ -161,6 +161,13 @@ pub(super) fn to_svg(bytes: &[u8]) -> Result<String, String> {
             bounds[3] - bounds[1] + 1.0,
         ];
     }
+    let widest = f64::from(i32::MAX);
+    if [bounds, frame]
+        .iter()
+        .any(|sides| sides[2] - sides[0] > widest || sides[3] - sides[1] > widest)
+    {
+        return Err("the EMF picture is wider than 2^31 device units".into());
+    }
     if view[2] <= 0.0 || view[3] <= 0.0 {
         return Err("the EMF picture has no size".into());
     }
@@ -706,12 +713,8 @@ impl Player {
                     corner(record.u32(at + 8)?)?,
                 ];
                 let channel = |shift: u32| {
-                    corners
-                        .iter()
-                        .map(|(_, color)| color >> shift & 0xFF)
-                        .sum::<u32>()
-                        / 3
-                        << shift
+                    let sum: u32 = corners.iter().map(|(_, color)| color >> shift & 0xFF).sum();
+                    (sum / 3) << shift
                 };
                 let shade = channel(0) | channel(8) | channel(16);
                 let canvas = &mut self.canvas;
