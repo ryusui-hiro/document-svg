@@ -50,6 +50,21 @@ enum Script {
     EastAsian,
 }
 
+/// Boxes to tick, stars and the like, which few Latin fonts have.
+fn is_picture(character: char) -> bool {
+    matches!(character, '\u{25a0}'..='\u{27bf}' | '\u{2b00}'..='\u{2bff}')
+        && !is_shared_symbol(character)
+}
+
+/// Whether a font has such signs of its own.
+fn has_pictures(font: &str) -> bool {
+    let name = font.to_lowercase();
+    is_symbol_font(&name.replace(' ', ""))
+        || ["symbol", "emoji", "unicode", "math", "dingbats"]
+            .iter()
+            .any(|part| name.contains(part))
+}
+
 /// The markers of this program, and the characters of symbol fonts.
 fn is_private(character: char) -> bool {
     ('\u{e000}'..='\u{f8ff}').contains(&character)
@@ -151,6 +166,11 @@ impl Fonts {
     pub(super) fn draws_east_asian(&self, character: char) -> bool {
         if self.latin.as_deref().is_some_and(is_symbol_font) {
             // The character stands for one of that font's own.
+            false
+        } else if is_picture(character)
+            && self.prefers_east_asian != Some(true)
+            && self.latin.as_deref().is_some_and(has_pictures)
+        {
             false
         } else if is_shared_mark(character) || is_shared_symbol(character) {
             self.prefers_east_asian == Some(true)
@@ -814,6 +834,7 @@ impl Run {
             wide_spacing: self.look.wide_spacing,
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
             pictures: self.fonts.latin.as_deref().is_some_and(is_symbol_font),
+            own_signs: self.fonts.latin.as_deref().is_some_and(has_pictures),
             kerned: (self.look.kerning)
                 .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
             half_spaces: self.look.half_spaces,
@@ -925,6 +946,8 @@ pub(super) struct Measure {
     prefers_east_asian: bool,
     /// The font is a symbol font, which draws every character itself.
     pictures: bool,
+    /// The font has boxes to tick and stars of its own.
+    own_signs: bool,
     kerned: bool,
     half_spaces: bool,
 }
@@ -936,7 +959,10 @@ impl Measure {
             0.5
         } else if self.pictures {
             self.metrics.advance_in(character, false)
-        } else if is_shared_mark(character) || is_shared_symbol(character) {
+        } else if is_shared_mark(character)
+            || is_shared_symbol(character)
+            || (self.own_signs && is_picture(character))
+        {
             self.metrics.advance_in(character, self.prefers_east_asian)
         } else {
             self.metrics.advance(character)
