@@ -4,6 +4,7 @@ use quick_xml::events::BytesStart;
 
 use super::xlsx::{cell_reference, fmt};
 use super::xlsx_color::Palette;
+use super::xlsx_turned::Slant;
 use super::{attribute, parse_f64};
 use crate::ir::{
     GradientStop, IDENTITY, LinearGradient, Matrix, Node, Page, Paint, SourceMeta, Stroke,
@@ -109,6 +110,11 @@ impl CellBorder {
         }
     }
 
+    /// Whether there are lines at the left, right, top and bottom.
+    pub(super) fn sides(&self) -> [bool; 4] {
+        [&self.left, &self.right, &self.top, &self.bottom].map(Option::is_some)
+    }
+
     pub(super) fn has(&self, side: &str) -> bool {
         self.clone().side(side).is_some_and(|line| line.is_some())
     }
@@ -160,6 +166,7 @@ impl CellBorder {
         page: &mut Page,
         (row, column): (usize, usize),
         [x, y, width, height]: [f64; 4],
+        slant: &Slant,
     ) {
         let (right, bottom) = (x + width, y + height);
         let sides = [
@@ -177,8 +184,8 @@ impl CellBorder {
             ),
         ];
         for (index, (line, ends)) in sides.into_iter().enumerate() {
-            if let Some(line) = line {
-                line.draw(page, (row, column), index, ends);
+            if let Some(line) = line.filter(|_| slant.shows(index)) {
+                line.draw(page, (row, column), index, slant.place(index, ends, bottom));
             }
         }
     }
@@ -194,6 +201,7 @@ impl CellBorder {
         (row, column): (usize, usize),
         columns: &[f64],
         rows: &[f64],
+        slant: &Slant,
         border: impl Fn(usize, usize) -> Option<&'a CellBorder>,
     ) {
         let (&[x, .., right], &[y, .., bottom]) = (columns, rows) else {
@@ -233,7 +241,7 @@ impl CellBorder {
                 let end = (start + 1..count)
                     .find(|step| line(*step) != here)
                     .unwrap_or(count);
-                if let Some(line) = here {
+                if let Some(line) = here.filter(|_| slant.shows(index)) {
                     let (from, to) = (positions[start], positions[end]);
                     let ends = match index {
                         0 => [x, from, x, to],
@@ -247,7 +255,7 @@ impl CellBorder {
                     } else {
                         cell(start)
                     };
-                    line.draw(page, owner, index, ends);
+                    line.draw(page, owner, index, slant.place(index, ends, bottom));
                 }
                 start = end;
             }
@@ -259,7 +267,7 @@ impl CellBorder {
             bottom: None,
             ..self.clone()
         };
-        diagonals.draw(page, (row, column), [x, y, right - x, bottom - y]);
+        diagonals.draw(page, (row, column), [x, y, right - x, bottom - y], slant);
     }
 }
 

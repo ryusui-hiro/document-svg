@@ -37,6 +37,7 @@ use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_digit, s
 use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs, runs_of_lines};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::xlsx_table_style::{Look, Table, TableStyles};
+use crate::ooxml::xlsx_turned::{Crossings, Slant, TurnedText, Upright, slope};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, parse_f64, parse_i64,
     text_advance_factor,
@@ -82,6 +83,95 @@ fn rotation_about(angle: f64, cx: f64, cy: f64) -> [f64; 6] {
         cx - cx * cos + cy * sin,
         cy - cx * sin - cy * cos,
     ]
+}
+
+/// Finds the cells of a sheet that stand at an angle.
+struct SheetSlants<'a> {
+    sheet: &'a Sheet,
+    styles: &'a Styles,
+    merge_starts: &'a HashMap<(usize, usize), MergeRange>,
+    columns: &'a [f64],
+    rows: &'a [f64],
+}
+
+impl SheetSlants<'_> {
+    fn slope(&self, row: usize, column: usize) -> Option<f64> {
+        let cell = self.sheet.cells.get(&(row, column))?;
+        slope(text_angle(self.styles.cell_style(cell.style_id).rotation))
+    }
+
+    /// Whether a cell has lines at its left, right, top and bottom.
+    fn lines(&self, row: usize, column: usize) -> [bool; 4] {
+        let Some(cell) = self.sheet.cells.get(&(row, column)) else {
+            return [false; 4];
+        };
+        let style = self.styles.cell_style(cell.style_id);
+        let own = self.styles.border(style.border_id).sides();
+        let table = self.sheet.table_look(row, column).border;
+        let table = table.map_or([false; 4], |border| border.sides());
+        [0, 1, 2, 3].map(|side| own[side] || table[side])
+    }
+
+    /// The slope of the line before a column.
+    fn slope_between(&self, row: usize, column: usize) -> Option<f64> {
+        self.slope(row, column)
+            .or_else(|| self.slope(row, column.checked_sub(1)?))
+    }
+
+    /// Where the slanted lines between the cells of a row start and end.
+    fn slanted_lines(&self, row: usize) -> Vec<(f64, f64)> {
+        let height = self.rows[row + 1] - self.rows[row];
+        let mut found = Vec::new();
+        for (&(_, column), _) in self.sheet.cells.range((row, 0)..=(row, usize::MAX)) {
+            if self.slope(row, column).is_none() || column + 1 >= self.columns.len() {
+                continue;
+            }
+            for before in [column, column + 1] {
+                let line = self.lines(row, before)[0]
+                    || before > 0 && self.lines(row, before - 1)[1];
+                if let Some(slope) = self.slope_between(row, before).filter(|_| line) {
+                    let x = self.columns[before];
+                    found.push((x, x + slope * height));
+                }
+            }
+        }
+        found
+    }
+
+    /// How the edges of a cell stand, and whether the cell itself is slanted:
+    /// it has turned text, and a line on one of its sides.
+    fn of(
+        &self,
+        (row, column): (usize, usize),
+        (end_row, end_column): (usize, usize),
+        crossings: &mut Crossings,
+    ) -> (Slant, bool) {
+        let own = self.slope(row, column);
+        let left = self.slope_between(row, column);
+        let right = self.slope_between(row, end_column + 1);
+        let bottom = self.slope(end_row + 1, column).and_then(|slope| {
+            let end = self
+                .merge_starts
+                .get(&(end_row + 1, column))
+                .map_or(end_row + 1, |range| range.end_row);
+            Some(slope * (self.rows.get(end + 1)? - self.rows[end_row + 1]))
+        });
+        let mut crossed = |slope: Option<f64>, column: usize| {
+            slope.is_none()
+                && crossings.cross(row, self.columns[column], || self.slanted_lines(row))
+        };
+        let slant = Slant {
+            crossed: [crossed(left, column), crossed(right, end_column + 1)],
+            slopes: [left, right, own, bottom],
+        };
+        let lined = own.is_some()
+            && (self.lines(row, column) != [false; 4]
+                || column > 0 && self.lines(row, column - 1)[1]
+                || self.lines(row, end_column + 1)[0]
+                || row > 0 && self.lines(row - 1, column)[3]
+                || self.lines(end_row + 1, column)[2]);
+        (slant, lined)
+    }
 }
 
 /// Text cut to what a cell can hold, if it is longer.
@@ -7483,6 +7573,21 @@ impl Sheet {
         let printed_cells = row_ranges
             .into_iter()
             .flat_map(|(start, end)| self.cells.range((start, 0)..=(end, usize::MAX)));
+        // Cells with lines around turned text are slanted. They come before
+        // the others, whose fills cover what reaches over them.
+        let slants = styles
+            .cell_styles
+            .iter()
+            .any(|style| slope(text_angle(style.rotation)).is_some())
+            .then(|| SheetSlants {
+                sheet: self,
+                styles,
+                merge_starts,
+                columns: &column_positions,
+                rows: &row_positions,
+            });
+        let mut crossings = Crossings::default();
+        let mut slanted_end = page.nodes.len();
         for ((row, column), cell) in printed_cells {
             let row_in_body = *row >= region.start_row && *row <= region.end_row;
             let column_in_body = *column >= region.start_column && *column <= region.end_column;
@@ -7528,6 +7633,10 @@ impl Sheet {
                 conditional_matches,
             );
             let table = self.table_look(*row, *column);
+            let (slant, slanted) = slants.as_ref().map_or_else(
+                || (Slant::default(), false),
+                |slants| slants.of((*row, *column), (end_row, end_column), &mut crossings),
+            );
             let cell_fill = conditional
                 .fill
                 .as_deref()
@@ -7567,7 +7676,7 @@ impl Sheet {
                     })
                 };
                 let over = |filled: bool| if filled { 0.25 } else { 0.0 };
-                page.nodes.push(rect_node(
+                let mut node = rect_node(
                     format!("cell-fill-{row}-{column}"),
                     x,
                     y,
@@ -7576,7 +7685,13 @@ impl Sheet {
                     Paint::solid(fill),
                     Stroke::default(),
                     "cell",
-                ));
+                );
+                if let (true, Some(slope), Node::Path { d, .. }) =
+                    (slanted, slant.slopes[2], &mut node)
+                {
+                    *d = Slant::outline(slope, [x, y, cell_width, cell_height]);
+                }
+                page.nodes.push(node);
             }
             if let Some(bar) = &conditional.data_bar {
                 let start_x = x + 1.0 + (cell_width - 2.0) * bar.start.clamp(0.0, 1.0);
@@ -7649,6 +7764,7 @@ impl Sheet {
                 }
             }
             let place = [x, y, cell_width, cell_height];
+            
             let border = styles.border(style.border_id);
             let edge = end_row - row + end_column - column;
             if (1..=MAX_MERGE_EDGE).contains(&edge) {
@@ -7657,6 +7773,7 @@ impl Sheet {
                     (*row, *column),
                     &column_positions[*column..=end_column + 1],
                     &row_positions[*row..=end_row + 1],
+                    &slant,
                     |row, column| {
                         let cell = self.cells.get(&(row, column))?;
                         Some(styles.border(styles.cell_style(cell.style_id).border_id))
@@ -7667,13 +7784,13 @@ impl Sheet {
                     Some(table) => {
                         let mut border = border.clone();
                         border.add(table);
-                        border.draw(&mut page, (*row, *column), place);
+                        border.draw(&mut page, (*row, *column), place, &slant);
                     }
-                    None => border.draw(&mut page, (*row, *column), place),
+                    None => border.draw(&mut page, (*row, *column), place, &slant),
                 }
             }
             if let Some(border) = &conditional.border {
-                border.draw(&mut page, (*row, *column), place);
+                border.draw(&mut page, (*row, *column), place, &slant);
             }
             if let Some((picture, alt_text)) = self.cell_pictures.get(&(*row, *column)) {
                 // "Place in cell" fits the picture inside the cell, keeping
@@ -7721,6 +7838,12 @@ impl Sheet {
                         ..SourceMeta::default()
                     },
                 });
+            }
+            if slanted {
+                let nodes = page.nodes.split_off(node_start);
+                let count = nodes.len();
+                page.nodes.splice(slanted_end..slanted_end, nodes);
+                slanted_end += count;
             }
             let mut icon_width = 0.0;
             if let Some((set, band)) = &conditional.icon {
@@ -7854,6 +7977,9 @@ impl Sheet {
                         || sides.is_some()
                     {
                         TextAnchor::End
+                    } else if !style.horizontal_set && matches!(style.rotation, 90..=180) {
+                        // Text that is read downwards ends at the right.
+                        TextAnchor::End
                     } else {
                         style.horizontal
                     };
@@ -7903,7 +8029,16 @@ impl Sheet {
                 // Excel lets text run into empty neighbours: rightwards when it
                 // is left-aligned, leftwards when right-aligned, both ways when
                 // centred. Numbers, wrapped text and merged cells stay inside.
-                let (clip_left, clip_right) = if spans_run {
+                let (clip_left, clip_right) = if slope(angle).is_some() {
+                    // Text at an angle runs over the cells beside it.
+                    let over = font.width(&cell.value) + cell_height;
+                    let slant = if slanted {
+                        slope(angle).unwrap_or(0.0).abs() * cell_height
+                    } else {
+                        0.0
+                    };
+                    (x - over - slant, x + cell_width + over + slant)
+                } else if spans_run {
                     (x, x + text_box_width)
                 } else if numeric
                     || style.wrap_text
@@ -7970,25 +8105,26 @@ impl Sheet {
                     parent_id: None,
                     additional_paths: Vec::new(),
                 });
-                // Rotated text is one line turned about the centre of the box
-                // it needs, and that box sits in the cell where the alignment
-                // puts it. Stacked letters are centred on one column.
+                // Turned text is one line. Stacked letters are centred on one column.
                 let placements = if let Some(angle) = angle {
-                    let (box_width, box_height) =
-                        rotated_box(font.width(&cell.value), line_height, angle);
-                    let cx = match anchor {
-                        TextAnchor::Start => x + 3.0 + indent + icon_width + box_width / 2.0,
-                        TextAnchor::Middle => x + cell_width / 2.0,
-                        TextAnchor::End => x + cell_width - 3.0 - indent - box_width / 2.0,
+                    let turned = TurnedText {
+                        angle,
+                        family: &font.family,
+                        size: font.size,
+                        width: font.width(&cell.value),
+                        across: anchor,
+                        upright: match style.vertical {
+                            VerticalAlignment::Top => Upright::Top,
+                            VerticalAlignment::Center => Upright::Middle,
+                            VerticalAlignment::Bottom => Upright::Bottom,
+                        },
+                        indents: (indent + icon_width, indent),
+                        slanted,
                     };
-                    let cy = match style.vertical {
-                        VerticalAlignment::Top => y + 2.0 + box_height / 2.0,
-                        VerticalAlignment::Center => y + cell_height / 2.0,
-                        VerticalAlignment::Bottom => y + cell_height - 2.0 - box_height / 2.0,
-                    };
+                    let (cx, cy) = turned.place(place);
                     vec![(
                         cx,
-                        cy + font.size * 0.36,
+                        cy,
                         TextAnchor::Middle,
                         rotation_about(angle, cx, cy),
                     )]

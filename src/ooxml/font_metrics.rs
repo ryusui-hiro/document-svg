@@ -280,6 +280,20 @@ pub(crate) fn reach_of(font_family: &str) -> (f64, f64) {
     }
 }
 
+/// How far text that Excel turns reaches above and below its baseline, as
+/// measured in PDF files that it wrote: the space between lines stands above
+/// the text, and the font's own descent is a little less in Latin fonts.
+pub(crate) fn turned_reach(font_family: &str) -> (f64, f64) {
+    let name = plain_name(font_family.split(',').next().unwrap_or_default());
+    let (ascent, descent) = reach_of(font_family);
+    let (leading, east_asian) = family(&name).map_or_else(
+        || (0.0, is_japanese(&name) || is_chinese_or_korean(&name)),
+        |family| (family.face(false, false).line.2, family.east_asian),
+    );
+    let less = leading.max(if east_asian { 0.0 } else { 0.1 });
+    (ascent + 2.0 * leading + 0.1, descent - less)
+}
+
 /// Whether a font, by its [`plain_name`], is a Chinese or a Korean one.
 fn is_chinese_or_korean(name: &str) -> bool {
     [
