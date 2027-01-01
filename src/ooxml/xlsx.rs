@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use quick_xml::Reader;
@@ -14,23 +15,28 @@ use crate::ir::{
     TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, ChartSeries};
+use crate::ooxml::font_metrics::{FontMetrics, with_fallback};
 use crate::ooxml::line_break::breaks_between;
-use crate::ooxml::pptx::theme_colors;
+use crate::ooxml::pptx::Theme;
 use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill};
 use crate::ooxml::xlsx_color::{DEFAULT_PALETTE, Palette, pattern_color};
 use crate::ooxml::xlsx_comments::{CommentPaper, comment_pages, parse_comments};
 use crate::ooxml::xlsx_drawing::{
     CellImage, DrawingContent, DrawingContext, DrawingObject, LoadedPicture, PictureCache,
-    parse_cell_images, parse_drawing, render_object,
+    embedded_objects, parse_cell_images, parse_drawing, render_object,
 };
 use crate::ooxml::xlsx_icons::{icon_count, icon_nodes};
-use crate::ooxml::xlsx_number::{Numerals, format_section, format_text};
+use crate::ooxml::xlsx_number::{
+    FILL, Numerals, format_section, format_section_with_fill, format_text,
+};
 use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
-use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs};
+use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_digit, screen_line};
+use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs, runs_of_lines};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
+use crate::ooxml::xlsx_table_style::{Look, Table, TableStyles};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, parse_f64, parse_i64,
     text_advance_factor,
@@ -40,9 +46,6 @@ use crate::ooxml::{
 const SHIFT_JIS_CHARSET: i64 = 128;
 const DEFAULT_COLUMN_POINTS: f64 = 48.0;
 const DEFAULT_ROW_POINTS: f64 = 15.0;
-/// Line spacing of wrapped cell text, as a multiple of the font size. Excel's
-/// default row is 15 points for its 11-point font.
-const LINE_HEIGHT_FACTOR: f64 = 1.3;
 /// `textRotation="255"`: letters stacked top to bottom.
 const STACKED_TEXT: u16 = 255;
 /// Spacing of stacked letters, as a multiple of the font size.
@@ -90,12 +93,11 @@ fn cut_cell_text(text: &str) -> Option<&str> {
     Some(&text[..end])
 }
 
-fn text_width(text: &str, font_size: f64) -> f64 {
-    text.chars()
-        .map(|character| font_size * text_advance_factor(character))
-        .sum()
-}
 const MAX_RENDERED_CELLS: usize = 200_000;
+/// The empty cells of a table that are drawn in its style.
+const MAX_TABLE_CELLS: usize = 200_000;
+/// Merged cells with more cells along their edges take the lines of the first.
+const MAX_MERGE_EDGE: usize = 4_096;
 const MAX_CANVAS_POINTS: f64 = 200_000.0;
 /// Excel's sheet size, the furthest a drawing can reach.
 const MAX_DRAWING_COLUMNS: usize = 16_384;
@@ -220,7 +222,11 @@ fn convert_package<R: Read + Seek>(
         .find_map(|(id, _)| workbook_relationships.target(id, workbook_part))
         .unwrap_or_else(|| "xl/theme/theme1.xml".into());
     let theme_xml = package.read_optional(&theme_part)?;
-    let theme = theme_colors(theme_xml.as_deref(), options.max_xml_events)?;
+    let shape_theme = match &theme_xml {
+        Some(xml) => Theme::parse(xml, options.max_xml_events)?,
+        None => Theme::default(),
+    };
+    let theme = shape_theme.colors().clone();
     let styles_xml = package.read_optional("xl/styles.xml")?;
     let palette = Palette::new(theme, styles_xml.as_deref(), options.max_xml_events)?;
     let rich_shared_strings = shared_strings_xml
@@ -255,6 +261,8 @@ fn convert_package<R: Read + Seek>(
         ));
     }
     let mut output_page_number = 0usize;
+    // Excel numbers the pages of a workbook through, sheet after sheet.
+    let mut next_page_number = 1i64;
     for (name, relationship_id) in &workbook.sheets {
         let is_chart_sheet = workbook_relationships
             .relationship_type(relationship_id)
@@ -309,15 +317,38 @@ fn convert_package<R: Read + Seek>(
                 sheet.max_column = sheet.max_column.max(column);
             }
         }
+        let table_parts = relationships
+            .ids_of_type("/table")
+            .filter_map(|(id, _)| relationships.target(id, &sheet_part))
+            .collect::<Vec<_>>();
+        for part in table_parts {
+            if let Some(xml) = package.read_optional(&part)? {
+                sheet.add_table(&xml, &styles, options.max_xml_events)?;
+            }
+        }
         let drawing_parts = relationships
             .ids_of_type("/drawing")
             .filter_map(|(id, _)| relationships.target(id, &sheet_part))
             .collect::<Vec<_>>();
         let mut drawing_objects = Vec::new();
+        // Where the pictures that fill the shapes are.
+        let mut object_parts = Vec::new();
+        let mut drawings = Vec::new();
         for drawing_part in drawing_parts {
             let drawing_xml = package.read(&drawing_part)?;
             let drawing_relationships =
                 package.relationships(&drawing_part, options.max_xml_events)?;
+            drawings.push((drawing_part, drawing_xml, drawing_relationships));
+        }
+        let holds = |name: &[u8]| xml.windows(name.len()).any(|window| window == name);
+        if holds(b"oleObject") || holds(b"control ") {
+            let (pictures, warnings) = embedded_objects(&xml, options.max_xml_events)?;
+            sheet.warnings.extend(warnings);
+            if let Some(pictures) = pictures {
+                drawings.push((sheet_part.clone(), pictures, relationships.clone()));
+            }
+        }
+        for (drawing_part, drawing_xml, drawing_relationships) in drawings {
             let (mut objects, drawing_warnings) = parse_drawing(
                 &drawing_xml,
                 &drawing_relationships,
@@ -326,9 +357,12 @@ fn convert_package<R: Read + Seek>(
                     package: &mut package,
                     pictures: &mut pictures,
                     theme: palette.theme(),
+                    shape_theme: &shape_theme,
                     max_events: options.max_xml_events,
                 },
             )?;
+            let source = Rc::new((drawing_part, drawing_relationships));
+            object_parts.extend(std::iter::repeat_n(source, objects.len()));
             drawing_objects.append(&mut objects);
             sheet.warnings.extend(drawing_warnings);
         }
@@ -371,6 +405,7 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 )));
             }
+            next_page_number = sheet.number_pages(next_page_number) + 1;
             let page = sheet.render_chart_sheet(output_page_number, &styles, &drawing_objects);
             warnings.extend(page.warnings.iter().cloned());
             sink.consume(page)?;
@@ -408,6 +443,7 @@ fn convert_package<R: Read + Seek>(
             options.max_xml_events,
         )?;
         fit_row_heights(&mut sheet, &styles)?;
+        sheet.measure_for_print(&styles, &mut drawing_objects);
         fill_sparklines(
             &mut sheet,
             &workbook,
@@ -431,6 +467,22 @@ fn convert_package<R: Read + Seek>(
         )?;
         let conditional_matches = resolve_conditional_matches(&mut sheet, &formula_context);
         let grid = sheet.build_grid(&drawing_objects);
+        for (index, (object, source)) in drawing_objects.iter_mut().zip(&object_parts).enumerate() {
+            let (part, relationships) = source.as_ref();
+            let anchor = object
+                .anchor
+                .rectangle(&grid.column_positions, &grid.row_positions);
+            let drawing_warnings = object.draw(
+                anchor,
+                &shape_theme,
+                relationships,
+                part,
+                &mut package,
+                options.max_xml_events,
+                &format!("sheet-{}", index + 1),
+            )?;
+            sheet.warnings.extend(drawing_warnings);
+        }
         // Count pages before rendering any: a sheet that spans the whole
         // grid tiles into millions of regions, and rendering the first
         // `max_pages` of them only to fail on the next one took seconds.
@@ -443,6 +495,7 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 ))
             })?;
+        next_page_number = sheet.number_pages(next_page_number) + regions.len() as i64;
         // Built once per sheet: rebuilding it for every printed page made a
         // sheet of many merged ranges cost pages x merges.
         let index = SheetIndex::new(&sheet)?;
@@ -457,7 +510,7 @@ fn convert_package<R: Read + Seek>(
                 )));
             }
             let mut continuation = pending.remove(&region_index).unwrap_or_default();
-            let page = sheet.render_region(
+            let mut page = sheet.render_region(
                 output_page_number,
                 &styles,
                 &drawing_objects,
@@ -471,6 +524,9 @@ fn convert_package<R: Read + Seek>(
                 planned.below.map(|i| (regions[i].range, first_page + i)),
                 &mut continuation,
             )?;
+            if region_index == 0 && regions.iter().any(|region| region.below.is_some()) {
+                sheet.warn_of_unknown_rows(styles.font(0), &mut page);
+            }
             if let Some(target) = planned.below
                 && !continuation.text.is_empty()
             {
@@ -510,7 +566,9 @@ fn convert_package<R: Read + Seek>(
                     font_size: font.size,
                 },
                 output_page_number + 1,
-                wrap_cell_text,
+                |text, size, width| {
+                    wrap_cell_text(text, FontMetrics::of(&font.family), size, width)
+                },
             );
             for page in pages {
                 output_page_number += 1;
@@ -532,11 +590,11 @@ fn convert_package<R: Read + Seek>(
 /// `width`: after a space or between Japanese characters, but not before a
 /// closing mark such as 。 or 」. A word longer than the whole width is broken
 /// between characters.
-fn wrap_cell_text(text: &str, font_size: f64, width: f64) -> Vec<String> {
+fn wrap_cell_text(text: &str, metrics: FontMetrics, font_size: f64, width: f64) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
         let characters = paragraph.chars().collect::<Vec<_>>();
-        let advance = |character: char| font_size * text_advance_factor(character);
+        let advance = |character: char| font_size * metrics.advance(character);
         let line = |range: std::ops::Range<usize>| characters[range].iter().collect::<String>();
         let (mut start, mut used) = (0usize, 0.0f64);
         let mut chance = None;
@@ -600,15 +658,15 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
         }
         let style = styles.cell_style(cell.style_id);
         let font = styles.font(style.font_id);
-        let line_height = font.size * LINE_HEIGHT_FACTOR;
+        let line_height = font.size * screen_line(&font.family, font.size);
         let height = if let Some(angle) = text_angle(style.rotation) {
-            rotated_box(text_width(&cell.value, font.size), line_height, angle).1 + 4.0
+            rotated_box(font.width(&cell.value), line_height, angle).1 + 4.0
         } else if style.rotation == STACKED_TEXT {
             font.size * STACKED_LINE_FACTOR * cell.value.chars().count() as f64 + 4.0
         } else if style.wrap_text {
             let indent = f64::from(style.indent) * 3.0 * font.size * text_advance_factor(' ');
             let width = (sheet.column_width(*column) - 6.0 - indent).max(font.size);
-            line_height * wrap_cell_text(&cell.value, font.size, width).len() as f64
+            line_height * wrap_cell_text(&cell.value, font.metrics(), font.size, width).len() as f64
         } else if font.size <= normal_size {
             // The default height has room for a line of the normal font.
             continue;
@@ -1536,6 +1594,24 @@ struct FontStyle {
     strike: bool,
 }
 
+impl FontStyle {
+    fn metrics(&self) -> FontMetrics {
+        FontMetrics::of(&self.family).bold(self.bold)
+    }
+
+    /// The width of `text` on one line, in points.
+    fn width(&self, text: &str) -> f64 {
+        self.metrics().width(text) * self.size
+    }
+
+    /// The width to give `text` where the font is one that others stand in
+    /// for with other widths.
+    fn target_advance(&self, text: &str) -> Option<f64> {
+        (self.metrics().is_particular() && text.chars().any(|c| !c.is_whitespace()))
+            .then(|| self.width(text))
+    }
+}
+
 impl Default for FontStyle {
     fn default() -> Self {
         Self {
@@ -1549,17 +1625,6 @@ impl Default for FontStyle {
             strike: false,
         }
     }
-}
-
-#[derive(Clone, Debug, Default)]
-struct DifferentialStyle {
-    border: Option<CellBorder>,
-    font_color: Option<String>,
-    fill: Option<String>,
-    bold: Option<bool>,
-    italic: Option<bool>,
-    underline: Option<bool>,
-    strike: Option<bool>,
 }
 
 /// A `<patternFill>` while its colours are read.
@@ -1673,7 +1738,8 @@ struct Styles {
     cell_styles: Vec<CellStyle>,
     custom_number_formats: HashMap<u32, String>,
     date_1904: bool,
-    differential_styles: Vec<DifferentialStyle>,
+    differential_styles: Vec<Look>,
+    table_styles: TableStyles,
     palette: Palette,
 }
 
@@ -1688,6 +1754,7 @@ impl Default for Styles {
             custom_number_formats: HashMap::new(),
             date_1904: false,
             differential_styles: Vec::new(),
+            table_styles: TableStyles::default(),
             palette: Palette::default(),
         }
     }
@@ -1805,6 +1872,7 @@ impl Styles {
             styles.cell_styles.push(CellStyle::default());
         }
         styles.differential_styles = parse_differential_styles(xml, &styles.palette, max_events)?;
+        styles.table_styles = TableStyles::parse(xml, &styles.differential_styles, max_events)?;
         Ok(styles)
     }
 
@@ -1813,26 +1881,7 @@ impl Styles {
     /// points, 8 for the MS and Yu Gothic Japanese Excel starts with.
     fn digit_width(&self) -> f64 {
         let font = self.font(0);
-        // The first name; the rest are what a viewer without it falls back to.
-        let family = font.family.split(',').next().unwrap_or_default();
-        let family = family.trim().trim_matches(['\'', '"']).to_lowercase();
-        let named = |names: &[&str]| names.iter().any(|name| family.contains(name));
-        let pixels = font.size * 96.0 / 72.0;
-        let width = if named(&["ms pgothic", "ms gothic", "ms ui gothic", "ms mincho"])
-            || named(&["ms pmincho", "ｍｓ"])
-        {
-            // These have a bitmap for every whole size, half as wide as high.
-            (pixels.round() * 0.5).round()
-        } else if named(&["yu gothic", "yu mincho", "游"]) {
-            (pixels * 0.55).round()
-        } else if named(&["meiryo", "メイリオ"]) {
-            (pixels * 0.6).round()
-        } else if named(&["arial", "helvetica"]) {
-            (pixels * 0.556).round()
-        } else {
-            (pixels * 0.507).round()
-        };
-        width.clamp(1.0, 100.0)
+        screen_digit(&font.family, font.size)
     }
 
     fn cell_style(&self, id: usize) -> &CellStyle {
@@ -1882,6 +1931,26 @@ impl Styles {
             return format_excel_datetime(value, format_code, self.date_1904);
         }
         format_number(value, format_code)
+    }
+
+    /// The two sides of a number whose format fills the cell between them, as
+    /// the currency of an accounting format, and the character that does.
+    fn sides(&self, raw: &str, style: &CellStyle) -> Option<(String, char, String)> {
+        let code = self
+            .custom_number_formats
+            .get(&style.number_format_id)
+            .map(String::as_str)
+            .or_else(|| self.builtin_format(style.number_format_id))
+            .filter(|code| code.contains('*') && !is_excel_datetime_format(code))?;
+        let (section, value, sign) = number_section(raw.parse().ok()?, code);
+        let text = format_section_with_fill(value, section);
+        let (left, right) = text.split_once(FILL)?;
+        let fill = right.chars().next()?;
+        Some((
+            format!("{sign}{left}"),
+            fill,
+            right[fill.len_utf8()..].to_owned(),
+        ))
     }
 
     /// A text as the format of its cell shows it: 山田 is 山田様 in `@"様"`.
@@ -2099,20 +2168,7 @@ pub(super) fn format_number_as(value: f64, format_code: &str, date_1904: bool) -
 /// there is one, and that section supplies its own sign or parentheses; with
 /// one section the minus sign goes in front of everything, as in `-$1,200`.
 fn format_number(value: f64, format_code: &str) -> String {
-    let sections = number_format_sections(format_code);
-    let (section, value, sign) = if let Some(section) = conditional_section(value, format_code) {
-        // A section for negative numbers by its test shows no sign of its own.
-        let negative = value < 0.0 && !section.trim_start_matches('[').starts_with(['<', '=']);
-        (section, value.abs(), if negative { "-" } else { "" })
-    } else if value < 0.0 && sections.len() >= 2 {
-        (sections[1], -value, "")
-    } else if value == 0.0 && sections.len() >= 3 {
-        (sections[2], 0.0, "")
-    } else if value < 0.0 {
-        (sections[0], -value, "-")
-    } else {
-        (sections[0], value, "")
-    };
+    let (section, value, sign) = number_section(value, format_code);
     let upper = section.to_ascii_uppercase();
     if upper.contains("E+") || upper.contains("E-") {
         return format!("{sign}{}", format_scientific(value, section));
@@ -2131,6 +2187,25 @@ fn format_number(value: f64, format_code: &str) -> String {
     formatted
 }
 
+/// The section of a format that shows a number, what of the number it shows,
+/// and the sign that goes before it.
+fn number_section(value: f64, format_code: &str) -> (&str, f64, &'static str) {
+    let sections = number_format_sections(format_code);
+    if let Some(section) = conditional_section(value, format_code) {
+        // A section for negative numbers by its test shows no sign of its own.
+        let negative = value < 0.0 && !section.trim_start_matches('[').starts_with(['<', '=']);
+        (section, value.abs(), if negative { "-" } else { "" })
+    } else if value < 0.0 && sections.len() >= 2 {
+        (sections[1], -value, "")
+    } else if value == 0.0 && sections.len() >= 3 {
+        (sections[2], 0.0, "")
+    } else if value < 0.0 {
+        (sections[0], -value, "-")
+    } else {
+        (sections[0], value, "")
+    }
+}
+
 fn builtin_number_format(id: u32) -> Option<&'static str> {
     match id {
         1 => Some("0"),
@@ -2144,7 +2219,7 @@ fn builtin_number_format(id: u32) -> Option<&'static str> {
         11 => Some("0.00E+00"),
         12 => Some("# ?/?"),
         13 => Some("# ??/??"),
-        14 => Some("m/d/yy"),
+        14 => Some("m/d/yyyy"),
         15 => Some("d-mmm-yy"),
         16 => Some("d-mmm"),
         17 => Some("mmm-yy"),
@@ -2152,7 +2227,7 @@ fn builtin_number_format(id: u32) -> Option<&'static str> {
         19 => Some("h:mm:ss AM/PM"),
         20 => Some("h:mm"),
         21 => Some("h:mm:ss"),
-        22 => Some("m/d/yy h:mm"),
+        22 => Some("m/d/yyyy h:mm"),
         // Excel leaves 27–36 and 50–58 to the locale and writes no format
         // code for them. These are the Japanese ones, which Japanese Excel
         // uses for 2023年3月15日 and the 令和 era; Chinese and Korean Excel
@@ -2180,13 +2255,13 @@ fn parse_differential_styles(
     xml: &[u8],
     palette: &Palette,
     max_events: usize,
-) -> Result<Vec<DifferentialStyle>> {
+) -> Result<Vec<Look>> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut stack = Vec::<String>::new();
-    let mut current = None::<(DifferentialStyle, PatternFill)>;
-    let finish = |current: &mut Option<(DifferentialStyle, PatternFill)>| {
+    let mut current = None::<(Look, PatternFill)>;
+    let finish = |current: &mut Option<(Look, PatternFill)>| {
         let (mut style, fill) = current.take().unwrap_or_default();
         style.fill = fill.differential_color();
         style
@@ -2232,7 +2307,7 @@ fn apply_differential_style_event(
     name: &str,
     stack: &[String],
     palette: &Palette,
-    current: &mut Option<(DifferentialStyle, PatternFill)>,
+    current: &mut Option<(Look, PatternFill)>,
 ) {
     if name == "dxf" && stack.iter().any(|item| item == "dxfs") {
         *current = Some(Default::default());
@@ -2243,7 +2318,7 @@ fn apply_differential_style_event(
     };
     if stack.iter().any(|item| item == "font") {
         match name {
-            "color" => style.font_color = palette.color(start),
+            "color" => style.text = palette.color(start),
             "b" => style.bold = Some(flag_value(start)),
             "i" => style.italic = Some(flag_value(start)),
             "strike" => style.strike = Some(flag_value(start)),
@@ -2647,7 +2722,7 @@ fn format_decimal_number(value: f64, decimals: usize, grouping: bool) -> String 
     formatted
 }
 
-fn is_excel_datetime_format(format_code: &str) -> bool {
+pub(super) fn is_excel_datetime_format(format_code: &str) -> bool {
     let mut probe = String::new();
     let mut quoted = false;
     let mut bracketed = false;
@@ -3002,7 +3077,7 @@ fn style_event(
         "font" if in_fonts => *font = Some(FontStyle::default()),
         "name" if in_fonts => {
             if let (Some(font), Some(value)) = (font.as_mut(), attribute(start, b"val")) {
-                font.family = value;
+                font.family = with_fallback(&value);
             }
         }
         "charset" if in_fonts => {
@@ -3316,6 +3391,11 @@ struct Sheet {
     /// `<sheetFormatPr>`: columns and rows that name no size of their own.
     default_column_width: f64,
     default_row_height: f64,
+    /// Column widths as the file has them, in digits of the normal font.
+    column_digits: HashMap<usize, f64>,
+    default_column_digits: Option<f64>,
+    /// Whether the row heights are those Excel prints, not those of the file.
+    has_printed_rows: bool,
     /// Whether Excel itself wrote the row heights: 2010 and later mark the
     /// sheet's default with the descent of its font (`x14ac:dyDescent`).
     heights_are_stored: bool,
@@ -3326,6 +3406,8 @@ struct Sheet {
     max_column: usize,
     warnings: Vec<String>,
     conditional_rules: Vec<ConditionalRule>,
+    /// The tables that have a style.
+    tables: Vec<Table>,
     print_areas: Vec<MergeRange>,
     print_titles: PrintTitles,
     row_breaks: Vec<usize>,
@@ -3375,6 +3457,8 @@ struct PrintSetup {
     scale: f64,
     center_horizontal: bool,
     center_vertical: bool,
+    /// Whether Excel prints the gridlines.
+    grid_lines: bool,
     /// `cellComments="atEnd"`: the sheet's comments are listed on pages of
     /// their own after it.
     comments_at_end: bool,
@@ -3400,6 +3484,7 @@ impl Default for PrintSetup {
             scale: 1.0,
             center_horizontal: false,
             center_vertical: false,
+            grid_lines: false,
             comments_at_end: false,
         }
     }
@@ -3430,6 +3515,9 @@ fn parse_sheet(
         digit_width: styles.digit_width(),
         default_column_width: default_column_points(styles.digit_width()),
         default_row_height: DEFAULT_ROW_POINTS,
+        column_digits: HashMap::new(),
+        default_column_digits: None,
+        has_printed_rows: false,
         heights_are_stored: false,
         sparklines: Vec::new(),
         merges: Vec::new(),
@@ -3437,6 +3525,7 @@ fn parse_sheet(
         max_column: 1,
         warnings: Vec::new(),
         conditional_rules: Vec::new(),
+        tables: Vec::new(),
         print_areas,
         print_titles,
         row_breaks: Vec::new(),
@@ -6035,6 +6124,8 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                         .is_some_and(|value| value == "1" || value == "true");
                     setup.center_vertical = attribute(&start, b"verticalCentered")
                         .is_some_and(|value| value == "1" || value == "true");
+                    setup.grid_lines = attribute(&start, b"gridLines")
+                        .is_some_and(|value| value == "1" || value == "true");
                 }
                 _ => {}
             },
@@ -6261,6 +6352,7 @@ fn apply_sheet_format(start: &quick_xml::events::BytesStart<'_>, sheet: &mut She
     };
     if let Some(width) = positive(b"defaultColWidth") {
         sheet.default_column_width = column_width_to_points(width.min(255.0), sheet.digit_width);
+        sheet.default_column_digits = Some(width.min(255.0));
     }
     if let Some(height) = positive(b"defaultRowHeight") {
         sheet.default_row_height = height.min(409.5);
@@ -6280,14 +6372,16 @@ fn apply_row(start: &quick_xml::events::BytesStart<'_>, row: usize, sheet: &mut 
 fn apply_column(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
     let minimum = parse_i64(attribute(start, b"min"), 1).max(1) as usize;
     let maximum = parse_i64(attribute(start, b"max"), minimum as i64).max(minimum as i64) as usize;
-    let width = attribute(start, b"width")
-        .and_then(|value| value.parse::<f64>().ok())
-        .map_or(sheet.default_column_width, |width| {
-            column_width_to_points(width, sheet.digit_width)
-        });
+    let digits = attribute(start, b"width").and_then(|value| value.parse::<f64>().ok());
+    let width = digits.map_or(sheet.default_column_width, |width| {
+        column_width_to_points(width, sheet.digit_width)
+    });
     let hidden = attribute(start, b"hidden").is_some_and(|value| value == "1" || value == "true");
     for column in minimum..=maximum.min(16_384) {
         sheet.column_widths.insert(column, width);
+        if let Some(digits) = digits.filter(|digits| (0.0..=255.0).contains(digits)) {
+            sheet.column_digits.insert(column, digits);
+        }
         if hidden {
             sheet.hidden_columns.insert(column);
         }
@@ -6555,7 +6649,7 @@ fn apply_conditional_differential_style(
         applied.border.clone_from(&style.border);
     }
     if applied.font_color.is_none() {
-        applied.font_color.clone_from(&style.font_color);
+        applied.font_color.clone_from(&style.text);
     }
     applied.bold = applied.bold.or(style.bold);
     applied.italic = applied.italic.or(style.italic);
@@ -6673,6 +6767,187 @@ struct MergeContinuation {
 }
 
 impl Sheet {
+    /// The number `&P` prints on the first page, `next` where the sheet has
+    /// none of its own. A sheet that also prints how many pages there are
+    /// counts its own, since those of the workbook are not known yet.
+    fn number_pages(&mut self, next: i64) -> i64 {
+        let next = if self.header_footer.counts_pages() {
+            1
+        } else {
+            next
+        };
+        *self.print_setup.first_page_number.get_or_insert(next)
+    }
+
+    /// Give columns, rows and drawings the size Excel prints them in.
+    fn add_table(&mut self, xml: &[u8], styles: &Styles, max_events: usize) -> Result<()> {
+        let range = |value: &str| {
+            let range = parse_merge_range(value).or_else(|| {
+                let (row, column) = parse_cell_reference(value)?;
+                Some(MergeRange {
+                    start_row: row,
+                    start_column: column,
+                    end_row: row,
+                    end_column: column,
+                })
+            })?;
+            Some((
+                (range.start_row, range.start_column),
+                (range.end_row, range.end_column),
+            ))
+        };
+        let table = Table::parse(
+            xml,
+            &styles.table_styles,
+            &styles.palette,
+            range,
+            max_events,
+        )?;
+        let Some(mut table) = table else {
+            return Ok(());
+        };
+        table.hide_rows(self.hidden_rows.iter().copied());
+        // Its empty cells show the style too, where the file leaves them out.
+        let rows = table.first.0..=table.last.0.min(self.max_row);
+        let columns = table.first.1..=table.last.1;
+        if rows.clone().count().saturating_mul(columns.clone().count()) <= MAX_TABLE_CELLS {
+            for row in rows {
+                for column in columns.clone() {
+                    self.cells.entry((row, column)).or_insert_with(|| Cell {
+                        row,
+                        column,
+                        ..Cell::default()
+                    });
+                }
+            }
+            self.max_column = self.max_column.max(table.last.1);
+        }
+        self.tables.push(table);
+        Ok(())
+    }
+
+    /// What an accounting format shows at the left of a cell, given the text
+    /// at its right.
+    fn lead(
+        text: &Node,
+        (left, fill, right): (&str, char, &str),
+        font: &FontStyle,
+        [x, _, width, _]: [f64; 4],
+    ) -> Option<Node> {
+        let mut shown = left.to_owned();
+        if fill != ' ' {
+            let free = width - 6.0 - font.width(left) - font.width(right);
+            let one = font.width(&fill.to_string()).max(0.5);
+            shown.extend(std::iter::repeat_n(fill, (free / one).max(0.0) as usize));
+        }
+        if shown.trim().is_empty() {
+            return None;
+        }
+        let mut lead = text.clone();
+        if let Node::Text {
+            id,
+            x: at,
+            anchor,
+            runs,
+            ..
+        } = &mut lead
+        {
+            *id = id.replacen("cell-text", "cell-lead", 1);
+            *at = x + 3.0;
+            *anchor = TextAnchor::Start;
+            runs.truncate(1);
+            runs.first_mut()?.text = shown;
+        }
+        Some(lead)
+    }
+
+    fn table_look(&self, row: usize, column: usize) -> Look {
+        self.tables
+            .iter()
+            .find_map(|table| table.look(row, column))
+            .unwrap_or_default()
+    }
+
+    fn measure_for_print(&mut self, styles: &Styles, drawings: &mut [DrawingObject]) {
+        if !self.print_setup.enabled {
+            return;
+        }
+        let font = styles.font(0);
+        let heights = self.row_heights.values().copied();
+        let measure = measure(&font.family, font.size, self.default_row_height, heights);
+        let columns = measure.digit / (self.digit_width * 0.75);
+        self.default_column_width = self
+            .default_column_digits
+            .map_or(self.default_column_width * columns, |digits| {
+                digits * measure.digit
+            });
+        for (column, width) in &mut self.column_widths {
+            *width = self
+                .column_digits
+                .get(column)
+                .map_or(*width * columns, |digits| digits * measure.digit);
+        }
+        let rows = measure.rows.unwrap_or(1.0);
+        self.has_printed_rows = measure.rows.is_some();
+        self.default_row_height *= rows;
+        for height in self.row_heights.values_mut() {
+            *height *= rows;
+        }
+        for drawing in drawings.iter_mut() {
+            drawing.anchor.stretch(columns, rows);
+        }
+        if self.has_printed_rows {
+            self.fit_to_dots(drawings);
+        }
+    }
+
+    /// Say that pages may end elsewhere than in Excel, where it is not known
+    /// how high it prints the rows of a workbook in this font.
+    fn warn_of_unknown_rows(&self, font: &FontStyle, page: &mut Page) {
+        if self.print_setup.enabled && !self.has_printed_rows {
+            let family = font.family.split(',').next().unwrap_or_default();
+            page.warn(format!(
+                "worksheet {}: how high Excel prints rows in the workbook's normal font {} is not known; they have the height the file gives, so pages may end a few rows earlier or later than in Excel",
+                self.name,
+                family.trim().trim_matches(['\'', '"'])
+            ));
+        }
+    }
+
+    /// Make columns and rows whole dots of the printer at the print scale, as
+    /// Excel does; it cuts a row to whole dots before it scales it.
+    fn fit_to_dots(&mut self, drawings: &[DrawingObject]) {
+        let (row, column) = self.drawing_extent(drawings);
+        let area = self.print_areas.first().copied().unwrap_or(MergeRange {
+            start_row: 1,
+            start_column: 1,
+            end_row: MAX_SHEET_ROW,
+            end_column: MAX_SHEET_COLUMN,
+        });
+        let end_row = area.end_row.min(self.max_row.max(row).max(area.start_row));
+        let end_column = area
+            .end_column
+            .min(self.max_column.max(column).max(area.start_column));
+        let scale = self.print_scale(
+            (area.start_column..=end_column)
+                .map(|index| self.column_width(index))
+                .sum(),
+            (area.start_row..=end_row)
+                .map(|index| self.row_height(index))
+                .sum(),
+        );
+        let dots = PRINTER_DOT / scale;
+        let round = |size: &mut f64| *size = (*size / dots + 1e-6).round() * dots;
+        let whole = |size: &mut f64| {
+            *size = (*size / PRINTER_DOT + 1e-6).floor() * PRINTER_DOT;
+            round(size);
+        };
+        round(&mut self.default_column_width);
+        self.column_widths.values_mut().for_each(round);
+        whole(&mut self.default_row_height);
+        self.row_heights.values_mut().for_each(whole);
+    }
+
     fn column_width(&self, column: usize) -> f64 {
         if self.hidden_columns.contains(&column) {
             0.0
@@ -6835,7 +7110,15 @@ impl Sheet {
         if tall > 0 {
             scale = scale.min(tall as f64 * printable_height / area_height.max(1.0));
         }
-        scale.clamp(0.1, 1.0)
+        // Excel fits in whole per cent.
+        let scale = ((scale * 100.0 + 0.01).floor() / 100.0).clamp(0.1, 1.0);
+        // It also writes down the scale it came to, which can be a little
+        // smaller, since it rounds every column to whole dots.
+        let written = self.print_setup.scale;
+        if written < scale && written > scale * 0.95 {
+            return written;
+        }
+        scale
     }
 
     /// Decide how a sheet is split into pages.
@@ -6882,6 +7165,7 @@ impl Sheet {
     /// here.
     fn one_page_shrink(&self, start_row: usize, end_row: usize, page_points: f64) -> f64 {
         let laid_out = self.print_setup.enabled
+            && !self.has_printed_rows
             && (!self.print_areas.is_empty()
                 || !self.row_breaks.is_empty()
                 || self.fit_pages().is_some());
@@ -7243,10 +7527,12 @@ impl Sheet {
                 styles,
                 conditional_matches,
             );
+            let table = self.table_look(*row, *column);
             let cell_fill = conditional
                 .fill
                 .as_deref()
-                .or_else(|| styles.fill(style.fill_id));
+                .or_else(|| styles.fill(style.fill_id))
+                .or(table.fill.as_deref());
             let uneven = styles
                 .uneven_fills
                 .get(&style.fill_id)
@@ -7270,12 +7556,23 @@ impl Sheet {
                     ));
                 }
             } else if let Some(fill) = cell_fill {
+                // A fill reaches a quarter point under those of the next cell
+                // and row, so that no light seam shows between them.
+                let filled = |row: usize, column: usize| {
+                    self.cells.get(&(row, column)).is_some_and(|cell| {
+                        styles
+                            .fill(styles.cell_style(cell.style_id).fill_id)
+                            .is_some()
+                            || self.table_look(row, column).fill.is_some()
+                    })
+                };
+                let over = |filled: bool| if filled { 0.25 } else { 0.0 };
                 page.nodes.push(rect_node(
                     format!("cell-fill-{row}-{column}"),
                     x,
                     y,
-                    cell_width,
-                    cell_height,
+                    cell_width + over(filled(*row, end_column + 1)),
+                    cell_height + over(filled(end_row + 1, *column)),
                     Paint::solid(fill),
                     Stroke::default(),
                     "cell",
@@ -7353,7 +7650,28 @@ impl Sheet {
             }
             let place = [x, y, cell_width, cell_height];
             let border = styles.border(style.border_id);
-            border.draw(&mut page, (*row, *column), place);
+            let edge = end_row - row + end_column - column;
+            if (1..=MAX_MERGE_EDGE).contains(&edge) {
+                border.draw_merged(
+                    &mut page,
+                    (*row, *column),
+                    &column_positions[*column..=end_column + 1],
+                    &row_positions[*row..=end_row + 1],
+                    |row, column| {
+                        let cell = self.cells.get(&(row, column))?;
+                        Some(styles.border(styles.cell_style(cell.style_id).border_id))
+                    },
+                );
+            } else {
+                match &table.border {
+                    Some(table) => {
+                        let mut border = border.clone();
+                        border.add(table);
+                        border.draw(&mut page, (*row, *column), place);
+                    }
+                    None => border.draw(&mut page, (*row, *column), place),
+                }
+            }
             if let Some(border) = &conditional.border {
                 border.draw(&mut page, (*row, *column), place);
             }
@@ -7419,8 +7737,16 @@ impl Sheet {
             }
             if !cell.value.is_empty() && !conditional.hide_value {
                 let mut font = styles.font(style.font_id).clone();
-                font.bold = conditional.bold.unwrap_or(font.bold);
-                font.italic = conditional.italic.unwrap_or(font.italic);
+                // A colour other than that of the workbook's text is the
+                // cell's own.
+                if font.color == styles.font(0).color
+                    && let Some(color) = &table.text
+                {
+                    font.color.clone_from(color);
+                }
+                font.bold = (conditional.bold).unwrap_or(font.bold || table.bold == Some(true));
+                font.italic =
+                    (conditional.italic).unwrap_or(font.italic || table.italic == Some(true));
                 font.underline = conditional.underline.unwrap_or(font.underline);
                 font.strike = conditional.strike.unwrap_or(font.strike);
                 let value_color = styles.value_color(&cell.raw_value, style);
@@ -7478,7 +7804,7 @@ impl Sheet {
                             },
                         )
                     } else {
-                        text_width(&cell.value, font.size)
+                        font.width(&cell.value)
                     };
                     if needed > available && available > 0.0 {
                         font.size = (font.size * available / needed).max(1.0);
@@ -7513,11 +7839,20 @@ impl Sheet {
                     }
                     narrow_count += 1;
                 }
-                let shown = fitted.as_deref().unwrap_or(&cell.value);
+                let sides = (numeric && fitted.is_none() && cell.data_type != "b")
+                    .then(|| styles.sides(&cell.raw_value, style))
+                    .flatten()
+                    .filter(|_| style.rotation == 0);
+                let shown = match &sides {
+                    Some((_, _, right)) => right,
+                    None => fitted.as_deref().unwrap_or(&cell.value),
+                };
                 // Under the general alignment numbers sit on the right; an
                 // explicit left alignment keeps them left.
                 let anchor =
-                    if style.horizontal == TextAnchor::Start && !style.horizontal_set && numeric {
+                    if style.horizontal == TextAnchor::Start && !style.horizontal_set && numeric
+                        || sides.is_some()
+                    {
                         TextAnchor::End
                     } else {
                         style.horizontal
@@ -7538,6 +7873,7 @@ impl Sheet {
                 } else if style.wrap_text && angle.is_none() && !numeric {
                     wrap_cell_text(
                         &cell.value,
+                        font.metrics(),
                         font.size,
                         (text_box_width - 6.0 - indent).max(font.size),
                     )
@@ -7547,8 +7883,10 @@ impl Sheet {
                 let line_height = font.size
                     * if stacked {
                         STACKED_LINE_FACTOR
+                    } else if self.print_setup.enabled {
+                        paper_line(&font.family, font.size)
                     } else {
-                        LINE_HEIGHT_FACTOR
+                        screen_line(&font.family, font.size)
                     };
                 let block_height = line_height * lines.len() as f64;
                 let block_top = match style.vertical {
@@ -7576,7 +7914,7 @@ impl Sheet {
                     // A number that fits by Excel's measure is never cut,
                     // even where the viewer's font is a little wider.
                     let spare = if numeric && !style.shrink_to_fit && style.rotation == 0 {
-                        (text_width(shown, font.size) + 6.0 + indent - cell_width).max(0.0)
+                        (font.width(shown) + 6.0 + indent - cell_width).max(0.0)
                     } else {
                         0.0
                     };
@@ -7586,13 +7924,7 @@ impl Sheet {
                         TextAnchor::End => (x - spare, x + cell_width),
                     }
                 } else {
-                    let text_width = indent
-                        + 6.0
-                        + cell
-                            .value
-                            .chars()
-                            .map(|character| font.size * text_advance_factor(character))
-                            .sum::<f64>();
+                    let text_width = indent + 6.0 + font.width(&cell.value);
                     let free = |neighbour: usize| {
                         !hidden_by_merge.contains(&(*row, neighbour))
                             && !index.merged(*row, neighbour)
@@ -7643,7 +7975,7 @@ impl Sheet {
                 // puts it. Stacked letters are centred on one column.
                 let placements = if let Some(angle) = angle {
                     let (box_width, box_height) =
-                        rotated_box(text_width(&cell.value, font.size), line_height, angle);
+                        rotated_box(font.width(&cell.value), line_height, angle);
                     let cx = match anchor {
                         TextAnchor::Start => x + 3.0 + indent + icon_width + box_width / 2.0,
                         TextAnchor::Middle => x + cell_width / 2.0,
@@ -7686,6 +8018,16 @@ impl Sheet {
                         top + line_height > y && top < y + cell_height
                     });
                 }
+                // The runs of rich text keep their fonts on every line; the
+                // cell's font fills in what a run leaves unset.
+                let rich_lines = self
+                    .rich_text
+                    .get(&(*row, *column))
+                    .filter(|_| !stacked && line_count <= MAX_CELL_TEXT_PIECES)
+                    .and_then(|runs| {
+                        let lines = drawn.iter().map(|(_, (line, _))| line.clone());
+                        runs_of_lines(runs, &lines.collect::<Vec<_>>())
+                    });
                 let mut copied_clip = false;
                 for (line_index, (line, (line_x, line_y, line_anchor, line_transform))) in &drawn {
                     let line_index = *line_index;
@@ -7693,15 +8035,9 @@ impl Sheet {
                         .as_deref()
                         .or(conditional.font_color.as_deref())
                         .unwrap_or(&font.color);
-                    // A one-line rich-text cell keeps each run's font; the
-                    // cell's font fills in what a run leaves unset.
-                    let rich = self.rich_text.get(&(*row, *column)).filter(|runs| {
-                        line_count == 1
-                            && angle.is_none()
-                            && !stacked
-                            && runs.iter().map(|run| run.text.as_str()).collect::<String>() == *line
-                    });
+                    let rich = rich_lines.as_ref().and_then(|lines| lines.get(line_index));
                     let plain_run = |text: String| TextRun {
+                        target_advance: font.target_advance(&text),
                         text,
                         font_family: font.family.clone(),
                         font_size: font.size,
@@ -7710,9 +8046,9 @@ impl Sheet {
                         fill: Paint::solid(cell_color),
                         baseline_shift: 0.0,
                         glyph_x_offsets: Vec::new(),
-                        target_advance: None,
                         underline: font.underline,
                         line_through: font.strike,
+                        ..TextRun::default()
                     };
                     let rest = rich.and_then(|runs| runs.get(MAX_CELL_TEXT_PIECES..));
                     if rest.is_some_and(|rest| !rest.is_empty()) {
@@ -7726,6 +8062,16 @@ impl Sheet {
                             .iter()
                             .take(MAX_CELL_TEXT_PIECES)
                             .map(|run| TextRun {
+                                target_advance: FontStyle {
+                                    family: run
+                                        .family
+                                        .clone()
+                                        .unwrap_or_else(|| font.family.clone()),
+                                    size: run.size.map_or(font.size, |size| size * font_scale),
+                                    bold: run.bold.unwrap_or(font.bold),
+                                    ..FontStyle::default()
+                                }
+                                .target_advance(&run.text),
                                 text: run.text.clone(),
                                 font_family: run
                                     .family
@@ -7737,9 +8083,9 @@ impl Sheet {
                                 fill: Paint::solid(run.color.as_deref().unwrap_or(cell_color)),
                                 baseline_shift: 0.0,
                                 glyph_x_offsets: Vec::new(),
-                                target_advance: None,
                                 underline: run.underline.unwrap_or(font.underline),
                                 line_through: run.strike.unwrap_or(font.strike),
+                                ..TextRun::default()
                             })
                             .chain(rest.filter(|rest| !rest.is_empty()).map(|rest| {
                                 plain_run(rest.iter().map(|run| run.text.as_str()).collect())
@@ -7812,10 +8158,17 @@ impl Sheet {
                     } else {
                         (&mut text_nodes, shift_y, page_number)
                     };
-                    target.push(if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
-                        Node::Group {
+                    let mut nodes = vec![text];
+                    if let Some((left, fill, right)) = &sides
+                        && let Some(lead) =
+                            Self::lead(&nodes[0], (left, *fill, right), &font, place)
+                    {
+                        nodes.insert(0, lead);
+                    }
+                    if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
+                        target.push(Node::Group {
                             id: format!("cell-text-region-{page_number}-{row}-{column}"),
-                            nodes: vec![text],
+                            nodes,
                             transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
                             opacity: 1.0,
                             clip_id: None,
@@ -7828,10 +8181,10 @@ impl Sheet {
                                 ),
                                 ..SourceMeta::default()
                             },
-                        }
+                        });
                     } else {
-                        text
-                    });
+                        target.append(&mut nodes);
+                    }
                 }
             }
         }
@@ -7926,11 +8279,16 @@ impl Sheet {
                 fmt(width)
             ));
         }
-        // A sheet that hides its grid keeps the grid's path unstroked, as
+        let shows_grid = if self.print_setup.enabled {
+            self.print_setup.grid_lines
+        } else {
+            self.show_grid_lines
+        };
+        // A sheet that hides its grid, or is printed without, keeps the grid's path unstroked, as
         // `hidden-grid` rather than `grid`: it draws nothing but still
         // records the columns and rows, which `reverse` reads back.
         let grid_stroke = Stroke {
-            paint: if self.show_grid_lines {
+            paint: if shows_grid {
                 Paint::solid(grid_color)
             } else {
                 Paint::None
@@ -7950,12 +8308,7 @@ impl Sheet {
                 transform: IDENTITY,
                 clip_id: None,
                 meta: SourceMeta {
-                    kind: if self.show_grid_lines {
-                        "grid"
-                    } else {
-                        "hidden-grid"
-                    }
-                    .into(),
+                    kind: if shows_grid { "grid" } else { "hidden-grid" }.into(),
                     source_id: self.name.clone(),
                     ..SourceMeta::default()
                 },
@@ -8775,7 +9128,7 @@ mod tests {
             number_format_id,
             ..CellStyle::default()
         };
-        assert_eq!(styles.format_value("45292", &style(14)), "1/1/24");
+        assert_eq!(styles.format_value("45292", &style(14)), "1/1/2024");
         assert_eq!(styles.format_value("0.5", &style(18)), "12:00 PM");
         assert_eq!(styles.format_value("1.5", &style(46)), "36:00:00");
         // 13:05 and 23:59:59.6 as Excel stores them, a hair off the exact time.
@@ -8792,7 +9145,7 @@ mod tests {
             date_1904: true,
             ..Styles::default()
         };
-        assert_eq!(styles_1904.format_value("0", &style(14)), "1/1/04");
+        assert_eq!(styles_1904.format_value("0", &style(14)), "1/1/1904");
         styles_1904.date_1904 = false;
     }
 

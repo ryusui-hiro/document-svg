@@ -23,8 +23,11 @@ use super::super::scene::{
 };
 use super::{BorderSide, Cell, CellStyle, CellValue, Font, parse_display_number};
 
-/// Excel lays columns and rows out in whole pixels at 96 dpi.
-const PIXEL: f64 = 0.75;
+/// Excel lays columns and rows out in whole pixels at 96 dpi. These are the
+/// points one takes on paper, in a workbook whose normal font is Calibri at 11
+/// points: a column is printed wider than it is shown, and a row lower.
+const COLUMN_PIXEL: f64 = 47.0 / 7.0 * 0.12;
+const ROW_PIXEL: f64 = 0.72;
 /// The padding docsvg's workbook reader, like Excel, leaves between a cell's
 /// side and its text.
 const CELL_PADDING: f64 = 3.0;
@@ -49,8 +52,6 @@ const MAX_BORDER_WIDTH: f64 = 3.0;
 /// What the page becomes.
 pub(super) struct PageSheet {
     pub cells: BTreeMap<(u32, u32), Cell>,
-    pub column_widths: BTreeMap<u32, f64>,
-    pub row_heights: BTreeMap<u32, f64>,
     pub merges: BTreeSet<(u32, u32, u32, u32)>,
     pub drawings: Vec<Drawing>,
     /// The column and row edges, in points from the top left.
@@ -103,8 +104,8 @@ pub(super) enum DrawingKind {
 }
 
 /// Points to whole pixels.
-fn pixels(points: f64) -> i64 {
-    (points / PIXEL).round() as i64
+fn pixels(points: f64, pixel: f64) -> i64 {
+    (points / pixel).round() as i64
 }
 
 #[derive(Clone)]
@@ -181,8 +182,8 @@ fn fill_part(shape: &Shape) -> Option<FillPart> {
     // Thinner than a pixel, a rectangle would fall between two grid lines.
     if shape.kind != ShapeKind::Rect
         || shape.shadow.is_some()
-        || shape.bounds.width() < PIXEL
-        || shape.bounds.height() < PIXEL
+        || shape.bounds.width() < COLUMN_PIXEL
+        || shape.bounds.height() < ROW_PIXEL
     {
         return None;
     }
@@ -361,27 +362,24 @@ pub(super) fn page_sheet(scene: &Scene) -> Result<PageSheet, &'static str> {
     }
 
     // The grid, in whole pixels.
-    let mut xs = BTreeSet::from([0, pixels(width)]);
-    let mut ys = BTreeSet::from([0, pixels(height)]);
-    let clamp_x = |value: f64| pixels(value).clamp(0, pixels(width));
-    let clamp_y = |value: f64| pixels(value).clamp(0, pixels(height));
+    let clamp_x = |value: f64| pixels(value.clamp(0.0, width), COLUMN_PIXEL);
+    let clamp_y = |value: f64| pixels(value.clamp(0.0, height), ROW_PIXEL);
+    let mut xs = BTreeSet::from([0, clamp_x(width)]);
+    let mut ys = BTreeSet::from([0, clamp_y(height)]);
     // A cell centres its text, so a line's two edges are snapped as a pair
     // that keeps its middle within a quarter pixel.
-    let paired = |first: f64, second: f64, limit: f64| {
-        let start = pixels(first).clamp(0, pixels(limit));
-        let end = (pixels(first + second) - start).clamp(start + 1, pixels(limit).max(start + 1));
-        (start, end)
+    let paired = |first: f64, second: f64, limit: f64, pixel: f64| {
+        let limit = pixels(limit, pixel);
+        let start = pixels(first, pixel).clamp(0, limit);
+        let end = (pixels(first + second, pixel) - start).clamp(start + 1, limit.max(start + 1));
+        (start as f64 * pixel, end as f64 * pixel)
     };
     for part in &mut parts {
         if let Part::Text(text) = part {
             if text.line.anchor == Anchor::Middle {
-                let (left, right) = paired(text.left, text.right, width);
-                text.left = left as f64 * PIXEL;
-                text.right = right as f64 * PIXEL;
+                (text.left, text.right) = paired(text.left, text.right, width, COLUMN_PIXEL);
             }
-            let (top, bottom) = paired(text.top, text.bottom, height);
-            text.top = top as f64 * PIXEL;
-            text.bottom = bottom as f64 * PIXEL;
+            (text.top, text.bottom) = paired(text.top, text.bottom, height, ROW_PIXEL);
         }
     }
     for part in &parts {
@@ -590,24 +588,20 @@ pub(super) fn page_sheet(scene: &Scene) -> Result<PageSheet, &'static str> {
         }
     }
 
-    let column_widths = xs
-        .windows(2)
-        .enumerate()
-        .map(|(index, pair)| (index as u32 + 1, (pair[1] - pair[0]) as f64 * PIXEL))
-        .collect();
-    let row_heights = ys
-        .windows(2)
-        .enumerate()
-        .map(|(index, pair)| (index as u32 + 1, (pair[1] - pair[0]) as f64 * PIXEL))
-        .collect();
+    // The last edges are those of the page.
+    let edges = |pixels: &[i64], pixel: f64, last: f64| {
+        let inner = pixels[..pixels.len() - 1].iter();
+        inner
+            .map(|value| *value as f64 * pixel)
+            .chain([last])
+            .collect::<Vec<_>>()
+    };
     Ok(PageSheet {
         cells,
-        column_widths,
-        row_heights,
         merges,
         drawings,
-        columns: xs.iter().map(|value| *value as f64 * PIXEL).collect(),
-        rows: ys.iter().map(|value| *value as f64 * PIXEL).collect(),
+        columns: edges(&xs, COLUMN_PIXEL, width),
+        rows: edges(&ys, ROW_PIXEL, height),
         counts,
     })
 }

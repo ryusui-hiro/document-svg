@@ -1,14 +1,15 @@
 //! Word styles (`styles.xml`), the paragraph and run properties they carry,
 //! tab stops and frames, and list numbering (`numbering.xml`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-use super::run::{Fonts, Look};
+use super::model::{Side, Wrap};
+use super::run::{Fonts, Look, Stands};
 use super::{
-    BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow,
+    BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow, border_line,
     in_paragraph_mark, toggle_value, underline_value,
 };
 use crate::error::{Error, Result};
@@ -37,6 +38,10 @@ pub(super) struct ParagraphStyle {
     pub(super) justified: Option<Justified>,
     pub(super) space_before: Option<f64>,
     pub(super) space_after: Option<f64>,
+    /// `w:beforeAutospacing` and `w:afterAutospacing`: the space is left to
+    /// Word, which goes by the rules of HTML.
+    pub(super) automatic_before: Option<bool>,
+    pub(super) automatic_after: Option<bool>,
     pub(super) line_spacing: Option<LineSpacing>,
     pub(super) left_indent: Option<f64>,
     pub(super) right_indent: Option<f64>,
@@ -45,9 +50,11 @@ pub(super) struct ParagraphStyle {
     pub(super) tabs: Vec<TabStop>,
     /// `<w:framePr>`: the paragraph sits in a frame at its own place.
     pub(super) frame: Option<Frame>,
+    /// What `<w:framePr>` says, in the styles and then in the paragraph.
+    frame_names: BTreeMap<&'static str, String>,
     /// `<w:vanish>`: hidden text, which Word does not print.
     pub(super) hidden: Option<bool>,
-    /// `<w:caps>` or `<w:smallCaps>`: lower-case letters print as capitals.
+    /// `<w:caps>`: lower-case letters print as capitals.
     pub(super) caps: Option<bool>,
     /// `<w:bidi>`: a right-to-left paragraph, as in Arabic or Hebrew.
     bidi: Option<bool>,
@@ -65,6 +72,9 @@ pub(super) struct ParagraphStyle {
     /// `<w:numPr>` of a style, which numbers a heading.
     pub(super) numbering_id: Option<String>,
     pub(super) numbering_level: Option<usize>,
+    /// The left and the first-line indent that the styles below the one with
+    /// the `<w:numPr>` give. Those of the list come before them.
+    pub(super) below_list: [Option<f64>; 2],
     /// `<w:shd>` of the paragraph: `Some(None)` takes an inherited one off.
     pub(super) shading: Option<Option<String>>,
     /// `<w:pBdr>`.
@@ -83,8 +93,16 @@ pub(super) struct ParagraphStyle {
     /// `<w:widowControl>`: no single line of the paragraph is left alone at
     /// the foot or the top of a page. On unless the file says otherwise.
     pub(super) widow_control: Option<bool>,
+    /// `<w:suppressLineNumbers>`: the paragraph's lines are not counted.
+    pub(super) uncounted: Option<bool>,
     /// `<w:contextualSpacing>`: no space between paragraphs of one style.
     pub(super) contextual_spacing: Option<bool>,
+    /// `<w:textAlignment>`: how the characters of a line stand to each other.
+    pub(super) stands: Option<Stands>,
+    /// `<w:autoSpaceDE>` and `<w:autoSpaceDN>`: whether kana and kanji stand
+    /// apart from Latin letters, and from digits.
+    pub(super) apart_from_letters: Option<bool>,
+    pub(super) apart_from_digits: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,7 +117,9 @@ pub(super) enum Justified {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct ParagraphBorders {
     pub(super) lines: TableBorders,
-    pub(super) space: [Option<f64>; 4],
+    /// `<w:between>`: the line between two paragraphs of one box.
+    between: Option<Option<BorderLine>>,
+    pub(super) space: [Option<f64>; 5],
 }
 
 impl ParagraphBorders {
@@ -110,6 +130,10 @@ impl ParagraphBorders {
             "left" | "start" => 1,
             "bottom" => 2,
             "right" | "end" => 3,
+            "between" => {
+                self.between = Some(border_line(start));
+                4
+            }
             _ => return,
         };
         self.space[side] = Some(
@@ -122,18 +146,22 @@ impl ParagraphBorders {
 
     fn merge(&mut self, other: &Self) {
         self.lines.merge(&other.lines);
+        if other.between.is_some() {
+            self.between.clone_from(&other.between);
+        }
         for (own, other) in self.space.iter_mut().zip(other.space) {
             *own = other.or(*own);
         }
     }
 
     /// The drawn lines, in the order of `space`, with their distance.
-    pub(super) fn sides(&self) -> [Option<(&BorderLine, f64)>; 4] {
+    pub(super) fn sides(&self) -> [Option<(&BorderLine, f64)>; 5] {
         [
             &self.lines.top,
             &self.lines.left,
             &self.lines.bottom,
             &self.lines.right,
+            &self.between,
         ]
         .into_iter()
         .zip(self.space)
@@ -152,7 +180,8 @@ pub(super) struct Frame {
     pub(super) y: f64,
     pub(super) width: f64,
     /// `w:h` with `w:hRule`: the frame's height and whether it is exact
-    /// rather than a minimum. `auto`, the default, leaves it to the text.
+    /// rather than a minimum, as it is without a rule. `auto` leaves it to
+    /// the text.
     pub(super) height: Option<(f64, bool)>,
     pub(super) horizontal: String,
     pub(super) vertical: String,
@@ -160,11 +189,72 @@ pub(super) struct Frame {
     pub(super) horizontal_align: Option<String>,
     pub(super) vertical_align: Option<String>,
     /// How far the text around the frame stands from it, `w:hSpace` and
-    /// `w:vSpace`, or `None` where no text goes beside it.
-    pub(super) wrap: Option<(f64, f64)>,
+    /// `w:vSpace`.
+    pub(super) space: (f64, f64),
+    /// Whether text goes on beside the frame.
+    pub(super) wrap: Wrap,
     /// `<w:framePr w:dropCap>`: the frame holds the first letter of the next
     /// paragraph, this many lines tall.
     pub(super) drop_cap: Option<f64>,
+}
+
+impl Frame {
+    /// Whether the frame has its place from the paragraph it stands before.
+    pub(super) fn hangs_on_text(&self) -> bool {
+        self.vertical == "text" && self.vertical_align.is_none() && self.drop_cap.is_none()
+    }
+
+    const NAMES: [&'static str; 14] = [
+        "x", "y", "w", "h", "hRule", "hAnchor", "vAnchor", "xAlign", "yAlign", "wrap", "hSpace",
+        "vSpace", "dropCap", "lines",
+    ];
+
+    /// Reads the attributes of a `<w:framePr>`.
+    fn read(names: &BTreeMap<&'static str, String>) -> Option<Self> {
+        let value = |name: &str| names.get(name).map(String::as_str);
+        let twips = |name: &str| {
+            value(name)
+                .and_then(|value| value.parse::<f64>().ok())
+                .filter(|value| value.is_finite())
+                .map_or(0.0, |value| value / TWIPS_PER_POINT)
+        };
+        let frame = Self {
+            x: twips("x"),
+            y: twips("y"),
+            width: twips("w"),
+            height: match value("hRule") {
+                _ if twips("h") <= 0.0 => None,
+                Some("exact") => Some((twips("h"), true)),
+                Some("auto") => None,
+                _ => Some((twips("h"), false)),
+            },
+            horizontal: value("hAnchor").unwrap_or("text").into(),
+            vertical: value("vAnchor").unwrap_or("text").into(),
+            horizontal_align: value("xAlign").map(str::to_owned),
+            vertical_align: value("yAlign")
+                .filter(|value| *value != "inline")
+                .map(str::to_owned),
+            space: (twips("hSpace"), twips("vSpace")),
+            wrap: if value("wrap") == Some("notBeside") {
+                Wrap::TopAndBottom
+            } else {
+                Wrap::Square(Side::Both)
+            },
+            drop_cap: matches!(value("dropCap"), Some("drop" | "margin"))
+                .then(|| parse_i64(value("lines").map(str::to_owned), 1).clamp(1, 10) as f64),
+        };
+        // Pages writes one that names no place and no size into the
+        // defaults of its documents.
+        let names_nothing = frame.x == 0.0
+            && frame.y == 0.0
+            && frame.width == 0.0
+            && frame.height.is_none()
+            && frame.drop_cap.is_none()
+            && value("wrap").is_none()
+            && matches!(frame.horizontal_align.as_deref(), None | Some("left"))
+            && frame.vertical_align.is_none();
+        (!names_nothing).then_some(frame)
+    }
 }
 
 /// One `<w:tab>` inside `<w:tabs>`.
@@ -210,6 +300,16 @@ impl ParagraphStyle {
         }
     }
 
+    /// Whether Word sets the space before, or after, the paragraph.
+    pub(super) fn is_automatic(&self, after: bool) -> bool {
+        let automatic = if after {
+            self.automatic_after
+        } else {
+            self.automatic_before
+        };
+        automatic == Some(true)
+    }
+
     pub(super) fn right_to_left(&self) -> bool {
         self.bidi == Some(true)
     }
@@ -235,8 +335,12 @@ impl ParagraphStyle {
         inherit!(justified);
         inherit!(space_before);
         inherit!(space_after);
+        inherit!(automatic_before);
+        inherit!(automatic_after);
         inherit!(line_spacing);
-        inherit!(frame);
+        if !other.frame_names.is_empty() {
+            self.set_frame(other.frame_names.clone());
+        }
         inherit!(hidden);
         inherit!(caps);
         inherit!(bidi);
@@ -250,7 +354,11 @@ impl ParagraphStyle {
         inherit!(page_break_before);
         inherit!(keep_lines);
         inherit!(widow_control);
+        inherit!(uncounted);
         inherit!(contextual_spacing);
+        inherit!(stands);
+        inherit!(apart_from_letters);
+        inherit!(apart_from_digits);
         self.borders.merge(&other.borders);
         // An indent in characters and one in points replace each other.
         for (points, characters, other_points, other_characters) in [
@@ -289,6 +397,19 @@ impl ParagraphStyle {
             .sort_by(|left, right| left.position.total_cmp(&right.position));
     }
 
+    /// Takes over what a `<w:framePr>` says; the rest stays as the styles
+    /// have it. A place and an alignment replace each other.
+    fn set_frame(&mut self, names: BTreeMap<&'static str, String>) {
+        for [place, align] in [["x", "xAlign"], ["y", "yAlign"]] {
+            if names.contains_key(place) || names.contains_key(align) {
+                self.frame_names.remove(place);
+                self.frame_names.remove(align);
+            }
+        }
+        self.frame_names.extend(names);
+        self.frame = Frame::read(&self.frame_names);
+    }
+
     /// Whether the paragraph has shading or borders of its own to draw.
     pub(super) fn decorated(&self) -> bool {
         matches!(self.shading, Some(Some(_))) || self.borders.sides().iter().any(Option::is_some)
@@ -307,21 +428,38 @@ impl ParagraphStyle {
         self.shading == other.shading
             && self.borders == other.borders
             && self.frame == other.frame
-            && self.decorated_indents() == other.decorated_indents()
+            && {
+                let (one, two) = (self.decorated_indents(), other.decorated_indents());
+                (one.0 - two.0).abs() < 0.01 && (one.1 - two.1).abs() < 0.01
+            }
     }
 
-    /// Turns indents given in characters into points, by the paragraph's
-    /// own size of text.
-    pub(super) fn settle_indents(&mut self) {
-        let size = self.font_size.unwrap_or(11.0);
-        for (points, characters) in [
-            (&mut self.left_indent, &mut self.left_chars),
-            (&mut self.right_indent, &mut self.right_chars),
-            (&mut self.first_line_indent, &mut self.first_line_chars),
-        ] {
-            if let Some(characters) = characters.take() {
-                points.get_or_insert(characters * size);
-            }
+    /// Whether the left indent is given in characters.
+    pub(super) fn has_left_characters(&self) -> bool {
+        self.left_chars.is_some()
+    }
+
+    /// Turns indents given in characters into points. The first line goes by
+    /// the first characters of the text, `width` wide, the others by the
+    /// paragraph's own size of text; the character grid adds to both.
+    pub(super) fn settle_indents(&mut self, width: Option<f64>, grid: f64) {
+        let size = self.font_size.unwrap_or(11.0) + grid;
+        let (left, first) = (self.left_chars.take(), self.first_line_chars.take());
+        let twips = self.first_line_indent.unwrap_or(0.0);
+        if let Some(characters) = first {
+            self.first_line_indent = Some(characters * width.map_or(size, |width| width + grid));
+        }
+        let hanging = -self.first_line_indent.unwrap_or(0.0).min(0.0);
+        if let Some(characters) = left {
+            // They count up to the first line where that hangs out.
+            self.left_indent = Some(characters * size + hanging);
+        } else if first.is_some_and(|characters| characters < 0.0)
+            && let Some(left) = self.left_indent.filter(|_| twips < 0.0)
+        {
+            self.left_indent = Some((left - hanging).max(0.0) + hanging);
+        }
+        if let Some(characters) = self.right_chars.take() {
+            self.right_indent = Some(characters * size);
         }
     }
 }
@@ -368,6 +506,8 @@ pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<
 pub(super) struct Styles {
     pub(super) default: ParagraphStyle,
     by_id: HashMap<String, ParagraphStyle>,
+    /// The ids by the names, in lower case.
+    ids: HashMap<String, String>,
     /// The id of the "Hyperlink" character style.
     hyperlink: Option<String>,
     /// The paragraph style marked `w:default`, usually Normal, which a
@@ -377,6 +517,8 @@ pub(super) struct Styles {
     tables: HashMap<String, TableStyle>,
     /// The table style marked `w:default`, usually Normal Table.
     default_table: Option<String>,
+    /// The file has a `<w:pPrDefault>`.
+    spaced: bool,
 }
 
 /// What a `<w:style w:type="table">` gives a table, over what it says of
@@ -508,25 +650,43 @@ pub(super) fn apply_cell_margin(
 }
 
 impl Default for Styles {
+    /// Today's blank document, which Word starts from where a file has no
+    /// styles or names no defaults in them.
     fn default() -> Self {
         Self {
             default: ParagraphStyle {
-                font_size: Some(11.0),
+                fonts: Fonts {
+                    latin: Some("Aptos".into()),
+                    ..Fonts::default()
+                },
+                font_size: Some(12.0),
                 space_after: Some(8.0),
                 line_spacing: Some(LineSpacing::Multiple(1.0)),
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
+            ids: HashMap::new(),
             hyperlink: None,
             default_paragraph: None,
             based_on: HashMap::new(),
             tables: HashMap::new(),
             default_table: None,
+            spaced: false,
         }
     }
 }
 
 impl Styles {
+    /// Gives paragraphs the spacing of today's blank document, 8 points
+    /// after them and lines 1.16 times as tall. Word starts from it where the
+    /// file names no `<w:pPrDefault>`.
+    pub(super) fn use_blank_document(&mut self) {
+        if !self.spaced {
+            self.default.space_after = Some(8.0);
+            self.default.line_spacing = Some(LineSpacing::Multiple(278.0 / 240.0));
+        }
+    }
+
     pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut styles = Self::default();
         let mut reader = Reader::from_reader(xml);
@@ -572,19 +732,32 @@ impl Styles {
                         "docDefaults" => {
                             // A file that names its defaults starts from Word's
                             // own: 10 points and no space after a paragraph.
+                            styles.default.fonts = Fonts::default();
                             styles.default.font_size = Some(10.0);
                             styles.default.space_after = Some(0.0);
                         }
+                        "pPrDefault" => styles.spaced = true,
                         "name"
                             if attribute(&start, b"val")
                                 .is_some_and(|name| name.eq_ignore_ascii_case("hyperlink")) =>
                         {
                             styles.hyperlink.clone_from(&current_id);
                         }
+                        "name" | "aliases" => {
+                            if let (Some(id), Some(names)) =
+                                (&current_id, attribute(&start, b"val"))
+                            {
+                                for name in names.split(',') {
+                                    let name = name.trim().to_lowercase();
+                                    styles.ids.entry(name).or_insert_with(|| id.clone());
+                                }
+                            }
+                        }
                         "basedOn" if current_id.is_some() => {
                             current_based_on = attribute(&start, b"val");
                         }
-                        "tblStylePr" => {
+                        // Pages of Apple writes empty ones, which never end.
+                        "tblStylePr" if opened => {
                             part =
                                 attribute(&start, b"type").map(|kind| (kind, TablePart::default()));
                         }
@@ -687,6 +860,14 @@ impl Styles {
             current = parent;
         }
         for style in chain.into_iter().rev() {
+            if style.numbering_level.is_some()
+                || style.numbering_id.as_ref().is_some_and(|id| id != "0")
+            {
+                let indents = [&mut result.left_indent, &mut result.first_line_indent];
+                for (kept, indent) in result.below_list.iter_mut().zip(indents) {
+                    *kept = indent.take().or(*kept);
+                }
+            }
             result.merge(style);
         }
         result
@@ -697,6 +878,16 @@ impl Styles {
     }
 
     /// What a character style and the ones it is based on give a run.
+    /// The id of the style that a field calls `name`: a number means a
+    /// heading of that level.
+    pub(super) fn id_of(&self, name: &str) -> Option<String> {
+        let name = match name.parse::<u8>() {
+            Ok(level) => format!("heading {level}"),
+            Err(_) => name.to_lowercase(),
+        };
+        self.ids.get(&name).cloned()
+    }
+
     pub(super) fn character(&self, id: &str) -> ParagraphStyle {
         let mut chain = Vec::new();
         let mut current = id;
@@ -725,6 +916,8 @@ impl Styles {
 pub(super) struct Numbering {
     instances: HashMap<String, String>,
     levels: HashMap<(String, usize), NumberLevel>,
+    /// `<w:lvlOverride><w:lvl>` of a `<w:num>`: levels of its own.
+    own_levels: HashMap<(String, usize), NumberLevel>,
     /// `<w:startOverride>` of a `<w:num>`, by number and level.
     restarts: HashMap<(String, usize), usize>,
     /// `<w:pStyle>` of a level: the level a style's `<w:numPr>` stands for
@@ -738,9 +931,9 @@ pub(super) struct NumberingCounters {
     /// The last value of each level, by abstract list: two `<w:num>` of the
     /// same list go on counting from each other.
     values: HashMap<(String, usize), usize>,
-    /// The `<w:num>` met so far; one with a start of its own restarts the
-    /// list where it first comes up.
-    met: HashSet<String>,
+    /// The levels of each `<w:num>` met so far; one with a start of its own
+    /// restarts the level where it first comes up, and leaves those above.
+    met: HashSet<(String, usize)>,
 }
 
 #[derive(Clone, Debug)]
@@ -761,6 +954,9 @@ pub(super) struct NumberLevel {
     /// `<w:suff>`: what follows the number. Word's default is a tab, which
     /// takes the text to the hanging indent.
     pub(super) suffix: &'static str,
+    /// `<w:lvlJc>`: how much of the number stands left of the indent, from 0
+    /// to 1.
+    pub(super) back: f64,
 }
 
 impl Default for NumberLevel {
@@ -775,6 +971,7 @@ impl Default for NumberLevel {
             font: None,
             text_style: ParagraphStyle::default(),
             suffix: "\t",
+            back: 0.0,
         }
     }
 }
@@ -789,6 +986,10 @@ impl Numbering {
         let mut level = None::<(usize, NumberLevel)>;
         let mut number_id = None::<String>;
         let mut override_level = 0usize;
+        // `<w:numStyleLink>`: a list that has the levels of the one whose
+        // `<w:styleLink>` names the same numbering style.
+        let mut linked = HashMap::<String, String>::new();
+        let mut styled = HashMap::<String, String>::new();
         let mut in_run_properties = false;
         let mut events = 0usize;
         loop {
@@ -852,6 +1053,15 @@ impl Numbering {
                                     .or_else(|| attribute(&start, b"hAnsi"));
                             }
                         }
+                        b"lvlJc" => {
+                            if let Some((_, level)) = level.as_mut() {
+                                level.back = match attribute(&start, b"val").as_deref() {
+                                    Some("center") => 0.5,
+                                    Some("right" | "end") => 1.0,
+                                    _ => 0.0,
+                                };
+                            }
+                        }
                         b"suff" => {
                             if let Some((_, level)) = level.as_mut() {
                                 level.suffix = match attribute(&start, b"val").as_deref() {
@@ -885,6 +1095,17 @@ impl Numbering {
                                 );
                             }
                         }
+                        b"numStyleLink" | b"styleLink" => {
+                            if let (Some(id), Some(style)) =
+                                (&abstract_id, attribute(&start, b"val"))
+                            {
+                                if local_name(start.name().as_ref()) == b"styleLink" {
+                                    styled.insert(style, id.clone());
+                                } else {
+                                    linked.insert(id.clone(), style);
+                                }
+                            }
+                        }
                         b"num" => number_id = attribute(&start, b"numId"),
                         b"abstractNumId" if number_id.is_some() => {
                             if let (Some(number_id), Some(target)) =
@@ -899,12 +1120,12 @@ impl Numbering {
                 Event::End(end) => match local_name(end.name().as_ref()) {
                     b"rPr" => in_run_properties = false,
                     b"lvl" => {
-                        if let (Some(abstract_id), Some((level_index, level))) =
-                            (abstract_id.as_ref(), level.take())
-                        {
-                            result
-                                .levels
-                                .insert((abstract_id.clone(), level_index), level);
+                        if let Some((index, level)) = level.take() {
+                            if let Some(id) = &abstract_id {
+                                result.levels.insert((id.clone(), index), level);
+                            } else if let Some(id) = &number_id {
+                                result.own_levels.insert((id.clone(), index), level);
+                            }
                         }
                     }
                     b"abstractNum" => abstract_id = None,
@@ -916,13 +1137,38 @@ impl Numbering {
             }
             buffer.clear();
         }
+        // It counts by itself.
+        for (list, style) in linked {
+            let Some(target) = styled.get(&style) else {
+                continue;
+            };
+            let levels = result.levels.iter();
+            let levels = levels
+                .filter(|((id, _), _)| id == target)
+                .map(|((_, index), level)| ((list.clone(), *index), level.clone()))
+                .collect::<Vec<_>>();
+            result.levels.extend(levels);
+            let styles = result.style_levels.iter();
+            let styles = styles
+                .filter(|((id, _), _)| id == target)
+                .map(|((_, style), level)| ((list.clone(), style.clone()), *level))
+                .collect::<Vec<_>>();
+            result.style_levels.extend(styles);
+        }
         Ok(result)
+    }
+
+    /// Whether two numbers count in the same list.
+    pub(super) fn is_same_list(&self, one: &str, other: &str) -> bool {
+        let list = |id: &str| self.instances.get(id);
+        list(one).is_some() && list(one) == list(other)
     }
 
     pub(super) fn level(&self, number_id: &str, level: usize) -> Option<&NumberLevel> {
         let abstract_id = self.instances.get(number_id)?;
-        self.levels
-            .get(&(abstract_id.clone(), level))
+        self.own_levels
+            .get(&(number_id.to_owned(), level))
+            .or_else(|| self.levels.get(&(abstract_id.clone(), level)))
             .or_else(|| self.levels.get(&(abstract_id.clone(), 0)))
     }
 
@@ -943,14 +1189,13 @@ impl Numbering {
     ) -> Option<String> {
         let specification = self.level(number_id, level)?;
         let list = self.instances.get(number_id)?;
-        if counters.met.insert(number_id.to_owned()) {
-            for ((_, restarted), start) in
-                self.restarts.iter().filter(|((id, _), _)| id == number_id)
-            {
-                counters
-                    .values
-                    .insert((list.clone(), *restarted), start.saturating_sub(1));
-            }
+        let counted = (number_id.to_owned(), level);
+        if let Some(start) = self.restarts.get(&counted)
+            && counters.met.insert(counted)
+        {
+            counters
+                .values
+                .insert((list.clone(), level), start.saturating_sub(1));
         }
         let counters = &mut counters.values;
         counters.retain(|(id, item_level), _| id != list || *item_level <= level);
@@ -1193,7 +1438,7 @@ fn apply_text_property(
         "u" => style.underline = Some(underline_value(start)),
         "strike" | "dstrike" => style.strike = Some(toggle_value(start)),
         "vanish" => style.hidden = Some(toggle_value(start)),
-        "caps" | "smallCaps" => style.caps = Some(toggle_value(start)),
+        "caps" => style.caps = Some(toggle_value(start)),
         "vertAlign" => style.vertical_alignment = attribute(start, b"val"),
         "color" => {
             if let Some(value) = attribute(start, b"val") {
@@ -1281,22 +1526,23 @@ pub(super) fn apply_style_property(
             }
         }
         "spacing" => {
-            // With the space left to Word, it is the 14 points of HTML.
-            let space = |automatic: &[u8], key: &[u8]| {
-                if toggle_attribute(attribute(start, automatic).as_deref()) {
-                    return Some(14.0);
-                }
+            let space = |key: &[u8]| {
                 attribute(start, key)
                     .and_then(|value| value.parse::<f64>().ok())
                     .filter(|value| value.is_finite())
                     .map(|value| (value / TWIPS_PER_POINT).clamp(0.0, 1_584.0))
             };
-            if let Some(space) = space(b"beforeAutospacing", b"before") {
+            if let Some(space) = space(b"before") {
                 style.space_before = Some(space);
             }
-            if let Some(space) = space(b"afterAutospacing", b"after") {
+            if let Some(space) = space(b"after") {
                 style.space_after = Some(space);
             }
+            let automatic = |key: &[u8]| {
+                attribute(start, key).map(|value| toggle_attribute(Some(value.as_str())))
+            };
+            style.automatic_before = automatic(b"beforeAutospacing").or(style.automatic_before);
+            style.automatic_after = automatic(b"afterAutospacing").or(style.automatic_after);
             let rule = attribute(start, b"lineRule");
             let line = attribute(start, b"line")
                 .and_then(|value| value.parse::<f64>().ok())
@@ -1315,34 +1561,11 @@ pub(super) fn apply_style_property(
                 attribute(start, b"val").and_then(|value| TextFlow::from_value(&value));
         }
         "framePr" => {
-            let twips = |key: &[u8]| {
-                attribute(start, key)
-                    .and_then(|value| value.parse::<f64>().ok())
-                    .filter(|value| value.is_finite())
-                    .map_or(0.0, |value| value / TWIPS_PER_POINT)
-            };
-            style.frame = Some(Frame {
-                x: twips(b"x"),
-                y: twips(b"y"),
-                width: twips(b"w"),
-                height: match attribute(start, b"hRule").as_deref() {
-                    _ if twips(b"h") <= 0.0 => None,
-                    Some("exact") => Some((twips(b"h"), true)),
-                    Some("atLeast") => Some((twips(b"h"), false)),
-                    _ => None,
-                },
-                horizontal: attribute(start, b"hAnchor").unwrap_or_else(|| "text".into()),
-                vertical: attribute(start, b"vAnchor").unwrap_or_else(|| "text".into()),
-                horizontal_align: attribute(start, b"xAlign"),
-                vertical_align: attribute(start, b"yAlign").filter(|value| value != "inline"),
-                wrap: (attribute(start, b"wrap").as_deref() != Some("notBeside"))
-                    .then(|| (twips(b"hSpace"), twips(b"vSpace"))),
-                drop_cap: matches!(
-                    attribute(start, b"dropCap").as_deref(),
-                    Some("drop" | "margin")
-                )
-                .then(|| parse_i64(attribute(start, b"lines"), 1).clamp(1, 10) as f64),
-            });
+            let names = Frame::NAMES
+                .iter()
+                .filter_map(|name| Some((*name, attribute(start, name.as_bytes())?)))
+                .collect();
+            style.set_frame(names);
         }
         "numId" if stack.last().is_some_and(|item| item == "numPr") => {
             style.numbering_id = attribute(start, b"val");
@@ -1363,12 +1586,25 @@ pub(super) fn apply_style_property(
         "keepLines" if stack.last().is_some_and(|item| item == "pPr") => {
             style.keep_lines = Some(toggle_value(start));
         }
+        "suppressLineNumbers" if stack.last().is_some_and(|item| item == "pPr") => {
+            style.uncounted = Some(toggle_value(start));
+        }
         "widowControl" if stack.last().is_some_and(|item| item == "pPr") => {
             style.widow_control = Some(toggle_value(start));
         }
         "contextualSpacing" if stack.last().is_some_and(|item| item == "pPr") => {
             style.contextual_spacing = Some(toggle_value(start));
         }
+        "textAlignment" if stack.last().is_some_and(|item| item == "pPr") => {
+            style.stands = Some(match attribute(start, b"val").as_deref() {
+                Some("top") => Stands::Top,
+                Some("center") => Stands::Center,
+                Some("bottom") => Stands::Bottom,
+                _ => Stands::Baseline,
+            });
+        }
+        "autoSpaceDE" => style.apart_from_letters = Some(toggle_value(start)),
+        "autoSpaceDN" => style.apart_from_digits = Some(toggle_value(start)),
         "snapToGrid" if stack.last().is_some_and(|item| item == "pPr") => {
             style.snap_to_grid = Some(toggle_value(start));
         }
@@ -1383,25 +1619,19 @@ pub(super) fn apply_style_property(
                 .map(|value| value / TWIPS_PER_POINT);
             style.first_line_indent = first_line_twips(start);
             // Word writes an indent in characters beside the twips it came
-            // to; other programs may write the characters alone. They are
-            // in hundredths, and 0 stands for "not in characters".
+            // to, and goes by the characters. They are in hundredths, and 0
+            // stands for "not in characters".
             let characters = |key: &[u8]| {
                 attribute(start, key)
                     .and_then(|value| value.parse::<f64>().ok())
                     .filter(|value| value.is_finite() && *value != 0.0)
                     .map(|value| value / 100.0)
             };
-            if style.left_indent.is_none() {
-                style.left_chars = characters(b"leftChars").or_else(|| characters(b"startChars"));
-            }
-            if style.right_indent.is_none() {
-                style.right_chars = characters(b"rightChars").or_else(|| characters(b"endChars"));
-            }
-            if style.first_line_indent.is_none() {
-                style.first_line_chars = characters(b"hangingChars")
-                    .map(|value| -value)
-                    .or_else(|| characters(b"firstLineChars"));
-            }
+            style.left_chars = characters(b"leftChars").or_else(|| characters(b"startChars"));
+            style.right_chars = characters(b"rightChars").or_else(|| characters(b"endChars"));
+            style.first_line_chars = characters(b"hangingChars")
+                .map(|value| -value)
+                .or_else(|| characters(b"firstLineChars"));
         }
         _ => {}
     }

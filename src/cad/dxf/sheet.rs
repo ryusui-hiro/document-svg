@@ -859,6 +859,7 @@ fn text_run(run: &Run, size: f64, color: &str) -> TextRun {
         target_advance: run.advance.map(|advance| advance * size),
         underline: run.underline,
         line_through: run.line_through,
+        ..TextRun::default()
     }
 }
 

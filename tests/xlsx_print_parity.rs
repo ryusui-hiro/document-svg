@@ -356,12 +356,12 @@ fn legend_chart(position: &str) -> String {
         )
     };
     let legend = if position.is_empty() {
-        "<c:legend/>".to_string()
+        r#"<c:legend><c:overlay val="0"/></c:legend>"#.to_string()
     } else {
         format!(r#"<c:legend><c:legendPos val="{position}"/><c:overlay val="0"/></c:legend>"#)
     };
     let chart = format!(
-        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}{}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>{legend}</c:chart></c:chartSpace>"#,
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}{}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>{legend}</c:chart></c:chartSpace>"#,
         series(0, "Plan", [10, 20, 30, 25]),
         series(1, "Actual", [12, 18, 33, 20])
     );
@@ -392,11 +392,11 @@ fn swatch(svg: &str, index: usize) -> (f64, f64) {
     (values[0], values[1])
 }
 
-/// The value axis, `M left top L left bottom`: (left, top, bottom).
+/// The value axis, drawn from its bottom up: (left, top, bottom).
 fn plot_box(svg: &str) -> (f64, f64, f64) {
     let values = path_numbers(element(svg, "drawing-chart-1-1-axes"));
     assert_eq!(values[0], values[2], "{values:?}");
-    (values[0], values[1], values[3])
+    (values[0], values[3], values[1])
 }
 
 #[test]
@@ -417,7 +417,8 @@ fn legends_sit_where_the_chart_puts_them() {
     let (_, _, axis_bottom) = plot_box(&bottom);
     assert!(first_y > axis_bottom);
     // The legend takes height from the plot instead of width.
-    assert!(axis_bottom < plot_box(&right).2);
+    let beside = plot_box(&right).2;
+    assert!(axis_bottom < beside);
 
     // Top: the same row, above the plot.
     let top = legend_chart("t");
@@ -467,7 +468,8 @@ LowerR</t></is></c></row>
             let sheet_page = i + 1;
             let page = sheet_page + 1;
             let svg = &pages[page - 1];
-            assert!(svg.contains(&format!(">Page {sheet_page}<")));
+            // Excel numbers the pages of a workbook, not of each sheet.
+            assert!(svg.contains(&format!(">Page {page}<")));
             for (index, (label, line)) in [
                 ("NW", "UpperL"),
                 ("NE", "UpperR"),
@@ -495,7 +497,8 @@ LowerR</t></is></c></row>
 }
 
 /// `rows` rows of 20 points with a value in A to C, on A4 landscape with half
-/// an inch of margin: 523 points, 26 rows, a page.
+/// an inch of margin: 523 points, 27 rows a page, since Excel prints them
+/// 19.2 points high in a workbook in Calibri.
 fn listing(rows: usize, setup: &str) -> String {
     let rows = (1..=rows)
         .map(|row| {
@@ -512,7 +515,11 @@ fn regions(rows: usize, names: &str) -> Vec<String> {
 }
 
 fn regions_of(sheet: &str, names: &str) -> Vec<String> {
-    let (_, pages) = convert_with_names(&[("S", "", sheet)], &[], names);
+    regions_with(sheet, &[], names)
+}
+
+fn regions_with(sheet: &str, parts: &[(&str, Vec<u8>)], names: &str) -> Vec<String> {
+    let (_, pages) = convert_with_names(&[("S", "", sheet)], parts, names);
     pages
         .iter()
         .map(|page| {
@@ -538,13 +545,20 @@ fn a_print_area_of_whole_columns_goes_as_far_as_the_sheet_is_used() {
 fn title_rows_take_room_only_on_the_pages_that_repeat_them() {
     let names = format!("<definedNames>{}</definedNames>", name("Titles", "S!$1:$2"));
     assert_eq!(regions(26, &names), ["A1:C26"]);
-    assert_eq!(regions(52, &names), ["A1:C26", "A27:C50", "A51:C52"]);
+    assert_eq!(regions(52, &names), ["A1:C27", "A28:C52"]);
+    assert_eq!(regions(54, &names), ["A1:C27", "A28:C52", "A53:C54"]);
 }
 
-/// Excel's own rows come out a little lower than their stored height, so a
-/// print area that ends with its page may be a row or two over.
+/// Excel's own rows come out a little lower than their stored height, by a
+/// share that is not known for every font, so a print area that ends with its
+/// page may be a row or two over.
 #[test]
 fn a_print_area_that_misses_one_page_by_a_little_is_shrunk_onto_it() {
+    let regions = |rows, names: &str| {
+        let styles = br#"<styleSheet><fonts><font><sz val="11"/><name val="Impact"/></font></fonts></styleSheet>"#;
+        let parts = [("xl/styles.xml", styles.to_vec())];
+        regions_with(&listing(rows, ""), &parts, names)
+    };
     let area = |rows| {
         format!(
             "<definedNames>{}</definedNames>",

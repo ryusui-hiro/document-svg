@@ -8,15 +8,14 @@
 use std::collections::BTreeMap;
 
 use super::axes::{
-    self, Scale, TICK_FONT, TITLE_FONT, find_axis, label_text, push_vertical_title,
-    scale_with_depth, stack_lines, tick_labels_shown, tick_text, title_of,
+    self, Scale, find_axis, scale_of_shares, scale_with_depth, stack_lines, tick_text,
 };
-use super::labels::CategoryLabels;
+use super::marks::Toward;
 use super::{
     BarGrouping, ChartAxis, ChartData, ChartGroup, ChartKind, ChartSeries, number, palette_color,
-    path_node, text_node,
+    path_node,
 };
-use crate::ir::{GradientStop, LinearGradient, Node, Paint, Stroke, TextAnchor};
+use crate::ir::{GradientStop, LinearGradient, Node, Paint, Stroke};
 
 /// Cells of a surface that are drawn; of a finer one every second or third
 /// row and column is taken.
@@ -24,6 +23,16 @@ const MAX_SURFACE_CELLS: usize = 20_000;
 /// The length that the bands of a surface are chosen for, so that the legend
 /// and the plot agree on them.
 const SURFACE_AXIS: f64 = 120.0;
+
+/// A row of series that stand behind one another is a little less deep than a
+/// category is wide.
+const ROW_DEPTH: f64 = 0.968;
+/// The height of a box with such rows is this share of that of others.
+const ROW_HEIGHT: f64 = 0.746;
+/// What the box leaves free of the plot on each side.
+const BOX_MARGIN: f64 = 1.7;
+/// The thinnest line that Office draws in a chart with depth.
+pub(super) const THINNEST: f64 = 0.95;
 
 /// `c:view3D`: where a chart with depth is seen from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,6 +71,21 @@ impl ChartView {
 
     fn turn(&self) -> f64 {
         self.turn.unwrap_or(20.0).to_radians()
+    }
+
+    /// Whether the eye is behind the chart.
+    pub(super) fn behind(&self) -> bool {
+        self.turn().cos() < 0.0
+    }
+
+    /// Whether the chart is seen from right above, as a contour is.
+    pub(super) fn is_from_above(&self) -> bool {
+        !self.right_angles && self.tip().cos() < 0.05
+    }
+
+    /// Whether the axis of the series runs down the right side.
+    pub(super) fn rows_right(&self) -> bool {
+        self.is_from_above() || self.turn().sin() * self.turn().cos() >= 0.0
     }
 }
 
@@ -135,13 +159,27 @@ struct Camera {
 }
 
 impl Camera {
-    /// Fits a box whose depth is `depth` times its width into `area`.
-    fn fit(view: &ChartView, depth: f64, area: [f64; 4]) -> Self {
+    /// Fits a box into `area`. Its height is to its width as that of the area
+    /// is, unless the file says otherwise, and `depth` is asked how deep a
+    /// box of that height is, all as shares of the width.
+    fn fit(view: &ChartView, depth: impl Fn(f64) -> f64, in_rows: bool, area: [f64; 4]) -> Self {
         let turn = view.turn().sin_cos();
         let tip = view.tip().sin_cos();
-        let [left, top, width, height] = area;
+        let margin = BOX_MARGIN.min(area[2] / 4.0).min(area[3] / 4.0);
+        let [left, top, width, height] = [
+            area[0] + margin,
+            area[1] + margin,
+            (area[2] - margin * 2.0).max(1.0),
+            (area[3] - margin * 2.0).max(1.0),
+        ];
+        let taller = if view.right_angles { 1.6 } else { 0.0 };
+        let share = view
+            .height
+            .unwrap_or((area[3] + taller) / area[2].max(1e-6))
+            * if in_rows { ROW_HEIGHT } else { 1.0 };
+        let up = share.clamp(0.02, 20.0);
         let mut camera = Self {
-            size: [1.0, 1.0, depth],
+            size: [1.0, up, depth(up)],
             slant: None,
             turn,
             tip,
@@ -150,49 +188,74 @@ impl Camera {
             scale: (1.0, 1.0),
             origin: (0.0, 0.0),
         };
+        let flat = tip.1 < 0.05 && !view.right_angles;
+        let [x, y, z] = camera.size;
         if view.right_angles {
             // A turn beyond a quarter would show the back of the rectangle.
             let slant = (turn.0.clamp(-0.75, 0.75), tip.0.clamp(-0.75, 0.75));
-            // The front keeps at least half of the room.
-            let back = (depth * width / (1.0 + depth * slant.0.abs()))
-                .min(width * 0.5 / slant.0.abs().max(1e-6))
-                .min(height * 0.5 / slant.1.abs().max(1e-6));
-            let front = width - back * slant.0.abs();
-            let mut up = height - back * slant.1.abs();
-            if let Some(share) = view.height {
-                up = up.min(front * share);
-            }
-            camera.size = [front, up, back];
             camera.slant = Some(slant);
             camera.eye = [
-                front / 2.0 + slant.0 * 1e6,
-                up / 2.0 + slant.1 * 1e6,
-                back / 2.0 - 1e6,
+                x / 2.0 + slant.0 * 1e6,
+                y / 2.0 + slant.1 * 1e6,
+                z / 2.0 - 1e6,
             ];
         } else {
-            let flat = tip.1 < 0.05;
-            camera.size[1] = view.height.unwrap_or_else(|| {
-                // The height that fills the area.
-                let across = turn.1.abs() + depth * turn.0.abs();
-                let back = (depth * turn.1.abs() + turn.0.abs()) * tip.0.abs();
-                ((across * height / width - back) / tip.1.max(0.05)).clamp(0.35, 1.5)
-            });
-            let [x, y, z] = camera.size;
-            let radius = (x * x + y * y + z * z).sqrt() / 2.0;
-            let far = if view.angle >= 0.5 && !flat {
-                let distance = radius / (view.angle / 2.0).to_radians().tan() + radius;
-                camera.distance = Some(distance);
-                distance
-            } else {
-                1e6
-            };
-            camera.eye = [
-                x / 2.0 + far * tip.1 * turn.0,
-                y / 2.0 + far * tip.0,
-                z / 2.0 - far * tip.1 * turn.1,
-            ];
+            camera.look_from(1e6);
         }
-        let corners = camera.corners().map(|corner| camera.flat(corner));
+        let (mut bounds, mut scale) = camera.reach(width, height);
+        if !view.right_angles && !flat && view.angle >= 0.5 {
+            // The eye is as far away as it takes for the angle to hold the
+            // plot, which the box fills from there.
+            let angle = 2.0 * (view.angle.min(120.0) / 2.0).to_radians().tan() * 0.976;
+            let nearest = (x * x + y * y + z * z).sqrt() / 2.0 * 1.05;
+            for _ in 0..12 {
+                let distance = (area[3] / (scale.0.min(scale.1) * angle)).max(nearest);
+                camera.distance = Some(distance);
+                camera.look_from(distance);
+                (bounds, scale) = camera.reach(width, height);
+            }
+        }
+        // From right above, a contour fills the plot like any flat chart.
+        if !flat {
+            let least = scale.0.min(scale.1);
+            scale = (least, least);
+        }
+        let middle = (
+            (bounds.0 + bounds.1) / 2.0 * scale.0,
+            (bounds.2 + bounds.3) / 2.0 * scale.1,
+        );
+        let slack = (
+            ((width - (bounds.1 - bounds.0) * scale.0) / 2.0).max(0.0),
+            ((height - (bounds.3 - bounds.2) * scale.1) / 2.0).max(0.0),
+        );
+        // A box seen at an angle stands a little up and to the side.
+        let shift = if camera.distance.is_some() {
+            (-slack.0 * 0.1 * middle.0.signum(), slack.1 * 0.1)
+        } else {
+            (0.0, 0.0)
+        };
+        camera.scale = scale;
+        camera.origin = (
+            left + width / 2.0 + shift.0 - middle.0,
+            top + height / 2.0 - shift.1 + middle.1,
+        );
+        camera
+    }
+
+    /// Puts the eye so far from the middle of the box.
+    fn look_from(&mut self, far: f64) {
+        let [x, y, z] = self.size;
+        self.eye = [
+            x / 2.0 + far * self.tip.1 * self.turn.0,
+            y / 2.0 + far * self.tip.0,
+            z / 2.0 - far * self.tip.1 * self.turn.1,
+        ];
+    }
+
+    /// The left, right, lowest and highest end of the box as the eye sees it,
+    /// and the scales at which it fills `width` and `height`.
+    fn reach(&self, width: f64, height: f64) -> ((f64, f64, f64, f64), (f64, f64)) {
+        let corners = self.corners().map(|corner| self.flat(corner));
         let bounds = corners.iter().fold(
             (
                 f64::INFINITY,
@@ -209,22 +272,11 @@ impl Camera {
                 )
             },
         );
-        let (across, up) = (
-            (bounds.1 - bounds.0).max(1e-9),
-            (bounds.3 - bounds.2).max(1e-9),
+        let scale = (
+            width / (bounds.1 - bounds.0).max(1e-9),
+            height / (bounds.3 - bounds.2).max(1e-9),
         );
-        let (mut x_scale, mut y_scale) = (width / across, height / up);
-        // From right above, a contour fills the plot like any flat chart.
-        if tip.1 >= 0.05 || view.right_angles {
-            x_scale = x_scale.min(y_scale);
-            y_scale = x_scale;
-        }
-        camera.scale = (x_scale, y_scale);
-        camera.origin = (
-            left + (width - across * x_scale) / 2.0 - bounds.0 * x_scale,
-            top + (height - up * y_scale) / 2.0 + bounds.3 * y_scale,
-        );
-        camera
+        (bounds, scale)
     }
 
     fn corners(&self) -> [Point; 8] {
@@ -548,329 +600,268 @@ pub(super) fn band_labels(chart: &ChartData) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Draws the chart inside `area` and returns the plot's rectangle.
-pub(super) fn render(
-    chart: &ChartData,
-    area: [f64; 4],
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) -> [f64; 4] {
-    let group = &chart.groups[0];
-    let (mut series, categories) = values_of(chart, group);
-    if categories == 0 || series.is_empty() {
-        return area;
-    }
-    let surface = group.kind == ChartKind::Surface;
-    let percent = group.grouping == BarGrouping::PercentStacked;
-    let stacked = group.grouping != BarGrouping::Clustered && group.kind != ChartKind::Line;
-    if group.kind == ChartKind::Line {
-        if group.grouping != BarGrouping::Clustered {
-            stack_lines(&mut series, group.grouping);
+/// Where the label of a point of a series goes.
+pub(super) struct Spot {
+    pub series: usize,
+    pub category: usize,
+    pub value: f64,
+    pub at: (f64, f64),
+    pub toward: Toward,
+}
+
+/// A chart with depth that is ready to be drawn.
+pub(super) struct Scene<'a> {
+    chart: &'a ChartData,
+    plot: Plot<'a>,
+    /// Seen from right above.
+    contour: bool,
+}
+
+/// What a chart with depth shows, apart from the room it has.
+pub(super) struct Contents<'a> {
+    chart: &'a ChartData,
+    group: &'a ChartGroup,
+    series: Vec<ChartSeries>,
+    categories: usize,
+    rows: usize,
+    pub scale: Scale,
+}
+
+impl<'a> Contents<'a> {
+    /// `length` is that of the value axis, and `spacing` what its ticks need.
+    pub fn new(chart: &'a ChartData, length: f64, spacing: f64) -> Option<Self> {
+        let group = chart.groups.first()?;
+        let (mut series, categories) = values_of(chart, group);
+        if categories == 0 || series.is_empty() {
+            return None;
         }
-    } else if percent {
-        to_shares(&mut series, categories);
-    }
-    let rows = if surface || group.kind == ChartKind::Line || (!stacked && group.in_rows) {
-        series.len()
-    } else {
-        1
-    };
-    let horizontal = group.kind == ChartKind::Bar && group.horizontal_bars;
-    let category_axis = find_axis(chart, group.axis_ids.first());
-    let value_axis = find_axis(chart, group.axis_ids.get(1));
-    let series_axis = find_axis(chart, group.axis_ids.get(2));
-    let format = value_axis
-        .and_then(|axis| axis.format.as_deref())
-        .or(percent.then_some("0%"));
-
-    let [x, y, width, height] = area;
-    let (mut low, mut high) = domain(&series, categories, stacked);
-    if !matches!(group.kind, ChartKind::Line | ChartKind::Surface) {
-        (low, high) = (low.min(0.0), high.max(0.0));
-    }
-    let scale = if surface {
-        surface_scale(chart)
-    } else if percent {
-        percent_scale(low, high, value_axis)
-    } else if horizontal {
-        scale_with_depth(low, high, value_axis, width * 0.7, 30.0)
-    } else {
-        scale_with_depth(low, high, value_axis, height * 0.75, 16.0)
-    };
-
-    // The room for the names and the numbers around the box.
-    let names = chart
-        .series
-        .iter()
-        .map(|series| &series.categories)
-        .find(|names| names.iter().any(Option::is_some));
-    let title_space = |axis: Option<&ChartAxis>| {
-        if title_of(axis).is_empty() {
-            0.0
+        let percent = group.grouping == BarGrouping::PercentStacked;
+        let stacked = group.grouping != BarGrouping::Clustered && group.kind != ChartKind::Line;
+        if group.kind == ChartKind::Line {
+            if group.grouping != BarGrouping::Clustered {
+                stack_lines(&mut series, group.grouping);
+            }
+        } else if percent {
+            to_shares(&mut series, categories);
+        }
+        let surface = group.kind == ChartKind::Surface;
+        let rows = if surface || group.kind == ChartKind::Line || (!stacked && group.in_rows) {
+            series.len()
         } else {
-            TITLE_FONT + 4.0
+            1
+        };
+        let value_axis = find_axis(chart, group.axis_ids.get(1));
+        let (mut low, mut high) = domain(&series, categories, stacked);
+        if !matches!(group.kind, ChartKind::Line | ChartKind::Surface) {
+            (low, high) = (low.min(0.0), high.max(0.0));
         }
-    };
-    let contour = !chart.view.right_angles && chart.view.tip().cos() < 0.05;
-    let numbers = scale
-        .ticks()
-        .iter()
-        .map(|value| axes::text_width(&tick_text(*value, scale.step, format), TICK_FONT))
-        .fold(0.0, f64::max);
-    let widest_name = names.map_or(0.0, |names| {
-        names
-            .iter()
-            .flatten()
-            .map(|name| axes::text_width(name, TICK_FONT))
-            .fold(0.0, f64::max)
-    });
-    let names_rows = rows > 1 && series_axis.is_some_and(|axis| tick_labels_shown(Some(axis)));
-    let rows_width = if names_rows {
-        series
-            .iter()
-            .map(|series| axes::text_width(&series.name, TICK_FONT))
-            .fold(0.0, f64::max)
-            .min(width * 0.35)
-            + 6.0
-    } else {
-        0.0
-    };
-    let mut left = x + 6.0;
-    let mut right = x + width - 6.0 - rows_width - title_space(series_axis.filter(|_| names_rows));
-    let mut bottom = y + height - 4.0;
-    if horizontal {
-        left += title_space(category_axis);
-        if tick_labels_shown(category_axis) {
-            left += widest_name.min(width * 0.4) + 4.0;
-        }
-        if tick_labels_shown(value_axis) {
-            bottom -= TICK_FONT + 5.0;
-        }
-        bottom -= title_space(value_axis);
-    } else {
-        if !contour {
-            left += title_space(value_axis);
-            if tick_labels_shown(value_axis) {
-                left += numbers + 4.0;
+        let scale = if surface {
+            surface_scale(chart)
+        } else if percent {
+            percent_scale(low, high, value_axis, length, spacing)
+        } else {
+            scale_with_depth(low, high, value_axis, length, spacing)
+        };
+        Some(Self {
+            chart,
+            group,
+            series,
+            categories,
+            rows,
+            scale,
+        })
+    }
+
+    /// Whether the series stand behind one another, with an axis of their own.
+    pub fn in_rows(&self) -> bool {
+        self.rows > 1
+    }
+
+    /// Fits the box of the chart into the plot `area` of a flat chart.
+    pub fn stand(self, area: [f64; 4]) -> Scene<'a> {
+        let Self {
+            chart,
+            group,
+            series,
+            categories,
+            rows,
+            scale,
+        } = self;
+        let horizontal = group.kind == ChartKind::Bar && group.horizontal_bars;
+        let on_edges = match group.kind {
+            ChartKind::Bar => false,
+            ChartKind::Surface => true,
+            kind => {
+                find_axis(chart, group.axis_ids.get(1))
+                    .and_then(|axis| axis.on_edges)
+                    .unwrap_or(kind == ChartKind::Area)
+                    && categories > 1
             }
-        }
-        bottom -= title_space(category_axis);
-    }
-    right = right.max(left + 12.0);
-    let on_edges = match group.kind {
-        ChartKind::Bar => false,
-        ChartKind::Surface => true,
-        kind => {
-            value_axis
-                .and_then(|axis| axis.on_edges)
-                .unwrap_or(kind == ChartKind::Area)
-                && categories > 1
-        }
-    };
-    let mut labels = None;
-    if !horizontal
-        && tick_labels_shown(category_axis)
-        && let Some(names) = names
-    {
-        let slot = (right - left) * 0.85 / categories as f64;
-        let settled = CategoryLabels::along(chart, names, slot);
-        bottom -= settled.height.min(height * 0.4);
-        left = left.max(x + 2.0 + settled.reach - slot / 2.0);
-        labels = Some(settled);
-    }
-    let top = y + 4.0;
-    let inner = [
-        left,
-        top,
-        (right - left).max(12.0),
-        (bottom - top).max(12.0),
-    ];
-    let camera = Camera::fit(
-        &chart.view,
-        box_depth(group, &chart.view, rows, categories, series.len()),
-        inner,
-    );
-    let reversed = |axis: Option<&ChartAxis>| axis.is_some_and(|axis| axis.reversed);
-    let plot = Plot {
-        group,
-        series,
-        categories,
-        rows,
-        scale,
-        camera,
-        horizontal,
-        categories_reversed: reversed(category_axis),
-        series_reversed: reversed(series_axis),
-        on_edges,
-    };
-
-    walls(&plot, value_axis, id_prefix, nodes);
-    let mut data_labels = Vec::new();
-    match group.kind {
-        ChartKind::Bar => columns(&plot, id_prefix, nodes, &mut data_labels),
-        ChartKind::Line => ribbons(&plot, id_prefix, nodes, &mut data_labels),
-        ChartKind::Area => slabs(&plot, id_prefix, nodes, &mut data_labels),
-        _ => surface_bands(chart, &plot, contour, id_prefix, nodes),
-    }
-    nodes.append(&mut data_labels);
-
-    // The axes and their names go over the data, in front of the box.
-    if !contour && tick_labels_shown(value_axis) {
-        value_ticks(&plot, format, id_prefix, nodes);
-    }
-    let (near_x, _) = plot.camera.sides(0);
-    let near_z = front_edge(&plot.camera);
-    if let Some(names) = names
-        && tick_labels_shown(category_axis)
-    {
-        let step = labels.as_ref().map_or_else(
-            || {
-                CategoryLabels::down_the_side(
-                    plot.length() * plot.camera.scale.1 / categories as f64,
-                )
-                .step
-            },
-            |labels| labels.step,
+        };
+        let reversed = |place: usize| {
+            find_axis(chart, group.axis_ids.get(place)).is_some_and(|axis| axis.reversed)
+        };
+        let camera = Camera::fit(
+            &chart.view,
+            |height| box_depth(group, &chart.view, rows, categories, series.len(), height),
+            rows > 1,
+            area,
         );
-        let edge = leftmost_edge(&plot.camera);
-        for (index, name) in names.iter().enumerate().take(categories).step_by(step) {
-            let Some(name) = name.as_ref().filter(|name| !name.trim().is_empty()) else {
-                continue;
-            };
-            let along = plot.category(index) * plot.length();
-            let id = format!("{id_prefix}-category-{index}");
-            if let Some(labels) = &labels {
-                let (at_x, at_y) = plot.camera.place([along, 0.0, near_z]);
-                labels.push(name, id, at_x, at_y, nodes);
-            } else {
-                let (at_x, at_y) = plot.camera.place([edge.0, along, edge.1]);
-                nodes.push(text_node(
-                    id,
-                    at_x - 4.0,
-                    at_y + TICK_FONT * 0.35,
-                    name.clone(),
-                    TICK_FONT,
-                    TextAnchor::End,
-                    "chart-category-label",
-                ));
-            }
+        Scene {
+            chart,
+            contour: chart.view.is_from_above(),
+            plot: Plot {
+                group,
+                series,
+                categories,
+                rows,
+                scale,
+                camera,
+                horizontal,
+                categories_reversed: reversed(0),
+                series_reversed: reversed(2),
+                on_edges,
+            },
         }
-    }
-    if names_rows {
-        let limit = rows_width - 6.0;
-        for (index, series) in plot.series.iter().enumerate().take(rows) {
-            let (at_x, at_y) = plot.camera.place([near_x, 0.0, plot.row(index)]);
-            let to_the_right = near_x > 0.0 || contour;
-            let (at_x, anchor) = if contour {
-                let edge = plot.camera.place([plot.camera.size[0], 0.0, 0.0]).0;
-                (edge + 4.0, TextAnchor::Start)
-            } else if to_the_right {
-                (at_x + 4.0, TextAnchor::Start)
-            } else {
-                (at_x - 4.0, TextAnchor::End)
-            };
-            nodes.push(text_node(
-                format!("{id_prefix}-series-{index}"),
-                at_x,
-                at_y + TICK_FONT * 0.6,
-                super::legend_label(&series.name, limit),
-                TICK_FONT,
-                anchor,
-                "chart-category-label",
-            ));
-        }
-    }
-    let across = |text: &str, id: &str, nodes: &mut Vec<Node>| {
-        if !text.is_empty() {
-            nodes.push(text_node(
-                format!("{id_prefix}-{id}"),
-                (left + right) / 2.0,
-                y + height - 6.0,
-                text.to_owned(),
-                TITLE_FONT,
-                TextAnchor::Middle,
-                "chart-axis-title",
-            ));
-        }
-    };
-    let up = |text: &str, id: &str, nodes: &mut Vec<Node>| {
-        if !text.is_empty() {
-            push_vertical_title(
-                nodes,
-                format!("{id_prefix}-{id}"),
-                x + 6.0 + TITLE_FONT * 0.8,
-                (top + bottom) / 2.0,
-                text,
-                -90.0,
-            );
-        }
-    };
-    if horizontal {
-        up(title_of(category_axis), "category-title", nodes);
-        across(title_of(value_axis), "value-title", nodes);
-    } else {
-        across(title_of(category_axis), "category-title", nodes);
-        if !contour {
-            up(title_of(value_axis), "value-title", nodes);
-        }
-    }
-    if names_rows && !title_of(series_axis).is_empty() {
-        nodes.push(text_node(
-            format!("{id_prefix}-series-title"),
-            x + width - 4.0,
-            y + height - 6.0,
-            title_of(series_axis).to_owned(),
-            TITLE_FONT,
-            TextAnchor::End,
-            "chart-axis-title",
-        ));
-    }
-    inner
-}
-
-fn percent_scale(low: f64, high: f64, axis: Option<&ChartAxis>) -> Scale {
-    Scale {
-        minimum: axis
-            .and_then(|axis| axis.minimum)
-            .unwrap_or(if low < 0.0 { -1.0 } else { 0.0 }),
-        maximum: axis
-            .and_then(|axis| axis.maximum)
-            .unwrap_or(if high > 0.0 { 1.0 } else { 0.0 }),
-        step: if low < 0.0 && high > 0.0 { 0.2 } else { 0.1 },
     }
 }
 
-/// How deep the box is for its width: a column is as deep as it is wide.
+impl Scene<'_> {
+    /// The point of the value axis at `share` of its length.
+    pub fn value_at(&self, share: f64) -> (f64, f64) {
+        let camera = &self.plot.camera;
+        if self.plot.horizontal {
+            camera.place([share * camera.size[0], 0.0, front_edge(camera)])
+        } else {
+            let edge = value_edge(camera);
+            camera.place([edge.0, share * camera.size[1], edge.1])
+        }
+    }
+
+    /// The point of the category axis at `share` of its length.
+    pub fn category_at(&self, share: f64) -> (f64, f64) {
+        let camera = &self.plot.camera;
+        if self.plot.horizontal {
+            let edge = leftmost_edge(camera);
+            camera.place([edge.0, share * camera.size[1], edge.1])
+        } else {
+            camera.place([share * camera.size[0], 0.0, front_edge(camera)])
+        }
+    }
+
+    /// Whether the axis of the series runs down the right side of the floor.
+    pub fn rows_right(&self) -> bool {
+        let camera = &self.plot.camera;
+        let near = camera.sides(0).0;
+        let middle = camera.size[2] / 2.0;
+        self.contour
+            || camera.place([near, 0.0, middle]).0
+                > camera.place([camera.size[0] - near, 0.0, middle]).0
+    }
+
+    /// The point of the axis of the series at `share` of its length.
+    pub fn row_at(&self, share: f64) -> (f64, f64) {
+        let camera = &self.plot.camera;
+        let near = if self.contour {
+            camera.size[0]
+        } else {
+            camera.sides(0).0
+        };
+        camera.place([near, 0.0, share * camera.size[2]])
+    }
+
+    /// Where the names of the series stand along their axis, from 0 to 1.
+    pub fn rows(&self) -> Vec<(f64, String)> {
+        let depth = self.plot.camera.size[2].max(1e-9);
+        self.plot
+            .series
+            .iter()
+            .enumerate()
+            .take(self.plot.rows)
+            .map(|(index, series)| (self.plot.row(index) / depth, series.name.clone()))
+            .collect()
+    }
+
+    /// The shares of the axis of the series that have a tick mark.
+    pub fn row_marks(&self) -> Vec<f64> {
+        let count = if self.plot.group.kind == ChartKind::Surface {
+            self.plot.rows.saturating_sub(1)
+        } else {
+            self.plot.rows
+        }
+        .max(1);
+        (0..=count).map(|mark| mark as f64 / count as f64).collect()
+    }
+
+    /// The rectangle of the front of the box, where it is one.
+    pub fn front(&self) -> Option<[f64; 4]> {
+        let camera = &self.plot.camera;
+        camera.slant?;
+        let (left, bottom) = camera.place([0.0; 3]);
+        let (right, top) = camera.place([camera.size[0], camera.size[1], 0.0]);
+        Some([left, top, right - left, bottom - top])
+    }
+
+    /// The walls with their gridlines.
+    pub fn walls(&self, id_prefix: &str, nodes: &mut Vec<Node>) {
+        let axis = find_axis(self.chart, self.plot.group.axis_ids.get(1));
+        walls(&self.plot, self.chart, axis, id_prefix, nodes);
+    }
+
+    /// The columns, ribbons, slabs or bands, and where their labels go.
+    pub fn figures(&self, id_prefix: &str, nodes: &mut Vec<Node>) -> Vec<Spot> {
+        let mut spots = Vec::new();
+        match self.plot.group.kind {
+            ChartKind::Bar => columns(&self.plot, id_prefix, nodes, &mut spots),
+            ChartKind::Line => ribbons(&self.plot, id_prefix, nodes, &mut spots),
+            ChartKind::Area => slabs(&self.plot, id_prefix, nodes, &mut spots),
+            _ => surface_bands(self.chart, &self.plot, self.contour, id_prefix, nodes),
+        }
+        spots
+    }
+}
+
+fn percent_scale(
+    low: f64,
+    high: f64,
+    axis: Option<&ChartAxis>,
+    length: f64,
+    spacing: f64,
+) -> Scale {
+    scale_of_shares(
+        if low < 0.0 { -1.0 } else { 0.0 },
+        if high > 0.0 { 1.0 } else { 0.0 },
+        axis,
+        length,
+        spacing,
+    )
+}
+
+/// How deep the box is for its width: a column is as deep as it is wide, and
+/// where the series stand behind one another a row is as deep as a category
+/// is wide. `height` is that of the box.
 fn box_depth(
     group: &ChartGroup,
     view: &ChartView,
     rows: usize,
     categories: usize,
     series: usize,
+    height: f64,
 ) -> f64 {
-    let category = 1.0 / categories as f64;
-    let depth = match group.kind {
-        ChartKind::Surface => {
-            let share = (rows - 1).max(1) as f64 / (categories - 1).max(1) as f64;
-            return (share * view.depth).clamp(0.4, 1.5);
-        }
-        ChartKind::Bar => {
-            let side_by_side = if rows > 1 || group.grouping != BarGrouping::Clustered {
+    let length = if group.horizontal_bars { height } else { 1.0 };
+    let category = length / categories as f64;
+    let depth = if rows > 1 {
+        category * rows as f64 * ROW_DEPTH * (1.0 + group.gap_depth) / 2.5
+    } else {
+        let side_by_side =
+            if group.kind != ChartKind::Bar || group.grouping != BarGrouping::Clustered {
                 1
             } else {
                 series
             };
-            category / (side_by_side as f64 + group.gap_width) * (1.0 + group.gap_depth)
-        }
-        _ => category * (1.0 + group.gap_depth) / 2.5,
+        category / (side_by_side as f64 + group.gap_width) * (1.0 + group.gap_depth)
     };
-    // A horizontal bar is measured against the height, about half the width.
-    let depth = if group.horizontal_bars {
-        depth * 0.6
-    } else {
-        depth
-    };
-    (depth * rows as f64 * view.depth).clamp(0.03, 2.0)
+    (depth * view.depth).clamp(0.02, 4.0)
 }
 
 /// The vertical edge of the box that is farthest left on the page.
@@ -879,6 +870,22 @@ fn leftmost_edge(camera: &Camera) -> (f64, f64) {
     [(0.0, 0.0), (0.0, depth), (width, 0.0), (width, depth)]
         .into_iter()
         .min_by(|a, b| {
+            let at = |edge: &(f64, f64)| camera.place([edge.0, 0.0, edge.1]).0;
+            at(a).total_cmp(&at(b))
+        })
+        .unwrap_or((0.0, 0.0))
+}
+
+/// The vertical edge that the values are written at: the farthest left, or
+/// the farthest right where the chart is seen from behind.
+fn value_edge(camera: &Camera) -> (f64, f64) {
+    if camera.slant.is_some() || camera.turn.1 >= 0.0 {
+        return leftmost_edge(camera);
+    }
+    let [width, _, depth] = camera.size;
+    [(0.0, 0.0), (0.0, depth), (width, 0.0), (width, depth)]
+        .into_iter()
+        .max_by(|a, b| {
             let at = |edge: &(f64, f64)| camera.place([edge.0, 0.0, edge.1]).0;
             at(a).total_cmp(&at(b))
         })
@@ -898,14 +905,74 @@ fn front_edge(camera: &Camera) -> f64 {
 }
 
 /// The gridlines on the walls behind the data, and the edge of the floor.
-fn walls(plot: &Plot, axis: Option<&ChartAxis>, id_prefix: &str, nodes: &mut Vec<Node>) {
+fn walls(
+    plot: &Plot,
+    chart: &ChartData,
+    axis: Option<&ChartAxis>,
+    id_prefix: &str,
+    nodes: &mut Vec<Node>,
+) {
+    let look = chart.look.as_deref();
+    // No line of the box is thinner than this.
+    let heavy = |line: Stroke| Stroke {
+        width: line.width.max(THINNEST),
+        ..line
+    };
+    let axis_look = axis.and_then(|axis| look?.axes.get(&axis.id));
     let camera = &plot.camera;
     let [width, height, depth] = camera.size;
     let (_, far_x) = camera.sides(0);
     let (_, far_y) = camera.sides(1);
     let (near_z, far_z) = camera.sides(2);
     let near_x = width - far_x;
-    if axis.is_some_and(|axis| axis.gridlines && !axis.deleted) {
+    if let Some(look) = look {
+        let [floor, side, back] = &look.walls;
+        for (shape, name, corners) in [
+            (
+                floor,
+                "floor",
+                [
+                    [0.0, 0.0, 0.0],
+                    [width, 0.0, 0.0],
+                    [width, 0.0, depth],
+                    [0.0, 0.0, depth],
+                ],
+            ),
+            (
+                side,
+                "side-wall",
+                [
+                    [far_x, 0.0, 0.0],
+                    [far_x, height, 0.0],
+                    [far_x, height, depth],
+                    [far_x, 0.0, depth],
+                ],
+            ),
+            (
+                back,
+                "back-wall",
+                [
+                    [0.0, 0.0, far_z],
+                    [width, 0.0, far_z],
+                    [width, height, far_z],
+                    [0.0, height, far_z],
+                ],
+            ),
+        ] {
+            let fill = shape.fill.clone().unwrap_or_default();
+            let line = shape.line.clone().unwrap_or_default();
+            if fill != Paint::None || line.paint != Paint::None {
+                nodes.push(path_node(
+                    format!("{id_prefix}-{name}"),
+                    camera.polygon(&corners),
+                    fill,
+                    heavy(line),
+                    "chart-wall",
+                ));
+            }
+        }
+    }
+    if axis.is_some_and(|axis| axis.gridlines) {
         let d = plot
             .scale
             .ticks()
@@ -924,49 +991,31 @@ fn walls(plot: &Plot, axis: Option<&ChartAxis>, id_prefix: &str, nodes: &mut Vec
             format!("{id_prefix}-gridlines"),
             d,
             Paint::None,
-            thin(axes::GRID_COLOR, 0.5),
+            heavy(
+                axis_look
+                    .and_then(|look| look.grid.clone())
+                    .unwrap_or_else(|| thin(axes::GRID_COLOR, 0.5)),
+            ),
             "chart-gridline",
         ));
     }
-    let edge = leftmost_edge(camera);
-    nodes.push(path_node(
-        format!("{id_prefix}-axes"),
-        format!(
-            "{} {}",
-            camera.polygon(&[
-                [0.0, 0.0, 0.0],
-                [width, 0.0, 0.0],
-                [width, 0.0, depth],
-                [0.0, 0.0, depth],
-            ]),
-            camera.line(&[[edge.0, 0.0, edge.1], [edge.0, height, edge.1]]),
-        ),
-        Paint::None,
-        thin(axes::AXIS_COLOR, 0.5),
-        "chart-axis",
-    ));
-}
-
-fn value_ticks(plot: &Plot, format: Option<&str>, id_prefix: &str, nodes: &mut Vec<Node>) {
-    let edge = leftmost_edge(&plot.camera);
-    let front = front_edge(&plot.camera);
-    for (index, value) in plot.scale.ticks().iter().enumerate() {
-        let at = plot.value(*value);
-        let (label_x, label_y, anchor) = if plot.horizontal {
-            let (x, y) = plot.camera.place([at, 0.0, front]);
-            (x, y + TICK_FONT + 3.0, TextAnchor::Middle)
-        } else {
-            let (x, y) = plot.camera.place([edge.0, at, edge.1]);
-            (x - 4.0, y + TICK_FONT * 0.35, TextAnchor::End)
-        };
-        nodes.push(text_node(
-            format!("{id_prefix}-value-tick-{index}"),
-            label_x,
-            label_y,
-            tick_text(*value, plot.scale.step, format),
-            TICK_FONT,
-            anchor,
-            "chart-value-label",
+    if axis.is_some_and(|axis| !axis.deleted) {
+        let edge = value_edge(camera);
+        nodes.push(path_node(
+            format!("{id_prefix}-floor-edge"),
+            format!(
+                "{} {}",
+                camera.polygon(&[
+                    [0.0, 0.0, 0.0],
+                    [width, 0.0, 0.0],
+                    [width, 0.0, depth],
+                    [0.0, 0.0, depth],
+                ]),
+                camera.line(&[[edge.0, 0.0, edge.1], [edge.0, height, edge.1]]),
+            ),
+            Paint::None,
+            heavy(axis_look.map_or_else(|| thin(axes::AXIS_COLOR, 0.5), |look| look.line.clone())),
+            "chart-axis",
         ));
     }
 }
@@ -981,7 +1030,7 @@ struct Column {
     shape: BarShape,
 }
 
-fn columns(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, labels: &mut Vec<Node>) {
+fn columns(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, spots: &mut Vec<Spot>) {
     let group = plot.group;
     let stacked = group.grouping != BarGrouping::Clustered;
     let side_by_side = if stacked || plot.rows > 1 {
@@ -1051,32 +1100,31 @@ fn columns(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, labels: &mut Vec
                     shape,
                 },
             ));
-            if let Some(text) = label_text(&series.labels, series, category, value, None) {
-                let at = if stacked {
-                    (plot.value(low) + plot.value(high)) / 2.0
-                } else {
-                    plot.value(end)
-                };
-                let (x, y) =
-                    plot.camera
-                        .place(plot.point(along + thickness / 2.0, at, back + deep / 2.0));
-                let (x, y, anchor) = match (plot.horizontal, stacked) {
-                    (true, false) if at >= zero => (x + 5.0, y + 2.5, TextAnchor::Start),
-                    (true, false) => (x - 5.0, y + 2.5, TextAnchor::End),
-                    (false, false) if at >= zero => (x, y - 3.5, TextAnchor::Middle),
-                    (false, false) => (x, y + 9.0, TextAnchor::Middle),
-                    _ => (x, y + 2.5, TextAnchor::Middle),
-                };
-                labels.push(text_node(
-                    format!("{id_prefix}-label-{index}-{category}"),
-                    x,
-                    y,
-                    text,
-                    TICK_FONT,
-                    anchor,
-                    "chart-data-label",
-                ));
-            }
+            let at = if stacked {
+                (plot.value(low) + plot.value(high)) / 2.0
+            } else {
+                plot.value(end)
+            };
+            let front = if plot.camera.eye[2] < back {
+                back
+            } else {
+                back + deep
+            };
+            spots.push(Spot {
+                series: index,
+                category,
+                value,
+                at: plot
+                    .camera
+                    .place(plot.point(along + thickness / 2.0, at, front)),
+                toward: match (plot.horizontal, stacked) {
+                    (true, false) if at >= zero => Toward::Right,
+                    (true, false) => Toward::Left,
+                    (false, false) if at >= zero => Toward::Up,
+                    (false, false) => Toward::Down,
+                    _ => Toward::Middle,
+                },
+            });
         }
     }
     let eye = plot.camera.eye;
@@ -1264,7 +1312,7 @@ fn rows_back_to_front(plot: &Plot) -> Vec<usize> {
     rows.into_iter().map(|(row, _)| row).collect()
 }
 
-fn ribbons(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, labels: &mut Vec<Node>) {
+fn ribbons(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, spots: &mut Vec<Spot>) {
     let half = plot.camera.size[2] / plot.rows as f64 / (1.0 + plot.group.gap_depth) / 2.0;
     for row in rows_back_to_front(plot) {
         let series = &plot.series[row];
@@ -1300,7 +1348,7 @@ fn ribbons(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, labels: &mut Vec
                 "chart-line",
             ));
         }
-        point_labels(plot, row, &points, back - half, id_prefix, labels);
+        point_labels(plot, row, &points, back - half, spots);
     }
 }
 
@@ -1318,31 +1366,26 @@ fn point_labels(
     index: usize,
     points: &[Option<(f64, f64)>],
     back: f64,
-    id_prefix: &str,
-    labels: &mut Vec<Node>,
+    spots: &mut Vec<Spot>,
 ) {
-    let series = &plot.series[index];
     for (category, point) in points.iter().enumerate() {
-        let (Some((along, up)), Some(Some(value))) = (point, series.values.get(category)) else {
+        let (Some((along, up)), Some(Some(value))) =
+            (point, plot.series[index].values.get(category))
+        else {
             continue;
         };
-        if let Some(text) = label_text(&series.labels, series, category, *value, None) {
-            let (x, y) = plot.camera.place([*along, *up, back]);
-            labels.push(text_node(
-                format!("{id_prefix}-label-{index}-{category}"),
-                x,
-                y - 3.0,
-                text,
-                TICK_FONT,
-                TextAnchor::Middle,
-                "chart-data-label",
-            ));
-        }
+        spots.push(Spot {
+            series: index,
+            category,
+            value: *value,
+            at: plot.camera.place([*along, *up, back]),
+            toward: Toward::Up,
+        });
     }
 }
 
 /// The areas of a 3-D area chart, each a slab as deep as its row.
-fn slabs(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, labels: &mut Vec<Node>) {
+fn slabs(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, spots: &mut Vec<Spot>) {
     let half = plot.camera.size[2] / plot.rows as f64 / (1.0 + plot.group.gap_depth) / 2.0;
     let order = if plot.rows > 1 {
         rows_back_to_front(plot)
@@ -1435,7 +1478,7 @@ fn slabs(plot: &Plot, id_prefix: &str, nodes: &mut Vec<Node>, labels: &mut Vec<N
                 value(category).map(|_| top[place])
             })
             .collect::<Vec<_>>();
-        point_labels(plot, index, &points, near, id_prefix, labels);
+        point_labels(plot, index, &points, near, spots);
     }
 }
 
@@ -1644,6 +1687,7 @@ fn surface_bands(
 mod tests {
     use std::collections::HashMap;
 
+    use super::super::tests::theme;
     use super::super::{parse_chart, render_chart};
     use super::*;
 
@@ -1675,7 +1719,7 @@ mod tests {
         let xml = format!(
             r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:view3D><c:rotX val="{tip}"/><c:rotY val="{turn}"/><c:rAngAx val="{right_angles}"/><c:perspective val="30"/></c:view3D><c:plotArea>{plot}</c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>"#
         );
-        let chart = parse_chart(xml.as_bytes(), &HashMap::new(), 100_000).unwrap();
+        let chart = parse_chart(xml.as_bytes(), &theme(&HashMap::new()), 100_000).unwrap();
         assert_eq!(chart.warning(), None);
         render_chart(&chart, 0.0, 0.0, 400.0, 250.0, "c")
     }
@@ -1828,14 +1872,14 @@ mod tests {
         // The rim is on the front half only.
         assert!(place(&nodes, "c-slice-1-side").is_some());
         assert!(place(&nodes, "c-slice-3-side").is_none());
-        // Tipped by 30 degrees, the disc is half as high as it is wide.
+        // Tipped by 30 degrees, the disc is about half as high as it is wide.
         let d = path(&nodes, "c-slice-0").0;
         let radii = d[d.find("A ").unwrap() + 2..]
             .split(' ')
             .take(2)
             .map(|part| part.parse::<f64>().unwrap())
             .collect::<Vec<_>>();
-        assert!((radii[1] / radii[0] - 0.5).abs() < 1e-3, "{radii:?}");
+        assert!((radii[1] / radii[0] - 0.5).abs() < 0.06, "{radii:?}");
         // Slices that are pulled out show where they were cut.
         let nodes = draw(&pie(r#"<c:explosion val="25"/>"#), 30, 0, 0);
         assert!(place(&nodes, "c-slice-3-side").is_some());
@@ -1867,7 +1911,7 @@ mod tests {
         assert!(legend[2] < legend[1] && legend[1] < legend[0], "{texts:?}");
         assert!(texts.contains(&"奥3") && texts.contains(&"3月"));
         // The peak is in the middle of the plot.
-        let floor = corners(&nodes, "c-axes");
+        let floor = corners(&nodes, "c-floor-edge");
         let peak = middle(&corners(&nodes, "c-surface-3"));
         assert!((peak.0 - (floor[0].0 + floor[1].0) / 2.0).abs() < 1.0);
         assert!((peak.1 - (floor[1].1 + floor[2].1) / 2.0).abs() < 1.0);

@@ -24,9 +24,9 @@ use super::{
 };
 use crate::error::Result;
 
-/// Word's line box for exact line spacing puts the text's descent at the
-/// bottom, so the baseline sits this far, in ems, above the line's bottom.
-const DESCENT: f64 = 0.212;
+/// How far down a line of an exact height Word puts the baseline, whatever
+/// the size of the text.
+const EXACT_LINE_ASCENT: f64 = 0.8;
 /// One single-spaced line, in ems.
 const LINE_HEIGHT: f64 = 1.2;
 const PLACED_TEXT_NOTE: &str = "text beside other text, which cannot follow in the flow, became text boxes at its place on the page";
@@ -379,7 +379,7 @@ impl Block {
 
     /// Where the block's first line box starts on the page.
     fn top(&self) -> f64 {
-        self.rows[0][0].baseline - (self.line_height() - self.size() * DESCENT)
+        self.rows[0][0].baseline - self.line_height() * EXACT_LINE_ASCENT
     }
 
     /// The block as blocks that each go in one text box: the whole block

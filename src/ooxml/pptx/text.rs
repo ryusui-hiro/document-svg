@@ -5,14 +5,15 @@
 use std::ops::{Deref, DerefMut};
 
 use super::{
-    BulletSize, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_ASCENT, PPTX_LINE_HEIGHT, PptxTextStyle,
-    PresentationTextStyles, Shape, TextSpacing, Theme, rectangle_path,
+    GradientFill, MAX_PPTX_PARAGRAPH_LINES, PPTX_LINE_HEIGHT, PptxTextStyle,
+    PresentationTextStyles, Shape, Spread, TabStops, TextSpacing, Theme, office_font_stack,
+    rectangle_path,
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::FontMetrics;
+use crate::ooxml::font_metrics::{FontMetrics, is_cjk, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
-use crate::ooxml::symbol_font::symbol_font_bullet;
+use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
 
 /// The distance of the tab stops a paragraph does not set itself.
@@ -23,11 +24,14 @@ const DEFAULT_TAB: f64 = 72.0;
 #[derive(Clone, Debug)]
 pub(super) struct Run {
     text: TextRun,
+    pub(super) gradient: GradientFill,
     /// `<a:latin>` and `<a:ea>`.
     pub(super) latin: Option<String>,
     pub(super) east_asian: Option<String>,
     pub(super) bold: Option<bool>,
     pub(super) italic: Option<bool>,
+    /// `<a:sym>`: the font of the codes from U+F020 to U+F0FF.
+    pub(super) symbol_font: Option<String>,
     /// `cap`: `all` or `small`.
     pub(super) capitals: Option<String>,
     /// `baseline`: how far the run is raised, as a share of its size.
@@ -46,10 +50,12 @@ impl Default for Run {
                 fill: Paint::None,
                 ..TextRun::default()
             },
+            gradient: GradientFill::default(),
             latin: None,
             east_asian: None,
             bold: None,
             italic: None,
+            symbol_font: None,
             capitals: None,
             raised: 0.0,
             spacing: None,
@@ -98,9 +104,38 @@ pub(super) struct CellText {
 struct Line {
     parts: Vec<(f64, Vec<StyledRun>)>,
     width: f64,
+    /// The text runs on into the next line.
+    runs_on: bool,
     /// The size of its largest text, or of the break that ends it empty.
     size: f64,
+    top: f64,
     baseline: f64,
+}
+
+impl Line {
+    /// How far below its top the baseline of a line of this `height` sits.
+    /// PowerPoint makes a line 1.2 times as high as its text whatever the
+    /// font, and divides that as the font divides its own height. A wider
+    /// spacing leaves a quarter of it below the baseline; a closer one is
+    /// taken off the top.
+    fn rise(&self, height: f64, spacing: Option<TextSpacing>, style: &PptxTextStyle) -> f64 {
+        let share = match spacing {
+            Some(TextSpacing::Percent(share)) => share,
+            _ => 1.0,
+        };
+        if share > 1.0 + 1e-6 {
+            return height * 0.75;
+        }
+        let runs = self.parts.iter().flat_map(|(_, runs)| runs);
+        let (ascent, descent) = runs
+            .map(|run| {
+                let (ascent, descent) = reach_of(&run.run.font_family);
+                (ascent * run.run.font_size, descent * run.run.font_size)
+            })
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .unwrap_or_else(|| reach_of(style.latin.as_deref().unwrap_or_default()));
+        height - height / share * descent / (ascent + descent)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -115,17 +150,18 @@ struct StyledRun {
 struct LaidOutParagraph {
     index: usize,
     anchor: TextAnchor,
-    distributed: bool,
+    spread: Option<Spread>,
     margin_left: f64,
     /// Where the first line starts, from `margin_left`.
     first_offset: f64,
-    indent: f64,
-    bullet: String,
-    bullet_fill: Paint,
-    bullet_size: Option<BulletSize>,
-    bullet_scale: f64,
-    style: PptxTextStyle,
+    bullet: Option<LaidOutBullet>,
     lines: Vec<Line>,
+}
+
+struct LaidOutBullet {
+    run: TextRun,
+    /// How far before the text it starts.
+    room: f64,
 }
 
 /// Text laid out from the top of its box, which is not placed yet.
@@ -268,15 +304,65 @@ pub(super) fn lay_out_text(
             .unwrap_or(TextAnchor::Start);
         let margin_left = paragraph.margin_left.unwrap_or(style.margin_left);
         let indent = paragraph.indent.unwrap_or(style.indent);
+        let bullet_font = paragraph
+            .bullet_font
+            .as_deref()
+            .or(style.bullet_font.as_deref())
+            .and_then(|name| match name.trim() {
+                "" => None,
+                "+mj-lt" => Some(theme.major_font.clone()),
+                "+mn-lt" => Some(theme.minor_font.clone()),
+                name if name.starts_with('+') || symbol_font_text(name, "").is_some() => None,
+                name => Some(office_font_stack(name)),
+            });
+        let bullet = (!bullet.is_empty()).then(|| {
+            let first = runs.iter().find(|run| !run.run.text.is_empty());
+            let size = first.map_or(style.font_size, |run| run.run.font_size);
+            let size = paragraph
+                .bullet_size
+                .or(style.bullet_size)
+                .map_or(size, |share| share.points(size));
+            let run = TextRun {
+                font_family: bullet_font.unwrap_or_else(|| {
+                    first.map_or_else(String::new, |run| run.run.font_family.clone())
+                }),
+                font_size: size * bullet_scale,
+                // On the middle of the line all the same.
+                baseline_shift: size * (1.0 - bullet_scale) * 0.38,
+                bold: style.bold,
+                italic: style.italic,
+                fill: paragraph
+                    .bullet_color
+                    .clone()
+                    .or_else(|| style.bullet_color.clone())
+                    .or_else(|| first.map(|run| run.run.fill.clone()))
+                    .unwrap_or_else(|| Paint::solid("#000000")),
+                text: bullet,
+                ..TextRun::default()
+            };
+            let metrics = metrics_of(&run);
+            let width = run.font_size
+                * run
+                    .text
+                    .chars()
+                    .map(|character| metrics.advance(character))
+                    .sum::<f64>();
+            LaidOutBullet {
+                run,
+                // A number wider than its indent pushes the text on.
+                room: indent.abs().max(width),
+            }
+        });
         // A bullet hangs in the indent; without one the first line does.
-        let first_offset = if bullet.is_empty() && anchor == TextAnchor::Start {
-            indent.max(-margin_left)
-        } else {
-            0.0
+        let first_offset = match &bullet {
+            Some(bullet) => (margin_left + indent.min(0.0)).max(0.0) + bullet.room - margin_left,
+            None => indent.max(-margin_left),
         };
         let available = (width - margin_left).max(6.0);
-        let mut lines = Wrapper::new(&runs, available, first_offset, margin_left, &paragraph.tabs)
-            .wrap(shape.no_wrap);
+        let mut tabs = paragraph.tabs.clone();
+        tabs.inherit(&style.tabs);
+        let mut lines = Wrapper::new(&runs, available, first_offset, margin_left, &tabs)
+            .wrap(shape.no_wrap == Some(true));
         if lines.len() > MAX_PPTX_PARAGRAPH_LINES {
             lines.truncate(MAX_PPTX_PARAGRAPH_LINES);
             result.truncated = true;
@@ -288,32 +374,22 @@ pub(super) fn lay_out_text(
                 result.height += spacing(paragraph_spacing.before, line.size);
             }
             let height = line_height(line.size);
-            // The room a line spacing adds or takes away comes off the top
-            // of the line; the descent below the baseline stays.
-            line.baseline =
-                result.height + height - line.size * (PPTX_LINE_HEIGHT - PPTX_LINE_ASCENT);
+            line.top = result.height;
+            line.baseline = line.top + line.rise(height, line_spacing, &style);
             result.height += height;
         }
         let last_size = lines.last().map_or(style.font_size, |line| line.size);
         result.height += spacing(paragraph_spacing.after, last_size);
-        let bullet_fill = paragraph
-            .bullet_color
-            .clone()
-            .or_else(|| style.bullet_color.clone())
-            .or_else(|| runs.first().map(|run| run.run.fill.clone()))
-            .unwrap_or_else(|| Paint::solid("#000000"));
         result.paragraphs.push(LaidOutParagraph {
             index,
             anchor,
-            distributed: paragraph.distributed,
+            spread: match paragraph.alignment {
+                Some(_) => paragraph.spread,
+                None => style.spread,
+            },
             margin_left,
             first_offset,
-            indent,
             bullet,
-            bullet_fill,
-            bullet_size: paragraph.bullet_size.or(style.bullet_size),
-            bullet_scale,
-            style,
             lines,
         });
     }
@@ -338,11 +414,15 @@ fn style_run(
         latin.unwrap_or(&theme.minor_font),
         east_asian.unwrap_or(&theme.minor_east_asian_font),
     );
+    // In a box of size 1, until the run has its place on a line.
+    if let Some(paint) = source.gradient.clone().paint([0.0, 0.0, 1.0, 1.0]) {
+        run.fill = paint;
+    }
     if matches!(run.fill, Paint::None) {
         run.fill = style
             .fill
             .clone()
-            .unwrap_or_else(|| Paint::solid("#000000"));
+            .unwrap_or_else(|| Paint::solid(theme.color("tx1")));
     }
     run.bold = source.bold.unwrap_or(style.bold);
     run.italic = source.italic.unwrap_or(style.italic);
@@ -356,7 +436,29 @@ fn style_run(
         highlight: source.highlight.clone(),
         width: 0.0,
     };
-    match source.capitals.as_deref() {
+    // Text set in Wingdings or Symbol is pictures; other text has them where
+    // it uses the codes such fonts keep for themselves.
+    let name = source.latin.as_deref().unwrap_or_default();
+    if let Some(text) = symbol_font_text(name.split(',').next().unwrap_or_default(), &run.text) {
+        run.text = text;
+    } else if let Some(font) = &source.symbol_font {
+        run.text = run
+            .text
+            .split_inclusive(|_| true)
+            .map(|character| {
+                let code = character.chars().next().map_or(0, u32::from);
+                symbol_font_text(font, character)
+                    .filter(|_| (0xf020..=0xf0ff).contains(&code))
+                    .unwrap_or_else(|| character.to_owned())
+            })
+            .collect();
+    }
+    match source
+        .capitals
+        .as_ref()
+        .or(style.capitals.as_ref())
+        .map(String::as_str)
+    {
         Some("all") => {
             run.text = run.text.to_uppercase();
             vec![styled(run)]
@@ -468,9 +570,14 @@ struct Wrapper<'a> {
     runs: &'a [StyledRun],
     metrics: Vec<FontMetrics>,
     width: f64,
+    kerning: f64,
     margin_left: f64,
-    tabs: &'a [f64],
+    tabs: &'a TabStops,
+    /// The stop the text after the last tab ends at, or has its middle at.
+    open_stop: Option<(f64, TextAnchor)>,
     lines: Vec<Vec<(f64, Vec<Glyph>)>>,
+    /// The lines that end with a line break.
+    broken: Vec<usize>,
     sizes: Vec<f64>,
     /// Where the next glyph goes, from the paragraph's margin.
     position: f64,
@@ -486,18 +593,24 @@ impl<'a> Wrapper<'a> {
         width: f64,
         first_offset: f64,
         margin_left: f64,
-        tabs: &'a [f64],
+        tabs: &'a TabStops,
     ) -> Self {
         Self {
             runs,
-            metrics: runs
-                .iter()
-                .map(|run| FontMetrics::of(&run.run.font_family))
-                .collect(),
+            metrics: runs.iter().map(|run| metrics_of(&run.run)).collect(),
             width,
+            // Pairs of Latin letters stand closer than the sum of their widths,
+            // by a little more than half a hundredth in running text.
+            kerning: if runs.iter().any(|run| run.run.text.chars().any(is_cjk)) {
+                1.0
+            } else {
+                1.006
+            },
             margin_left,
             tabs,
+            open_stop: None,
             lines: vec![vec![(0.0, Vec::new())]],
+            broken: Vec::new(),
             sizes: vec![0.0],
             position: first_offset,
             hard_start: true,
@@ -526,6 +639,7 @@ impl<'a> Wrapper<'a> {
                         if let Some(size) = self.sizes.last_mut() {
                             *size = size.max(source.run.font_size);
                         }
+                        self.broken.push(self.lines.len() - 1);
                         self.new_line();
                         self.hard_start = true;
                     }
@@ -551,10 +665,25 @@ impl<'a> Wrapper<'a> {
             }
         }
         self.place_word(&mut word);
+        self.settle_tab();
         self.finish(first_offset)
     }
 
+    /// Moves the text after a tab so that it ends at its stop.
+    fn settle_tab(&mut self) {
+        let Some((stop, anchor)) = self.open_stop.take() else {
+            return;
+        };
+        if let Some((start, glyphs)) = self.lines.last_mut().and_then(|line| line.last_mut()) {
+            let width = glyphs.iter().map(|glyph| glyph.width).sum::<f64>();
+            let share = if anchor == TextAnchor::End { 1.0 } else { 0.5 };
+            *start = start.max(stop - width * share);
+            self.position = *start + width;
+        }
+    }
+
     fn new_line(&mut self) {
+        self.settle_tab();
         self.lines.push(vec![(0.0, Vec::new())]);
         self.sizes.push(0.0);
         self.position = 0.0;
@@ -588,18 +717,33 @@ impl<'a> Wrapper<'a> {
     }
 
     fn place_tab(&mut self) {
+        self.settle_tab();
         // Stops are measured from the edge of the text, not of the paragraph.
         let from = self.position + self.margin_left;
-        let stop = self
+        let every = self.tabs.every.unwrap_or(DEFAULT_TAB);
+        let (stop, anchor) = self
             .tabs
+            .stops
             .iter()
+            .flatten()
             .copied()
-            .filter(|stop| *stop > from + 0.5)
-            .fold(None, |nearest: Option<f64>, stop| {
-                Some(nearest.map_or(stop, |nearest| nearest.min(stop)))
-            })
-            .unwrap_or_else(|| ((from + 0.5) / DEFAULT_TAB).floor() * DEFAULT_TAB + DEFAULT_TAB);
-        self.position = stop - self.margin_left;
+            .filter(|(stop, _)| *stop > from + 0.5)
+            // The text of a paragraph whose first line hangs is a stop too.
+            .chain((self.margin_left > from + 0.5).then_some((self.margin_left, TextAnchor::Start)))
+            .min_by(|(one, _), (other, _)| one.total_cmp(other))
+            .unwrap_or_else(|| {
+                let next = if every > 0.0 {
+                    ((from + 0.5) / every).floor() * every + every
+                } else {
+                    from
+                };
+                (next, TextAnchor::Start)
+            });
+        if anchor == TextAnchor::Start {
+            self.position = stop - self.margin_left;
+        } else {
+            self.open_stop = Some((stop - self.margin_left, anchor));
+        }
         let start = self.position;
         if let Some(line) = self.lines.last_mut() {
             line.push((start, Vec::new()));
@@ -629,7 +773,7 @@ impl<'a> Wrapper<'a> {
         };
         let spaces = self.spaces.iter().map(|space| space.width).sum::<f64>();
         // Widths are added up in the order of the text: allow for rounding.
-        let limit = self.width + 0.01;
+        let limit = self.width * self.kerning + 0.01;
         if needed <= limit {
             if self.position + spaces + needed > limit && !self.line_is_empty() {
                 self.new_line();
@@ -658,7 +802,8 @@ impl<'a> Wrapper<'a> {
 
     fn finish(self, first_offset: f64) -> Vec<Line> {
         let fallback = self.runs.last().map_or(1.0, |run| run.run.font_size);
-        let mut lines = Vec::with_capacity(self.lines.len());
+        let count = self.lines.len();
+        let mut lines = Vec::with_capacity(count);
         for (index, (parts, size)) in self.lines.into_iter().zip(self.sizes).enumerate() {
             let origin = if index == 0 { first_offset } else { 0.0 };
             let mut end = 0.0f64;
@@ -701,7 +846,9 @@ impl<'a> Wrapper<'a> {
             lines.push(Line {
                 parts,
                 width: end,
+                runs_on: index + 1 < count && !self.broken.contains(&index),
                 size: if size > 0.0 { size } else { fallback.max(1.0) },
+                top: 0.0,
                 baseline: 0.0,
             });
         }
@@ -757,7 +904,7 @@ pub(super) fn draw_text(
             {
                 column += 1;
                 shift_x += text.width + gap;
-                shift_y = line.size * PPTX_LINE_ASCENT - line.baseline;
+                shift_y = -line.top;
             }
             let y = frame.top + line.baseline + shift_y;
             let node = |id: String, x: f64, runs: Vec<TextRun>, anchor: TextAnchor, kind: &str| {
@@ -778,66 +925,26 @@ pub(super) fn draw_text(
                 }
             };
             let first = line_index == 0;
-            let mut line_left = left + if first { paragraph.first_offset } else { 0.0 };
-            let mut bullet = None;
-            if first && !paragraph.bullet.is_empty() {
-                let size = paragraph
-                    .bullet_size
-                    .map_or(line.size, |size| size.points(line.size));
-                let scale = paragraph.bullet_scale;
-                let run = TextRun {
-                    text: paragraph.bullet.clone(),
-                    font_family: line
-                        .parts
-                        .iter()
-                        .find_map(|(_, runs)| runs.first())
-                        .map_or_else(String::new, |run| run.run.font_family.clone()),
-                    font_size: size * scale,
-                    // On the middle of the line all the same.
-                    baseline_shift: size * (1.0 - scale) * 0.38,
-                    bold: paragraph.style.bold,
-                    italic: paragraph.style.italic,
-                    fill: paragraph.bullet_fill.clone(),
-                    ..TextRun::default()
-                };
-                let metrics = FontMetrics::of(&run.font_family);
-                let width = run.font_size
-                    * paragraph
-                        .bullet
-                        .chars()
-                        .map(|character| metrics.advance(character))
-                        .sum::<f64>();
-                if paragraph.anchor == TextAnchor::Start {
-                    let x = frame.left + (paragraph.margin_left + paragraph.indent).max(0.0);
-                    // A number wider than its indent pushes the text on.
-                    line_left = line_left.max(x + width + line.size * 0.1);
-                    bullet = Some((x, run));
-                } else {
-                    let x = match paragraph.anchor {
-                        TextAnchor::Middle => {
-                            left + (text.width - paragraph.margin_left - line.width) / 2.0
-                        }
-                        _ => frame.left + text.width - line.width,
-                    };
-                    bullet = Some((x - width - line.size * 0.3, run));
+            let line_left = left + if first { paragraph.first_offset } else { 0.0 };
+            let bullet = paragraph.bullet.as_ref().filter(|_| first);
+            let right = frame.left + text.width;
+            let (x, start) = match paragraph.anchor {
+                TextAnchor::Start => (line_left, line_left),
+                TextAnchor::Middle => {
+                    let x = (line_left + right) / 2.0;
+                    (x, x - line.width / 2.0)
                 }
-            }
-            if let Some((x, run)) = bullet {
+                TextAnchor::End => (right, right - line.width),
+            };
+            if let Some(bullet) = bullet {
+                let x = start - bullet.room;
+                let mut run = bullet.run.clone();
+                let size = run.font_size;
+                place_gradient(&mut run.fill, [x + shift_x, y - size, size, size]);
                 counter += 1;
                 let id = format!("{}-bullet-{}-{counter}", frame.id, paragraph.index + 1);
                 nodes.push(node(id, x, vec![run], TextAnchor::Start, "bullet"));
             }
-            let (x, start) = match paragraph.anchor {
-                TextAnchor::Start => (line_left, line_left),
-                TextAnchor::Middle => {
-                    let x = left + (text.width - paragraph.margin_left) / 2.0;
-                    (x, x - line.width / 2.0)
-                }
-                TextAnchor::End => {
-                    let x = frame.left + text.width;
-                    (x, x - line.width)
-                }
-            };
             for highlight in highlights(&line.parts, start + shift_x, y, frame, meta) {
                 counter += 1;
                 nodes.push(highlight.with_id(&frame.id, counter));
@@ -849,20 +956,32 @@ pub(super) fn draw_text(
                 if runs.is_empty() && tabbed {
                     continue;
                 }
+                let mut at = start + offset + shift_x;
                 let mut runs = runs;
+                for StyledRun { run, width, .. } in &mut runs {
+                    let size = run.font_size;
+                    place_gradient(&mut run.fill, [at, y - size * 0.9, *width, size * 1.15]);
+                    at += *width;
+                }
                 if frame.upright {
                     for run in &mut runs {
                         run.run.target_advance = None;
                     }
                 }
                 let spaced = runs.iter().any(|run| run.spacing != 0.0);
-                let (x, anchor) = if paragraph.distributed && !tabbed {
-                    let left = left + if first { paragraph.first_offset } else { 0.0 };
-                    let right = frame.left + text.width;
-                    distribute(&mut runs, left + shift_x, right + shift_x);
-                    (left, TextAnchor::Start)
+                let spread = paragraph
+                    .spread
+                    .filter(|spread| *spread == Spread::Distributed || line.runs_on);
+                let (x, anchor) = if let Some(spread) = spread.filter(|_| !tabbed) {
+                    distribute(&mut runs, line_left + shift_x, right + shift_x, spread);
+                    (line_left, TextAnchor::Start)
                 } else if spaced {
-                    place_characters(&mut runs, start + offset + shift_x, 0.0);
+                    place_characters(
+                        &mut runs,
+                        start + offset + shift_x,
+                        0.0,
+                        Spread::Distributed,
+                    );
                     (start + offset, TextAnchor::Start)
                 } else if tabbed {
                     (start + offset, TextAnchor::Start)
@@ -883,31 +1002,73 @@ pub(super) fn draw_text(
     }
 }
 
-/// `algn="dist"`: spreads the characters of a line over its whole width, as
-/// Japanese forms do with names in a column.
-fn distribute(runs: &mut [StyledRun], left: f64, right: f64) {
-    let count = runs
-        .iter()
-        .map(|run| run.run.text.chars().count())
-        .sum::<usize>();
-    let natural = runs.iter().map(|run| run.width).sum::<f64>();
-    let gap = if count < 2 || natural >= right - left {
-        0.0
-    } else {
-        #[allow(clippy::cast_precision_loss)]
-        let gap = (right - left - natural) / (count - 1) as f64;
-        gap
-    };
-    if gap > 0.0 || runs.iter().any(|run| run.spacing != 0.0) {
-        place_characters(runs, left, gap);
+fn metrics_of(run: &TextRun) -> FontMetrics {
+    FontMetrics::of(&run.font_family)
+        .bold(run.bold)
+        .italic(run.italic)
+}
+
+/// Moves a gradient from a box of size 1 to the box of a run.
+fn place_gradient(paint: &mut Paint, [x, y, width, height]: [f64; 4]) {
+    match paint {
+        Paint::LinearGradient(gradient) => {
+            gradient.x1 = x + gradient.x1 * width;
+            gradient.x2 = x + gradient.x2 * width;
+            gradient.y1 = y + gradient.y1 * height;
+            gradient.y2 = y + gradient.y2 * height;
+        }
+        Paint::RadialGradient(gradient) => {
+            gradient.cx = x + gradient.cx * width;
+            gradient.cy = y + gradient.cy * height;
+            (gradient.fx, gradient.fy) = (gradient.cx, gradient.cy);
+            gradient.radius *= width.max(height);
+        }
+        _ => {}
     }
 }
 
+/// `algn="dist"`: spreads the characters of a line over its whole width, as
+/// Japanese forms do with names in a column.
+///
+/// `algn="just"` widens only the spaces, and the joints between characters of
+/// scripts that are written without them.
+fn distribute(runs: &mut [StyledRun], left: f64, right: f64, spread: Spread) {
+    let count = joints(runs, spread).filter(|joint| *joint).count();
+    let natural = runs.iter().map(|run| run.width).sum::<f64>();
+    let gap = if count == 0 || natural >= right - left {
+        0.0
+    } else {
+        #[allow(clippy::cast_precision_loss)]
+        let gap = (right - left - natural) / count as f64;
+        gap
+    };
+    if gap > 0.0 || runs.iter().any(|run| run.spacing != 0.0) {
+        place_characters(runs, left, gap, spread);
+    }
+}
+
+/// For each character of a line, whether the one after it can be moved away.
+fn joints(runs: &[StyledRun], spread: Spread) -> impl Iterator<Item = bool> + use<> {
+    let characters = runs
+        .iter()
+        .flat_map(|run| run.run.text.chars())
+        .collect::<Vec<_>>();
+    (0..characters.len()).map(move |at| match characters.get(at + 1) {
+        None => false,
+        Some(_) if spread == Spread::Distributed => true,
+        Some(next) => {
+            characters[at] == ' ' || (*next != ' ' && breaks_between(characters[at], *next))
+        }
+    })
+}
+
 /// Gives each character of a line that starts at `x` a place of its own,
-/// `gap` further from the one before it than it would be.
-fn place_characters(runs: &mut [StyledRun], mut x: f64, gap: f64) {
+/// `gap` further from the one before it than it would be, where the text is
+/// spread.
+fn place_characters(runs: &mut [StyledRun], mut x: f64, gap: f64, spread: Spread) {
+    let mut joints = joints(runs, spread);
     for run in runs {
-        let metrics = FontMetrics::of(&run.run.font_family);
+        let metrics = metrics_of(&run.run);
         run.run.target_advance = None;
         run.run.glyph_x_offsets = run
             .run
@@ -915,7 +1076,10 @@ fn place_characters(runs: &mut [StyledRun], mut x: f64, gap: f64) {
             .chars()
             .map(|character| {
                 let origin = x;
-                x += advance(run, metrics, character) + gap;
+                x += advance(run, metrics, character);
+                if joints.next() == Some(true) {
+                    x += gap;
+                }
                 origin
             })
             .collect();

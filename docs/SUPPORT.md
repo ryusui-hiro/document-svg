@@ -136,9 +136,9 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | slide order / size | 対応 |
 | per-master theme color / major-minor font | slide→layout→master→theme relationshipを解決し、theme partをcacheして対応。runの`+mj-…`/`+mn-…`はthemeのmajor/minor fontへ解決し、`<a:cs>`（アラビア語・ヘブライ語・タイ語などのcomplex script用font）は`<a:latin>`・`<a:ea>`のfontを置き換えない |
 | master → layout → slide装飾・背景layer | 対応 |
-| placeholder geometry / level text style / vertical anchor | idxを優先し、unique title/footer/date/slide-number typeへfallback。layout・masterのplaceholderの`lstStyle`（各レベルの`algn`、`marL`、`indent`、`buNone`/`buChar`/`buAutoNum`、`defRPr`）、余白、`spPr`の塗りと線を引き継ぐ。日付・フッター・スライド番号はmasterの`otherStyle`、それ以外は`bodyStyle`を使う。geometry欠落footer/date/slide番号はbounded既定位置へ配置 |
+| placeholder geometry / level text style / vertical anchor | idxを優先し、unique title/footer/date/slide-number typeへfallback。layout・masterのplaceholderの`lstStyle`（各レベルの`algn`、`marL`、`indent`、`buNone`/`buChar`/`buAutoNum`、`defRPr`）、余白、`spPr`の塗りと線を引き継ぐ。日付・フッター・スライド番号はmasterの`otherStyle`、それ以外は`bodyStyle`を使う。layoutのplaceholderは、番号ではなく種類でmasterのplaceholderを引き継ぐ。geometry欠落footer/date/slide番号はbounded既定位置へ配置 |
 | preset geometry | 矢印・矢印吹き出し・コネクタ（`bentConnector2`–`5`、`curvedConnector2`–`5`）・括弧・flowchart・星・リボン・巻物・吹き出しなど、主要なpresetをECMA-376の式とadjustmentどおりに描く。textはpresetの文字領域に置く。未対応のpresetはbounding box＋警告 |
-| solid / linear-radial gradient / line / dash / rotation | 対応 |
+| solid / linear-radial gradient / line / dash / rotation | 対応。gradientは文字と線にも使い、`scaled="1"`の角度は図形の縦横比に合わせる。`path="rect"`/`"shape"`は円で近似。2色（と左右対称の3色）のgradientは、Officeと同じ釣り鐘形の割合とgamma 2.2で混ぜ、17個のstopにする。`pattFill`は54種のpresetを8×8ドット（1ドット0.75 pt）で描く。`blipFill`の`tile`は画像の解像度（PNGの`pHYs`、JPEGのJFIF、無ければ96 dpi）で並べる。`can`・`cube`・`bevel`・`foldedCorner`・`smileyFace`の明るい面と暗い面にも対応 |
 | nested group transform | off/ext/chOff/chExt、rotation、flipを合成し、shapeの位置と大きさに反映する。拡大縮小したgroupの中でも、文字・余白・線の太さ・影は元の大きさのまま、反転したgroupの中でも文字は反転しない |
 | paragraphs / runs / bold / italic / alignment / bullet / wrap | 日本語はkinsokuに従って折り返し、空白区切りwordは保持する。ＭＳ Ｐゴシック、ＭＳ Ｐ明朝、HGP系、メイリオは、それぞれの字幅で折り返す。空行、行頭の空白、tab、段組（`numCol`）、字下げ、均等割り付け（`dist`）、`wrap="none"`、`anchorCtr`、大文字化、上付き・下付き、蛍光ペン、`buAutoNum`（①、一、a、iなど）、`buSzPct`/`buSzPts`に対応。`<a:buFont>`がSymbolかWingdingsのbulletは、そのfontが描く文字（`▪`、`➢`、`●`など）に置き換える |
 | line spacing / spacing before-after / vertical anchor | LibreOfficeと同じ行の寸法で配置。1行の高さは1.2 em、最初のbaselineは行の上端から1 em。`lnSpc`の`spcPct`/`spcPts`、`spcBef`/`spcAft`をparagraphとmasterのlevel styleから読み、増減分は行の上側に入れる。`ctr`/`b`のanchorはtext block全体の高さで位置を決める。sample deckのtextはLibreOfficeの配置と0.1 pt以内で一致。文字間隔（`spc`）はrun、placeholder、layout、masterの順に読み、1文字ごとの位置に反映する |
@@ -165,11 +165,13 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | workbook / sheet order | 対応 |
 | hidden / veryHidden sheet | Excelの印刷と同じく出力しない（warningでsheet名を報告）。全sheetが非表示のときは全sheetを出力し、各pageにwarning。`.xls`/`.xlsb`は未対応で従来どおり出力 |
 | shared string / inline string / cached formula value | 対応 |
-| row height / column width / hidden rows-columns | 対応。列幅は標準フォントの数字幅（Calibri 11ptは7px、游ゴシック・MS Pゴシック 11ptは8px）で換算し、`sheetFormatPr`の`defaultRowHeight`・`defaultColWidth`を反映 |
-| merged cells | 対応 |
+| row height / column width / hidden rows-columns | 対応。列幅は標準フォントの数字幅（Calibri 11ptは7px、游ゴシック・MS Pゴシック 11ptは8px）で換算し、`sheetFormatPr`の`defaultRowHeight`・`defaultColWidth`を反映。`pageSetup`のあるsheetは、Excelが600 dpiのprinterへ印刷するときの寸法（標準フォントの数字幅と行の高さをdotに丸めたもの）で組む。行の高さを測定済みのフォントはMS系・HG系・メイリオ・Meiryo UI・Calibriで、ほかはファイルの値のまま（複数pageになるときwarning） |
+| merged cells | 対応。外周の罫線は、Excelと同じく外周にある各セルのものを描く |
 | font / fill / borders / alignment | 対応。色は`rgb`、`theme`+`tint`、`indexed`（`indexedColors`の独自paletteを含む）。`patternFill`は、線の模様（`darkUp`、`lightGrid`など）を模様で、点の模様（`gray125`など）を前景色と背景色を濃さで混ぜた1色で塗る。`gradientFill`は`degree`のlinearと、`type="path"`の内側へ向かう塗りに対応。罫線は点線・破線・鎖線・二重線・斜め線（`diagonalUp`/`diagonalDown`）を区別し、太さはExcelが書き出すPDFに合わせる。折り返す文字はkinsokuに従う |
 | general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応。日本語版Excelが書式文字列なしで保存する組み込み27–36・50–58（`2023年3月15日`、`R5.3.15`、`令和5年3月15日`、`12時00分`など）、和暦の`g`/`gg`/`ggg`/`e`/`ee`、曜日の`aaa`/`aaaa`、`[DBNum1]`〜`[DBNum3]`の漢数字と全角数字、`@"様"`のような文字列用の書式、`[<=999]000;[<=9999]000-00;000-0000`のような条件、数字の間に文字を挟む書式（`000-0000`）、`[mm]:ss`、`G/標準`（`G/標準"個"`のような文字付きも）に対応。標準フォントが日本語（または`charset` 128）のブックでは、番号だけの5–8・14・22・37–40も日本語版の形（`¥1,200`、`2018/8/24`、赤の`-1,234`）で表示する。中国語・韓国語版の同じ番号も日本語版の形で表示する（漢数字の`[DBNum1]`は算用数字のまま）。sectionの`[Red]`等の色名と`[Color1]`–`[Color56]`で値を着色（組み込み38/40を含む）。四捨五入はExcelと同じく15桁で0から遠い方へ。列幅に収まらない数値は、標準書式なら小数を減らし、入らなければ指数表記、それ以外の書式は`####`にし、元の値を`aria-label`に残してwarningでセルを挙げる |
-| rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、色rgb、サイズ、フォント名）を1行のセルではrunごとに描画。折り返し・回転のあるrich textはセルのフォントで描く。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
+| rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、色rgb、サイズ、フォント名）をrunごとに描画（折り返し・回転を含む。縦積みは除く）。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
+| table style（`xl/tables/*.xml`の`tableStyleInfo`） | 標準の60種（`TableStyleLight/Medium/Dark`）と`styles.xml`の`tableStyles`に対応。見出し・集計行・縞・先頭/最終列の塗り、文字色、太字、罫線を、セル自身の書式がないところに描く。pivot tableのstyleは未対応 |
+| embedded object / form control | `oleObject`の`objectPr`が指す画像をanchorの位置に描く。画像のないobjectとform controlはwarningで報告（`print="0"`は対象外） |
 | cell text clipping | 対応 |
 | underline / strikethrough | セルのfontと`<r><rPr>`の`u`（`none`以外の線種はすべて1本の下線）と`strike`を、SVGの`text-decoration`として出す |
 | wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外） |
@@ -188,7 +190,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | print titles | `_xlnm.Print_Titles`の反復行・反復列をmanual break後の各SVG pageへ再配置 |
 | cell comments / notes | `pageSetup cellComments="atEnd"`のsheetは、Excelと同じく最後のページの後に「Cell:」「Comment:」（作成者と本文）をsheet順に並べたページを追加する。既定（印刷しない）と`asDisplayed`のnote表示は描かない |
 | large sheet auto tile | print area/pageSetupがないsheetを16,384ptまたは2,000 grid-cell単位へ自動分割。prefix座標を共有しPage IRをbounded化 |
-| `showGridLines="0"` | `sheetView`の`showGridLines="0"`／`false`なら目盛線を描かない。列と行の境界を残すため目盛線のpathは線なし（`stroke="none"`）の`data-content-kind="hidden-grid"`で書き、`reverse --editable`はそこから列幅・行高を読む |
+| `showGridLines="0"` | `sheetView`の`showGridLines="0"`／`false`なら目盛線を描かない。`pageSetup`のあるsheetは、`printOptions`の`gridLines`があるときだけ描く。列と行の境界を残すため目盛線のpathは線なし（`stroke="none"`）の`data-content-kind="hidden-grid"`で書き、`reverse --editable`はそこから列幅・行高を読む |
 
 ## Excel Binary and Legacy XLS
 
@@ -224,29 +226,36 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | document grid (`w:docGrid`) | `lines`は行の高さを`linePitch`の倍数にし、`linesAndChars`は漢字と全角文字に`charSpace`の全量、欧文とproportionalなかなにその半分を足す（Wordが書き出したPDFで確認）。`w:snapToGrid`で外れる |
 | paragraph / run / basic style | docDefaults→bounded basedOn chain→paragraph direct rPr→run direct rPrの順で継承 |
 | underline / strikethrough / highlight / emphasis marks / borders | `w:u`（`none`以外の線種はすべて1本の下線）と`w:strike`・`w:dstrike`（二重線も1本）、`w:highlight`、`w:em`（傍点）、文字の`w:bdr`と`w:shd`、`w:spacing`（字間）、`w:w`（文字幅）を、style・character style・runの順に継承する。目次の中では、Wordと同じくHyperlink styleの色と下線を出さない |
-| mixed Japanese/Latin wrapping | 日本語はkinsokuに従って折り返し、両端揃えの行では句読点を行末の外へ下げる。空白区切りwordは保持し、幅を超える長語だけ文字分割。ＭＳ Ｐゴシック、ＭＳ Ｐ明朝、メイリオなどは、それぞれの字幅で折り返す。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
-| superscript / subscript | font縮小とbaseline shiftとして対応 |
-| right-to-left paragraph (`w:bidi`) | アラビア語・ヘブライ語の段落を右から組む。`w:jc`の`left`/`start`は右端、`right`/`end`は左端として扱い、1行目の字下げも右から取る。各行を右から左への埋め込み（U+202B〜U+202C）で囲み、句読点や括弧、混在する欧文を正しい側に置く。右から左へ並ぶtab stopと左右の`w:ind`の入れ替えは未対応 |
-| explicit and automatic page breaks | `pageBreakBefore`、段落途中の`w:br type="page"`、`keepNext`、`keepLines`、`widowControl`、flow overflowに対応。段落を閉じる改ページは、次のページに空の行を残さない。break後のPAGE fieldも新page番号で評価。表のセルの中の改ページは行の折り返しとして扱い、警告する |
-| paragraph line spacing / tab stops | `w:spacing`の`lineRule`（`auto`/`exact`/`atLeast`）と`w:tabs`（left/center/right/decimal、既定の間隔は文書の設定から取る。leaderの点線にも対応）に対応。1行の高さはfontごとに決め（日本語のMS系は1.3 em、Arial・Times系は1.15 em、Calibriは1.22 em）、tabは高さに含めない。画像だけの行は画像と`effectExtent`の高さになる、`auto`の倍率分は文字の下、`exact`/`atLeast`の増分は上に入れる（LibreOfficeの配置で確認）。tab stopの定義自体はtextに`\t`を加えない |
-| table grid / cell fill / cell text | 対応。Wordの既定セル余白（左右108 twip、上下0）とcell段落の行間・段落前後の間隔から行の高さを決め、表の後に余分な間隔を入れない。sample文書の1ページ目はLibreOfficeの配置と1 pt以内で一致 |
+| mixed Japanese/Latin wrapping | 日本語はkinsokuに従って折り返し、両端揃えの行では句読点を行末の外へ下げる。空白区切りwordは保持し、幅を超える長語だけ文字分割。両端揃えの行は、Wordと同じく空白を狭めて次の単語を入れることがある。句読点を詰める設定（`w:characterSpacingControl`）の行は句読点を詰める。行末の空白は行の幅に数えない。ＭＳ Ｐゴシック、ＭＳ Ｐ明朝、メイリオなどは、それぞれの字幅で折り返す。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
+| superscript / subscript | font縮小とbaseline shiftとして対応。`w:position`と小型英大文字（`w:smallCaps`、80%）、行内の縦の揃え（`w:textAlignment`）も行の高さに数える |
+| form check box（`FORMCHECKBOX`） | 四角を`w:size`または文字の大きさで描き、チェック済みなら×を入れる |
+| right-to-left paragraph (`w:bidi`) | アラビア語・ヘブライ語の段落を右から組む。`w:jc`の`left`/`start`は右端、`right`/`end`は左端として扱い、1行目の字下げも右から取る。各行を右から左への埋め込み（U+202B〜U+202C）で囲み、句読点や括弧、混在する欧文を正しい側に置く。`w:rtl`・`w:cs`のrunと複雑な文字の文章は`w:rFonts`の`cs`、`w:szCs`、`w:bCs`、`w:iCs`で組む。tab stopは右から数え、両端揃えも行の幅いっぱいにする。表の`w:bidiVisual`は列を右から並べる |
+| explicit and automatic page breaks | `pageBreakBefore`、段落途中の`w:br type="page"`、`keepNext`、`keepLines`、`widowControl`、flow overflowに対応。段落を閉じる改ページは、次のページに空の行を残さない。break後のPAGE fieldも新page番号で評価。表のセルの中の改ページは、Wordと同じく何もしない |
+| paragraph line spacing / tab stops | `w:spacing`の`lineRule`（`auto`/`exact`/`atLeast`）と`w:tabs`（left/center/right/decimal、既定の間隔は文書の設定から取る。leaderの点線にも対応）に対応。1行の高さはfontごとに、そのfontのascent・descent・line gapから決め（日本語・中国語・韓国語のfontは1.3倍）。寸法を持つfontは約120種（`src/ooxml/font_widths.txt`）、ほかは字幅をCalibriから取り、高さは1.15 emとする（Wordが代わりに表示するfont）。`w:kern`があればArial・Aptos・Times New Romanなどの詰め（`src/ooxml/font_kerning.txt`）も使う。tabは高さに含めない。画像だけの行は画像と`effectExtent`の高さになる、`auto`の倍率分は文字の下、`exact`/`atLeast`の増分は上に入れる（`exact`の行のbaselineは上から80%。Wordが書き出したPDFで確認）。tab stopの定義自体はtextに`\t`を加えない |
+| table grid / cell fill / cell text | 対応。余白は表のstyleと`w:tblCellMar`から取り（どこにも指定がなければ左右0.5 pt）、cell段落の行間・段落前後の間隔から行の高さを決め、表の後に余分な間隔を入れない。sample文書の1ページ目はLibreOfficeの配置と1 pt以内で一致 |
+| table column widths / `w:tblCellSpacing` | `w:tblLayout`が`fixed`でない表は、Wordと同じく`w:tcW`（twip・割合）、`w:tblW`、`w:noWrap`、最長の単語、文章の長さ、使える幅から列幅を計算し、`w:tblGrid`は計算結果と両立するときだけ使う。結合したセルと、セルの中の表も数える。互換モード14以前の表は余白の外へセル余白の分だけ出る（セルの中の表は出ない）。セル間隔のある表は、セルごとの罫線と表の外枠を別に描く |
+| ruby (`w:ruby`) | 本文の上に`w:hps`の大きさで描く（要素のkindは`ruby`、idは`…-ruby-N`）。`center`・`distributeLetter`・`distributeSpace`・`left`・`right`に対応。`rightVertical`は上に描く |
+| line numbers (`w:lnNumType`) | 余白に描く（kindは`line-number`、idは`docx-line-number-N`）。`countBy`・`start`・`distance`・`restart`と`w:suppressLineNumbers`に対応 |
+| horizontal line (`o:hr`) | 独立した1行に、`o:hrpct`・`o:hralign`・`o:hrnoshade`のとおり描く（kindは`horizontal-rule`） |
 | inline image | 対応。表のセルの中も描く。EMF、WMF、TIFF、BMPは、browserが表示できる形に変換する |
-| table row height / vertical merge / cell vertical alignment | `w:trHeight`（`atLeast`は最小、`exact`は固定の高さで、はみ出す文字は切る。上の罫線の太さは最小の高さに加わる）、`w:vMerge`（結合したセルの間に線を引かず、続きのセルの文字は表示しない。結合したブロックの文字が収まらなければ最後の行を伸ばす）、`w:vAlign`（上・中央・下）に対応。ページに収まらない行は、`cantSplit`でなければ行の途中で分けて次のページへ続ける。セルの中の表、斜めの罫線、位置を指定した表（`w:tblpPr`。横に本文が回り込む）にも対応。ヘッダー・フッター内の表は行の高さだけ対応 |
+| table row height / vertical merge / cell vertical alignment | `w:trHeight`（`atLeast`は最小、`exact`は固定の高さで、はみ出す文字は切る。上の罫線の太さは最小の高さに加わる）、`w:vMerge`（結合したセルの間に線を引かず、続きのセルの文字は表示しない。結合したブロックの文字が収まらなければ最後の行を伸ばす）、`w:vAlign`（上・中央・下）に対応。ページに収まらない行は、`cantSplit`でなければ行の途中で分けて次のページへ続ける（分けた行の枠は文字のところで終わる）。セルの中の表、斜めの罫線、位置を指定した表（`w:tblpPr`。横に本文が回り込む）にも対応。ヘッダー・フッター内の表は行の高さだけ対応 |
 | table header rows (`w:tblHeader`) | 表の先頭から続く`w:tblHeader`の行（`w:val="0"`/`"false"`は対象外）を、表が自動改ページで続くページごとに先頭へ同じ列幅・罫線・塗り・文字書式で繰り返す。データ行は重複も欠落もせず、繰り返した見出しの下から続く。先頭以外の行に付いた指定と、1ページに収まらない見出し行は繰り返さない（Wordと同じ） |
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
-| PAGE field | 生成ページ番号をmaterialize |
+| PAGE / NUMPAGES / SECTIONPAGES / STYLEREF / IF / DOCPROPERTY field | 生成したページ番号と総ページ数を、fieldの書式（`\* roman`など）で入れる。header/footerの`STYLEREF`は、そのページの見出し（`\l`は最後、`\n`は番号）に置き換え、`IF`と文字列の`DOCPROPERTY`はページごとに計算する。本文の`IF`とほかのfieldはファイルに保存された結果を表示 |
+| hidden paragraph mark | 段落記号が`w:vanish`・`w:specVanish`または変更履歴で削除済み（`w:del`）の段落は、次の段落と続けて1段落に組む |
+| `w:altChunk` | 未対応。省いたことをwarningで報告 |
 | floating image（page/margin/column/paragraph offset、`wp:align`） | 対応。`wrapSquare`・`wrapTight`・`wrapThrough`・`wrapTopAndBottom`は本文を避けさせる（輪郭ではなく外枠で避ける）。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
-| numbering.xml list | multi-level decimal、letter、Roman、丸数字、漢数字、甲乙、壱弐、bullet、lvlText、indentに対応。SymbolとWingdingsのbullet（Wordの既定の`U+F0B7`、Wingdingsの`§`・`Ø`・`ü`など）と`<w:sym>`は、そのfontが描く文字（`•`、`▪`、`➢`、`✓`）に置き換える |
+| numbering.xml list | multi-level decimal、letter、Roman、丸数字、漢数字、甲乙、壱弐、bullet、lvlText、indentに対応。SymbolとWingdingsのbullet（Wordの既定の`U+F0B7`、Wingdingsの`§`・`Ø`・`ü`など）と`<w:sym>`、これらのfontとWebdingsを指定した本文の文字（`F0xx`のcodeも）は、そのfontが描く文字（`•`、`▪`、`➢`、`✓`）に置き換える |
 | DrawingML / VML shape and text box | `wps:wsp`、`wpg:wgp`、`wpc:wpc`を、PPTXの図形と同じ形・塗り・線・影で描き、中の文字は図形のtext rectangleに組む（`wrap="none"`、`anchor`、縦書きを含む）。VMLは`path`・`shapetype`・`line`・`rect`・`oval`などに対応。anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。`behindDoc`のものは本文より先（背面）に、前面のものはページの最後に描く |
-| framed paragraph (`w:framePr`) | frameの`x`/`y`/`w`とpage/margin基準で、本文の流れとは別に配置 |
+| framed paragraph (`w:framePr`) | frameの`x`/`y`/`w`とpage/margin基準で配置し、`w:wrap`のとおり本文を避けさせる。段落に付くframeがページに収まらなければ次のページへ送る |
 | wrap polygon | 未対応。外枠で避ける |
-| chart | `wp:inline`／`wp:anchor`の`c:chart`を、PPTXと同じ簡易native SVG previewとしてchart partの保存済み値から`wp:extent`の大きさで描き、inlineは本文の流れに高さを取る。Office 2016のchartex（滝グラフ等）は警告して描かない |
-| footnote / endnote | text referenceをsuperscript化し、本文領域を予約してseparator付きページ下部noteとして対応。note内Drawingは未対応 |
+| chart | `wp:inline`／`wp:anchor`の`c:chart`を、PPTXと同じくchart partの保存済み値から`wp:extent`の大きさで描き、inlineは本文の流れに高さを取る。Office 2016のchartex（滝グラフ等）は警告して描かない |
+| footnote / endnote | text referenceをsuperscript化し、本文領域を予約してseparator付きページ下部noteとして対応。長い脚注は次のページの下部へ続ける。`continuationNotice`は未対応。note内Drawingは未対応 |
 | comment | commentReferenceをsuperscript化し、comments.xml textをページnoteとして対応 |
 | 縦書き・文字方向（`w:textDirection`）と縦中横 | 値はTransitionalとStrictの両方を読む（Strictは行の進む向きで名付けられ、`tb`=`lrTb`、`rl`=`tbRl`、`lr`=`btLr`、`tbV`=`lrTbV`、`rlV`=`tbRlV`、`lrV`=`tbLrV`。[MS-OI29500 §17.18.93](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/ad8ec7f9-73a3-41aa-b193-562caeda1103)）。sectionの`tbRl`は、ページを横に倒して組んでから戻す。段落は右余白から左へ並ぶ上から下の列になり、左余白に達すると改ページする。かな・漢字・全角文字は1文字ずつ正立させて句読点を字面の右上へ寄せ、欧文・括弧・長音は90°回す（PPTXの`eaVert`と同じ処理）。表は縦書きの向きに合わせて回り、脚注は左端に縦書きで置く。行内の画像とtext boxは正立のまま列の中に置き、ヘッダー・フッターは横書きのまま。sectionの`lrTbV`は横書きの行のまま漢字・かなを270°寝かせる。Wordはsectionの`btLr`・`tbRlV`・`tbLrV`を無視して横書きで組むので（同上の注b〜d）、同じく横書きにして警告しない。table cellの`tbRl`/`tbRlV`は上から下・右から左の列（かな・漢字は正立）、`tbLrV`は同じ列を左から右へ並べ、`btLr`は270°回して下から上へ組み、`lrTbV`は横書きの行で漢字・かなを270°寝かせる。行の高さが自動・最小値のときは最も長い段落が1列に収まるまで（本文領域の高さまで）伸ばし、`exact`の行はその高さで折り返す。段落自身の`textDirection`はWordと同じく`framePr`の枠の中だけで使い（[MS-OI29500 §17.3.1.41](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/e80c7fbf-1f17-4786-921b-fa5be9194ae9)）、枠の高さ（`w:h`/`w:hRule`）を列の長さ、幅を列の並ぶ幅として回して組む。枠のない段落の指定は無視する。縦書きsectionの`framePr`の段落は印刷面に正立した枠として置き、文字はsectionの向き（段落の指定があればそれ）で組む。`w:eastAsianLayout w:vert`（縦中横）は縦書きの中で1文字分の高さに横書きで正立させ、横書きの中ではWordと同じく左へ90°回す。`vertCompress`は（Wordと同じく）無視し、`combine`と重なる場合は`vert`を無視する。警告が残るもの: 規格にない値、表の中の表のcell（外側のcellの段落として描くため）、縦書きsectionの表でcellが`btLr`・`tbLrV`・`lrTbV`を指定した場合（sectionに従い上から下に組む）。縦書きsectionで段落基準のfloating画像・text box・枠は上余白から置き、警告する |
 | tracked change | final viewとして`ins`を採用し、`del/delText`を除外 |
 | OMML math | fraction、sub/sup/subSup、radical、delimiterをsemantic linear runsへ変換。未知のmatrix/n-ary等だけ警告 |
-| Word互換フォント組版と完全同一pagination | 未対応。決定的な近似layout |
+| Word互換フォント組版とpagination | Wordが書き出したPDFのある公開文書274件で、265件のページ数が一致し、1文書あたり平均86%の行が1 pt以内、88%が3 pt以内。字幅を知らないfontは一般的な字幅で組み、warningでfont名を報告 |
 
 ## Microsoft Project XML
 

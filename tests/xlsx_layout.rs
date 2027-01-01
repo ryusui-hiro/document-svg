@@ -135,7 +135,7 @@ fn chart_anchor(from_row: usize, to_row: usize) -> String {
 /// A column chart as openpyxl writes it: formulas, no cached values.
 fn uncached_chart(sheet: &str) -> String {
     format!(
-        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>'{sheet}'!B1</c:f></c:strRef></c:tx><c:cat><c:numRef><c:f>'{sheet}'!$A$2:$A$5</c:f></c:numRef></c:cat><c:val><c:numRef><c:f>'{sheet}'!$B$2:$B$5</c:f></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend><c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>'{sheet}'!B1</c:f></c:strRef></c:tx><c:cat><c:numRef><c:f>'{sheet}'!$A$2:$A$5</c:f></c:numRef></c:cat><c:val><c:numRef><c:f>'{sheet}'!$B$2:$B$5</c:f></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend><c:plotVisOnly val="1"/></c:chart></c:chartSpace>"#
     )
 }
 
@@ -262,10 +262,10 @@ fn fits_a_sheet_to_one_page_wide_and_as_many_tall_as_it_needs() {
         )],
         &[],
     );
-    // Twelve 20-character columns are about 1260 points wide; A4 portrait has
-    // 523 points between the margins, so the sheet prints at about 41 %.
-    // 200 rows of 15 points are about 1240 points tall at that scale, so they
-    // need two pages of 770 points, not one page cut off at the bottom.
+    // Twelve 20-character columns are 1354 points wide on paper; A4 portrait
+    // has 523 points between the margins, so the sheet prints at 38 %.
+    // 200 rows are about 1100 points tall at that scale, so they need two
+    // pages of 770 points, not one page cut off at the bottom.
     assert_eq!(
         converted.report.page_count, 2,
         "{:?}",
@@ -273,7 +273,7 @@ fn fits_a_sheet_to_one_page_wide_and_as_many_tall_as_it_needs() {
     );
     let first = &converted.pages[0];
     let scale = region_scale(first);
-    assert!((0.40..0.43).contains(&scale), "scale {scale}");
+    assert!((0.38..0.39).contains(&scale), "scale {scale}");
     assert!(first.contains(">row 1</tspan>"));
     assert!(!first.contains(">row 200</tspan>"));
     assert!(converted.pages[1].contains(">row 200</tspan>"));
@@ -386,7 +386,8 @@ fn wraps_text_and_grows_rows_that_store_no_height() {
     assert!(!svg.contains("id=\"cell-text-1-1-4\""));
     let first = number(element(svg, "cell-text-1-1"), "y");
     let second = number(element(svg, "cell-text-1-1-2"), "y");
-    assert!((second - first - 11.0 * 1.3).abs() < 0.01);
+    // Excel's lines of Calibri 11 are 20 pixels apart.
+    assert!((second - first - 15.0).abs() < 0.01);
     // Row 1 grew to three lines, so row 2 starts below them rather than at
     // 15 points.
     let next = number(element(svg, "cell-text-2-1"), "y");

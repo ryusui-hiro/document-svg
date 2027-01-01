@@ -468,6 +468,7 @@ pub(crate) fn convert<R: BufRead>(
                 target_advance: None,
                 underline: false,
                 line_through: false,
+                ..TextRun::default()
             }],
             x: p.0,
             y: p.1,

@@ -18,13 +18,17 @@ pub(super) struct CellBorder {
     top: Option<BorderLine>,
     bottom: Option<BorderLine>,
     diagonal: Option<BorderLine>,
+    /// Between the rows and the columns of the part of a table that a table
+    /// style gives this border; a cell has none.
+    horizontal: Option<BorderLine>,
+    vertical: Option<BorderLine>,
     /// From the bottom left to the top right.
     rising: bool,
     /// From the top left to the bottom right.
     falling: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct BorderLine {
     color: String,
     width: f64,
@@ -84,6 +88,8 @@ impl CellBorder {
             "top" => Some(&mut self.top),
             "bottom" => Some(&mut self.bottom),
             "diagonal" => Some(&mut self.diagonal),
+            "horizontal" => Some(&mut self.horizontal),
+            "vertical" => Some(&mut self.vertical),
             _ => None,
         }
     }
@@ -91,6 +97,54 @@ impl CellBorder {
     pub(super) fn set_side(&mut self, name: &str, start: &BytesStart<'_>) {
         if let Some(side) = self.side(name) {
             *side = BorderLine::of(attribute(start, b"style").as_deref());
+        }
+    }
+
+    pub(super) fn set_line(&mut self, side: &str, style: &str, color: Option<String>) {
+        if let Some(side) = self.side(side) {
+            *side = BorderLine::of(Some(style)).map(|line| BorderLine {
+                color: color.unwrap_or(line.color),
+                ..line
+            });
+        }
+    }
+
+    pub(super) fn has(&self, side: &str) -> bool {
+        self.clone().side(side).is_some_and(|line| line.is_some())
+    }
+
+    pub(super) fn clear(&mut self, side: &str) {
+        if let Some(side) = self.side(side) {
+            *side = None;
+        }
+    }
+
+    /// The border that a cell of a part of a table has, given whether it is at
+    /// the left, right, top and bottom of that part.
+    pub(super) fn of_cell(&self, [left, right, top, bottom]: [bool; 4]) -> Self {
+        let pick = |at_edge: bool, edge: &Option<BorderLine>, inside: &Option<BorderLine>| {
+            if at_edge { edge } else { inside }.clone()
+        };
+        Self {
+            left: pick(left, &self.left, &self.vertical),
+            right: pick(right, &self.right, &self.vertical),
+            top: pick(top, &self.top, &self.horizontal),
+            bottom: pick(bottom, &self.bottom, &self.horizontal),
+            ..Self::default()
+        }
+    }
+
+    /// Takes the lines of another border on the sides that have none.
+    pub(super) fn add(&mut self, other: &Self) {
+        for (mine, theirs) in [
+            (&mut self.left, &other.left),
+            (&mut self.right, &other.right),
+            (&mut self.top, &other.top),
+            (&mut self.bottom, &other.bottom),
+        ] {
+            if mine.is_none() {
+                mine.clone_from(theirs);
+            }
         }
     }
 
@@ -123,43 +177,127 @@ impl CellBorder {
             ),
         ];
         for (index, (line, ends)) in sides.into_iter().enumerate() {
-            let Some(line) = line else {
-                continue;
-            };
-            let d = if line.double {
-                // Two lines, one width apart.
-                let (dx, dy) = (ends[2] - ends[0], ends[3] - ends[1]);
-                let length = dx.hypot(dy).max(0.01);
-                let (dx, dy) = (-dy / length * line.width, dx / length * line.width);
-                format!(
-                    "{} {}",
-                    path([ends[0] - dx, ends[1] - dy, ends[2] - dx, ends[3] - dy]),
-                    path([ends[0] + dx, ends[1] + dy, ends[2] + dx, ends[3] + dy])
-                )
-            } else {
-                path(ends)
-            };
-            page.nodes.push(Node::Path {
-                id: format!("cell-border-{row}-{column}-{index}"),
-                d,
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                stroke: Stroke {
-                    paint: Paint::solid(&line.color),
-                    width: line.width,
-                    miter_limit: 10.0,
-                    dash_array: line.dashes.to_vec(),
-                    ..Stroke::default()
-                },
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: "cell-border".into(),
-                    source_id: cell_reference(row, column),
-                    ..SourceMeta::default()
-                },
-            });
+            if let Some(line) = line {
+                line.draw(page, (row, column), index, ends);
+            }
         }
+    }
+
+    /// The border of merged cells: each cell on the edge has its own lines
+    /// there, as in Excel. `columns` and `rows` are where the cells begin,
+    /// with the end of the last one, and `border` is that of a cell in the
+    /// file. A cell that is not in it has none, unless the file has the first
+    /// one alone, whose lines then go around them all.
+    pub(super) fn draw_merged<'a>(
+        &'a self,
+        page: &mut Page,
+        (row, column): (usize, usize),
+        columns: &[f64],
+        rows: &[f64],
+        border: impl Fn(usize, usize) -> Option<&'a CellBorder>,
+    ) {
+        let (&[x, .., right], &[y, .., bottom]) = (columns, rows) else {
+            return;
+        };
+        let (last_row, last_column) = (row + rows.len() - 2, column + columns.len() - 2);
+        let none = Self::default();
+        let sides = (row..=last_row).flat_map(|row| [(row, column), (row, last_column)]);
+        let ends = (column..=last_column).flat_map(|column| [(row, column), (last_row, column)]);
+        let alone = !sides
+            .chain(ends)
+            .any(|cell| cell != (row, column) && border(cell.0, cell.1).is_some());
+        let of = |at_row: usize, at_column: usize| {
+            if alone || (at_row, at_column) == (row, column) {
+                self
+            } else {
+                border(at_row, at_column).unwrap_or(&none)
+            }
+        };
+        for index in 0..4 {
+            let positions = if index < 2 { rows } else { columns };
+            let cell = |step: usize| match index {
+                0 => (row + step, column),
+                1 => (row + step, last_column),
+                2 => (row, column + step),
+                _ => (last_row, column + step),
+            };
+            let line = |step: usize| {
+                let (row, column) = cell(step);
+                let border = of(row, column);
+                [&border.left, &border.right, &border.top, &border.bottom][index].as_ref()
+            };
+            let count = positions.len() - 1;
+            let mut start = 0;
+            while start < count {
+                let here = line(start);
+                let end = (start + 1..count)
+                    .find(|step| line(*step) != here)
+                    .unwrap_or(count);
+                if let Some(line) = here {
+                    let (from, to) = (positions[start], positions[end]);
+                    let ends = match index {
+                        0 => [x, from, x, to],
+                        1 => [right, from, right, to],
+                        2 => [from, y, to, y],
+                        _ => [from, bottom, to, bottom],
+                    };
+                    // A line along the whole side is that of the first cell.
+                    let owner = if end - start == count {
+                        (row, column)
+                    } else {
+                        cell(start)
+                    };
+                    line.draw(page, owner, index, ends);
+                }
+                start = end;
+            }
+        }
+        let diagonals = Self {
+            left: None,
+            right: None,
+            top: None,
+            bottom: None,
+            ..self.clone()
+        };
+        diagonals.draw(page, (row, column), [x, y, right - x, bottom - y]);
+    }
+}
+
+impl BorderLine {
+    fn draw(&self, page: &mut Page, (row, column): (usize, usize), index: usize, ends: [f64; 4]) {
+        let d = if self.double {
+            // Two lines, one width apart.
+            let (dx, dy) = (ends[2] - ends[0], ends[3] - ends[1]);
+            let length = dx.hypot(dy).max(0.01);
+            let (dx, dy) = (-dy / length * self.width, dx / length * self.width);
+            format!(
+                "{} {}",
+                path([ends[0] - dx, ends[1] - dy, ends[2] - dx, ends[3] - dy]),
+                path([ends[0] + dx, ends[1] + dy, ends[2] + dx, ends[3] + dy])
+            )
+        } else {
+            path(ends)
+        };
+        page.nodes.push(Node::Path {
+            id: format!("cell-border-{row}-{column}-{index}"),
+            d,
+            fill_rule: "nonzero".into(),
+            fill: Paint::None,
+            stroke: Stroke {
+                paint: Paint::solid(&self.color),
+                width: self.width,
+                miter_limit: 10.0,
+                dash_array: self.dashes.to_vec(),
+                ..Stroke::default()
+            },
+            transform: IDENTITY,
+            clip_id: None,
+            meta: SourceMeta {
+                kind: "cell-border".into(),
+                source_id: cell_reference(row, column),
+                ..SourceMeta::default()
+            },
+        });
     }
 }
 

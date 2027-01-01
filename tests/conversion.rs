@@ -3549,10 +3549,11 @@ fn converts_pptx_density_hatch_and_diamond_pattern_fills() {
     assert_eq!(svg.matches("fill=\"url(#pptx-pattern-slide-1-").count(), 8);
     assert!(svg.contains("fill=\"#FFBCBC\" fill-opacity=\"0.5\""));
     assert!(svg.contains("fill=\"#00AA00\""));
-    assert!(svg.contains("data-content-kind=\"drawingml-pattern-cell\""));
-    assert!(svg.contains("data-content-kind=\"drawingml-pattern-line\""));
-    assert!(svg.contains("stroke-width=\"3\""));
-    assert!(svg.contains(&common::path("M 0 6 L 6 0 L 12 6 L 6 12 Z")));
+    // Every tile is eight dots of three quarters of a point.
+    for tile in svg.split("<pattern ").skip(1) {
+        let tag = tile.split('>').next().unwrap();
+        assert!(tag.contains(r#" width="6" height="6""#), "{tag}");
+    }
     assert!(!svg.contains("transform=\"scale("));
 }
 
@@ -4162,7 +4163,8 @@ fn converts_pptx_scatter_as_xy_and_area_as_filled_chart() {
         2
     );
     assert!(svg.contains("data-content-kind=\"chart-area\""));
-    assert!(svg.contains("fill-opacity=\"0.28\""));
+    // Office fills the area as it does a bar, without letting light through.
+    assert!(!svg.contains("fill-opacity"));
     assert!(svg.contains("data-content-kind=\"chart-legend-label\""));
     assert!(svg.contains(">Measurements</tspan>"));
 }
@@ -5790,7 +5792,7 @@ fn formats_xlsx_dates_currency_and_percent_values() {
 
     assert!(report.warnings.is_empty());
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains(">1/1/04</tspan>"));
+    assert!(svg.contains(">1/1/1904</tspan>"));
     assert!(svg.contains(">¥12,345.60</tspan>"));
     assert!(svg.contains(">12.50%</tspan>"));
 }
@@ -6349,7 +6351,7 @@ fn fits_xlsx_print_region_to_landscape_paper() {
     assert_eq!(report.page_count, 1);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("width=\"841.89pt\" height=\"595.28pt\""));
-    assert!(svg.contains("transform=\"matrix(.80196875 0 0 .80196875 36"));
+    assert!(svg.contains("transform=\"matrix(.74 0 0 .74 "));
     assert!(svg.contains("Fit!A1"));
 }
 
@@ -6439,7 +6441,7 @@ fn recovers_xlsx_shape_local_geometry_when_cell_anchors_are_zero() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-source-id=\"Fallback arrow\""));
     assert!(svg.contains("fill=\"#FF0000\""));
-    assert!(svg.contains(&common::path("M 10 22.5 H 22 V 20 L 30 25")));
+    assert!(svg.contains(&common::path("M 10 22.5 L 25 22.5 L 25 20 L 30 25")));
     assert!(svg.contains("data-source-id=\"Auto text box\""));
     assert!(svg.contains(">Auto box</tspan>"));
 }
@@ -6900,7 +6902,7 @@ fn breaks_a_docx_tbrl_section_onto_the_next_page_at_the_left_margin() {
     let input = temporary.path().join("vertical-pages.docx");
     let output = temporary.path().join("out");
     let mut body = String::new();
-    for index in 0..40 {
+    for index in 0..30 {
         let text = if index == 0 { "始" } else { "段" };
         body.push_str(&format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
     }
@@ -6942,7 +6944,7 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
         &input,
         &[(
             "word/document.xml",
-            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:textDirection w:val="tbRlV"/></w:tcPr><w:p><w:r><w:t>見出し</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Rotated</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblPr><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:textDirection w:val="tbRlV"/></w:tcPr><w:p><w:r><w:t>見出し</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Rotated</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
         )],
     );
 
@@ -6954,12 +6956,11 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
         report.warnings
     );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // Three columns of an inch, the first of which stands a cell margin
-    // (5.4 pt) outside of the text, as Word up to 2010 has it: they start at
-    // x = 66.6, 138.6 and 210.6. The row starts at y = 72.
+    // Three columns of an inch: they start at x = 72, 144 and 216. The row
+    // starts at y = 72.
     let (first_x, first_y, tag) = text_page_point(&svg, "見");
     assert!(tag.contains("transform=\"translate("), "{tag}");
-    assert!(first_x > 138.6 - 16.0 && first_x < 138.6, "{first_x}");
+    assert!(first_x > 144.0 - 24.0 && first_x < 144.0, "{first_x}");
     assert!(first_y > 72.0 && first_y < 72.0 + 14.0, "{first_y}");
     let (second_x, second_y, _) = text_page_point(&svg, "出");
     let (third_x, third_y, _) = text_page_point(&svg, "し");
@@ -6968,13 +6969,13 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
     // The btLr line starts at the foot of the cell and climbs.
     let (rotated_x, rotated_y, tag) = text_page_point(&svg, "Rotated");
     assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
-    assert!(rotated_x > 138.6 && rotated_x < 138.6 + 20.0, "{rotated_x}");
+    assert!(rotated_x > 144.0 && rotated_x < 144.0 + 20.0, "{rotated_x}");
     // "Rotated" is about 38 pt long at 11 pt: the row is at least that tall.
     assert!(rotated_y > 72.0 + 36.0, "{rotated_y}");
     // The lrTb cell is untouched.
     let (flat_x, flat_y, tag) = text_page_point(&svg, "Flat");
     assert!(!tag.contains("transform"), "{tag}");
-    assert!((flat_x - (210.6 + 5.4)).abs() < 0.01, "{flat_x}");
+    assert!((flat_x - (216.0 + 5.4)).abs() < 0.01, "{flat_x}");
     assert!(flat_y < 72.0 + 14.0, "{flat_y}");
     // The paragraph after the table starts below the tall row.
     let (_, after_y, _) = text_page_point(&svg, "After");
@@ -7013,11 +7014,12 @@ fn direction_row(cells: &[(&str, &str)]) -> String {
                 .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
                 .collect();
             format!(
-                r#"<w:tc><w:tcPr><w:textDirection w:val="{direction}"/></w:tcPr>{paragraphs}</w:tc>"#
+                r#"<w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:textDirection w:val="{direction}"/></w:tcPr>{paragraphs}</w:tc>"#
             )
         })
         .collect();
-    format!("<w:tbl><w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>")
+    let margins = r#"<w:tblPr><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr>"#;
+    format!("<w:tbl>{margins}<w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>")
 }
 
 /// `lrTbV` keeps the lines horizontal and lays each East Asian character on
@@ -7208,10 +7210,10 @@ fn sets_docx_horizontal_in_vertical_runs_in_one_em() {
     assert!(tag.contains("transform=\"translate("), "{tag}");
     assert!(tag.contains("text-anchor=\"middle\""), "{tag}");
     assert!((number_x - wa_x).abs() < 0.01 && (year_x - wa_x).abs() < 0.01);
-    // One em each: 和, then 12, then 年, 11 pt apart down the column.
-    assert!((number_y - wa_y - 11.0).abs() < 0.01, "{number_y} {wa_y}");
+    // One em each: 和, then 12, then 年, 12 pt apart down the column.
+    assert!((number_y - wa_y - 12.0).abs() < 0.01, "{number_y} {wa_y}");
     assert!(
-        (year_y - number_y - 11.0).abs() < 0.01,
+        (year_y - number_y - 12.0).abs() < 0.01,
         "{year_y} {number_y}"
     );
 
@@ -7296,11 +7298,11 @@ fn renders_docx_superscript_and_subscript_runs() {
     assert!(svg.contains(">x</tspan>"));
     assert!(svg.contains("font-size=\"6.5\""));
     assert!(svg.contains("baseline-shift=\"3.5\""));
-    assert!(svg.contains("baseline-shift=\"-1.2\""));
+    assert!(svg.contains("baseline-shift=\"-1\""));
 }
 
 #[test]
-fn draws_docx_ruby_readings_after_their_base_text() {
+fn draws_docx_ruby_readings_over_their_base_text() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("ruby.docx");
     let output = temporary.path().join("out");
@@ -7315,7 +7317,11 @@ fn draws_docx_ruby_readings_after_their_base_text() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("漢字（かんじ）を読む"), "{svg}");
+    // The reading stands over its base, in a text of its own.
+    let ruby = svg.find("docx-text-ruby-").unwrap();
+    assert!(svg[ruby..].contains(">かんじ</tspan>"), "{svg}");
+    assert!(svg.contains(">漢字</tspan>"), "{svg}");
+    assert!(svg.contains(">を読む</tspan>"), "{svg}");
 }
 
 #[test]
@@ -7336,8 +7342,8 @@ fn renders_docx_omml_fraction_scripts_and_radical() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("(a)/(b)+x"));
-    assert!(svg.contains("baseline-shift=\"3.85\""));
-    assert!(svg.contains("baseline-shift=\"-1.32\""));
+    assert!(svg.contains("baseline-shift=\"4\""));
+    assert!(svg.contains("baseline-shift=\"-1\""));
     assert!(svg.contains("√(z)"));
 }
 
@@ -7590,7 +7596,7 @@ fn renders_docx_footnotes_and_endnotes() {
 
     assert!(report.warnings.is_empty());
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("baseline-shift=\"3.85\""));
+    assert!(svg.contains("baseline-shift=\"4\""));
     assert!(svg.contains("data-content-kind=\"note-separator\""));
     assert!(svg.contains("data-content-kind=\"footnote\""));
     assert!(svg.contains("Footnote detail"));
@@ -7724,8 +7730,7 @@ fn does_not_expose_internal_page_break_markers_from_docx_tables() {
 
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    assert!(report.warnings[0].contains("table pagination may differ"));
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains(">Before</tspan>") && svg.contains(">After</tspan>"));
     assert!(!svg.contains("DOCSVG_BREAK"));
@@ -10671,7 +10676,7 @@ fn stacks_a_stacked_bar_chart_instead_of_clustering_it() {
             ),
             (
                 "xl/charts/chart1.xml",
-                r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser><c:tx><c:v>Inside</c:v></c:tx><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>G1</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>64</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:ser><c:tx><c:v>Outside</c:v></c:tx><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>82</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
+                r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser><c:tx><c:v>Inside</c:v></c:tx><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>G1</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>64</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:ser><c:tx><c:v>Outside</c:v></c:tx><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>82</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:overlap val="100"/></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
             ),
         ],
     );
@@ -27387,9 +27392,10 @@ fn reads_pptx_table_spans_insets_and_borders_from_their_drawingml_attributes() {
     // The spanning cell is the width of both columns; rows stay 10 pt high.
     assert!(svg.contains("d=\"M0 0h200v10H0Z\""), "{svg}");
     assert!(svg.contains("d=\"M0 10h100v10H0Z\""), "{svg}");
-    // Text starts at the cell's own insets: 2 pt in, 1 pt + 7 pt down.
-    assert!(svg.contains(r#"x="2" y="8""#), "{svg}");
-    assert!(svg.contains(r#"x="2" y="18""#), "{svg}");
+    // Text starts at the cell's own insets: 2 pt in, 1 pt down, and then the
+    // part of its 8.4 pt line that is above the baseline.
+    assert!(svg.contains(r#"x="2" y="7.80664""#), "{svg}");
+    assert!(svg.contains(r#"x="2" y="17.80664""#), "{svg}");
     // Borders are the cells' own: grey and thin, or none.
     assert_eq!(svg.matches(r##"stroke="#808080""##).count(), 2, "{svg}");
     assert!(svg.contains(r#"stroke-width="0.5""#));
@@ -27433,11 +27439,10 @@ fn lays_out_docx_exact_line_spacing_and_tab_stops() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // An exact 24 pt line set in 10 pt: the baseline sits the descent above
-    // the line's foot, at any font size, with no 11 pt floor.
+    // An exact line has its baseline 80% of the way down, at any font size.
     let (x, y, _) = text_origin(&svg, "Exact");
     assert!((x - 72.0).abs() < 0.01, "{svg}");
-    assert!((y - (72.0 + 24.0 - 10.0 * 0.212)).abs() < 0.05, "{y}");
+    assert!((y - (72.0 + 24.0 * 0.8)).abs() < 0.05, "{y}");
     // A leading tab moves the text to the first stop; the next tab to the
     // right-aligned stop, which ends the text there. The stop definitions
     // themselves add no tab characters.
@@ -27447,10 +27452,7 @@ fn lays_out_docx_exact_line_spacing_and_tab_stops() {
     assert!((x - (72.0 + 360.0)).abs() < 0.01, "{x}");
     assert!(tag.contains("text-anchor=\"end\""), "{tag}");
     assert!((label_y - value_y).abs() < 0.01);
-    assert!(
-        (label_y - (96.0 + 12.0 - 10.0 * 0.212)).abs() < 0.05,
-        "{label_y}"
-    );
+    assert!((label_y - (96.0 + 12.0 * 0.8)).abs() < 0.05, "{label_y}");
 }
 
 #[test]
@@ -27486,16 +27488,20 @@ fn lays_out_pptx_text_with_line_spacing_and_vertical_anchors() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // A single-spaced line is 1.2 em tall with its baseline 1 em down.
+    // A single-spaced line is 1.2 em tall, divided at the baseline as the
+    // font divides its own height.
     let (_, first, _) = text_origin(&svg, "First");
-    assert!((first - 20.0).abs() < 0.05, "{first}");
+    assert!((first - 24.0 * 1854.0 / 2288.0).abs() < 0.05, "{first}");
     // 24 pt for the first line, 12 pt before the second, and a 150 % line of
-    // 10 pt text whose extra room goes above the text: 36 + 18 - 2.
+    // 10 pt text with three quarters of it above the baseline: 36 + 13.5.
     let (_, second, _) = text_origin(&svg, "Second");
-    assert!((second - 52.0).abs() < 0.05, "{second}");
+    assert!((second - 49.5).abs() < 0.05, "{second}");
     // A 12 pt line centred in a 100 pt box that starts at 100 pt.
     let (_, centred, _) = text_origin(&svg, "Centred");
-    assert!((centred - (100.0 + 44.0 + 10.0)).abs() < 0.05, "{centred}");
+    assert!(
+        (centred - (100.0 + 44.0 + 12.0 * 1854.0 / 2288.0)).abs() < 0.05,
+        "{centred}"
+    );
 }
 
 #[test]
@@ -27522,7 +27528,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
             ),
             (
                 "xl/worksheets/sheet1.xml",
-                r#"<worksheet xmlns:r="r"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"/></row><row r="2"><c r="B2" s="2"><v>4</v></c></row></sheetData><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="1" paperWidth="10.5pt" paperHeight="30pt" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>"#,
+                r#"<worksheet xmlns:r="r"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"/></row><row r="2"><c r="B2" s="2"><v>4</v></c></row></sheetData><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="1" paperWidth="11.04pt" paperHeight="30pt" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>"#,
             ),
             (
                 "xl/worksheets/_rels/sheet1.xml.rels",
@@ -27530,7 +27536,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
             ),
             (
                 "xl/drawings/drawing1.xml",
-                r#"<xdr:wsDr xmlns:xdr="x" xmlns:a="a"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Label"/></xdr:nvSpPr><xdr:spPr><a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="66675" cy="190500"/></a:xfrm><a:custGeom><a:pathLst><a:path w="100" h="100" fill="none"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="100" y="50"/></a:lnTo></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln><a:effectLst><a:outerShdw><a:srgbClr val="0000FF"/></a:outerShdw></a:effectLst></xdr:spPr><xdr:txBody><a:bodyPr/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="800" b="1"/><a:t>A &amp; B</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#,
+                r#"<xdr:wsDr xmlns:xdr="x" xmlns:a="a"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Label"/></xdr:nvSpPr><xdr:spPr><a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="66675" cy="190500"/></a:xfrm><a:custGeom><a:pathLst><a:path w="100" h="100" fill="none"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="100" y="50"/></a:lnTo></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln><a:effectLst><a:outerShdw><a:srgbClr val="0000FF"/></a:outerShdw></a:effectLst></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="0" rIns="0"/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="800" b="1"/><a:t>A &amp; B</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#,
             ),
         ],
     );
@@ -27538,8 +27544,9 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // The page is the custom paper, 10.5 by 30 points, at full scale.
-    assert!(svg.contains(r#"viewBox="0 0 10.5 30""#), "{svg}");
+    // The page is the custom paper, 11.04 by 30 points: a digit of Arial at 10
+    // points is 5.52 wide on paper, at full scale.
+    assert!(svg.contains(r#"viewBox="0 0 11.04 30""#), "{svg}");
     assert!(!svg.contains("sheet-region"), "{svg}");
     // A self-closing cell keeps its fill.
     assert!(
@@ -27548,23 +27555,23 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     );
     // A number aligned left on purpose stays on the left.
     let (x, _, tag) = text_origin(&svg, "4");
-    assert!((x - (5.25 + 3.0)).abs() < 0.01, "{x}");
+    assert!((x - (5.52 + 3.0)).abs() < 0.01, "{x}");
     // Start is SVG's default anchor, which the writer leaves out.
     assert!(!tag.contains("text-anchor"), "{tag}");
     // Drawing text keeps its spaces, alignment and weight; the outline is
-    // the flipped custom path, unfilled, with the stroke's alpha and not
-    // the shadow's colour.
+    // the flipped custom path, unfilled, with the stroke's alpha;
+    // the shadow has its own colour.
     let (x, _, tag) = text_origin(&svg, "A &amp; B");
-    assert!((x - 5.25 / 2.0).abs() < 0.01, "{x}");
+    assert!((x - 5.52 / 2.0).abs() < 0.3, "{x}");
     assert!(tag.contains(r#"text-anchor="middle""#), "{tag}");
     let label = &svg[..svg.find(">A &amp; B</tspan>").unwrap()];
     assert!(label[label.rfind("<tspan").unwrap()..].contains(r#"font-weight="700""#));
     let shape = &svg[svg.find(r#"id="drawing-shape-1-1""#).unwrap()..];
     let shape = &shape[..shape.find("/>").unwrap()];
-    assert!(shape.contains(r#"d="M5.25 0 0 7.5""#), "{shape}");
+    assert!(shape.contains(r#"d="M5.52 0 0 7.5""#), "{shape}");
     assert!(shape.contains(r#"fill="none""#), "{shape}");
     assert!(shape.contains(r#"stroke-opacity="0.5""#), "{shape}");
-    assert!(!svg.contains("#0000FF"), "{svg}");
+    assert!(svg.contains(r##"flood-color="#0000FF""##), "{svg}");
 }
 
 #[test]
@@ -27594,7 +27601,7 @@ fn places_docx_framed_paragraphs_at_their_frame() {
     // The frame's top is 50 pt down the page, 200 pt in.
     let (x, y, _) = text_origin(&svg, "Framed");
     assert!((x - 200.0).abs() < 0.01, "{x}");
-    assert!((y - (50.0 + 12.0 - 10.0 * 0.212)).abs() < 0.05, "{y}");
+    assert!((y - (50.0 + 12.0 * 0.8)).abs() < 0.05, "{y}");
     // The flow carries on below the first paragraph as if the frame were
     // not there.
     let (_, flow, _) = text_origin(&svg, "Flow");

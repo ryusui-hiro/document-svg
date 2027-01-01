@@ -567,6 +567,7 @@ fn render_simulation(
                 target_advance: None,
                 underline: false,
                 line_through: false,
+                ..TextRun::default()
             }],
             anchor: TextAnchor::Start,
             transform: IDENTITY,
@@ -592,6 +593,7 @@ fn render_simulation(
                 target_advance: None,
                 underline: false,
                 line_through: false,
+                ..TextRun::default()
             }],
             anchor: TextAnchor::Start,
             transform: IDENTITY,
