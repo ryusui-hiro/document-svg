@@ -2023,7 +2023,7 @@ impl Layout<'_> {
             }
             // A tab does not make its line taller, as the ones in a table of
             // contents show, which Word writes in another font and size.
-            if character == '\t' {
+            if is_tab(character) {
                 continue;
             }
             let reach = run.reach(run.fonts.draws_east_asian(character), stands);
