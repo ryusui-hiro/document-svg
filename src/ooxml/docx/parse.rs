@@ -1115,7 +1115,9 @@ impl<R: Read + Seek> Parser<'_, R> {
                     && depth <= MAX_TABLE_DEPTH
                 {
                     let mut table = finish_table(open.table);
-                    if let [row] = table.rows.as_mut_slice() {
+                    if table.spacing.unwrap_or(0.0) <= 0.0
+                        && let Some(row) = table.rows.first_mut()
+                    {
                         show_empty_row(row);
                     }
                     story.push_block(Block::Table(Box::new(table)));
@@ -1467,8 +1469,8 @@ fn position(reader: &Reader<&[u8]>) -> usize {
     usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX)
 }
 
-/// The only row of a table is a line tall with nothing in it, although its
-/// cells hide their marks.
+/// The first row of a table whose cells do not stand apart is a line tall with
+/// nothing in it, although its cells hide their marks.
 fn show_empty_row(row: &mut TableRow) {
     let empty = |cell: &TableCell| match cell.blocks.as_slice() {
         [Block::Paragraph(only)] => only.hidden && only.runs.is_empty(),
