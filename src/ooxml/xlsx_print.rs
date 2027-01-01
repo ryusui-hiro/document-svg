@@ -25,10 +25,11 @@ const SCREEN_LINE: f64 = 1.3;
 enum Line {
     /// The MS fonts: as high as their size, three pixels apart.
     Ms,
-    /// `height` times the size, and `gap` pixels apart.
+    /// `height` times the size, and `gap` pixels apart; on paper, `dots`.
     Of {
         height: f64,
         gap: f64,
+        dots: f64,
     },
     Unknown,
 }
@@ -44,14 +45,17 @@ impl Line {
             "meiryo" | "メイリオ" => Self::Of {
                 height: 1.546,
                 gap: 1.0,
+                dots: 10.0,
             },
             "meiryoui" => Self::Of {
                 height: 1.165,
                 gap: 1.8,
+                dots: 10.0,
             },
             "calibri" | "carlito" => Self::Of {
                 height: 1.2,
                 gap: 2.0,
+                dots: 11.0,
             },
             _ => Self::Unknown,
         }
@@ -62,7 +66,7 @@ impl Line {
         let pixels = (size * resolution / 72.0).round();
         match self {
             Self::Ms => Some(pixels + (3.0 * resolution / 96.0).floor()),
-            Self::Of { height, gap } => {
+            Self::Of { height, gap, .. } => {
                 let gap = if gap.fract() == 0.0 {
                     (gap * resolution / 96.0).floor()
                 } else {
@@ -79,7 +83,9 @@ impl Line {
         let dots = (size / PRINTER_DOT).round();
         match self {
             Self::Ms => Some(dots + 10.0),
-            Self::Of { height, .. } => Some((height * dots).round() + 10.0),
+            Self::Of {
+                height, dots: gap, ..
+            } => Some((height * dots).round() + gap),
             Self::Unknown => None,
         }
     }
@@ -219,9 +225,12 @@ mod tests {
         // 60.5 points.
         let meiryo = measure("メイリオ", 9.0, 14.5, [29.0, 8.25].into_iter());
         assert!((58.0 * meiryo.rows.unwrap() - 60.5).abs() < 0.1);
-        // Calibri 11 on the same: a row of 14.5 is 14.4 points.
+        // Calibri 11: a row of 66 on a screen with 96 is 532 dots, and one of
+        // 14.5 on the same as above about 14.5 points.
+        let calibri = measure("Calibri", 11.0, 15.0, [66.0].into_iter());
+        assert_eq!((dots(66.0) * calibri.rows.unwrap()).floor(), 532.0);
         let calibri = measure("Calibri", 11.0, 14.5, [].into_iter());
-        assert!((14.5 * calibri.rows.unwrap() - 14.4).abs() < 0.05);
+        assert!((14.5 * calibri.rows.unwrap() - 14.5).abs() < 0.05);
     }
 
     #[test]

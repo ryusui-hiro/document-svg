@@ -24,15 +24,20 @@ pub(super) fn slope(angle: Option<f64>) -> Option<f64> {
 pub(super) struct Slant {
     /// Left, right, top and bottom.
     pub(super) slopes: [Option<f64>; 4],
-    /// A slanted line crosses the left or the right side, which is then left
-    /// out.
-    pub(super) crossed: [bool; 2],
+    /// The left or the right side is left out: a slanted line crosses it, or
+    /// it would itself reach over merged cells.
+    pub(super) hidden: [bool; 2],
 }
 
 impl Slant {
     /// Whether an edge is drawn.
     pub(super) fn shows(&self, edge: usize) -> bool {
-        !self.crossed.get(edge).is_some_and(|crossed| *crossed)
+        !self.hidden.get(edge).is_some_and(|hidden| *hidden)
+    }
+
+    /// Whether an edge is a slanted side, which lies over the cells beside it.
+    pub(super) fn leans(&self, edge: usize) -> bool {
+        edge < 2 && self.slopes[edge].is_some()
     }
 
     /// Where a line along an edge, or from corner to corner, goes in a cell
@@ -44,7 +49,20 @@ impl Slant {
                 let dx = self.slopes[3].unwrap_or(0.0);
                 [x1 + dx, y1, x2 + dx, y2]
             }
-            0..=2 => {
+            // The top goes from one side to the other.
+            2 => {
+                let height = foot - y1;
+                let (left, right) = (self.slopes[0], self.slopes[1]);
+                if self.slopes[2].is_some() {
+                    let dx = |slope: Option<f64>| slope.unwrap_or(0.0) * height;
+                    [x1 + dx(left), y1, x2 + dx(right), y2]
+                } else {
+                    let left = left.unwrap_or(0.0).min(0.0);
+                    let right = right.unwrap_or(0.0).max(0.0);
+                    [x1 + left * height, y1, x2 + right * height, y2]
+                }
+            }
+            0 | 1 => {
                 let slope = self.slopes[edge].unwrap_or(0.0);
                 [x1 + (foot - y1) * slope, y1, x2 + (foot - y2) * slope, y2]
             }
@@ -53,13 +71,13 @@ impl Slant {
     }
 
     /// The outline of the fill of a slanted cell.
-    pub(super) fn outline(slope: f64, [x, y, width, height]: [f64; 4]) -> String {
-        let dx = height * slope;
+    pub(super) fn outline(&self, [x, y, width, height]: [f64; 4]) -> String {
+        let [left, right] = [0, 1].map(|side| height * self.slopes[side].unwrap_or(0.0));
         format!(
             "M {} {} H {} L {} {} H {} Z",
-            fmt(x + dx),
+            fmt(x + left),
             fmt(y),
-            fmt(x + dx + width),
+            fmt(x + width + right),
             fmt(x + width),
             fmt(y + height),
             fmt(x)
@@ -117,7 +135,7 @@ impl TurnedText<'_> {
     pub(super) fn place(&self, [x, y, width, height]: [f64; 4]) -> (f64, f64) {
         let (sin, cos) = self.angle.to_radians().sin_cos();
         let (sin, up) = (sin.abs(), sin > 0.0);
-        let (above, below) = turned_reach(self.family);
+        let (above, below, leading) = turned_reach(self.family);
         let (above, below) = (above * self.size, below * self.size);
         let half = self.width / 2.0;
         // How far the text goes from there.
@@ -128,8 +146,10 @@ impl TurnedText<'_> {
             Upright::Middle => y + height / 2.0 + (above - below) / 2.0 * cos + 1.1,
             Upright::Bottom => y + height - under + 0.7 + 0.055 * self.size,
         };
+        let leading = leading * self.size;
         let (left, right) = if up {
-            (above * sin, below * sin)
+            // There, the space between lines is on both sides of the text.
+            ((above - leading) * sin, (below + leading) * sin)
         } else {
             (below * sin, above * sin)
         };

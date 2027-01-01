@@ -115,6 +115,15 @@ impl CellBorder {
         [&self.left, &self.right, &self.top, &self.bottom].map(Option::is_some)
     }
 
+    /// Whether the line at the left gives way to that at the right of the cell
+    /// `before`, which Excel draws where the two differ.
+    pub(super) fn left_yields(&self, before: &Self) -> bool {
+        match (&self.left, &before.right) {
+            (Some(own), Some(other)) => own != other && other.width >= own.width,
+            _ => false,
+        }
+    }
+
     pub(super) fn has(&self, side: &str) -> bool {
         self.clone().side(side).is_some_and(|line| line.is_some())
     }

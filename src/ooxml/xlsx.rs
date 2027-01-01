@@ -89,14 +89,18 @@ fn rotation_about(angle: f64, cx: f64, cy: f64) -> [f64; 6] {
 struct SheetSlants<'a> {
     sheet: &'a Sheet,
     styles: &'a Styles,
-    merge_starts: &'a HashMap<(usize, usize), MergeRange>,
+    index: &'a SheetIndex,
     columns: &'a [f64],
     rows: &'a [f64],
 }
 
 impl SheetSlants<'_> {
+    /// Merged cells always stand upright.
     fn slope(&self, row: usize, column: usize) -> Option<f64> {
         let cell = self.sheet.cells.get(&(row, column))?;
+        if self.index.merged(row, column) {
+            return None;
+        }
         slope(text_angle(self.styles.cell_style(cell.style_id).rotation))
     }
 
@@ -118,6 +122,16 @@ impl SheetSlants<'_> {
             .or_else(|| self.slope(row, column.checked_sub(1)?))
     }
 
+    /// Whether the line before a column leans over merged cells, which hide it.
+    fn over_merged(&self, row: usize, column: usize, slope: Option<f64>) -> bool {
+        let under = match slope {
+            Some(slope) if slope > 0.0 => Some(column),
+            Some(_) => column.checked_sub(1),
+            None => None,
+        };
+        under.is_some_and(|column| self.index.merged(row, column))
+    }
+
     /// Where the slanted lines between the cells of a row start and end.
     fn slanted_lines(&self, row: usize) -> Vec<(f64, f64)> {
         let height = self.rows[row + 1] - self.rows[row];
@@ -127,9 +141,11 @@ impl SheetSlants<'_> {
                 continue;
             }
             for before in [column, column + 1] {
-                let line = self.lines(row, before)[0]
-                    || before > 0 && self.lines(row, before - 1)[1];
-                if let Some(slope) = self.slope_between(row, before).filter(|_| line) {
+                let line =
+                    self.lines(row, before)[0] || before > 0 && self.lines(row, before - 1)[1];
+                if let Some(slope) = self.slope_between(row, before).filter(|_| line)
+                    && !self.over_merged(row, before, Some(slope))
+                {
                     let x = self.columns[before];
                     found.push((x, x + slope * height));
                 }
@@ -151,6 +167,7 @@ impl SheetSlants<'_> {
         let right = self.slope_between(row, end_column + 1);
         let bottom = self.slope(end_row + 1, column).and_then(|slope| {
             let end = self
+                .index
                 .merge_starts
                 .get(&(end_row + 1, column))
                 .map_or(end_row + 1, |range| range.end_row);
@@ -160,8 +177,12 @@ impl SheetSlants<'_> {
             slope.is_none()
                 && crossings.cross(row, self.columns[column], || self.slanted_lines(row))
         };
+        let hidden = [
+            crossed(left, column) || self.over_merged(row, column, left),
+            crossed(right, end_column + 1) || self.over_merged(row, end_column + 1, right),
+        ];
         let slant = Slant {
-            crossed: [crossed(left, column), crossed(right, end_column + 1)],
+            hidden,
             slopes: [left, right, own, bottom],
         };
         let lined = own.is_some()
@@ -7573,8 +7594,9 @@ impl Sheet {
         let printed_cells = row_ranges
             .into_iter()
             .flat_map(|(start, end)| self.cells.range((start, 0)..=(end, usize::MAX)));
-        // Cells with lines around turned text are slanted. They come before
-        // the others, whose fills cover what reaches over them.
+        // Cells with lines around turned text are slanted. They cover the
+        // upright cells that they reach over, and merged cells cover them. All
+        // text is above that.
         let slants = styles
             .cell_styles
             .iter()
@@ -7582,12 +7604,13 @@ impl Sheet {
             .then(|| SheetSlants {
                 sheet: self,
                 styles,
-                merge_starts,
+                index,
                 columns: &column_positions,
                 rows: &row_positions,
             });
         let mut crossings = Crossings::default();
-        let mut slanted_end = page.nodes.len();
+        let cells_start = page.nodes.len();
+        let [mut upright, mut slanting, mut leaning, mut merged] = [const { Vec::new() }; 4];
         for ((row, column), cell) in printed_cells {
             let row_in_body = *row >= region.start_row && *row <= region.end_row;
             let column_in_body = *column >= region.start_column && *column <= region.end_column;
@@ -7633,7 +7656,7 @@ impl Sheet {
                 conditional_matches,
             );
             let table = self.table_look(*row, *column);
-            let (slant, slanted) = slants.as_ref().map_or_else(
+            let (mut slant, slanted) = slants.as_ref().map_or_else(
                 || (Slant::default(), false),
                 |slants| slants.of((*row, *column), (end_row, end_column), &mut crossings),
             );
@@ -7686,10 +7709,8 @@ impl Sheet {
                     Stroke::default(),
                     "cell",
                 );
-                if let (true, Some(slope), Node::Path { d, .. }) =
-                    (slanted, slant.slopes[2], &mut node)
-                {
-                    *d = Slant::outline(slope, [x, y, cell_width, cell_height]);
+                if let (true, Node::Path { d, .. }) = (slanted, &mut node) {
+                    *d = slant.outline([x, y, cell_width, cell_height]);
                 }
                 page.nodes.push(node);
             }
@@ -7764,8 +7785,19 @@ impl Sheet {
                 }
             }
             let place = [x, y, cell_width, cell_height];
-            
+
             let border = styles.border(style.border_id);
+            // The cell before it has to be on this page as well.
+            if *column > region.start_column
+                && !index.merged(*row, *column)
+                && column_positions[*column - 1] < x
+                && self.cells.get(&(*row, *column - 1)).is_some_and(|before| {
+                    let before = styles.cell_style(before.style_id);
+                    border.left_yields(styles.border(before.border_id))
+                })
+            {
+                slant.hidden[0] = true;
+            }
             let edge = end_row - row + end_column - column;
             if (1..=MAX_MERGE_EDGE).contains(&edge) {
                 border.draw_merged(
@@ -7791,6 +7823,36 @@ impl Sheet {
             }
             if let Some(border) = &conditional.border {
                 border.draw(&mut page, (*row, *column), place, &slant);
+            }
+            // A slanted side lies over the cells beside it.
+            if slant.leans(0) || slant.leans(1) {
+                let (sides, others) = page
+                    .nodes
+                    .split_off(node_start)
+                    .into_iter()
+                    .partition::<Vec<_>, _>(|node| {
+                        let Node::Path { id, .. } = node else {
+                            return false;
+                        };
+                        id.starts_with("cell-border-")
+                            && (id.ends_with("-0") && slant.leans(0)
+                                || id.ends_with("-1") && slant.leans(1))
+                    });
+                page.nodes.extend(others);
+                if !sides.is_empty() {
+                    leaning.push(Node::Group {
+                        id: format!("cell-sides-{page_number}-{row}-{column}"),
+                        nodes: sides,
+                        transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
+                        opacity: 1.0,
+                        clip_id: None,
+                        meta: SourceMeta {
+                            kind: "worksheet-cell-region".into(),
+                            source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
+                            ..SourceMeta::default()
+                        },
+                    });
+                }
             }
             if let Some((picture, alt_text)) = self.cell_pictures.get(&(*row, *column)) {
                 // "Place in cell" fits the picture inside the cell, keeping
@@ -7839,11 +7901,15 @@ impl Sheet {
                     },
                 });
             }
-            if slanted {
-                let nodes = page.nodes.split_off(node_start);
-                let count = nodes.len();
-                page.nodes.splice(slanted_end..slanted_end, nodes);
-                slanted_end += count;
+            if slants.is_some() {
+                let layer = if slanted {
+                    &mut slanting
+                } else if index.merged(*row, *column) {
+                    &mut merged
+                } else {
+                    &mut upright
+                };
+                layer.extend(page.nodes.drain(node_start..));
             }
             let mut icon_width = 0.0;
             if let Some((set, band)) = &conditional.icon {
@@ -7977,7 +8043,7 @@ impl Sheet {
                         || sides.is_some()
                     {
                         TextAnchor::End
-                    } else if !style.horizontal_set && matches!(style.rotation, 90..=180) {
+                    } else if !style.horizontal_set && matches!(style.rotation, 90..=179) {
                         // Text that is read downwards ends at the right.
                         TextAnchor::End
                     } else {
@@ -8122,12 +8188,7 @@ impl Sheet {
                         slanted,
                     };
                     let (cx, cy) = turned.place(place);
-                    vec![(
-                        cx,
-                        cy,
-                        TextAnchor::Middle,
-                        rotation_about(angle, cx, cy),
-                    )]
+                    vec![(cx, cy, TextAnchor::Middle, rotation_about(angle, cx, cy))]
                 } else if stacked {
                     let column_x = match anchor {
                         TextAnchor::Start => x + 3.0 + indent + font.size / 2.0,
@@ -8324,6 +8385,9 @@ impl Sheet {
                 }
             }
         }
+        let layers = [upright, slanting, leaning, merged];
+        page.nodes
+            .splice(cells_start..cells_start, layers.into_iter().flatten());
         for (group_index, group) in self.sparklines.iter().enumerate() {
             for (index, sparkline) in group.sparklines.iter().enumerate() {
                 let (row, column) = sparkline.target;
