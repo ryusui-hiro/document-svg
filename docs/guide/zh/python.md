@@ -88,7 +88,7 @@ for page in report["pages"]:
 | `max_xml_events` | `5000000` | 每个部件最多的 XML 解析步数。 |
 | `precision` | `5` | 坐标的小数位数。`2` 可得到更小的文件。 |
 | `include_metadata` | `True` | `False` 会在每个 SVG 中省略来源元数据。 |
-| `outline_embedded_pdf_text` | `False` | 把 PDF 嵌入字体绘制为轮廓。 |
+| `outline_embedded_pdf_text` | `False` | 把 PDF 和 Word 文件的嵌入字体绘制为轮廓。 |
 | `embed_drawio_source` | `False` | 在每个 SVG 中保留 draw.io 源数据，以便再次编辑。 |
 | `raster_tones` | `8` | 描摹图像时的灰度级数，1–16。 |
 | `raster_fidelity` | `"standard"` | `"high"` 更贴近地描摹图像，文件更大。 |

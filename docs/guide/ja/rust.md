@@ -79,7 +79,7 @@ fn pages_of(name: &str, bytes: &[u8]) -> document_svg::Result<Vec<String>> {
 | `max_xml_events` | `5_000_000` | 1 パートあたりの XML パーサーの最大ステップ数です。 |
 | `include_metadata` | `true` | 各 SVG に来歴のメタデータを入れます。 |
 | `precision` | `5` | 座標の小数点以下の桁数です。 |
-| `outline_embedded_pdf_text` | `false` | PDF の埋め込みフォントをアウトラインとして描画します。 |
+| `outline_embedded_pdf_text` | `false` | PDF と Word ファイルの埋め込みフォントをアウトラインとして描画します。 |
 | `embed_drawio_source` | `false` | 各 SVG に draw.io のソースを残します。 |
 | `raster_tones` | `8` | 画像をトレースするときの階調数です。 |
 | `raster_fidelity` | `RasterFidelity::Standard` | `RasterFidelity::High` にすると、より忠実にトレースします。 |

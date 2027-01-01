@@ -57,7 +57,7 @@ jq '{source_format, page_count, pages: [.pages[] | {number, warnings}]}' out/sow
 
 ## 文本保持为文本 {#text}
 
-文本以 SVG `<text>` 写出，因此可以被选中、搜索，也可以被屏幕阅读器和语言模型读取。有两个例外：`--outline-embedded-pdf-text` 为了外观精确而把 PDF 嵌入字体绘制为形状；描摹得到的图像完全不含文本。
+文本以 SVG `<text>` 写出，因此可以被选中、搜索，也可以被屏幕阅读器和语言模型读取。有两个例外：`--outline-embedded-pdf-text` 为了外观精确而把 PDF 和 Word 文件的嵌入字体绘制为形状；描摹得到的图像完全不含文本。
 
 ## 用 reverse 写回 {#reverse}
 

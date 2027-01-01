@@ -47,7 +47,7 @@ docsvg mcp [--root DIR] [--library DIR]
 | `--max-xml-events N` | 5,000,000 | Most XML parser steps per part; stops oversized or hostile XML. |
 | `--no-metadata` | metadata on | Leave the provenance metadata out of each SVG. |
 | `--precision N` | 5 | Decimal places kept in coordinates. Smaller numbers give smaller files. |
-| `--outline-embedded-pdf-text` | off | Draw embedded PDF fonts as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
+| `--outline-embedded-pdf-text` | off | Draw the fonts embedded in a PDF or a Word file (`.docx`) as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
 | `--embed-drawio-source` | off | Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size. |
 | `--raster-tones N` | 8 | Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept. |
 | `--raster-fidelity LEVEL` | standard | How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger. |
@@ -142,7 +142,7 @@ main().catch(console.error)
 | `maxXmlEvents` | 5,000,000 | Most XML parser steps per part; stops oversized or hostile XML. |
 | `includeMetadata: false` | metadata on | Leave the provenance metadata out of each SVG. |
 | `precision` | 5 | Decimal places kept in coordinates. Smaller numbers give smaller files. |
-| `outlineEmbeddedPdfText` | off | Draw embedded PDF fonts as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
+| `outlineEmbeddedPdfText` | off | Draw the fonts embedded in a PDF or a Word file (`.docx`) as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
 | `embedDrawioSource` | off | Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size. |
 | `rasterTones` | 8 | Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept. |
 | `rasterFidelity` | 'standard' | How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger. |
@@ -211,7 +211,7 @@ small = transform(first_page_svg, minify=True)
 | `max_xml_events` | 5,000,000 | Most XML parser steps per part; stops oversized or hostile XML. |
 | `include_metadata=False` | metadata on | Leave the provenance metadata out of each SVG. |
 | `precision` | 5 | Decimal places kept in coordinates. Smaller numbers give smaller files. |
-| `outline_embedded_pdf_text` | off | Draw embedded PDF fonts as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
+| `outline_embedded_pdf_text` | off | Draw the fonts embedded in a PDF or a Word file (`.docx`) as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
 | `embed_drawio_source` | off | Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size. |
 | `raster_tones` | 8 | Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept. |
 | `raster_fidelity` | "standard" | How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger. |
@@ -263,7 +263,7 @@ fn main() -> Result<(), document_svg::Error> {
 | `max_xml_events` | 5,000,000 | Most XML parser steps per part; stops oversized or hostile XML. |
 | `include_metadata: false` | metadata on | Leave the provenance metadata out of each SVG. |
 | `precision` | 5 | Decimal places kept in coordinates. Smaller numbers give smaller files. |
-| `outline_embedded_pdf_text` | off | Draw embedded PDF fonts as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
+| `outline_embedded_pdf_text` | off | Draw the fonts embedded in a PDF or a Word file (`.docx`) as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
 | `embed_drawio_source` | off | Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size. |
 | `raster_tones` | 8 | Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept. |
 | `raster_fidelity` | RasterFidelity::Standard | How closely a traced raster image follows its source: RasterFidelity::Standard, or RasterFidelity::High, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger. |

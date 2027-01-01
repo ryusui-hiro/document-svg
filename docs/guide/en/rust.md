@@ -79,7 +79,7 @@ fn pages_of(name: &str, bytes: &[u8]) -> document_svg::Result<Vec<String>> {
 | `max_xml_events` | `5_000_000` | Most XML parser steps per part. |
 | `include_metadata` | `true` | Provenance metadata in each SVG. |
 | `precision` | `5` | Decimal places in coordinates. |
-| `outline_embedded_pdf_text` | `false` | Draw embedded PDF fonts as outlines. |
+| `outline_embedded_pdf_text` | `false` | Draw the fonts embedded in PDF and Word files as outlines. |
 | `embed_drawio_source` | `false` | Keep the draw.io source in each SVG. |
 | `raster_tones` | `8` | Gray levels for traced images. |
 | `raster_fidelity` | `RasterFidelity::Standard` | `RasterFidelity::High` traces more closely. |

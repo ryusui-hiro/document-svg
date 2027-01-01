@@ -88,7 +88,7 @@ for page in report["pages"]:
 | `max_xml_events` | `5000000` | 1 パートあたりの XML パーサーの最大ステップ数です。 |
 | `precision` | `5` | 座標の小数点以下の桁数です。`2` にするとファイルが小さくなります。 |
 | `include_metadata` | `True` | `False` にすると、各 SVG に来歴のメタデータを入れません。 |
-| `outline_embedded_pdf_text` | `False` | PDF の埋め込みフォントをアウトラインとして描画します。 |
+| `outline_embedded_pdf_text` | `False` | PDF と Word ファイルの埋め込みフォントをアウトラインとして描画します。 |
 | `embed_drawio_source` | `False` | 各 SVG に draw.io のソースを残し、あとで再編集できるようにします。 |
 | `raster_tones` | `8` | 画像をトレースするときの階調数です。1〜16。 |
 | `raster_fidelity` | `"standard"` | `"high"` にすると、ファイルは大きくなりますが画像をより忠実にトレースします。 |

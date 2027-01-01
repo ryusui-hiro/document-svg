@@ -47,7 +47,7 @@ docsvg mcp [--root DIR] [--library DIR]
 | `--max-xml-events N` | 5,000,000 | 每个部件读取的 XML 量上限，用来拦截超大或恶意的 XML。 |
 | `--no-metadata` | 包含元数据 | 不在每个 SVG 中写入来源元数据。 |
 | `--precision N` | 5 | 坐标保留的小数位数。数字越小，文件越小。 |
-| `--outline-embedded-pdf-text` | 关闭 | 把 PDF 嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
+| `--outline-embedded-pdf-text` | 关闭 | 把 PDF 和 Word 文件（`.docx`）嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
 | `--embed-drawio-source` | 关闭 | 在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。 |
 | `--raster-tones N` | 8 | 描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。 |
 | `--raster-fidelity LEVEL` | standard | 描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。 |
@@ -142,7 +142,7 @@ main().catch(console.error)
 | `maxXmlEvents` | 5,000,000 | 每个部件读取的 XML 量上限，用来拦截超大或恶意的 XML。 |
 | `includeMetadata: false` | 包含元数据 | 不在每个 SVG 中写入来源元数据。 |
 | `precision` | 5 | 坐标保留的小数位数。数字越小，文件越小。 |
-| `outlineEmbeddedPdfText` | 关闭 | 把 PDF 嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
+| `outlineEmbeddedPdfText` | 关闭 | 把 PDF 和 Word 文件（`.docx`）嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
 | `embedDrawioSource` | 关闭 | 在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。 |
 | `rasterTones` | 8 | 描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。 |
 | `rasterFidelity` | 'standard' | 描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。 |
@@ -211,7 +211,7 @@ small = transform(first_page_svg, minify=True)
 | `max_xml_events` | 5,000,000 | 每个部件读取的 XML 量上限，用来拦截超大或恶意的 XML。 |
 | `include_metadata=False` | 包含元数据 | 不在每个 SVG 中写入来源元数据。 |
 | `precision` | 5 | 坐标保留的小数位数。数字越小，文件越小。 |
-| `outline_embedded_pdf_text` | 关闭 | 把 PDF 嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
+| `outline_embedded_pdf_text` | 关闭 | 把 PDF 和 Word 文件（`.docx`）嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
 | `embed_drawio_source` | 关闭 | 在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。 |
 | `raster_tones` | 8 | 描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。 |
 | `raster_fidelity` | "standard" | 描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。 |
@@ -263,7 +263,7 @@ fn main() -> Result<(), document_svg::Error> {
 | `max_xml_events` | 5,000,000 | 每个部件读取的 XML 量上限，用来拦截超大或恶意的 XML。 |
 | `include_metadata: false` | 包含元数据 | 不在每个 SVG 中写入来源元数据。 |
 | `precision` | 5 | 坐标保留的小数位数。数字越小，文件越小。 |
-| `outline_embedded_pdf_text` | 关闭 | 把 PDF 嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
+| `outline_embedded_pdf_text` | 关闭 | 把 PDF 和 Word 文件（`.docx`）嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
 | `embed_drawio_source` | 关闭 | 在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。 |
 | `raster_tones` | 8 | 描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。 |
 | `raster_fidelity` | RasterFidelity::Standard | 描摹图像与原图的贴合程度：RasterFidelity::Standard 或 RasterFidelity::High。High 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。 |

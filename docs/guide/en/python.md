@@ -88,7 +88,7 @@ for page in report["pages"]:
 | `max_xml_events` | `5000000` | Most XML parser steps per part. |
 | `precision` | `5` | Decimal places in coordinates. `2` gives smaller files. |
 | `include_metadata` | `True` | `False` leaves the provenance metadata out of each SVG. |
-| `outline_embedded_pdf_text` | `False` | Draw embedded PDF fonts as outlines. |
+| `outline_embedded_pdf_text` | `False` | Draw the fonts embedded in PDF and Word files as outlines. |
 | `embed_drawio_source` | `False` | Keep the draw.io source in each SVG so it can be edited again. |
 | `raster_tones` | `8` | Gray levels for traced images, 1–16. |
 | `raster_fidelity` | `"standard"` | `"high"` traces images more closely in larger files. |

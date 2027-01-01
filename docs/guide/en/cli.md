@@ -45,7 +45,7 @@ docsvg formats "visio" --lang ja
 | `--json` | A script reads the result. The full report is printed to standard output as well as written to `conversion.json`. |
 | `--stencils shapes.xml` | A draw.io diagram uses a custom shape library. Without the library, such shapes are drawn as labelled boxes. |
 | `--embed-drawio-source` | You want to open the SVG in draw.io again as an editable diagram. |
-| `--outline-embedded-pdf-text` | A PDF's embedded fonts must look exactly right and the text need not be selectable. Check that the font license allows this. |
+| `--outline-embedded-pdf-text` | The fonts embedded in a PDF or a Word file must look exactly right and the text need not be selectable. Check that the font license allows this. |
 | `--password PASSWORD` | A PDF needs a password to open. Other users of the same machine can see the command line while it runs. |
 
 The safety limits (`--max-input-mib`, `--max-entry-mib`, `--max-xml-events`) stop oversized or hostile files. Lower them for untrusted uploads; do not raise them just to push one difficult file through.
@@ -210,7 +210,7 @@ See [SVG for AI prompts](ai.md) for examples and [Installation](installation.md#
 > **Raising a safety limit is not a fix.** `--max-input-mib`, `--max-entry-mib` and `--max-xml-events` stop oversized or hostile files. Lower them for untrusted uploads, and raise one only for a file you trust.
 
 > [!WARNING]
-> **`--outline-embedded-pdf-text` turns text into shapes.** The page looks exactly like the PDF, but its text can no longer be selected. Check that the font license allows it.
+> **`--outline-embedded-pdf-text` turns text into shapes.** The page looks exactly like the PDF, or like the Word file as far as its embedded fonts go, but its text can no longer be selected. Check that the font license allows it.
 
 > [!WARNING]
 > **`reverse` does not rebuild Office documents.** In PowerPoint, Word and Excel output each page is a vector picture; the original layouts, paragraphs and formulas are not rebuilt. See [Write SVG back into another format](#reverse).
