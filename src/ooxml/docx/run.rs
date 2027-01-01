@@ -7,7 +7,7 @@ use std::rc::Rc;
 use quick_xml::events::BytesStart;
 
 use super::layout::NoteReference;
-use super::styles::{ParagraphStyle, Styles, shading_fill};
+use super::styles::{ParagraphStyle, Shading, Styles, shading_fill};
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
@@ -226,7 +226,7 @@ pub(super) struct Emphasis {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Look {
     pub(super) highlight: Option<Option<String>>,
-    pub(super) shading: Option<Option<String>>,
+    pub(super) shading: Option<Option<Shading>>,
     pub(super) border: Option<Option<BorderLine>>,
     pub(super) emphasis: Option<Option<Emphasis>>,
     /// `<w:spacing>`: points added after each character.
@@ -340,7 +340,7 @@ impl Look {
         self.highlight
             .as_ref()
             .and_then(Option::as_deref)
-            .or_else(|| self.shading.as_ref().and_then(Option::as_deref))
+            .or_else(|| Some(self.shading.as_ref()?.as_ref()?.color.as_str()))
     }
 }
 

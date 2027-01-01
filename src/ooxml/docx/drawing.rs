@@ -436,6 +436,10 @@ fn is_plain(picture: &Element) -> bool {
                     .is_some_and(|value| matches!(value, "1" | "true"))
             })
     });
+    let viewed = shape
+        .child("scene3d")
+        .and_then(|scene| scene.child("camera")?.child("rot"))
+        .is_some();
     let outlined = shape.child("ln").is_some_and(|line| {
         line.children
             .iter()
@@ -454,7 +458,7 @@ fn is_plain(picture: &Element) -> bool {
                 .iter()
                 .any(|child| !matches!(child.name.as_str(), "extLst"))
         });
-    !(cropped || turned || outlined || shaped || effects)
+    !(cropped || turned || viewed || outlined || shaped || effects)
 }
 
 /// Reads the place of a `wp:anchor`.

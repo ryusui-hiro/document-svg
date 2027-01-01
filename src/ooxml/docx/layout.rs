@@ -13,7 +13,8 @@ use super::model::{
 use super::references::StyleTexts;
 use super::run::{Run, Stands};
 use super::styles::{
-    Frame, Justified, Numbering, NumberingCounters, ParagraphStyle, TabLeader, format_list_number,
+    Frame, Justified, Numbering, NumberingCounters, ParagraphStyle, Shading, TabLeader,
+    format_list_number,
 };
 use super::text::{
     Glyphs, Line, LineEnd, LinePlace, LineRoom, LineSegment, distribute, embed_right_to_left,
@@ -32,6 +33,7 @@ use crate::ir::{
 };
 use crate::ooxml::font_metrics::{is_cjk, is_known};
 use crate::ooxml::pptx::embedded::TextBoxPlace;
+use crate::ooxml::pptx::pattern_dots;
 use crate::ooxml::vertical_text::{
     HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical, turn_node,
 };
@@ -2918,7 +2920,7 @@ impl Layout<'_> {
         let ground = run
             .look
             .background()
-            .or_else(|| style.shading.as_ref().and_then(Option::as_deref))
+            .or_else(|| Some(style.shading.as_ref()?.as_ref()?.color.as_str()))
             .or(self.ground.as_deref());
         if let Some(ground) = ground {
             return if is_dark(ground) {
@@ -3204,6 +3206,43 @@ impl Layout<'_> {
         }
     }
 
+    /// The paint of a `<w:shd>`. Word prints the dots of its stripes a
+    /// quarter of a point wide, counted from the corner of the page.
+    pub(super) fn shade(&mut self, shading: &Shading) -> Paint {
+        const DOT: f64 = 0.25;
+        let Some(hatch) = &shading.hatch else {
+            return Paint::solid(&shading.color);
+        };
+        let id = format!("docx-hatch-{}", self.next_id());
+        let size = 8.0 * DOT;
+        let node = |part: &str, d: String, color: &String| Node::Path {
+            id: format!("{id}-{part}"),
+            d,
+            fill_rule: "nonzero".into(),
+            fill: Paint::solid(color),
+            stroke: Stroke::default(),
+            transform: IDENTITY,
+            clip_id: None,
+            meta: decoration("hatch"),
+        };
+        let back = hatch
+            .back
+            .as_ref()
+            .map(|color| node("back", rectangle(0.0, 0.0, size, size), color));
+        let dots = node("dots", pattern_dots(hatch.rows, DOT), &hatch.front);
+        let nodes = back.into_iter().chain([dots]).collect();
+        self.page.patterns.push(TilingPatternDefinition {
+            id: id.clone(),
+            x: 0.0,
+            y: 0.0,
+            width: size,
+            height: size,
+            transform: IDENTITY,
+            nodes,
+        });
+        Paint::PatternRef { id, opacity: 1.0 }
+    }
+
     /// Draws a paragraph's shading and borders behind its text, down to
     /// `bottom` on this page. `last` says the paragraph ends here.
     fn decorate(&mut self, band: &Band<'_>, bottom: f64, last: bool) {
@@ -3231,13 +3270,14 @@ impl Layout<'_> {
         };
         let (width, height) = ((end - x).max(1.0), (bottom - top).max(0.0));
         let start = self.page.nodes.len();
-        if let Some(Some(fill)) = &band.style.shading {
+        if let Some(Some(shading)) = &band.style.shading {
             let id = self.next_id();
+            let fill = self.shade(shading);
             self.push(Node::Path {
                 id: format!("docx-paragraph-shading-{id}"),
                 d: rectangle(x, top, width, height),
                 fill_rule: "nonzero".into(),
-                fill: Paint::solid(fill),
+                fill,
                 stroke: Stroke::default(),
                 transform: IDENTITY,
                 clip_id: None,

@@ -6,7 +6,7 @@ use quick_xml::events::BytesStart;
 
 use super::equation::Equation;
 use super::run::Run;
-use super::styles::{ParagraphStyle, TableStyle, apply_cell_margin};
+use super::styles::{ParagraphStyle, Shading, TableStyle, apply_cell_margin};
 use super::{DEFAULT_PAGE_HEIGHT, DEFAULT_PAGE_WIDTH, MAX_PAGE_POINTS};
 use crate::ir::{
     ClipPath, IDENTITY, MaskDefinition, Matrix, Node, TextAnchor, TilingPatternDefinition,
@@ -856,7 +856,7 @@ pub(super) struct TableCell {
     /// `<w:noWrap>`: the column does not get narrower than the text.
     pub(super) keeps_line: bool,
     /// `<w:shd>`: `Some(None)` takes the one of the table's style off.
-    pub(super) fill: Option<Option<String>>,
+    pub(super) fill: Option<Option<Shading>>,
     pub(super) grid_span: usize,
     /// `<w:tcBorders>`, which win over the table's own borders.
     pub(super) borders: TableBorders,

@@ -76,7 +76,7 @@ pub(super) struct ParagraphStyle {
     /// the `<w:numPr>` give. Those of the list come before them.
     pub(super) below_list: [Option<f64>; 2],
     /// `<w:shd>` of the paragraph: `Some(None)` takes an inherited one off.
-    pub(super) shading: Option<Option<String>>,
+    pub(super) shading: Option<Option<Shading>>,
     /// `<w:pBdr>`.
     pub(super) borders: ParagraphBorders,
     /// `<w:sz>` of the paragraph mark, which an empty line is as tall as.
@@ -477,25 +477,85 @@ fn toggle_attribute(value: Option<&str>) -> bool {
     matches!(value, Some("1" | "true" | "on"))
 }
 
-/// The colour of a `<w:shd>`: its fill, with the pattern's colour mixed in
-/// by the share of the area a `pctNN` pattern covers. `None` for a clear one.
-pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<String> {
+/// What a `<w:shd>` puts behind a text.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Shading {
+    /// Its fill, with the pattern's colour mixed in by the share of the area
+    /// that the pattern covers.
+    pub(super) color: String,
+    pub(super) hatch: Option<Hatch>,
+}
+
+/// Stripes: eight rows of eight dots, the first dot in the highest bit.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Hatch {
+    pub(super) rows: u64,
+    pub(super) front: String,
+    pub(super) back: Option<String>,
+}
+
+/// The stripes of a `<w:shd>`. The thin ones cover two dots of eight and the
+/// others four.
+fn hatch(pattern: &str) -> Option<u64> {
+    const ROW: u64 = 0x0101_0101_0101_0101;
+    /// Turns a row of dots by one dot for each row below.
+    fn slant(row: u8, rising: bool) -> u64 {
+        u64::from_be_bytes(std::array::from_fn(|index| {
+            let by = u32::try_from(index).unwrap_or_default();
+            if rising {
+                row.rotate_left(by)
+            } else {
+                row.rotate_right(by)
+            }
+        }))
+    }
+    let (kind, thin) = match pattern.strip_prefix("thin") {
+        Some(kind) => (kind, true),
+        None => (pattern, false),
+    };
+    let dots: u8 = if thin { 0b11 } else { 0b1111 };
+    let level = if thin {
+        0xffff_0000_0000_0000
+    } else {
+        0xffff_ffff_0000_0000
+    };
+    let upright = ROW * u64::from(dots);
+    let [rising, falling] = [slant(dots, true), slant(dots.reverse_bits(), false)];
+    Some(match kind.to_ascii_lowercase().as_str() {
+        "horzstripe" => level,
+        "vertstripe" => upright,
+        "diagstripe" => rising,
+        "reversediagstripe" => falling,
+        "horzcross" => level | upright,
+        "diagcross" => rising | falling,
+        _ => return None,
+    })
+}
+
+/// What a `<w:shd>` says, or `None` for a clear one.
+pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<Shading> {
     let color = |key: &[u8]| {
         attribute(start, key)
             .filter(|value| value != "auto")
             .and_then(|value| crate::svg::color::parse_rrggbb(value.trim()))
     };
-    let share = match attribute(start, b"val").as_deref() {
-        Some("solid") => 1.0,
-        Some(value) => value
+    let hex = |[red, green, blue]: [u8; 3]| format!("#{red:02X}{green:02X}{blue:02X}");
+    let pattern = attribute(start, b"val").unwrap_or_default();
+    let rows = hatch(&pattern);
+    let share = match rows {
+        Some(rows) => f64::from(rows.count_ones()) / 64.0,
+        None if pattern == "solid" => 1.0,
+        None => pattern
             .strip_prefix("pct")
             .and_then(|percent| percent.parse::<f64>().ok())
             .map_or(0.0, |percent| (percent / 100.0).clamp(0.0, 1.0)),
-        None => 0.0,
     };
     let fill = color(b"fill");
     if share == 0.0 {
-        return fill.map(|[red, green, blue]| format!("#{red:02X}{green:02X}{blue:02X}"));
+        return fill.map(|fill| Shading {
+            color: hex(fill),
+            hatch: None,
+        });
     }
     let front = color(b"color").unwrap_or([0, 0, 0]);
     let back = fill.unwrap_or([255, 255, 255]);
@@ -503,7 +563,14 @@ pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<
         (f64::from(back[index]) + (f64::from(front[index]) - f64::from(back[index])) * share)
             .round() as u8
     };
-    Some(format!("#{:02X}{:02X}{:02X}", mix(0), mix(1), mix(2)))
+    Some(Shading {
+        color: hex([mix(0), mix(1), mix(2)]),
+        hatch: rows.map(|rows| Hatch {
+            rows,
+            front: hex(front),
+            back: fill.map(hex),
+        }),
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -546,7 +613,7 @@ pub(super) struct TableStyle {
 pub(super) struct TablePart {
     pub(super) text: ParagraphStyle,
     /// `<w:shd>` of the cells: `Some(None)` for none.
-    pub(super) fill: Option<Option<String>>,
+    pub(super) fill: Option<Option<Shading>>,
     pub(super) borders: TableBorders,
 }
 

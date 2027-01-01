@@ -2324,6 +2324,19 @@ fn apply_start(
                 shape.flip_vertical = is_true(attribute(start, b"flipV"));
             }
         }
+        // A camera that looks straight at a shape only turns it, the other
+        // way round than `<a:xfrm>` does.
+        "rot" if parent == "camera" => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let angle = |key: &[u8]| {
+                    let degrees = parse_i64(attribute(start, key), 0) as f64 / 60_000.0;
+                    (degrees + 180.0).rem_euclid(360.0) - 180.0
+                };
+                if angle(b"lat").abs() <= 10.0 && angle(b"lon").abs() <= 10.0 {
+                    shape.rotation -= angle(b"rev");
+                }
+            }
+        }
         "txXfrm" => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.text_rotation = parse_i64(attribute(start, b"rot"), 0) as f64 / 60_000.0;
@@ -3305,7 +3318,7 @@ const PATTERNS: &[(&str, u64)] = &[
 const PATTERN_DOT: f64 = 0.75;
 
 /// The outline of the set dots of a pattern, row by row.
-fn pattern_dots(rows: u64) -> String {
+pub(super) fn pattern_dots(rows: u64, dot: f64) -> String {
     let mut d = String::new();
     for (y, row) in rows.to_be_bytes().into_iter().enumerate() {
         let mut x = 0u32;
@@ -3317,8 +3330,8 @@ fn pattern_dots(rows: u64) -> String {
             }
             let length = (rest << gap).leading_ones();
             x += gap;
-            let [left, top] = [f64::from(x), y as f64].map(|at| at * PATTERN_DOT);
-            let (right, bottom) = (left + f64::from(length) * PATTERN_DOT, top + PATTERN_DOT);
+            let [left, top] = [f64::from(x), y as f64].map(|at| at * dot);
+            let (right, bottom) = (left + f64::from(length) * dot, top + dot);
             d.push_str(&format!("M {left} {top} H {right} V {bottom} H {left} Z "));
             x += length;
         }
@@ -3361,7 +3374,7 @@ fn finalize_shape_pattern(page: &mut Page, shape: &mut Shape, id_namespace: &str
             format!("M 0 0 H {size} V {size} H 0 Z"),
             background,
         ),
-        pattern_fill_node(&pattern_id, 2, pattern_dots(*rows), foreground),
+        pattern_fill_node(&pattern_id, 2, pattern_dots(*rows, PATTERN_DOT), foreground),
     ];
     let (width, height) = (size, size);
     for node in &mut nodes {
