@@ -7307,7 +7307,11 @@ impl Sheet {
             *at = x + 3.0;
             *anchor = TextAnchor::Start;
             runs.truncate(1);
-            runs.first_mut()?.text = shown;
+            let run = runs.first_mut()?;
+            run.target_advance = font
+                .target_advance(&shown)
+                .map(|advance| advance * run.font_size / font.size);
+            run.text = shown;
         }
         Some(lead)
     }

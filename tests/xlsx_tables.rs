@@ -137,6 +137,15 @@ fn an_accounting_format_has_its_currency_at_the_left_of_the_cell() {
     assert!(number.contains(">1,234.50 <"), "{number}");
     assert!(number.contains(r#"text-anchor="end""#), "{number}");
     assert!(element(&svg, "cell-text-2-1").unwrap().contains(">-"));
+    // Each has the width of its own text.
+    let width = |text: &str| -> f64 {
+        let (_, rest) = text.split_once("textLength=\"").unwrap_or(("", "0\""));
+        rest.split('"').next().unwrap().parse().unwrap()
+    };
+    assert!(
+        width(&lead) < width(&number).max(1.0) / 3.0,
+        "{lead} {number}"
+    );
     // Any other character is repeated.
     let lead = element(&svg, "cell-lead-3-1").unwrap();
     assert!(lead.contains("No......"), "{lead}");

@@ -611,11 +611,6 @@ fn font_stack(latin: &str, east_asian: &str) -> String {
     } else if latin.is_empty() {
         east_asian.to_owned()
     } else {
-        // The generic name that ends the Latin stack would stop the search.
-        let latin = latin
-            .trim_end_matches(", sans-serif")
-            .trim_end_matches(", serif")
-            .trim_end_matches(", monospace");
         before(latin, east_asian)
     }
 }

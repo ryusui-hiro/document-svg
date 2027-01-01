@@ -1,6 +1,7 @@
-//! Lines under and through text that SVG has no words for: double, dotted,
-//! dashed and wavy ones, and those with a colour of their own. What
-//! `text-decoration` can say stays in the text.
+//! Lines under text that SVG has no words for: double, dotted, dashed and wavy
+//! ones, and those with a colour of their own. What `text-decoration` can say
+//! stays in the text, as does a line through it, even a double one: readers of
+//! the text know by it what is struck out.
 //!
 //! The places and the widths are those in PDF files that Word wrote. Word sets
 //! them in quarters of a point, by what the font says of its underline.
@@ -103,11 +104,7 @@ fn drawn(run: &Run) -> Option<&Underline> {
     (run.underline && !plain).then_some(look)
 }
 
-fn is_struck_twice(run: &Run) -> bool {
-    run.line_through && run.look.struck_twice == Some(true)
-}
-
-/// The lines under and through a line of text whose baseline is at `y`, which
+/// The lines under a line of text whose baseline is at `y`, which
 /// the text then does without.
 pub(super) fn draw_lines(
     segment: &mut LineSegment,
@@ -115,7 +112,7 @@ pub(super) fn draw_lines(
     meta: &SourceMeta,
     mut id: impl FnMut() -> String,
 ) -> Vec<Node> {
-    if !(segment.runs.iter()).any(|run| drawn(run).is_some() || is_struck_twice(run)) {
+    if !(segment.runs.iter()).any(|run| drawn(run).is_some()) {
         return Vec::new();
     }
     let mut nodes = Vec::new();
@@ -145,7 +142,6 @@ pub(super) fn draw_lines(
     let mut x = left_edge(segment);
     let alike = |a: &Run, b: &Run| {
         drawn(a) == drawn(b)
-            && is_struck_twice(a) == is_struck_twice(b)
             && a.fill == b.fill
             && a.font_size == b.font_size
             && a.font_family == b.font_family
@@ -199,22 +195,11 @@ pub(super) fn draw_lines(
                 }
             }
         }
-        if is_struck_twice(run) {
-            let width = quarter(run.font_size * 0.045).max(0.5);
-            let line = |share: f64| {
-                let middle = y - share * run.font_size + width / 2.0;
-                format!("M{} {}H{}", fmt(start), fmt(middle), fmt(end))
-            };
-            push(line(0.295) + &line(0.205), run.fill.clone(), width, &[]);
-        }
         x = end;
     }
     for run in &mut segment.runs {
         if drawn(run).is_some() {
             run.underline = false;
-        }
-        if is_struck_twice(run) {
-            run.line_through = false;
         }
     }
     nodes

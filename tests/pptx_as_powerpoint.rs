@@ -1216,3 +1216,30 @@ fn a_placeholder_takes_the_picture_and_the_shadow_of_its_layout() {
         "{shapeless}"
     );
 }
+
+#[test]
+fn text_in_a_font_that_is_missing_keeps_its_width_and_its_kind() {
+    let run = |latin: &str, text: &str| {
+        format!(
+            r#"<a:r><a:rPr sz="2000"><a:latin typeface="{latin}"/><a:ea typeface="ＭＳ 明朝"/></a:rPr><a:t>{text}</a:t></a:r>"#
+        )
+    };
+    let svg = slide(&shape(
+        [100.0, 100.0, 300.0, 40.0],
+        "",
+        &format!(
+            r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/><a:p>{}{}</a:p>"#,
+            run("Calibri", "Price list"),
+            run("Arial", "and more")
+        ),
+    ));
+    let first = attribute(element(&svg, "Price list"), "textLength").unwrap();
+    let second = attribute(element(&svg, "and more"), "x").unwrap();
+    let number = |value: String| value.parse::<f64>().unwrap();
+    assert!(close(number(first) + 100.0, number(second)), "{svg}");
+    // Arial is not followed by a font with serifs.
+    assert!(
+        svg.contains("Arial, &apos;Liberation Sans&apos;, ＭＳ 明朝"),
+        "{svg}"
+    );
+}

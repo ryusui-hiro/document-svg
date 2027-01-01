@@ -444,6 +444,11 @@ pub(crate) fn stack_of(latin: &str, east_asian: &str) -> String {
 
 /// `latin` and what looks like it, and then `others`, a whole list of fonts.
 pub(crate) fn before(latin: &str, others: &str) -> String {
+    // The name of a kind would end the search for a font.
+    let latin = [", sans-serif", ", serif", ", monospace"]
+        .iter()
+        .find_map(|kind| latin.strip_suffix(kind))
+        .unwrap_or(latin);
     let usual = match with_fallback(latin).strip_prefix(latin) {
         Some(", sans-serif") => ["Arial", "'Liberation Sans'"],
         Some(", serif") => ["Times New Roman", "'Liberation Serif'"],
@@ -1152,6 +1157,10 @@ mod tests {
             ("Georgia", "Georgia, Times New Roman, 'Liberation Serif'"),
             ("Consolas", "Consolas, Courier New, 'Liberation Mono'"),
             ("Meiryo", "Meiryo"),
+            (
+                "Cambria, serif",
+                "Cambria, Times New Roman, 'Liberation Serif'",
+            ),
         ] {
             assert_eq!(stack_of(latin, "ＭＳ 明朝"), format!("{others}, {mincho}"));
         }

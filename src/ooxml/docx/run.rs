@@ -234,8 +234,6 @@ pub(super) struct Look {
     pub(super) emphasis: Option<Option<Emphasis>>,
     /// `<w:u>`, where the line is not a plain one.
     pub(super) underline: Option<Option<Underline>>,
-    /// `<w:dstrike>`.
-    pub(super) struck_twice: Option<bool>,
     /// `<w:spacing>`: points added after each character.
     pub(super) spacing: Option<f64>,
     /// `<w:w>`: the width of the characters, 1 for as they are.
@@ -278,7 +276,7 @@ impl Look {
             highlight, shading, border, emphasis, spacing, scale, raised, fit
         );
         self.effects.merge(&other.effects);
-        inherit!(underline, struck_twice);
+        inherit!(underline);
         inherit!(small_capitals, kerning, proportional_digits);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
@@ -295,9 +293,6 @@ impl Look {
                 if attribute(start, b"val").is_some() {
                     self.underline = Some(Underline::read(start));
                 }
-            }
-            "strike" | "dstrike" => {
-                self.struck_twice = Some(name == "dstrike" && toggle_value(start));
             }
             "smallCaps" => self.small_capitals = Some(toggle_value(start)),
             "rtl" | "cs" => self.complex = Some(toggle_value(start)),
@@ -594,10 +589,7 @@ impl Run {
                 self.underline = underline_value(start).unwrap_or(self.underline);
                 self.look.apply(start, name);
             }
-            "strike" | "dstrike" => {
-                self.line_through = toggle_value(start);
-                self.look.apply(start, name);
-            }
+            "strike" | "dstrike" => self.line_through = toggle_value(start),
             "vertAlign" => {
                 self.set_vertical_alignment(&attribute(start, b"val").unwrap_or_default());
             }

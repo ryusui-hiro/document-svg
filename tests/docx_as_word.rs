@@ -3644,8 +3644,7 @@ fn underlines_have_their_kind_and_colour() {
     assert_eq!(parts(r#"<w:u w:val="double"/>"#), 2);
     assert_eq!(parts(r#"<w:u w:val="wave"/>"#), 1);
     assert_eq!(parts(r#"<w:u w:val="wavyDouble"/>"#), 2);
-    // A style can bring the line, and the run take it off.
-    assert_eq!(parts(r#"<w:dstrike/>"#), 2);
-    let (found, _, svg) = lines(r#"<w:dstrike/><w:strike/>"#);
+    // Text that is struck out says so itself, however many lines go through it.
+    let (found, _, svg) = lines("<w:dstrike/>");
     assert!(found.is_empty() && svg.contains("line-through"), "{svg}");
 }

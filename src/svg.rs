@@ -2679,7 +2679,7 @@ mod tests {
 
         assert!(
             svg.contains(
-                " font-family=\"Calibri, &apos;Yu Gothic&apos;, sans-serif\" font-size=\"11\">"
+                " font-family=\"Calibri, Carlito, &apos;Yu Gothic&apos;, sans-serif\" font-size=\"11\">"
             ),
             "{svg}"
         );
@@ -2699,7 +2699,7 @@ mod tests {
             "{svg}"
         );
         assert!(
-            svg.contains("<tspan font-family=\"Georgia\" fill=\"#000000\">Title</tspan>"),
+            svg.contains("<tspan font-family=\"Georgia, Gelasio\" fill=\"#000000\">Title</tspan>"),
             "{svg}"
         );
         assert!(

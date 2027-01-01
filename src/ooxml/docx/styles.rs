@@ -1658,10 +1658,7 @@ fn apply_text_property(
             style.underline = underline_value(start).or(style.underline);
             style.look.apply(start, name);
         }
-        "strike" | "dstrike" => {
-            style.strike = Some(toggle_value(start));
-            style.look.apply(start, name);
-        }
+        "strike" | "dstrike" => style.strike = Some(toggle_value(start)),
         "vanish" => style.hidden = Some(toggle_value(start)),
         "caps" => style.caps = Some(toggle_value(start)),
         "vertAlign" => style.vertical_alignment = attribute(start, b"val"),
