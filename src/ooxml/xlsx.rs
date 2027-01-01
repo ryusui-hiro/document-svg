@@ -1825,8 +1825,7 @@ impl FontStyle {
     /// The width to give `text` where the font is one that others stand in
     /// for with other widths.
     fn target_advance(&self, text: &str) -> Option<f64> {
-        (self.metrics().is_particular() && text.chars().any(|c| !c.is_whitespace()))
-            .then(|| self.width(text))
+        self.metrics().gives_width(text).then(|| self.width(text))
     }
 
     /// How far each character moves the next one; at a print scale, in whole

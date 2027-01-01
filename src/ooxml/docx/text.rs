@@ -1570,11 +1570,13 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         .runs
         .iter()
         .any(|run| run.text.chars().any(reads_backwards));
+    // Where one run is given its width, those beside it are too, so that each
+    // can be written where it starts.
+    let kept = (segment.runs.iter()).any(|run| run.measure().gives_width(&run.text))
+        && (!backwards || segment.runs.len() == 1);
     let spaced = !backwards
         && segment.runs.iter().any(|run| {
             run.measure().is_spaced()
-            // A program that stretches such a run may leave the next one.
-            || (segment.runs.len() > 1 && run.measure().is_held())
             || run.look.half_spaces
             || (run.look.proportional_digits == Some(true)
                 && run.text.contains(|character: char| character.is_ascii_digit()))
@@ -1592,18 +1594,31 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
                     .any(|character| takes_gap(run, character) != (character == ' ')
                         || character == '\u{a0}'))
         });
+    // A run that is given its width as a whole loses what its spaces are wider
+    // by: resvg shares that among its letters.
+    let spread = kept
+        && !backwards
+        && (segment.runs.iter()).any(|run| run.gap != 0.0 && run.text.contains(' '));
+    if !spaced
+        && spread
+        && (segment.runs.iter()).any(|run| run.measure().is_far_apart())
+        && (segment.runs.iter()).all(|run| !(run.underline || run.line_through))
+    {
+        let runs = segment.runs.iter().flat_map(words).collect();
+        return (left_edge(segment), TextAnchor::Start, runs);
+    }
+    let spaced = spaced || spread;
     if !spaced {
         let runs = segment
             .runs
             .iter()
             .map(|run| {
                 let width = run_width(run);
-                let particular = run.measure().is_particular();
                 let mut text = run.clone().into_text_run();
                 if run.gap != 0.0 && text.text.contains([' ', '\u{a0}']) {
                     text.word_spacing = gap(run);
                 }
-                if particular && width > 0.0 && text.text.chars().any(|c| !c.is_whitespace()) {
+                if kept && width > 0.0 {
                     text.target_advance = Some(width);
                 }
                 text
@@ -1631,6 +1646,30 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         })
         .collect();
     (left, TextAnchor::Start, runs)
+}
+
+/// The words of a run and the spaces between them, each with its own width, so
+/// that another font can be drawn narrower or wider in the place of its own.
+fn words(run: &Run) -> Vec<TextRun> {
+    let plain = run.clone().into_text_run();
+    let mut words: Vec<TextRun> = Vec::new();
+    let mut after_space = None;
+    for (character, width) in run.text.chars().zip(character_widths(run)) {
+        let space = character == ' ';
+        if after_space != Some(space) {
+            words.push(TextRun {
+                text: String::new(),
+                target_advance: Some(0.0),
+                ..plain.clone()
+            });
+            after_space = Some(space);
+        }
+        if let Some(word) = words.last_mut() {
+            word.text.push(character);
+            word.target_advance = word.target_advance.map(|all| all + width);
+        }
+    }
+    words
 }
 
 /// What `word-spacing` adds to each space and no-break space so that the run

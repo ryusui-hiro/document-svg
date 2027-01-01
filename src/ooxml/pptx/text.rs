@@ -958,11 +958,14 @@ impl<'a> Wrapper<'a> {
                             }
                         }
                     }
-                    for (source, run) in &mut runs {
-                        // Without the font, the text keeps the room it takes
-                        // with it.
-                        if self.metrics[*source].is_proportional() && !run.run.text.is_ascii() {
-                            run.run.target_advance = Some(run.width);
+                    // Without the font, the text keeps the room it takes with
+                    // it, and what stands beside it its place.
+                    if runs
+                        .iter()
+                        .any(|(source, run)| self.metrics[*source].gives_width(&run.run.text))
+                    {
+                        for (_, run) in &mut runs {
+                            run.run.target_advance = Some(run.width).filter(|width| *width > 0.0);
                         }
                     }
                     end = start + width;

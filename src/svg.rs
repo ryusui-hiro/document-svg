@@ -1039,6 +1039,12 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
+            let starts = run_starts(*x, anchor, runs);
+            let anchor = starts.as_ref().map_or(anchor, |_| &TextAnchor::Start);
+            let x = starts
+                .as_ref()
+                .and_then(|starts| starts.first())
+                .unwrap_or(x);
             let x_value = number(*x, precision);
             let y_value = number(*y, precision);
             write_indent(output, content_depth)?;
@@ -1084,10 +1090,15 @@ fn write_node<W: Write>(
             write!(output, ">")?;
             let glyph_precision =
                 compact::local_precision(precision, scale * compact::matrix_scale(*transform));
-            for run in runs {
+            for (index, run) in runs.iter().enumerate() {
                 let positioned = has_glyph_positions(run);
                 let one_list = has_position_list(run);
                 write!(output, "<tspan")?;
+                if let Some(start) = starts.as_ref().and_then(|starts| starts.get(index))
+                    && index > 0
+                {
+                    write!(output, " x=\"{}\"", number(*start, precision))?;
+                }
                 if !preserved && needs_preserved_space(&run.text, positioned && !one_list) {
                     write!(output, " xml:space=\"preserve\"")?;
                 }
@@ -1132,6 +1143,8 @@ fn write_node<W: Write>(
                     .target_advance
                     .filter(|value| value.is_finite() && *value > 0.0)
                     .filter(|_| run.glyph_x_offsets.is_empty())
+                    // What follows a space has a place of its own.
+                    .filter(|_| starts.is_none() || !run.text.trim().is_empty())
                 {
                     write!(
                         output,
@@ -1335,7 +1348,8 @@ struct PageContext<'a> {
 /// A list of font families with quotes around those that CSS cannot read
 /// without, such as `Source Sans 3` or `Helvetica 45 Light`: a word of a bare
 /// name must not start with a digit. One bad name makes a browser pass over
-/// the whole list, the fallback included.
+/// the whole list, the fallback included. The fonts that are as wide as one of
+/// Office's follow it.
 fn quoted_families(list: &str) -> Cow<'_, str> {
     let mut quote = None;
     let names = list
@@ -1352,17 +1366,35 @@ fn quoted_families(list: &str) -> Cow<'_, str> {
         let name = name.trim();
         name.starts_with(['\'', '"']) || name.split_whitespace().all(is_css_identifier)
     };
-    if names.iter().all(|name| is_plain(name)) {
+    let stand_ins = |name: &str| {
+        let name = name.trim().trim_matches(['\'', '"']);
+        STAND_INS
+            .iter()
+            .find(|(office, _)| office.eq_ignore_ascii_case(name))
+            .map_or([].as_slice(), |(_, others)| others)
+    };
+    let is_named = |other: &str| names.iter().any(|name| name.trim() == other);
+    if names
+        .iter()
+        .all(|name| is_plain(name) && stand_ins(name).iter().all(|other| is_named(other)))
+    {
         return Cow::Borrowed(list);
     }
-    let names = names.into_iter().map(|name| {
-        if is_plain(name) {
-            return name.trim().to_owned();
+    let mut written = Vec::with_capacity(names.len() + 1);
+    for name in &names {
+        written.push(if is_plain(name) {
+            Cow::Borrowed(name.trim())
+        } else {
+            let name = name.trim().replace('\\', "\\\\").replace('\'', "\\'");
+            Cow::Owned(format!("'{name}'"))
+        });
+        for other in stand_ins(name) {
+            if !is_named(other) && !written.contains(&Cow::Borrowed(*other)) {
+                written.push(Cow::Borrowed(other));
+            }
         }
-        let name = name.trim().replace('\\', "\\\\").replace('\'', "\\'");
-        format!("'{name}'")
-    });
-    Cow::Owned(names.collect::<Vec<_>>().join(", "))
+    }
+    Cow::Owned(written.join(", "))
 }
 
 /// Whether CSS reads a word as a name.
@@ -1717,6 +1749,46 @@ fn write_stroke_attributes<W: Write>(
 }
 
 /// Whether a run says where each of its characters goes.
+/// Where each run of a text starts, if all of them have a width to keep: where
+/// a program sets a run closer or wider to fill that, it may leave the next one
+/// where the run would have ended without (resvg does).
+fn run_starts(x: f64, anchor: &TextAnchor, runs: &[crate::ir::TextRun]) -> Option<Vec<f64>> {
+    if runs.len() < 2 {
+        return None;
+    }
+    let mut at = 0.0;
+    let mut starts = Vec::with_capacity(runs.len());
+    for run in runs {
+        starts.push(at);
+        // Runs that are read from the right follow each other the other way.
+        let forwards = !run.text.chars().any(
+            |character| matches!(character, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}'),
+        );
+        at += run
+            .target_advance
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .filter(|_| forwards && run.glyph_x_offsets.is_empty())?;
+    }
+    let left = match anchor {
+        TextAnchor::Start => x,
+        TextAnchor::Middle => x - at / 2.0,
+        TextAnchor::End => x - at,
+    };
+    starts.iter_mut().for_each(|start| *start += left);
+    Some(starts)
+}
+
+/// Fonts that set every letter as wide as one of Office's, which computers
+/// without Office may have. Arial, Times New Roman and Courier New need none:
+/// what a program draws for `sans-serif`, `serif` and `monospace` is as wide.
+const STAND_INS: [(&str, &[&str]); 5] = [
+    ("arial narrow", &["'Liberation Sans Narrow'"]),
+    ("calibri", &["Carlito"]),
+    ("calibri light", &["Calibri", "Carlito"]),
+    ("cambria", &["Caladea"]),
+    ("georgia", &["Gelasio"]),
+];
+
 fn has_glyph_positions(run: &crate::ir::TextRun) -> bool {
     !run.glyph_x_offsets.is_empty()
         && run.text.chars().count() == run.glyph_x_offsets.len()
@@ -2156,6 +2228,15 @@ mod tests {
     fn families_that_css_cannot_read_bare_stand_in_quotes() {
         for (list, written) in [
             ("Arial, sans-serif", "Arial, sans-serif"),
+            (
+                "Calibri, Carlito, sans-serif",
+                "Calibri, Carlito, sans-serif",
+            ),
+            (
+                "Calibri Light, sans-serif",
+                "Calibri Light, Calibri, Carlito, sans-serif",
+            ),
+            ("'Cambria', serif", "'Cambria', Caladea, serif"),
             (
                 "ＭＳ 明朝, 'Yu Mincho', serif",
                 "ＭＳ 明朝, 'Yu Mincho', serif",

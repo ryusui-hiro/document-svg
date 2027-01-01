@@ -52,6 +52,13 @@ struct Family {
     east_asian: bool,
     /// An East Asian font that sets kana at their own widths.
     proportional: bool,
+    /// A Latin font with other widths than those that computers draw in the
+    /// place of a font they lack.
+    apart: bool,
+    /// A font with the letters of Arial, all of them as much narrower.
+    like_arial: bool,
+    /// A font whose letters are an eighth narrower or wider than Arial's.
+    far_apart: bool,
 }
 
 impl Family {
@@ -209,6 +216,9 @@ static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
                 faces: [None, None, None, None],
                 east_asian: is_japanese(first) || is_chinese_or_korean(first),
                 proportional: face.others.contains_key(&'と'),
+                apart: false,
+                like_arial: false,
+                far_apart: false,
             });
             fonts.families.len() - 1
         });
@@ -240,6 +250,29 @@ static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
                 face.pairs.clone_from(&pairs);
             }
         }
+    }
+    let usual = ["arial", "timesnewroman", "couriernew"].map(|name| {
+        fonts
+            .names
+            .get(name)
+            .map(|&family| fonts.families[family].face(false, false).letters)
+    });
+    for family in fonts
+        .families
+        .iter_mut()
+        .filter(|family| !family.east_asian)
+    {
+        let letters = family.face(false, false).letters;
+        if let Some(arial) = usual[0] {
+            let total = |letters: &[f64; 95]| letters.iter().sum::<f64>();
+            let scale = total(&arial) / total(&letters).max(1e-6);
+            family.like_arial = are_alike(&arial, &letters.map(|letter| letter * scale));
+            family.far_apart = !(0.89..=1.14).contains(&scale);
+        }
+        family.apart = !usual
+            .iter()
+            .flatten()
+            .any(|usual| are_alike(usual, &letters));
     }
     fonts
 });
@@ -285,6 +318,9 @@ impl HeldFonts {
                         faces: [None, None, None, None],
                         east_asian: face.others.contains_key(&'と')
                             || face.others.contains_key(&'的'),
+                        apart: true,
+                        like_arial: false,
+                        far_apart: false,
                         proportional: face.others.get(&'と').is_some_and(|width| *width < 0.99),
                     };
                     fonts.push((name, family));
@@ -329,6 +365,18 @@ impl Known {
             }
         }
     }
+}
+
+/// Whether two fonts set most letters and digits as wide, so that text in one
+/// is as long in the other.
+fn are_alike(usual: &[f64; 95], other: &[f64; 95]) -> bool {
+    let (mut all, mut differing) = (0.0, 0.0);
+    for character in (b'a'..=b'z').chain(b'0'..=b'9').chain([b' ']) {
+        let place = usize::from(character - b' ');
+        all += usual[place];
+        differing += (usual[place] - other[place]).abs();
+    }
+    differing < 0.02 * all
 }
 
 fn family(plain_name: &str) -> Option<Known> {
@@ -719,7 +767,29 @@ impl FontMetrics {
 
     /// The advance of `character` as a share of the font size.
     pub(crate) fn advance(self, character: char) -> f64 {
-        self.advance_in(character, is_east_asian(character))
+        self.advance_in(
+            character,
+            is_east_asian(character) && !self.keeps_latin(character),
+        )
+    }
+
+    /// Whether a character that fonts of both kinds have stays in the Latin
+    /// font: a Cyrillic letter, or any other one where the Japanese font is
+    /// not known.
+    fn keeps_latin(self, character: char) -> bool {
+        (matches!(character, '\u{400}'..='\u{52f}')
+            || !matches!(self.japanese, Some(Metrics::Known(_))))
+            && self.latin_holds(character)
+    }
+
+    /// Whether the Latin font is known to hold a character.
+    fn latin_holds(self, character: char) -> bool {
+        matches!(self.latin, Some(Metrics::Known(known)) if known.with(|family| {
+            let face = family.face(self.bold, self.italic);
+            !family.east_asian
+                && (face.advance(character).is_some()
+                    || (family.like_arial && face.estimate(character).is_some()))
+        }))
     }
 
     /// The advance of `character` in the East Asian font, or in the Latin one.
@@ -793,6 +863,33 @@ impl FontMetrics {
         self.is_proportional()
             || self.is_held()
             || matches!(self.latin, Some(Metrics::Known(Known::Built(family))) if letters_apart(family))
+    }
+
+    /// Whether `text` should be given the width it has in this font: another
+    /// font would be drawn in its place with other widths, and this one is
+    /// known to hold every character.
+    pub(crate) fn gives_width(self, text: &str) -> bool {
+        text.chars().any(|character| !character.is_whitespace())
+            && (self.is_particular()
+                || (matches!(self.latin, Some(Metrics::Known(Known::Built(family))) if family.apart)
+                    && text.chars().all(|character| self.holds(character))))
+    }
+
+    /// Whether the letters of another font have to be drawn much narrower or
+    /// wider to take the room that they have in this one.
+    pub(crate) fn is_far_apart(self) -> bool {
+        matches!(self.latin, Some(Metrics::Known(Known::Built(family))) if family.far_apart)
+    }
+
+    /// Whether the width of a character is known and not a guess.
+    fn holds(self, character: char) -> bool {
+        if text_advance_factor(character) <= 0.0 {
+            return character != '\t';
+        }
+        let japanese = |known: Known| known.with(|family| family.east_asian);
+        self.latin_holds(character)
+            || (is_cjk(character)
+                && matches!(self.japanese, Some(Metrics::Known(known)) if japanese(known)))
     }
 
     /// How much closer (below 0) or further apart kerning sets two characters

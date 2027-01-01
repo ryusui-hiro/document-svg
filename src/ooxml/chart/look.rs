@@ -102,7 +102,7 @@ impl Font {
     pub fn run(&self, text: String) -> TextRun {
         let metrics = self.metrics();
         let target_advance = metrics
-            .is_particular()
+            .gives_width(&text)
             .then(|| metrics.width(&text) * self.size)
             .filter(|width| *width > 0.0);
         TextRun {

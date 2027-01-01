@@ -1129,13 +1129,13 @@ impl Measure {
     }
 
     /// Whether another font would set the text at another width.
-    pub(super) fn is_particular(&self) -> bool {
-        self.metrics.is_proportional() || self.metrics.is_held() || (self.scale - 1.0).abs() > 1e-6
+    pub(super) fn gives_width(&self, text: &str) -> bool {
+        self.metrics.gives_width(text)
+            || ((self.scale - 1.0).abs() > 1e-6 && text.chars().any(|c| !c.is_whitespace()))
     }
 
-    /// Whether the document holds the font itself.
-    pub(super) fn is_held(&self) -> bool {
-        self.metrics.is_held()
+    pub(super) fn is_far_apart(&self) -> bool {
+        self.metrics.is_far_apart()
     }
 
     pub(super) fn is_spaced(&self) -> bool {
