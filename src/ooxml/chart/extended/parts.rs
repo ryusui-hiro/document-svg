@@ -211,30 +211,26 @@ impl Branch {
     pub fn of(series: &ChartSeries) -> Self {
         let levels = levels(series);
         let mut root = Self::default();
-        let mut before = vec![String::new(); levels];
+        let mut before = Vec::<String>::new();
         for (index, value) in series.values.iter().enumerate() {
             let Some(value) = value.filter(|value| *value > 0.0) else {
                 continue;
             };
             let mut path = Vec::new();
-            for level in 0..levels {
-                let given = series
-                    .categories
-                    .get(index * levels + level)
-                    .cloned()
-                    .flatten()
-                    .filter(|name| !name.trim().is_empty());
-                match given {
+            let names = series.categories.iter().skip(index * levels).take(levels);
+            for (level, given) in names.enumerate() {
+                match given.as_ref().filter(|name| !name.trim().is_empty()) {
                     Some(name) => {
-                        before[level].clone_from(&name);
-                        path.push(name);
+                        before.truncate(level);
+                        before.push(name.clone());
+                        path.push(name.clone());
                     }
                     // An empty cell repeats the one above it, but ends the
                     // names of a point that goes less deep.
-                    None if level + 1 < levels && !before[level].is_empty() => {
-                        path.push(before[level].clone());
-                    }
-                    None => break,
+                    None => match before.get(level) {
+                        Some(name) if level + 1 < levels => path.push(name.clone()),
+                        _ => break,
+                    },
                 }
             }
             if path.is_empty() {
