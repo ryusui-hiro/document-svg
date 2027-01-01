@@ -751,9 +751,7 @@ impl<'a> Wrapper<'a> {
                     '\n' | '\u{b}' => {
                         self.place_word(&mut word);
                         self.place_spaces();
-                        if let Some(size) = self.sizes.last_mut() {
-                            *size = size.max(source.run.font_size);
-                        }
+                        self.grow_line(source.run.font_size);
                         self.broken.push(self.lines.len() - 1);
                         self.new_line();
                         self.hard_start = true;
@@ -761,6 +759,7 @@ impl<'a> Wrapper<'a> {
                     '\t' => {
                         self.place_word(&mut word);
                         self.place_spaces();
+                        self.grow_line(source.run.font_size);
                         self.place_tab();
                     }
                     _ => {
@@ -780,6 +779,10 @@ impl<'a> Wrapper<'a> {
             }
         }
         self.place_word(&mut word);
+        // Spaces at the end of a paragraph count for the height of its line.
+        for space in std::mem::take(&mut self.spaces) {
+            self.grow_line(runs[space.run].run.font_size);
+        }
         self.settle_tab();
         self.finish(first_offset)
     }
@@ -816,10 +819,15 @@ impl<'a> Wrapper<'a> {
         if let Some((_, glyphs)) = self.lines.last_mut().and_then(|line| line.last_mut()) {
             glyphs.push(glyph);
         }
-        if let Some(size) = self.sizes.last_mut() {
-            *size = size.max(self.runs[glyph.run].run.font_size);
-        }
+        self.grow_line(self.runs[glyph.run].run.font_size);
         self.position += glyph.width;
+    }
+
+    /// Makes the line at least as high as text of this size.
+    fn grow_line(&mut self, font_size: f64) {
+        if let Some(size) = self.sizes.last_mut() {
+            *size = size.max(font_size);
+        }
     }
 
     fn place_spaces(&mut self) {
