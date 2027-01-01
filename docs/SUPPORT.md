@@ -53,6 +53,28 @@ XLSX, DXF, GraphML, Excalidraw and SVG files in size steps and records the
 time and peak memory of each conversion, so a reader whose cost grows faster
 than its input shows up as a step that grows faster than the last.
 
+## What pictures and active content may bring along
+
+A picture in a document is copied into the page, so whatever its file holds
+besides the image would travel with it. Every picture is looked at just before
+a page is written, whichever reader made it. Each removal is a warning in the
+report; a picture that needs none is copied byte for byte.
+
+| In the document | In the output |
+|---|---|
+| Data after the end of a PNG, JPEG, GIF or WebP image (more than 16 bytes, unless it is only zeros) | removed; for some phone photographs this is a second picture for HDR screens |
+| BMP, TIFF, JPEG 2000, HEIF and AVIF pictures, and pictures too damaged to tell their parts | copied as they are, without looking for undrawn data |
+| Metadata nobody draws (EXIF, XMP, comments, unknown chunks) of PNG, JPEG, GIF and WebP | kept up to 64 KiB a picture; removed past it, so a photograph may lose large EXIF data |
+| A file that is not the image it is named as | the picture is left out |
+| SVG pictures | scripts, event handlers, `foreignObject`, animations, outside addresses, unsafe CSS and long metadata are removed; a picture that is not well-formed XML is left out |
+| The source kept in a page made from an SVG file | cleaned like an SVG picture; left out if it cannot be read |
+| Macros and ActiveX controls (DOCX, XLSX, PPTX and their macro-enabled variants) | never run, never copied; a warning says the file has them |
+| Scripts and launch actions of a PDF | never run, never copied; a warning says the file has them |
+
+This is not a virus scanner. It does not judge what the removed data was, a
+picture can still hide data in its pixels, and the original file is as it was:
+converting it does not make it safe to open.
+
 ## PDF
 
 | FDF form data (`.fdf`; content sniffing) | Adobe Forms Data Format field dictionaries are parsed with the PDF object grammar after signature normalization. Fully-qualified field names, types, safe values, password masking, choice-option counts and action/attachment counts render as bounded rows. JavaScript, submit/launch actions, file specifications, embedded files and external URLs are omitted or redacted; no form submission or PDF page rendering runs. Limits: 64 MiB input, 500,000 objects, depth 64, 100,000 fields, 2 MiB/value and 32 MiB total values. Source: [Adobe FDF reference](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.2.pdf)

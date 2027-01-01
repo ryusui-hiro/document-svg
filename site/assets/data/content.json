@@ -1597,6 +1597,7 @@
             "title": "What's inside a file is never run",
             "bullets": [
               "Macros, scripts, form submissions and links to outside resources are shown or skipped, never executed.",
+              "Pictures inside a document are copied without the data they hide: anything after the end of the image, large metadata, and scripts in SVG pictures. The report says what was left out. The original file stays as it was, so converting it does not make it safe to open.",
               "A PDF that needs a password to open is refused, not cracked.",
               "A PDF whose only restriction is an owner password (for example \"no printing\") opens the way it does in any viewer. Those restrictions are declarations, not access control, and document-svg does not enforce them. Decide whether that is acceptable before converting such files."
             ]
@@ -3502,6 +3503,7 @@
             "title": "ファイルの中身は実行しない",
             "bullets": [
               "マクロ、スクリプト、フォームの送信、外部へのリンクは、表示するか読み飛ばすだけで、実行しません。",
+              "文書の中の画像は、隠れたデータを除いて写します。画像の終わりより後ろのデータ、大きなメタデータ、SVG 画像の中のスクリプトです。除いたものは報告に書きます。元のファイルは変わらないので、変換しても、元のファイルを開いて安全になるわけではありません。",
               "開くのにパスワードが要るPDFは、変換を断ります。パスワードを破ろうとはしません。",
               "「印刷禁止」などの権限パスワードだけが付いたPDFは、ほかのビューアと同じように開きます。この制限は宣言であってアクセス制御ではなく、document-svg はそれを守らせる仕組みを持っていません。そうしたファイルを変換してよいかは、事前に判断してください。"
             ]
@@ -5407,6 +5409,7 @@
             "title": "文件里的内容不会被执行",
             "bullets": [
               "宏、脚本、表单提交和外部链接只会被显示或跳过，绝不执行。",
+              "文档里的图片在复制时会去掉隐藏的数据：图片结尾之后的数据、很大的元数据，以及 SVG 图片里的脚本。去掉了什么会写在报告里。原文件不会改变，所以转换之后，打开原文件并不会因此变得安全。",
               "需要密码才能打开的 PDF 会被拒绝转换，而不是去破解密码。",
               "只设置了权限密码（例如“禁止打印”）的 PDF，会像其他查看器一样被打开。这些限制只是声明，不是访问控制，document-svg 不会强制执行。是否可以转换这类文件，请事先自行判断。"
             ]

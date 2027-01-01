@@ -61,6 +61,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | Path | What it is for | Start reading at |
 |---|---|---|
 | `src/ir.rs` | `Page`, `Node`, `Paint`, `Stroke` and the rest of the model every reader builds | `pub struct Page` |
+| `src/picture_contents.rs` | What an embedded picture may bring into a page: keeps the part that is drawn and takes out data after the image, large metadata and scripts in SVG pictures, with warnings | `clean` |
 | `src/svg.rs` | `write_page` and `SvgOptions`: the only place SVG text is written | `pub fn write_page` |
 | `src/svg/` | Reading SVG back (`reader.rs`), colours and geometry, for `reverse` and `transform` | `reader.rs` |
 | `src/svgz.rs` | Gzip-compressed `.svgz` in and out | `encoder` |

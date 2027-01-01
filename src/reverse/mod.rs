@@ -49,7 +49,9 @@ use picture_package::{
     points_to_twips, property_content_type_overrides, root_relationships, write_common_properties,
     write_docx, write_pptx, write_pptx_package, write_xlsx,
 };
-pub(crate) use validate::validate_svg_document;
+pub(crate) use validate::{
+    is_inert_text_attribute, validate_css_references, validate_svg_document,
+};
 
 const EMU_PER_POINT: f64 = 12_700.0;
 const FALLBACK_DPI: f64 = 96.0;

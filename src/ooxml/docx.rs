@@ -53,7 +53,10 @@ pub(crate) fn convert(
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
     let package = ZipPackage::open(path, options.max_zip_entry_bytes)?;
-    convert_package(package, options, sink)
+    let active = package.active_content_warnings();
+    let mut warnings = convert_package(package, options, sink)?;
+    warnings.extend(active);
+    Ok(warnings)
 }
 
 pub(crate) fn convert_bytes(
@@ -62,7 +65,10 @@ pub(crate) fn convert_bytes(
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
     let package = ZipPackage::from_bytes(bytes, options.max_zip_entry_bytes)?;
-    convert_package(package, options, sink)
+    let active = package.active_content_warnings();
+    let mut warnings = convert_package(package, options, sink)?;
+    warnings.extend(active);
+    Ok(warnings)
 }
 
 /// What the parts of a document share while they are read.
