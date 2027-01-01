@@ -329,7 +329,9 @@ impl Glyphs {
                 }
                 cursor += glyph.width;
                 index += 1;
-                chance = (index > label).then_some((index, index));
+                if index > label && !self.in_bracket(from, index) {
+                    chance = Some((index, index));
+                }
                 continue;
             }
             if index > from && is_space(self.list[index - 1].character) {
@@ -375,6 +377,16 @@ impl Glyphs {
             index += 1;
         }
         (line(index, LineEnd::Paragraph), index)
+    }
+
+    /// Whether nothing but wide spaces stands between an opening bracket and
+    /// the glyph at `index`: as `（　　）`, they stay on one line.
+    fn in_bracket(&self, from: usize, index: usize) -> bool {
+        self.list[from..index]
+            .iter()
+            .rev()
+            .find(|glyph| glyph.character != '\u{3000}')
+            .is_some_and(|glyph| opens(glyph.character))
     }
 
     /// Whether a line from `from` may end before the glyph at `index`, which
