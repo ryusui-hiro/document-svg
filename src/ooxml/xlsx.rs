@@ -8343,7 +8343,7 @@ impl Sheet {
                         &cell.value,
                         font.metrics(),
                         font.size,
-                        (text_box_width - 6.0 - indent).max(font.size),
+                        (text_box_width - left - right - indent).max(font.size),
                     )
                 } else {
                     vec![shown.to_string()]
