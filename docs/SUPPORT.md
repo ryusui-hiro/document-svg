@@ -241,11 +241,11 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | table row height / vertical merge / cell vertical alignment | `w:trHeight`（`atLeast`は最小、`exact`は固定の高さで、はみ出す文字は切る。上の罫線の太さは最小の高さに加わる）、`w:vMerge`（結合したセルの間に線を引かず、続きのセルの文字は表示しない。結合したブロックの文字が収まらなければ最後の行を伸ばす）、`w:vAlign`（上・中央・下）に対応。ページに収まらない行は、`cantSplit`でなければ行の途中で分けて次のページへ続ける（分けた行の枠は文字のところで終わる）。セルの中の表、斜めの罫線、位置を指定した表（`w:tblpPr`。横に本文が回り込む）にも対応。ヘッダー・フッター内の表は行の高さだけ対応 |
 | table header rows (`w:tblHeader`) | 表の先頭から続く`w:tblHeader`の行（`w:val="0"`/`"false"`は対象外）を、表が自動改ページで続くページごとに先頭へ同じ列幅・罫線・塗り・文字書式で繰り返す。データ行は重複も欠落もせず、繰り返した見出しの下から続く。先頭以外の行に付いた指定と、1ページに収まらない見出し行は繰り返さない（Wordと同じ） |
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
-| PAGE / NUMPAGES / SECTIONPAGES / STYLEREF field | 生成したページ番号と総ページ数を、fieldの書式（`\* roman`など）で入れる。header/footerの`STYLEREF`は、そのページの見出し（`\l`は最後、`\n`は番号）に置き換える。`IF`などほかのfieldはファイルに保存された結果を表示 |
+| PAGE / NUMPAGES / SECTIONPAGES / STYLEREF / IF / DOCPROPERTY field | 生成したページ番号と総ページ数を、fieldの書式（`\* roman`など）で入れる。header/footerの`STYLEREF`は、そのページの見出し（`\l`は最後、`\n`は番号）に置き換え、`IF`と文字列の`DOCPROPERTY`はページごとに計算する。本文の`IF`とほかのfieldはファイルに保存された結果を表示 |
 | hidden paragraph mark | 段落記号が`w:vanish`・`w:specVanish`または変更履歴で削除済み（`w:del`）の段落は、次の段落と続けて1段落に組む |
 | `w:altChunk` | 未対応。省いたことをwarningで報告 |
 | floating image（page/margin/column/paragraph offset、`wp:align`） | 対応。`wrapSquare`・`wrapTight`・`wrapThrough`・`wrapTopAndBottom`は本文を避けさせる（輪郭ではなく外枠で避ける）。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
-| numbering.xml list | multi-level decimal、letter、Roman、丸数字、漢数字、甲乙、壱弐、bullet、lvlText、indentに対応。SymbolとWingdingsのbullet（Wordの既定の`U+F0B7`、Wingdingsの`§`・`Ø`・`ü`など）と`<w:sym>`は、そのfontが描く文字（`•`、`▪`、`➢`、`✓`）に置き換える |
+| numbering.xml list | multi-level decimal、letter、Roman、丸数字、漢数字、甲乙、壱弐、bullet、lvlText、indentに対応。SymbolとWingdingsのbullet（Wordの既定の`U+F0B7`、Wingdingsの`§`・`Ø`・`ü`など）と`<w:sym>`、これらのfontとWebdingsを指定した本文の文字（`F0xx`のcodeも）は、そのfontが描く文字（`•`、`▪`、`➢`、`✓`）に置き換える |
 | DrawingML / VML shape and text box | `wps:wsp`、`wpg:wgp`、`wpc:wpc`を、PPTXの図形と同じ形・塗り・線・影で描き、中の文字は図形のtext rectangleに組む（`wrap="none"`、`anchor`、縦書きを含む）。VMLは`path`・`shapetype`・`line`・`rect`・`oval`などに対応。anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。`behindDoc`のものは本文より先（背面）に、前面のものはページの最後に描く |
 | framed paragraph (`w:framePr`) | frameの`x`/`y`/`w`とpage/margin基準で配置し、`w:wrap`のとおり本文を避けさせる。段落に付くframeがページに収まらなければ次のページへ送る |
 | wrap polygon | 未対応。外枠で避ける |

@@ -348,6 +348,22 @@ fn is_japanese(name: &str) -> bool {
 /// The font that Office shows in place of one that the computer lacks.
 static MISSING: LazyLock<Option<&'static Family>> = LazyLock::new(|| family("calibri"));
 
+/// Word takes a sign that the font of the text lacks from Cambria Math, or a
+/// box to tick, a star and the like from Segoe UI Symbol.
+static SIGNS: LazyLock<[Option<&'static Family>; 2]> =
+    LazyLock::new(|| ["cambriamath", "segoeuisymbol"].map(family));
+
+/// The signs that most fonts of Windows have themselves.
+const COMMON_SIGNS: &str = "‗•‼‾⁄←↑→↓↔↕↨∂∆∏∑−∕∙√∞∟∩∫≈≠≡≤≥⌂⌐⌠⌡■□▪▫▬▲►▼◄◊○●◘◙◦☺☻☼♀♂♠♣♥♦♪♫";
+
+/// The advance of a sign that the font of the text lacks.
+fn borrowed_sign(character: char) -> Option<f64> {
+    if character < '\u{2030}' || COMMON_SIGNS.contains(character) {
+        return None;
+    }
+    (SIGNS.iter().flatten()).find_map(|family| family.face(false, false).advance(character))
+}
+
 /// Whether the widths of a font are known.
 pub(crate) fn is_known(name: &str) -> bool {
     metrics(name).is_some()
@@ -500,6 +516,14 @@ impl FontMetrics {
                 family.face(self.bold, self.italic).estimate(character)
             }
             _ => None,
+        });
+        let known = known.or_else(|| {
+            let latin = match self.latin {
+                Some(Metrics::Known(family)) => !family.east_asian,
+                Some(Metrics::EastAsian) => false,
+                None => true,
+            };
+            borrowed_sign(character).filter(|_| !wide && latin)
         });
         known.unwrap_or_else(|| match character {
             '\u{3041}'..='\u{30fc}' | '\u{ff10}'..='\u{ff5a}' if self.is_proportional() => {

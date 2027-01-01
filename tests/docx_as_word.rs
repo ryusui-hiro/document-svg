@@ -2150,9 +2150,16 @@ fn signs_are_as_wide_as_in_the_font_that_draws_them() {
     // A tick in Wingdings, and the bullet of Symbol.
     let (tick, bullet) = (width("Wingdings", "\u{f0fc}"), width("Symbol", "\u{f0b7}"));
     assert!(close(tick, 7.9) && close(bullet, 4.6), "{tick} {bullet}");
-    // A box to tick is an em wide in a font that lacks it.
-    let (own, other) = (width("Segoe UI Symbol", "☐"), width("Arial", "☐"));
-    assert!(own < other, "{own} {other}");
+    // Word takes a box to tick from Segoe UI Symbol where the font lacks it,
+    // and an arrow of mathematics from Cambria Math.
+    for (font, sign, expected) in [
+        ("Segoe UI Symbol", "☐", 8.6),
+        ("Arial", "☐", 8.6),
+        ("Arial", "⇒", 8.7),
+    ] {
+        let width = width(font, sign);
+        assert!(close(width, expected), "{font} {sign}: {width}");
+    }
 }
 
 #[test]
