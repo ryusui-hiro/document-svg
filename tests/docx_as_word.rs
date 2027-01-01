@@ -1983,6 +1983,23 @@ fn a_justified_line_takes_room_from_dots_and_from_beside_letters() {
 }
 
 #[test]
+fn a_style_says_whether_punctuation_may_stand_past_the_end_of_a_line() {
+    let more = "ん".repeat(10);
+    let second = |overflows: &str, mark: char| {
+        let properties = format!("{overflows}{JUSTIFIED}");
+        let text = format!("{}{mark}{more}", "あ".repeat(30));
+        let not = r#"<w:characterSpacingControl w:val="doNotCompress"/>"#;
+        mincho_lines(15, not, "", &properties, &text).remove(1)
+    };
+    let off = r#"<w:overflowPunct w:val="0"/>"#;
+    assert_eq!(second("", '。'), more);
+    assert_eq!(second(off, '。'), format!("あ。{more}"));
+    // Those of Latin text only where the file asks for it.
+    assert_eq!(second("", ','), format!("あ,{more}"));
+    assert_eq!(second("<w:overflowPunct/>", ','), more);
+}
+
+#[test]
 fn characters_set_closer_by_the_file_leave_a_line_more_to_give() {
     // Characters of 9 points, 299.5 points of room: the 34th is 6.5 over,
     // and the line before it 2.5 short.
@@ -2161,6 +2178,10 @@ fn the_space_around_a_paragraph_stays_where_a_row_splits() {
         position(&pages[1], "two").1
     };
     assert!(close(top(20) - top(16), 4.0), "{} {}", top(20), top(16));
+    // The space after the last paragraph needs room too.
+    let pages = page("", &after(10));
+    assert!(!pages[0].contains(">two<") && pages[1].contains(">two<"));
+    assert!(page("", &after(2))[0].contains(">two<"));
 }
 
 #[test]
@@ -3647,4 +3668,99 @@ fn underlines_have_their_kind_and_colour() {
     // Text that is struck out says so itself, however many lines go through it.
     let (found, _, svg) = lines("<w:dstrike/>");
     assert!(found.is_empty() && svg.contains("line-through"), "{svg}");
+}
+
+#[test]
+fn a_check_box_without_its_data_shows_nothing() {
+    let field = |data: &str| {
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin">{data}</w:fldChar></w:r><w:r><w:instrText> FORMCHECKBOX </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+        )
+    };
+    let data = r#"<w:ffData><w:checkBox><w:sizeAuto/></w:checkBox></w:ffData>"#;
+    let svg = &pages(&format!(
+        "<w:p>{}{}<w:r><w:t>Yes</w:t></w:r></w:p>",
+        field(""),
+        field(data)
+    ))[0];
+    assert_eq!(svg.matches("data-content-kind=\"check-box\"").count(), 1);
+}
+
+#[test]
+fn tabs_behind_a_stop_at_the_right_take_no_room() {
+    // The line is 300 points wide, and the next default stop is at 324.
+    let text = |tabs: usize| {
+        pages(&format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="5960"/></w:tabs></w:pPr><w:r><w:t>Left</w:t></w:r><w:r>{}<w:t>Right</w:t></w:r></w:p>"#,
+            "<w:tab/>".repeat(tabs)
+        ))
+        .remove(0)
+    };
+    let (one, many) = (text(1), text(4));
+    assert_eq!(position(&one, "Right"), position(&many, "Right"), "{many}");
+    assert!(close(position(&one, "Right").0, 348.0), "{one}");
+    // Text that has no room there goes to the same stop of the next line.
+    let long = arial_pages(&format!(
+        r#"<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="5960"/></w:tabs></w:pPr><w:r><w:t>{}</w:t></w:r><w:r>{}<w:t>Right</w:t></w:r></w:p>"#,
+        "m".repeat(34),
+        "<w:tab/>".repeat(3)
+    ), &[])
+    .remove(0);
+    let (right, left) = (position(&long, "Right"), position(&one, "Left"));
+    assert!(right.1 > left.1 + 5.0 && close(right.0, 348.0), "{long}");
+}
+
+#[test]
+fn the_tab_after_a_number_can_stop_before_the_indent() {
+    let numbering = r#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let item = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="{indent}" w:hanging="{indent}"/></w:pPr><w:r><w:t>Item</w:t></w:r></w:p>"#;
+    let start = |indent: &str, flag: &str| {
+        let settings = format!(
+            r#"<w:settings xmlns:w="w"><w:defaultTabStop w:val="720"/><w:compat>{flag}</w:compat></w:settings>"#
+        );
+        let svg = &pages_with(
+            &item.replace("{indent}", indent),
+            "",
+            &[
+                ("word/numbering.xml", numbering.as_bytes()),
+                ("word/settings.xml", settings.as_bytes()),
+            ],
+        )[0];
+        position(svg, "Item").0
+    };
+    let flag = "<w:doNotUseIndentAsNumberingTabStop/>";
+    assert!(close(start("1200", ""), 110.0));
+    assert!(close(start("1200", flag), 86.0));
+    assert!(close(start("480", flag), 74.0));
+}
+
+#[test]
+fn a_wavy_border_is_a_thin_line_up_and_down() {
+    let page = |kind: &str| {
+        pages(&format!(
+            r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="{kind}" w:sz="48" w:space="1" w:color="FF0000"/></w:pBdr></w:pPr><w:r><w:t>Above</w:t></w:r></w:p>{}"#,
+            paragraph("Below")
+        ))
+        .remove(0)
+    };
+    let (wave, double) = (page("wave"), page("doubleWave"));
+    let line = |svg: &str| {
+        let path = svg
+            .split("<path ")
+            .find(|path| path.contains("#FF0000"))
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            attribute(&format!(" {path}"), "stroke-width").unwrap(),
+            "0.5"
+        );
+        attribute(&format!(" {path}"), "d").unwrap()
+    };
+    assert_eq!(line(&wave).matches('M').count(), 1, "{wave}");
+    assert!(line(&wave).len() > 400, "{wave}");
+    assert_eq!(line(&double).matches('M').count(), 2, "{double}");
+    // It is as high whatever its size says.
+    let plain = pages(&(paragraph("Above") + &paragraph("Below"))).remove(0);
+    let room = position(&wave, "Below").1 - position(&plain, "Below").1;
+    assert!((3.0..6.0).contains(&room), "{room}");
 }

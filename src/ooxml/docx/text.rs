@@ -7,7 +7,7 @@ use super::model::{
     Object, PAGE_BREAK, RULE_WIDTH,
 };
 use super::run::{Measure, Ruby, RubyAlign, Run, is_shared_symbol};
-use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
+use super::styles::{HangingStop, Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
 use crate::ooxml::font_metrics::is_cjk;
@@ -88,12 +88,15 @@ pub(super) struct LineRoom<'a> {
     pub(super) margin: f64,
     /// The tab stops, the one of a hanging indent and the default step.
     /// `None` counts a tab as the width of a space.
-    pub(super) tabs: Option<(&'a [TabStop], Option<f64>, f64)>,
+    pub(super) tabs: Option<(&'a [TabStop], Option<HangingStop>, f64)>,
     /// A full stop or a comma may stand past the end of the line. Word lets
     /// it in justified text, and up to Word 2010 in any that doesn't set its
     /// punctuation closer; elsewhere the character before goes with it to the
     /// next line.
     pub(super) hangs: bool,
+    /// So may those of Latin text, which Word lets only where a paragraph or
+    /// its style asks for it.
+    pub(super) hangs_latin: bool,
     /// The spaces of a justified line may shrink to take one more word.
     pub(super) narrows: bool,
     /// Its full-width punctuation may, to take one more character.
@@ -111,6 +114,7 @@ impl LineRoom<'_> {
             margin: width,
             tabs: None,
             hangs: false,
+            hangs_latin: false,
             narrows: false,
             squeezes: false,
             passes: false,
@@ -374,7 +378,8 @@ impl Glyphs {
             if cursor + seam + glyph.width + self.edge(index) > limit + slack
                 && index > from
                 && !(room.hangs
-                    && hangs(glyph.character)
+                    && (hangs(glyph.character)
+                        || (room.hangs_latin && matches!(glyph.character, ',' | '.')))
                     && (cursor <= limit
                         || (room.squeezes
                             && self.squeezed(from, index - 1, cursor - limit, f64::INFINITY))))
@@ -579,24 +584,26 @@ impl Glyphs {
     /// How wide the tab at `index` is, and, where it leads to a stop that
     /// the text ends at, that stop from the start of the line.
     fn tab(&self, index: usize, cursor: f64, room: &LineRoom<'_>) -> (f64, Option<f64>) {
-        let following = || -> f64 {
-            let count = self.list[index + 1..]
+        // `tabs` more that follow at once have no room of their own.
+        let following = |tabs: usize| -> f64 {
+            let count = self.list[index + 1 + tabs..]
                 .iter()
                 .take_while(|glyph| !is_tab(glyph.character) && break_of(glyph.character).is_none())
                 .count();
-            let mut end = index + 1 + count;
+            let mut end = index + 1 + tabs + count;
             // Spaces at the end of a line stand past the stop.
             if !self
                 .list
                 .get(end)
                 .is_some_and(|glyph| is_tab(glyph.character))
             {
-                while end > index + 1 && is_space(self.list[end - 1].character) {
+                while end > index + 1 + tabs && is_space(self.list[end - 1].character) {
                     end -= 1;
                 }
             }
-            self.width(index + 1..end)
+            self.width(index + 1 + tabs..end)
         };
+        let mut more = 0;
         let (stop, kind) = match self.list[index].character {
             CENTER_TAB => (room.width / 2.0, TabKind::Center),
             RIGHT_TAB => (room.width, TabKind::Right),
@@ -619,15 +626,30 @@ impl Glyphs {
                         .any(|own| own.kind == kind && own.position == stop)
                 {
                     let stop = stop - room.start;
-                    return (stop - cursor, Some(stop + following()));
+                    return (stop - cursor, Some(stop + following(0)));
+                }
+                // Behind the last stop, a tab that would lead past the margin
+                // leaves the text where the stop before it has it end.
+                if kind == TabKind::Right {
+                    let (next, _, _) =
+                        next_tab_stop(stop, (0.0, room.margin), stops, hanging, step);
+                    if next > room.margin + 0.01 {
+                        more = self.list[index + 1..]
+                            .iter()
+                            .take_while(|glyph| is_tab(glyph.character))
+                            .count();
+                    }
                 }
                 (stop - room.start, kind)
             }
         };
         let text = match kind {
             TabKind::Left | TabKind::Clear => 0.0,
-            TabKind::Center => following() / 2.0,
-            TabKind::Right | TabKind::Decimal => following(),
+            TabKind::Center => following(0) / 2.0,
+            // Text that has no room before the stop takes the last of them to
+            // the next line.
+            TabKind::Right if following(more) > stop - room.start - cursor => following(0),
+            TabKind::Right | TabKind::Decimal => following(more),
         };
         let held = matches!(kind, TabKind::Right | TabKind::Center | TabKind::Decimal);
         (
@@ -1040,24 +1062,33 @@ fn next_tab_stop(
     cursor: f64,
     (origin, margin): (f64, f64),
     stops: &[TabStop],
-    hanging: Option<f64>,
+    hanging: Option<HangingStop>,
     default_tab: f64,
 ) -> (f64, TabKind, TabLeader) {
     const EPSILON: f64 = 0.1;
+    let step = default_tab.max(1.0);
     let custom = stops.iter().filter(|stop| stop.kind != TabKind::Clear);
     let mut best = custom
         .clone()
         .map(|stop| (origin + stop.position, stop.kind, stop.leader))
         .filter(|(position, _, _)| *position > cursor + EPSILON)
         .min_by(|left, right| left.0.total_cmp(&right.0));
-    if let Some(hanging) = hanging
+    if let Some(HangingStop {
+        position: hanging,
+        after_steps,
+    }) = hanging
         && hanging > cursor + EPSILON
         && best.as_ref().is_none_or(|(position, kind, _)| {
             // A right stop in the same place leaves no room for the text.
             hanging < *position || (*kind == TabKind::Right && hanging < position + EPSILON)
         })
     {
-        best = Some((hanging, TabKind::Left, TabLeader::None));
+        let next = if after_steps && best.is_none() {
+            origin + (((cursor - origin + EPSILON) / step).floor() + 1.0) * step
+        } else {
+            hanging
+        };
+        best = Some((hanging.min(next), TabKind::Left, TabLeader::None));
     }
     if let Some((stop, kind, leader)) = best {
         let stop = if kind == TabKind::Right {
@@ -1070,7 +1101,6 @@ fn next_tab_stop(
     let last_custom = custom
         .map(|stop| origin + stop.position)
         .fold(cursor, f64::max);
-    let step = default_tab.max(1.0);
     let steps = ((last_custom - origin) / step + EPSILON / step).floor() + 1.0;
     (origin + steps * step, TabKind::Left, TabLeader::None)
 }
@@ -1105,7 +1135,7 @@ pub(super) struct LinePlace<'a> {
     /// The right margin.
     pub(super) margin: f64,
     pub(super) stops: &'a [TabStop],
-    pub(super) hanging: Option<f64>,
+    pub(super) hanging: Option<HangingStop>,
     pub(super) default_tab: f64,
 }
 
@@ -1175,7 +1205,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             leader: None,
         });
     }
-    while let Some((tab, piece)) = pieces.next() {
+    while let Some((tab, mut piece)) = pieces.next() {
         let (stop, kind, leader) = match tab {
             CENTER_TAB => (
                 (place.span.0 + place.span.1) / 2.0,
@@ -1191,6 +1221,22 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
                 place.default_tab,
             ),
         };
+        // Tabs that would lead past the margin from there have no room.
+        while kind == TabKind::Right
+            && piece.is_empty()
+            && pieces.peek().is_some()
+            && !matches!(tab, CENTER_TAB | RIGHT_TAB)
+            && next_tab_stop(
+                stop,
+                (place.origin, place.margin),
+                place.stops,
+                place.hanging,
+                place.default_tab,
+            )
+            .0 > place.margin + 0.01
+        {
+            piece = pieces.next().map(|(_, piece)| piece).unwrap_or_default();
+        }
         let (before, after) = box_edges(&piece);
         // Spaces at the end of the line stand past the stop, and at a stop on
         // the right those before the next tab too.
@@ -1700,17 +1746,20 @@ pub(super) fn line_room<'a>(
     } else {
         0.0
     };
+    let hangs = style.overflows != Some(false)
+        && (style.justified.is_some()
+            || (settings.compatibility_mode < 15 && !settings.compressed_punctuation));
     LineRoom {
         width: (width - indent).max(6.0),
         start: left + indent,
         margin: left + width + style.right_indent.unwrap_or(0.0),
         tabs: (!style.right_to_left()).then_some((
             style.tabs.as_slice(),
-            (indent < 0.0).then_some(left),
+            (indent < 0.0).then(|| settings.hanging_stop(style, left)),
             settings.default_tab,
         )),
-        hangs: style.justified.is_some()
-            || (settings.compatibility_mode < 15 && !settings.compressed_punctuation),
+        hangs,
+        hangs_latin: hangs && style.overflows == Some(true),
         squeezes: settings.squeezes_punctuation(style.justified),
         passes: settings.compatibility_mode < 15,
         narrows: (settings.compatibility_mode >= 15

@@ -1233,10 +1233,13 @@ fn text_in_a_font_that_is_missing_keeps_its_width_and_its_kind() {
             run("Arial", "and more")
         ),
     ));
-    let first = attribute(element(&svg, "Price list"), "textLength").unwrap();
-    let second = attribute(element(&svg, "and more"), "x").unwrap();
-    let number = |value: String| value.parse::<f64>().unwrap();
-    assert!(close(number(first) + 100.0, number(second)), "{svg}");
+    let span = |text: &str| {
+        let end = svg.find(&format!(">{text}</tspan>")).unwrap();
+        &svg[svg[..end].rfind("<tspan").unwrap()..end]
+    };
+    let number = |span: &str, name| -> f64 { attribute(span, name).unwrap().parse().unwrap() };
+    let first = number(span("Price list"), "textLength");
+    assert!(close(first + 100.0, number(span("and more"), "x")), "{svg}");
     // Arial is not followed by a font with serifs.
     assert!(
         svg.contains("Arial, &apos;Liberation Sans&apos;, ＭＳ 明朝"),

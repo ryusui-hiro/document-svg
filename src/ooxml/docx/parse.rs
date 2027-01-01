@@ -533,6 +533,11 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             return;
         }
+        if name == "checkBox"
+            && let Some(field) = story.fields.open.last_mut()
+        {
+            field.boxed = true;
+        }
         match parent {
             "checkBox" => {
                 if let Some(field) = story.fields.open.last_mut() {
@@ -1003,7 +1008,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                     return;
                 }
                 if field.is_check_box() {
-                    if !fields.hides_text() {
+                    // Without the data of a box, Word shows nothing.
+                    if field.boxed && !fields.hides_text() {
                         self.push_check_box(&field, story);
                     }
                     return;
@@ -1906,6 +1912,8 @@ struct ComplexField {
     style: Option<StyleField>,
     separated: bool,
     page: bool,
+    /// Whether it has the data of a check box.
+    boxed: bool,
     /// The size of a `FORMCHECKBOX`, unless it is that of the text, and
     /// whether it is ticked.
     check_size: Option<f64>,

@@ -59,6 +59,12 @@ impl Place<'_> {
         (self.width - self.margins[1] - self.margins[3]).max(6.0)
     }
 
+    /// How much room the first piece of `text` takes in the cell, over a line
+    /// that stands under the row.
+    fn first_part(&self, text: &Buffer, line: f64) -> f64 {
+        text.first_room(self.margins[2] + line) + self.padding() + line
+    }
+
     fn padding(&self) -> f64 {
         self.margins[0] + self.margins[2]
     }
@@ -113,7 +119,7 @@ impl Row<'_> {
                 !cell.turned()
                     && (cell.rows == 0
                         || cell.text.is_empty()
-                        || cell.text.first_height() + cell.padding() + self.line_under() <= room)
+                        || cell.first_part(&cell.text, self.line_under()) <= room)
             })
     }
 
@@ -125,7 +131,7 @@ impl Row<'_> {
         splits.then(|| {
             texts
                 .filter(|(cell, text)| cell.rows > 0 && !text.is_empty())
-                .map(|(cell, text)| text.first_height() + cell.padding() + self.line_under())
+                .map(|(cell, text)| cell.first_part(text, self.line_under()))
                 .fold(self.least_height(), f64::max)
         })
     }
@@ -458,7 +464,7 @@ impl Layout<'_> {
                     && place.cells.iter().zip(&texts).all(|(cell, text)| {
                         text.is_empty()
                             || cell.rows == 0
-                            || text.first_height() + cell.padding() + line <= room
+                            || cell.first_part(text, line) <= room
                     });
                 if fits {
                     let mut above = Vec::with_capacity(texts.len());
@@ -1358,7 +1364,7 @@ fn kept_height(rows: &[Row<'_>]) -> f64 {
                 .cells
                 .iter()
                 .filter(|place| place.rows > 0 && !place.text.is_empty())
-                .map(|place| place.text.first_height() + place.padding())
+                .map(|place| place.first_part(&place.text, 0.0))
                 .fold(row.least_height(), f64::max)
                 .min(row.height);
         }

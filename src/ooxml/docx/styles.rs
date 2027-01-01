@@ -104,6 +104,9 @@ pub(super) struct ParagraphStyle {
     /// apart from Latin letters, and from digits.
     pub(super) apart_from_letters: Option<bool>,
     pub(super) apart_from_digits: Option<bool>,
+    /// `<w:overflowPunct>`: whether a full stop or a comma may stand past the
+    /// end of a line.
+    pub(super) overflows: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,6 +288,14 @@ pub(super) struct TabStop {
     pub(super) leader: TabLeader,
 }
 
+/// The tab stop that a hanging indent gives the first line.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HangingStop {
+    pub(super) position: f64,
+    /// The default stops before it hold too.
+    pub(super) after_steps: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TabKind {
     Left,
@@ -387,6 +398,7 @@ impl ParagraphStyle {
         inherit!(contextual_spacing);
         inherit!(stands);
         inherit!(apart_from_letters);
+        inherit!(overflows);
         inherit!(apart_from_digits);
         self.borders.merge(&other.borders);
         // An indent in characters and one in points replace each other.
@@ -1832,6 +1844,7 @@ pub(super) fn apply_style_property(
                 _ => Stands::Baseline,
             });
         }
+        "overflowPunct" => style.overflows = Some(toggle_value(start)),
         "autoSpaceDE" => style.apart_from_letters = Some(toggle_value(start)),
         "autoSpaceDN" => style.apart_from_digits = Some(toggle_value(start)),
         "snapToGrid" if stack.last().is_some_and(|item| item == "pPr") => {
