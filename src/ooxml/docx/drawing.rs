@@ -483,7 +483,17 @@ fn anchor(frame: &Element) -> Anchor {
             };
         }
     }
-    let distance = |name: &str| frame.number(name).unwrap_or(0.0).max(0.0) / EMU_PER_POINT;
+    // What a line or a shadow adds to the object keeps the text away too,
+    // unless the text follows the shape.
+    let effects = ["wrapTopAndBottom", "wrapSquare"]
+        .iter()
+        .any(|name| frame.child(name).is_some())
+        .then(|| frame.child("effectExtent"))
+        .flatten();
+    let distance = |name: &str, side: &str| {
+        let more = effects.and_then(|extent| extent.number(side));
+        (frame.number(name).unwrap_or(0.0).max(0.0) + more.unwrap_or(0.0).max(0.0)) / EMU_PER_POINT
+    };
     Anchor {
         horizontal,
         vertical,
@@ -500,10 +510,10 @@ fn anchor(frame: &Element) -> Anchor {
             Wrap::None
         },
         distance: [
-            distance("distT"),
-            distance("distL"),
-            distance("distB"),
-            distance("distR"),
+            distance("distT", "t"),
+            distance("distL", "l"),
+            distance("distB", "b"),
+            distance("distR", "r"),
         ],
     }
 }

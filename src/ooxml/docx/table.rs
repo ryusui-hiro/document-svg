@@ -281,7 +281,7 @@ impl Layout<'_> {
 
     /// From Word 2013 on, the line at the left edge of a table stands inside
     /// of the margin: half of it moves the table to the right.
-    fn line_shift(&self, table: &Table) -> f64 {
+    pub(super) fn line_shift(&self, table: &Table) -> f64 {
         if self.settings.compatibility_mode < 15 {
             return 0.0;
         }

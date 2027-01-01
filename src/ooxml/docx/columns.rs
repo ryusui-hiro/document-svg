@@ -79,7 +79,10 @@ impl Layout<'_> {
         };
         let given = match table.width {
             Some(TableWidth::Points(width)) if width > 0.0 => Some((width - gaps).max(1.0)),
-            Some(TableWidth::Share(share)) if share > 0.0 => Some((share * room - gaps).max(1.0)),
+            Some(TableWidth::Share(share)) if share > 0.0 => {
+                let room = room - self.line_shift(table) * 2.0;
+                Some((share * room - gaps).max(1.0))
+            }
             _ => None,
         };
         let room = (room - table.indent.unwrap_or(0.0) - gaps).max(1.0);
