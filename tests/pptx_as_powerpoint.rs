@@ -1093,3 +1093,126 @@ fn lines_turn_and_end_as_their_shape_or_its_style_says() {
     let round = line(r#" cap="rnd""#, dots);
     assert!(round.contains("stroke-dasharray=\"0.01 11.99\""), "{round}");
 }
+
+#[test]
+fn a_shape_turned_in_depth_is_drawn_as_its_camera_sees_it() {
+    let camera = |name: &str| {
+        format!(
+            r#"<a:scene3d><a:camera prst="{name}"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>"#
+        )
+    };
+    // The transforms of the outline and of the text.
+    let drawn = |of_shape: &str, of_text: &str| {
+        let svg = slide(&shape(
+            [100.0, 100.0, 200.0, 100.0],
+            &format!(
+                r#"<a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="112233"/></a:solidFill>{of_shape}"#
+            ),
+            &format!(
+                r#"<a:bodyPr>{of_text}</a:bodyPr><a:p>{}</a:p>"#,
+                run(18, "Aij")
+            ),
+        ));
+        ["fill=\"#112233\"", ">Aij<"].map(|mark| {
+            let at = svg.rfind(mark).unwrap();
+            let element = svg[..at].rfind('\n').unwrap();
+            let element = &svg[element..at];
+            attribute(element, "transform").unwrap_or_default()
+        })
+    };
+    let flat = drawn("", "");
+    assert_eq!(flat, ["", ""]);
+    let right = camera("isometricRightUp");
+    let [outline, text] = drawn(&right, "");
+    assert!(outline.starts_with("matrix(.7071"), "{outline}");
+    assert_eq!(outline, text);
+    // A camera for the text alone leaves the shape as it is, and one for the
+    // shape counts for both.
+    let alone = drawn("", &right);
+    assert_eq!(alone, [String::new(), text]);
+    assert_eq!(drawn(&camera("perspectiveFront"), &right), flat);
+    assert_ne!(
+        drawn(&camera("isometricTopUp"), ""),
+        [outline.clone(), outline]
+    );
+}
+
+#[test]
+fn a_placeholder_takes_the_picture_and_the_shadow_of_its_layout() {
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let relationships = |entries: &[(&str, &str, &str)]| {
+        let entries = entries.iter().map(|(id, kind, target)| {
+            format!(r#"<Relationship Id="{id}" Type="{office}/{kind}" Target="{target}"/>"#)
+        });
+        format!(
+            "<Relationships>{}</Relationships>",
+            entries.collect::<String>()
+        )
+    };
+    let presentation = r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#;
+    let slot = |properties: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slot"/><p:nvPr><p:ph type="body" idx="10"/></p:nvPr></p:nvSpPr><p:spPr>{properties}</p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>text</a:t></a:r></a:p></p:txBody></p:sp>"#
+        )
+    };
+    let drawn = |of_layout: &str, of_slide: &str| {
+        let place = r#"<a:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="1270000"/></a:xfrm>"#;
+        let page = |name: &str, shapes: &str| {
+            format!(
+                r#"<p:{name} xmlns:p="p" xmlns:a="a" xmlns:r="{office}"><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:{name}>"#
+            )
+        };
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(4, 4)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let of_presentation = relationships(&[("rId1", "slide", "slides/slide1.xml")]);
+        let slide = page("sld", &slot(of_slide));
+        let layout = page("sldLayout", &slot(&format!("{place}{of_layout}")));
+        let to_layout =
+            relationships(&[("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")]);
+        let to_picture = relationships(&[("rId7", "image", "../media/layout.png")]);
+        converted(&[
+            ("ppt/presentation.xml", presentation.as_bytes()),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                of_presentation.as_bytes(),
+            ),
+            ("ppt/slides/slide1.xml", slide.as_bytes()),
+            ("ppt/slides/_rels/slide1.xml.rels", to_layout.as_bytes()),
+            ("ppt/slideLayouts/slideLayout1.xml", layout.as_bytes()),
+            (
+                "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+                to_picture.as_bytes(),
+            ),
+            ("ppt/media/layout.png", png.get_ref()),
+        ])
+    };
+    let picture = |mode: &str| {
+        format!(
+            r#"<a:prstGeom prst="rect"/><a:blipFill><a:blip r:embed="rId7"/>{mode}</a:blipFill><a:effectLst><a:outerShdw blurRad="50800" dist="50800"><a:srgbClr val="0A0B0C"/></a:outerShdw></a:effectLst>"#
+        )
+    };
+    let stretched = drawn(&picture("<a:stretch><a:fillRect/></a:stretch>"), "");
+    assert!(stretched.contains("<image "), "{stretched}");
+    assert!(stretched.contains("#0A0B0C"), "{stretched}");
+    assert!(!stretched.contains("<pattern "), "{stretched}");
+    // A picture that is neither stretched nor tiled is tiled.
+    assert!(drawn(&picture(""), "").contains("<pattern "));
+    // What the slide says itself counts.
+    let own = drawn(
+        &picture("<a:stretch/>"),
+        r#"<a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill><a:effectLst/>"#,
+    );
+    assert!(own.contains("#ABCDEF") && !own.contains("<image "), "{own}");
+    assert!(!own.contains("#0A0B0C"), "{own}");
+    // One that has no shape anywhere has no fill either.
+    let shapeless = drawn(
+        "",
+        r#"<a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill>"#,
+    );
+    assert!(
+        shapeless.contains(">text<") && !shapeless.contains("#ABCDEF"),
+        "{shapeless}"
+    );
+}

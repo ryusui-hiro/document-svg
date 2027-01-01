@@ -377,3 +377,33 @@ fn damaged_metafiles_neither_stop_the_program_nor_break_the_picture() {
         }
     }
 }
+
+#[test]
+fn a_pen_is_as_thin_as_it_says_and_one_without_a_width_a_pixel() {
+    let width = |pen: Vec<u8>| {
+        let svg = drawn(
+            "pen.emf",
+            &emf(&[
+                pen,
+                record(SELECT, &words(&[1])),
+                // Ten units to a dot.
+                record(17, &words(&[8])),
+                record(9, &words(&[1000, 1000])),
+                record(11, &words(&[100, 100])),
+                rectangle([100, 200, 500, 600]),
+            ]),
+        );
+        let (_, rest) = svg.split_once("stroke-width=\"").unwrap();
+        rest.split('"').next().unwrap().parse::<f64>().unwrap()
+    };
+    // CreatePen: its id, its style, its width and its colour.
+    let pen = |width: i32| record(38, &words(&[1, 0, width, 0, RED]));
+    assert_eq!(width(pen(20)), 2.0);
+    assert_eq!(width(pen(5)), 0.5);
+    // A printer's dot is the least.
+    assert_eq!(width(pen(1)), 0.2);
+    assert_eq!(width(pen(0)), 1.0);
+    // A cosmetic pen of ExtCreatePen is a pixel wide whatever it says.
+    let cosmetic = record(95, &words(&[1, 0, 0, 0, 0, 0, 1, 0, RED, 0, 0]));
+    assert_eq!(width(cosmetic), 1.0);
+}

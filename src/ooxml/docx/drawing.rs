@@ -538,8 +538,13 @@ fn is_plain(picture: &Element) -> bool {
     });
     let viewed = shape
         .child("scene3d")
-        .and_then(|scene| scene.child("camera")?.child("rot"))
-        .is_some();
+        .and_then(|scene| scene.child("camera"))
+        .is_some_and(|camera| {
+            camera.child("rot").is_some()
+                || camera
+                    .attribute("prst")
+                    .is_some_and(|preset| preset != "orthographicFront")
+        });
     let outlined = shape.child("ln").is_some_and(|line| {
         line.children
             .iter()

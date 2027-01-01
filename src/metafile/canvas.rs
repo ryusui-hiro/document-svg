@@ -40,6 +40,9 @@ impl Default for Pen {
     }
 }
 
+/// The thinnest line that Office prints, in pixels of the picture.
+const THINNEST: f64 = 0.2;
+
 impl Pen {
     pub fn none() -> Self {
         Self {
@@ -526,7 +529,13 @@ impl Canvas {
         if outlined {
             let scale = self.scale();
             let pen = &self.context.pen;
-            let width = (pen.width * scale).max(1.0);
+            // A pen without a width is a pixel wide at any size. Another is as
+            // thin as it says; a printer's dot is the least.
+            let width = if pen.width > 0.0 {
+                (pen.width * scale).max(THINNEST)
+            } else {
+                1.0
+            };
             let _ = write!(
                 self.body,
                 r#" stroke="{}" stroke-width="{}" stroke-linecap="{}" stroke-linejoin="{}""#,

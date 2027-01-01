@@ -22,8 +22,8 @@ use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill};
 use crate::ooxml::xlsx_color::{DEFAULT_PALETTE, Palette, pattern_color};
 use crate::ooxml::xlsx_comments::{CommentPaper, comment_pages, parse_comments};
 use crate::ooxml::xlsx_drawing::{
-    CellImage, DrawingContent, DrawingContext, DrawingObject, LoadedPicture, PictureCache,
-    embedded_objects, parse_cell_images, parse_drawing, render_object,
+    CellImage, DrawingContent, DrawingContext, DrawingObject, EmbeddedObjects, LoadedPicture,
+    PictureCache, legacy_objects, parse_cell_images, parse_drawing, render_object,
 };
 use crate::ooxml::xlsx_icons::{icon_count, icon_nodes};
 use crate::ooxml::xlsx_number::{
@@ -495,11 +495,49 @@ fn convert_package<R: Read + Seek>(
             drawings.push((drawing_part, drawing_xml, drawing_relationships));
         }
         let holds = |name: &[u8]| xml.windows(name.len()).any(|window| window == name);
-        if holds(b"oleObject") || holds(b"control ") {
-            let (pictures, warnings) = embedded_objects(&xml, options.max_xml_events)?;
-            sheet.warnings.extend(warnings);
-            if let Some(pictures) = pictures {
-                drawings.push((sheet_part.clone(), pictures, relationships.clone()));
+        let legacy_part = relationships
+            .ids_of_type("/vmlDrawing")
+            .find(|(id, _)| *id != sheet.header_footer.picture_relationship)
+            .and_then(|(id, _)| relationships.target(id, &sheet_part));
+        if legacy_part.is_some() || holds(b"oleObject") || holds(b"control ") {
+            let legacy = match &legacy_part {
+                Some(part) => package
+                    .read_optional(part)?
+                    .map(|vml| legacy_objects(&vml, options.max_xml_events))
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            let objects = EmbeddedObjects::read(&xml, legacy, options.max_xml_events)?;
+            let ranges = objects.choices().map(str::to_owned).collect::<Vec<_>>();
+            let cells = load_reference_cells(
+                &ranges,
+                Some(&sheet),
+                &workbook,
+                &workbook_relationships,
+                workbook_part,
+                &mut package,
+                &shared_strings,
+                &styles,
+                options.max_xml_events,
+            )?;
+            let texts = ranges
+                .into_iter()
+                .filter_map(|range| {
+                    let texts = read_reference(&cells, &range, Some(&sheet), false)?
+                        .iter()
+                        .map(|cell| cell.text.to_string())
+                        .collect();
+                    Some((range, texts))
+                })
+                .collect();
+            let shown = objects.drawings(&texts);
+            sheet.warnings.extend(shown.warnings);
+            if let Some(drawing) = shown.of_sheet {
+                drawings.push((sheet_part.clone(), drawing, relationships.clone()));
+            }
+            if let (Some(drawing), Some(part)) = (shown.of_legacy, legacy_part) {
+                let relationships = package.relationships(&part, options.max_xml_events)?;
+                drawings.push((part, drawing, relationships));
             }
         }
         for (drawing_part, drawing_xml, drawing_relationships) in drawings {

@@ -157,7 +157,8 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | OLE embedded object | 保存済みpreviewを保持。preview欠落時はframe placeholderを描画し、activation不可を警告 |
 | SmartArt再layout | cached diagramDrawingがない場合は未対応 |
 | reflection / soft edge / compound line | `a:reflection`は本体の下辺で折り返したcopyとalpha maskで描く（`blurRad`と傾きは無視し、文字は写さない）。`a:softEdge`はerodeとblurのfilter。`a:ln`の`cmpd`（`dbl`、`thickThin`、`thinThick`、`tri`）は線を分けて描く |
-| inner shadow、3D | 未対応 |
+| 3-D回転（`a:scene3d`の`a:camera`） | 等角投影などのpreset cameraと`a:rot`の向きから見た形に、図形・画像・文字をaffine変換して描く（Word、Excelの図形と画像も同じ）。`perspective…`のcameraは遠近感なしで描いてwarning |
+| inner shadow、3-Dの厚みと材質 | 未対応 |
 
 ## XLSX
 
@@ -172,7 +173,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応。日本語版Excelが書式文字列なしで保存する組み込み27–36・50–58（`2023年3月15日`、`R5.3.15`、`令和5年3月15日`、`12時00分`など）、和暦の`g`/`gg`/`ggg`/`e`/`ee`、曜日の`aaa`/`aaaa`、`[DBNum1]`〜`[DBNum3]`の漢数字と全角数字、`@"様"`のような文字列用の書式、`[<=999]000;[<=9999]000-00;000-0000`のような条件、数字の間に文字を挟む書式（`000-0000`）、`[mm]:ss`、`G/標準`（`G/標準"個"`のような文字付きも）に対応。標準フォントが日本語（または`charset` 128）のブックでは、番号だけの5–8・14・22・37–40も日本語版の形（`¥1,200`、`2018/8/24`、赤の`-1,234`）で表示する。中国語・韓国語版の同じ番号も日本語版の形で表示する（漢数字の`[DBNum1]`は算用数字のまま）。sectionの`[Red]`等の色名と`[Color1]`–`[Color56]`で値を着色（組み込み38/40を含む）。四捨五入はExcelと同じく15桁で0から遠い方へ。列幅に収まらない数値は、標準書式なら小数を減らし、入らなければ指数表記、それ以外の書式は`####`にし、元の値を`aria-label`に残してwarningでセルを挙げる |
 | rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、色rgb、サイズ、フォント名）をrunごとに描画（折り返し・回転を含む。縦積みは除く）。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
 | table style（`xl/tables/*.xml`の`tableStyleInfo`） | 標準の60種（`TableStyleLight/Medium/Dark`）と`styles.xml`の`tableStyles`に対応。見出し・集計行・縞・先頭/最終列の塗り、文字色、太字、罫線を、セル自身の書式がないところに描く。pivot tableのstyleは未対応 |
-| embedded object / form control | `oleObject`の`objectPr`が指す画像をanchorの位置に描く。画像のないobjectとform controlはwarningで報告（`print="0"`は対象外） |
+| embedded object / form control | `oleObject`の`objectPr`が指す画像をanchorの位置に描く。画像の切り抜き・塗り・線はVMLの`imagedata`と`shape`から読み、Excel 2007以前のfileのようにVMLだけにあるobjectとgroupの中のものも描く。form control（`Checkbox`、`Radio`、`List`、`Drop`、`Button`、`Label`、`GBox`、`Scroll`、`Spin`）は、VMLの文字・書式・`Checked`・`Sel`と`FmlaRange`のcellの値から、Excelの印刷に近い形を組み立てて描く。`print="0"`／`PrintObject`がFalseのものは描かない。画像のないobjectと、ほかの種類のcontrolはwarningで報告 |
 | cell text clipping | 対応 |
 | underline / strikethrough | セルのfontと`<r><rPr>`の`u`（`none`以外の線種はすべて1本の下線）と`strike`を、SVGの`text-decoration`として出す |
 | wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外） |

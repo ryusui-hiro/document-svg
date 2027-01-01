@@ -32,18 +32,20 @@ use crate::ooxml::{
 };
 
 mod cell_images;
+mod controls;
 mod embedded;
 mod picture;
 mod render;
+mod vml;
 
 pub(super) use cell_images::{CellImage, parse_cell_images};
-pub(super) use embedded::embedded_objects;
+pub(super) use embedded::EmbeddedObjects;
 pub(super) use picture::{LoadedPicture, PictureCache, picture_from_bytes};
 #[cfg(test)]
 use picture::{pixel_size, rgb_display_profile};
-#[cfg(test)]
 use render::about_centre;
-pub(super) use render::render_object;
+pub(super) use render::{rectangle_path, render_object};
+pub(super) use vml::legacy_objects;
 
 const EMU_PER_POINT: f64 = 12_700.0;
 const MAX_METAFILE_BYTES: usize = 12 * 1024 * 1024;
@@ -309,6 +311,7 @@ impl DrawingObject {
         let page = draw_sheet_shape(
             &raw,
             place,
+            (self.rotation, self.flip_horizontal, self.flip_vertical),
             theme,
             relationships,
             part,
@@ -389,6 +392,11 @@ struct Transform {
 }
 
 impl Transform {
+    /// Whether it turns or mirrors what it is of.
+    fn turns(&self) -> bool {
+        self.rotation.abs() > 1e-9 || self.flip_horizontal || self.flip_vertical
+    }
+
     fn rectangle(&self) -> Option<[f64; 4]> {
         let (x, y) = self.offset?;
         let (width, height) = self.extent.unwrap_or((0.0, 0.0));
@@ -433,6 +441,9 @@ struct PendingColor {
 
 struct ObjectBuilder {
     raw: Option<Vec<u8>>,
+    /// A picture in another shape than a rectangle, with an effect, a fill of
+    /// its own or a camera that looks at it from the side.
+    styled: bool,
     kind: ObjectKind,
     name: String,
     alt_text: String,
@@ -491,6 +502,7 @@ impl ObjectBuilder {
     fn new(kind: ObjectKind) -> Self {
         Self {
             raw: None,
+            styled: false,
             kind,
             name: String::new(),
             alt_text: String::new(),
@@ -759,7 +771,7 @@ pub(super) fn parse_drawing(
                         true,
                     ),
                 }
-                if active && matches!(name.as_str(), "sp" | "cxnSp") {
+                if active && matches!(name.as_str(), "sp" | "cxnSp" | "pic") {
                     raw_start = Some(from);
                 }
                 stack.push(name);
@@ -857,7 +869,7 @@ pub(super) fn parse_drawing(
                             group.fill = group_fill.take().map(|from| (from, to));
                         }
                     }
-                    "sp" | "cxnSp" if raw_start.is_some() && object.is_some() => {
+                    "sp" | "cxnSp" | "pic" if raw_start.is_some() && object.is_some() => {
                         if let (Some(start), Some(object)) = (raw_start.take(), object.as_mut()) {
                             object.raw = xml
                                 .get(start..to)
@@ -998,6 +1010,22 @@ fn handle_start(
     let Some(object) = object.as_mut() else {
         return;
     };
+    if object.kind == ObjectKind::Picture {
+        object.styled |= match parent {
+            "spPr" => match name {
+                "prstGeom" => attribute(start, b"prst").is_some_and(|preset| preset != "rect"),
+                "custGeom" | "solidFill" | "gradFill" | "pattFill" => true,
+                _ => false,
+            },
+            "effectLst" => true,
+            "scene3d" => {
+                name == "camera"
+                    && attribute(start, b"prst").is_some_and(|preset| preset != "orthographicFront")
+            }
+            "camera" => name == "rot",
+            _ => false,
+        };
+    }
     match name {
         "cNvPr" => {
             object.name = attribute(start, b"name").unwrap_or_default();
@@ -1626,22 +1654,22 @@ fn handle_end(
             }
         }
         "grpSp" if object.is_none() => {
-            if let Some(group) = groups.pop() {
-                if (group.transform.rotation.abs() > 1e-9
-                    || group.transform.flip_horizontal
-                    || group.transform.flip_vertical)
-                    && !group.hidden
-                {
-                    warnings.push(format!(
-                        "group {} is rotated or flipped; its members were drawn unrotated",
-                        group.name
-                    ));
-                }
-                if groups.is_empty()
-                    && let Some(anchor) = anchor.as_mut()
-                {
-                    anchor.frame = group.transform.rectangle();
-                }
+            if let Some(group) = groups.pop()
+                && groups.is_empty()
+                && let Some(anchor) = anchor.as_mut()
+            {
+                // As for a shape, the cells are those that a group covers
+                // once it is turned.
+                let on_its_side =
+                    (45.0..135.0).contains(&group.transform.rotation.rem_euclid(180.0));
+                anchor.frame = group.transform.rectangle().map(|[x, y, width, height]| {
+                    if on_its_side && anchor.kind == "twoCellAnchor" {
+                        let (x, y) = (x + width / 2.0, y + height / 2.0);
+                        [x - height / 2.0, y - width / 2.0, height, width]
+                    } else {
+                        [x, y, width, height]
+                    }
+                });
             }
         }
         "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor" => {
@@ -1653,6 +1681,47 @@ fn handle_end(
         _ => {}
     }
     Ok(())
+}
+
+/// Turn and mirror a rectangle on the sheet with the groups that it is in, the
+/// innermost first, and add to `own` what that turns and mirrors it itself.
+fn turn_with_groups(
+    [x, y, width, height]: [f64; 4],
+    groups: &[Group],
+    own: &mut Transform,
+) -> [f64; 4] {
+    let mut centre = (x + width / 2.0, y + height / 2.0);
+    for (index, group) in groups.iter().enumerate().rev() {
+        let turn = &group.transform;
+        if !turn.turns() {
+            continue;
+        }
+        let Some(of_group) = turn.rectangle() else {
+            continue;
+        };
+        let of_group = to_sheet_space(of_group, &groups[..index]);
+        let scale = |flip: bool| if flip { -1.0 } else { 1.0 };
+        let matrix = about_centre(
+            of_group,
+            turn.rotation,
+            scale(turn.flip_horizontal),
+            scale(turn.flip_vertical),
+        );
+        centre = crate::ir::transform_point(matrix, centre.0, centre.1);
+        // Seen in a mirror, a turn goes the other way round.
+        if turn.flip_horizontal != turn.flip_vertical {
+            own.rotation = -own.rotation;
+        }
+        own.rotation += turn.rotation;
+        own.flip_horizontal ^= turn.flip_horizontal;
+        own.flip_vertical ^= turn.flip_vertical;
+    }
+    [
+        centre.0 - width / 2.0,
+        centre.1 - height / 2.0,
+        width,
+        height,
+    ]
 }
 
 /// Map a rectangle from a group's child space out to the sheet.
@@ -1743,7 +1812,10 @@ fn finish_object(
         finished.transform.extent = Some((width, height));
     }
     let own = finished.transform.rectangle();
-    let sheet_rectangle = own.map(|rectangle| to_sheet_space(rectangle, groups));
+    let sheet_rectangle = own.map(|rectangle| {
+        let rectangle = to_sheet_space(rectangle, groups);
+        turn_with_groups(rectangle, groups, &mut finished.transform)
+    });
     if groups.is_empty() {
         anchor.frame = sheet_rectangle;
     }
@@ -1952,8 +2024,12 @@ fn finish_object(
             flip_vertical: finished.transform.flip_vertical,
             name: finished.name,
             alt_text: finished.alt_text,
+            // A plain picture needs no more than its place.
+            raw: finished.raw.filter(|_| {
+                finished.kind != ObjectKind::Picture
+                    || finished.styled && matches!(content, DrawingContent::Picture { .. })
+            }),
             content,
-            raw: finished.raw,
             drawn: None,
         },
         sheet_rectangle,

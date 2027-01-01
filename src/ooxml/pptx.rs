@@ -1,3 +1,4 @@
+mod camera;
 mod color;
 pub(super) mod embedded;
 mod frames;
@@ -36,6 +37,7 @@ use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_i64, relationship_attribute,
 };
+use camera::Camera;
 pub(in crate::ooxml) use color::drawingml_preset_color;
 pub(crate) use color::transformed_drawingml_color;
 use color::{
@@ -226,6 +228,8 @@ fn convert_package<R: Read + Seek>(
                     &master_xml,
                     None,
                     &slide_theme,
+                    &master_relationships,
+                    &master_part,
                     options.max_xml_events,
                 )?;
                 let mut parsed_master = parse_slide(
@@ -245,7 +249,7 @@ fn convert_package<R: Read + Seek>(
                 )?;
                 remove_placeholder_nodes(&mut parsed_master);
                 master_page = Some(parsed_master);
-                slide_master_xml = Some(master_xml);
+                slide_master_xml = Some((master_xml, master_relationships, master_part));
             }
             let mut layout_theme = slide_theme.clone();
             layout_theme.map_colors(&layout_xml, "overrideClrMapping");
@@ -253,6 +257,8 @@ fn convert_package<R: Read + Seek>(
                 &layout_xml,
                 Some(&master_placeholders),
                 &layout_theme,
+                &layout_relationships,
+                &layout_part,
                 options.max_xml_events,
             )?;
             let mut parsed_layout = parse_slide(
@@ -272,10 +278,13 @@ fn convert_package<R: Read + Seek>(
             )?;
             remove_placeholder_nodes(&mut parsed_layout);
             layout_page = Some(parsed_layout);
-            slide_layout_xml = Some(layout_xml);
+            slide_layout_xml = Some((layout_xml, layout_relationships, layout_part));
         }
         if slide_theme.map_colors(&slide_xml, "overrideClrMapping")
-            && let (Some(layout_xml), Some(master_xml)) = (slide_layout_xml, slide_master_xml)
+            && let (
+                Some((layout_xml, layout_relationships, layout_part)),
+                Some((master_xml, master_relationships, master_part)),
+            ) = (slide_layout_xml, slide_master_xml)
         {
             text_styles = text_styles_of(
                 &master_xml,
@@ -287,12 +296,16 @@ fn convert_package<R: Read + Seek>(
                 &master_xml,
                 None,
                 &slide_theme,
+                &master_relationships,
+                &master_part,
                 options.max_xml_events,
             )?;
             inherited_placeholders = parse_placeholder_geometries(
                 &layout_xml,
                 Some(&master_placeholders),
                 &slide_theme,
+                &layout_relationships,
+                &layout_part,
                 options.max_xml_events,
             )?;
         }
@@ -779,6 +792,11 @@ struct Shape {
     stroke: Stroke,
     paragraphs: Vec<Paragraph>,
     picture_relationship_id: String,
+    /// The part of a picture that fills the shape as its layout says: its
+    /// relationship is the layout's.
+    picture_part: Option<String>,
+    /// Whether an `<a:stretch>` says to draw the picture of a fill once.
+    image_stretched: bool,
     media_relationship_id: String,
     /// The outside target of the shape's own `<a:hlinkClick>`, never followed.
     link_target: String,
@@ -826,6 +844,9 @@ struct Shape {
     /// contour: Office draws only the two together in depth.
     lit: bool,
     raised: bool,
+    /// What looks at the shape, and at the text of one without its own.
+    camera: Option<Camera>,
+    text_camera: Option<Camera>,
     /// `flipH` and `flipV` on the shape's own `<a:xfrm>`.
     flip_horizontal: bool,
     flip_vertical: bool,
@@ -889,6 +910,15 @@ impl ImageTile {
             shift: (points(b"tx"), points(b"ty")),
             scale: (share(b"sx"), share(b"sy")),
             align: attribute(start, b"algn").unwrap_or_else(|| "tl".into()),
+        }
+    }
+
+    /// How a picture fills a shape that says neither to stretch nor to tile it.
+    fn plain() -> Self {
+        Self {
+            shift: (0.0, 0.0),
+            scale: (1.0, 1.0),
+            align: "tl".into(),
         }
     }
 
@@ -2369,16 +2399,25 @@ fn apply_start(
                 shape.flip_vertical = is_true(attribute(start, b"flipV"));
             }
         }
-        // A camera that looks straight at a shape only turns it, the other
-        // way round than `<a:xfrm>` does.
+        "camera" if parent == "scene3d" => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let camera = Some(Camera::preset(start));
+                if stack.iter().any(|item| item == "bodyPr") {
+                    shape.text_camera = camera;
+                } else {
+                    shape.camera = camera;
+                }
+            }
+        }
         "rot" if parent == "camera" => {
             if let Some(shape) = shape.as_deref_mut() {
-                let angle = |key: &[u8]| {
-                    let degrees = parse_i64(attribute(start, key), 0) as f64 / 60_000.0;
-                    (degrees + 180.0).rem_euclid(360.0) - 180.0
+                let camera = if stack.iter().any(|item| item == "bodyPr") {
+                    &mut shape.text_camera
+                } else {
+                    &mut shape.camera
                 };
-                if angle(b"lat").abs() <= 10.0 && angle(b"lon").abs() <= 10.0 {
-                    shape.rotation -= angle(b"rev");
+                if let Some(camera) = camera {
+                    camera.turn(start);
                 }
             }
         }
@@ -2956,6 +2995,11 @@ fn apply_start(
                     }
                     PaintTarget::Text | PaintTarget::TextOutline => {}
                 }
+            }
+        }
+        "stretch" if parent == "blipFill" && target == PaintTarget::ShapeFill => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.image_stretched = true;
             }
         }
         "tile" if parent == "blipFill" && target == PaintTarget::ShapeFill => {
@@ -3688,6 +3732,30 @@ fn inherit_from(shape: &mut Shape, geometry: &ShapeGeometry) {
         shape.fill = look.fill.clone();
         shape.gradient.clone_from(&look.gradient);
         shape.pattern_fill.clone_from(&look.pattern_fill);
+        if shape.kind == ShapeKind::Shape && look.picture_part.is_some() {
+            shape
+                .picture_relationship_id
+                .clone_from(&look.picture_relationship_id);
+            shape.picture_part.clone_from(&look.picture_part);
+            shape.image_stretched = look.image_stretched;
+            shape.image_tile.clone_from(&look.image_tile);
+            shape.image_crop = look.image_crop;
+            shape.image_place = look.image_place;
+            shape.image_transparency = look.image_transparency;
+            shape.image_effects.clone_from(&look.image_effects);
+        }
+    }
+    if look.has_direct_shape_effects && !shape.has_direct_shape_effects {
+        shape.has_direct_shape_effects = true;
+        shape.outer_shadow.clone_from(&look.outer_shadow);
+        shape.glow.clone_from(&look.glow);
+        shape.soft_edge = look.soft_edge;
+        shape.reflection.clone_from(&look.reflection);
+    }
+    if shape.camera.is_none() && !shape.raised {
+        shape.camera = look.camera;
+        shape.lit |= look.lit;
+        shape.raised = look.raised;
     }
     if look.has_direct_line_paint && !shape.has_direct_line_paint {
         shape.has_direct_line_paint = true;
@@ -3922,6 +3990,8 @@ fn parse_placeholder_geometries(
     xml: &[u8],
     master: Option<&HashMap<String, ShapeGeometry>>,
     theme: &Theme,
+    relationships: &Relationships,
+    part: &str,
     max_events: usize,
 ) -> Result<HashMap<String, ShapeGeometry>> {
     let mut reader = Reader::from_reader(xml);
@@ -3963,6 +4033,7 @@ fn parse_placeholder_geometries(
                     && let Some(mut shape) = current.take()
                     && !shape.placeholder_key.is_empty()
                 {
+                    shape.picture_part = relationships.target(&shape.picture_relationship_id, part);
                     let master_key = master_placeholder_key(&shape.placeholder_type);
                     if let Some(geometry) = master.and_then(|master| master.get(&master_key)) {
                         inherit_from(&mut shape, geometry);
@@ -3992,8 +4063,10 @@ fn parse_placeholder_geometries(
                         list_style: std::mem::take(&mut shape.list_style),
                         look: (shape.has_direct_fill
                             || shape.has_direct_line_paint
-                            || shape.has_direct_line_width)
-                            .then(|| Arc::new(shape.clone())),
+                            || shape.has_direct_line_width
+                            || shape.has_direct_shape_effects
+                            || shape.camera.is_some())
+                        .then(|| Arc::new(shape.clone())),
                     };
                     if matches!(
                         placeholder_type.as_str(),
@@ -4335,6 +4408,19 @@ fn append_shape_itself(
     if shape.background_fill {
         shape.fill = Paint::solid(BACKGROUND_FILL);
     }
+    // Where neither the slide nor its layout says what shape a placeholder
+    // has, there is its text and nothing else.
+    if shape.kind == ShapeKind::Shape
+        && !shape.placeholder_key.is_empty()
+        && shape.preset.is_empty()
+        && !shape.custom_geometry
+    {
+        shape.fill = Paint::None;
+        shape.gradient.stops.clear();
+        shape.pattern_fill = None;
+        shape.picture_relationship_id.clear();
+        shape.stroke.paint = Paint::None;
+    }
     // A shape drawn as a line, with only one side of zero length, still shows
     // its outline and its text.
     let flat = shape.kind == ShapeKind::Shape
@@ -4373,10 +4459,27 @@ fn append_shape_itself(
     // Text turns with the shape, but is never mirrored: PowerPoint writes it
     // upside down in a shape flipped top to bottom, and as usual in one
     // flipped left to right.
-    let unflipped = compose(
-        shape.group_transform.unwrap_or(IDENTITY),
-        rotation_matrix(shape.rotation, center_x, center_y),
-    );
+    let seen_by = |camera: Option<Camera>| {
+        compose(
+            shape.group_transform.unwrap_or(IDENTITY),
+            compose(
+                camera.map_or(IDENTITY, |camera| camera.matrix(center_x, center_y)),
+                rotation_matrix(shape.rotation, center_x, center_y),
+            ),
+        )
+    };
+    if shape
+        .camera
+        .or(shape.text_camera)
+        .is_some_and(|camera| camera.narrows())
+    {
+        page.warn(format!(
+            "PPTX shape {} is turned in depth with perspective; it is drawn turned, but without the perspective",
+            shape.id
+        ));
+    }
+    let unflipped = seen_by(shape.camera);
+    let text_unflipped = seen_by(shape.camera.or(shape.text_camera));
     let transform = compose(
         unflipped,
         flip_matrix(
@@ -4599,8 +4702,15 @@ fn append_shape_itself(
         return Ok(());
     }
     if !shape.picture_relationship_id.is_empty() {
-        if let Some(part) = relationships.target(&shape.picture_relationship_id, slide_part) {
+        let part = shape
+            .picture_part
+            .clone()
+            .or_else(|| relationships.target(&shape.picture_relationship_id, slide_part));
+        if let Some(part) = part {
             let bytes = package.read_optional(&part)?;
+            if !shape.image_stretched && shape.image_tile.is_none() {
+                shape.image_tile = Some(ImageTile::plain());
+            }
             let tile = shape
                 .image_tile
                 .take()
@@ -4841,7 +4951,10 @@ fn append_shape_itself(
     }
     let flip_turn = if shape.flip_vertical { 180.0 } else { 0.0 };
     let text_transform = compose(
-        compose(unflipped, rotation_matrix(flip_turn, center_x, center_y)),
+        compose(
+            text_unflipped,
+            rotation_matrix(flip_turn, center_x, center_y),
+        ),
         rotation_matrix(
             shape.text_rotation + vertical_turn,
             text_x + text_width / 2.0,

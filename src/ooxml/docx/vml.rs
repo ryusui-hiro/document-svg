@@ -10,6 +10,7 @@ use super::EMU_PER_POINT;
 use super::model::{Anchor, Position, Rule, Side, Wrap};
 use crate::ir::TextAnchor;
 use crate::ooxml::element::Element;
+use crate::ooxml::vml::{PictureLook, color_value, fraction, is_true};
 
 /// The preset shape of each `_x0000_tNNN` shape type.
 const PRESETS: &[(usize, &str)] = &[
@@ -266,13 +267,7 @@ impl ShapeTypes {
                 .or_else(|| image.attribute("relid"))
                 .or_else(|| image.attribute("id"))
         {
-            let crop = |side: &str| {
-                image
-                    .attribute(side)
-                    .and_then(fraction)
-                    .map_or(0.0, |share| share * 100_000.0)
-            };
-            let effects = picture_effects(image);
+            let look = PictureLook::read(|name| image.attribute(name).map(str::to_owned));
             let border = if shape.attribute("stroked").is_some_and(is_true) {
                 self.outline(shape, kind, setting("strokecolor"), setting("strokeweight"))
             } else {
@@ -280,12 +275,8 @@ impl ShapeTypes {
             };
             let _ = write!(
                 xml,
-                r#"<p:pic><p:nvPicPr><p:cNvPr id="1" name="{name}"/></p:nvPicPr><p:blipFill><a:blip r:embed="{}">{effects}</a:blip><a:srcRect l="{:.0}" t="{:.0}" r="{:.0}" b="{:.0}"/></p:blipFill><p:spPr>{transform}<a:prstGeom prst="rect"/>{border}</p:spPr></p:pic>"#,
-                escape(id),
-                crop("cropleft"),
-                crop("croptop"),
-                crop("cropright"),
-                crop("cropbottom"),
+                r#"<p:pic><p:nvPicPr><p:cNvPr id="1" name="{name}"/></p:nvPicPr><p:blipFill>{}</p:blipFill><p:spPr>{transform}<a:prstGeom prst="rect"/>{border}</p:spPr></p:pic>"#,
+                look.fill(id),
             );
             return;
         }
@@ -562,10 +553,6 @@ fn is_shape(element: &Element) -> bool {
     )
 }
 
-fn is_true(value: &str) -> bool {
-    !matches!(value, "f" | "false" | "0" | "no")
-}
-
 /// The declarations of a `style` attribute.
 struct Style<'a>(Vec<(&'a str, &'a str)>);
 
@@ -716,98 +703,6 @@ fn pair(value: Option<&str>) -> Option<(f64, f64)> {
         }
     };
     Some((number(x)?, number(y)?))
-}
-
-/// `.2`, `20%` or `13107f`, 65,536ths.
-fn fraction(value: &str) -> Option<f64> {
-    let value = value.trim();
-    let share = if let Some(value) = value.strip_suffix('f') {
-        value.parse::<f64>().ok()? / 65_536.0
-    } else if let Some(value) = value.strip_suffix('%') {
-        value.parse::<f64>().ok()? / 100.0
-    } else {
-        value.parse::<f64>().ok()?
-    };
-    share.is_finite().then(|| share.clamp(-1.0, 1.0))
-}
-
-/// What `<v:imagedata>` does to the colours of its picture, in DrawingML.
-/// Word writes a washed-out picture as `gain="19661f" blacklevel="22938f"`.
-fn picture_effects(image: &Element) -> String {
-    let number = |name: &str| {
-        let value = image.attribute(name)?.trim();
-        let (value, unit) = match value.strip_suffix('f') {
-            Some(value) => (value, 65_536.0),
-            None => (value, 1.0),
-        };
-        value
-            .parse::<f64>()
-            .ok()
-            .filter(|value| value.is_finite())
-            .map(|value| value / unit)
-    };
-    let gain = number("gain").unwrap_or(1.0).max(0.0);
-    let contrast = if gain > 1.0 {
-        1.0 - 1.0 / gain
-    } else {
-        gain - 1.0
-    };
-    let bright = (number("blacklevel").unwrap_or(0.0) * 2.0).clamp(-1.0, 1.0);
-    let mut effects = String::new();
-    if image.attribute("bilevel").is_some_and(is_true) {
-        effects.push_str(r#"<a:biLevel thresh="50000"/>"#);
-    } else if image.attribute("grayscale").is_some_and(is_true) {
-        effects.push_str("<a:grayscl/>");
-    }
-    if contrast != 0.0 || bright != 0.0 {
-        let _ = write!(
-            effects,
-            r#"<a:lum bright="{:.0}" contrast="{:.0}"/>"#,
-            bright * 100_000.0,
-            contrast * 100_000.0
-        );
-    }
-    effects
-}
-
-/// `#rrggbb`, `#rgb` or a name, with Word's palette index after it.
-pub(super) fn color_value(value: &str) -> Option<String> {
-    let value = value.split_whitespace().next()?;
-    if let Some(hex) = value.strip_prefix('#') {
-        return match hex.len() {
-            6 if hex.is_ascii() => Some(hex.to_ascii_uppercase()),
-            3 if hex.is_ascii() => Some(
-                hex.chars()
-                    .flat_map(|digit| [digit, digit])
-                    .collect::<String>()
-                    .to_ascii_uppercase(),
-            ),
-            _ => None,
-        };
-    }
-    Some(
-        match value.to_ascii_lowercase().as_str() {
-            "black" | "windowtext" => "000000",
-            "white" | "window" => "FFFFFF",
-            "red" => "FF0000",
-            "lime" => "00FF00",
-            "green" => "008000",
-            "blue" => "0000FF",
-            "navy" => "000080",
-            "yellow" => "FFFF00",
-            "olive" => "808000",
-            "aqua" | "cyan" => "00FFFF",
-            "teal" => "008080",
-            "fuchsia" | "magenta" => "FF00FF",
-            "purple" => "800080",
-            "maroon" => "800000",
-            "silver" => "C0C0C0",
-            "gray" | "grey" => "808080",
-            "orange" => "FFA500",
-            _ => return None,
-        }
-        .into(),
-    )
 }
 
 fn fill(shape: &Element, color: Option<&str>) -> String {

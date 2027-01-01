@@ -2,13 +2,13 @@
 
 use std::io::{Read, Seek};
 
-use super::vml::color_value;
 use crate::error::Result;
 use crate::ir::{
     GradientStop, LinearGradient, Node, Page, Paint, SourceMeta, Stroke, TilingPatternDefinition,
 };
 use crate::ooxml::element::Element;
 use crate::ooxml::pptx::{Theme, printed_size, transformed_drawingml_color};
+use crate::ooxml::vml::color_value;
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{Relationships, ZipPackage, color_from_hex};
 

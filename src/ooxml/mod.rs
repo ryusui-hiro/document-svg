@@ -10,6 +10,7 @@ mod package;
 pub(crate) mod pptx;
 pub(crate) mod symbol_font;
 pub(crate) mod vertical_text;
+mod vml;
 pub(crate) mod xls;
 pub(crate) mod xlsb;
 pub(crate) mod xlsx;
