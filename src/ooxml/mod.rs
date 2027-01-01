@@ -7,7 +7,7 @@ mod line_break;
 mod line_end;
 mod package;
 pub(crate) mod pptx;
-mod symbol_font;
+pub(crate) mod symbol_font;
 pub(crate) mod vertical_text;
 pub(crate) mod xls;
 pub(crate) mod xlsb;
