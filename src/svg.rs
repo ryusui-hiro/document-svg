@@ -1113,6 +1113,9 @@ fn write_node<W: Write>(
                 if context.text.font_size.as_deref() != Some(font_size.as_str()) {
                     write!(output, " font-size=\"{font_size}\"")?;
                 }
+                if is_set_closer(run) {
+                    write!(output, " style=\"{}\"", crate::reverse::closer::CLOSER)?;
+                }
                 if run.bold {
                     write!(output, " font-weight=\"700\"")?;
                 }
@@ -1788,6 +1791,16 @@ const STAND_INS: [(&str, &[&str]); 5] = [
     ("cambria", &["Caladea"]),
     ("georgia", &["Gelasio"]),
 ];
+
+/// Whether the text is meant for a font that gives kana and brackets less
+/// room than an em. Where that font is missing, one that has such shapes too
+/// should use them.
+fn is_set_closer(run: &crate::ir::TextRun) -> bool {
+    use crate::ooxml::font_metrics::FontMetrics;
+
+    run.text.chars().any(|character| character >= '\u{2010}')
+        && FontMetrics::of(&run.font_family).is_proportional()
+}
 
 fn has_glyph_positions(run: &crate::ir::TextRun) -> bool {
     !run.glyph_x_offsets.is_empty()
@@ -2637,6 +2650,39 @@ mod tests {
         write_page(&single, &mut output, SvgOptions::default()).unwrap();
         let svg = String::from_utf8(output).unwrap();
         assert!(!svg.contains("<defs>") && !svg.contains("<use"), "{svg}");
+    }
+
+    #[test]
+    fn closer_japanese_text_asks_for_the_shapes_of_its_kind() {
+        let asks = |family: &str, text: &str| {
+            let mut page = Page::new(1, 100.0, 50.0, "test");
+            let run = TextRun {
+                text: text.to_owned(),
+                font_family: family.to_owned(),
+                ..TextRun::default()
+            };
+            page.nodes.push(Node::Text {
+                id: "a".into(),
+                x: 0.0,
+                y: 10.0,
+                runs: vec![run],
+                anchor: TextAnchor::Start,
+                transform: IDENTITY,
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta::default(),
+            });
+            let mut output = Vec::new();
+            write_page(&page, &mut output, SvgOptions::default()).unwrap();
+            let svg = String::from_utf8(output).unwrap();
+            svg.contains(r#" style="font-feature-settings:'palt'""#)
+        };
+        assert!(asks("ＭＳ Ｐゴシック, sans-serif", "「図」"));
+        assert!(asks("Arial, HGPｺﾞｼｯｸM, sans-serif", "「図」"));
+        // Not Latin text, nor a font that gives each character an em.
+        assert!(!asks("ＭＳ Ｐゴシック, sans-serif", "Total 1"));
+        assert!(!asks("ＭＳ ゴシック, sans-serif", "「図」"));
     }
 
     #[test]
