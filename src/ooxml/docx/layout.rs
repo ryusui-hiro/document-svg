@@ -5,7 +5,7 @@ mod feet;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
-use self::feet::{FootNote, MOST_TRIES, NoteColumns, filled, learn};
+use self::feet::{FootNote, MOST_TRIES, NoteColumns, NoteCounts, count_by_page, filled, learn};
 use super::background::Background;
 use super::drawing::{shift_masks, shift_node};
 use super::equation::{Equation, Ink, Step};
@@ -485,7 +485,7 @@ pub(super) struct Layout<'a> {
     in_line: (usize, f64),
     /// Laid out for a line that did not fit any more.
     note_buffers: HashMap<NoteReference, Buffer>,
-    note_numbers: HashMap<NoteReference, usize>,
+    note_numbers: NoteCounts,
     endnotes: Vec<NoteReference>,
     /// The number of the note being laid out.
     current_note: String,
@@ -516,7 +516,7 @@ pub(super) struct Layout<'a> {
 #[derive(Clone)]
 pub(super) struct Counters {
     numbering: NumberingCounters,
-    notes: HashMap<NoteReference, usize>,
+    notes: NoteCounts,
     endnotes: Vec<NoteReference>,
 }
 
@@ -544,6 +544,9 @@ struct PageCounts {
     feet: BTreeMap<usize, f64>,
     /// The pages where that was not known yet.
     crowded: Vec<(usize, f64)>,
+    /// The notes at the foot of pages that start to count anew, and the number
+    /// of each.
+    numbers: HashMap<NoteReference, usize>,
 }
 
 /// Takes the pages of a document that is laid out to count them.
@@ -587,6 +590,11 @@ pub(super) fn render_document(
                 > 1
         });
     let most = if notes_in_columns { MOST_TRIES } else { 0 };
+    let notes_by_page = !notes.footnotes.is_empty() && count_by_page(document, settings);
+    if notes_by_page {
+        left = left.max(6);
+    }
+    let tries = if notes_by_page { tries.max(3) } else { tries };
     for _ in 0..most.max(3 * tries) {
         // What cannot be laid out fails once more below, with its pages.
         let Ok((_, mut found)) = render(known.clone(), &mut NoPages) else {
@@ -613,7 +621,9 @@ pub(super) fn render_document(
         });
         found.feet = std::mem::take(&mut known.feet);
         learn(&mut found.feet, &found.crowded);
-        let settled = found.ahead == known.ahead && found.crowded.is_empty();
+        let settled = found.ahead == known.ahead
+            && found.crowded.is_empty()
+            && found.numbers == known.numbers;
         found.pushed.clone_from(&known.pushed);
         known = found;
         if let Some(pushed) = pushed {
@@ -646,7 +656,7 @@ pub(super) fn render_document(
         if !known.crowded.is_empty() {
             continue;
         }
-        left -= 1;
+        left = left.saturating_sub(1);
         if left == 0 {
             known.ahead.clear();
             known.ahead_of.clear();
@@ -1022,20 +1032,28 @@ impl Layout<'_> {
                 && let Ok(Some(buffer)) = self.note_buffer(&note)
             {
                 self.note_buffers.remove(&note);
+                self.number_on_page(&note);
                 let columns = self.note_columns();
                 let room = filled((self.body.1 - self.body.0) * 0.8, columns.len());
-                self.add_note(note, buffer, columns, room);
+                self.add_note(note, buffer, columns, (room, false));
             }
         }
     }
 
     /// Puts a note, or as much of it as `room` is there for, at the foot of
     /// the page, and the rest of it at the foot of the next.
-    fn add_note(&mut self, note: NoteReference, buffer: Buffer, columns: NoteColumns, room: f64) {
+    fn add_note(
+        &mut self,
+        note: NoteReference,
+        buffer: Buffer,
+        columns: NoteColumns,
+        (room, goes_on): (f64, bool),
+    ) {
         let part = |buffer: Buffer| FootNote {
             note: note.clone(),
             buffer,
             columns: columns.clone(),
+            goes_on,
         };
         if buffer.height <= room + 0.05 {
             self.page_notes.push(part(buffer));
@@ -1058,7 +1076,7 @@ impl Layout<'_> {
         for rest in std::mem::take(&mut self.note_rest) {
             let room = filled(height, rest.columns.len()) - taken;
             taken += rest.buffer.height;
-            self.add_note(rest.note, rest.buffer, rest.columns, room);
+            self.add_note(rest.note, rest.buffer, rest.columns, (room, true));
         }
     }
 
@@ -1763,21 +1781,6 @@ impl Layout<'_> {
     // Notes.
 
     /// The number a note goes by.
-    fn note_label(&mut self, note: &NoteReference) -> String {
-        let count = self
-            .note_numbers
-            .keys()
-            .filter(|known| known.kind == note.kind)
-            .count();
-        let number = *self.note_numbers.entry(note.clone()).or_insert(count + 1);
-        let format = match note.kind {
-            'F' => &self.settings.footnote_format,
-            'E' => &self.settings.endnote_format,
-            _ => "decimal",
-        };
-        format_list_number(number, format)
-    }
-
     /// Lays a note out for the foot of the page. `None` when the file lacks
     /// it.
     fn note_buffer(&mut self, note: &NoteReference) -> Result<Option<Buffer>> {
@@ -2988,6 +2991,7 @@ impl Layout<'_> {
                     note,
                     buffer: rest,
                     columns: self.note_columns(),
+                    goes_on: true,
                 });
             }
             let done = fit == planned.len();

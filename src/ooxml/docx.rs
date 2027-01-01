@@ -435,12 +435,11 @@ struct Settings {
     /// What `DOCPROPERTY` fields show: the properties of the document that
     /// are text.
     properties: HashMap<String, String>,
-    /// The form of the numbers of footnotes and endnotes.
+    /// The numbers of footnotes and endnotes.
     /// Whether the rules over the footnotes and the endnotes are those of the
     /// file, which the settings name then.
     own_separators: (bool, bool),
-    footnote_format: String,
-    endnote_format: String,
+    note_numbers: [model::NoteNumbers; 2],
     /// `<m:mathPr>`: where the limits of large operators go.
     math_limits: math::Limits,
 }
@@ -464,8 +463,7 @@ impl Default for Settings {
             properties: HashMap::new(),
             character_size: 10.0,
             own_separators: (false, false),
-            footnote_format: "decimal".into(),
-            endnote_format: "lowerRoman".into(),
+            note_numbers: Default::default(),
             math_limits: math::Limits::default(),
         }
     }
@@ -509,13 +507,10 @@ impl Settings {
                         b"endnotePr" => endnotes = true,
                         b"footnote" => settings.own_separators.0 = true,
                         b"endnote" => settings.own_separators.1 = true,
-                        b"numFmt" => {
-                            let format = value.unwrap_or_else(|| "decimal".into());
-                            if endnotes {
-                                settings.endnote_format = format;
-                            } else {
-                                settings.footnote_format = format;
-                            }
+                        name @ (b"numFmt" | b"numStart" | b"numRestart") => {
+                            let name = String::from_utf8_lossy(name);
+                            settings.note_numbers[usize::from(endnotes)]
+                                .read(&name, &value.unwrap_or_default());
                         }
                         b"defaultTabStop" => {
                             let points = parse_f64(value, 0.0) / TWIPS_PER_POINT;

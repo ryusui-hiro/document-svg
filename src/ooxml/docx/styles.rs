@@ -1774,15 +1774,18 @@ pub(super) fn apply_style_property(
             style.snap_to_grid = Some(toggle_value(start));
         }
         "ind" => {
-            style.left_indent = attribute(start, b"left")
+            // Word writes 22 inches where the indent hangs on the characters.
+            const UNKNOWN: f64 = 31_680.0 / TWIPS_PER_POINT;
+            let left = attribute(start, b"left")
                 .or_else(|| attribute(start, b"start"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value / TWIPS_PER_POINT);
+            style.left_indent = left.filter(|value| *value < UNKNOWN);
             style.right_indent = attribute(start, b"right")
                 .or_else(|| attribute(start, b"end"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value / TWIPS_PER_POINT);
-            style.first_line_indent = first_line_twips(start);
+            style.first_line_indent = first_line_twips(start).filter(|value| value.abs() < UNKNOWN);
             // Word writes an indent in characters beside the twips it came
             // to, and goes by the characters. They are in hundredths, and 0
             // stands for "not in characters".
@@ -1797,6 +1800,14 @@ pub(super) fn apply_style_property(
             style.first_line_chars = characters(b"hangingChars")
                 .map(|value| -value)
                 .or_else(|| characters(b"firstLineChars"));
+            if left.is_some()
+                && style.left_indent.is_none()
+                && style.left_chars.is_none()
+                && style.first_line_chars.is_some_and(|value| value < 0.0)
+            {
+                // The first line starts at the margin then.
+                style.left_chars = Some(0.0);
+            }
         }
         _ => {}
     }

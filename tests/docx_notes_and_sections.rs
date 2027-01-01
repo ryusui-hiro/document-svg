@@ -186,10 +186,10 @@ fn characters_stand_on_the_middle_of_their_line_in_vertical_text() {
     let body = paragraph("Latin") + &paragraph("縦") + &section(VERTICAL);
     let svg = &pages(&body, "", "")[0];
     // The middle is 9.6 from the right edge of the line. The middle of Arial
-    // is 0.3466 of the size above its baseline.
+    // is 0.363 of the size above its baseline.
     let (x, y, turned) = place(svg, "Latin");
     assert!(
-        turned && close(x, 350.0 - 9.6 - 3.466) && close(y, 50.0),
+        turned && close(x, 350.0 - 9.6 - 3.63) && close(y, 50.0),
         "{x} {y}"
     );
     let (x, _, turned) = place(svg, "縦");

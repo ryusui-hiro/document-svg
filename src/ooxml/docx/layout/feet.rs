@@ -2,10 +2,26 @@
 //! columns as the section has, each as high as the others, and the columns of
 //! the text all end above them. Up to Word 2010, each column has its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
+use super::super::Settings;
+use super::super::model::{DocumentModel, NoteNumbers, NoteRestart};
+use super::super::styles::format_list_number;
 use super::{Buffer, Layout, Mark, NoteReference, past_columns};
 use crate::error::Result;
+
+/// The number of each note, and the section that refers to it.
+pub(super) type NoteCounts = HashMap<NoteReference, (usize, usize)>;
+
+/// Whether the footnotes of some section are counted anew on each page.
+pub(super) fn count_by_page(document: &DocumentModel, settings: &Settings) -> bool {
+    let by_page = |numbers: &NoteNumbers| numbers.restart == Some(NoteRestart::Page);
+    by_page(&settings.note_numbers[0])
+        || document
+            .section_ranges
+            .iter()
+            .any(|section| by_page(&section.setup.note_numbers[0]))
+}
 
 /// The left edges and the widths of the columns that notes stand in.
 pub(super) type NoteColumns = Vec<(f64, f64)>;
@@ -15,6 +31,8 @@ pub(super) struct FootNote {
     pub(super) note: NoteReference,
     pub(super) buffer: Buffer,
     pub(super) columns: NoteColumns,
+    /// It started on a page before.
+    pub(super) goes_on: bool,
 }
 
 /// About as much as the lines of a note leave empty at the end of a column.
@@ -61,6 +79,72 @@ fn balanced(marks: &[Mark], height: f64, columns: usize) -> f64 {
 }
 
 impl Layout<'_> {
+    /// What is said about the numbers of a kind of note here.
+    fn numbers_of(&self, kind: char) -> Option<(NoteRestart, Option<usize>, &str)> {
+        let (at, usual) = match kind {
+            'F' => (0, "decimal"),
+            'E' => (1, "lowerRoman"),
+            _ => return None,
+        };
+        let all = &self.settings.note_numbers[at];
+        let own = &self.physical.note_numbers[at];
+        let format = own.format.as_ref().or(all.format.as_ref());
+        Some((
+            own.restart.or(all.restart).unwrap_or_default(),
+            own.start.or(all.start),
+            // Word has no bullets there.
+            match format.map_or(usual, String::as_str) {
+                "bullet" | "" => "decimal",
+                format => format,
+            },
+        ))
+    }
+
+    /// The number of a note where the text refers to it, and in front of it.
+    pub(super) fn note_label(&mut self, note: &NoteReference) -> String {
+        let (restart, start, format) =
+            self.numbers_of(note.kind)
+                .unwrap_or((NoteRestart::Never, None, "decimal"));
+        let format = format.to_owned();
+        let section = self.page_sections.last().copied().unwrap_or(0);
+        let count = self
+            .note_numbers
+            .iter()
+            .filter(|(known, (_, other))| {
+                known.kind == note.kind && (restart != NoteRestart::Section || *other == section)
+            })
+            .count();
+        let number = self
+            .note_numbers
+            .entry(note.clone())
+            .or_insert((count + start.unwrap_or(1), section))
+            .0;
+        let number = match self.totals.numbers.get(note) {
+            Some(number) if restart == NoteRestart::Page => *number,
+            _ => number,
+        };
+        format_list_number(number, &format)
+    }
+
+    /// Counts a note that the text on this page refers to, where each page
+    /// starts anew.
+    pub(super) fn number_on_page(&mut self, note: &NoteReference) {
+        if note.kind != 'F'
+            || self
+                .numbers_of('F')
+                .is_none_or(|(restart, ..)| restart != NoteRestart::Page)
+        {
+            return;
+        }
+        let number = self
+            .page_notes
+            .iter()
+            .filter(|known| !known.goes_on)
+            .count()
+            + 1;
+        self.counts.numbers.insert(note.clone(), number);
+    }
+
     /// The columns of the notes that the text here refers to.
     pub(super) fn note_columns(&self) -> NoteColumns {
         let all = (self.setup.margin_left, self.setup.text_width());

@@ -1727,6 +1727,11 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         (_, "pgBorders") => {
             page.borders_from_page = attribute(start, b"offsetFrom").as_deref() == Some("page");
         }
+        ("footnotePr" | "endnotePr", "numFmt" | "numStart" | "numRestart") => {
+            let kind = usize::from(parent == "endnotePr");
+            let value = attribute(start, b"val").unwrap_or_default();
+            page.note_numbers[kind].read(name, &value);
+        }
         (_, "footnoteColumns") => {
             page.note_columns = parse_i64(attribute(start, b"val"), 0).clamp(0, 45) as usize;
         }

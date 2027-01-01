@@ -56,6 +56,8 @@ pub(super) struct PageSetup {
     /// Whether the `<w:docGrid>` has characters.
     pub(super) character_grid: bool,
     pub(super) columns: Columns,
+    /// `<w:footnotePr>` and `<w:endnotePr>` of the section.
+    pub(super) note_numbers: [NoteNumbers; 2],
     /// `<w15:footnoteColumns>`: how many columns the notes at the foot of a
     /// page stand in, or 0 for as many as the text.
     pub(super) note_columns: usize,
@@ -224,6 +226,7 @@ impl Default for PageSetup {
             character_space: 0.0,
             character_grid: false,
             columns: Columns::default(),
+            note_numbers: Default::default(),
             note_columns: 0,
             continuous: false,
             starts_odd: None,
@@ -1039,6 +1042,40 @@ impl Block {
                 .is_some_and(|anchor| anchor.vertical.is_fixed()),
         }
     }
+}
+
+/// How notes are numbered, as far as the file says so.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NoteNumbers {
+    pub(super) format: Option<String>,
+    pub(super) start: Option<usize>,
+    pub(super) restart: Option<NoteRestart>,
+}
+
+impl NoteNumbers {
+    /// Reads a `<w:numFmt>`, a `<w:numStart>` or a `<w:numRestart>`.
+    pub(super) fn read(&mut self, name: &str, value: &str) {
+        match name {
+            "numFmt" => self.format = Some(value.to_owned()),
+            "numStart" => self.start = value.parse().ok(),
+            "numRestart" => {
+                self.restart = Some(match value {
+                    "eachPage" => NoteRestart::Page,
+                    "eachSect" => NoteRestart::Section,
+                    _ => NoteRestart::Never,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum NoteRestart {
+    #[default]
+    Never,
+    Page,
+    Section,
 }
 
 #[derive(Clone, Debug)]
