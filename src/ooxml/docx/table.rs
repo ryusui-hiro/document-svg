@@ -666,6 +666,12 @@ impl Layout<'_> {
                 .map(|(_, length)| *length)
                 .fold(LEAST_ROW, f64::max);
             row.height = match row.row.height {
+                // The bottom margin comes on top of an exact height too, though
+                // the top one does not.
+                Some((height, true)) if table.spacing.is_none() => {
+                    let margins = row.cells.iter().map(|place| place.margins[2]);
+                    height + margins.fold(0.0, f64::max)
+                }
                 Some((height, true)) => height,
                 _ => content.max(row.least_height()),
             };

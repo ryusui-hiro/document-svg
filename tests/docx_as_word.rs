@@ -674,6 +674,25 @@ fn a_row_with_a_height_does_not_grow_for_text_that_runs_up() {
 }
 
 #[test]
+fn the_bottom_margin_of_a_cell_comes_on_top_of_an_exact_row_height() {
+    let height = |margins: &str| {
+        let row = format!(
+            r#"<w:tr><w:trPr><w:trHeight w:val="800" w:hRule="exact"/></w:trPr>{}{}</w:tr>"#,
+            cell(&format!("<w:tcMar>{margins}</w:tcMar>"), &paragraph("one")),
+            cell("", &paragraph("two"))
+        );
+        let svg = &arial_pages(&(two_columns("", &row) + &paragraph("after")), &[])[0];
+        position(svg, "after").1
+    };
+    let plain = height("");
+    assert!(close(height(r#"<w:top w:w="100" w:type="dxa"/>"#), plain));
+    assert!(close(
+        height(r#"<w:bottom w:w="100" w:type="dxa"/>"#),
+        plain + 5.0
+    ));
+}
+
+#[test]
 fn a_horizontal_line_stands_on_a_line_of_its_own() {
     let rule = |attributes: &str| {
         format!(

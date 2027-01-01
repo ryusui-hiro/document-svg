@@ -2626,7 +2626,7 @@ impl Layout<'_> {
                 if exclusion.outline.is_empty() {
                     0.01
                 } else {
-                    -0.05
+                    -0.01
                 }
             };
             let near = self.exclusions.iter().filter(|exclusion| {
