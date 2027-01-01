@@ -401,10 +401,10 @@ impl Layout<'_> {
                 ends.retain(|end| *end > self.y);
                 let end = ends.first().copied();
                 let room = end.unwrap_or(self.bottom()) - self.y - notes;
-                if height <= room + 0.01 && !pushed {
+                let place = &rows[index];
+                if height + place.line_under() <= room + 0.01 && !pushed {
                     break;
                 }
-                let place = &rows[index];
                 // Word splits a row between its lines unless it is told not
                 // to, and then only where every cell has a line above.
                 let splits = !pushed
