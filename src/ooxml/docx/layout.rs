@@ -5355,6 +5355,7 @@ impl Layout<'_> {
             && marker.chars().all(|character| !is_private(character))
         {
             number.fonts.latin = Some(font.clone());
+            number.font_family = number.fonts.stack();
         }
         std::iter::once(number)
             .chain(paragraph.runs.iter().cloned())

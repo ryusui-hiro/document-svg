@@ -3460,3 +3460,33 @@ fn a_table_that_moves_to_the_next_page_stands_below_a_picture_of_the_header() {
     let (first, next) = (position(&pages[0], "one").1, position(&pages[1], "four").1);
     assert!(close(first, next) && first > 80.0, "{first} {next}");
 }
+
+#[test]
+fn a_framed_heading_moves_along_with_the_text_after_it() {
+    // 14 lines end at 211 of the 250 points, and the heading with the two
+    // lines after it needs 34.5: 4.5 short with a frame of four points.
+    let side =
+        |name: &str| format!(r#"<w:{name} w:val="single" w:sz="16" w:space="2" w:color="auto"/>"#);
+    let frame = format!("<w:pBdr>{}{}</w:pBdr>", side("top"), side("bottom"));
+    let heading = |frame: &str| formatted(&format!("<w:keepNext/>{frame}"), "heading");
+    let text = paragraph(&"word ".repeat(60));
+    let pages = |frame: &str| {
+        arial_pages(
+            &(paragraph("line").repeat(14) + &heading(frame) + &text),
+            &[],
+        )
+    };
+    assert!(pages("")[0].contains("heading"));
+    assert!(pages(&frame)[1].contains("heading"));
+}
+
+#[test]
+fn a_bullet_beyond_ascii_is_set_in_the_font_for_such_characters() {
+    let numbering = r#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="·"/><w:rPr><w:rFonts w:ascii="Verdana" w:hAnsi="Symbol"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let item = formatted(
+        r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
+        "item",
+    );
+    let svg = arial_pages(&item, &[("word/numbering.xml", numbering.as_bytes())]).remove(0);
+    assert!(svg.contains('•') && !svg.contains("Verdana"), "{svg}");
+}

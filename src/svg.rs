@@ -34,6 +34,7 @@ pub use reader::{
     extract_embedded_source, parse_svg_elements,
 };
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 
@@ -1091,7 +1092,11 @@ fn write_node<W: Write>(
                     write!(output, " xml:space=\"preserve\"")?;
                 }
                 if context.text.font_family != Some(run.font_family.as_str()) {
-                    write!(output, " font-family=\"{}\"", escape_attr(&run.font_family))?;
+                    write!(
+                        output,
+                        " font-family=\"{}\"",
+                        escape_attr(&quoted_families(&run.font_family))
+                    )?;
                 }
                 let font_size = number(run.font_size, precision);
                 if context.text.font_size.as_deref() != Some(font_size.as_str()) {
@@ -1327,6 +1332,51 @@ struct PageContext<'a> {
     text: &'a TextDefaults<'a>,
 }
 
+/// A list of font families with quotes around those that CSS cannot read
+/// without, such as `Source Sans 3` or `Helvetica 45 Light`: a word of a bare
+/// name must not start with a digit. One bad name makes a browser pass over
+/// the whole list, the fallback included.
+fn quoted_families(list: &str) -> Cow<'_, str> {
+    let mut quote = None;
+    let names = list
+        .split(|character| {
+            match quote {
+                Some(open) if character == open => quote = None,
+                None if matches!(character, '\'' | '"') => quote = Some(character),
+                _ => {}
+            }
+            character == ',' && quote.is_none()
+        })
+        .collect::<Vec<_>>();
+    let is_plain = |name: &str| {
+        let name = name.trim();
+        name.starts_with(['\'', '"']) || name.split_whitespace().all(is_css_identifier)
+    };
+    if names.iter().all(|name| is_plain(name)) {
+        return Cow::Borrowed(list);
+    }
+    let names = names.into_iter().map(|name| {
+        if is_plain(name) {
+            return name.trim().to_owned();
+        }
+        let name = name.trim().replace('\\', "\\\\").replace('\'', "\\'");
+        format!("'{name}'")
+    });
+    Cow::Owned(names.collect::<Vec<_>>().join(", "))
+}
+
+/// Whether CSS reads a word as a name.
+fn is_css_identifier(word: &str) -> bool {
+    let starts = |character: char| {
+        character.is_ascii_alphabetic() || character == '_' || !character.is_ascii()
+    };
+    let rest = word.strip_prefix('-').unwrap_or(word);
+    (rest.starts_with(starts) || word.starts_with("--"))
+        && rest
+            .chars()
+            .all(|character| starts(character) || character.is_ascii_digit() || character == '-')
+}
+
 /// The font family and size most runs on a page use, written once on the
 /// root `<svg>` and inherited by every run that uses them. A worksheet
 /// repeated a 73-byte font list on each of its cells.
@@ -1340,7 +1390,10 @@ impl TextDefaults<'_> {
     fn root_attributes(&self) -> String {
         let mut attributes = String::new();
         if let Some(family) = self.font_family {
-            attributes.push_str(&format!(" font-family=\"{}\"", escape_attr(family)));
+            attributes.push_str(&format!(
+                " font-family=\"{}\"",
+                escape_attr(&quoted_families(family))
+            ));
         }
         if let Some(size) = &self.font_size {
             attributes.push_str(&format!(" font-size=\"{size}\""));
@@ -2098,6 +2151,32 @@ pub(crate) fn estimate_text_width(text: &str, size: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::ir::{IDENTITY, Node, Page, SourceMeta, TextRun};
+
+    #[test]
+    fn families_that_css_cannot_read_bare_stand_in_quotes() {
+        for (list, written) in [
+            ("Arial, sans-serif", "Arial, sans-serif"),
+            (
+                "ＭＳ 明朝, 'Yu Mincho', serif",
+                "ＭＳ 明朝, 'Yu Mincho', serif",
+            ),
+            (
+                "Helvetica 45 Light, sans-serif",
+                "'Helvetica 45 Light', sans-serif",
+            ),
+            ("Source Sans 3", "'Source Sans 3'"),
+            (
+                "Franklin Gothic (Body), 'A, 3', x",
+                "'Franklin Gothic (Body)', 'A, 3', x",
+            ),
+            ("ABCDEF+Arial", "'ABCDEF+Arial'"),
+            ("-apple-system, Exo2", "-apple-system, Exo2"),
+            ("Joe's 3", r"'Joe\'s 3'"),
+            ("", ""),
+        ] {
+            assert_eq!(quoted_families(list), written);
+        }
+    }
 
     #[test]
     fn a_view_box_away_from_the_origin_is_placed_on_the_page() {
