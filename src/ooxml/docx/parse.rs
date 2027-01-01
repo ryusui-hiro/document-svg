@@ -1612,34 +1612,30 @@ fn character_space(xml: &[u8]) -> f64 {
 /// `<w:tblpPr>`.
 fn table_anchor(start: &BytesStart<'_>) -> Anchor {
     let twips = |key: &[u8]| parse_f64(attribute(start, key), 0.0) / TWIPS_PER_POINT;
-    let relative = |key: &[u8], text: &str| {
+    let relative = |key: &[u8], text: &str, usual: &str| {
         match attribute(start, key).as_deref() {
             Some("page") => "page",
             Some("margin") => "margin",
-            _ => text,
+            Some("text") => text,
+            _ => usual,
         }
         .to_owned()
     };
     Anchor {
         outline: Vec::new(),
         horizontal: Position {
-            relative: relative(b"horzAnchor", "column"),
+            relative: relative(b"horzAnchor", "column", "column"),
             offset: twips(b"tblpX"),
             align: attribute(start, b"tblpXSpec"),
             share: None,
         },
         vertical: Position {
-            relative: relative(b"vertAnchor", "margin"),
+            relative: relative(b"vertAnchor", "paragraph", "margin"),
             offset: twips(b"tblpY"),
             // Beside the text, a table has no top or bottom to stand at.
             align: attribute(start, b"tblpYSpec")
                 .filter(|align| align != "inline")
-                .filter(|_| {
-                    matches!(
-                        attribute(start, b"vertAnchor").as_deref(),
-                        Some("page" | "margin")
-                    )
-                }),
+                .filter(|_| attribute(start, b"vertAnchor").as_deref() != Some("text")),
             share: None,
         },
         behind: false,
