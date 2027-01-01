@@ -20,6 +20,21 @@ pub(crate) const PRINTER_DOT: f64 = 72.0 / 600.0;
 /// The usual height of a line on the screen, against the font size.
 const SCREEN_LINE: f64 = 1.3;
 
+/// The size in dots that Excel prints text in, where the sheet has a print
+/// scale: the scaled size in whole twentieths of a point first.
+pub(crate) fn printed_size(size: f64, scale: f64) -> f64 {
+    ((size * scale * 20.0 + 1e-6).round() / 20.0 / PRINTER_DOT + 1e-6).round()
+}
+
+/// Whether a font is ＭＳ 明朝 or ＭＳ ゴシック, all of whose characters are a
+/// whole or half as wide as high.
+pub(crate) fn is_fixed_ms_font(family: &str) -> bool {
+    matches!(
+        plain_name(first_name(family)).as_str(),
+        "msゴシック" | "ms明朝" | "msgothic" | "msmincho"
+    )
+}
+
 /// How high a line of a font is on the screen and on paper.
 #[derive(Clone, Copy)]
 enum Line {

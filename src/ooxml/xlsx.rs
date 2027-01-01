@@ -33,7 +33,9 @@ use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
-use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_digit, screen_line};
+use crate::ooxml::xlsx_print::{
+    PRINTER_DOT, is_fixed_ms_font, measure, paper_line, printed_size, screen_digit, screen_line,
+};
 use crate::ooxml::xlsx_rich::{
     CellRuns, RAISED_SIZE, RichRun, parse_rich_cells, parse_shared_rich_runs, raised_by,
     runs_of_lines,
@@ -364,7 +366,7 @@ fn convert_package<R: Read + Seek>(
         .find_map(|(id, _)| workbook_relationships.target(id, workbook_part))
         .unwrap_or_else(|| "xl/theme/theme1.xml".into());
     let theme_xml = package.read_optional(&theme_part)?;
-    let shape_theme = match &theme_xml {
+    let mut shape_theme = match &theme_xml {
         Some(xml) => Theme::parse(xml, options.max_xml_events)?,
         None => Theme::default(),
     };
@@ -381,6 +383,11 @@ fn convert_package<R: Read + Seek>(
         .transpose()?
         .unwrap_or_default();
     styles.date_1904 = workbook.date_1904;
+    // Text in shapes and charts that names no East Asian font has the one
+    // that the theme gives for the language of the workbook.
+    if let Some(script) = styles.script() {
+        shape_theme.use_east_asian_fonts(script);
+    }
     let mut pictures = PictureCache::default();
     let cell_images = parse_cell_images(
         &mut package,
@@ -710,7 +717,8 @@ fn convert_package<R: Read + Seek>(
                 },
                 output_page_number + 1,
                 |text, size, width| {
-                    wrap_cell_text(text, FontMetrics::of(&font.family), size, width)
+                    let metrics = FontMetrics::of(&font.family);
+                    wrap_cell_text(text, |character| size * metrics.advance(character), width)
                 },
             );
             for page in pages {
@@ -733,11 +741,11 @@ fn convert_package<R: Read + Seek>(
 /// `width`: after a space or between Japanese characters, but not before a
 /// closing mark such as 。 or 」. A word longer than the whole width is broken
 /// between characters.
-fn wrap_cell_text(text: &str, metrics: FontMetrics, font_size: f64, width: f64) -> Vec<String> {
+fn wrap_cell_text(text: &str, advance: impl Fn(char) -> f64, width: f64) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
         let characters = paragraph.chars().collect::<Vec<_>>();
-        let advance = |character: char| font_size * metrics.advance(character);
+
         let line = |range: std::ops::Range<usize>| characters[range].iter().collect::<String>();
         let (mut start, mut used) = (0usize, 0.0f64);
         let mut chance = None;
@@ -753,7 +761,7 @@ fn wrap_cell_text(text: &str, metrics: FontMetrics, font_size: f64, width: f64) 
                 let end = chance.take().unwrap_or(index);
                 lines.push(line(start..end).trim_end_matches(' ').to_owned());
                 start = end;
-                used = characters[start..index].iter().copied().map(advance).sum();
+                used = characters[start..index].iter().copied().map(&advance).sum();
             }
             used += advance(character);
         }
@@ -809,7 +817,7 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
         } else if style.wrap_text {
             let indent = f64::from(style.indent) * 3.0 * font.size * text_advance_factor(' ');
             let width = (sheet.column_width(*column) - 6.0 - indent).max(font.size);
-            line_height * wrap_cell_text(&cell.value, font.metrics(), font.size, width).len() as f64
+            line_height * wrap_cell_text(&cell.value, font.advances(None), width).len() as f64
         } else if font.size <= normal_size {
             // The default height has room for a line of the normal font.
             continue;
@@ -1756,6 +1764,27 @@ impl FontStyle {
             .then(|| self.width(text))
     }
 
+    /// How far each character moves the next one; at a print scale, in whole
+    /// dots of the printer.
+    fn advances(&self, scale: Option<f64>) -> impl Fn(char) -> f64 + use<> {
+        let (metrics, size) = (self.metrics(), self.size);
+        let printed = scale.map(|scale| {
+            let scale = scale.max(0.01);
+            (printed_size(size, scale), PRINTER_DOT / scale)
+        });
+        // Where half a character is not a whole dot, ＭＳ 明朝 and
+        // ＭＳ ゴシック make it one more.
+        let fixed = is_fixed_ms_font(&self.family);
+        move |character| {
+            let share = metrics.advance(character);
+            match printed {
+                Some((dots, dot)) if fixed => (dots * 0.5).ceil() * (share * 2.0).round() * dot,
+                Some((dots, dot)) => (dots * share).round() * dot,
+                None => size * share,
+            }
+        }
+    }
+
     /// The size its text is drawn in.
     fn size_on_line(&self) -> f64 {
         if self.raised == 0.0 {
@@ -2187,6 +2216,16 @@ impl Styles {
             .get(&style.number_format_id)
             .and_then(|code| format_text(text, &number_format_sections(code)))
             .map_or_else(|| Arc::clone(text), Arc::from)
+    }
+
+    /// The East Asian script of the workbook's normal font, by its ISO code.
+    fn script(&self) -> Option<&'static str> {
+        match self.font(0).charset {
+            129 => Some("Hang"),
+            134 => Some("Hans"),
+            136 => Some("Hant"),
+            _ => self.is_japanese().then_some("Jpan"),
+        }
     }
 
     /// Whether Japanese Excel made the workbook: its normal font is a
@@ -8410,8 +8449,7 @@ impl Sheet {
                 } else if style.wrap_text && angle.is_none() && !numeric {
                     wrap_cell_text(
                         &cell.value,
-                        font.metrics(),
-                        font.size,
+                        font.advances(self.print_setup.enabled.then_some(content_scale)),
                         (text_box_width - left - right - indent).max(font.size),
                     )
                 } else if style.wrap_text {
@@ -8597,11 +8635,8 @@ impl Sheet {
                         VerticalAlignment::Center => spare / 2.0 + down.1,
                         VerticalAlignment::Bottom => spare - down.2,
                     };
-                    // Excel moves the lines of a cell up as far as its own
-                    // font is raised.
-                    let raised = font.raised * font.size;
                     for ((_, (_, place)), baseline) in drawn.iter_mut().zip(baselines) {
-                        place.1 = top + baseline - raised;
+                        place.1 = top + baseline;
                     }
                 }
                 let mut copied_clip = false;
