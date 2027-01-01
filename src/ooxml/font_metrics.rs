@@ -435,6 +435,53 @@ pub(crate) fn is_east_asian(character: char) -> bool {
         || (is_wide_symbol(character) && !matches!(character, '\u{2010}'..='\u{2015}'))
 }
 
+/// The font for Latin letters, what looks like it where that is missing, and
+/// then the font for East Asian text with others of its kind: without one in
+/// between, Arial beside ＭＳ 明朝 becomes a font with serifs.
+pub(crate) fn stack_of(latin: &str, east_asian: &str) -> String {
+    before(latin, &with_fallback(east_asian))
+}
+
+/// `latin` and what looks like it, and then `others`, a whole list of fonts.
+pub(crate) fn before(latin: &str, others: &str) -> String {
+    let usual = match with_fallback(latin).strip_prefix(latin) {
+        Some(", sans-serif") => ["Arial", "'Liberation Sans'"],
+        Some(", serif") => ["Times New Roman", "'Liberation Serif'"],
+        Some(", monospace") => ["Courier New", "'Liberation Mono'"],
+        _ => return format!("{latin}, {others}"),
+    };
+    let mut stack = latin.to_owned();
+    for name in usual {
+        if !name.eq_ignore_ascii_case(latin.trim_matches(['\'', '"'])) {
+            stack.push_str(", ");
+            stack.push_str(name);
+        }
+    }
+    stack + ", " + others
+}
+
+/// How far below the baseline a font has its underline, and how thick it is,
+/// as shares of the font size.
+pub(crate) fn underline_of(font_family: &str, bold: bool) -> (f64, f64) {
+    let name = font_family.split(',').next().unwrap_or_default();
+    match plain_name(name).as_str() {
+        "arial" | "arialmt" | "arialnarrow" | "helvetica" => {
+            (0.106, if bold { 0.105 } else { 0.073 })
+        }
+        "timesnewroman" | "times" => (0.109, if bold { 0.095 } else { 0.049 }),
+        "calibri" | "calibrilight" | "carlito" => (0.113, 0.0654),
+        "cambria" | "caladea" => (0.075, 0.05),
+        "couriernew" | "courier" => (0.233, if bold { 0.1 } else { 0.041 }),
+        "verdana" => (0.091, if bold { 0.105 } else { 0.059 }),
+        "tahoma" => (0.077, 0.0625),
+        "georgia" => (0.088, if bold { 0.06 } else { 0.047 }),
+        "aptos" | "aptosdisplay" => (0.04, 0.025),
+        "comicsansms" => (0.125, 0.083),
+        name if built(name).is_some_and(|family| family.east_asian) => (0.142, 0.055),
+        _ => (0.105, 0.055),
+    }
+}
+
 /// Whether a character is Japanese, Chinese or Korean whatever font it is in:
 /// not a Cyrillic or a Greek letter, nor an apostrophe, which such fonts have
 /// too.
@@ -1033,7 +1080,7 @@ pub(crate) fn with_fallback(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{FontMetrics, with_fallback};
+    use super::{FontMetrics, stack_of, with_fallback};
 
     fn width(family: &str, text: &str) -> f64 {
         let metrics = FontMetrics::of(family);
@@ -1094,5 +1141,41 @@ mod tests {
             );
         }
         assert_eq!(with_fallback("Arial, serif"), "Arial, serif");
+    }
+
+    #[test]
+    fn latin_letters_keep_their_kind_beside_a_font_with_serifs() {
+        let mincho = with_fallback("ＭＳ 明朝");
+        for (latin, others) in [
+            ("Arial", "Arial, 'Liberation Sans'"),
+            ("Verdana", "Verdana, Arial, 'Liberation Sans'"),
+            ("Georgia", "Georgia, Times New Roman, 'Liberation Serif'"),
+            ("Consolas", "Consolas, Courier New, 'Liberation Mono'"),
+            ("Meiryo", "Meiryo"),
+        ] {
+            assert_eq!(stack_of(latin, "ＭＳ 明朝"), format!("{others}, {mincho}"));
+        }
+    }
+
+    #[test]
+    fn text_is_given_its_width_where_another_font_has_another() {
+        let gives = |family: &str, text: &str| FontMetrics::of(family).gives_width(text);
+        assert!(gives("Calibri", "Price №1") && gives("Arial Narrow", "цена № 1"));
+        assert!(!gives("Arial", "Price") && !gives("Times New Roman", "Price"));
+        assert!(!gives("Calibri", "  ") && !gives("No Such Font", "Price"));
+        // A width that is only a guess would spoil the font where it is there.
+        assert!(!gives("Calibri", "a\u{10a0}"));
+        assert!(FontMetrics::of("Arial Narrow").is_far_apart());
+        assert!(!FontMetrics::of("Calibri").is_far_apart());
+    }
+
+    #[test]
+    fn letters_of_other_alphabets_have_the_width_of_the_latin_font() {
+        let text = "Минимальная цена";
+        assert!(width("Calibri, 'Yu Gothic', sans-serif", text) < width("Arial", text));
+        assert_eq!(
+            width("Arial, 'ＭＳ Ｐゴシック'", text),
+            width("Arial", text)
+        );
     }
 }

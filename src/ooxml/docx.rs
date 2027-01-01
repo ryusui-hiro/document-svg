@@ -15,6 +15,7 @@ mod styles;
 mod table;
 mod text;
 mod text_effects;
+mod underline;
 mod vml;
 
 use std::collections::{HashMap, HashSet};

@@ -9,11 +9,12 @@ use quick_xml::events::BytesStart;
 use super::layout::NoteReference;
 use super::styles::{ParagraphStyle, Shading, Styles, shading_fill};
 use super::text_effects::TextEffects;
+use super::underline::Underline;
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
     FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_gone, is_known,
-    is_latin_only, is_shared_mark, line_of, plain_name, with_fallback,
+    is_latin_only, is_shared_mark, line_of, plain_name, stack_of, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::symbol_font::symbol_font_text;
@@ -211,9 +212,7 @@ impl Fonts {
             {
                 with_fallback(latin)
             }
-            (Some(latin), Some(east_asian)) => {
-                format!("{latin}, {}", with_fallback(east_asian))
-            }
+            (Some(latin), Some(east_asian)) => stack_of(latin, east_asian),
         }
     }
 }
@@ -233,6 +232,10 @@ pub(super) struct Look {
     pub(super) shading: Option<Option<Shading>>,
     pub(super) border: Option<Option<BorderLine>>,
     pub(super) emphasis: Option<Option<Emphasis>>,
+    /// `<w:u>`, where the line is not a plain one.
+    pub(super) underline: Option<Option<Underline>>,
+    /// `<w:dstrike>`.
+    pub(super) struck_twice: Option<bool>,
     /// `<w:spacing>`: points added after each character.
     pub(super) spacing: Option<f64>,
     /// `<w:w>`: the width of the characters, 1 for as they are.
@@ -275,6 +278,7 @@ impl Look {
             highlight, shading, border, emphasis, spacing, scale, raised, fit
         );
         self.effects.merge(&other.effects);
+        inherit!(underline, struck_twice);
         inherit!(small_capitals, kerning, proportional_digits);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
@@ -286,6 +290,15 @@ impl Look {
         }
         let value = || attribute(start, b"val").unwrap_or_default();
         match name {
+            // Whether there is a line at all is kept with the run.
+            "u" => {
+                if attribute(start, b"val").is_some() {
+                    self.underline = Some(Underline::read(start));
+                }
+            }
+            "strike" | "dstrike" => {
+                self.struck_twice = Some(name == "dstrike" && toggle_value(start));
+            }
             "smallCaps" => self.small_capitals = Some(toggle_value(start)),
             "rtl" | "cs" => self.complex = Some(toggle_value(start)),
             "szCs" => {
@@ -577,8 +590,14 @@ impl Run {
             }
             "b" => self.bold = toggle_value(start),
             "i" => self.italic = toggle_value(start),
-            "u" => self.underline = underline_value(start).unwrap_or(self.underline),
-            "strike" | "dstrike" => self.line_through = toggle_value(start),
+            "u" => {
+                self.underline = underline_value(start).unwrap_or(self.underline);
+                self.look.apply(start, name);
+            }
+            "strike" | "dstrike" => {
+                self.line_through = toggle_value(start);
+                self.look.apply(start, name);
+            }
             "vertAlign" => {
                 self.set_vertical_alignment(&attribute(start, b"val").unwrap_or_default());
             }
@@ -680,6 +699,9 @@ impl Run {
             }
             self.bold = self.look.complex_bold.unwrap_or(false);
             self.italic = self.look.complex_italic.unwrap_or(false);
+        }
+        if let Some(Some(underline)) = &mut self.look.underline {
+            underline.settle(theme);
         }
         let face = self.fonts.latin.as_deref().and_then(face_name);
         if let Some((family, bold, italic)) = face {

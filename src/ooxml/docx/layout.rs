@@ -3467,6 +3467,12 @@ impl Layout<'_> {
             }
             self.run_grounds(&segment, top, height);
             self.emphasis_marks(&segment, &id_prefix, &meta, y);
+            let mut segment = segment;
+            for node in super::underline::draw_lines(&mut segment, y, &meta, || {
+                format!("{id_prefix}-line-{}", self.next_id())
+            }) {
+                self.push(node);
+            }
             if segment
                 .runs
                 .iter()

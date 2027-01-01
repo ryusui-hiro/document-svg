@@ -204,34 +204,50 @@ impl Background {
 
 /// The colour that `w:themeColor` names, or `w:color`.
 fn named_color(element: &Element, theme: &Theme) -> Option<String> {
-    let name = match element.attribute("themeColor") {
-        Some("dark1" | "text1") => "dk1",
-        Some("light1" | "background1") => "lt1",
-        Some("dark2" | "text2") => "dk2",
-        Some("light2" | "background2") => "lt2",
-        Some("hyperlink") => "hlink",
-        Some("followedHyperlink") => "folHlink",
-        Some(name) => name,
-        None => {
-            return element
-                .attribute("color")
-                .filter(|color| *color != "auto")
-                .map(|color| color_from_hex(color, "#FFFFFF"));
-        }
+    let Some(name) = element.attribute("themeColor") else {
+        return element
+            .attribute("color")
+            .filter(|color| *color != "auto")
+            .map(|color| color_from_hex(color, "#FFFFFF"));
     };
-    let share = |name: &str| {
-        let share = i64::from_str_radix(element.attribute(name)?, 16).ok()?;
+    Some(theme_color(
+        theme,
+        name,
+        element.attribute("themeTint"),
+        element.attribute("themeShade"),
+    ))
+}
+
+/// A colour of the theme as `w:themeColor`, `w:themeTint` and `w:themeShade`
+/// name it.
+pub(super) fn theme_color(
+    theme: &Theme,
+    name: &str,
+    tint: Option<&str>,
+    shade: Option<&str>,
+) -> String {
+    let name = match name {
+        "dark1" | "text1" => "dk1",
+        "light1" | "background1" => "lt1",
+        "dark2" | "text2" => "dk2",
+        "light2" | "background2" => "lt2",
+        "hyperlink" => "hlink",
+        "followedHyperlink" => "folHlink",
+        name => name,
+    };
+    let share = |share: Option<&str>| {
+        let share = i64::from_str_radix(share?, 16).ok()?;
         Some((share as f64 / 255.0).clamp(0.0, 1.0) * 100_000.0)
     };
     let mut color = theme.color(name);
-    if let Some(tint) = share("themeTint") {
+    if let Some(tint) = share(tint) {
         color = transformed_drawingml_color(&color, "lumMod", tint);
         color = transformed_drawingml_color(&color, "lumOff", 100_000.0 - tint);
     }
-    if let Some(shade) = share("themeShade") {
+    if let Some(shade) = share(shade) {
         color = transformed_drawingml_color(&color, "lumMod", shade);
     }
-    Some(color)
+    color
 }
 
 fn mixed(from: &str, to: &str, share: f64) -> String {

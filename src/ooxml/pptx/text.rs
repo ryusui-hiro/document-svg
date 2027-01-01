@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::{FontMetrics, east_asian_of, is_cjk, line_of, reach_of};
+use crate::ooxml::font_metrics::{FontMetrics, before, east_asian_of, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_upright_in_shape;
@@ -614,8 +614,9 @@ fn font_stack(latin: &str, east_asian: &str) -> String {
         // The generic name that ends the Latin stack would stop the search.
         let latin = latin
             .trim_end_matches(", sans-serif")
-            .trim_end_matches(", serif");
-        format!("{latin}, {east_asian}")
+            .trim_end_matches(", serif")
+            .trim_end_matches(", monospace");
+        before(latin, east_asian)
     }
 }
 

@@ -3490,3 +3490,162 @@ fn a_bullet_beyond_ascii_is_set_in_the_font_for_such_characters() {
     let svg = arial_pages(&item, &[("word/numbering.xml", numbering.as_bytes())]).remove(0);
     assert!(svg.contains('•') && !svg.contains("Verdana"), "{svg}");
 }
+
+/// The runs of the line that starts with `text`: their `<tspan>`s.
+fn spans<'a>(svg: &'a str, text: &str) -> Vec<&'a str> {
+    let at = svg.find(text).unwrap_or_else(|| panic!("no {text}: {svg}"));
+    let start = svg[..at].rfind("<text ").unwrap();
+    let end = start + svg[start..].find("</text>").unwrap();
+    svg[start..end].split("<tspan").skip(1).collect()
+}
+
+fn run(properties: &str, text: &str) -> String {
+    format!(r#"<w:r><w:rPr>{properties}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+}
+
+fn font(name: &str) -> String {
+    format!(r#"<w:rFonts w:ascii="{name}" w:hAnsi="{name}"/>"#)
+}
+
+#[test]
+fn text_in_a_font_that_others_are_wider_than_keeps_its_width() {
+    let calibri = font("Calibri");
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run(&calibri, "One "),
+        run(&format!("{calibri}<w:b/>"), "two"),
+        run(&font("Arial"), " three")
+    );
+    let svg = &pages(&body)[0];
+    let spans = spans(svg, "One");
+    assert_eq!(spans.len(), 3, "{svg}");
+    let number = |span: &str, name| attribute(span, name).unwrap().parse::<f64>().unwrap();
+    // Each starts where the widths of those before it say.
+    let first = number(spans[0], "textLength");
+    let second = number(spans[1], "textLength");
+    assert!((number(spans[1], "x") - 50.0 - first).abs() < 0.01, "{svg}");
+    let third = number(spans[2], "x");
+    assert!((third - 50.0 - first - second).abs() < 0.01, "{svg}");
+    assert!(svg.contains("Calibri, Carlito, "), "{svg}");
+
+    let svg = &pages(&format!("<w:p>{}</w:p>", run(&font("Arial"), "Alone")))[0];
+    assert!(!svg.contains("textLength"), "{svg}");
+}
+
+#[test]
+fn the_spaces_of_a_justified_line_stay_wide_in_another_font() {
+    let text =
+        "several words that fill more than one line of the page when they are set ".repeat(2);
+    let line = |name: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>{}</w:p>"#,
+            run(&font(name), &text)
+        );
+        pages(&body).remove(0)
+    };
+    // A place for each letter, or for each word where the letters have to be
+    // drawn narrower.
+    let svg = line("Calibri");
+    let calibri = spans(&svg, "several");
+    assert_eq!(calibri.len(), 1, "{svg}");
+    let places = attribute(calibri[0], "x").unwrap();
+    assert!(places.split(' ').count() > 40, "{svg}");
+    let svg = line("Arial Narrow");
+    let narrow = spans(&svg, "several");
+    assert!(narrow.len() > 20, "{svg}");
+    assert!(narrow[0].contains("textLength") && narrow[0].ends_with(">several</tspan>"));
+    assert!(narrow[1].ends_with("> </tspan>") && !narrow[1].contains("textLength"));
+}
+
+/// The lines drawn under or through text: path, colour, width and dashes.
+fn text_lines(svg: &str) -> Vec<[String; 4]> {
+    svg.split("<path ")
+        .skip(1)
+        .filter(|path| path.contains("data-content-kind=\"text-line\""))
+        .map(|path| {
+            let path = format!(" {path}");
+            ["d", "stroke", "stroke-width", "stroke-dasharray"]
+                .map(|name| attribute(&path, name).unwrap_or_default())
+        })
+        .collect()
+}
+
+#[test]
+fn underlines_have_their_kind_and_colour() {
+    let calibri = r#"<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="24"/>"#;
+    let lines = |underline: &str| {
+        let svg = pages(&format!(
+            "<w:p>{}</w:p>",
+            run(&format!("{calibri}{underline}"), "under line")
+        ))
+        .remove(0);
+        let (_, baseline) = position(&svg, "under line");
+        (text_lines(&svg), baseline, svg)
+    };
+    // A plain one is left to the text.
+    for plain in [
+        r#"<w:u w:val="single"/>"#,
+        r#"<w:u w:val="single" w:color="auto"/>"#,
+    ] {
+        let (found, _, svg) = lines(plain);
+        assert!(found.is_empty() && svg.contains("text-decoration=\"underline\""));
+    }
+    let middle = |d: &str| {
+        let rest = d.split_once(['M']).unwrap().1;
+        let y = rest.split([' ', ',', 'H']).nth(1).unwrap();
+        y.parse::<f64>().unwrap()
+    };
+    // Word sets a line of 12 points in Calibri 1.25 points below the baseline
+    // and .75 points thick, and a thick one higher.
+    for (underline, color, top, width, dashes) in [
+        (
+            r#"<w:u w:val="single" w:color="FF0000"/>"#,
+            "#FF0000",
+            1.25,
+            0.75,
+            "",
+        ),
+        (r#"<w:u w:val="dotted"/>"#, "#000000", 1.25, 0.75, "1.5"),
+        (r#"<w:u w:val="dash"/>"#, "#000000", 1.25, 0.75, "4 2"),
+        (
+            r#"<w:u w:val="thick" w:color="C00000"/>"#,
+            "#C00000",
+            0.75,
+            1.5,
+            "",
+        ),
+        (
+            r#"<w:u w:val="dashLongHeavy"/>"#,
+            "#000000",
+            0.75,
+            1.5,
+            "8 4",
+        ),
+    ] {
+        let (found, baseline, svg) = lines(underline);
+        assert!(!svg.contains("text-decoration"), "{svg}");
+        let [[d, stroke, thickness, array]] = found.as_slice() else {
+            panic!("{underline}: {svg}");
+        };
+        assert!(stroke.eq_ignore_ascii_case(color), "{underline}: {stroke}");
+        let thickness = thickness.parse::<f64>().unwrap_or(1.0);
+        assert!((thickness - width).abs() < 0.01, "{underline}: {thickness}");
+        let drawn = middle(d) - thickness / 2.0 - baseline;
+        assert!((drawn - top).abs() < 0.02, "{underline}: {drawn}");
+        assert!(array.starts_with(dashes), "{underline}: {array}");
+        assert_eq!(dashes.is_empty(), array.is_empty(), "{underline}: {array}");
+    }
+    let parts = |underline: &str| {
+        let (found, _, svg) = lines(underline);
+        assert_eq!(found.len(), 1, "{svg}");
+        found[0][0].matches(['M', 'm']).count()
+    };
+    assert_eq!(parts(r#"<w:u w:val="words"/>"#), 2);
+    assert_eq!(parts(r#"<w:u w:val="double"/>"#), 2);
+    assert_eq!(parts(r#"<w:u w:val="wave"/>"#), 1);
+    assert_eq!(parts(r#"<w:u w:val="wavyDouble"/>"#), 2);
+    // A style can bring the line, and the run take it off.
+    assert_eq!(parts(r#"<w:dstrike/>"#), 2);
+    let (found, _, svg) = lines(r#"<w:dstrike/><w:strike/>"#);
+    assert!(found.is_empty() && svg.contains("line-through"), "{svg}");
+}

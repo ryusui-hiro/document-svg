@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::element::Element;
-use super::super::font_metrics::{FontMetrics, reach_of, with_fallback};
+use super::super::font_metrics::{FontMetrics, reach_of, stack_of, with_fallback};
 use super::super::gradient::blended_stops;
 use super::super::pptx::{
     Theme, drawingml_preset_color, line_cap, preset_dash, shorten_dashes,
@@ -626,7 +626,7 @@ fn stack(latin: &str, east_asian: &str) -> String {
     let latin = latin
         .trim_end_matches(", sans-serif")
         .trim_end_matches(", serif");
-    format!("{latin}, {}", with_fallback(east_asian))
+    stack_of(latin, east_asian)
 }
 
 /// The place that a `c:layout` gives a part.

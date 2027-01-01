@@ -937,7 +937,7 @@ fn on_grid(width: f64, character: char, measure: &Measure, extra: (f64, f64)) ->
 }
 
 /// The width of each character of a run on its line.
-fn character_widths(run: &Run) -> Vec<f64> {
+pub(super) fn character_widths(run: &Run) -> Vec<f64> {
     let measure = run.measure();
     if let Some(ruby) = &run.ruby {
         // One character stands in the text for all of it.
