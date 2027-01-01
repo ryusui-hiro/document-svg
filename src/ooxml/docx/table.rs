@@ -142,11 +142,12 @@ impl Row<'_> {
             let line = header
                 .cells
                 .iter()
-                .find(|above| {
-                    above.column <= cell.column
-                        && cell.column + cell.span <= above.column + above.span
+                .filter(|above| {
+                    above.column < cell.column + cell.span
+                        && cell.column < above.column + above.span
                 })
-                .and_then(|above| above.edges[2].clone());
+                .filter_map(|above| above.edges[2].clone())
+                .max_by(|one, other| one.extent().total_cmp(&other.extent()));
             let extent = |line: &Option<BorderLine>| line.as_ref().map_or(0.0, BorderLine::extent);
             let more = extent(&line) - extent(&cell.edges[0]);
             if more > 0.0 {
@@ -344,7 +345,7 @@ impl Layout<'_> {
             }
         }
         if table.anchor.is_none()
-            && self.region.breaks
+            && (self.region.breaks || matches!(self.region.kind, Kind::Story { .. }))
             && let Some(first) = rows.first()
         {
             let from = self.region.left + left;
@@ -469,7 +470,8 @@ impl Layout<'_> {
                                 .zip(&above)
                                 .map(|(cell, text)| text.height + cell.padding())
                                 .fold(0.0, f64::max);
-                            (part.min(room), place.least_height())
+                            let least = place.least_height();
+                            (part.max(least).min(room), least)
                         };
                         let top = self.y;
                         self.draw_row(&rows, index, left, part, above, &mut carried);
@@ -505,7 +507,12 @@ impl Layout<'_> {
                         self.draw_row(&headers, header, left, height, texts, &mut Carried::new());
                         self.y += height;
                     }
-                    if let Some(header) = headers.last() {
+                    // Word 2013 leaves the row as tall as it was under the row
+                    // before it.
+                    if let Some(header) = headers
+                        .last()
+                        .filter(|_| self.settings.compatibility_mode < 15)
+                    {
                         height += rows[index].stand_under(header);
                     }
                 }
@@ -934,7 +941,8 @@ impl Layout<'_> {
                 text = first.unwrap_or_default();
             }
             if !text.is_empty() {
-                self.draw_cell_text(place, text, (x0 + place.left, y), block, row.is_exact());
+                let (least, exact) = (row.least_height(), row.is_exact());
+                self.draw_cell_text(place, text, (x0 + place.left, y), (block, least), exact);
             }
         }
     }
@@ -999,15 +1007,19 @@ impl Layout<'_> {
         place: &Place<'_>,
         text: Buffer,
         (x, y): (f64, f64),
-        height: f64,
+        (height, least): (f64, f64),
         exact: bool,
     ) {
         let [top, left, bottom, right] = place.margins;
         let flow = place.flow;
         if !flow.turned() {
-            let free = (height - top - bottom - text.height.max(text.reach)).max(0.0);
+            // Of a cell that goes over the page, the first part stands in the
+            // height that the row asks for, and the rest at the top.
+            let height_to_fill = if text.broken { least } else { height };
+            let used = top + bottom + text.height.max(text.reach);
+            let free = (height_to_fill - used).max(0.0);
             let offset = match place.cell.vertical_align {
-                _ if text.broken => 0.0,
+                _ if text.goes_on => 0.0,
                 CellAlign::Top => 0.0,
                 CellAlign::Center => free / 2.0,
                 CellAlign::Bottom => free,

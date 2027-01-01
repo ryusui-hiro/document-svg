@@ -19,6 +19,7 @@ use quick_xml::events::Event;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
+use crate::ooxml::element::Element;
 use crate::ooxml::font_metrics::is_known;
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
@@ -165,6 +166,13 @@ fn convert_package<R: Read + Seek>(
         .map(|xml| Settings::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
+    let settings = Settings {
+        properties: package
+            .read_optional("docProps/custom.xml")?
+            .map(|xml| text_properties(&xml, max_events))
+            .unwrap_or_default(),
+        ..settings
+    };
     let mut styles = styles;
     styles.use_blank_document();
     let relationships = package.relationships(document_part, max_events)?;
@@ -296,11 +304,35 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<HashMap<String, Str
     Ok(names)
 }
 
+/// The properties that someone gave the document, by their names in lower
+/// case: those that are text, which Word shows as it is.
+fn text_properties(xml: &[u8], max_events: usize) -> HashMap<String, String> {
+    let Ok(root) = Element::parse(xml, max_events) else {
+        return HashMap::new();
+    };
+    root.child("Properties")
+        .into_iter()
+        .flat_map(|properties| &properties.children)
+        .filter_map(|property| {
+            let value = property
+                .children
+                .iter()
+                .find(|value| matches!(value.name.as_str(), "lpwstr" | "lpstr" | "bstr"))?;
+            Some((
+                property.attribute("name")?.to_lowercase(),
+                value.text.clone(),
+            ))
+        })
+        .collect()
+}
+
 /// What `settings.xml` says about the layout.
 struct Settings {
     /// `<w:defaultTabStop>`, in points.
     default_tab: f64,
     even_and_odd_headers: bool,
+    /// `<w:mirrorMargins>`: even pages have their margins the other way round.
+    mirror_margins: bool,
     /// The script of `<w:themeFontLang w:eastAsia="ja-JP">`.
     east_asian_script: Option<&'static str>,
     /// The version of Word whose layout the file asks for: 15 for Word 2013
@@ -330,6 +362,9 @@ struct Settings {
     /// The size of the text that names no style, which makes the cells of the
     /// character grid.
     character_size: f64,
+    /// What `DOCPROPERTY` fields show: the properties of the document that
+    /// are text.
+    properties: HashMap<String, String>,
     /// The form of the numbers of footnotes and endnotes.
     footnote_format: String,
     endnote_format: String,
@@ -340,6 +375,7 @@ impl Default for Settings {
         Self {
             default_tab: DEFAULT_TAB_STOP,
             even_and_odd_headers: false,
+            mirror_margins: false,
             east_asian_script: None,
             compatibility_mode: 12,
             grid_in_tables: false,
@@ -349,6 +385,7 @@ impl Default for Settings {
             break_before_mark: false,
             loose_line_breaks: false,
             spacing_adds_up: false,
+            properties: HashMap::new(),
             character_size: 10.0,
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
@@ -357,6 +394,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether the pages are the fronts and backs of sheets.
+    fn two_sided(&self) -> bool {
+        self.even_and_odd_headers || self.mirror_margins
+    }
+
     /// Whether a line may set its punctuation closer to take more text.
     fn squeezes_punctuation(&self, justified: Option<styles::Justified>) -> bool {
         self.compressed_punctuation
@@ -401,6 +443,7 @@ impl Settings {
                                 settings.default_tab = points.min(1_584.0);
                             }
                         }
+                        b"mirrorMargins" => settings.mirror_margins = toggle_value(&start),
                         b"evenAndOddHeaders" => {
                             settings.even_and_odd_headers = toggle_value(&start)
                         }

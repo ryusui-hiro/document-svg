@@ -4504,11 +4504,17 @@ fn append_shape(
         (left_inset, top_inset, right_inset, bottom_inset)
     };
     if let Some(index) = shape.text_box {
+        // Word keeps text clear of the half of the outline that is inside,
+        // and of one that has a width but no paint.
+        let line = match shape.stroke.paint {
+            Paint::None if !shape.has_direct_line_width && !shape.style.has_line() => 0.0,
+            _ => shape.stroke.width,
+        };
         page.nodes.push(embedded::text_box_place(
             &shape,
             index,
             [text_x, text_y, text_width, text_height],
-            [left_inset, top_inset, right_inset, bottom_inset],
+            [left_inset, top_inset, right_inset, bottom_inset].map(|inset| inset + line / 2.0),
             text_transform,
         ));
         return Ok(());

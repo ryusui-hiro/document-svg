@@ -37,6 +37,11 @@ pub(super) struct ShapeStyle {
 }
 
 impl ShapeStyle {
+    /// Whether the style gives the outline a width.
+    pub(super) fn has_line(&self) -> bool {
+        self.line.as_ref().is_some_and(|line| line.index > 0)
+    }
+
     fn slot(&mut self, name: &str) -> Option<&mut Option<StyleReference>> {
         match name {
             "fillRef" => Some(&mut self.fill),

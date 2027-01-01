@@ -59,6 +59,8 @@ pub(super) struct PageSetup {
     pub(super) continuous: bool,
     /// `oddPage` and `evenPage`: whether the section starts on an odd page.
     pub(super) starts_odd: Option<bool>,
+    /// The left and the right margin have changed places on this page.
+    pub(super) mirrored: bool,
     /// `<w:pgBorders>`: top, left, bottom, right, with their distance.
     pub(super) borders: [Option<(BorderLine, f64)>; 4],
     /// `w:offsetFrom="page"`: that distance is from the edge of the page,
@@ -216,6 +218,7 @@ impl Default for PageSetup {
             columns: Columns::default(),
             continuous: false,
             starts_odd: None,
+            mirrored: false,
             borders: Default::default(),
             borders_from_page: false,
             number_start: None,

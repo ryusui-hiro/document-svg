@@ -26,7 +26,7 @@ fn pages_with(body: &str, section: &str, extra: &[(&str, &[u8])]) -> Vec<String>
         let part = name.trim_start_matches("word/").trim_end_matches(".xml");
         if matches!(
             part,
-            "settings" | "numbering" | "header" | "footnotes" | "fontTable"
+            "settings" | "numbering" | "header" | "footer" | "footnotes" | "fontTable"
         ) {
             relationships += &format!(
                 r#"<Relationship Id="{part}" Type="{office}/{part}" Target="{part}.xml"/>"#
@@ -77,7 +77,7 @@ fn position(svg: &str, text: &str) -> (f64, f64) {
         .unwrap_or_else(|| panic!("no {text}: {svg}"));
     let element = &svg[svg[..at].rfind("<text ").unwrap()..at];
     let number = |name| {
-        let value = attribute(element, name).unwrap();
+        let value = attribute(element, name).unwrap_or("0".into());
         value.split(' ').next().unwrap().parse::<f64>().unwrap()
     };
     (number("x"), number("y"))
@@ -194,9 +194,10 @@ fn a_shape_is_drawn_with_its_outline_and_its_text_inside() {
     assert!(svg.to_uppercase().contains("#DDEEFF"), "{svg}");
     assert!(svg.contains("#112233"), "{svg}");
     let (x, y) = position(&svg, "枠の中");
-    // 50 + 20 across and clear of the round corner, 0.29 of its radius; the
+    // 50 + 20 across and clear of the round corner, 0.29 of its radius, and
+    // of half the outline; the
     // line's middle is that of the shape, 50 + 20 + 20.
-    assert!(close(x, 70.0 + 40.0 / 6.0 * 0.29289), "{x}");
+    assert!(close(x, 70.0 + 40.0 / 6.0 * 0.29289 + 0.5), "{x}");
     assert!((90.0..96.0).contains(&y), "{y}");
 }
 
@@ -2042,4 +2043,338 @@ fn a_row_of_a_table_in_a_cell_splits_where_the_page_ends() {
     let on = |page: usize| pages[page].matches(">line ").count();
     assert_eq!((on(0), on(1)), (3, 2), "{}", pages[0]);
     assert!(position(&pages[1], "line 3").1 < 65.0);
+}
+
+/// A page break.
+const BREAK: &str = r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#;
+
+#[test]
+fn the_margins_of_even_pages_change_sides_where_they_are_mirrored() {
+    let margins = r#"<w:pgMar w:top="1000" w:right="600" w:bottom="1000" w:left="2000" w:header="200" w:footer="200"/>"#;
+    let frame = |text: &str, align: &str| {
+        formatted(
+            &format!(
+                r#"<w:framePr w:w="400" w:h="400" w:hRule="exact" w:wrap="around" w:hAnchor="page" w:vAnchor="page" w:xAlign="{align}" w:y="200"/>"#
+            ),
+            text,
+        )
+    };
+    let body = frame("in", "inside")
+        + &paragraph("one")
+        + BREAK
+        + &frame("out", "outside")
+        + &paragraph("two");
+    let show = |size: &str, more: &str| {
+        let settings = settings(15, more);
+        let section = format!("{size}{margins}");
+        let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+        pages_with(&body, &section, &extra)
+    };
+    let high = r#"<w:pgSz w:w="8000" w:h="10000"/>"#;
+    let mirror = "<w:mirrorMargins/>";
+    let (plain, mirrored) = (show(high, ""), show(high, mirror));
+    assert!(close(position(&plain[0], "one").0, 100.0));
+    assert!(close(position(&plain[1], "two").0, 100.0));
+    assert!(close(position(&mirrored[0], "one").0, 100.0));
+    assert!(close(position(&mirrored[1], "two").0, 30.0));
+    // The left edge is the inner one of the first page and the outer one of
+    // the second.
+    assert!(close(position(&mirrored[0], "in").0, 0.0));
+    assert!(close(position(&mirrored[1], "out").0, 0.0));
+    // Pages that are wider than high have it the other way round.
+    let wide = show("", mirror);
+    assert!(close(position(&wide[0], "one").0, 30.0));
+    assert!(close(position(&wide[1], "two").0, 100.0));
+}
+
+#[test]
+fn sections_that_start_on_odd_pages_leave_the_back_of_a_mirrored_sheet_blank() {
+    let end = format!("<w:p><w:pPr><w:sectPr>{PAGE}</w:sectPr></w:pPr></w:p>");
+    let body = paragraph("first") + &end + &paragraph("second");
+    let settings = settings(15, "<w:mirrorMargins/>");
+    let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+    let pages = pages_with(&body, r#"<w:pgNumType w:start="1"/>"#, &extra);
+    assert_eq!(pages.len(), 3);
+    assert!(!pages[1].contains("<text"), "{}", pages[1]);
+}
+
+#[test]
+fn a_text_box_stands_on_the_lines_of_the_page() {
+    let body = text_box("", "", &(paragraph("上") + &paragraph("下")));
+    let grid = r#"<w:docGrid w:type="lines" w:linePitch="400"/>"#;
+    let gap = |svg: &str| position(svg, "下").1 - position(svg, "上").1;
+    assert!(close(gap(&pages_with(&body, grid, &[])[0]), 20.0));
+    // Not where it hangs in a header.
+    let header =
+        format!(r#"<w:hdr xmlns:w="w" xmlns:wp="wp" xmlns:a="a" xmlns:wps="wps">{body}</w:hdr>"#);
+    let section = format!(r#"<w:headerReference w:type="default" r:id="header"/>{grid}"#);
+    let extra: [(&str, &[u8]); 1] = [("word/header.xml", header.as_bytes())];
+    let pages = pages_with(&paragraph("本文"), &section, &extra);
+    assert!(close(gap(&pages[0]), 13.0), "{}", gap(&pages[0]));
+}
+
+#[test]
+fn the_text_of_a_box_keeps_clear_of_its_outline() {
+    let left = |outline: &str| {
+        let body = text_box(outline, "", &paragraph("枠の中"));
+        position(&pages(&body)[0], "枠の中").0
+    };
+    assert!(close(left(""), 70.0));
+    let black = r#"<a:ln w="50800"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>"#;
+    assert!(close(left(black), 72.0), "{}", left(black));
+    // An outline that is not painted still has its width.
+    let none = r#"<a:ln w="50800"><a:noFill/></a:ln>"#;
+    assert!(close(left(none), 72.0), "{}", left(none));
+}
+
+#[test]
+fn an_empty_bracket_is_not_left_behind_at_the_end_of_a_line() {
+    // 300 points hold thirty characters.
+    let text = "あ".repeat(27) + "（　　　）い";
+    let lines = mincho_lines(15, "", "", "", &text);
+    assert_eq!(lines[0], "あ".repeat(27));
+    assert_eq!(lines[1], "（　　　）い");
+}
+
+#[test]
+fn signs_are_as_wide_as_in_the_font_that_draws_them() {
+    // A picture stands right after the sign.
+    let width = |font: &str, text: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}"/></w:rPr><w:t>{text}</w:t><w:drawing><wp:inline><wp:extent cx="127000" cy="127000"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        );
+        let svg = arial_pages(&body, &[("word/media/image1.png", &png())]).remove(0);
+        let image = &svg[svg.find("<image ").unwrap()..];
+        attribute(image, "x").unwrap().parse::<f64>().unwrap() - 50.0
+    };
+    // A tick in Wingdings, and the bullet of Symbol.
+    let (tick, bullet) = (width("Wingdings", "\u{f0fc}"), width("Symbol", "\u{f0b7}"));
+    assert!(close(tick, 7.9) && close(bullet, 4.6), "{tick} {bullet}");
+    // Word takes a box to tick from Segoe UI Symbol where the font lacks it,
+    // and an arrow of mathematics from Cambria Math.
+    for (font, sign, expected) in [
+        ("Segoe UI Symbol", "☐", 8.6),
+        ("Arial", "☐", 8.6),
+        ("Arial", "⇒", 8.7),
+    ] {
+        let width = width(font, sign);
+        assert!(close(width, expected), "{font} {sign}: {width}");
+    }
+}
+
+#[test]
+fn spaces_at_the_end_stand_past_a_right_tab() {
+    let x = |text: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="4000"/></w:tabs></w:pPr><w:r><w:tab/><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#
+        );
+        let svg = arial_pages(&body, &[]).remove(0);
+        let at = svg.find(">end").unwrap();
+        let element = &svg[svg[..at].rfind("<text ").unwrap()..at];
+        let number = |text: String| text.split(' ').next().unwrap().parse::<f64>().unwrap();
+        let x = number(attribute(element, "x").unwrap());
+        // Three spaces of 2.78 points are part of what ends there.
+        x - text.matches(' ').count() as f64 * 2.78
+    };
+    assert!(close(x("end"), x("end   ")), "{} {}", x("end"), x("end   "));
+}
+
+#[test]
+fn letters_in_a_symbol_font_are_its_pictures() {
+    let run = |font: &str, text: &str| {
+        format!(
+            r#"<w:r><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}"/></w:rPr><w:t>{text}</w:t></w:r>"#
+        )
+    };
+    // As letters, as codes of the font, and in an element of their own.
+    let body = format!(
+        "<w:p>{}</w:p><w:p>{}</w:p><w:p>{}</w:p><w:p>{}</w:p>",
+        run("Symbol", "abg"),
+        run("Wingdings", "\u{f0fc}"),
+        r#"<w:r><w:sym w:font="Symbol" w:char="F0B4"/></w:r>"#,
+        run("Arial", "abg")
+    );
+    let svg = &arial_pages(&body, &[])[0];
+    for shown in ["αβγ", "✓", "×", "abg"] {
+        assert!(svg.contains(&format!(">{shown}<")), "no {shown}: {svg}");
+    }
+}
+
+fn field(instruction: &str, result: &str) -> String {
+    format!(
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">{instruction}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>{result}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+    )
+}
+
+#[test]
+fn a_header_works_out_its_conditions_and_shows_the_properties() {
+    let header = |content: &str| format!(r#"<w:hdr xmlns:w="w"><w:p>{content}</w:p></w:hdr>"#);
+    let nested = format!(
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r>{}<w:r><w:instrText xml:space="preserve"> = 1 "opening" "later" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>stale</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        field(" PAGE ", "1")
+    );
+    let condition = header(&nested);
+    let property = header(&field(r#" DOCPROPERTY "Status" "#, "stale"));
+    let properties: &[u8] = br#"<Properties xmlns:vt="vt"><property name="Status"><vt:lpwstr>Draft</vt:lpwstr></property></Properties>"#;
+    let show = |header: &str| {
+        pages_with(
+            &(paragraph("one") + BREAK + &paragraph("two")),
+            r#"<w:headerReference w:type="default" r:id="header"/>"#,
+            &[
+                ("word/header.xml", header.as_bytes()),
+                ("docProps/custom.xml", properties),
+            ],
+        )
+    };
+    let pages = show(&condition);
+    assert!(pages[0].contains(">opening<"), "{}", pages[0]);
+    assert!(pages[1].contains(">later<"), "{}", pages[1]);
+    assert!(show(&property)[0].contains(">Draft<"));
+}
+
+#[test]
+fn a_long_paragraph_kept_with_the_next_ends_the_page_inside() {
+    // 200 points hold 17 lines; fourteen come before.
+    let long = "word ".repeat(150);
+    let kept = formatted("<w:keepNext/>", long.trim());
+    let pages = arial_pages(&(filled(14) + &kept + &paragraph("after")), &[]);
+    assert_eq!(pages[0].matches("<text ").count(), 17, "{}", pages[0]);
+    let whole = formatted("<w:keepNext/><w:keepLines/>", long.trim());
+    let pages = arial_pages(&(filled(14) + &whole + &paragraph("after")), &[]);
+    assert!(!pages[0].contains("word word"));
+}
+
+#[test]
+fn a_row_under_a_repeated_header_is_no_taller_in_word_2013() {
+    let line = |text: &str, edge: &str, size: u32| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcBorders><w:{edge} w:val="single" w:sz="{size}"/></w:tcBorders></w:tcPr>{}</w:tc>"#,
+            paragraph(text)
+        )
+    };
+    let rows = (1..=20)
+        .map(|row| format!("<w:tr>{}</w:tr>", line(&format!("row {row}"), "bottom", 4)))
+        .collect::<String>();
+    let body = format!(
+        r#"<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>{}</w:tr>{rows}</w:tbl>"#,
+        line("head", "bottom", 48)
+    );
+    let step = |mode: u32| {
+        let settings = settings(mode, "");
+        let pages = arial_pages(&body, &[("word/settings.xml", settings.as_bytes())]);
+        let first = (1..=20)
+            .find(|row| pages[1].contains(&format!(">row {row}<")))
+            .unwrap();
+        let y = |row: usize| position(&pages[1], &format!("row {row}")).1;
+        y(first + 1) - y(first)
+    };
+    // The line under the header is 5.5 points thicker.
+    assert!(close(step(14) - step(15), 0.0), "{} {}", step(14), step(15));
+}
+
+#[test]
+fn a_part_of_a_split_row_is_as_tall_as_the_row_asks() {
+    let lines = (0..4)
+        .map(|line| paragraph(&format!("line {line}")))
+        .collect::<String>();
+    let row = format!(
+        r#"<w:tr><w:trPr><w:trHeight w:val="800"/></w:trPr>{}{}</w:tr>"#,
+        cell("", &lines),
+        cell(
+            r#"<w:vAlign w:val="bottom"/>"#,
+            &lines.replace("line", "side")
+        )
+    );
+    let settings = settings(15, "");
+    let body = filled(13)
+        + &formatted(
+            r#"<w:spacing w:before="160" w:line="20" w:lineRule="exact"/>"#,
+            "",
+        )
+        + &two_columns("", &row);
+    let pages = arial_pages(&body, &[("word/settings.xml", settings.as_bytes())]);
+    assert_eq!(pages.len(), 2);
+    // Three of the four lines fit, in 40 points.
+    let (line, side) = (position(&pages[0], "line 2"), position(&pages[0], "side 2"));
+    assert!(side.1 - line.1 > 3.0, "{line:?} {side:?}");
+    // The rest stands at the top on both sides.
+    let (line, side) = (position(&pages[1], "line 3"), position(&pages[1], "side 3"));
+    assert!(close(line.1, side.1), "{line:?} {side:?}");
+}
+
+#[test]
+fn a_cell_leaves_out_the_space_after_its_last_paragraph_beside_its_style() {
+    let step = |more: &str| {
+        let text = formatted(&format!(r#"<w:spacing w:after="200"/>{more}"#), "one");
+        let row = format!("<w:tr>{}</w:tr>", cell("", &text));
+        let body = two_columns("", &(row.clone() + &row.replace("one", "two")));
+        let svg = arial_pages(&body, &[]).remove(0);
+        position(&svg, "two").1 - position(&svg, "one").1
+    };
+    let (plain, left_out) = (step(""), step("<w:contextualSpacing/>"));
+    assert!(close(plain - left_out, 10.0), "{plain} {left_out}");
+}
+
+#[test]
+fn the_edge_of_a_box_takes_room_before_a_space_too() {
+    // Each box is 4 points wider than its text, and a space follows it.
+    let boxed = r#"<w:r><w:rPr><w:bdr w:val="single" w:sz="16" w:space="0"/></w:rPr><w:t>boxed</w:t></w:r><w:r><w:t xml:space="preserve"> text </w:t></w:r>"#;
+    let wraps = |runs: &str, right: u32| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:ind w:right="{right}"/></w:pPr>{}<w:r><w:t>end</w:t></w:r></w:p>"#,
+            runs.repeat(4)
+        );
+        arial_pages(&body, &[])[0].contains(">end<")
+    };
+    let plain = boxed.replace(r#"<w:bdr w:val="single" w:sz="16" w:space="0"/>"#, "");
+    // The text is 212 points wide, and 16 more with its boxes.
+    let right = (300 - 224) * 20;
+    assert!(!wraps(&plain, right) && wraps(boxed, right));
+}
+
+#[test]
+fn a_table_in_a_footer_starts_below_the_frame_before_it() {
+    let frame = r#"<w:p><w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/></w:pPr></w:p>"#;
+    let wide = cell("", &paragraph("right")).replace("2000", "4000");
+    let row = format!("<w:tr>{}{wide}</w:tr>", cell("", &paragraph("foot")));
+    let table = two_columns("", &row)
+        .replace(r#"w:w="5000""#, r#"w:w="6000""#)
+        .replace(r#"w:w="3000""#, r#"w:w="4000""#);
+    let lines = |before: &str| {
+        let footer = format!(r#"<w:ftr xmlns:w="w">{before}{table}<w:p/></w:ftr>"#);
+        let styles = arial("<w:pPrDefault/>", "");
+        let pages = pages_with(
+            &filled(20),
+            r#"<w:footerReference w:type="default" r:id="footer"/><w:pgMar w:top="1000" w:right="1000" w:bottom="200" w:left="1000" w:header="200" w:footer="1000"/>"#,
+            &[
+                ("word/styles.xml", styles.as_bytes()),
+                ("word/footer.xml", footer.as_bytes()),
+            ],
+        );
+        pages[0].matches(">fill ").count()
+    };
+    // The frame is a line high, which the body goes without.
+    assert_eq!(lines("") - lines(frame), 1);
+}
+
+#[test]
+fn letters_are_kerned_where_word_split_a_run_for_itself() {
+    let run = |more: &str, text: &str| {
+        format!(r#"<w:r><w:rPr><w:kern w:val="2"/>{more}</w:rPr><w:t>{text}</w:t></w:r>"#)
+    };
+    let width = |runs: &str| {
+        let body = format!(
+            r#"<w:p>{runs}<w:r><w:drawing><wp:inline><wp:extent cx="127000" cy="127000"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        );
+        let svg = arial_pages(&body, &[("word/media/image1.png", &png())]).remove(0);
+        let image = &svg[svg.find("<image ").unwrap()..];
+        attribute(image, "x").unwrap().parse::<f64>().unwrap() - 50.0
+    };
+    let whole = width(&run("", "AVA"));
+    // Arial sets A and V closer, by 0.074 of the size.
+    assert!(close(whole, 20.01 - 1.48), "{whole}");
+    assert!(close(width(&(run("", "AV") + &run("", "A"))), whole));
+    // Another colour makes it another run.
+    let apart = width(&(run("", "AV") + &run(r#"<w:color w:val="FF0000"/>"#, "A")));
+    assert!(close(apart, 20.01 - 0.74), "{apart}");
 }

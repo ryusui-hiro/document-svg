@@ -30,7 +30,6 @@ use super::{
 use super::{MAX_PAGE_POINTS, Settings};
 use crate::error::{Error, Result};
 use crate::ooxml::pptx::Theme;
-use crate::ooxml::symbol_font::symbol_font_text;
 use crate::ooxml::vertical_text::{HORIZONTAL_IN_VERTICAL_END, HORIZONTAL_IN_VERTICAL_START};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, parse_f64, parse_i64,
@@ -353,6 +352,23 @@ impl<R: Read + Seek> Parser<'_, R> {
         }
     }
 
+    /// `<w:contextualSpacing>` at the end of a cell: what follows is the next
+    /// cell, or the end of the row, which has the document's default style.
+    fn close_cells(&self, cells: &mut [TableCell]) {
+        let mut next = self.styles.normal().unwrap_or_default().to_owned();
+        for cell in cells.iter_mut().rev() {
+            if let Some(Block::Paragraph(last)) = cell.blocks.last_mut()
+                && last.style.contextual_spacing == Some(true)
+                && last.style_id == next
+            {
+                last.style.space_after = Some(0.0);
+            }
+            if let Some(Block::Paragraph(first)) = cell.blocks.first() {
+                next.clone_from(&first.style_id);
+            }
+        }
+    }
+
     /// Whether an element is left unread: text that a revision took out, the
     /// properties before a change, and the branch of `mc:AlternateContent`
     /// that is not taken.
@@ -428,6 +444,11 @@ impl<R: Read + Seek> Parser<'_, R> {
         let parent = story.stack.last().cloned().unwrap_or_default();
         let parent = parent.as_str();
         let in_math = story.is_inside("oMath") || story.is_inside("oMathPara");
+        if matches!(name, "drawing" | "pict" | "object" | "br" | "sym")
+            || (name == "tab" && parent == "r")
+        {
+            story.fields.mark_rich();
+        }
         if name != "sectPr" && story.is_inside("sectPr") {
             section_property(start, name, parent, story);
             if name == "textDirection" {
@@ -574,14 +595,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                     .and_then(|code| u32::from_str_radix(&code, 16).ok())
                     .and_then(char::from_u32)
                 {
-                    let text = character.to_string();
                     let font = attribute(start, b"font").unwrap_or_default();
-                    let text = symbol_font_text(&font, &text).unwrap_or(text);
                     // It makes its line as tall as its own font does.
                     let mut rest = self.open_run(story).clone();
                     let mut symbol = rest.clone();
                     self.end_run(story);
-                    symbol.text = text;
+                    symbol.text = character.to_string();
                     symbol.fonts.beyond_ascii = Some(font.clone());
                     symbol.fonts.latin = Some(font);
                     story.run = Some(symbol);
@@ -630,6 +649,15 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
             }
             "fldChar" => self.field_character(start, story),
+            "fldSimple" if story.fields.in_code() => {
+                let instruction = attribute(start, b"instr").unwrap_or_default();
+                story.fields.open.push(ComplexField {
+                    instruction,
+                    separated: true,
+                    simple: true,
+                    ..ComplexField::default()
+                });
+            }
             "fldSimple" => {
                 let instruction = attribute(start, b"instr").unwrap_or_default();
                 if let Some(number) = page_field(&instruction) {
@@ -798,7 +826,32 @@ impl<R: Read + Seek> Parser<'_, R> {
 
     fn style_field(&self, instruction: &str) -> Option<StyleField> {
         self.referenced_styles.as_ref()?;
-        StyleField::read(instruction, |name| self.styles.id_of(name))
+        StyleField::read(
+            instruction,
+            |name| self.styles.id_of(name),
+            &self.settings.properties,
+        )
+    }
+
+    /// Puts what stands for a field into the code of the one around it.
+    fn end_nested_field(&mut self, field: ComplexField, fields: &mut FieldStack) {
+        if field.rich {
+            fields.mark_rich();
+        }
+        if let Some(number) = page_field(&field.instruction) {
+            *self.counts_pages |= number.contains(COUNT_FIELD_START);
+            fields.push_instruction(&number);
+        } else if let Some(mut style) = self.style_field(&field.instruction) {
+            style.cached = field.result;
+            fields.push_instruction(&style.marker());
+            if let Some(styles) = &mut self.referenced_styles
+                && !style.style.is_empty()
+            {
+                styles.push(style.style);
+            }
+        } else {
+            fields.push_instruction(&field.result);
+        }
     }
 
     /// Puts a run into the text that stands for the field.
@@ -813,7 +866,9 @@ impl<R: Read + Seek> Parser<'_, R> {
         {
             paragraph.runs.push(run.with_text(field.marker()));
         }
-        if let Some(styles) = &mut self.referenced_styles {
+        if let Some(styles) = &mut self.referenced_styles
+            && !field.style.is_empty()
+        {
             styles.push(field.style);
         }
     }
@@ -862,9 +917,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
                 // The number goes into the first cached-result text, which
                 // carries the formatting Word shows; see the end of `t`.
+                let nested = fields.is_nested();
                 if let Some(field) = fields.open.last_mut() {
-                    field.style = self.style_field(&field.instruction);
                     field.separated = true;
+                    if nested {
+                        return;
+                    }
+                    field.style = self.style_field(&field.instruction).filter(|_| !field.rich);
                     story.page_field_pending = page_field(&field.instruction);
                     field.page = story.page_field_pending.is_some();
                 }
@@ -877,13 +936,20 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let Some(field) = fields.open.pop() else {
                     return;
                 };
+                if fields.in_code() {
+                    self.end_nested_field(field, fields);
+                    return;
+                }
                 if field.is_check_box() {
                     if !fields.hides_text() {
                         self.push_check_box(&field, story);
                     }
                     return;
                 }
-                let style = field.style.or_else(|| self.style_field(&field.instruction));
+                let style = field.style.or_else(|| {
+                    self.style_field(&field.instruction)
+                        .filter(|_| !field.rich && !field.separated)
+                });
                 if let Some(style) = style {
                     if !fields.hides_text() {
                         self.end_style_field(style, story);
@@ -923,6 +989,10 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             "t" => {
                 let text = std::mem::take(&mut story.text);
+                if story.fields.in_code() {
+                    story.fields.push_instruction(&text);
+                    return;
+                }
                 let field = match &mut story.simple_style_field {
                     Some(field) => Some(field),
                     None => story.fields.style_field(),
@@ -941,6 +1011,11 @@ impl<R: Read + Seek> Parser<'_, R> {
                     self.open_run(story).text.push_str(&text);
                 } else if let Some(number) = story.page_field_pending.take() {
                     self.push_page_field(&number, story);
+                }
+            }
+            "fldSimple" if story.fields.open.last().is_some_and(|field| field.simple) => {
+                if let Some(field) = story.fields.open.pop() {
+                    self.end_nested_field(field, &mut story.fields);
                 }
             }
             "fldSimple" => {
@@ -1043,6 +1118,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             }
                         }
                     }
+                    self.close_cells(&mut row.cells);
                     open.table.rows.push(row);
                 }
             }
@@ -1086,6 +1162,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         }
         for mut run in run.by_font(self.theme) {
             run.settle(self.theme);
+            run.show_pictures();
             if let Some((ruby, _)) = story
                 .ruby
                 .as_mut()
@@ -1103,6 +1180,7 @@ impl<R: Read + Seek> Parser<'_, R> {
     fn end_paragraph(&mut self, story: &mut Story) {
         self.end_run(story);
         if let Some(mut finished) = story.paragraph.take() {
+            finished.runs = Run::joined(finished.runs);
             if self.settings.balances_widths {
                 finished.runs = Run::balanced(finished.runs);
             }
@@ -1719,6 +1797,12 @@ struct FieldStack {
 #[derive(Default)]
 struct ComplexField {
     instruction: String,
+    /// The text that Word left for a field in the code of another.
+    result: String,
+    /// The code holds a picture or a tab, which no text can stand for.
+    rich: bool,
+    /// A `<w:fldSimple>` in the code of another field.
+    simple: bool,
     style: Option<StyleField>,
     separated: bool,
     page: bool,
@@ -1751,6 +1835,23 @@ impl FieldStack {
         self.overflow > 0 || self.open.iter().any(|field| !field.separated || field.page)
     }
 
+    /// Whether text here belongs to the code of a field.
+    fn in_code(&self) -> bool {
+        self.overflow == 0 && self.open.iter().any(|field| !field.separated)
+    }
+
+    /// Whether the last field stands in the code of another.
+    fn is_nested(&self) -> bool {
+        let outer = self.open.len().saturating_sub(1);
+        self.open[..outer].iter().any(|field| !field.separated)
+    }
+
+    fn mark_rich(&mut self) {
+        for field in self.open.iter_mut().filter(|field| !field.separated) {
+            field.rich = true;
+        }
+    }
+
     /// The outermost `STYLEREF` that text here is the result of.
     fn style_field(&mut self) -> Option<&mut StyleField> {
         if self.overflow > 0 || self.open.iter().any(|field| !field.separated) {
@@ -1775,11 +1876,18 @@ impl FieldStack {
         if self.overflow > 0 {
             return;
         }
-        if let Some(field) = self.open.last_mut()
-            && !field.separated
-            && field.instruction.len() + text.len() <= MAX_FIELD_INSTRUCTION_BYTES
-        {
-            field.instruction.push_str(text);
+        let Some(field) = self.open.last_mut() else {
+            return;
+        };
+        let place = if field.separated {
+            &mut field.result
+        } else {
+            &mut field.instruction
+        };
+        if place.len() + text.len() <= MAX_FIELD_INSTRUCTION_BYTES {
+            place.push_str(text);
+        } else {
+            field.rich = true;
         }
     }
 }

@@ -79,9 +79,16 @@ impl NoteReference {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Body,
-    Story { footer: bool },
-    Cell { story: Option<bool> },
-    TextBox,
+    Story {
+        footer: bool,
+    },
+    Cell {
+        story: Option<bool>,
+    },
+    /// A text box, in the body or in a header or footer.
+    TextBox {
+        story: Option<bool>,
+    },
     Note(NoteReference),
 }
 
@@ -91,8 +98,18 @@ impl Kind {
             Self::Story { footer }
             | Self::Cell {
                 story: Some(footer),
+            }
+            | Self::TextBox {
+                story: Some(footer),
             } => Some(if *footer { "footer" } else { "header" }),
             _ => None,
+        }
+    }
+
+    /// The kind of a text box that hangs here.
+    fn text_box(&self) -> Self {
+        Self::TextBox {
+            story: self.story().map(|story| story == "footer"),
         }
     }
 
@@ -103,7 +120,7 @@ impl Kind {
             Self::Story { footer: false } => format!("docx-header-{page}"),
             Self::Cell { story: None } => "docx-table-text".into(),
             Self::Cell { story: Some(_) } => "docx-story-table-text".into(),
-            Self::TextBox => "docx-text-box-text".into(),
+            Self::TextBox { .. } => "docx-text-box-text".into(),
             Self::Note(note) => format!("docx-note-{}", note.id),
         }
     }
@@ -116,7 +133,7 @@ impl Kind {
             Self::Cell { story: None } => ("table-text", "cell"),
             Self::Cell { story: Some(true) } => ("footer-table-text", "repeating-story-cell"),
             Self::Cell { story: Some(false) } => ("header-table-text", "repeating-story-cell"),
-            Self::TextBox => ("text-box-text", "text-box"),
+            Self::TextBox { .. } => ("text-box-text", "text-box"),
             Self::Note(note) => (note.name(), "note"),
         };
         SourceMeta {
@@ -129,7 +146,7 @@ impl Kind {
     /// The id and the kind of a picture's node.
     fn picture(&self, page: usize, counter: usize, floating: bool) -> (String, String) {
         match self {
-            Self::TextBox => (
+            Self::TextBox { .. } => (
                 format!("docx-text-box-image-{counter}"),
                 "text-box-image".into(),
             ),
@@ -191,6 +208,8 @@ pub(super) struct Buffer {
     pub(super) reach: f64,
     /// Whether it goes on over the page.
     pub(super) broken: bool,
+    /// Whether it is what went over the page.
+    pub(super) goes_on: bool,
     /// How far below the top of all the text this part of it started.
     pub(super) offset: f64,
 }
@@ -269,6 +288,7 @@ impl Buffer {
             height: first.height - start,
             reach: 0.0,
             broken: false,
+            goes_on: true,
             offset: first.offset + start,
         };
         first.broken = true;
@@ -374,6 +394,9 @@ pub(super) struct Layout<'a> {
     note_rest: Vec<(NoteReference, Buffer)>,
     /// How far down the lines reach that stay with the paragraph before them.
     kept_until: f64,
+    /// How many of the last lines of this paragraph go to the next page with
+    /// what follows.
+    held_lines: usize,
     /// Laid out for a line that did not fit any more.
     note_buffers: HashMap<NoteReference, Buffer>,
     note_numbers: HashMap<NoteReference, usize>,
@@ -381,6 +404,9 @@ pub(super) struct Layout<'a> {
     /// The number of the note being laid out.
     current_note: String,
     page_offset: isize,
+    /// Whether the first sheet of the document is an even one, because its
+    /// pages are numbered from an even number.
+    starts_even: bool,
     /// The colour of text that names none, in a shape that gives one.
     text_color: Option<String>,
     /// What is behind the text: a cell's shading.
@@ -507,10 +533,15 @@ fn lay_out(
         page_notes: Vec::new(),
         note_rest: Vec::new(),
         kept_until: 0.0,
+        held_lines: 0,
         note_buffers: HashMap::new(),
         note_numbers: HashMap::new(),
         endnotes: Vec::new(),
         current_note: String::new(),
+        starts_even: first
+            .setup
+            .number_start
+            .is_some_and(|start| start.is_multiple_of(2)),
         page_offset: first.setup.number_start.map_or(0, |start| {
             isize::try_from(start).unwrap_or(0).saturating_sub(1)
         }),
@@ -671,6 +702,7 @@ impl Layout<'_> {
             height: self.y.max(floor),
             reach: std::mem::replace(&mut self.reach, reach),
             broken: false,
+            goes_on: false,
             offset: 0.0,
         };
         self.region = region;
@@ -792,6 +824,7 @@ impl Layout<'_> {
     /// Puts the header and the footer on a new page and finds the room that
     /// they leave for the body.
     fn start_page(&mut self) -> Result<()> {
+        self.mirror_margins();
         if let Some(numbers) = self.setup.line_numbers
             && numbers.restart == LineRestart::Page
         {
@@ -831,6 +864,26 @@ impl Layout<'_> {
         self.used = !self.page_notes.is_empty();
         self.enter_column();
         Ok(())
+    }
+
+    /// Whether this is the back of a sheet that is printed on both sides.
+    /// Sheets count on through the document whatever numbers they show.
+    fn on_even_sheet(&self) -> bool {
+        self.page.number.is_multiple_of(2) != self.starts_even
+    }
+
+    /// `<w:mirrorMargins>`: the left margin is the inner one, which is on the
+    /// right of an even page. Word has it the other way round for pages that
+    /// are wider than high.
+    fn mirror_margins(&mut self) {
+        let wide = self.physical.width > self.physical.height;
+        let mirrored = self.settings.mirror_margins && self.on_even_sheet() != wide;
+        if self.physical.mirrored != mirrored {
+            let setup = &mut self.physical;
+            std::mem::swap(&mut setup.margin_left, &mut setup.margin_right);
+            setup.mirrored = mirrored;
+            self.setup = setup.flow();
+        }
     }
 
     fn section_columns(&self) -> Vec<(f64, f64)> {
@@ -994,7 +1047,7 @@ impl Layout<'_> {
 
     fn add_page_stories(&mut self) -> Result<(f64, f64)> {
         let first_page = self.page.number == self.section_first_page;
-        let even_page = self.page.number.is_multiple_of(2);
+        let even_page = self.on_even_sheet();
         let references = &self.story_references;
         let choose = |first: &Option<String>, even: &Option<String>, default: &Option<String>| {
             if first_page && references.title_page {
@@ -1164,6 +1217,7 @@ impl Layout<'_> {
                 ..setup.clone()
             };
             self.setup = self.physical.flow();
+            self.mirror_margins();
             self.story_references.clone_from(story_references);
             self.columns = self.section_columns();
             self.column = 0;
@@ -1180,14 +1234,14 @@ impl Layout<'_> {
         if !takes_over {
             self.flush_page()?;
         }
-        // Where odd and even pages have headers of their own, two odd pages
+        // Where odd and even pages have headers or margins of their own, two odd pages
         // do not follow one another: Word leaves the back of the sheet
         // between them blank.
         let last = isize::try_from(self.page.number).unwrap_or(0) - 1 + self.page_offset;
         let odd = match setup.number_start {
             Some(start) => self
                 .settings
-                .even_and_odd_headers
+                .two_sided()
                 .then_some(!start.is_multiple_of(2)),
             None => setup.starts_odd,
         };
@@ -1725,6 +1779,7 @@ impl Layout<'_> {
             return Ok(());
         }
         self.kept_until = 0.0;
+        self.held_lines = 0;
         let kept = blocks
             .iter()
             .take_while(|block| {
@@ -1738,6 +1793,24 @@ impl Layout<'_> {
         if kept == 0 || kept == blocks.len() {
             return Ok(());
         }
+        // A page may end inside a paragraph that is kept with the next: what
+        // stands above it needs its first lines only, and its last lines go
+        // along with what follows.
+        let mut parts = |block: &Block| match block {
+            Block::Paragraph(paragraph) if paragraph.style.keep_lines != Some(true) => {
+                let least = if paragraph.style.widow_control == Some(false) {
+                    1
+                } else {
+                    2
+                };
+                (self.line_heights(paragraph).len() >= 2 * least).then_some(least)
+            }
+            _ => None,
+        };
+        let tail = parts(&blocks[0]);
+        let kept = (1..kept)
+            .find(|index| parts(&blocks[*index]).is_some())
+            .unwrap_or(kept);
         let mut height = 0.0;
         let mut references = Vec::new();
         let mut over_notes = 0.0;
@@ -1819,6 +1892,10 @@ impl Layout<'_> {
             && height + notes < self.body.1 - self.body.0
             && !self.at_page_top()
         {
+            if let Some(lines) = tail {
+                self.held_lines = lines;
+                return Ok(());
+            }
             self.next_column()?;
         }
         self.kept_until = self.y + height;
@@ -1828,7 +1905,7 @@ impl Layout<'_> {
     /// The line grid that a paragraph's lines stand on.
     fn grid(&self, style: &ParagraphStyle) -> Option<f64> {
         let grid = match self.region.kind {
-            Kind::Body => true,
+            Kind::Body | Kind::TextBox { story: None } => true,
             Kind::Cell { story: None } => self.settings.grid_in_tables || self.setup.grid_in_cells,
             _ => false,
         };
@@ -2410,6 +2487,10 @@ impl Layout<'_> {
                     fit += 1;
                 }
                 let ends = matches!(end.1, LineEnd::Paragraph);
+                let held = std::mem::take(&mut self.held_lines);
+                if held > 0 && ends && at == 0 && fit == planned.len() && fit >= 2 * held {
+                    fit -= held;
+                }
                 if fit < planned.len() && ends {
                     let left_over = planned.len() - fit;
                     let controlled = style.widow_control != Some(false);
@@ -3241,7 +3322,7 @@ impl Layout<'_> {
         let region = Region {
             left: 0.0,
             width: room,
-            kind: Kind::TextBox,
+            kind: self.region.kind.text_box(),
             breaks: false,
             cuts: Vec::new(),
         };
@@ -3382,14 +3463,16 @@ impl Layout<'_> {
         setup: &PageSetup,
         paragraph: f64,
     ) -> (f64, f64) {
-        let boxed = matches!(self.region.kind, Kind::Cell { .. } | Kind::TextBox);
+        let boxed = matches!(self.region.kind, Kind::Cell { .. } | Kind::TextBox { .. });
         let column = (self.region.left, self.region.width);
         let horizontal = match anchor.horizontal.relative.as_str() {
             _ if boxed => column,
             "page" => (0.0, setup.width),
             "margin" => (setup.margin_left, setup.text_width()),
-            "leftMargin" | "insideMargin" => (0.0, setup.margin_left),
-            "rightMargin" | "outsideMargin" => {
+            "leftMargin" => (0.0, setup.margin_left),
+            "insideMargin" if !self.on_even_sheet() => (0.0, setup.margin_left),
+            "outsideMargin" if self.on_even_sheet() => (0.0, setup.margin_left),
+            "rightMargin" | "insideMargin" | "outsideMargin" => {
                 (setup.width - setup.margin_right, setup.margin_right)
             }
             _ if self.physical.vertical() => (setup.margin_left, setup.text_width()),
@@ -3408,21 +3491,24 @@ impl Layout<'_> {
             "page" | "margin" => (0.0, 0.0),
             _ => (paragraph, 0.0),
         };
-        let place = |position: &Position, (from, extent): (f64, f64), size: f64| match position
-            .align
-            .as_deref()
-        {
-            Some("center") => from + (extent - size) / 2.0,
-            Some("right" | "bottom" | "outside") => from + extent - size,
-            Some(_) => from,
-            None => {
-                from + position
-                    .share
-                    .map_or(position.offset, |share| share * extent)
-            }
-        };
-        let x = place(&anchor.horizontal, horizontal, width);
-        let mut y = place(&anchor.vertical, vertical, height);
+        let even = self.on_even_sheet();
+        let place =
+            |position: &Position, (from, extent): (f64, f64), size: f64, even: bool| match position
+                .align
+                .as_deref()
+                .map(|align| on_sheet(align, even))
+            {
+                Some("center") => from + (extent - size) / 2.0,
+                Some("right" | "bottom") => from + extent - size,
+                Some(_) => from,
+                None => {
+                    from + position
+                        .share
+                        .map_or(position.offset, |share| share * extent)
+                }
+            };
+        let x = place(&anchor.horizontal, horizontal, width, even);
+        let mut y = place(&anchor.vertical, vertical, height, false);
         // Word keeps what hangs on a paragraph on the page.
         if !boxed
             && matches!(anchor.vertical.relative.as_str(), "paragraph" | "line" | "")
@@ -3658,7 +3744,7 @@ impl Layout<'_> {
         let region = Region {
             left: 0.0,
             width: along,
-            kind: Kind::TextBox,
+            kind: self.region.kind.text_box(),
             breaks: false,
             cuts: Vec::new(),
         };
@@ -3836,10 +3922,15 @@ impl Layout<'_> {
         } else {
             (along, across)
         };
+        let even = self.on_even_sheet();
         let aligned =
-            |align: Option<&str>, offset: f64, (from, extent): (f64, f64), size: f64| match align {
+            |align: Option<&str>,
+             offset: f64,
+             (from, extent): (f64, f64),
+             size: f64,
+             even: bool| match align.map(|align| on_sheet(align, even)) {
                 Some("center") => from + (extent - size) / 2.0,
-                Some("right" | "bottom" | "outside") => from + extent - size,
+                Some("right" | "bottom") => from + extent - size,
                 Some(_) => from,
                 None => from + offset,
             };
@@ -3848,12 +3939,14 @@ impl Layout<'_> {
             frame.x,
             horizontal,
             width,
+            even,
         );
         let y = aligned(
             frame.vertical_align.as_deref(),
             frame.y,
             vertical_span,
             height,
+            false,
         );
         let start = self.page.nodes.len();
         if flow.turned() {
@@ -3998,6 +4091,8 @@ impl Layout<'_> {
         for source in runs {
             let mut source = source.clone();
             if source.text.contains(STYLE_FIELD_START) {
+                // A condition can be about the number of the page.
+                source.text = self.page_numbers(&source.text, &mut ahead);
                 source.text = self.style_texts.fill(&source.text);
             }
             if source
@@ -4185,5 +4280,15 @@ fn stands(style: &ParagraphStyle) -> Stands {
     match style.line_spacing {
         Some(LineSpacing::Exact(_)) => Stands::Baseline,
         _ => style.stands.unwrap_or_default(),
+    }
+}
+
+/// The side that `inside` and `outside` stand for: the inner edge of an even
+/// page is its right one.
+fn on_sheet(align: &str, even: bool) -> &str {
+    match (align, even) {
+        ("outside", false) | ("inside", true) => "right",
+        ("inside", false) | ("outside", true) => "left",
+        _ => align,
     }
 }

@@ -15,6 +15,7 @@ use crate::ooxml::font_metrics::{
     is_shared_mark, line_of, plain_name, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
+use crate::ooxml::symbol_font::symbol_font_text;
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
 
 /// The fonts of a document that names none.
@@ -48,6 +49,21 @@ enum Script {
     Ascii,
     BeyondAscii,
     EastAsian,
+}
+
+/// Boxes to tick, stars and the like, which few Latin fonts have.
+fn is_picture(character: char) -> bool {
+    matches!(character, '\u{25a0}'..='\u{27bf}' | '\u{2b00}'..='\u{2bff}')
+        && !is_shared_symbol(character)
+}
+
+/// Whether a font has such signs of its own.
+fn has_pictures(font: &str) -> bool {
+    let name = font.to_lowercase();
+    is_symbol_font(&name.replace(' ', ""))
+        || ["symbol", "emoji", "unicode", "math", "dingbats"]
+            .iter()
+            .any(|part| name.contains(part))
 }
 
 /// The markers of this program, and the characters of symbol fonts.
@@ -151,6 +167,11 @@ impl Fonts {
     pub(super) fn draws_east_asian(&self, character: char) -> bool {
         if self.latin.as_deref().is_some_and(is_symbol_font) {
             // The character stands for one of that font's own.
+            false
+        } else if is_picture(character)
+            && self.prefers_east_asian != Some(true)
+            && self.latin.as_deref().is_some_and(has_pictures)
+        {
             false
         } else if is_shared_mark(character) || is_shared_symbol(character) {
             self.prefers_east_asian == Some(true)
@@ -550,6 +571,62 @@ impl Run {
         }
     }
 
+    /// Puts runs together that Word split only for its own bookkeeping, so
+    /// that the characters on both sides of a split are kerned.
+    pub(super) fn joined(runs: Vec<Self>) -> Vec<Self> {
+        let mut joined = Vec::<Self>::with_capacity(runs.len());
+        for run in runs {
+            match joined.last_mut() {
+                Some(last) if last.goes_on_in(&run) => last.text.push_str(&run.text),
+                _ => joined.push(run),
+            }
+        }
+        joined
+    }
+
+    /// Whether a run is the same as this one but for its text, and kerned.
+    fn goes_on_in(&self, next: &Self) -> bool {
+        let stands_for_text = |run: &Self| {
+            run.object.is_none()
+                && run.note.is_none()
+                && run.ruby.is_none()
+                && !run.is_number
+                && !run.horizontal_in_vertical
+                && !run.text.contains(is_private)
+        };
+        let size = self.font_size + self.shrunk;
+        (self.look.kerning).is_some_and(|least| least > 0.0 && least <= size)
+            && stands_for_text(self)
+            && stands_for_text(next)
+            && self.style_id == next.style_id
+            && self.fonts == next.fonts
+            && self.look == next.look
+            && (self.automatic_color, self.hidden) == (next.automatic_color, next.hidden)
+            && (self.raised, self.shrunk) == (next.raised, next.shrunk)
+            && self.with_text("").run == next.with_text("").run
+    }
+
+    /// Letters in a symbol font are that font's pictures; spaces that do not
+    /// break and soft hyphens stay what they are.
+    pub(super) fn show_pictures(&mut self) {
+        let Some(font) = self
+            .fonts
+            .latin
+            .as_deref()
+            .filter(|font| is_symbol_font(font))
+        else {
+            return;
+        };
+        self.text = (self.text)
+            .split_inclusive(['\u{a0}', '\u{ad}'])
+            .map(|part| {
+                let letters = part.trim_end_matches(['\u{a0}', '\u{ad}']);
+                let shown = symbol_font_text(font, letters).unwrap_or_else(|| letters.to_owned());
+                shown + &part[letters.len()..]
+            })
+            .collect();
+    }
+
     /// Puts what the properties ask for into the IR's fields, once all of
     /// them are known.
     pub(super) fn settle(&mut self, theme: &Theme) {
@@ -813,6 +890,8 @@ impl Run {
             spacing: self.look.spacing.unwrap_or(0.0),
             wide_spacing: self.look.wide_spacing,
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
+            pictures: self.fonts.latin.as_deref().is_some_and(is_symbol_font),
+            own_signs: self.fonts.latin.as_deref().is_some_and(has_pictures),
             kerned: (self.look.kerning)
                 .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
             half_spaces: self.look.half_spaces,
@@ -922,6 +1001,10 @@ pub(super) struct Measure {
     spacing: f64,
     wide_spacing: f64,
     prefers_east_asian: bool,
+    /// The font is a symbol font, which draws every character itself.
+    pictures: bool,
+    /// The font has boxes to tick and stars of its own.
+    own_signs: bool,
     kerned: bool,
     half_spaces: bool,
 }
@@ -931,7 +1014,12 @@ impl Measure {
     pub(super) fn natural(&self, character: char) -> f64 {
         let share = if character == ' ' && self.half_spaces {
             0.5
-        } else if is_shared_mark(character) || is_shared_symbol(character) {
+        } else if self.pictures {
+            self.metrics.advance_in(character, false)
+        } else if is_shared_mark(character)
+            || is_shared_symbol(character)
+            || (self.own_signs && is_picture(character))
+        {
             self.metrics.advance_in(character, self.prefers_east_asian)
         } else {
             self.metrics.advance(character)
