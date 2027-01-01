@@ -303,6 +303,9 @@ pub(super) struct Paragraph {
     /// Whether the paragraph above, and the one below, share this one's
     /// shading and borders, which then run on without a gap.
     pub(super) joined: (bool, bool),
+    /// The line to the joined paragraph above, which is that one's, with the
+    /// space below it, and the space above the line to the one below.
+    pub(super) between: (Option<(BorderLine, f64)>, f64),
     /// The formatting of the paragraph mark, which an empty line is as tall
     /// as.
     pub(super) mark: Run,

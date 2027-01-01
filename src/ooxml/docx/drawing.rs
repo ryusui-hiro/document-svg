@@ -44,6 +44,10 @@ impl<R: Read + Seek> Parser<'_, R> {
                     for frame in &element.children {
                         let place = match frame.name.as_str() {
                             "inline" => Place::InText,
+                            // Word lets no picture float in a text box.
+                            "anchor" if self.text_box_depth > 0 && frame.find("pic").is_some() => {
+                                Place::InText
+                            }
                             "anchor" => Place::Floating(Box::new(anchor(frame))),
                             _ => continue,
                         };

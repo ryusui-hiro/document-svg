@@ -338,6 +338,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             {
                 above.joined.1 = true;
                 below.joined.0 = true;
+                below.between.0 =
+                    above.style.borders.sides()[4].map(|(line, space)| (line.clone(), space));
+                above.between.1 = below.style.borders.sides()[4].map_or(0.0, |(_, space)| space);
             }
             // There is none between the items of one list either.
             if !above.numbering_id.is_empty()

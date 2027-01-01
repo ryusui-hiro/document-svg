@@ -2697,6 +2697,7 @@ impl Layout<'_> {
         let mut band = Band {
             style,
             joined: paragraph.joined,
+            between: &paragraph.between,
             first: true,
             node: self.page.nodes.len(),
             clip: self.page.clips.len(),
@@ -3638,10 +3639,10 @@ impl Layout<'_> {
         self.push_edges(edges, [x, top, width, height], "paragraph-border", "");
         if band.first
             && band.joined.0
-            && let Some((line, space)) = sides[4]
+            && let Some((line, _)) = &band.between.0
         {
             let edges = [Some(line.clone()), None, None, None];
-            let y = top + space + line.extent() / 2.0;
+            let y = top + line.extent() / 2.0;
             self.push_edges(edges, [x, y, width, 0.0], "paragraph-border", "");
         }
         // Behind the text that is already laid out.
@@ -5121,6 +5122,8 @@ struct Band<'a> {
     style: &'a ParagraphStyle,
     /// See [`Paragraph::joined`].
     joined: (bool, bool),
+    /// See [`Paragraph::between`].
+    between: &'a (Option<(BorderLine, f64)>, f64),
     /// Whether the paragraph starts on this page.
     first: bool,
     /// Where the page's nodes stood before the text.
@@ -5148,11 +5151,12 @@ impl Band<'_> {
 
     /// What the top (0) or bottom (2) border takes from the flow.
     fn room(&self, side: usize) -> f64 {
-        if side == 0
-            && self.joined.0
-            && let Some((line, space)) = self.style.borders.sides()[4]
-        {
-            return line.extent() + 2.0 * space;
+        if side == 0 && self.joined.0 {
+            let between = self.between.0.as_ref();
+            return between.map_or(0.0, |(line, space)| line.extent() + space);
+        }
+        if side == 2 && self.joined.1 {
+            return self.between.1;
         }
         let joined = if side == 0 {
             self.joined.0
