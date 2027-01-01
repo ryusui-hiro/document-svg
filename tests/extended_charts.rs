@@ -128,18 +128,50 @@ fn bounds(svg: &str, name: &str) -> [f64; 4] {
         .split('"')
         .next()
         .unwrap();
-    let numbers = path
-        .split(|letter: char| !(letter.is_ascii_digit() || letter == '.' || letter == '-'))
-        .filter_map(|number| number.parse::<f64>().ok())
-        .collect::<Vec<_>>();
+    let mut numbers = Vec::new();
+    let mut command = 'M';
+    let mut text = String::new();
+    let (mut x, mut y) = (0.0, 0.0);
     let mut output = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-    for pair in numbers.chunks_exact(2) {
-        output = [
-            output[0].min(pair[0]),
-            output[1].min(pair[1]),
-            output[2].max(pair[0]),
-            output[3].max(pair[1]),
-        ];
+    for letter in path.chars().chain(" ".chars()) {
+        let number = letter.is_ascii_digit() || letter == '.';
+        if number || (letter == '-' && text.is_empty()) {
+            text.push(letter);
+            continue;
+        }
+        if let Ok(value) = text.parse::<f64>() {
+            numbers.push(value);
+        }
+        text.clear();
+        let wanted = match command.to_ascii_uppercase() {
+            'H' | 'V' => 1,
+            'A' => 7,
+            _ => 2,
+        };
+        if numbers.len() == wanted {
+            let (from_x, from_y) = if command.is_ascii_lowercase() {
+                (x, y)
+            } else {
+                (0.0, 0.0)
+            };
+            match command.to_ascii_uppercase() {
+                'H' => x = from_x + numbers[0],
+                'V' => y = from_y + numbers[0],
+                _ => (x, y) = (from_x + numbers[wanted - 2], from_y + numbers[wanted - 1]),
+            }
+            output = [
+                output[0].min(x),
+                output[1].min(y),
+                output[2].max(x),
+                output[3].max(y),
+            ];
+            numbers.clear();
+        }
+        if letter.is_ascii_alphabetic() {
+            command = letter;
+        } else if letter == '-' {
+            text.push(letter);
+        }
     }
     output
 }
@@ -410,7 +442,7 @@ fn a_sunburst_has_a_ring_for_each_level() {
 
 #[test]
 fn the_style_part_gives_colours_sizes_and_lines() {
-    let style = r#"<cs:chartStyle xmlns:cs="cs" xmlns:a="a"><cs:categoryAxis><cs:fontRef><a:srgbClr val="112233"/></cs:fontRef><a:defRPr sz="700"/></cs:categoryAxis><cs:dataPointLine><cs:spPr><a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></cs:spPr></cs:dataPointLine><cs:title><cs:fontRef><a:srgbClr val="445566"/></cs:fontRef><cs:defRPr sz="2000" b="1"/></cs:title></cs:chartStyle>"#;
+    let style = r#"<cs:chartStyle xmlns:cs="cs" xmlns:a="a"><cs:categoryAxis><cs:fontRef><a:srgbClr val="112233"/></cs:fontRef><a:defRPr sz="700"/></cs:categoryAxis><cs:dataPointLine><cs:spPr><a:ln w="38100"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></cs:spPr></cs:dataPointLine><cs:title><cs:fontRef><a:srgbClr val="445566"/></cs:fontRef><cs:defRPr sz="2000" b="1"/></cs:title></cs:chartStyle>"#;
     let boxes = chart(&[], &["1", "2", "3"], &series("boxWhisker", ""), AXES, "");
     let (svg, _) = in_word_with(&boxes, Some(style));
     let title = element(&svg, "-title");
@@ -421,7 +453,7 @@ fn the_style_part_gives_colours_sizes_and_lines() {
     assert!(element(&svg, "-category-0").contains("#112233"));
     // The style has no line for the axes, so there is none.
     assert!(!svg.contains("-category-axis\""));
-    assert!(element(&svg, "-whiskers").contains("stroke-width=\"1\""));
+    assert!(element(&svg, "-whiskers").contains("stroke-width=\"3\""));
 }
 
 #[test]
