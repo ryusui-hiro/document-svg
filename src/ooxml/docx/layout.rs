@@ -181,7 +181,7 @@ pub(super) struct Region {
 }
 
 /// The room a floating object takes from the text around it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Exclusion {
     left: f64,
     top: f64,
@@ -198,6 +198,8 @@ struct Exclusion {
     frame: bool,
     /// The corners of the outline that the text follows, if it does.
     outline: Vec<(f64, f64)>,
+    /// What takes it stands further on in the text.
+    ahead: bool,
 }
 
 impl Exclusion {
@@ -485,6 +487,9 @@ const LONGEST_KEPT: usize = 40;
 struct PageCounts {
     all: usize,
     sections: Vec<usize>,
+    /// The room that objects at fixed places of a page take from text before
+    /// the paragraph that they hang on.
+    ahead: Vec<(usize, Exclusion)>,
 }
 
 /// Takes the pages of a document that is laid out to count them.
@@ -504,19 +509,33 @@ pub(super) fn render_document(
     sink: &mut dyn PageConsumer,
     max_pages: usize,
 ) -> Result<Vec<String>> {
-    let render = |totals: PageCounts, sink: &mut dyn PageConsumer| {
-        lay_out(
-            document, numbering, notes, settings, sink, max_pages, totals,
-        )
+    let render = |known: PageCounts, sink: &mut dyn PageConsumer| {
+        lay_out(document, numbering, notes, settings, sink, max_pages, known)
     };
-    let mut totals = PageCounts::default();
-    if document.counts_pages {
+    let mut known = PageCounts::default();
+    // Text goes round an object that hangs on a later paragraph too, where
+    // that stands at a fixed place of the page. Once the text has made room,
+    // the paragraph can stand on another page, and so on.
+    let tries = if document.blocks.iter().any(Block::holds_fixed) {
+        4
+    } else {
+        usize::from(document.counts_pages)
+    };
+    for turn in 1..=tries {
         // What cannot be laid out fails once more below, with its pages.
-        totals = render(PageCounts::default(), &mut NoPages)
-            .map(|(_, counts)| counts)
-            .unwrap_or_default();
+        let Ok((_, found)) = render(known.clone(), &mut NoPages) else {
+            break;
+        };
+        let settled = found.ahead == known.ahead;
+        known = found;
+        if settled {
+            break;
+        }
+        if turn == tries {
+            known.ahead.clear();
+        }
     }
-    render(totals, sink).map(|(warnings, _)| warnings)
+    render(known, sink).map(|(warnings, _)| warnings)
 }
 
 fn lay_out(
@@ -905,6 +924,14 @@ impl Layout<'_> {
         self.go_on_with_notes();
         self.used = !self.page_notes.is_empty();
         self.enter_column();
+        let number = self.page.number;
+        self.exclusions.extend(
+            self.totals
+                .ahead
+                .iter()
+                .filter(|(page, _)| *page == number)
+                .map(|(_, exclusion)| exclusion.clone()),
+        );
         Ok(())
     }
 
@@ -3565,8 +3592,28 @@ impl Layout<'_> {
             );
             self.keeps_away(left, right);
             self.follow_outline(&anchor.outline, [x, y, size.0, size.1]);
+            self.tell_text_before(&anchor.vertical);
         }
         Ok(())
+    }
+
+    /// Remembers the last room kept free for the text above the paragraph
+    /// that the object hangs on, if that text stands in it.
+    pub(super) fn tell_text_before(&mut self, place: &Position) {
+        let Some(exclusion) = self.exclusions.last() else {
+            return;
+        };
+        if self.region.kind == Kind::Body
+            && place.is_fixed()
+            && exclusion.bottom > self.column_top
+            && (exclusion.top < self.y - 0.5 && self.y > self.column_top || self.column > 0)
+        {
+            let exclusion = Exclusion {
+                ahead: true,
+                ..exclusion.clone()
+            };
+            self.counts.ahead.push((self.page.number, exclusion));
+        }
     }
 
     pub(super) fn exclude(&mut self, [left, top, right, bottom]: [f64; 4], wrap: Wrap) {
@@ -3580,6 +3627,7 @@ impl Layout<'_> {
             table: false,
             frame: false,
             outline: Vec::new(),
+            ahead: false,
         });
     }
 
@@ -3642,6 +3690,7 @@ impl Layout<'_> {
         let mut down = 0.0;
         while let Some(exclusion) = self.exclusions.iter().find(|other| {
             other.table
+                && !other.ahead
                 && other.left < right
                 && other.right > left
                 && other.top < bottom + down
@@ -4302,6 +4351,17 @@ impl Layout<'_> {
             );
             if let Some(exclusion) = self.exclusions.last_mut() {
                 exclusion.frame = true;
+            }
+            // Up to Word 2010, an empty one took no room from it.
+            let empty = paragraphs.iter().all(|paragraph| {
+                paragraph.objects.is_empty()
+                    && paragraph.runs.iter().all(|run| run.text.trim().is_empty())
+            });
+            if !empty || self.settings.compatibility_mode >= 15 {
+                self.tell_text_before(&Position {
+                    relative: frame.vertical.clone(),
+                    ..Position::default()
+                });
             }
             if frame.hangs_on_text() && frame.wrap == Wrap::TopAndBottom {
                 // It takes its part of a column like a line of text.

@@ -467,6 +467,13 @@ pub(super) struct Position {
     pub(super) share: Option<f64>,
 }
 
+impl Position {
+    /// Whether it is a place of the page, wherever the text stands.
+    pub(super) fn is_fixed(&self) -> bool {
+        !matches!(self.relative.as_str(), "paragraph" | "line" | "text" | "")
+    }
+}
+
 /// `wrapText`: where the text goes on beside a floating object.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Side {
@@ -971,6 +978,30 @@ impl TextFlow {
 pub(super) enum Block {
     Paragraph(Box<Paragraph>),
     Table(Box<Table>),
+}
+
+impl Block {
+    /// Whether something stands at a fixed place of the page here with the
+    /// text around it.
+    pub(super) fn holds_fixed(&self) -> bool {
+        match self {
+            Self::Paragraph(paragraph) => {
+                paragraph
+                    .floating
+                    .iter()
+                    .any(|(anchor, _)| anchor.wrap != Wrap::None && anchor.vertical.is_fixed())
+                    || paragraph
+                        .style
+                        .frame
+                        .as_ref()
+                        .is_some_and(|frame| frame.vertical != "text")
+            }
+            Self::Table(table) => table
+                .anchor
+                .as_ref()
+                .is_some_and(|anchor| anchor.vertical.is_fixed()),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
