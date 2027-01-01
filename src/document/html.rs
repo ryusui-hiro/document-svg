@@ -1676,6 +1676,7 @@ pub(crate) fn render_blocks_to_pages(
                             target_advance: None,
                             underline: false,
                             line_through: false,
+                            ..TextRun::default()
                         }],
                         anchor: TextAnchor::Start,
                         transform: IDENTITY,
@@ -1718,6 +1719,7 @@ pub(crate) fn render_blocks_to_pages(
                             target_advance: None,
                             underline: false,
                             line_through: false,
+                            ..TextRun::default()
                         }],
                         anchor: TextAnchor::Start,
                         transform: IDENTITY,
@@ -1776,6 +1778,7 @@ pub(crate) fn render_blocks_to_pages(
                             target_advance: None,
                             underline: false,
                             line_through: false,
+                            ..TextRun::default()
                         }],
                         anchor: TextAnchor::Start,
                         transform: IDENTITY,
@@ -1890,6 +1893,7 @@ pub(crate) fn render_blocks_to_pages(
                             target_advance: None,
                             underline: false,
                             line_through: false,
+                            ..TextRun::default()
                         });
                     }
                     svg_runs.extend(line_runs.into_iter().map(|run| TextRun {
@@ -1904,6 +1908,7 @@ pub(crate) fn render_blocks_to_pages(
                         target_advance: None,
                         underline: run.style.underline.unwrap_or(false),
                         line_through: run.style.line_through.unwrap_or(false),
+                        ..TextRun::default()
                     }));
                     current_page.nodes.push(Node::Text {
                         id: format!("odf_text_{}_{}", current_page_num, current_page.nodes.len()),
@@ -1995,6 +2000,7 @@ pub(crate) fn render_blocks_to_pages(
                                 target_advance: None,
                                 underline: false,
                                 line_through: false,
+                                ..TextRun::default()
                             }],
                             anchor: TextAnchor::Start,
                             transform: IDENTITY,
@@ -2199,6 +2205,7 @@ pub(crate) fn render_blocks_to_pages(
                                     target_advance: None,
                                     underline: false,
                                     line_through: false,
+                                    ..TextRun::default()
                                 },
                             ),
                             anchor,
@@ -2324,6 +2331,7 @@ pub(crate) fn render_blocks_to_pages(
                                         target_advance: None,
                                         underline: false,
                                         line_through: false,
+                                        ..TextRun::default()
                                     },
                                 ),
                                 anchor,

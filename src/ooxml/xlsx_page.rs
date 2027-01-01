@@ -49,6 +49,20 @@ impl HeaderFooter {
         .all(|value| value.is_empty())
     }
 
+    /// Whether a header or footer prints how many pages there are (`&N`).
+    pub fn counts_pages(&self) -> bool {
+        [
+            &self.odd_header,
+            &self.odd_footer,
+            &self.even_header,
+            &self.even_footer,
+            &self.first_header,
+            &self.first_footer,
+        ]
+        .iter()
+        .any(|value| value.contains("&N") || value.contains("&n"))
+    }
+
     /// Select the text and VML picture suffix together by 1-based sheet page.
     fn for_page(&self, number: usize) -> (&str, &str, &'static str) {
         if self.different_first && number == 1 {

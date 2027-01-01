@@ -6137,6 +6137,9 @@ pub struct ConvertOptions {
     /// substitute-font text. This improves fidelity but requires the caller to
     /// verify the source font's outline/embedding rights.
     pub outline_embedded_pdf_text: bool,
+    /// The password of an encrypted PDF: the one that opens it or the one of
+    /// its owner. A PDF that opens without a password needs none here.
+    pub password: Option<String>,
     /// draw.io shape libraries to draw `shape=mxgraph.<library>.<name>` with.
     ///
     /// Each entry is a stencil XML file or a directory of them, as shipped in
@@ -6184,6 +6187,7 @@ impl Default for ConvertOptions {
             precision: 5,
             jobs: 1,
             outline_embedded_pdf_text: false,
+            password: None,
             stencil_paths: Vec::new(),
             embed_drawio_source: false,
             raster_tones: 8,
@@ -6414,64 +6418,233 @@ pub(crate) fn write_conversion_manifest(
     Ok(())
 }
 
-/// [`convert_path_with`] into a [`PageSink`] that writes on its own thread.
+/// The most threads that write page files at once.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_PAGE_WRITERS: usize = 8;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn page_writer_count() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .clamp(1, MAX_PAGE_WRITERS)
+}
+
+/// [`convert_path_with`] into a [`PageSink`] whose pages are written on
+/// their own threads.
 ///
-/// Reading a page and writing its SVG take turns otherwise, and writing
-/// (shortening path data, counting the page) was most of the time on large
-/// PDF and spreadsheet pages. The reader now goes on to the next page while
-/// the writer writes the last one; at most one finished page waits between
-/// them. Pages are written in the same order, to the same files, with the
-/// same reports. The first error stops both sides: one from writing a page
-/// wins over the reader's, since the reader only learns that the writer has
-/// stopped.
+/// Writing a page's SVG (shortening path data, counting the page) was most
+/// of the time on large PDF and spreadsheet pages, three quarters of it on
+/// PDFs whose text is drawn as outlines, so the reader goes on to the next
+/// page while several writers each write one page to its own file. A few
+/// finished pages at most wait between them. Pages are written to the same
+/// files with the same reports, listed in the order the reader gave them.
+///
+/// The first error stops the reader. Writers finish the pages already handed
+/// to them, so the error reported is the one on the earliest page, as when
+/// pages were written one after another; an error writing a page wins over
+/// the reader's, since the reader only learns that the writing stopped.
 #[cfg(not(target_arch = "wasm32"))]
 fn convert_path_with_page_writer(
     input: &Path,
     output_directory: &Path,
     options: &ConvertOptions,
 ) -> Result<(SourceFormat, u64, Vec<String>, Vec<PageReport>)> {
+    convert_path_with_page_writers(input, output_directory, options, 1, page_writer_count())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn convert_path_with_page_writers(
+    input: &Path,
+    output_directory: &Path,
+    options: &ConvertOptions,
+    first_writers: usize,
+    max_writers: usize,
+) -> Result<(SourceFormat, u64, Vec<String>, Vec<PageReport>)> {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Mutex, mpsc};
+
+    let sink = PageSink::new(output_directory, options);
+    let stopped = AtomicBool::new(false);
+    let (page_sender, page_receiver) = mpsc::sync_channel::<(usize, Page)>(1);
+    let page_receiver = Mutex::new(page_receiver);
+    let (report_sender, report_receiver) = mpsc::channel::<(usize, Result<PageReport>)>();
     std::thread::scope(|scope| {
-        let (sender, receiver) = std::sync::mpsc::sync_channel::<Page>(1);
-        let writer = scope.spawn(move || -> Result<PageSink<'_>> {
-            let mut sink = PageSink::new(output_directory, options);
-            for page in receiver {
-                sink.consume(page)?;
-            }
-            Ok(sink)
-        });
-        let mut forward = ForwardingSink(Some(sender));
-        let converted = convert_path_with(input, options, &mut forward);
-        // Closing the channel tells the writer that no more pages come.
-        drop(forward);
-        let written = writer
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-        match (converted, written) {
-            (_, Err(error)) => Err(error),
-            (Err(error), Ok(_)) => Err(error),
-            (Ok((format, input_bytes, warnings)), Ok(sink)) => {
-                Ok((format, input_bytes, warnings, sink.finish()?))
+        let mut writers = PageWriters {
+            scope,
+            sink: &sink,
+            stopped: &stopped,
+            pages: &page_receiver,
+            reports: report_sender,
+            handles: Vec::new(),
+            max: max_writers.max(1),
+        };
+        for _ in 0..first_writers.clamp(1, writers.max) {
+            writers.spawn();
+        }
+        let mut dispatch = DispatchingSink {
+            sender: Some(page_sender),
+            writers,
+            busy_pages: 0,
+            sent: 0,
+            max_pages: options.max_pages,
+            over_limit: false,
+        };
+        let converted = convert_path_with(input, options, &mut dispatch);
+        let DispatchingSink {
+            sender,
+            writers,
+            sent,
+            over_limit,
+            ..
+        } = dispatch;
+        // Closing the channel tells the writers that no more pages come.
+        drop(sender);
+        writers.join();
+        let mut written: Vec<Option<Result<PageReport>>> = (0..sent).map(|_| None).collect();
+        for (sequence, report) in report_receiver {
+            written[sequence] = Some(report);
+        }
+        let mut reports = Vec::with_capacity(sent);
+        for report in written {
+            match report {
+                Some(Ok(report)) => reports.push(report),
+                Some(Err(error)) => return Err(error),
+                None => return Err(Error::InvalidInput("a page writer stopped".into())),
             }
         }
+        if over_limit {
+            return Err(page_limit_error(options.max_pages));
+        }
+        let (format, input_bytes, warnings) = converted?;
+        let finished = PageSink { reports, ..sink };
+        Ok((format, input_bytes, warnings, finished.finish()?))
     })
 }
 
-/// Hands pages to the writer thread of [`convert_path_with_page_writer`].
+/// The threads of [`convert_path_with_page_writer`] that write pages. One
+/// starts with the conversion and another joins, up to `max`, only after
+/// the reader has found every writer busy [`BUSY_PAGES_BEFORE_A_WRITER`]
+/// pages in a row. Each writer keeps more pages in memory and frees on
+/// another thread what the reader allocated, which made a large spreadsheet
+/// whose reader nearly kept up with one writer a tenth slower with two and
+/// a fifth with four; its reader found the writer busy three pages in a row
+/// once, never eight.
 #[cfg(not(target_arch = "wasm32"))]
-struct ForwardingSink(Option<std::sync::mpsc::SyncSender<Page>>);
+struct PageWriters<'scope, 'env> {
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    sink: &'env PageSink<'env>,
+    stopped: &'env std::sync::atomic::AtomicBool,
+    pages: &'env std::sync::Mutex<std::sync::mpsc::Receiver<(usize, Page)>>,
+    reports: std::sync::mpsc::Sender<(usize, Result<PageReport>)>,
+    handles: Vec<std::thread::ScopedJoinHandle<'scope, ()>>,
+    max: usize,
+}
 
 #[cfg(not(target_arch = "wasm32"))]
-impl PageConsumer for ForwardingSink {
-    fn consume(&mut self, page: Page) -> Result<()> {
-        let sent = self.0.as_ref().map(|sender| sender.send(page));
-        match sent {
-            Some(Ok(())) => Ok(()),
-            // The writer stopped on an error, which is what is reported.
-            _ => {
-                self.0 = None;
-                Err(Error::InvalidInput("the page writer stopped".into()))
+impl PageWriters<'_, '_> {
+    fn spawn(&mut self) {
+        let (sink, stopped, pages) = (self.sink, self.stopped, self.pages);
+        let reports = self.reports.clone();
+        self.handles.push(self.scope.spawn(move || {
+            loop {
+                // Take the lock only to receive, not while writing.
+                let next = pages
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .recv();
+                let Ok((sequence, page)) = next else { break };
+                let report = sink.write_page_file(page);
+                if report.is_err() {
+                    stopped.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                if reports.send((sequence, report)).is_err() {
+                    break;
+                }
             }
+        }));
+    }
+
+    fn join(self) {
+        drop(self.reports);
+        for handle in self.handles {
+            handle
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         }
+    }
+}
+
+/// How many pages in a row the reader must find every writer busy, with a
+/// page already waiting, before another writer starts.
+#[cfg(not(target_arch = "wasm32"))]
+const BUSY_PAGES_BEFORE_A_WRITER: usize = 8;
+
+/// Hands pages to the writer threads of [`convert_path_with_page_writer`],
+/// numbered in the order the reader gave them.
+#[cfg(not(target_arch = "wasm32"))]
+struct DispatchingSink<'scope, 'env> {
+    sender: Option<std::sync::mpsc::SyncSender<(usize, Page)>>,
+    writers: PageWriters<'scope, 'env>,
+    busy_pages: usize,
+    sent: usize,
+    max_pages: usize,
+    over_limit: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PageConsumer for DispatchingSink<'_, '_> {
+    fn consume(&mut self, page: Page) -> Result<()> {
+        use std::sync::mpsc::TrySendError;
+
+        if self
+            .writers
+            .stopped
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(self.writer_stopped());
+        }
+        if self.sent >= self.max_pages {
+            self.over_limit = true;
+            return Err(page_limit_error(self.max_pages));
+        }
+        let Some(sender) = &self.sender else {
+            return Err(self.writer_stopped());
+        };
+        let item = (self.sent, page);
+        let sent = match sender.try_send(item) {
+            Ok(()) => {
+                self.busy_pages = 0;
+                Ok(())
+            }
+            Err(TrySendError::Full(item)) => {
+                // Every writer is busy and one page already waits.
+                self.busy_pages += 1;
+                if self.busy_pages >= BUSY_PAGES_BEFORE_A_WRITER
+                    && self.writers.handles.len() < self.writers.max
+                {
+                    self.writers.spawn();
+                    self.busy_pages = 0;
+                }
+                sender.send(item).map_err(drop)
+            }
+            Err(TrySendError::Disconnected(_)) => Err(()),
+        };
+        match sent {
+            Ok(()) => {
+                self.sent += 1;
+                Ok(())
+            }
+            Err(()) => Err(self.writer_stopped()),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DispatchingSink<'_, '_> {
+    /// A writer stopped on an error, which is what is reported.
+    fn writer_stopped(&mut self) -> Error {
+        self.sender = None;
+        Error::InvalidInput("the page writer stopped".into())
     }
 }
 
@@ -7123,14 +7296,27 @@ impl<'a> PageSink<'a> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl PageConsumer for PageSink<'_> {
-    fn consume(&mut self, mut page: Page) -> Result<()> {
-        page.drop_undrawable();
+    fn consume(&mut self, page: Page) -> Result<()> {
         if self.reports.len() >= self.max_pages {
-            return Err(Error::LimitExceeded(format!(
-                "page count exceeds {}",
-                self.max_pages
-            )));
+            return Err(page_limit_error(self.max_pages));
         }
+        let report = self.write_page_file(page)?;
+        self.reports.push(report);
+        Ok(())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn page_limit_error(max_pages: usize) -> Error {
+    Error::LimitExceeded(format!("page count exceeds {max_pages}"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PageSink<'_> {
+    /// Write one page to its own file and describe it. Pages go to separate
+    /// files, so several threads can write pages at once.
+    fn write_page_file(&self, mut page: Page) -> Result<PageReport> {
+        page.drop_undrawable();
         let extension = if self.svgz { "svgz" } else { "svg" };
         let file_name = format!("page-{:04}.{extension}", page.number);
         let final_path = self.output_directory.join(&file_name);
@@ -7148,7 +7334,7 @@ impl PageConsumer for PageSink<'_> {
             Ok(())
         });
         written?;
-        self.reports.push(PageReport {
+        Ok(PageReport {
             number: page.number,
             svg: file_name,
             width_points: page.width,
@@ -7158,8 +7344,7 @@ impl PageConsumer for PageSink<'_> {
             warnings: page.warnings,
             estimated_ir_bytes,
             source_report: page.source_report,
-        });
-        Ok(())
+        })
     }
 }
 
@@ -7280,6 +7465,87 @@ mod tests {
             .to_string();
         assert!(!error.contains("no renderable pages"), "{error}");
         assert!(!error.contains("page writer stopped"), "{error}");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn long_text(directory: &Path) -> std::path::PathBuf {
+        let input = directory.join("long.txt");
+        let lines = (0..600)
+            .map(|line| format!("line {line}\n"))
+            .collect::<String>();
+        fs::write(&input, lines).unwrap();
+        input
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn several_page_writers_write_the_same_pages_in_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = long_text(directory.path());
+        let one = directory.path().join("one");
+        let four = directory.path().join("four");
+        fs::create_dir(&one).unwrap();
+        fs::create_dir(&four).unwrap();
+        let options = ConvertOptions::default();
+        let (_, _, _, alone) =
+            convert_path_with_page_writers(&input, &one, &options, 1, 1).unwrap();
+        let (_, _, _, together) =
+            convert_path_with_page_writers(&input, &four, &options, 4, 4).unwrap();
+        assert!(alone.len() > 8, "{}", alone.len());
+        let names = together
+            .iter()
+            .map(|page| page.svg.clone())
+            .collect::<Vec<_>>();
+        let expected = (1..=alone.len())
+            .map(|number| format!("page-{number:04}.svg"))
+            .collect::<Vec<_>>();
+        assert_eq!(names, expected);
+        assert_eq!(
+            serde_json::to_value(&alone).unwrap(),
+            serde_json::to_value(&together).unwrap()
+        );
+        for name in &names {
+            assert_eq!(
+                fs::read(one.join(name)).unwrap(),
+                fs::read(four.join(name)).unwrap(),
+                "{name}"
+            );
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn several_page_writers_report_the_error_on_a_page() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = long_text(directory.path());
+        let output = directory.path().join("out");
+        fs::create_dir(&output).unwrap();
+        fs::write(output.join("page-0005.svg"), "taken").unwrap();
+        let error =
+            convert_path_with_page_writers(&input, &output, &ConvertOptions::default(), 4, 4)
+                .unwrap_err();
+        assert!(
+            matches!(&error, Error::Io(io) if io.kind() == std::io::ErrorKind::AlreadyExists),
+            "{error}"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn several_page_writers_keep_the_page_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = long_text(directory.path());
+        let output = directory.path().join("out");
+        fs::create_dir(&output).unwrap();
+        let options = ConvertOptions {
+            max_pages: 3,
+            ..ConvertOptions::default()
+        };
+        let error = convert_path_with_page_writers(&input, &output, &options, 4, 4).unwrap_err();
+        assert!(
+            matches!(&error, Error::LimitExceeded(message) if message == "page count exceeds 3"),
+            "{error}"
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]

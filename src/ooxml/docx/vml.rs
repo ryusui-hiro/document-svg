@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use super::EMU_PER_POINT;
-use super::element::Element;
-use super::model::{Anchor, Position, Wrap};
+use super::model::{Anchor, Position, Rule, Side, Wrap};
+use crate::ir::TextAnchor;
+use crate::ooxml::element::Element;
 
 /// The preset shape of each `_x0000_tNNN` shape type.
 const PRESETS: &[(usize, &str)] = &[
@@ -130,6 +131,7 @@ pub(super) struct ShapeTypes(HashMap<String, Element>);
 
 /// A VML drawing as DrawingML with its top left corner at (0, 0).
 pub(super) struct VmlDrawing {
+    pub(super) rule: Option<Rule>,
     pub(super) xml: String,
     pub(super) width: f64,
     pub(super) height: f64,
@@ -179,6 +181,7 @@ impl ShapeTypes {
         );
         xml.push_str("</docsvg>");
         Some(VmlDrawing {
+            rule: rule(shape, &place),
             xml,
             width: place.width,
             height: place.height,
@@ -451,6 +454,37 @@ impl ShapeTypes {
             end("endarrow", "tailEnd").unwrap_or_default(),
         )
     }
+}
+
+/// Reads a horizontal line.
+fn rule(shape: &Element, place: &Place) -> Option<Rule> {
+    let own = |name: &str| {
+        shape
+            .attribute(&format!("o:{name}"))
+            .or_else(|| shape.attribute(name))
+    };
+    own("hr").filter(|value| is_true(value))?;
+    let share = own("hrpct")
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|share| (0.0..=1_000.0).contains(share));
+    Some(Rule {
+        length: match share {
+            Some(share) if share > 0.0 => Ok(share / 1_000.0),
+            _ if place.width > 0.0 => Err(place.width),
+            _ => Ok(1.0),
+        },
+        thickness: place.height.clamp(0.25, 100.0),
+        align: match own("hralign") {
+            Some("left") => TextAnchor::Start,
+            Some("right") => TextAnchor::End,
+            _ => TextAnchor::Middle,
+        },
+        color: shape
+            .attribute("fillcolor")
+            .and_then(color_value)
+            .unwrap_or_else(|| "#A0A0A0".into()),
+        shaded: !own("hrnoshade").is_some_and(is_true),
+    })
 }
 
 fn is_shape(element: &Element) -> bool {
@@ -800,9 +834,17 @@ fn write_text(shape: &Element, style: &Style<'_>, place: &Place, unit: f64, xml:
         ("vertical", _) => "vert",
         _ => "horz",
     };
+    let wrap = match style.get("mso-wrap-style") {
+        Some("none") => "none",
+        _ => "square",
+    };
+    let fit = match flow.get("mso-fit-shape-to-text") {
+        Some("t" | "true") => "<a:spAutoFit/>",
+        _ => "",
+    };
     let _ = write!(
         xml,
-        r#"<{} n="{index}"/><p:bodyPr anchor="{anchor}" vert="{vertical}" lIns="{:.0}" tIns="{:.0}" rIns="{:.0}" bIns="{:.0}"/>"#,
+        r#"<{} n="{index}"/><p:bodyPr anchor="{anchor}" vert="{vertical}" wrap="{wrap}" lIns="{:.0}" tIns="{:.0}" rIns="{:.0}" bIns="{:.0}">{fit}</p:bodyPr>"#,
         crate::ooxml::pptx::embedded::TEXT_BOX_ELEMENT,
         insets[0] * EMU_PER_POINT,
         insets[1] * EMU_PER_POINT,
@@ -837,6 +879,10 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             .unwrap_or(default)
             .max(0.0)
     };
+    let level = style
+        .get("z-index")
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(0.0) as i64;
     Anchor {
         horizontal: Position {
             relative: relative("horizontal", "anchorx", "column"),
@@ -850,12 +896,10 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             align: align("vertical"),
             share: None,
         },
-        behind: style
-            .get("z-index")
-            .and_then(|value| value.parse::<f64>().ok())
-            .is_some_and(|value| value < 0.0),
+        behind: level < 0,
+        level,
         wrap: match wrap.and_then(|wrap| wrap.attribute("type")) {
-            Some("square" | "tight" | "through") => Wrap::Square,
+            Some("square" | "tight" | "through") => Wrap::Square(Side::Both),
             Some("topAndBottom") => Wrap::TopAndBottom,
             _ => Wrap::None,
         },

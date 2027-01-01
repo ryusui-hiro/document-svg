@@ -44,32 +44,58 @@ pub(super) fn hidden_optional_content_groups(document: &Document) -> HashSet<Obj
             .filter_map(|value| value.as_reference().ok())
             .collect()
     };
+    let all_groups = document
+        .catalog()
+        .ok()
+        .and_then(|catalog| catalog.get_deref(b"OCProperties", document).ok())
+        .and_then(|value| value.as_dict().ok())
+        .and_then(|properties| {
+            properties
+                .get_deref(b"OCGs", document)
+                .and_then(Object::as_array)
+                .ok()
+        })
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value.as_reference().ok())
+        .collect::<HashSet<_>>();
+    let visible = object_ids(b"ON");
     let all_off = configuration
         .get(b"BaseState")
         .and_then(Object::as_name)
         .ok()
         == Some(b"OFF");
     if all_off {
-        let all_groups = document
-            .catalog()
-            .ok()
-            .and_then(|catalog| catalog.get_deref(b"OCProperties", document).ok())
-            .and_then(|value| value.as_dict().ok())
-            .and_then(|properties| {
-                properties
-                    .get_deref(b"OCGs", document)
-                    .and_then(Object::as_array)
-                    .ok()
-            })
-            .into_iter()
-            .flatten()
-            .filter_map(|value| value.as_reference().ok())
-            .collect::<HashSet<_>>();
-        let visible = object_ids(b"ON");
-        all_groups.difference(&visible).copied().collect()
-    } else {
-        object_ids(b"OFF")
+        return all_groups.difference(&visible).copied().collect();
     }
+    // A group for print only says so itself (8.11.4.4), and viewers hide it
+    // whether or not the configuration asks them to look.
+    let print_only = |id: &ObjectId| {
+        let entry = |dictionary: &Dictionary, key: &[u8]| {
+            dictionary
+                .get_deref(key, document)
+                .and_then(Object::as_dict)
+                .ok()
+                .cloned()
+        };
+        document
+            .get_dictionary(*id)
+            .ok()
+            .and_then(|group| entry(group, b"Usage"))
+            .and_then(|usage| entry(&usage, b"View"))
+            .is_some_and(|view| {
+                view.get_deref(b"ViewState", document)
+                    .and_then(Object::as_name)
+                    .is_ok_and(|state| state == b"OFF")
+            })
+    };
+    let mut hidden = object_ids(b"OFF");
+    hidden.extend(
+        all_groups
+            .into_iter()
+            .filter(|id| !visible.contains(id) && print_only(id)),
+    );
+    hidden
 }
 
 /// The part of the page a viewer shows: the CropBox clipped to the MediaBox
@@ -83,8 +109,10 @@ pub(super) fn visible_page_box(
     fn normalised([x0, y0, x1, y1]: [f64; 4]) -> [f64; 4] {
         [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]
     }
-    let media_box = media_box.map(normalised);
-    let crop_box = crop_box.map(normalised);
+    // A box without an area is as good as none.
+    let usable = |[x0, y0, x1, y1]: &[f64; 4]| x1 > x0 && y1 > y0;
+    let media_box = media_box.map(normalised).filter(usable);
+    let crop_box = crop_box.map(normalised).filter(usable);
     match (media_box, crop_box) {
         (Some(media), Some(crop)) => {
             let clipped = [

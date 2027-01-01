@@ -1,6 +1,8 @@
 pub(crate) mod chart;
 pub(crate) mod docx;
+mod element;
 pub(crate) mod font_metrics;
+mod gradient;
 mod line_break;
 mod line_end;
 mod package;
@@ -17,8 +19,10 @@ mod xlsx_drawing;
 mod xlsx_icons;
 mod xlsx_number;
 mod xlsx_page;
+pub(crate) mod xlsx_print;
 mod xlsx_rich;
 mod xlsx_sparkline;
+mod xlsx_table_style;
 mod xml;
 
 pub(crate) use package::{

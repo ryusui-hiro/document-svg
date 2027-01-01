@@ -5,9 +5,13 @@
 
 use std::cell::Cell;
 
+use base64::Engine;
 use lopdf::{Dictionary, Document, Object};
 
-use super::color::{components_to_color, pdf_color_component_count};
+use super::color::{
+    components_to_color, components_to_rgb, default_rgb_components, pdf_color_component_count,
+    rgb_to_bytes,
+};
 use super::function::{FunctionCache, evaluate_pdf_function};
 use super::mesh::{
     MeshTriangle, complete_mesh_decode_ranges, parse_mesh_triangles, parse_patch_meshes,
@@ -16,7 +20,7 @@ use super::mesh::{
 use super::{MAX_PAGE_MESH_TRIANGLES, numbers, quadrilateral_path};
 use crate::error::Result;
 use crate::ir::{
-    GradientStop, IDENTITY, Matrix, Node, Page, Paint, SourceMeta, Stroke, transform_point,
+    GradientStop, IDENTITY, Matrix, Node, Page, Paint, SourceMeta, Stroke, compose, transform_point,
 };
 use crate::pdf::content::decoded_content;
 
@@ -150,14 +154,19 @@ impl FunctionShadingField<'_> {
 /// cells stay in pattern-content space for a [`crate::ir::TilingPatternDefinition`]
 /// to position later).
 ///
-/// `Ok(None)` means the function could not be evaluated (the caller warns
-/// with call-site-specific wording); `Err` is a genuine resource limit.
+/// `device` leads from where `transform` ends to points of the page. A
+/// function that needs more cells than are worth writing is drawn as a
+/// picture of about twice that resolution instead.
+///
+/// `None` means the function could not be evaluated (the caller warns with
+/// call-site-specific wording).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_function_shading_cell_nodes(
     document: &Document,
     function: &Object,
     domain: &[f64],
     transform: Matrix,
+    device: Matrix,
     color_space: Option<&Object>,
     fill_alpha: f64,
     blend_mode: &str,
@@ -167,7 +176,7 @@ pub(super) fn build_function_shading_cell_nodes(
     page_number: usize,
     id_prefix: &str,
     source_name: &str,
-) -> Option<(Vec<Node>, bool)> {
+) -> Option<Vec<Node>> {
     let field = FunctionShadingField {
         cache: FunctionCache::new(document).into(),
         function,
@@ -181,18 +190,40 @@ pub(super) fn build_function_shading_cell_nodes(
     };
     // A genuinely discontinuous function (a checkerboard built from floor
     // and mod, say) can never bring a cell straddling the jump within
-    // tolerance no matter how far it is subdivided, so hitting this budget
-    // is expected on some real shadings, not just a pathological input.
-    // Keep the cells already produced -- a lower-resolution rendering of
-    // one shading beats failing the whole page -- and let the caller warn
-    // that it is approximate.
-    const MAX_CELLS: usize = 100_000;
+    // tolerance no matter how far it is subdivided.
+    const MAX_CELLS: usize = 4_000;
     let mut cells = Vec::new();
     if !adaptive_function_shading_cells(&field, root, &mut cells, MAX_CELLS) {
         return None;
     }
-    let truncated = cells.len() >= MAX_CELLS;
-    Some((
+    let meta = SourceMeta {
+        kind: "function-shading-cell".into(),
+        source_id: format!("page:{page_number}:shading:{source_name}"),
+        blend_mode: blend_mode.into(),
+        mask_id: mask_id.into(),
+        alpha_is_shape,
+        ..SourceMeta::default()
+    };
+    if cells.len() >= MAX_CELLS {
+        let (href, placement) =
+            function_shading_picture(document, &field, domain, device, color_space)?;
+        return Some(vec![Node::Image {
+            id: format!("{id_prefix}-{page_number}-picture"),
+            href,
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            transform: placement,
+            opacity: fill_alpha,
+            clip_id,
+            meta: SourceMeta {
+                kind: "function-shading".into(),
+                ..meta
+            },
+        }]);
+    }
+    Some(
         cells
             .into_iter()
             .enumerate()
@@ -208,18 +239,53 @@ pub(super) fn build_function_shading_cell_nodes(
                 transform: IDENTITY,
                 clip_id: clip_id.clone(),
                 meta: SourceMeta {
-                    kind: "function-shading-cell".into(),
-                    source_id: format!("page:{page_number}:shading:{source_name}"),
-                    blend_mode: blend_mode.into(),
-                    mask_id: mask_id.into(),
-                    alpha_is_shape,
                     shape_rendering: "crispEdges".into(),
-                    ..SourceMeta::default()
+                    ..meta.clone()
                 },
             })
             .collect(),
-        truncated,
-    ))
+    )
+}
+
+/// A picture of a function-based shading over its domain, as a data URI, and
+/// the matrix that puts the unit square it fills in place.
+fn function_shading_picture(
+    document: &Document,
+    field: &FunctionShadingField<'_>,
+    domain: &[f64],
+    device: Matrix,
+    color_space: Option<&Object>,
+) -> Option<(String, Matrix)> {
+    const PIXELS_PER_POINT: f64 = 2.0;
+    const SMALLEST: f64 = 32.0;
+    const LARGEST: f64 = 640.0;
+    let (left, bottom) = (domain[0], domain[2]);
+    let (across, up) = (domain[1] - domain[0], domain[3] - domain[2]);
+    let placement = compose(field.transform, [across, 0.0, 0.0, up, left, bottom]);
+    let [a, b, c, d, _, _] = compose(device, placement);
+    let pixels = |length: f64| (length * PIXELS_PER_POINT).clamp(SMALLEST, LARGEST).ceil() as u32;
+    let (width, height) = (pixels(a.hypot(b)), pixels(c.hypot(d)));
+    let mut samples = Vec::with_capacity(width as usize * height as usize * 3);
+    for row in 0..height {
+        let y = bottom + up * (f64::from(row) + 0.5) / f64::from(height);
+        for column in 0..width {
+            let x = left + across * (f64::from(column) + 0.5) / f64::from(width);
+            let components = field.sample(x, y)?;
+            let rgb = components_to_rgb(document, color_space, &components, 0)
+                .unwrap_or_else(|| default_rgb_components(&components));
+            samples.extend_from_slice(&rgb_to_bytes(rgb));
+        }
+    }
+    let mut encoded = Vec::new();
+    let mut encoder = png::Encoder::new(&mut encoded, width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .and_then(|mut writer| writer.write_image_data(&samples))
+        .ok()?;
+    let data = base64::engine::general_purpose::STANDARD.encode(&encoded);
+    Some((format!("data:image/png;base64,{data}"), placement))
 }
 
 /// Parses a PDF mesh shading (ShadingType 4-7) stream into triangles ready

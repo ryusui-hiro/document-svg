@@ -243,6 +243,13 @@ pub(crate) fn convert(
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
 
+    let folder = path.parent().map(|folder| {
+        if folder.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            folder
+        }
+    });
     match extension.as_str() {
         "dae" => return collada::convert(path, options, sink),
         "x3d" => return x3d::convert(path, options, sink),
@@ -252,7 +259,7 @@ pub(crate) fn convert(
             if probe.read_exact(&mut signature).is_ok()
                 && signature == *dxf::binary::BINARY_DXF_SENTINEL
             {
-                return dxf::binary::convert(File::open(path)?, options, sink);
+                return dxf::binary::convert(File::open(path)?, folder, options, sink);
             }
         }
         "gltf" | "glb" => return gltf::convert(path, options, sink),
@@ -270,7 +277,7 @@ pub(crate) fn convert(
     let reader = BufReader::new(file);
 
     match extension.as_str() {
-        "dxf" => dxf::convert(reader, options, sink),
+        "dxf" => dxf::convert(reader, folder, options, sink),
         "gbr" | "gerber" | "gtl" | "gbl" | "gts" | "gbs" | "gto" | "gbo" | "gko" | "gm1"
         | "gm2" | "art" | "pho" | "cmp" | "sol" | "stc" | "sts" => {
             gerber::convert(reader, options, sink)
@@ -297,7 +304,7 @@ pub(crate) fn convert(
             buf.truncate(n);
 
             if buf.starts_with(dxf::binary::BINARY_DXF_SENTINEL) {
-                dxf::binary::convert(File::open(path)?, options, sink)
+                dxf::binary::convert(File::open(path)?, folder, options, sink)
             } else if buf.starts_with(b"LASF") {
                 las::convert(path, options, sink)
             } else if buf.starts_with(b"ISO-10303-21;")
@@ -309,7 +316,7 @@ pub(crate) fn convert(
                 || buf.starts_with(b"  0\nSECTION")
                 || buf.starts_with(b"0\r\nSECTION")
             {
-                dxf::convert(reader, options, sink)
+                dxf::convert(reader, folder, options, sink)
             } else if buf.starts_with(b"%FSLA")
                 || buf.starts_with(b"%MO")
                 || buf.starts_with(b"G04")

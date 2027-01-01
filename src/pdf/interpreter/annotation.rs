@@ -16,19 +16,30 @@ use crate::ir::{
 };
 use crate::pdf::annotation::{
     SYNTHESIZED_ANNOTATION_SUBTYPES, annotation_rect, free_text_appearance_style,
-    synthesized_annotation_appearance, wrap_free_text_annotation,
+    synthesized_annotation_appearance, widget_box_appearance, wrap_free_text_annotation,
 };
 use crate::pdf::color::components_to_color;
 use crate::pdf::font::build_resource_font_decoders;
 use crate::pdf::form::{
-    bounded_form_appearance, decode_pdf_annotation_text, pdf_choice_display_value,
-    pdf_choice_options, pdf_string_array,
+    PdfChoiceOption, bounded_form_appearance, decode_pdf_annotation_text, pdf_choice_options,
+    pdf_string_array, selected_choice_options,
 };
 use crate::pdf::{
-    GraphicsState, Interpreter, MAX_PDF_ANNOTATIONS_PER_PAGE, MAX_PDF_CHOICE_TEXT_BYTES,
-    MAX_PDF_DEFAULT_APPEARANCE_BYTES, MAX_PDF_FORM_VALUE_BYTES, MAX_PDF_PAGE_NODES, integer,
-    matrix_operands, number, numbers, rectangle_path, string_bytes,
+    GraphicsState, Interpreter, MAX_PDF_ANNOTATIONS_PER_PAGE, MAX_PDF_CHOICE_OPTIONS,
+    MAX_PDF_CHOICE_TEXT_BYTES, MAX_PDF_DEFAULT_APPEARANCE_BYTES, MAX_PDF_FORM_VALUE_BYTES,
+    MAX_PDF_PAGE_NODES, integer, matrix_operands, number, numbers, rectangle_path, string_bytes,
 };
+
+/// How the text of a field without an appearance is laid out.
+#[derive(Clone, Copy)]
+enum FieldLayout {
+    /// From the top, wrapped.
+    Lines,
+    /// One line, centred in the field's height.
+    SingleLine,
+    /// One character in each of so many equal cells.
+    Comb(usize),
+}
 
 impl Interpreter<'_, '_> {
     pub(in crate::pdf) fn render_annotations(&mut self) -> Result<()> {
@@ -146,7 +157,7 @@ impl Interpreter<'_, '_> {
                     if no_rotate {
                         self.draw_unrotated_annotation_appearance(&stream, &rect)?;
                     } else {
-                        self.draw_annotation_appearance(&stream, &rect)?;
+                        self.draw_annotation_appearance(&stream, &rect, true)?;
                     }
                 }
             } else if subtype == b"FreeText" {
@@ -157,7 +168,7 @@ impl Interpreter<'_, '_> {
                 if let Some((appearance, rect)) =
                     synthesized_annotation_appearance(self.document, subtype, annot_dict)
                 {
-                    self.draw_annotation_appearance(&appearance, &rect)?;
+                    self.draw_annotation_appearance(&appearance, &rect, false)?;
                 }
             } else if !subtype.is_empty() && !matches!(subtype, b"Popup" | b"Redact") {
                 self.page.warn(format!(
@@ -283,6 +294,11 @@ impl Interpreter<'_, '_> {
         let y = rect[1].min(rect[3]);
         let box_width = (rect[2] - rect[0]).abs();
         let box_height = (rect[3] - rect[1]).abs();
+        // A border as thick as this leaves no room for the link inside it;
+        // viewers do not show it.
+        if width * 2.0 > box_width.min(box_height) {
+            return;
+        }
         self.node_counter += 1;
         self.page.nodes.push(Node::Path {
             id: format!("pdf-link-border-{}-{}", self.page.number, self.node_counter),
@@ -345,13 +361,13 @@ impl Interpreter<'_, '_> {
         if let Some((box_appearance, box_rect)) =
             synthesized_annotation_appearance(self.document, b"FreeText", annot_dict)
         {
-            self.draw_annotation_appearance(&box_appearance, &box_rect)?;
+            self.draw_annotation_appearance(&box_appearance, &box_rect, false)?;
         }
         self.draw_variable_text_fallback(
             &rect,
             decode_pdf_annotation_text(contents),
             appearance,
-            quadding,
+            (quadding, FieldLayout::Lines),
             "freetext",
             "PDF FreeText annotation without a normal appearance was rendered from Contents/DA with approximate layout",
         )?;
@@ -377,6 +393,8 @@ impl Interpreter<'_, '_> {
         let mut flags = None;
         let mut quadding = None;
         let mut rich_text = false;
+        let mut max_length = None;
+        let mut selected_indices = None;
         let appearance_state = annot_dict
             .get_deref(b"AS", self.document)
             .ok()
@@ -444,6 +462,26 @@ impl Interpreter<'_, '_> {
                     .ok()
                     .and_then(|object| integer(Some(object)));
             }
+            if max_length.is_none() {
+                max_length = dictionary
+                    .get_deref(b"MaxLen", self.document)
+                    .ok()
+                    .and_then(|object| integer(Some(object)));
+            }
+            if selected_indices.is_none() {
+                selected_indices = dictionary
+                    .get_deref(b"I", self.document)
+                    .ok()
+                    .and_then(|object| object.as_array().ok())
+                    .map(|array| {
+                        array
+                            .iter()
+                            .take(MAX_PDF_CHOICE_OPTIONS)
+                            .filter_map(|index| integer(Some(index)))
+                            .filter_map(|index| usize::try_from(index).ok())
+                            .collect::<Vec<_>>()
+                    });
+            }
             if !choice_options_seen && let Ok(object) = dictionary.get_deref(b"Opt", self.document)
             {
                 choice_options_seen = true;
@@ -488,6 +526,17 @@ impl Interpreter<'_, '_> {
             let values = value_array
                 .or_else(|| value.map(|value| vec![value]))
                 .unwrap_or_default();
+            self.draw_widget_box(annot_dict)?;
+            let combo = flags.is_some_and(|flags| flags & (1 << 17) != 0);
+            if !combo
+                && let Some(options) = choice_options
+                    .as_deref()
+                    .filter(|options| !options.is_empty())
+            {
+                let (appearance, _) = bounded_form_appearance(appearance, self.document);
+                let selected = selected_choice_options(options, &values, selected_indices);
+                return self.draw_list_box_fallback(annot_dict, options, &selected, &appearance);
+            }
             if values.is_empty() {
                 return Ok(());
             }
@@ -498,7 +547,15 @@ impl Interpreter<'_, '_> {
                 }
                 let display = choice_options
                     .as_deref()
-                    .and_then(|options| pdf_choice_display_value(options, selected))
+                    .and_then(|options| {
+                        selected_choice_options(
+                            options,
+                            std::slice::from_ref(selected),
+                            selected_indices.clone(),
+                        )
+                        .first()
+                        .map(|index| options[*index].display_value.as_slice())
+                    })
                     .unwrap_or(selected);
                 text.push_str(&decode_pdf_annotation_text(display));
                 if text.len() > MAX_PDF_CHOICE_TEXT_BYTES {
@@ -522,7 +579,10 @@ impl Interpreter<'_, '_> {
                 &rect,
                 text,
                 &appearance,
-                quadding.unwrap_or(0),
+                (
+ quadding.unwrap_or(0),
+ if combo { FieldLayout::SingleLine } else { FieldLayout::Lines },
+),
                 "widget-choice",
                 "PDF choice Widget without a normal appearance was rendered from V/Opt/DA with approximate layout",
             );
@@ -535,6 +595,7 @@ impl Interpreter<'_, '_> {
         if field_type.as_slice() != b"Tx" {
             return Ok(());
         }
+        self.draw_widget_box(annot_dict)?;
         let Some(value) = value else {
             return Ok(());
         };
@@ -557,11 +618,22 @@ impl Interpreter<'_, '_> {
         let Some(rect) = annotation_rect(annot_dict, self.document) else {
             return Ok(());
         };
+        let flags = flags.unwrap_or(0);
+        let layout = if flags & (1 << 12) != 0 {
+            FieldLayout::Lines
+        } else {
+            match max_length.and_then(|length| usize::try_from(length).ok()) {
+                Some(cells) if flags & (1 << 24) != 0 && (1..=1_000).contains(&cells) => {
+                    FieldLayout::Comb(cells)
+                }
+                _ => FieldLayout::SingleLine,
+            }
+        };
         let result = self.draw_variable_text_fallback(
             &rect,
             text,
             &appearance,
-            quadding.unwrap_or(0),
+            (quadding.unwrap_or(0), layout),
             "widget-text",
             "PDF text Widget without a normal appearance was rendered from V/DA with approximate layout",
         );
@@ -702,7 +774,7 @@ impl Interpreter<'_, '_> {
         rect: &[f64],
         mut text: String,
         appearance: &[u8],
-        quadding: i64,
+        (quadding, layout): (i64, FieldLayout),
         kind: &str,
         warning: &str,
     ) -> Result<()> {
@@ -724,6 +796,69 @@ impl Interpreter<'_, '_> {
         let default_size = (height * 0.6).clamp(6.0, 18.0);
         let (font_family, font_size, fill, anchor) =
             free_text_appearance_style(appearance, quadding, default_size);
+        // Text on one line stands in the middle of the field's height.
+        let middle = (bottom + top) * 0.5 - font_size * 0.35;
+        match layout {
+            FieldLayout::Lines => {}
+            FieldLayout::Comb(cells) => {
+                let cell = width / cells as f64;
+                for (index, character) in text.chars().take(cells).enumerate() {
+                    if self.node_counter >= MAX_PDF_PAGE_NODES {
+                        break;
+                    }
+                    if character.is_control() || character.is_whitespace() {
+                        continue;
+                    }
+                    self.push_field_text(
+                        character.to_string(),
+                        (&font_family, font_size, &fill, TextAnchor::Middle),
+                        [left + cell * (index as f64 + 0.5), middle],
+                        None,
+                        kind,
+                    );
+                }
+                self.page.warn(warning.to_owned());
+                return Ok(());
+            }
+            FieldLayout::SingleLine => {
+                let line = text
+                    .chars()
+                    .filter(|character| !matches!(character, '\r'))
+                    .map(|character| {
+                        if character.is_control() {
+                            ' '
+                        } else {
+                            character
+                        }
+                    })
+                    .collect::<String>();
+                if line.trim().is_empty() || self.node_counter >= MAX_PDF_PAGE_NODES {
+                    return Ok(());
+                }
+                let (inset, x) = match anchor {
+                    TextAnchor::Start => (2.0, left + 2.0),
+                    TextAnchor::Middle => (0.0, (left + right) * 0.5),
+                    TextAnchor::End => (2.0, right - 2.0),
+                };
+                // Wide characters take a whole em, the others about half.
+                let estimated = line
+                    .chars()
+                    .map(|character| if character < '\u{1100}' { 0.6 } else { 1.0 })
+                    .sum::<f64>()
+                    * font_size;
+                let clip = (estimated + inset > width)
+                    .then(|| self.clip_to_rectangle(left, bottom, width, height));
+                self.push_field_text(
+                    line,
+                    (&font_family, font_size, &fill, anchor),
+                    [x, middle],
+                    clip,
+                    kind,
+                );
+                self.page.warn(warning.to_owned());
+                return Ok(());
+            }
+        }
         let inner_width = (width - 8.0).max(1.0);
         let max_chars = (inner_width / (font_size * 0.55).max(1.0))
             .floor()
@@ -749,40 +884,163 @@ impl Interpreter<'_, '_> {
             TextAnchor::End => right - 4.0,
         };
         for (index, line) in lines.iter().enumerate() {
-            self.node_counter += 1;
-            // SVG text runs downwards, PDF user space upwards: place the
-            // baseline in PDF space and flip the glyphs back upright, as
-            // ordinary page text does. Using the page matrix alone drew
-            // every line upside down.
             let baseline = top - 2.0 - font_size - index as f64 * font_size * 1.2;
-            self.page.nodes.push(Node::Text {
-                id: format!("pdf-freetext-{}-{}", self.page.number, self.node_counter),
-                x: 0.0,
-                y: 0.0,
-                runs: vec![TextRun {
-                    text: line.clone(),
-                    font_family: font_family.clone(),
-                    font_size,
-                    fill: fill.clone(),
-                    ..TextRun::default()
-                }],
-                anchor,
-                transform: compose(self.page_matrix, [1.0, 0.0, 0.0, -1.0, x, baseline]),
-                opacity: 1.0,
-                stroke: Stroke::default(),
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: format!("annotation-{kind}"),
-                    source_id: format!("page:{}:annotation:{kind}", self.page.number),
-                    ..SourceMeta::default()
-                },
-            });
+            self.push_field_text(
+                line.clone(),
+                (&font_family, font_size, &fill, anchor),
+                [x, baseline],
+                None,
+                kind,
+            );
         }
         self.page.warn(warning.to_owned());
         if was_truncated || char_count > MAX_FREETEXT_CHARS {
             self.page
                 .warn("PDF annotation text was truncated to fit safety limits or its rectangle");
         }
+        Ok(())
+    }
+
+    /// Places one piece of field text with its baseline at `position`, in PDF
+    /// user space.
+    fn push_field_text(
+        &mut self,
+        text: String,
+        (font_family, font_size, fill, anchor): (&str, f64, &Paint, TextAnchor),
+        position: [f64; 2],
+        clip_id: Option<String>,
+        kind: &str,
+    ) {
+        self.node_counter += 1;
+        self.page.nodes.push(Node::Text {
+            id: format!("pdf-freetext-{}-{}", self.page.number, self.node_counter),
+            x: 0.0,
+            y: 0.0,
+            runs: vec![TextRun {
+                text,
+                font_family: font_family.to_owned(),
+                font_size,
+                fill: fill.clone(),
+                ..TextRun::default()
+            }],
+            anchor,
+            // SVG text runs downwards, PDF user space upwards: place the
+            // baseline in PDF space and flip the glyphs back upright, as
+            // ordinary page text does.
+            transform: compose(
+                self.page_matrix,
+                [1.0, 0.0, 0.0, -1.0, position[0], position[1]],
+            ),
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id,
+            meta: SourceMeta {
+                kind: format!("annotation-{kind}"),
+                source_id: format!("page:{}:annotation:{kind}", self.page.number),
+                ..SourceMeta::default()
+            },
+        });
+    }
+
+    fn clip_to_rectangle(&mut self, x: f64, y: f64, width: f64, height: f64) -> String {
+        self.clip_counter += 1;
+        let id = format!("pdf-clip-{}-{}", self.page.number, self.clip_counter);
+        self.page.clips.push(crate::ir::ClipPath {
+            id: id.clone(),
+            d: rectangle_path(x, y, width, height),
+            transform: self.page_matrix,
+            fill_rule: "nonzero".into(),
+            parent_id: None,
+            additional_paths: Vec::new(),
+        });
+        id
+    }
+
+    /// The background and border a field without an appearance asks for in
+    /// its appearance characteristics (ISO 32000-1 12.5.6.19).
+    fn draw_widget_box(&mut self, annotation: &Dictionary) -> Result<()> {
+        if let Some((appearance, rect)) = widget_box_appearance(annotation, self.document) {
+            self.draw_annotation_appearance(&appearance, &rect, false)?;
+        }
+        Ok(())
+    }
+
+    /// A list box shows every option that fits, the selected ones marked.
+    fn draw_list_box_fallback(
+        &mut self,
+        annotation: &Dictionary,
+        options: &[PdfChoiceOption],
+        selected: &[usize],
+        appearance: &[u8],
+    ) -> Result<()> {
+        let Some(rect) = annotation_rect(annotation, self.document) else {
+            return Ok(());
+        };
+        let (left, right) = (rect[0].min(rect[2]), rect[0].max(rect[2]));
+        let (bottom, top) = (rect[1].min(rect[3]), rect[1].max(rect[3]));
+        if right - left <= 2.0 || top - bottom <= 2.0 {
+            return Ok(());
+        }
+        let (font_family, font_size, fill, _) = free_text_appearance_style(appearance, 0, 12.0);
+        let line_height = font_size * 1.2;
+        let first = annotation
+            .get_deref(b"TI", self.document)
+            .ok()
+            .and_then(|object| integer(Some(object)))
+            .and_then(|index| usize::try_from(index).ok())
+            .filter(|index| *index < options.len())
+            .unwrap_or(0);
+        let clip = self.clip_to_rectangle(
+            left + 1.0,
+            bottom + 1.0,
+            right - left - 2.0,
+            top - bottom - 2.0,
+        );
+        let mut line_top = top - 1.0;
+        for (index, option) in options.iter().enumerate().skip(first) {
+            if line_top <= bottom + 1.0 || self.node_counter + 2 > MAX_PDF_PAGE_NODES {
+                break;
+            }
+            if selected.contains(&index) {
+                self.node_counter += 1;
+                self.page.nodes.push(Node::Path {
+                    id: format!(
+                        "pdf-widget-selection-{}-{}",
+                        self.page.number, self.node_counter
+                    ),
+                    d: rectangle_path(
+                        left + 1.0,
+                        line_top - line_height,
+                        right - left - 2.0,
+                        line_height,
+                    ),
+                    fill_rule: "nonzero".into(),
+                    fill: Paint::solid("#B3D1EA"),
+                    stroke: Stroke::default(),
+                    transform: self.page_matrix,
+                    clip_id: Some(clip.clone()),
+                    meta: SourceMeta {
+                        kind: "annotation-widget-choice".into(),
+                        source_id: format!("page:{}:annotation:widget-choice", self.page.number),
+                        ..SourceMeta::default()
+                    },
+                });
+            }
+            let text = decode_pdf_annotation_text(&option.display_value);
+            if !text.trim().is_empty() {
+                self.push_field_text(
+                    text,
+                    (&font_family, font_size, &fill, TextAnchor::Start),
+                    [left + 2.0, line_top - font_size * 0.95],
+                    Some(clip.clone()),
+                    "widget-choice",
+                );
+            }
+            line_top -= line_height;
+        }
+        self.page.warn(
+            "PDF choice Widget without a normal appearance was rendered from V/Opt/DA with approximate layout",
+        );
         Ok(())
     }
 
@@ -803,7 +1061,7 @@ impl Interpreter<'_, '_> {
             270.0
         };
         if degrees == 0.0 {
-            return self.draw_annotation_appearance(stream, rect);
+            return self.draw_annotation_appearance(stream, rect, true);
         }
         let (sin, cos) = degrees.to_radians().sin_cos();
         let (sin, cos) = (sin.round(), cos.round());
@@ -820,12 +1078,19 @@ impl Interpreter<'_, '_> {
         ];
         let previous_page_matrix = self.page_matrix;
         self.page_matrix = compose(self.page_matrix, turn);
-        let result = self.draw_annotation_appearance(stream, rect);
+        let result = self.draw_annotation_appearance(stream, rect, true);
         self.page_matrix = previous_page_matrix;
         result
     }
 
-    fn draw_annotation_appearance(&mut self, stream: &Stream, rect: &[f64]) -> Result<()> {
+    /// Draws an appearance into `rect`. One from the file is `clipped` to its
+    /// box; one made here may reach out of it, as an arrow head does.
+    fn draw_annotation_appearance(
+        &mut self,
+        stream: &Stream,
+        rect: &[f64],
+        clipped: bool,
+    ) -> Result<()> {
         let bbox = stream
             .dict
             .get(b"BBox")
@@ -896,6 +1161,9 @@ impl Interpreter<'_, '_> {
         self.state = GraphicsState::default();
         self.state.ctm = compose(map_matrix, form_matrix);
         self.content_base_ctm = self.state.ctm;
+        if clipped {
+            self.clip_to_form_box(&stream.dict);
+        }
 
         let form_resources = stream
             .dict
@@ -932,6 +1200,8 @@ impl Interpreter<'_, '_> {
         // some of its own.
         self.stack.clear();
         self.unsaved_states = 0;
+        self.path.clear();
+        self.pending_clip_rule = None;
         let interpret_result = self.interpret_content(&content, 0);
         if pushed_resources {
             self.resources.pop();

@@ -79,6 +79,16 @@ impl Palette {
         })
     }
 
+    /// A colour of the theme by its number, as `theme` and `tint` give it.
+    pub(super) fn theme_color(&self, index: usize, tint: f64) -> Option<String> {
+        let base = self.theme.get(*THEME_NAMES.get(index)?)?;
+        Some(if tint == 0.0 {
+            base.clone()
+        } else {
+            apply_tint(base, tint)
+        })
+    }
+
     fn indexed_color(&self, index: usize) -> Option<String> {
         if let Some(color) = self.indexed.get(index) {
             return Some(color.clone());

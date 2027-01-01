@@ -7,27 +7,27 @@
   "elapsed_ms": 0,
   "input_bytes": 5665,
   "page_count": 2,
-  "largest_page_ir_bytes": 190256,
+  "largest_page_ir_bytes": 146866,
   "pages": [
     {
       "number": 1,
       "svg": "page-0001.svg",
       "width_points": 595.3,
       "height_points": 841.9,
-      "node_count": 205,
+      "node_count": 161,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 123100
+      "estimated_ir_bytes": 99127
     },
     {
       "number": 2,
       "svg": "page-0002.svg",
       "width_points": 595.3,
       "height_points": 841.9,
-      "node_count": 324,
+      "node_count": 245,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 190256
+      "estimated_ir_bytes": 146866
     }
   ],
   "warnings": []

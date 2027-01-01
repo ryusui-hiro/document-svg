@@ -8,7 +8,7 @@ use crate::ir::Paint;
 
 /// The colour of a `<a:prstClr>`. The names are the CSS ones, with `dark`,
 /// `light` and `medium` also written `dk`, `lt` and `med`.
-pub(super) fn drawingml_preset_color(name: &str) -> String {
+pub(in crate::ooxml) fn drawingml_preset_color(name: &str) -> String {
     let css = [("dk", "dark"), ("lt", "light"), ("med", "medium")]
         .into_iter()
         .find_map(|(short, long)| {
@@ -116,7 +116,8 @@ pub(super) fn apply_drawingml_color_transform(
     in_gradient: bool,
 ) {
     if in_gradient {
-        if let Some(stop) = shape.and_then(|shape| shape.gradient_stops.last_mut()) {
+        let gradient = super::active_gradient(shape, run, target);
+        if let Some(stop) = gradient.and_then(|gradient| gradient.stops.last_mut()) {
             if matches!(operation, "alphaOff" | "alphaMod") {
                 stop.opacity = transformed_alpha(stop.opacity, operation, raw_value);
             } else {

@@ -25,6 +25,7 @@ use super::{
     write_common_properties,
 };
 use crate::error::Result;
+use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, screen_digit};
 
 mod page;
 
@@ -446,6 +447,7 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
         grid_lines: true,
         header_footer: None,
     };
+    let mut lead = String::new();
     let mut cell_ranges = Vec::<Range<usize>>::new();
     // The grid: vertical lines give the columns, horizontal ones the rows.
     let mut column_edges = Vec::new();
@@ -600,6 +602,10 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
                 style,
                 color: color.hex(),
             });
+        } else if id.starts_with("cell-lead-") {
+            // The left side of an accounting format; its cell comes next.
+            cell_ranges.push(node.range());
+            lead = cell_text(*node).0;
         } else if let Some(rest) = id.strip_prefix("cell-text-") {
             let Some((row, column)) = node
                 .attribute("data-source-id")
@@ -627,6 +633,7 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
                 rectangles.push((row, clip.3 - clip.1));
             }
             let (text, font, lines) = cell_text(*node);
+            let text = std::mem::take(&mut lead) + &text;
             let anchor = node.attribute("text-anchor").unwrap_or("start");
             let number = parse_display_number(&text);
             // The clip covers the cell, a merged range from it, or the empty
@@ -699,12 +706,21 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
         }
     }
     // Grid bands below a known row take the following row numbers.
+    let titles = page
+        .title_rows
+        .map_or(0..0, |(first, last)| first..last + 1);
+    let mut numbers = titles.chain(own_rows.clone()).collect::<Vec<_>>();
+    // Not where a hidden row leaves no band.
+    if numbers.len() + 1 != row_edges.len() {
+        numbers.clear();
+    }
     let mut current = None::<u32>;
-    for band in row_edges.windows(2) {
+    for (index, band) in row_edges.windows(2).enumerate() {
         let height = band[1] - band[0];
         let row = row_tops
             .get(&key(band[0]))
             .copied()
+            .or(numbers.get(index).copied())
             .or(current.map(|row| row + 1));
         if let Some(row) = row {
             page.row_heights.entry(row).or_insert(height);
@@ -1284,7 +1300,7 @@ impl Styles {
         Self::index(&mut self.cell_styles, style) + 1
     }
 
-    fn xml(&mut self) -> String {
+    fn xml(&mut self, normal: &NormalFont) -> String {
         let styles = self.cell_styles.clone();
         let mut xfs =
             String::from(r#"<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>"#);
@@ -1384,9 +1400,11 @@ impl Styles {
             .collect::<String>();
         format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="{format_count}">{formats}</numFmts><fonts count="{font_count}"><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>{fonts}</fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="{border_count}"><border><left/><right/><top/><bottom/><diagonal/></border>{borders}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}">{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#,
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="{format_count}">{formats}</numFmts><fonts count="{font_count}"><font><sz val="{normal_size}"/><color theme="1"/><name val="{normal_family}"/></font>{fonts}</fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="{border_count}"><border><left/><right/><top/><bottom/><diagonal/></border>{borders}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}">{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#,
             format_count = self.formats.len(),
             font_count = self.fonts.len() + 1,
+            normal_size = normal.size,
+            normal_family = escape_attribute(&normal.family),
             fill_count = self.fills.len() + 2,
             border_count = self.borders.len() + 1,
             xf_count = styles.len() + 1,
@@ -1449,8 +1467,8 @@ fn write_workbook<W: Write + Seek>(
             defined_names.push_str(&format!(
                 r#"<definedName name="_xlnm.Print_Area" localSheetId="{index}">'{}'!$A$1:${}${}</definedName>"#,
                 escape_text(&names[index].replace('\'', "''")),
-                column_name(page.column_widths.len().max(1) as u32),
-                page.row_heights.len().max(1)
+                column_name(page.columns.len().saturating_sub(1).max(1) as u32),
+                page.rows.len().saturating_sub(1).max(1)
             ));
         }
         workbook_relationships.push_str(&format!(r#"<Relationship Id="rId{number}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{number}.xml"/>"#));
@@ -1474,6 +1492,7 @@ fn write_workbook<W: Write + Seek>(
         }))?;
     package.part("xl/_rels/workbook.xml.rels", format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{workbook_relationships}</Relationships>"#))?;
+    let normal = NormalFont::of(pages);
     let mut styles = Styles::default();
     for (index, sheet) in sheets.iter().enumerate() {
         let number = index + 1;
@@ -1515,11 +1534,28 @@ fn write_workbook<W: Write + Seek>(
                 if let Some(header_footer) = header_footer {
                     page_setup.push_str(header_footer);
                 }
+                // Pages laid out for paper have cells of the sizes Excel prints.
+                let digit = screen_digit(&normal.family, normal.size);
+                let (columns, rows, across, down) = if print.is_some() {
+                    (
+                        normal.printed_columns(column_widths),
+                        normal.printed_rows(row_heights),
+                        0.75 * digit / normal.printed_digit,
+                        1.0 / normal.printed_row,
+                    )
+                } else {
+                    (
+                        normal.shown_columns(column_widths),
+                        row_heights.clone(),
+                        1.0,
+                        1.0,
+                    )
+                };
                 let xml = sheet_xml(
                     &mut styles,
                     cells,
-                    column_widths,
-                    row_heights,
+                    &columns,
+                    &rows,
                     merges,
                     "",
                     &page_setup,
@@ -1532,10 +1568,10 @@ fn write_workbook<W: Write + Seek>(
                         .iter()
                         .map(|overlay| Drawing {
                             bounds: Bounds {
-                                x0: overlay.x,
-                                y0: overlay.y,
-                                x1: overlay.x + overlay.width,
-                                y1: overlay.y + overlay.height,
+                                x0: overlay.x * across,
+                                y0: overlay.y * down,
+                                x1: (overlay.x + overlay.width) * across,
+                                y1: (overlay.y + overlay.height) * down,
                             },
                             kind: DrawingKind::Picture {
                                 svg: overlay.svg.clone(),
@@ -1572,11 +1608,13 @@ fn write_workbook<W: Write + Seek>(
                         "portrait"
                     },
                 );
+                let columns = PrintedGrid::columns(&page.columns, &normal);
+                let rows = PrintedGrid::rows(&page.rows, &normal);
                 let xml = sheet_xml(
                     &mut styles,
                     &page.cells,
-                    &page.column_widths,
-                    &page.row_heights,
+                    &columns.sizes,
+                    &rows.sizes,
                     &page.merges,
                     r#"<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>"#,
                     &page_setup,
@@ -1590,14 +1628,14 @@ fn write_workbook<W: Write + Seek>(
                         package,
                         number,
                         &page.drawings,
-                        Some((&page.columns, &page.rows)),
+                        Some((&columns, &rows)),
                         render,
                     )?;
                 }
             }
         }
     }
-    package.part("xl/styles.xml", styles.xml())?;
+    package.part("xl/styles.xml", styles.xml(&normal))?;
     Ok(())
 }
 
@@ -1647,13 +1685,7 @@ fn sheet_xml(
     let columns = column_widths
         .iter()
         .map(|(column, width)| {
-            // Excel measures widths in characters of its default font's
-            // 7-pixel digits; a width of n/7 is n pixels wide.
-            let pixels = (width / 0.75).round().max(1.0);
-            format!(
-                r#"<col min="{column}" max="{column}" width="{:.4}" customWidth="1"/>"#,
-                pixels / 7.0
-            )
+            format!(r#"<col min="{column}" max="{column}" width="{width:.4}" customWidth="1"/>"#)
         })
         .collect::<String>();
     let columns = if columns.is_empty() {
@@ -1665,7 +1697,7 @@ fn sheet_xml(
         .iter()
         .map(|(row, cells)| {
             let height = row_heights.get(row).map_or_else(String::new, |height| {
-                format!(r#" ht="{:.2}" customHeight="1""#, height.clamp(0.0, 409.0))
+                format!(r#" ht="{:.3}" customHeight="1""#, height.clamp(0.0, 409.0))
             });
             format!(r#"<row r="{row}"{height}>{cells}</row>"#)
         })
@@ -1703,6 +1735,137 @@ fn sheet_xml(
     )
 }
 
+/// The font column widths are counted in, and what they and row heights come
+/// to on paper.
+struct NormalFont {
+    family: String,
+    size: f64,
+    /// Points on paper to one digit of width.
+    printed_digit: f64,
+    /// Points on paper to one of height.
+    printed_row: f64,
+}
+
+impl NormalFont {
+    /// That of worksheets this converter drew, which name the font most of
+    /// their text is in; Calibri at 11 points for any other page.
+    fn of(pages: &[SvgPage]) -> Self {
+        pages
+            .iter()
+            .find_map(|page| {
+                let document =
+                    roxmltree::Document::parse(std::str::from_utf8(&page.bytes).ok()?).ok()?;
+                let root = document.root_element();
+                let family = root
+                    .attribute("font-family")
+                    .filter(|_| root.attribute("data-source-format") == Some("xlsx"))?;
+                let family = family.split(',').next()?.trim().trim_matches(['\'', '"']);
+                let size = root.attribute("font-size")?.parse::<f64>().ok()?;
+                (1.0..=72.0)
+                    .contains(&size)
+                    .then(|| Self::new(family, size))
+            })
+            .unwrap_or_else(|| Self::new("Calibri", 11.0))
+    }
+
+    fn new(family: &str, size: f64) -> Self {
+        let printed = measure(family, size, DEFAULT_ROW_HEIGHT, std::iter::empty());
+        Self {
+            family: family.to_owned(),
+            size,
+            printed_digit: printed.digit,
+            printed_row: printed.rows.unwrap_or(1.0),
+        }
+    }
+
+    /// The widths to write for columns that have these on paper, in points.
+    fn printed_columns(&self, widths: &BTreeMap<u32, f64>) -> BTreeMap<u32, f64> {
+        let digits = |width: &f64| width / self.printed_digit;
+        widths
+            .iter()
+            .map(|(at, width)| (*at, digits(width)))
+            .collect()
+    }
+
+    /// The heights to write for rows that have these on paper.
+    fn printed_rows(&self, heights: &BTreeMap<u32, f64>) -> BTreeMap<u32, f64> {
+        let written = |height: &f64| {
+            if self.printed_row == 1.0 {
+                return *height;
+            }
+            // Excel cuts a row to whole dots of the printer.
+            ((height / PRINTER_DOT).round() + 0.01) * PRINTER_DOT / self.printed_row
+        };
+        heights
+            .iter()
+            .map(|(at, height)| (*at, written(height)))
+            .collect()
+    }
+
+    /// The widths to write for columns that have these on the screen.
+    fn shown_columns(&self, widths: &BTreeMap<u32, f64>) -> BTreeMap<u32, f64> {
+        let digit = screen_digit(&self.family, self.size);
+        let digits = |width: &f64| (width / 0.75).round().max(1.0) / digit;
+        widths
+            .iter()
+            .map(|(at, width)| (*at, digits(width)))
+            .collect()
+    }
+}
+
+/// Columns or rows of whole pixels whose edges on paper are those of a page,
+/// or as near as they come.
+struct PrintedGrid {
+    /// The width or height of each to write.
+    sizes: BTreeMap<u32, f64>,
+    /// The edges on paper, in points.
+    edges: Vec<f64>,
+    /// Points on the screen to a point on paper.
+    stretch: f64,
+}
+
+impl PrintedGrid {
+    fn columns(edges: &[f64], normal: &NormalFont) -> Self {
+        let digit = screen_digit(&normal.family, normal.size);
+        Self::new(edges, normal.printed_digit / digit, 1.0 / digit)
+    }
+
+    fn rows(edges: &[f64], normal: &NormalFont) -> Self {
+        Self::new(edges, 0.75 * normal.printed_row, 0.75)
+    }
+
+    /// `printed` is what a pixel is on paper, `written` what it is in the file.
+    fn new(edges: &[f64], printed: f64, written: f64) -> Self {
+        let mut at = 0.0;
+        let mut placed = vec![at];
+        let mut sizes = BTreeMap::new();
+        for (index, edge) in edges.iter().enumerate().skip(1) {
+            let pixels = (edge - at) / printed;
+            // The last one stays on the page.
+            let pixels = if index + 1 == edges.len() {
+                (pixels + 1e-6).floor()
+            } else {
+                pixels.round()
+            }
+            .max(1.0);
+            at += (pixels * printed / PRINTER_DOT).round() * PRINTER_DOT;
+            placed.push(at);
+            sizes.insert(index as u32, pixels * written);
+        }
+        Self {
+            sizes,
+            edges: placed,
+            stretch: 0.75 / printed,
+        }
+    }
+
+    /// The marker of a point on the page.
+    fn marker(&self, at: f64) -> (usize, i64) {
+        let (index, offset) = marker(&self.edges, at);
+        (index, (offset as f64 * self.stretch).round() as i64)
+    }
+}
+
 /// Where a point falls on the grid: the 0-based column or row and the
 /// offset into it, in EMU.
 fn marker(edges: &[f64], at: f64) -> (usize, i64) {
@@ -1725,7 +1888,7 @@ fn write_drawing<W: Write + Seek>(
     package: &mut Package<W>,
     number: usize,
     drawings: &[Drawing],
-    grid: Option<(&[f64], &[f64])>,
+    grid: Option<(&PrintedGrid, &PrintedGrid)>,
     render: &usvg::Options<'_>,
 ) -> Result<()> {
     let mut anchors = String::new();
@@ -1797,10 +1960,10 @@ fn write_drawing<W: Write + Seek>(
         };
         match grid {
             Some((columns, rows)) => {
-                let (from_column, from_column_offset) = marker(columns, bounds.x0);
-                let (from_row, from_row_offset) = marker(rows, bounds.y0);
-                let (to_column, to_column_offset) = marker(columns, bounds.x1);
-                let (to_row, to_row_offset) = marker(rows, bounds.y1);
+                let (from_column, from_column_offset) = columns.marker(bounds.x0);
+                let (from_row, from_row_offset) = rows.marker(bounds.y0);
+                let (to_column, to_column_offset) = columns.marker(bounds.x1);
+                let (to_row, to_row_offset) = rows.marker(bounds.y1);
                 anchors.push_str(&format!(r#"<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>{from_column}</xdr:col><xdr:colOff>{from_column_offset}</xdr:colOff><xdr:row>{from_row}</xdr:row><xdr:rowOff>{from_row_offset}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{to_column}</xdr:col><xdr:colOff>{to_column_offset}</xdr:colOff><xdr:row>{to_row}</xdr:row><xdr:rowOff>{to_row_offset}</xdr:rowOff></xdr:to>{content}<xdr:clientData/></xdr:twoCellAnchor>"#));
             }
             None => anchors.push_str(&format!(r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/><xdr:ext cx="{cx}" cy="{cy}"/>{content}<xdr:clientData/></xdr:absoluteAnchor>"#)),

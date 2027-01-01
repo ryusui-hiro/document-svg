@@ -1,28 +1,40 @@
-//! Radar, bubble and stock charts.
+//! Radar charts.
 
-use super::axes::{Scale, TICK_FONT, label_text, scale_for, tick_text};
-use super::{
-    ChartData, DataLabels, circle, number, palette_color, path_node, series_color, text_node,
-};
-use crate::ir::{Node, Paint, Stroke, TextAnchor};
+use super::axes::{find_axis, scale_for};
+use super::frame::{Room, point_shape, series_line, series_mark};
+use super::look::ChartLook;
+use super::marks::{Box4, Toward, is_drawn, paint_over, text};
+use super::plot::{labelled, middle_of, names, side_gap, tick};
+use super::{ChartData, number, path_node};
+use crate::ir::{Node, Paint, TextAnchor};
 
-const GRID_COLOR: &str = "#D9D9D9";
-const LINE_COLOR: &str = "#404040";
+/// From the edge of the chart to the name of the first category, and from
+/// there to the web.
+const NAME_EDGE: f64 = 5.0;
+const NAME_GAP: f64 = 3.9;
+/// How many lines of text the ticks are apart at least.
+const TICK_LINES: f64 = 1.25;
 
-fn line(color: &str, width: f64) -> Stroke {
-    Stroke {
-        paint: Paint::solid(color),
-        width,
-        miter_limit: 10.0,
-        ..Stroke::default()
+fn outline(points: &[(f64, f64)], closed: bool) -> String {
+    let mut d = String::new();
+    for (index, (x, y)) in points.iter().enumerate() {
+        d.push_str(if index == 0 { "M " } else { " L " });
+        d.push_str(&format!("{} {}", number(*x), number(*y)));
     }
+    if closed {
+        d.push_str(" Z");
+    }
+    d
 }
 
 /// A radar chart: a spoke for each category, the first upright and the rest
 /// clockwise, with the values measured from the middle.
-pub(super) fn render_radar(
+#[allow(clippy::too_many_lines)]
+pub(super) fn render(
     chart: &ChartData,
-    [x, y, width, height]: [f64; 4],
+    look: &ChartLook,
+    frame: Box4,
+    room: Room,
     id_prefix: &str,
     nodes: &mut Vec<Node>,
 ) {
@@ -35,80 +47,121 @@ pub(super) fn render_radar(
     if spokes == 0 {
         return;
     }
-    let values = || {
-        chart
-            .series
-            .iter()
-            .flat_map(|series| series.values.iter().flatten())
-            .copied()
+    let axis_of = |place: usize| {
+        let axis = find_axis(chart, chart.groups.first()?.axis_ids.get(place))?;
+        Some((axis, look.axes.get(&axis.id)?))
     };
-    let axis = chart.axes.iter().find(|axis| {
-        chart
-            .groups
-            .first()
-            .and_then(|group| group.axis_ids.get(1))
-            .is_some_and(|id| *id == axis.id)
-    });
-    let (center_x, center_y) = (x + width / 2.0, y + height / 2.0);
-    let radius = (width.min(height) / 2.0 - 16.0).max(6.0);
+    let (names_axis, value_axis) = (axis_of(0), axis_of(1));
+    let name_font = names_axis.map_or(&look.font, |(_, look)| &look.font);
+    let shown = names(chart).filter(|_| names_axis.is_none_or(|(axis, _)| !axis.deleted));
+    let name = |spoke: usize| {
+        shown?
+            .get(spoke)?
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+    };
+    let direction = |spoke: usize| {
+        let (sin, cos) = (spoke as f64 / spokes as f64 * std::f64::consts::TAU).sin_cos();
+        (sin, -cos)
+    };
+    let around = |spoke: usize| {
+        name(spoke).map_or((0.0, 0.0), |name| {
+            (name_font.width(name), name_font.line(name))
+        })
+    };
+
+    // The web is as large as the names leave it.
+    let across = (0..spokes)
+        .map(|spoke| {
+            let (dx, _) = direction(spoke);
+            if dx.abs() < 0.1 {
+                f64::INFINITY
+            } else {
+                let free = (room.right - room.left) / 2.0 - NAME_EDGE - NAME_GAP;
+                (free - around(spoke).0) / dx.abs()
+            }
+        })
+        .fold(f64::INFINITY, f64::min);
+    let line = (0..spokes).map(|spoke| around(spoke).1).fold(0.0, f64::max);
+    let up = (room.bottom - room.top) / 2.0 - NAME_EDGE - NAME_GAP - line;
+    let mut radius = across.min(up).max(6.0);
+    let mut center = (
+        (room.left + room.right) / 2.0,
+        (room.top + room.bottom) / 2.0,
+    );
+    if let Some(place) = look.plot_place
+        && let (Some(x), Some(y), Some(width), Some(height)) =
+            (place.x, place.y, place.width, place.height)
+    {
+        let names = if place.inner { 0.0 } else { line + NAME_GAP };
+        radius = ((width * frame[2]).min(height * frame[3]) / 2.0 - names).max(6.0);
+        center = (
+            frame[0] + (x + width / 2.0) * frame[2],
+            frame[1] + (y + height / 2.0) * frame[3],
+        );
+    }
+
+    let value_font = value_axis.map_or(&look.font, |(_, look)| &look.font);
+    let (low, high) = chart
+        .series
+        .iter()
+        .flat_map(|series| series.values.iter().flatten())
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+            (low.min(*value), high.max(*value))
+        });
     let scale = scale_for(
-        values().fold(f64::INFINITY, f64::min),
-        values().fold(f64::NEG_INFINITY, f64::max),
-        axis,
+        low,
+        high,
+        value_axis.map(|(axis, _)| axis),
         radius,
-        14.0,
+        value_font.line("0") * TICK_LINES,
     );
     let range = (scale.maximum - scale.minimum).max(1e-12);
-    let at = |index: usize, value: f64| {
-        let angle = index as f64 / spokes as f64 * std::f64::consts::TAU;
+    let at = |spoke: usize, value: f64| {
+        let (dx, dy) = direction(spoke);
         let distance = ((value - scale.minimum) / range).clamp(0.0, 1.0) * radius;
-        (
-            center_x + distance * angle.sin(),
-            center_y - distance * angle.cos(),
-        )
+        (center.0 + distance * dx, center.1 + distance * dy)
     };
-    let outline = |points: &[(f64, f64)], closed: bool| {
-        let mut d = String::new();
-        for (index, (px, py)) in points.iter().enumerate() {
-            d.push_str(if index == 0 { "M " } else { " L " });
-            d.push_str(&format!("{} {}", number(*px), number(*py)));
-        }
-        if closed {
-            d.push_str(" Z");
-        }
-        d
-    };
-    let web = scale
-        .ticks()
-        .iter()
-        .skip(1)
-        .map(|value| {
-            let points = (0..spokes).map(|spoke| at(spoke, *value));
-            outline(&points.collect::<Vec<_>>(), true)
-        })
-        .chain(
-            (0..spokes)
-                .map(|spoke| outline(&[(center_x, center_y), at(spoke, scale.maximum)], false)),
-        )
-        .collect::<Vec<_>>()
-        .join(" ");
-    nodes.push(path_node(
-        format!("{id_prefix}-radar-grid"),
-        web,
-        Paint::None,
-        line(GRID_COLOR, 0.5),
-        "chart-gridline",
-    ));
+    if let Some(grid) = value_axis
+        .and_then(|(_, look)| look.grid.as_ref())
+        .filter(|line| is_drawn(line))
+    {
+        let web = scale
+            .ticks()
+            .iter()
+            .skip(1)
+            .map(|value| {
+                let points = (0..spokes).map(|spoke| at(spoke, *value));
+                outline(&points.collect::<Vec<_>>(), true)
+            })
+            .collect::<Vec<_>>();
+        nodes.push(path_node(
+            format!("{id_prefix}-radar-grid"),
+            web.join(" "),
+            Paint::None,
+            grid.clone(),
+            "chart-gridline",
+        ));
+    }
+    if let Some((axis, axis_look)) = value_axis
+        && !axis.deleted
+        && is_drawn(&axis_look.line)
+    {
+        let lines = (0..spokes)
+            .map(|spoke| outline(&[center, at(spoke, scale.maximum)], false))
+            .collect::<Vec<_>>();
+        nodes.push(path_node(
+            format!("{id_prefix}-axes"),
+            lines.join(" "),
+            Paint::None,
+            axis_look.line.clone(),
+            "chart-axis",
+        ));
+    }
+
     let filled = chart.groups.first().is_some_and(|group| group.filled);
-    let group_labels = chart
-        .groups
-        .first()
-        .map_or_else(DataLabels::default, |group| group.labels);
-    for (index, series) in chart.series.iter().enumerate() {
-        let color = series
-            .color
-            .clone()
-            .unwrap_or_else(|| palette_color(&chart.palette, index));
+    let mut labels = Vec::new();
+    for (position, series) in chart.series.iter().enumerate() {
         // A point with no value breaks the line.
         let complete = series.values.len() == spokes && series.values.iter().all(Option::is_some);
         let mut runs = vec![Vec::new()];
@@ -127,233 +180,109 @@ pub(super) fn render_radar(
         if d.is_empty() {
             continue;
         }
+        let (fill, line) = if filled {
+            let shape = point_shape(chart, look, position, 0, None);
+            let area = [
+                center.0 - radius,
+                center.1 - radius,
+                radius * 2.0,
+                radius * 2.0,
+            ];
+            (
+                paint_over(&shape.fill.unwrap_or_default(), area),
+                shape.line.unwrap_or_default(),
+            )
+        } else {
+            (Paint::None, series_line(chart, look, position))
+        };
         nodes.push(path_node(
-            format!("{id_prefix}-radar-{index}"),
+            format!("{id_prefix}-radar-{position}"),
             d,
-            if filled {
-                Paint::solid(&color)
-            } else {
-                Paint::None
-            },
-            line(&color, if filled { 0.75 } else { 1.75 }),
+            fill,
+            line,
             "chart-radar",
         ));
-        let labels = if series.labels.set {
-            series.labels
-        } else {
-            group_labels
-        };
+        let settings = labelled(chart, look, position);
         for (spoke, value) in series.values.iter().enumerate() {
             let Some(value) = value else { continue };
-            let (px, py) = at(spoke, *value);
-            if series.markers && !filled {
-                nodes.push(path_node(
-                    format!("{id_prefix}-radar-point-{index}-{spoke}"),
-                    circle(px, py, 2.0),
-                    Paint::solid(&color),
-                    Stroke::default(),
+            let point = at(spoke, *value);
+            let mut reach = 0.0;
+            if !filled && let Some(mark) = series_mark(chart, look, position, Some(spoke)) {
+                reach = mark.size / 2.0;
+                nodes.push(mark.node(
+                    format!("{id_prefix}-radar-point-{position}-{spoke}"),
+                    point,
                     "chart-line-point",
                 ));
             }
-            if let Some(text) = label_text(&labels, series, spoke, *value, None) {
-                nodes.push(text_node(
-                    format!("{id_prefix}-label-{index}-{spoke}"),
-                    px + 3.0,
-                    py - 3.0,
-                    text,
-                    7.0,
-                    TextAnchor::Start,
-                    "chart-data-label",
-                ));
+            if let Some(label) = settings.settings.label(series, spoke, *value, None) {
+                label.push(
+                    &format!("{id_prefix}-label-{position}-{spoke}"),
+                    point,
+                    (Toward::Up, reach),
+                    frame,
+                    settings.key.as_ref(),
+                    &mut labels,
+                );
             }
         }
     }
-    if axis.is_none_or(|axis| !axis.deleted && axis.tick_labels) {
-        tick_labels(
-            &scale,
-            axis.and_then(|axis| axis.format.as_deref()),
-            id_prefix,
-            nodes,
-            |value| at(0, value),
-        );
+    nodes.append(&mut labels);
+
+    if let Some((axis, axis_look)) = value_axis
+        && !axis.deleted
+        && axis.tick_labels
+    {
+        let format = axis
+            .format
+            .as_deref()
+            .filter(|_| !axis.source_linked)
+            .or(chart
+                .series
+                .iter()
+                .find_map(|series| series.value_format.as_deref()));
+        for (index, value) in scale.ticks().iter().enumerate() {
+            let (x, y) = at(0, *value);
+            nodes.push(text(
+                format!("{id_prefix}-value-tick-{index}"),
+                (
+                    x - side_gap(&axis_look.font) - 2.0,
+                    y + middle_of(&axis_look.font),
+                ),
+                tick(*value / axis_look.unit, scale.step / axis_look.unit, format),
+                &axis_look.font,
+                TextAnchor::End,
+                "chart-value-label",
+            ));
+        }
     }
-    let names = chart
-        .series
-        .iter()
-        .map(|series| &series.categories)
-        .find(|names| names.iter().any(Option::is_some));
-    for (spoke, name) in names.into_iter().flatten().take(spokes).enumerate() {
-        let Some(name) = name else { continue };
-        let angle = spoke as f64 / spokes as f64 * std::f64::consts::TAU;
-        let (dx, dy) = (angle.sin(), -angle.cos());
-        nodes.push(text_node(
+    for spoke in 0..spokes {
+        let Some(name) = name(spoke) else { continue };
+        let (dx, dy) = direction(spoke);
+        let (x, y) = at(spoke, scale.maximum);
+        let (up, down) = name_font.reach(name);
+        let baseline = (up - down) / 2.0;
+        let (at, anchor) = if dx.abs() < 0.1 {
+            let away = NAME_GAP + (up + down) / 2.0;
+            ((x, y + away * dy.signum() + baseline), TextAnchor::Middle)
+        } else {
+            let away = NAME_GAP * 0.8;
+            (
+                (x + away * dx, y + away * dy + baseline),
+                if dx > 0.0 {
+                    TextAnchor::Start
+                } else {
+                    TextAnchor::End
+                },
+            )
+        };
+        nodes.push(text(
             format!("{id_prefix}-category-{spoke}"),
-            center_x + (radius + 5.0) * dx,
-            center_y + (radius + 5.0) * dy + 3.0 + 3.0 * dy,
-            name.clone(),
-            TICK_FONT,
-            if dx.abs() < 0.1 {
-                TextAnchor::Middle
-            } else if dx > 0.0 {
-                TextAnchor::Start
-            } else {
-                TextAnchor::End
-            },
+            at,
+            name,
+            name_font,
+            anchor,
             "chart-category-label",
         ));
-    }
-}
-
-fn tick_labels(
-    scale: &Scale,
-    format: Option<&str>,
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-    at: impl Fn(f64) -> (f64, f64),
-) {
-    for (index, value) in scale.ticks().iter().enumerate() {
-        let (x, y) = at(*value);
-        nodes.push(text_node(
-            format!("{id_prefix}-value-tick-{index}"),
-            x - 3.0,
-            y + TICK_FONT * 0.35,
-            tick_text(*value, scale.step, format),
-            TICK_FONT,
-            TextAnchor::End,
-            "chart-value-label",
-        ));
-    }
-}
-
-/// The bubbles of a chart whose axes are drawn. The area of a bubble stands
-/// for its size, and the largest is a quarter of the plot across.
-pub(super) fn render_bubbles(
-    chart: &ChartData,
-    [x, y, width, height]: [f64; 4],
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    let (Some(across), Some(up)) = (chart.hints.x_domain, chart.hints.value_domain) else {
-        return;
-    };
-    let largest = chart
-        .series
-        .iter()
-        .flat_map(|series| series.sizes.iter().flatten())
-        .copied()
-        .fold(0.0_f64, f64::max);
-    let widest = width.min(height) / 8.0;
-    let part = |value: f64, (low, high): (f64, f64)| (value - low) / (high - low).max(1e-12);
-    for (index, series) in chart.series.iter().enumerate() {
-        let color = series_color(series, index);
-        for (point, pair) in series.x_values.iter().zip(&series.values).enumerate() {
-            let (Some(x_value), Some(y_value)) = pair else {
-                continue;
-            };
-            let size = series.sizes.get(point).copied().flatten().unwrap_or(1.0);
-            if size <= 0.0 {
-                continue;
-            }
-            let radius = if largest > 0.0 {
-                widest * (size / largest).sqrt()
-            } else {
-                widest / 2.0
-            };
-            let (px, py) = (
-                x + part(*x_value, across) * width,
-                y + height - part(*y_value, up) * height,
-            );
-            nodes.push(path_node(
-                format!("{id_prefix}-bubble-{index}-{point}"),
-                circle(px, py, radius),
-                Paint::Solid {
-                    color: series.point_colors.get(&point).unwrap_or(&color).clone(),
-                    opacity: 0.75,
-                },
-                Stroke::default(),
-                "chart-bubble",
-            ));
-            if let Some(text) = label_text(&series.labels, series, point, *y_value, None) {
-                nodes.push(text_node(
-                    format!("{id_prefix}-label-{index}-{point}"),
-                    px,
-                    py + 2.5,
-                    text,
-                    7.0,
-                    TextAnchor::Middle,
-                    "chart-data-label",
-                ));
-            }
-        }
-    }
-}
-
-/// A stock chart: a line from the lowest to the highest price of a day. With
-/// four series the first and the last are the prices the day opened and
-/// closed at, drawn as a box, white when the price rose; with three the last
-/// is the closing price, a tick to the right.
-pub(super) fn render_stock(
-    chart: &ChartData,
-    [x, y, width, height]: [f64; 4],
-    id_prefix: &str,
-    nodes: &mut Vec<Node>,
-) {
-    let Some((low, high)) = chart.hints.value_domain else {
-        return;
-    };
-    let days = chart
-        .series
-        .iter()
-        .map(|series| series.values.len())
-        .max()
-        .unwrap_or(0);
-    let range = (high - low).max(1e-12);
-    let up = |value: f64| y + height - (value - low) / range * height;
-    let step = width / days.max(1) as f64;
-    for day in 0..days {
-        let prices = chart
-            .series
-            .iter()
-            .filter_map(|series| series.values.get(day).copied().flatten())
-            .collect::<Vec<_>>();
-        if prices.is_empty() {
-            continue;
-        }
-        let center = x + (day as f64 + 0.5) * step;
-        let top = up(prices.iter().copied().fold(f64::NEG_INFINITY, f64::max));
-        let bottom = up(prices.iter().copied().fold(f64::INFINITY, f64::min));
-        nodes.push(path_node(
-            format!("{id_prefix}-stock-range-{day}"),
-            format!("M {} {} V {}", number(center), number(top), number(bottom)),
-            Paint::None,
-            line(LINE_COLOR, 0.75),
-            "chart-stock-range",
-        ));
-        let half = (step * 0.3).clamp(0.5, 8.0);
-        match prices.as_slice() {
-            [open, _, _, close] => {
-                let (from, to) = (up(open.max(*close)), up(open.min(*close)));
-                nodes.push(path_node(
-                    format!("{id_prefix}-stock-box-{day}"),
-                    super::rectangle(center - half, from, half * 2.0, (to - from).max(0.5)),
-                    Paint::solid(if close >= open { "#FFFFFF" } else { LINE_COLOR }),
-                    line(LINE_COLOR, 0.75),
-                    "chart-stock-box",
-                ));
-            }
-            [_, _, close] => nodes.push(path_node(
-                format!("{id_prefix}-stock-close-{day}"),
-                format!(
-                    "M {} {} H {}",
-                    number(center),
-                    number(up(*close)),
-                    number(center + half)
-                ),
-                Paint::None,
-                line(LINE_COLOR, 0.75),
-                "chart-stock-close",
-            )),
-            _ => {}
-        }
     }
 }

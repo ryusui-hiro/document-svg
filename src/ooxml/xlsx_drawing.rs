@@ -17,21 +17,26 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
 use crate::ir::{
-    GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, Paint, RadialGradient,
-    Stroke, TextAnchor, TextRun,
+    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, MaskDefinition,
+    Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
 };
-use crate::ooxml::chart::{ChartData, parse_chart};
-use crate::ooxml::pptx::transformed_drawingml_color;
+use crate::ooxml::chart::{ChartData, ChartTheme, parse_chart};
+use crate::ooxml::gradient::blended_stops;
+use crate::ooxml::line_end::LineEnd;
+use crate::ooxml::pptx::embedded::draw_sheet_shape;
+use crate::ooxml::pptx::{Theme, transformed_drawingml_color};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, text_advance_factor,
 };
 
 mod cell_images;
+mod embedded;
 mod picture;
 mod render;
 
 pub(super) use cell_images::{CellImage, parse_cell_images};
+pub(super) use embedded::embedded_objects;
 pub(super) use picture::{LoadedPicture, PictureCache, picture_from_bytes};
 #[cfg(test)]
 use picture::{pixel_size, rgb_display_profile};
@@ -107,6 +112,47 @@ impl DrawingAnchor {
     /// `column_positions[c]` is the left edge of 1-based column `c`, as in
     /// the worksheet renderer. A marker's 0-based column `n` therefore sits at
     /// `column_positions[n + 1]`.
+    /// Follow cells that are made `columns` times as wide and `rows` times as
+    /// high.
+    pub fn stretch(&mut self, columns: f64, rows: f64) {
+        let marker = |marker: &mut DrawingMarker| {
+            marker.column_offset *= columns;
+            marker.row_offset *= rows;
+        };
+        match &mut self.placement {
+            AnchorPlacement::TwoCell { from, to } => {
+                marker(from);
+                marker(to);
+            }
+            AnchorPlacement::OneCell {
+                from,
+                width,
+                height,
+            } => {
+                marker(from);
+                *width *= columns;
+                *height *= rows;
+            }
+            AnchorPlacement::Absolute {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                *x *= columns;
+                *y *= rows;
+                *width *= columns;
+                *height *= rows;
+            }
+        }
+        if let Some(frame) = &mut self.frame {
+            frame[0] *= columns;
+            frame[1] *= rows;
+            frame[2] *= columns;
+            frame[3] *= rows;
+        }
+    }
+
     pub fn rectangle(&self, column_positions: &[f64], row_positions: &[f64]) -> [f64; 4] {
         let corner = |marker: &DrawingMarker| {
             let column = (marker.column + 1).min(column_positions.len().saturating_sub(1));
@@ -174,8 +220,8 @@ pub(super) struct ShapeContent {
     pub preset: String,
     /// A `custGeom` outline, drawn in place of the preset when present.
     pub custom: Vec<GeometryCommand>,
-    /// The `roundRect` corner adjustment, in 100000ths of the shorter side.
-    pub adjust: Option<f64>,
+    /// `<a:gd fmla="val n">` of the preset, by name.
+    pub adjustments: HashMap<String, f64>,
     pub fill: Paint,
     pub stroke: Stroke,
     /// Each paragraph's runs, each in its own style, and its alignment.
@@ -188,8 +234,8 @@ pub(super) struct ShapeContent {
     pub text_fill: Paint,
     /// Left, top, right and bottom text insets in points.
     pub insets: [f64; 4],
-    /// `<a:headEnd>` and `<a:tailEnd>` of a line: whether each end has an arrowhead.
-    pub arrows: [bool; 2],
+    /// `<a:headEnd>` and `<a:tailEnd>` of a line.
+    pub line_ends: [Option<LineEnd>; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -225,9 +271,81 @@ pub(super) struct DrawingObject {
     pub name: String,
     pub alt_text: String,
     pub content: DrawingContent,
+    /// The element of a shape or connector, for [`DrawingObject::draw`].
+    raw: Option<Vec<u8>>,
+    /// What it draws, once its place on the sheet is known.
+    drawn: Option<Box<Drawn>>,
+}
+
+/// A shape as a slide would show it.
+#[derive(Clone, Debug)]
+struct Drawn {
+    nodes: Vec<Node>,
+    clips: Vec<ClipPath>,
+    masks: Vec<MaskDefinition>,
+    patterns: Vec<TilingPatternDefinition>,
 }
 
 impl DrawingObject {
+    /// Draw a shape or connector whose anchor is `anchor`, as PowerPoint pages
+    /// draw theirs. Returns what could not be drawn.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        anchor: [f64; 4],
+        theme: &Theme,
+        relationships: &Relationships,
+        part: &str,
+        package: &mut ZipPackage<impl Read + Seek>,
+        max_events: usize,
+        id_namespace: &str,
+    ) -> Result<Vec<String>> {
+        let Some(raw) = self.raw.take() else {
+            return Ok(Vec::new());
+        };
+        let place = self.unturned(self.rectangle(anchor));
+        let page = draw_sheet_shape(
+            &raw,
+            place,
+            theme,
+            relationships,
+            part,
+            package,
+            max_events,
+            id_namespace,
+        )?;
+        let Some(page) = page else {
+            return Ok(Vec::new());
+        };
+        self.drawn = Some(Box::new(Drawn {
+            nodes: page.nodes,
+            clips: page.clips,
+            masks: page.masks,
+            patterns: page.patterns,
+        }));
+        Ok(page.warnings)
+    }
+
+    /// The box of the object before it is turned. The cells of an anchor are
+    /// those the object covers, so that one turned by about 90 degrees has its
+    /// width and height the other way round.
+    fn unturned(&self, [x, y, width, height]: [f64; 4]) -> [f64; 4] {
+        let angle = self.rotation.rem_euclid(180.0);
+        let by_cells = matches!(self.anchor.placement, AnchorPlacement::TwoCell { .. });
+        let alone = self.inner == [0.0, 0.0, 1.0, 1.0];
+        if by_cells && alone && (45.0..135.0).contains(&angle) {
+            let (centre_x, centre_y) = (x + width / 2.0, y + height / 2.0);
+            [
+                centre_x - height / 2.0,
+                centre_y - width / 2.0,
+                height,
+                width,
+            ]
+        } else {
+            [x, y, width, height]
+        }
+    }
+
     /// The object's own rectangle once its anchor has been placed.
     pub fn rectangle(&self, anchor: [f64; 4]) -> [f64; 4] {
         [
@@ -239,7 +357,11 @@ impl DrawingObject {
     }
 
     pub fn is_line(&self) -> bool {
-        matches!(&self.content, DrawingContent::Shape(shape) if shape.preset == "line")
+        let DrawingContent::Shape(shape) = &self.content else {
+            return false;
+        };
+        let line = ["line", "bentConnector", "curvedConnector"];
+        line.iter().any(|name| shape.preset.starts_with(name))
     }
 }
 
@@ -308,6 +430,7 @@ struct PendingColor {
 }
 
 struct ObjectBuilder {
+    raw: Option<Vec<u8>>,
     kind: ObjectKind,
     name: String,
     alt_text: String,
@@ -331,7 +454,7 @@ struct ObjectBuilder {
     /// A `custGeom` path drawn without its fill.
     unfilled: bool,
     /// `<a:gd fmla="val n">` of the preset geometry.
-    adjust: Option<f64>,
+    adjustments: HashMap<String, f64>,
     dash: Vec<f64>,
     line_cap: LineCap,
     vertical: TextAnchor,
@@ -345,7 +468,7 @@ struct ObjectBuilder {
     crop: Option<[f64; 4]>,
     chart_relationship: String,
     graphic_uri: String,
-    arrows: [bool; 2],
+    line_ends: [Option<LineEnd>; 2],
     gradient: Option<GradientBuilder>,
     /// Recolouring of a picture's `a:blip`: duotone, greyscale,
     /// brightness and contrast, and a colour made transparent.
@@ -359,6 +482,7 @@ struct ObjectBuilder {
 impl ObjectBuilder {
     fn new(kind: ObjectKind) -> Self {
         Self {
+            raw: None,
             kind,
             name: String::new(),
             alt_text: String::new(),
@@ -383,7 +507,7 @@ impl ObjectBuilder {
             custom_points: 0,
             path_size: (1.0, 1.0),
             unfilled: false,
-            adjust: None,
+            adjustments: HashMap::new(),
             dash: Vec::new(),
             line_cap: LineCap::Butt,
             vertical: TextAnchor::Start,
@@ -397,7 +521,7 @@ impl ObjectBuilder {
             crop: None,
             chart_relationship: String::new(),
             graphic_uri: String::new(),
-            arrows: [false; 2],
+            line_ends: [None, None],
             gradient: None,
             image_effects: Vec::new(),
             duotone_colors: 0,
@@ -473,6 +597,7 @@ pub(super) struct DrawingContext<'a, R: Read + Seek> {
     pub package: &'a mut ZipPackage<R>,
     pub pictures: &'a mut PictureCache,
     pub theme: &'a HashMap<String, String>,
+    pub shape_theme: &'a Theme,
     pub max_events: usize,
 }
 
@@ -511,6 +636,7 @@ pub(super) fn parse_drawing(
     let mut in_text = false;
     let mut pending_color = None::<PendingColor>;
     let mut alternate = Vec::<AlternateContentState>::new();
+    let mut raw_start = None::<usize>;
     let mut skipped_choice_name = None::<String>;
     let mut skipped_choice_chart = false;
     let mut objects = Vec::new();
@@ -524,7 +650,9 @@ pub(super) fn parse_drawing(
                 context.max_events
             )));
         }
+        let from = reader.buffer_position() as usize;
         let event = reader.read_event_into(&mut buffer)?;
+        let to = reader.buffer_position() as usize;
         let active = alternate.last().is_none_or(|state| state.branch_active);
         match event {
             Event::Start(start) => {
@@ -577,6 +705,9 @@ pub(super) fn parse_drawing(
                         context.theme,
                         true,
                     ),
+                }
+                if active && matches!(name.as_str(), "sp" | "cxnSp") {
+                    raw_start = Some(from);
                 }
                 stack.push(name);
             }
@@ -658,6 +789,16 @@ pub(super) fn parse_drawing(
                         skipped_choice_chart = false;
                     }
                     _ if !active => {}
+                    "sp" | "cxnSp" if raw_start.is_some() && object.is_some() => {
+                        if let (Some(start), Some(object)) = (raw_start.take(), object.as_mut()) {
+                            object.raw = xml.get(start..to).map(<[u8]>::to_vec);
+                        }
+                    }
+                    _ => {}
+                }
+                match name.as_str() {
+                    "AlternateContent" | "Choice" => {}
+                    _ if !active => {}
                     _ => handle_end(
                         &name,
                         &stack,
@@ -705,6 +846,13 @@ fn handle_start(
     theme: &HashMap<String, String>,
     has_children: bool,
 ) {
+    // Office keeps the fill and the line that a shape does not show beside it.
+    if stack
+        .iter()
+        .any(|item| matches!(item.as_str(), "hiddenFill" | "hiddenLine" | "hiddenEffects"))
+    {
+        return;
+    }
     let parent = stack.last().map(String::as_str).unwrap_or_default();
     match name {
         "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor" => {
@@ -791,26 +939,23 @@ fn handle_start(
         }
         "off" | "ext" if parent == "xfrm" => read_xfrm_child(start, name, &mut object.transform),
         "prstGeom" if parent == "spPr" => {
-            let preset = attribute(start, b"prst").unwrap_or_else(|| "rect".into());
-            object.preset = if preset.starts_with("straightConnector")
-                || preset.starts_with("bentConnector")
-                || preset.starts_with("curvedConnector")
-            {
-                "line".into()
-            } else {
-                preset
+            object.preset = match attribute(start, b"prst") {
+                Some(preset) if preset == "straightConnector1" => "line".into(),
+                Some(preset) => preset,
+                None => "rect".into(),
             };
         }
         "custGeom" if parent == "spPr" && object.preset.is_empty() => {
             object.preset = "rect".into();
         }
         "gd" if stack.iter().any(|item| item == "prstGeom") => {
+            let name = attribute(start, b"name").unwrap_or_default();
             if let Some(value) = attribute(start, b"fmla")
                 .and_then(|formula| formula.strip_prefix("val ").map(str::to_owned))
                 .and_then(|value| value.trim().parse::<f64>().ok())
-                .filter(|value| value.is_finite())
+                .filter(|value| value.is_finite() && object.adjustments.len() < 64)
             {
-                object.adjust = Some(value);
+                object.adjustments.insert(name, value);
             }
         }
         "path" if parent == "pathLst" => {
@@ -870,8 +1015,11 @@ fn handle_start(
             }
         }
         "headEnd" | "tailEnd" if parent == "ln" => {
-            let arrow = attribute(start, b"type").is_some_and(|value| value != "none");
-            object.arrows[usize::from(name == "tailEnd")] = arrow;
+            object.line_ends[usize::from(name == "tailEnd")] = LineEnd::read(
+                attribute(start, b"type"),
+                attribute(start, b"w"),
+                attribute(start, b"len"),
+            );
         }
         "lnRef" if parent == "style" => {
             if attribute(start, b"idx").as_deref() == Some("0") {
@@ -1194,7 +1342,7 @@ fn gradient_paint(mut gradient: GradientBuilder) -> Option<Paint> {
             cy: 0.5,
             radius: 0.5,
             transform: IDENTITY,
-            stops: gradient.stops,
+            stops: blended_stops(gradient.stops),
         })));
     }
     let radians = gradient.angle.to_radians();
@@ -1207,7 +1355,7 @@ fn gradient_paint(mut gradient: GradientBuilder) -> Option<Paint> {
         y1: 0.5 - direction_y * half,
         x2: 0.5 + direction_x * half,
         y2: 0.5 + direction_y * half,
-        stops: gradient.stops,
+        stops: blended_stops(gradient.stops),
     })))
 }
 
@@ -1512,6 +1660,10 @@ fn finish_object(
                 + finished.insets[1]
                 + finished.insets[3];
         }
+        if finished.transform.extent != Some((width, height)) {
+            // Drawn as wide as its text: a slide would wrap it.
+            finished.raw = None;
+        }
         finished.transform.offset = Some(offset);
         finished.transform.extent = Some((width, height));
     }
@@ -1625,7 +1777,11 @@ fn finish_object(
                 warnings.push(format!("chart part {chart_part} is missing"));
                 return Ok(());
             };
-            let chart = parse_chart(&chart_xml, context.theme, context.max_events)?;
+            let chart = parse_chart(
+                &chart_xml,
+                &ChartTheme::of(context.shape_theme, true, 10.0),
+                context.max_events,
+            )?;
             warnings.extend(chart.warning());
             DrawingContent::Chart(Box::new(chart))
         }
@@ -1667,6 +1823,7 @@ fn finish_object(
                             target_advance: None,
                             underline: false,
                             line_through: false,
+                            ..TextRun::default()
                         })
                         .collect();
                     (runs, alignment)
@@ -1679,7 +1836,7 @@ fn finish_object(
                     finished.preset
                 },
                 custom: finished.custom,
-                adjust: finished.adjust,
+                adjustments: finished.adjustments,
                 fill: if finished.unfilled { Paint::None } else { fill },
                 stroke: Stroke {
                     paint: stroke_paint,
@@ -1697,7 +1854,7 @@ fn finish_object(
                 lines,
                 vertical: finished.vertical,
                 insets: finished.insets,
-                arrows: finished.arrows,
+                line_ends: finished.line_ends,
             }))
         }
     };
@@ -1719,6 +1876,8 @@ fn finish_object(
             name: finished.name,
             alt_text: finished.alt_text,
             content,
+            raw: finished.raw,
+            drawn: None,
         },
         sheet_rectangle,
     ));

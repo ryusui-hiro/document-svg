@@ -42,8 +42,8 @@
       "y": 43.636
     },
     "elementIds": [
-      "layer-PIPES",
-      "layer-WALLS"
+      "layer-WALLS",
+      "layer-PIPES"
     ],
     "pageId": "page-0001",
     "selectors": [
@@ -56,8 +56,8 @@
         },
         "closed": true,
         "elementIds": [
-          "layer-PIPES",
-          "layer-WALLS"
+          "layer-WALLS",
+          "layer-PIPES"
         ],
         "outline": [
           [

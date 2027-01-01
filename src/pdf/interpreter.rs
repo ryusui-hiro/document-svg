@@ -27,8 +27,8 @@ use crate::pdf::content::ContentChunks;
 use crate::pdf::form::{cmyk_paint, gray_paint, rgb_paint};
 use crate::pdf::{
     Interpreter, MAX_FORM_DEPTH, MAX_GRAPHICS_STACK, MAX_PAGE_MESH_TRIANGLES, MAX_PDF_PAGE_NODES,
-    MAX_PDF_PAGE_OPERATIONS, SavedGraphicsState, integer, matrix_operands, name, number, numbers,
-    operand_signature, string_bytes,
+    MAX_PDF_PAGE_OPERATIONS, SavedGraphicsState, integer, inverse_matrix, matrix_operands, name,
+    number, numbers, operand_signature, string_bytes,
 };
 
 impl Interpreter<'_, '_> {
@@ -194,6 +194,18 @@ impl Interpreter<'_, '_> {
                     let stroke = self.state.stroke.clone();
                     self.state.fill = self.rebase_pattern_paint(&fill, previous, next);
                     self.state.stroke = self.rebase_pattern_paint(&stroke, previous, next);
+                    // The clip of a pattern stays where it is on the page.
+                    if let Some(inverse) = inverse_matrix(next) {
+                        for clip in [
+                            &mut self.state.fill_pattern_clip,
+                            &mut self.state.stroke_pattern_clip,
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
+                            clip.matrix = compose(inverse, compose(previous, clip.matrix));
+                        }
+                    }
                     self.state.ctm = next;
                 }
             }

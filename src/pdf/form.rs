@@ -14,7 +14,7 @@ use crate::ir::Paint;
 #[derive(Clone, Debug)]
 pub(super) struct PdfChoiceOption {
     export_value: Vec<u8>,
-    display_value: Vec<u8>,
+    pub(super) display_value: Vec<u8>,
 }
 
 pub(super) fn pdf_string_array(document: &Document, array: &[Object]) -> Option<Vec<Vec<u8>>> {
@@ -88,14 +88,31 @@ pub(super) fn pdf_choice_options(
     Some(options)
 }
 
-pub(super) fn pdf_choice_display_value<'a>(
-    options: &'a [PdfChoiceOption],
-    export_value: &[u8],
-) -> Option<&'a [u8]> {
-    options
+/// The options a choice field has selected: those its /I names while they
+/// agree with the value, otherwise the first one each value matches.
+pub(super) fn selected_choice_options(
+    options: &[PdfChoiceOption],
+    values: &[Vec<u8>],
+    indices: Option<Vec<usize>>,
+) -> Vec<usize> {
+    if let Some(indices) = indices.filter(|indices| {
+        !indices.is_empty()
+            && indices.iter().all(|index| {
+                options.get(*index).is_some_and(|option| {
+                    values.is_empty() || values.contains(&option.export_value)
+                })
+            })
+    }) {
+        return indices;
+    }
+    values
         .iter()
-        .find(|option| option.export_value == export_value)
-        .map(|option| option.display_value.as_slice())
+        .filter_map(|value| {
+            options
+                .iter()
+                .position(|option| option.export_value == *value)
+        })
+        .collect()
 }
 
 pub(super) fn decode_pdf_annotation_text(bytes: &[u8]) -> String {

@@ -437,6 +437,59 @@ fn write_unless_default<W: Write>(
     Ok(())
 }
 
+/// The page, and more where the points of `node` reach past it: a sheet that
+/// is printed smaller than it is has nodes beyond the size of its paper. As
+/// left, top, right and bottom.
+fn effect_region(node: &Node, page_width: f64, page_height: f64) -> [f64; 4] {
+    let mut region = [0.0, 0.0, page_width, page_height];
+    let mut add = |x: f64, y: f64| {
+        if x.is_finite() && y.is_finite() {
+            region[0] = region[0].min(x);
+            region[1] = region[1].min(y);
+            region[2] = region[2].max(x);
+            region[3] = region[3].max(y);
+        }
+    };
+    match node {
+        Node::Path { d, .. } => {
+            let mut command = 'M';
+            let mut values = Vec::<f64>::new();
+            for token in d.split_whitespace() {
+                if let Some(letter) = token.chars().next().filter(char::is_ascii_alphabetic) {
+                    command = letter;
+                    values.clear();
+                    continue;
+                }
+                let Ok(value) = token.parse::<f64>() else {
+                    continue;
+                };
+                values.push(value);
+                match (command, values.as_slice()) {
+                    ('H', [x]) => add(*x, 0.0),
+                    ('V', [y]) => add(0.0, *y),
+                    ('A', [_, _, _, _, _, x, y]) => add(*x, *y),
+                    ('H' | 'V' | 'A', _) => continue,
+                    (_, [x, y]) => add(*x, *y),
+                    _ => continue,
+                }
+                values.clear();
+            }
+        }
+        Node::Image {
+            x,
+            y,
+            width,
+            height,
+            ..
+        } => {
+            add(*x, *y);
+            add(x + width, y + height);
+        }
+        Node::Text { .. } | Node::Group { .. } => {}
+    }
+    region
+}
+
 fn write_drawingml_effect_definitions<W: Write>(
     output: &mut W,
     nodes: &[Node],
@@ -475,15 +528,16 @@ fn write_drawingml_effect_definitions<W: Write>(
             let padding = shadow_values
                 .map_or(0.0, |values| values.3)
                 .max(glow_radius * 3.0 + 1.0);
+            let [left, top, right, bottom] = effect_region(node, page_width, page_height);
             writeln!(
                 output,
                 "    <filter id=\"{}-{}\" filterUnits=\"userSpaceOnUse\" primitiveUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" color-interpolation-filters=\"sRGB\">",
                 filter_prefix,
                 escape_attr(id),
-                number(-padding, precision),
-                number(-padding, precision),
-                number(page_width + padding * 2.0, precision),
-                number(page_height + padding * 2.0, precision),
+                number(left - padding, precision),
+                number(top - padding, precision),
+                number(right - left + padding * 2.0, precision),
+                number(bottom - top + padding * 2.0, precision),
             )?;
             let image_input = write_image_color_effects(output, &meta.image_effects, precision)?;
             let alpha_input = if meta.image_effects.is_empty() {
@@ -837,16 +891,20 @@ fn write_node<W: Write>(
     // The innermost clip goes on the element itself when that means the same:
     // with no transform of its own the element's user space is the wrapper's,
     // and with no mask or blend wrapper nothing sits between them. One cell of
-    // a worksheet then needs no group of its own.
+    // a worksheet then needs no group of its own. A `<use>` is moved by its
+    // `x` and `y`, and browsers move its clip along with it.
     let own_transform = match node {
         Node::Path { transform, .. }
         | Node::Text { transform, .. }
         | Node::Image { transform, .. }
         | Node::Group { transform, .. } => *transform,
     };
-    let own_clip = (!has_effect_wrapper && compact::writes_as_identity(own_transform, precision))
-        .then(|| parent_clips.pop())
-        .flatten();
+    let is_use = matches!(node, Node::Image { href, width, height, meta, .. }
+        if context.images.id_for(href, *width, *height, &meta.image_rendering).is_some());
+    let own_clip =
+        (!has_effect_wrapper && !is_use && compact::writes_as_identity(own_transform, precision))
+            .then(|| parent_clips.pop())
+            .flatten();
     let own_clip = own_clip.as_deref();
     for (index, parent_clip) in parent_clips.iter().enumerate() {
         write_indent(output, depth + index)?;
@@ -942,6 +1000,16 @@ fn write_node<W: Write>(
             )?;
             write_stroke_attributes(output, stroke, gradient_index, precision)?;
             write_common_attributes(output, own_clip, meta, id)?;
+            // A list of positions counts the spaces that `xml:space` keeps.
+            // resvg counts by the element's own `xml:space`, not the
+            // `<tspan>`'s: a run that starts with a space had every glyph in
+            // its neighbour's place.
+            let preserved = runs
+                .iter()
+                .any(|run| has_position_list(run) && needs_preserved_space(&run.text, false));
+            if preserved {
+                write!(output, " xml:space=\"preserve\"")?;
+            }
             // The runs follow each other with nothing between them. Text
             // between `<text>`, its `<tspan>`s and `</text>` is content: with
             // the default `xml:space` a newline and indent collapse to one
@@ -951,12 +1019,10 @@ fn write_node<W: Write>(
             let glyph_precision =
                 compact::local_precision(precision, scale * compact::matrix_scale(*transform));
             for run in runs {
-                let positioned = !run.glyph_x_offsets.is_empty()
-                    && run.text.chars().count() == run.glyph_x_offsets.len()
-                    && run.glyph_x_offsets.iter().all(|value| value.is_finite());
-                let one_list = positioned && positions_fit_one_list(&run.text);
+                let positioned = has_glyph_positions(run);
+                let one_list = has_position_list(run);
                 write!(output, "<tspan")?;
-                if needs_preserved_space(&run.text, positioned && !one_list) {
+                if !preserved && needs_preserved_space(&run.text, positioned && !one_list) {
                     write!(output, " xml:space=\"preserve\"")?;
                 }
                 if context.text.font_family != Some(run.font_family.as_str()) {
@@ -984,6 +1050,14 @@ fn write_node<W: Write>(
                     &number(run.baseline_shift, precision),
                     "0",
                 )?;
+                if !positioned && run.word_spacing.is_finite() {
+                    write_unless_default(
+                        output,
+                        "word-spacing",
+                        &number(run.word_spacing, precision),
+                        "0",
+                    )?;
+                }
                 if let Some(target_advance) = run
                     .target_advance
                     .filter(|value| value.is_finite() && *value > 0.0)
@@ -991,8 +1065,15 @@ fn write_node<W: Write>(
                 {
                     write!(
                         output,
-                        " textLength=\"{}\" lengthAdjust=\"spacingAndGlyphs\"",
-                        number(target_advance, precision)
+                        " textLength=\"{}\" lengthAdjust=\"{}\"",
+                        number(target_advance, precision),
+                        // resvg measures the text without its word spacing
+                        // before it scales the glyphs, and with it after.
+                        if run.word_spacing == 0.0 {
+                            "spacingAndGlyphs"
+                        } else {
+                            "spacing"
+                        }
                     )?;
                 }
                 write_paint_attributes(output, &run.fill, gradient_index, precision, "fill")?;
@@ -1048,7 +1129,9 @@ fn write_node<W: Write>(
             // once in `<defs>`; each copy is a `<use>` that keeps its own id,
             // position, transform, opacity and data attributes. `x`/`y` on
             // `<use>` translate after `transform`, as they do on `<image>`.
-            let shared = context.images.id_for(href, *width, *height);
+            let shared = context
+                .images
+                .id_for(href, *width, *height, &meta.image_rendering);
             if let Some(shared) = shared {
                 write_element_start(output, "use", id)?;
                 write!(output, " href=\"#docsvg-image-{shared}\"")?;
@@ -1275,21 +1358,27 @@ struct SharedImages<'a> {
     order: Vec<ImageKey<'a>>,
 }
 
-/// `(href, width, height)`, the sizes by their bits: two copies share a
-/// definition only when they are drawn at exactly the same size.
-type ImageKey<'a> = (&'a str, u64, u64);
+/// Some renderers take this value from the attribute and some, resvg among
+/// them, from the style only.
+const PIXELATED: &str = " image-rendering=\"pixelated\" style=\"image-rendering:pixelated\"";
+
+/// `(href, width, height, rendering)`, the sizes by their bits: two copies
+/// share a definition only when they are drawn at exactly the same size and
+/// enlarged the same way. Not every renderer passes `image-rendering` on from
+/// the reference to the picture, so the definition says it too.
+type ImageKey<'a> = (&'a str, u64, u64, &'a str);
 
 impl SharedImages<'_> {
     fn is_empty(&self) -> bool {
         self.order.is_empty()
     }
 
-    fn id_for(&self, href: &str, width: f64, height: f64) -> Option<usize> {
+    fn id_for(&self, href: &str, width: f64, height: f64, rendering: &str) -> Option<usize> {
         if self.order.is_empty() {
             return None;
         }
         self.ids
-            .get(&(href, width.to_bits(), height.to_bits()))
+            .get(&(href, width.to_bits(), height.to_bits(), rendering))
             .copied()
     }
 }
@@ -1313,9 +1402,15 @@ fn shared_images(page: &Page) -> SharedImages<'_> {
                     href,
                     width,
                     height,
+                    meta,
                     ..
                 } if href.len() >= SHARED_IMAGE_MIN_HREF => {
-                    let key = (href.as_str(), width.to_bits(), height.to_bits());
+                    let key = (
+                        href.as_str(),
+                        width.to_bits(),
+                        height.to_bits(),
+                        meta.image_rendering.as_str(),
+                    );
                     let count = counts.entry(key).or_default();
                     *count += 1;
                     if *count == 2 {
@@ -1349,10 +1444,15 @@ fn write_shared_images<W: Write>(
     images: &SharedImages<'_>,
     precision: usize,
 ) -> Result<()> {
-    for (index, (href, width, height)) in images.order.iter().enumerate() {
+    for (index, (href, width, height, rendering)) in images.order.iter().enumerate() {
+        let rendering = if *rendering == "pixelated" {
+            PIXELATED
+        } else {
+            ""
+        };
         writeln!(
             output,
-            "    <image id=\"docsvg-image-{}\" href=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/>",
+            "    <image id=\"docsvg-image-{}\" href=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"{rendering}/>",
             index + 1,
             escape_attr(href),
             number(f64::from_bits(*width), precision),
@@ -1414,7 +1514,9 @@ fn write_common_attributes<W: Write>(
             write!(output, " aria-hidden=\"true\"")?;
         }
     }
-    if !meta.image_rendering.is_empty() {
+    if meta.image_rendering == "pixelated" {
+        write!(output, "{PIXELATED}")?;
+    } else if !meta.image_rendering.is_empty() {
         write!(
             output,
             " image-rendering=\"{}\"",
@@ -1494,6 +1596,18 @@ fn write_stroke_attributes<W: Write>(
         )?;
     }
     Ok(())
+}
+
+/// Whether a run says where each of its characters goes.
+fn has_glyph_positions(run: &crate::ir::TextRun) -> bool {
+    !run.glyph_x_offsets.is_empty()
+        && run.text.chars().count() == run.glyph_x_offsets.len()
+        && run.glyph_x_offsets.iter().all(|value| value.is_finite())
+}
+
+/// Whether those places are written as one `x` list on the run.
+fn has_position_list(run: &crate::ir::TextRun) -> bool {
+    has_glyph_positions(run) && positions_fit_one_list(&run.text)
 }
 
 /// Whether a run's text reads differently without `xml:space="preserve"`.

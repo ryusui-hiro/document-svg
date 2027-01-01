@@ -76,7 +76,7 @@ gif = "0.14.2"
 hayro-ccitt = "0.3.0"
 hayro-jbig2 = { version = "0.3.0", default-features = false, features = ["std"] }
 image-webp = "0.2.4"
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png"] }
 jpeg-decoder = "0.3.2"
 jpeg-encoder = "0.6.1"
 lopdf = { version = "0.44.0", default-features = false }

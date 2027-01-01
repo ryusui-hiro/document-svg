@@ -349,6 +349,7 @@ pub(crate) fn convert(
                         target_advance: None,
                         underline: false,
                         line_through: false,
+                        ..TextRun::default()
                     }],
                     anchor: TextAnchor::Start,
                     transform,

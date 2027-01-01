@@ -9,11 +9,14 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::EMU_PER_POINT;
-use super::element::Element;
-use super::model::{Anchor, Content, Drawing, Object, Paragraph, Position, TextBox, Wrap};
+use super::model::{
+    Anchor, Content, Drawing, Object, Paragraph, Position, RULE_WIDTH, Side, TextBox, Wrap,
+};
 use super::parse::Parser;
+use super::run::Run;
 use crate::error::Result;
 use crate::ir::{Matrix, Node, compose};
+use crate::ooxml::element::Element;
 use crate::ooxml::local_name;
 use crate::ooxml::pptx::embedded::{TEXT_BOX_ELEMENT, draw_shapes};
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
@@ -51,6 +54,21 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
                 "pict" | "object" => {
                     for drawing in self.shape_types.read(element) {
+                        if let Some(rule) = drawing.rule {
+                            let mut normal = Run::normal(self.styles);
+                            normal.settle(self.theme);
+                            // The line is as high as one of the document's
+                            // usual text.
+                            let object = Object {
+                                content: Content::Rule(rule),
+                                width: RULE_WIDTH,
+                                height: normal.line_height(false).0,
+                                effects: [0.0; 4],
+                                alt_text: drawing.alt_text,
+                            };
+                            in_text += put(paragraph, Place::InText, object);
+                            continue;
+                        }
                         let size = (drawing.width, drawing.height);
                         let Some(content) =
                             self.shapes(drawing.xml.as_bytes(), size, (0.0, 0.0), &mut boxes)?
@@ -61,7 +79,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             content,
                             width: drawing.width.max(1.0),
                             height: drawing.height.max(1.0),
-                            effects: [0.0; 2],
+                            effects: [0.0; 4],
                             alt_text: drawing.alt_text,
                         };
                         let place = match drawing.anchor {
@@ -137,8 +155,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                 extent.number("cy").unwrap_or(0.0).max(0.0) / EMU_PER_POINT,
             )
         });
-        let effects = frame.child("effectExtent").map_or([0.0, 0.0], |extent| {
-            ["t", "b"].map(|side| {
+        let effects = frame.child("effectExtent").map_or([0.0; 4], |extent| {
+            ["t", "b", "l", "r"].map(|side| {
                 (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(0.0, size.1.max(1.0))
             })
         });
@@ -185,8 +203,10 @@ impl<R: Read + Seek> Parser<'_, R> {
         } else {
             None
         };
+        // What is not drawn still takes its room in the text.
+        let content = content.unwrap_or_else(|| Content::Drawing(Box::default()));
         let properties = frame.child("docPr");
-        Ok(content.map(|content| Object {
+        Ok(Some(Object {
             content,
             width: size.0.max(1.0),
             height: size.1.max(1.0),
@@ -212,7 +232,11 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("chart part {part} is missing"));
             return Ok(None);
         };
-        match crate::ooxml::chart::parse_chart(&xml, self.theme.colors(), self.max_events) {
+        match crate::ooxml::chart::parse_chart(
+            &xml,
+            &crate::ooxml::chart::ChartTheme::of(self.theme, true, 10.0),
+            self.max_events,
+        ) {
             Ok(chart) => {
                 if let Some(warning) = chart.warning() {
                     self.warn(warning);
@@ -459,26 +483,37 @@ fn anchor(frame: &Element) -> Anchor {
             };
         }
     }
-    let distance = |name: &str| frame.number(name).unwrap_or(0.0).max(0.0) / EMU_PER_POINT;
+    // What a line or a shadow adds to the object keeps the text away too,
+    // unless the text follows the shape.
+    let effects = ["wrapTopAndBottom", "wrapSquare"]
+        .iter()
+        .any(|name| frame.child(name).is_some())
+        .then(|| frame.child("effectExtent"))
+        .flatten();
+    let distance = |name: &str, side: &str| {
+        let more = effects.and_then(|extent| extent.number(side));
+        (frame.number(name).unwrap_or(0.0).max(0.0) + more.unwrap_or(0.0).max(0.0)) / EMU_PER_POINT
+    };
     Anchor {
         horizontal,
         vertical,
         behind: is_on("behindDoc"),
+        level: frame.number("relativeHeight").unwrap_or(0.0) as i64,
         wrap: if frame.child("wrapTopAndBottom").is_some() {
             Wrap::TopAndBottom
-        } else if ["wrapSquare", "wrapTight", "wrapThrough"]
+        } else if let Some(square) = ["wrapSquare", "wrapTight", "wrapThrough"]
             .iter()
-            .any(|name| frame.child(name).is_some())
+            .find_map(|name| frame.child(name))
         {
-            Wrap::Square
+            Wrap::Square(Side::of(square.attribute("wrapText")))
         } else {
             Wrap::None
         },
         distance: [
-            distance("distT"),
-            distance("distL"),
-            distance("distB"),
-            distance("distR"),
+            distance("distT", "t"),
+            distance("distL", "l"),
+            distance("distB", "b"),
+            distance("distR", "r"),
         ],
     }
 }

@@ -35,7 +35,7 @@ docsvg samples/source/sample.gbr --output out/board
 
 ## DXF and DWG {#dxf}
 
-DXF is read in full: lines, arcs, circles, polylines, splines, hatches, text with its justification, blocks (`INSERT`) and dimensions, in their layer colours and line types. Frozen and hidden layers are left out.
+DXF drawings are drawn as AutoCAD plots them, as far as [the comparison below](#autocad) says: lines, curves, hatches, text, blocks, dimensions, leaders and tables, in their colours, line types and weights. Frozen and hidden layers, and layers set not to be plotted, are left out.
 
 Each layer becomes its own SVG group, so a web page can show or hide layers with CSS:
 
@@ -49,6 +49,57 @@ Each layer becomes its own SVG group, so a web page can show or hide layers with
 The group's `id` is `layer-` plus the layer name, and `data-semantic-role` holds `cad:layer:` plus the name.
 
 DWG is read for real geometry only in the Release 11/12 (`AC1009`) format: lines, arcs, circles, polylines, solids, text, blocks and dimensions. Other DWG versions get a preview of the file's header information instead of the drawing. Save as DXF from your CAD tool for a full view.
+
+### How close it is to AutoCAD {#autocad}
+
+The rules for line weights, dashes, text and hatches were measured on 14 drawings that AutoCAD 2020, 2021 and 2026 plotted to PDF. Of the lines and letters in those PDFs, 1.6% on average are missing or out of place in the converted page; before the rules it was 16.6%, with no warning.
+
+| What | In the converted page |
+|---|---|
+| Line types | The file's own patterns at `LTSCALE` and the object's scale, fitted to each line as AutoCAD does: a dash at both ends, and a line shorter than one pattern drawn solid. Words and AutoCAD's own shapes in the line are drawn |
+| Line weights | Millimetres of paper, so they do not grow with the drawing. Wide and tapered polylines have their width |
+| Text | Capitals as high as the text height, lines five thirds apart, wrapped at the box, with stacked tolerances, frames and backgrounds |
+| Hatches and fills | The pattern lines the file defines, with islands left open; solid fills and gradients |
+| Tables, dimensions, leaders | The picture that AutoCAD saved for a table or a dimension; multileaders with their arrow, text, block and frame |
+| Blocks | Colours, line types and layers by block and by layer, attributes, grids |
+| Sheets | Model space is the first page. Each layout with something of its own on it is a page after that, with its viewports |
+| What lies over what | The order of the file, or the order set with DRAWORDER, for filled areas, pictures and wipeouts. A layer that needs it has a second group, `layer-NAME.2` |
+| Plot styles | `monochrome.ctb`, `grayscale.ctb` and the `screening` tables are known. Another `.ctb` is used when it lies beside the drawing |
+| Pictures and external references | Drawn when their files lie beside the drawing, cut to their outline ([Files beside the drawing](#beside)) |
+| 3D | Solids, regions, surfaces and meshes are drawn by their edges, seen from above as in a plot of a 2D wireframe |
+| Objects of other programs | Drawn by the picture that AutoCAD or the program saved in the file |
+
+Some things still look different. Each is named in `conversion.json` when a drawing has it, unless the table says otherwise:
+
+| What differs | Why, and what to do |
+|---|---|
+| Letters of AutoCAD's shape fonts (`txt.shx`, `romans.shx`, `bigfont.shx`) | The font files are not in the drawing, and docsvg does not carry them. Put your copy beside the drawing and the letters are drawn with its strokes. Without it a sans-serif font of the same height and width stands in, so text keeps its place but not its look |
+| TrueType fonts that the reader's computer lacks | The browser takes another font, stretched to the width the text should have. No warning, as only the reader's computer can tell. [Fonts in Office files](office.md#fonts) has the ways round it |
+| Plot styles of your own (`office.ctb`) | They are files of their own: put them beside the drawing. Without them, colours and weights are those of the drawing. Named plot styles (`.stb`) are not read |
+| Line weights on a sheet the file does not name | Taken from a border drawn at the size of an ISO sheet, or else as if plotted on A3; lines look thinner or thicker than on another size. No warning |
+| Pictures and external references that are not beside the drawing | Left out and named. A reference is read as DXF: for `site.dwg`, save it as `site.dxf` in the same folder |
+| Curved faces of solids | Drawn by their edges, without the extra lines that `ISOLINES` adds. No warning |
+| Shapes (`SHAPE`, and those in line types) of a shape file that is not beside the drawing | Left out and counted. AutoCAD's own `ltypeshp.shx` needs no file |
+| PDF, DWF and DGN underlays, OLE objects | Not drawn; the warning counts them by type |
+| Gradients | Two colours in the nearest SVG gradient |
+| Views in a layout that are not seen from straight above | Left out |
+
+For a drawing that has to look exactly as plotted, plot it to PDF and convert the PDF.
+
+### Files beside the drawing {#beside}
+
+A DXF drawing names its pictures, external references, plot styles and shape fonts but does not hold them. Put them in the folder of the drawing, or in a folder below it, and they are used; AutoCAD's eTransmit collects them that way:
+
+```text
+plan/
+  plan.dxf
+  site.dxf          external reference
+  photo.jpg         picture
+  office.ctb        plot style
+  fonts/romans.shx  shape font
+```
+
+A file is looked for at the path the drawing gives, then by its name alone; upper and lower case are the same. Pictures can be PNG, JPEG, GIF, WebP, BMP or TIFF. Layers of an external reference are named as in AutoCAD, `site|WALLS`. References of references are followed four levels deep, and one drawing opens at most 256 files and 256 MiB. Nothing outside the folder is opened. From a program, convert the file by its path: bytes alone have no folder.
 
 ## STEP and IGES {#step}
 
@@ -92,7 +143,7 @@ Drawings are fitted to the page, except SXF sheets, which keep their paper size 
 
 ## What is never done {#safety}
 
-CAD files can reference other files and carry scripts. docsvg reads only the file it is given: external references, linked models, images, libraries and macros are not opened or run. Size limits apply to every file and to every part inside an archive such as `.ifczip` or `.3mf`.
+CAD files can reference other files and carry scripts. Scripts and macros are never run, and nothing is fetched from the network. A DXF drawing opens the [files it names in its own folder](#beside); for every other CAD format, linked models, images and libraries are not opened. Size limits apply to every file and to every part inside an archive such as `.ifczip` or `.3mf`.
 
 ## Pitfalls {#pitfalls}
 
@@ -108,7 +159,7 @@ CAD files can reference other files and carry scripts. docsvg reads only the fil
 > **SXF (P21) drawings are not mechanical STEP.** Part 21 drawings declaring the AP202 schema `ASSOCIATIVE_DRAUGHTING` are drawn as sheets only within the checked scope; check `partial` in `conversion.json` before relying on one. See [SXF (P21) drawings](#sxf).
 
 > [!WARNING]
-> **Referenced files are not opened.** External references, linked models, images, libraries and macros are skipped. See [What is never done](#safety).
+> **Files outside the folder are not opened.** What a DXF drawing refers to is drawn only when it lies beside the drawing. See [Files beside the drawing](#beside).
 
 ## Related pages {#related}
 

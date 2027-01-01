@@ -412,11 +412,12 @@ impl Interpreter<'_, '_> {
         if self.page.patterns.iter().any(|pattern| pattern.id == id) {
             return Some((Paint::PatternRef { id, opacity }, pattern_clip));
         }
-        let Some((nodes, truncated)) = build_function_shading_cell_nodes(
+        let Some(nodes) = build_function_shading_cell_nodes(
             self.document,
             function,
             &domain,
             IDENTITY,
+            compose(self.page_matrix, compose(self.state.ctm, pattern_matrix)),
             color_space,
             self.state.fill_alpha,
             &self.state.blend_mode,
@@ -433,12 +434,6 @@ impl Interpreter<'_, '_> {
             ));
             return None;
         };
-        if truncated {
-            self.page.warn(format!(
-                "PDF shading pattern {} is too fine-grained to render exactly; showing a lower-resolution approximation",
-                String::from_utf8_lossy(pattern_name)
-            ));
-        }
         let width = (domain[1] - domain[0]).abs().max(1e-6);
         let height = (domain[3] - domain[2]).abs().max(1e-6);
         self.page.patterns.push(origin_tile_pattern(
@@ -664,7 +659,11 @@ impl Interpreter<'_, '_> {
             .map(|value| format!("{:x}", value.to_bits()))
             .collect::<Vec<_>>()
             .join("-");
-        let resource_key = format!("{resource_key}-{transform_key}");
+        let mut resource_key = format!("{resource_key}-{transform_key}");
+        // The cell is painted through the transfer functions in effect here.
+        if let Some(transfer) = &self.state.transfer {
+            resource_key.push_str(&format!("-t{:08x}", transfer.fingerprint()));
+        }
         let id = base_color.as_ref().map_or_else(
             || format!("pdf-pattern-{resource_key}"),
             |color| {
@@ -702,7 +701,10 @@ impl Interpreter<'_, '_> {
             self.content_limit,
             &mut pattern_page,
         ));
-        let mut pattern_state = GraphicsState::default();
+        let mut pattern_state = GraphicsState {
+            transfer: self.state.transfer.clone(),
+            ..GraphicsState::default()
+        };
         if let Some(base_color) = base_color {
             let paint = Paint::Solid {
                 color: base_color,

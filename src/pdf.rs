@@ -24,22 +24,32 @@ mod collection;
 mod color;
 mod content;
 mod document;
+mod filters;
 mod font;
 mod font_name;
 mod form;
 mod function;
+mod glyph_name;
+mod glyph_order;
 mod image;
 mod interpreter;
 mod japan1;
+#[cfg(not(target_arch = "wasm32"))]
+mod jpx;
 pub(crate) mod labels;
 mod load;
 mod mesh;
+mod owner_password;
+mod salvage;
 mod shading;
+mod syntax;
+mod transfer;
+mod truetype;
 
 use blend::isolate_blended_page_content;
 #[cfg(test)]
 use codec::{InlineImageSpec, ccitt_spec_from_stream};
-use content::{decode_ascii_hex, is_pdf_delimiter, page_content_with_limit};
+use content::{is_pdf_delimiter, page_content_with_limit};
 use document::{
     has_catalog_embedded_file, has_geospatial_viewport, has_signature_data, has_xfa_form,
     hidden_optional_content_groups, inherited_page_array, inherited_page_number, page_matrix,
@@ -129,16 +139,32 @@ pub(crate) fn convert_bytes(
             options.max_input_bytes
         )));
     }
-    let (document, recovery_warning) =
-        load_document_bytes(bytes, options.max_zip_entry_bytes, options.max_input_bytes)?;
-    // A document whose password is not the empty one may load without its
+    let password = options.password.as_deref().unwrap_or_default();
+    let locked = || {
+        Error::Unsupported(
+            if password.is_empty() {
+                "the PDF is encrypted and needs a password to open"
+            } else {
+                "the PDF is encrypted and the password given does not open it"
+            }
+            .into(),
+        )
+    };
+    let (document, recovery_warning) = match load_document_bytes(
+        bytes,
+        password,
+        options.max_zip_entry_bytes,
+        options.max_input_bytes,
+    ) {
+        Err(Error::Pdf(lopdf::Error::InvalidPassword)) => return Err(locked()),
+        loaded => loaded?,
+    };
+    // A document whose password is not the one given may load without its
     // objects and without saying why.
     if document.is_encrypted()
         || (document.get_pages().is_empty() && bytes.windows(8).any(|window| window == b"/Encrypt"))
     {
-        return Err(Error::Unsupported(
-            "encrypted PDFs are rejected; access controls are not bypassed".into(),
-        ));
+        return Err(locked());
     }
     // A document that declared /Encrypt but no longer carries it was unlocked
     // with the empty user password while loading. lopdf discards per-object
@@ -403,6 +429,8 @@ struct GraphicsState {
     blend_mode: String,
     mask_id: Option<String>,
     alpha_is_shape: bool,
+    /// The transfer functions of `gs`, or `None` for colours as they are.
+    transfer: Option<Rc<transfer::Transfer>>,
 }
 
 impl Default for GraphicsState {
@@ -427,6 +455,7 @@ impl Default for GraphicsState {
             blend_mode: "normal".into(),
             mask_id: None,
             alpha_is_shape: false,
+            transfer: None,
         }
     }
 }
@@ -632,19 +661,39 @@ fn without_degenerate_subpaths(d: &str) -> String {
     kept.join(" ")
 }
 
-/// Re-expresses a pattern paint defined in `previous` space for content
-/// drawn in `next` space, adding the variant pattern to `patterns`.
+/// Re-expresses a pattern or gradient paint defined in `previous` space for
+/// content drawn in `next` space, adding a variant pattern to `patterns`.
 fn rebase_pattern_paint(
     patterns: &mut Vec<TilingPatternDefinition>,
     paint: &Paint,
     previous: Matrix,
     next: Matrix,
 ) -> Paint {
-    let Paint::PatternRef { id, opacity } = paint else {
-        return paint.clone();
-    };
     let Some(inverse) = inverse_matrix(next) else {
         return paint.clone();
+    };
+    let (id, opacity) = match paint {
+        Paint::PatternRef { id, opacity } => (id, opacity),
+        Paint::LinearGradient(gradient) => {
+            let mut gradient = gradient.clone();
+            if let Some((x1, y1, x2, y2)) = shading::transformed_axial_axis(
+                compose(inverse, previous),
+                gradient.x1,
+                gradient.y1,
+                gradient.x2,
+                gradient.y2,
+            ) {
+                (gradient.x1, gradient.y1) = (x1, y1);
+                (gradient.x2, gradient.y2) = (x2, y2);
+            }
+            return Paint::LinearGradient(gradient);
+        }
+        Paint::RadialGradient(gradient) => {
+            let mut gradient = gradient.clone();
+            gradient.transform = compose(inverse, compose(previous, gradient.transform));
+            return Paint::RadialGradient(gradient);
+        }
+        Paint::None | Paint::Solid { .. } => return paint.clone(),
     };
     let Some(mut definition) = patterns.iter().find(|pattern| pattern.id == *id).cloned() else {
         return paint.clone();
@@ -917,11 +966,9 @@ fn object_bytes(object: &Object) -> Option<Vec<u8>> {
     match object {
         Object::String(bytes, _) => Some(bytes.clone()),
         Object::Stream(stream) => {
-            match stream.decompressed_content_with_limit(MAX_INDEXED_LOOKUP_BYTES) {
+            match filters::decoded_content(stream, MAX_INDEXED_LOOKUP_BYTES) {
                 Ok(bytes) => Some(bytes),
-                Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded {
-                    ..
-                })) => None,
+                Err(Error::LimitExceeded(_)) => None,
                 Err(_) => Some(stream.content.clone()),
             }
         }
@@ -1140,6 +1187,9 @@ mod tests {
             predefined_cmap: None,
             collection: None,
             embedded_text: Default::default(),
+            word_space_cid: None,
+            generic_family: None,
+            unknown_glyph_numbers: false,
         }
     }
 
@@ -1461,6 +1511,9 @@ mod tests {
             predefined_cmap: None,
             collection: None,
             embedded_text: Default::default(),
+            word_space_cid: None,
+            generic_family: None,
+            unknown_glyph_numbers: false,
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -1502,6 +1555,9 @@ mod tests {
             predefined_cmap: None,
             collection: None,
             embedded_text: Default::default(),
+            word_space_cid: None,
+            generic_family: None,
+            unknown_glyph_numbers: false,
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -1544,6 +1600,9 @@ mod tests {
             predefined_cmap: None,
             collection: None,
             embedded_text: Default::default(),
+            word_space_cid: None,
+            generic_family: None,
+            unknown_glyph_numbers: false,
         };
         let path = decoder
             .outline_cff(&minimal_test_cid_cff(), &[0x00, 0x01], 0.0, 0.0)
@@ -1589,6 +1648,9 @@ mod tests {
             predefined_cmap: None,
             collection: None,
             embedded_text: Default::default(),
+            word_space_cid: None,
+            generic_family: None,
+            unknown_glyph_numbers: false,
         };
         let path = decoder
             .outline_cff(&minimal_test_seac_cff(), b"E", 0.0, 0.0)

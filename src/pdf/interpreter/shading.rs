@@ -233,7 +233,7 @@ impl Interpreter<'_, '_> {
             id: format!("pdf-shading-{}-{}", self.page.number, self.node_counter),
             d: rectangle_path(0.0, 0.0, self.page.width, self.page.height),
             fill_rule: "nonzero".into(),
-            fill: paint,
+            fill: self.shown(&paint),
             stroke: Stroke::default(),
             transform: IDENTITY,
             clip_id,
@@ -305,11 +305,12 @@ impl Interpreter<'_, '_> {
                 clip_id = Some(id);
             }
         }
-        let Some((nodes, truncated)) = build_function_shading_cell_nodes(
+        let Some(nodes) = build_function_shading_cell_nodes(
             self.document,
             function,
             &domain,
             transform,
+            IDENTITY,
             color_space,
             self.state.fill_alpha,
             &self.state.blend_mode,
@@ -326,12 +327,6 @@ impl Interpreter<'_, '_> {
             ));
             return Ok(());
         };
-        if truncated {
-            self.page.warn(format!(
-                "PDF function shading {} is too fine-grained to render exactly; showing a lower-resolution approximation",
-                String::from_utf8_lossy(name)
-            ));
-        }
         self.node_counter += nodes.len();
         self.page.nodes.extend(nodes);
         Ok(())

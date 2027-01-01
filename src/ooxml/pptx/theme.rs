@@ -1,7 +1,7 @@
 //! The presentation theme (colours, fonts, effect styles) and the slide
 //! master's text styles.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -9,10 +9,10 @@ use quick_xml::events::Event;
 use super::style::FormatScheme;
 use super::text::Bullet;
 use super::{
-    BulletSize, EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow,
-    apply_glow_color_transform, apply_paint_event, auto_number, drawingml_glow,
-    drawingml_outer_shadow, office_font_stack, run_typeface, text_level, transformed_alpha,
-    transformed_drawingml_color,
+    BulletSize, EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow, Spread,
+    TabStops, apply_glow_color_transform, apply_paint_event, auto_number, drawingml_glow,
+    drawingml_outer_shadow, letter_spacing, office_font_stack, run_typeface, text_level,
+    transformed_alpha, transformed_drawingml_color,
 };
 use crate::error::{Error, Result};
 use crate::ir::{GlowEffect, TextAnchor};
@@ -31,9 +31,17 @@ pub(crate) struct Theme {
     /// find one.
     pub(crate) major_east_asian_font: String,
     pub(crate) minor_east_asian_font: String,
-    /// The major and minor font of `<a:font script="Jpan">`.
-    japanese_fonts: [String; 2],
+    /// The font of Arabic and Hebrew, `<a:cs>`.
+    pub(crate) major_complex_font: String,
+    pub(crate) minor_complex_font: String,
+    /// The major and minor font of each `<a:font script="Jpan">`.
+    script_fonts: HashMap<String, [String; 2]>,
     effect_styles: Vec<ThemeEffectStyle>,
+    /// The other names that a Word document gives its fonts.
+    pub(crate) other_names: HashMap<String, String>,
+    /// The fonts of a Word document that are no TrueType fonts for
+    /// text, as far as it tells.
+    pub(crate) device_fonts: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -66,22 +74,14 @@ impl Default for Theme {
             minor_font: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
             major_east_asian_font: String::new(),
             minor_east_asian_font: String::new(),
-            japanese_fonts: Default::default(),
+            major_complex_font: String::new(),
+            minor_complex_font: String::new(),
+            script_fonts: HashMap::new(),
             effect_styles: Vec::new(),
+            other_names: HashMap::new(),
+            device_fonts: HashSet::new(),
         }
     }
-}
-
-/// The colour scheme of a DrawingML theme part, keyed by scheme name
-/// (`dk1`, `accent1`, …), for the other Office readers.
-pub(crate) fn theme_colors(
-    xml: Option<&[u8]>,
-    max_events: usize,
-) -> Result<HashMap<String, String>> {
-    Ok(match xml {
-        Some(xml) => Theme::parse(xml, max_events)?.colors,
-        None => Theme::default().colors,
-    })
 }
 
 impl Theme {
@@ -188,8 +188,8 @@ impl Theme {
         Ok(theme)
     }
 
-    /// `<a:latin>`, `<a:ea>` and the `<a:font script="Jpan">` a theme names
-    /// for Japanese when its `<a:ea>` is empty.
+    /// `<a:latin>`, `<a:ea>`, `<a:cs>` and the `<a:font script="Jpan">` that
+    /// a theme names for a script when its `<a:ea>` or `<a:cs>` is empty.
     fn read_font(
         &mut self,
         start: &quick_xml::events::BytesStart<'_>,
@@ -210,8 +210,11 @@ impl Theme {
             ("latin", false) => &mut self.minor_font,
             ("ea", true) => &mut self.major_east_asian_font,
             ("ea", false) => &mut self.minor_east_asian_font,
-            ("font", _) if attribute(start, b"script").as_deref() == Some("Jpan") => {
-                &mut self.japanese_fonts[usize::from(!major)]
+            ("cs", true) => &mut self.major_complex_font,
+            ("cs", false) => &mut self.minor_complex_font,
+            ("font", _) if self.script_fonts.len() < 256 => {
+                let script = attribute(start, b"script").unwrap_or_default();
+                &mut self.script_fonts.entry(script).or_default()[usize::from(!major)]
             }
             _ => return,
         };
@@ -221,12 +224,30 @@ impl Theme {
     /// Takes the theme's own choice of Japanese fonts where it names no
     /// East Asian font, as Office does in a Japanese presentation.
     pub(crate) fn use_japanese_fonts(&mut self) {
-        let [major, minor] = self.japanese_fonts.clone();
+        self.use_east_asian_fonts("Jpan");
+    }
+
+    /// As [`Self::use_japanese_fonts`], for another script by its ISO code.
+    pub(crate) fn use_east_asian_fonts(&mut self, script: &str) {
+        let [major, minor] = self.script_fonts.get(script).cloned().unwrap_or_default();
         if self.major_east_asian_font.is_empty() {
             self.major_east_asian_font = major;
         }
         if self.minor_east_asian_font.is_empty() {
             self.minor_east_asian_font = minor;
+        }
+    }
+
+    /// Takes the theme's own choice of fonts for Arabic where it names none
+    /// for complex scripts, as Word does.
+    pub(crate) fn use_complex_fonts(&mut self) {
+        let [major, minor] = self.script_fonts.get("Arab").cloned().unwrap_or_default();
+        let or = |font: String, other: &str| if font.is_empty() { other.into() } else { font };
+        if self.major_complex_font.is_empty() {
+            self.major_complex_font = or(major, "Times New Roman");
+        }
+        if self.minor_complex_font.is_empty() {
+            self.minor_complex_font = or(minor, "Arial");
         }
     }
 
@@ -247,8 +268,8 @@ impl Theme {
 
     /// Takes over the colour mapping of the `element` in `xml`: a master's
     /// `clrMap`, or the `overrideClrMapping` of a layout or slide. Without
-    /// one the mapping stays as it is.
-    pub(super) fn map_colors(&mut self, xml: &[u8], element: &str) {
+    /// one the mapping stays as it is. Says whether there was one.
+    pub(super) fn map_colors(&mut self, xml: &[u8], element: &str) -> bool {
         let mut reader = Reader::from_reader(xml);
         let mut buffer = Vec::new();
         loop {
@@ -264,9 +285,9 @@ impl Theme {
                             self.color_map.insert(name.into(), target);
                         }
                     }
-                    return;
+                    return true;
                 }
-                Ok(Event::Eof) | Err(_) => return,
+                Ok(Event::Eof) | Err(_) => return false,
                 _ => buffer.clear(),
             }
         }
@@ -444,9 +465,13 @@ fn apply_master_text_style_event(
     current: &mut Option<(usize, PptxTextStyle)>,
 ) {
     if let Some(level) = text_level(name) {
+        let mut tabs = TabStops::default();
+        tabs.read_every(start);
         *current = Some((
             level,
             PptxTextStyle {
+                spread: Spread::read(start),
+                tabs,
                 alignment: attribute(start, b"algn").map(|alignment| match alignment.as_str() {
                     "ctr" => TextAnchor::Middle,
                     "r" => TextAnchor::End,
@@ -471,7 +496,10 @@ fn apply_master_text_style_event(
                 attribute(start, b"b").is_some_and(|value| value == "1" || value == "true");
             style.italic =
                 attribute(start, b"i").is_some_and(|value| value == "1" || value == "true");
+            style.capitals = attribute(start, b"cap");
+            style.letter_spacing = letter_spacing(start);
         }
+        "tab" => style.tabs.push(start),
         "latin" => style.latin = run_typeface(name, start, theme).or(style.latin.take()),
         "ea" => style.east_asian = run_typeface(name, start, theme).or(style.east_asian.take()),
         "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),

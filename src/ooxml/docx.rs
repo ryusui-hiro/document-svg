@@ -1,15 +1,16 @@
+mod columns;
 mod drawing;
-mod element;
 mod layout;
 mod model;
 mod parse;
+mod references;
 mod run;
 mod styles;
 mod table;
 mod text;
 mod vml;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::Path;
 
@@ -18,6 +19,8 @@ use quick_xml::events::Event;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
+use crate::ooxml::element::Element;
+use crate::ooxml::font_metrics::is_known;
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
 use layout::{Notes, render_document};
@@ -36,6 +39,14 @@ const MAX_PAGE_POINTS: f64 = 14_400.0;
 /// Characters of a paragraph's text that stand for something else. XML has no
 /// such control characters, and the parser takes them out of the text.
 const PAGE_FIELD_MARKER: char = '\u{4}';
+/// A field that counts pages: `P`, `N` or `S` for `PAGE`, `NUMPAGES` or
+/// `SECTIONPAGES`, and the format its `\*` switch asks for.
+const COUNT_FIELD_START: char = '\u{19}';
+const COUNT_FIELD_END: char = '\u{1a}';
+/// A `STYLEREF` field: its style, and the text that Word left in the file.
+const STYLE_FIELD_START: char = '\u{12}';
+const STYLE_FIELD_PART: char = '\u{13}';
+const STYLE_FIELD_END: char = '\u{14}';
 const NOTE_FIELD_START: char = '\u{7}';
 const NOTE_FIELD_END: char = '\u{8}';
 /// `<w:footnoteRef/>`: the number of the note it stands in.
@@ -71,8 +82,11 @@ struct Document<'a, R: Read + Seek> {
     styles: &'a Styles,
     numbering: &'a Numbering,
     theme: &'a Theme,
+    settings: &'a Settings,
     max_events: usize,
     drawings: usize,
+    /// Some field shows how many pages there are.
+    counts_pages: bool,
 }
 
 impl<R: Read + Seek> Document<'_, R> {
@@ -88,6 +102,7 @@ impl<R: Read + Seek> Document<'_, R> {
             styles: self.styles,
             numbering: self.numbering,
             theme: self.theme,
+            settings: self.settings,
             relationships: &relationships,
             part,
             package: &mut *self.package,
@@ -96,6 +111,9 @@ impl<R: Read + Seek> Document<'_, R> {
             shape_types: Default::default(),
             text_box_depth: 0,
             drawing_counter: &mut self.drawings,
+            counts_pages: &mut self.counts_pages,
+            referenced_styles: None,
+            character_space: 0.0,
             warnings: Vec::new(),
         };
         let result = read(&mut parser, xml)?;
@@ -148,6 +166,15 @@ fn convert_package<R: Read + Seek>(
         .map(|xml| Settings::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
+    let settings = Settings {
+        properties: package
+            .read_optional("docProps/custom.xml")?
+            .map(|xml| text_properties(&xml, max_events))
+            .unwrap_or_default(),
+        ..settings
+    };
+    let mut styles = styles;
+    styles.use_blank_document();
     let relationships = package.relationships(document_part, max_events)?;
     let theme = theme(&mut package, &settings, max_events)?;
     let document_xml = package.read(document_part)?;
@@ -156,8 +183,10 @@ fn convert_package<R: Read + Seek>(
         styles: &styles,
         numbering: &numbering,
         theme: &theme,
+        settings: &settings,
         max_events,
         drawings: 0,
+        counts_pages: false,
     };
     let (mut document, _) = reading.part(document_part, &document_xml, |parser, xml| {
         parser.document(xml)
@@ -197,8 +226,11 @@ fn convert_package<R: Read + Seek>(
                 .push(format!("{story_kind} part {story_part} is missing"));
             continue;
         };
-        let (blocks, warnings) =
-            reading.part(&story_part, &story_xml, |parser, xml| parser.blocks(xml))?;
+        let ((blocks, styles), warnings) =
+            reading.part(&story_part, &story_xml, |parser, xml| {
+                parser.page_story(xml)
+            })?;
+        document.referenced_styles.extend(styles);
         document.warnings.extend(
             warnings
                 .into_iter()
@@ -206,8 +238,14 @@ fn convert_package<R: Read + Seek>(
         );
         document.stories.insert(story_id, blocks);
     }
+    document.line_number = run::Run::line_number(&styles);
+    document.counts_pages = reading.counts_pages;
+    let settings = Settings {
+        character_size: run::Run::normal(&styles).font_size,
+        ..settings
+    };
     render_document(
-        document,
+        &document,
         &numbering,
         &notes,
         &settings,
@@ -227,10 +265,92 @@ fn theme<R: Read + Seek>(
         .map(|xml| Theme::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
-    if settings.japanese {
-        theme.use_japanese_fonts();
+    theme.use_complex_fonts();
+    if let Some(xml) = package.read_optional("word/fontTable.xml")? {
+        let fonts = other_font_names(&xml, max_events)?;
+        theme.other_names = fonts.other_names;
+        theme.device_fonts = fonts.device_fonts;
+    }
+    if let Some(script) = settings.east_asian_script {
+        theme.use_east_asian_fonts(script);
     }
     Ok(theme)
+}
+
+/// The name of `<w:altName>` that `fontTable.xml` gives a font, where the
+/// measures of the font of that name are known.
+fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
+    let mut reader = Reader::from_reader(xml);
+    let mut buffer = Vec::new();
+    let mut table = FontTable::default();
+    let mut font = String::new();
+    for _ in 0..max_events {
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) | Event::Empty(start) => match local_name(start.name().as_ref()) {
+                b"font" => {
+                    font = attribute(&start, b"name").unwrap_or_default();
+                    table.device_fonts.insert(font.clone());
+                }
+                b"panose1" => {
+                    let kind = attribute(&start, b"val").unwrap_or_default();
+                    if kind.contains(|digit| digit != '0') {
+                        table.device_fonts.remove(&font);
+                    }
+                }
+                b"altName" => {
+                    let others = attribute(&start, b"val").unwrap_or_default();
+                    if let Some(other) =
+                        others.split(',').map(str::trim).find(|name| is_known(name))
+                    {
+                        table.other_names.insert(font.clone(), other.to_owned());
+                    }
+                }
+                b"notTrueType" => {
+                    table.device_fonts.insert(font.clone());
+                }
+                b"charset" if attribute(&start, b"val").as_deref() == Some("02") => {
+                    table.device_fonts.insert(font.clone());
+                }
+                _ => {}
+            },
+            Event::Eof => break,
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Ok(table)
+}
+
+/// What `fontTable.xml` says of the fonts.
+#[derive(Default)]
+struct FontTable {
+    /// The known fonts that stand for others.
+    other_names: HashMap<String, String>,
+    /// Those of a printer, those with signs, and those that it tells nothing
+    /// of the look of.
+    device_fonts: HashSet<String>,
+}
+
+/// The properties that someone gave the document, by their names in lower
+/// case: those that are text, which Word shows as it is.
+fn text_properties(xml: &[u8], max_events: usize) -> HashMap<String, String> {
+    let Ok(root) = Element::parse(xml, max_events) else {
+        return HashMap::new();
+    };
+    root.child("Properties")
+        .into_iter()
+        .flat_map(|properties| &properties.children)
+        .filter_map(|property| {
+            let value = property
+                .children
+                .iter()
+                .find(|value| matches!(value.name.as_str(), "lpwstr" | "lpstr" | "bstr"))?;
+            Some((
+                property.attribute("name")?.to_lowercase(),
+                value.text.clone(),
+            ))
+        })
+        .collect()
 }
 
 /// What `settings.xml` says about the layout.
@@ -238,8 +358,10 @@ struct Settings {
     /// `<w:defaultTabStop>`, in points.
     default_tab: f64,
     even_and_odd_headers: bool,
-    /// `<w:themeFontLang w:eastAsia="ja-JP">`.
-    japanese: bool,
+    /// `<w:mirrorMargins>`: even pages have their margins the other way round.
+    mirror_margins: bool,
+    /// The script of `<w:themeFontLang w:eastAsia="ja-JP">`.
+    east_asian_script: Option<&'static str>,
     /// The version of Word whose layout the file asks for: 15 for Word 2013
     /// and later.
     compatibility_mode: u32,
@@ -249,9 +371,27 @@ struct Settings {
     /// `<w:characterSpacingControl>`: punctuation next to punctuation is set
     /// closer.
     compressed_punctuation: bool,
+    /// `<w:balanceSingleByteDoubleByteWidth>`: the character grid adds to a
+    /// narrow character half of what it adds to one that fills an em.
+    balances_widths: bool,
+    /// `<w:strictFirstAndLastChars>`: small kana and the long vowel mark start
+    /// no line.
+    strict_line_ends: bool,
     /// `<w:splitPgBreakAndParaMark>`: the mark of a paragraph that ends in a
     /// page break makes a line on the next page.
     break_before_mark: bool,
+    /// `<w:doNotExpandShiftReturn>`: a justified line that ends in a line
+    /// break is not spread.
+    loose_line_breaks: bool,
+    /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
+    /// the space before the next add up, where the larger one is enough.
+    spacing_adds_up: bool,
+    /// The size of the text that names no style, which makes the cells of the
+    /// character grid.
+    character_size: f64,
+    /// What `DOCPROPERTY` fields show: the properties of the document that
+    /// are text.
+    properties: HashMap<String, String>,
     /// The form of the numbers of footnotes and endnotes.
     footnote_format: String,
     endnote_format: String,
@@ -262,11 +402,18 @@ impl Default for Settings {
         Self {
             default_tab: DEFAULT_TAB_STOP,
             even_and_odd_headers: false,
-            japanese: false,
+            mirror_margins: false,
+            east_asian_script: None,
             compatibility_mode: 12,
             grid_in_tables: false,
             compressed_punctuation: false,
+            balances_widths: false,
+            strict_line_ends: false,
             break_before_mark: false,
+            loose_line_breaks: false,
+            spacing_adds_up: false,
+            properties: HashMap::new(),
+            character_size: 10.0,
             footnote_format: "decimal".into(),
             endnote_format: "lowerRoman".into(),
         }
@@ -274,6 +421,28 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether the pages are the fronts and backs of sheets.
+    fn two_sided(&self) -> bool {
+        self.even_and_odd_headers || self.mirror_margins
+    }
+
+    /// Whether a line may set its punctuation closer to take more text.
+    fn squeezes_punctuation(&self, justified: Option<styles::Justified>) -> bool {
+        self.compressed_punctuation
+            && match justified {
+                Some(styles::Justified::AllButLast) => true,
+                Some(styles::Justified::All) => false,
+                // Only Word 2010 does so in other lines.
+                None | Some(styles::Justified::No) => self.compatibility_mode == 14,
+            }
+    }
+
+    /// Up to Word 2010, a document that sets punctuation closer sets the
+    /// spaces of any line closer too, where one more word fits then.
+    fn compresses_spaces(&self) -> bool {
+        self.compressed_punctuation && self.compatibility_mode < 15
+    }
+
     fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut settings = Self::default();
         let mut reader = Reader::from_reader(xml);
@@ -301,18 +470,39 @@ impl Settings {
                                 settings.default_tab = points.min(1_584.0);
                             }
                         }
+                        b"mirrorMargins" => settings.mirror_margins = toggle_value(&start),
                         b"evenAndOddHeaders" => {
                             settings.even_and_odd_headers = toggle_value(&start)
                         }
                         b"themeFontLang" => {
-                            settings.japanese = attribute(&start, b"eastAsia")
-                                .is_some_and(|language| language.starts_with("ja"));
+                            settings.east_asian_script =
+                                attribute(&start, b"eastAsia").and_then(|language| {
+                                    Some(match language.to_ascii_lowercase().as_str() {
+                                        "zh-tw" | "zh-hk" | "zh-mo" => "Hant",
+                                        name if name.starts_with("ja") => "Jpan",
+                                        name if name.starts_with("zh") => "Hans",
+                                        name if name.starts_with("ko") => "Hang",
+                                        _ => return None,
+                                    })
+                                });
                         }
                         b"adjustLineHeightInTable" => {
                             settings.grid_in_tables = toggle_value(&start)
                         }
                         b"splitPgBreakAndParaMark" => {
                             settings.break_before_mark = toggle_value(&start);
+                        }
+                        b"doNotExpandShiftReturn" => {
+                            settings.loose_line_breaks = toggle_value(&start);
+                        }
+                        b"doNotUseHTMLParagraphAutoSpacing" => {
+                            settings.spacing_adds_up = toggle_value(&start);
+                        }
+                        b"balanceSingleByteDoubleByteWidth" => {
+                            settings.balances_widths = toggle_value(&start);
+                        }
+                        b"strictFirstAndLastChars" => {
+                            settings.strict_line_ends = toggle_value(&start);
                         }
                         b"characterSpacingControl" => {
                             settings.compressed_punctuation =
