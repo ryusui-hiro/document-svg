@@ -7,7 +7,6 @@ mod style;
 mod table;
 mod table_style;
 mod text;
-mod text_rect;
 mod theme;
 
 use std::collections::HashMap;
@@ -42,7 +41,7 @@ use color::{
 };
 use frames::{parse_pptx_chart_frames, parse_pptx_embedded_frames, parse_pptx_smartart_frames};
 use geometry::{custom_geometry_path, preset_path, rectangle_path};
-use presets::shape_layers;
+use presets::{preset_shade, shape_layers, text_rectangle};
 use style::{
     ShapeStyle, StyleReference, apply_shape_style, apply_shape_style_event, apply_theme_fill,
     drawingml_color, transform_color,
@@ -50,7 +49,6 @@ use style::{
 use table::parse_pptx_table_frames;
 use table_style::TableStyles;
 use text::{Bullet, CellText, Run, TextFrame, draw_text, lay_out_text};
-use text_rect::text_rectangle;
 pub(crate) use theme::Theme;
 use theme::parse_master_text_styles;
 
@@ -2393,13 +2391,7 @@ fn apply_start(
                     unfilled: attribute(start, b"fill").as_deref() == Some("none"),
                     unstroked: attribute(start, b"stroke")
                         .is_some_and(|value| value == "0" || value == "false"),
-                    shade: match attribute(start, b"fill").as_deref() {
-                        Some("darken") => -0.4,
-                        Some("darkenLess") => -0.2,
-                        Some("lightenLess") => 0.2,
-                        Some("lighten") => 0.4,
-                        _ => 0.0,
-                    },
+                    shade: preset_shade(attribute(start, b"fill").as_deref().unwrap_or("")),
                     commands: Vec::new(),
                 });
             }

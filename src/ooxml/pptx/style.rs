@@ -151,6 +151,11 @@ pub(super) fn apply_shape_style(shape: &mut Shape, theme: &Theme) {
     }
     if let Some(line) = line {
         if !shape.has_direct_line_width {
+            // The dashes of the shape were made for the width it had.
+            let scale = line.width.max(0.25) / shape.stroke.width.max(0.25);
+            for dash in &mut shape.stroke.dash_array {
+                *dash *= scale;
+            }
             shape.stroke.width = line.width;
         }
         if !shape.has_direct_dash {
