@@ -56,6 +56,9 @@ pub(super) struct PageSetup {
     /// Whether the `<w:docGrid>` has characters.
     pub(super) character_grid: bool,
     pub(super) columns: Columns,
+    /// `<w15:footnoteColumns>`: how many columns the notes at the foot of a
+    /// page stand in, or 0 for as many as the text.
+    pub(super) note_columns: usize,
     /// `<w:type w:val="continuous">`: the section goes on where the one
     /// before it ended.
     pub(super) continuous: bool,
@@ -221,6 +224,7 @@ impl Default for PageSetup {
             character_space: 0.0,
             character_grid: false,
             columns: Columns::default(),
+            note_columns: 0,
             continuous: false,
             starts_odd: None,
             mirrored: false,

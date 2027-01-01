@@ -1727,6 +1727,9 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         (_, "pgBorders") => {
             page.borders_from_page = attribute(start, b"offsetFrom").as_deref() == Some("page");
         }
+        (_, "footnoteColumns") => {
+            page.note_columns = parse_i64(attribute(start, b"val"), 0).clamp(0, 45) as usize;
+        }
         (_, "cols") => {
             page.columns = Columns {
                 count: parse_i64(attribute(start, b"num"), 1).clamp(1, 45) as usize,

@@ -1,8 +1,11 @@
 //! Lays a Word document out on pages.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+mod feet;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
+use self::feet::{FootNote, MOST_TRIES, NoteColumns, filled, learn};
 use super::background::Background;
 use super::drawing::{shift_masks, shift_node};
 use super::equation::{Equation, Ink, Step};
@@ -469,9 +472,9 @@ pub(super) struct Layout<'a> {
     node_counter: usize,
     numbering_counters: NumberingCounters,
     /// The notes at the foot of this page.
-    page_notes: Vec<(NoteReference, Buffer)>,
+    page_notes: Vec<FootNote>,
     /// What is left of the notes that go on at the foot of the next page.
-    note_rest: Vec<(NoteReference, Buffer)>,
+    note_rest: Vec<FootNote>,
     /// How far down the lines reach that stay with the paragraph before them.
     kept_until: f64,
     /// How many of the last lines of this paragraph go to the next page with
@@ -537,6 +540,10 @@ struct PageCounts {
     pushed: HashSet<usize>,
     /// The page that each object at a fixed place is on, in their order.
     stands: Vec<(usize, usize)>,
+    /// How much room the notes of a page need that stand in columns.
+    feet: BTreeMap<usize, f64>,
+    /// The pages where that was not known yet.
+    crowded: Vec<(usize, f64)>,
 }
 
 /// Takes the pages of a document that is laid out to count them.
@@ -569,7 +576,18 @@ pub(super) fn render_document(
         usize::from(document.counts_pages)
     };
     let mut left = tries;
-    for _ in 0..3 * tries {
+    let notes_in_columns = settings.compatibility_mode >= 15
+        && !notes.footnotes.is_empty()
+        && document.section_ranges.iter().any(|section| {
+            section
+                .setup
+                .columns
+                .places(section.setup.text_width())
+                .len()
+                > 1
+        });
+    let most = if notes_in_columns { MOST_TRIES } else { 0 };
+    for _ in 0..most.max(3 * tries) {
         // What cannot be laid out fails once more below, with its pages.
         let Ok((_, mut found)) = render(known.clone(), &mut NoPages) else {
             break;
@@ -593,7 +611,9 @@ pub(super) fn render_document(
                 page_of(&known, *object) == Some(page) && !known.pushed.contains(object)
             })
         });
-        let settled = found.ahead == known.ahead;
+        found.feet = std::mem::take(&mut known.feet);
+        learn(&mut found.feet, &found.crowded);
+        let settled = found.ahead == known.ahead && found.crowded.is_empty();
         found.pushed.clone_from(&known.pushed);
         known = found;
         if let Some(pushed) = pushed {
@@ -622,6 +642,9 @@ pub(super) fn render_document(
         }
         if settled {
             break;
+        }
+        if !known.crowded.is_empty() {
+            continue;
         }
         left -= 1;
         if left == 0 {
@@ -995,40 +1018,47 @@ impl Layout<'_> {
         for note in notes {
             if self.marks.is_some() {
                 self.pending_notes.push(note);
-            } else if !self.page_notes.iter().any(|(known, _)| *known == note)
+            } else if !self.page_notes.iter().any(|known| known.note == note)
                 && let Ok(Some(buffer)) = self.note_buffer(&note)
             {
                 self.note_buffers.remove(&note);
-                self.add_note(note, buffer, (self.body.1 - self.body.0) * 0.8);
+                let columns = self.note_columns();
+                let room = filled((self.body.1 - self.body.0) * 0.8, columns.len());
+                self.add_note(note, buffer, columns, room);
             }
         }
     }
 
     /// Puts a note, or as much of it as `room` is there for, at the foot of
     /// the page, and the rest of it at the foot of the next.
-    fn add_note(&mut self, note: NoteReference, buffer: Buffer, room: f64) {
+    fn add_note(&mut self, note: NoteReference, buffer: Buffer, columns: NoteColumns, room: f64) {
+        let part = |buffer: Buffer| FootNote {
+            note: note.clone(),
+            buffer,
+            columns: columns.clone(),
+        };
         if buffer.height <= room + 0.05 {
-            self.page_notes.push((note, buffer));
+            self.page_notes.push(part(buffer));
             return;
         }
         match buffer.split(room) {
             // What fits on no page is cut off by this one.
-            (None, Some(rest)) if self.page_notes.is_empty() => self.page_notes.push((note, rest)),
+            (None, Some(rest)) if self.page_notes.is_empty() => self.page_notes.push(part(rest)),
             (first, rest) => {
-                self.page_notes
-                    .extend(first.map(|first| (note.clone(), first)));
-                self.note_rest.extend(rest.map(|rest| (note, rest)));
+                self.page_notes.extend(first.map(part));
+                self.note_rest.extend(rest.map(part));
             }
         }
     }
 
     /// Goes on with the notes that the page before had no room for.
     fn go_on_with_notes(&mut self) {
-        let mut room = self.body.1 - self.body.0 - self.separator_room(&self.notes.footnotes).0;
-        for (note, buffer) in std::mem::take(&mut self.note_rest) {
-            let height = buffer.height;
-            self.add_note(note, buffer, room);
-            room -= height;
+        let height = self.body.1 - self.body.0 - self.separator_room(&self.notes.footnotes).0;
+        let mut taken = 0.0;
+        for rest in std::mem::take(&mut self.note_rest) {
+            let room = filled(height, rest.columns.len()) - taken;
+            taken += rest.buffer.height;
+            self.add_note(rest.note, rest.buffer, rest.columns, room);
         }
     }
 
@@ -1186,16 +1216,7 @@ impl Layout<'_> {
         if !self.region.breaks {
             return f64::INFINITY;
         }
-        let notes = self
-            .page_notes
-            .iter()
-            .map(|(_, buffer)| buffer.height)
-            .sum::<f64>();
-        let notes = if self.page_notes.is_empty() {
-            0.0
-        } else {
-            notes + self.separator_room(&self.notes.footnotes).0
-        };
+        let notes = self.foot(&[]);
         // What the columns were not made for stays on the page.
         let bottom = if self.column + 1 == self.columns.len() {
             self.body.1
@@ -1547,6 +1568,7 @@ impl Layout<'_> {
         self.refresh_stories()?;
         self.column_separators();
         self.align_page();
+        self.tell_crowded_foot();
         self.add_page_notes();
         self.turn_page();
         if !self.layers.is_empty() {
@@ -1769,7 +1791,7 @@ impl Layout<'_> {
         let region = Region {
             left: 0.0,
             width: self
-                .columns
+                .note_columns()
                 .first()
                 .map_or(self.setup.text_width(), |(_, width)| *width),
             kind: Kind::Note(note.clone()),
@@ -1787,34 +1809,6 @@ impl Layout<'_> {
         buffer.notes.clear();
         self.note_buffers.insert(note.clone(), buffer.clone());
         Ok(Some(buffer))
-    }
-
-    fn add_page_notes(&mut self) {
-        if self.page_notes.is_empty() {
-            return;
-        }
-        let notes = std::mem::take(&mut self.page_notes);
-        let height = notes.iter().map(|(_, buffer)| buffer.height).sum::<f64>();
-        let mut y = (self.body.1 - height).max(self.body.0);
-        let (room, rule) = self.separator_room(&self.notes.footnotes);
-        let (left, width) = self
-            .columns
-            .first()
-            .copied()
-            .unwrap_or((self.setup.margin_left, self.setup.text_width()));
-        // In vertical text, they go on below a table.
-        let left = if self.physical.vertical() {
-            self.tables_between(y - room, self.body.1)
-                .fold(left, f64::max)
-        } else {
-            left
-        };
-        self.note_separator(left, width, y - room + rule);
-        for (_, buffer) in notes {
-            let height = buffer.height;
-            self.place(buffer, left, y);
-            y += height;
-        }
     }
 
     /// How tall the paragraph is that holds the rule over the notes, and how
@@ -1908,20 +1902,18 @@ impl Layout<'_> {
     /// How much room notes need at the foot of the page, but for the ones
     /// that stand there, and the last of them.
     fn room_for(&mut self, notes: &[NoteReference]) -> Result<(f64, Option<Buffer>)> {
-        let mut room = 0.0;
-        let mut last = None;
+        let mut more = Vec::new();
         for note in notes {
-            if !self.page_notes.iter().any(|(known, _)| known == note)
+            if !self.page_notes.iter().any(|known| known.note == *note)
                 && let Some(buffer) = self.note_buffer(note)?
             {
-                room += buffer.height;
-                last = Some(buffer);
+                more.push(buffer);
             }
         }
-        if room > 0.0 && self.page_notes.is_empty() {
-            room += self.separator_room(&self.notes.footnotes).0;
+        if more.iter().all(|buffer| buffer.height <= 0.0) {
+            return Ok((0.0, more.pop()));
         }
-        Ok((room, last))
+        Ok((self.foot(&more) - self.foot(&[]), more.pop()))
     }
 
     pub(super) fn save_counters(&self) -> Counters {
@@ -2201,7 +2193,7 @@ impl Layout<'_> {
         // for its first lines only.
         let (mut notes, last) = self.room_for(&references)?;
         if let Some(last) = last {
-            notes -= last.height - last.first_height();
+            notes = (notes - last.height + last.first_height()).max(0.0);
         }
         if notes > 0.0 || !self.page_notes.is_empty() {
             height += over_notes;
@@ -2918,8 +2910,8 @@ impl Layout<'_> {
                     let over = |foot: f64| foot + notes > self.bottom() + 0.01;
                     let stays = !over(foot) || planned.line.is_page_break();
                     if let Some(last) = last.filter(|_| refers && over(foot.max(self.kept_until))) {
-                        let others = notes - last.height;
-                        let room = self.bottom() - foot.max(self.kept_until) - others;
+                        let left = self.bottom() - foot.max(self.kept_until);
+                        let room = self.room_for_last(&references, (notes, left), &last)?;
                         if last.first_height() <= room {
                             fit += 1;
                             cut = references.pop().map(|note| (fit, note, last, room));
@@ -2960,7 +2952,11 @@ impl Layout<'_> {
                 && let (Some(first), Some(rest)) = buffer.split(room)
             {
                 self.note_buffers.insert(note.clone(), first);
-                self.note_rest.push((note, rest));
+                self.note_rest.push(FootNote {
+                    note,
+                    buffer: rest,
+                    columns: self.note_columns(),
+                });
             }
             let done = fit == planned.len();
             let mut numbered = None;
@@ -5344,7 +5340,7 @@ fn note_references(glyphs: &Glyphs, line: &Line, layout: &Layout<'_>) -> Vec<Not
         if let Some(note) = &run.note
             && note.kind != 'E'
             && !references.contains(note)
-            && !layout.page_notes.iter().any(|(known, _)| known == note)
+            && !layout.page_notes.iter().any(|known| known.note == *note)
         {
             references.push(note.clone());
         }
