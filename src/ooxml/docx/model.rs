@@ -1052,6 +1052,20 @@ pub(super) struct DocumentModel {
     pub(super) warnings: Vec<String>,
 }
 
+impl DocumentModel {
+    /// Whether tables may hang beside text that stands before them, as they
+    /// do in vertical text.
+    pub(super) fn tables_hang(&self) -> bool {
+        self.section_ranges
+            .iter()
+            .any(|section| section.setup.vertical())
+            && self
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::Table(_)))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct SectionRange {
     pub(super) end_block: usize,

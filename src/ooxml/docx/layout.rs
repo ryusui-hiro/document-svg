@@ -179,6 +179,8 @@ pub(super) struct Region {
     /// Where, in the text of a table cell, pages end: a row of a table in it
     /// splits there.
     pub(super) cuts: Vec<f64>,
+    /// The lines run down the page, with the characters on their middle.
+    pub(super) downward: bool,
 }
 
 /// The room a floating object takes from the text around it.
@@ -561,7 +563,7 @@ pub(super) fn render_document(
     // Text goes round an object that hangs on a later paragraph too, where
     // that stands at a fixed place of the page. Once the text has made room,
     // the paragraph can stand on another page, and so on.
-    let tries = if document.blocks.iter().any(Block::holds_fixed) {
+    let tries = if document.blocks.iter().any(Block::holds_fixed) || document.tables_hang() {
         6
     } else {
         usize::from(document.counts_pages)
@@ -663,6 +665,7 @@ fn lay_out(
             kind: Kind::Body,
             breaks: true,
             cuts: Vec::new(),
+            downward: first.setup.vertical(),
         },
         columns: Vec::new(),
         column: 0,
@@ -929,6 +932,14 @@ impl Layout<'_> {
         self.take_notes(buffer.notes);
     }
 
+    /// As [`Self::place`], at a place of the sheet that a vertical section
+    /// does not turn.
+    pub(super) fn place_upright(&mut self, buffer: Buffer, x: f64, y: f64) {
+        let start = self.page.nodes.len();
+        self.place(buffer, x, y);
+        self.keep_upright(start);
+    }
+
     /// As [`Self::place`], turned by `matrix`, with East Asian characters
     /// stood upright again where `upright` asks for it.
     pub(super) fn place_turned(&mut self, mut buffer: Buffer, matrix: Matrix, upright: bool) {
@@ -1128,6 +1139,7 @@ impl Layout<'_> {
             kind: Kind::Body,
             breaks: true,
             cuts: Vec::new(),
+            downward: self.physical.vertical(),
         };
     }
 
@@ -1305,6 +1317,7 @@ impl Layout<'_> {
             kind: Kind::Story { footer },
             breaks: false,
             cuts: Vec::new(),
+            downward: false,
         };
         let mut top = setup.margin_top;
         let mut bottom = setup.height - setup.margin_bottom;
@@ -1762,6 +1775,7 @@ impl Layout<'_> {
             kind: Kind::Note(note.clone()),
             breaks: false,
             cuts: Vec::new(),
+            downward: self.physical.vertical(),
         };
         let ground = self.ground.take();
         let color = self.text_color.take();
@@ -1788,6 +1802,13 @@ impl Layout<'_> {
             .first()
             .copied()
             .unwrap_or((self.setup.margin_left, self.setup.text_width()));
+        // In vertical text, they go on below a table.
+        let left = if self.physical.vertical() {
+            self.tables_between(y - room, self.body.1)
+                .fold(left, f64::max)
+        } else {
+            left
+        };
         self.note_separator(left, width, y - room + rule);
         for (_, buffer) in notes {
             let height = buffer.height;
@@ -2318,7 +2339,7 @@ impl Layout<'_> {
         let mut tall = (0.0f64, 0.0f64);
         // How far the text reaches up without the number of a list item.
         let mut text = 0.0f64;
-        let stands = stands(style);
+        let stands = self.stands(style);
         for (run, character) in glyphs.heights(line) {
             if let Some(shown) = run
                 .object
@@ -2499,6 +2520,16 @@ impl Layout<'_> {
         (height, ascent, extra(above + below).max(under))
     }
 
+    /// What the characters of a line have at one height: their baseline, or
+    /// their middle in vertical text, unless the paragraph says otherwise.
+    fn stands(&self, style: &ParagraphStyle) -> Stands {
+        style.stands.unwrap_or(if self.region.downward {
+            Stands::Center
+        } else {
+            Stands::Baseline
+        })
+    }
+
     /// The height of an empty paragraph's line.
     fn blank_line(&self, paragraph: &Paragraph) -> (f64, f64) {
         let style = &paragraph.style;
@@ -2506,7 +2537,7 @@ impl Layout<'_> {
         let japanese = mark.fonts.east_asian.is_some()
             && self.setup.line_grid.is_some()
             && style.snap_to_grid != Some(false);
-        let (above, below) = mark.reach(japanese, stands(style));
+        let (above, below) = mark.reach(japanese, self.stands(style));
         line_metrics(
             style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0)),
             (above + below, above),
@@ -3254,7 +3285,7 @@ impl Layout<'_> {
         let y = top + ascent;
         let id_prefix = self.region.kind.id(self.page.number);
         let meta = self.region.kind.meta();
-        let stands = stands(style);
+        let stands = self.stands(style);
         for mut segment in segments.into_iter().flat_map(split_at_rubies) {
             if let Some((start, end, leader, paint)) = segment.leader.take() {
                 self.tab_leader(&id_prefix, &meta, (start, end, y), leader, paint);
@@ -3913,6 +3944,7 @@ impl Layout<'_> {
             kind: self.region.kind.text_box(),
             breaks: false,
             cuts: Vec::new(),
+            downward: place.upright,
         };
         let counters = self.save_counters();
         let buffer = self.capture(region, |layout| layout.blocks(&text.blocks));
@@ -4126,6 +4158,16 @@ impl Layout<'_> {
         if let Some(exclusion) = self.exclusions.last_mut() {
             exclusion.table = true;
         }
+    }
+
+    /// Where the floating tables between `top` and `bottom` end at the right.
+    pub(super) fn tables_between(&self, top: f64, bottom: f64) -> impl Iterator<Item = f64> {
+        self.exclusions
+            .iter()
+            .filter(move |other| {
+                other.table && !other.ahead && other.top < bottom - 1.0 && other.bottom > top + 1.0
+            })
+            .map(|other| other.right)
     }
 
     /// Where a table in the text starts that would stand over
@@ -4693,6 +4735,7 @@ impl Layout<'_> {
             kind: self.region.kind.text_box(),
             breaks: false,
             cuts: Vec::new(),
+            downward: place.upright,
         };
         let color = std::mem::replace(&mut self.text_color, place.color.clone());
         let ground = self.ground.take();
@@ -4966,6 +5009,7 @@ impl Layout<'_> {
             kind: self.region.kind.clone(),
             breaks: false,
             cuts: Vec::new(),
+            downward: matches!(flow, TextFlow::Downward | TextFlow::DownwardLeftToRight),
         };
         let section_flow = std::mem::take(&mut self.physical.flow);
         let buffer = self.capture(region, |layout| layout.blocks(&plain));
@@ -5477,10 +5521,6 @@ fn is_dark(color: &str) -> bool {
 }
 
 /// How the text of a paragraph's lines stands.
-fn stands(style: &ParagraphStyle) -> Stands {
-    style.stands.unwrap_or_default()
-}
-
 /// The side that `inside` and `outside` stand for: the inner edge of an even
 /// page is its right one.
 fn on_sheet(align: &str, even: bool) -> &str {

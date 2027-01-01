@@ -1,5 +1,7 @@
 //! Lays out the tables of a Word document.
 
+mod upright;
+
 use std::collections::HashMap;
 
 use super::layout::{
@@ -172,6 +174,9 @@ type Carried = HashMap<usize, Buffer>;
 
 impl Layout<'_> {
     pub(super) fn table(&mut self, table: &Table) -> Result<()> {
+        if self.holds_tables_upright() {
+            return self.upright_table(table);
+        }
         let widths = self.column_widths(table, self.region.width);
         if widths.is_empty() {
             return Ok(());
@@ -324,6 +329,11 @@ impl Layout<'_> {
             rows: table.rows.iter().take(count + 1).cloned().collect(),
             ..table.clone()
         };
+        if self.holds_tables_upright() {
+            let room = self.physical.text_width();
+            let widths = self.on_the_sheet(|layout| layout.column_widths(table, room));
+            return Ok(widths.iter().sum());
+        }
         let widths = self.column_widths(table, self.region.width);
         let counters = self.save_counters();
         let rows = self.lay_out_rows(&head, &widths)?;
@@ -742,6 +752,10 @@ impl Layout<'_> {
             kind,
             breaks: false,
             cuts: cuts.to_vec(),
+            downward: match place.flow {
+                TextFlow::Horizontal => self.region.downward,
+                flow => matches!(flow, TextFlow::Downward | TextFlow::DownwardLeftToRight),
+            },
         };
         let ground = place
             .fill
