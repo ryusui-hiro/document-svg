@@ -77,7 +77,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                         }
                         let size = (drawing.width, drawing.height);
                         let Some(content) =
-                            self.shapes(drawing.xml.as_bytes(), size, (0.0, 0.0), &mut boxes)?
+                            self.shapes(drawing.xml.as_bytes(), size, (0.0, 0.0), true, &mut boxes)?
                         else {
                             continue;
                         };
@@ -203,7 +203,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                     )
                 })
             };
-            self.shapes(xml, size, origin, boxes)?
+            let turned = data
+                .find("xfrm")
+                .and_then(|place| place.number("rot"))
+                .is_some_and(|angle| angle != 0.0);
+            let kept = turned || data.child("wpc").is_some();
+            self.shapes(xml, size, origin, kept, boxes)?
         } else if data.find("blip").is_some() {
             self.picture(data)?
         } else {
@@ -313,20 +318,22 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("SmartArt cached drawing {part} is missing"));
             return Ok(None);
         };
-        self.shapes(&xml, size, (0.0, 0.0), boxes)
+        self.shapes(&xml, size, (0.0, 0.0), true, boxes)
     }
 
-    /// Draws DrawingML shapes, moving `origin` to (0, 0).
+    /// Draws DrawingML shapes, moving `origin` to (0, 0). The size that the
+    /// first one names is `kept`, or it fills the frame.
     fn shapes(
         &mut self,
         xml: &[u8],
         size: (f64, f64),
         origin: (f64, f64),
+        kept: bool,
         boxes: &mut [Option<TextBox>],
     ) -> Result<Option<Content>> {
         *self.drawing_counter += 1;
         let page = draw_shapes(
-            &with_frame(xml, size),
+            &with_frame(xml, size, kept),
             (size.0.max(1.0), size.1.max(1.0)),
             self.theme,
             self.relationships,
@@ -362,8 +369,9 @@ impl<R: Read + Seek> Parser<'_, R> {
 }
 
 /// The drawing with a place for its shape where it names none: the whole of
-/// the frame, which Word fills with it.
-fn with_frame(xml: &[u8], (width, height): (f64, f64)) -> Cow<'_, [u8]> {
+/// the frame, which Word fills with it. A size that it names is replaced too
+/// unless it is to be `kept`.
+fn with_frame(xml: &[u8], (width, height): (f64, f64), kept: bool) -> Cow<'_, [u8]> {
     let find = |needle: &[u8], from: usize| {
         xml.get(from..)?
             .windows(needle.len())
@@ -374,8 +382,24 @@ fn with_frame(xml: &[u8], (width, height): (f64, f64)) -> Cow<'_, [u8]> {
         let end = find(b">", properties)?;
         (xml.get(end - 1) != Some(&b'/')).then_some(end + 1)
     };
-    if find(b"xfrm", 0).is_some() {
-        return Cow::Borrowed(xml);
+    if let Some(place) = find(b"xfrm", 0) {
+        // The size of the frame counts, whatever the shape in it says.
+        let own = find(b"ext ", place).and_then(|at| Some((at, find(b">", at)?)));
+        let (Some((at, end)), false) = (own, kept) else {
+            return Cow::Borrowed(xml);
+        };
+        let mut framed = xml[..at].to_vec();
+        framed.extend_from_slice(
+            format!(
+                "ext cx=\"{:.0}\" cy=\"{:.0}\"{}",
+                width * EMU_PER_POINT,
+                height * EMU_PER_POINT,
+                if xml[end - 1] == b'/' { "/" } else { "" }
+            )
+            .as_bytes(),
+        );
+        framed.extend_from_slice(&xml[end..]);
+        return Cow::Owned(framed);
     }
     let Some(at) = find(b":spPr", 0).and_then(place) else {
         return Cow::Borrowed(xml);
