@@ -940,7 +940,13 @@ impl<'a> Wrapper<'a> {
                     for glyph in glyphs {
                         width += glyph.width;
                         match runs.last_mut() {
-                            Some((source, last)) if *source == glyph.run => {
+                            // The spaces a line starts with stand alone: in
+                            // another font, they are not as wide beside its
+                            // letters, and the letters would move.
+                            Some((source, last))
+                                if *source == glyph.run
+                                    && !starts_after_spaces(&last.run.text, glyph.character) =>
+                            {
                                 last.run.text.push(glyph.character);
                                 last.width += glyph.width;
                             }
@@ -980,10 +986,21 @@ impl<'a> Wrapper<'a> {
 }
 
 /// Joins neighbours that look the same: slides often split a word into runs.
+/// Whether `text` is nothing but ideographic spaces and `next` is not one.
+fn starts_after_spaces(text: &str, next: char) -> bool {
+    next != '\u{3000}' && !text.is_empty() && text.chars().all(|character| character == '\u{3000}')
+}
+
 fn merge_runs(runs: Vec<StyledRun>) -> Vec<StyledRun> {
     let mut merged = Vec::<StyledRun>::new();
     for next in runs {
         if let Some(last) = merged.last_mut()
+            && !next
+                .run
+                .text
+                .chars()
+                .next()
+                .is_some_and(|first| starts_after_spaces(&last.run.text, first))
             && last.highlight == next.highlight
             && (last.spacing - next.spacing).abs() < 1e-9
             && last.run.font_family == next.run.font_family

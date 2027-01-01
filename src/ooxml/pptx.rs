@@ -838,6 +838,8 @@ struct Shape {
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
     duotone_color_index: usize,
+    /// How much of the picture is seen through: 1 less `a:alphaModFix`.
+    image_transparency: f64,
     /// The line's `a:headEnd` and `a:tailEnd`.
     head_end: Option<LineEnd>,
     tail_end: Option<LineEnd>,
@@ -908,7 +910,10 @@ impl ImageTile {
                 },
             }],
         });
-        shape.fill = Paint::PatternRef { id, opacity: 1.0 };
+        shape.fill = Paint::PatternRef {
+            id,
+            opacity: 1.0 - shape.image_transparency,
+        };
     }
 }
 
@@ -2879,6 +2884,13 @@ fn apply_start(
                 shape.image_tile = Some(ImageTile::read(start));
             }
         }
+        "alphaModFix" if stack.iter().any(|item| item == "blip") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let amount = attribute(start, b"amt").and_then(|value| value.parse::<f64>().ok());
+                shape.image_transparency =
+                    1.0 - (amount.unwrap_or(100_000.0) / 100_000.0).clamp(0.0, 1.0);
+            }
+        }
         "duotone" if stack.iter().any(|item| item == "blip") => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.image_effects.push(ImageColorEffect::Duotone {
@@ -3937,6 +3949,7 @@ fn push_pptx_image_node(
     href: String,
     geometry: ImageGeometry,
     transform: Matrix,
+    opacity: f64,
     clip_id: Option<String>,
     meta: &SourceMeta,
 ) {
@@ -3957,7 +3970,7 @@ fn push_pptx_image_node(
                 width: geometry.width,
                 height: geometry.height,
                 transform,
-                opacity: 1.0,
+                opacity,
                 clip_id,
                 meta: source_meta,
             }],
@@ -3975,7 +3988,7 @@ fn push_pptx_image_node(
             width: geometry.width,
             height: geometry.height,
             transform,
-            opacity: 1.0,
+            opacity,
             clip_id,
             meta: meta.clone(),
         });
@@ -4195,6 +4208,7 @@ fn append_shape(
                                     ),
                                     image_geometry,
                                     transform,
+                                    1.0 - shape.image_transparency,
                                     crop_clip_id,
                                     &metafile_meta,
                                 );
@@ -4221,6 +4235,7 @@ fn append_shape(
                         browser_image(&part, bytes),
                         image_geometry,
                         transform,
+                        1.0 - shape.image_transparency,
                         crop_clip_id,
                         &meta,
                     );
@@ -4336,6 +4351,7 @@ fn append_shape(
                     browser_image(&part, bytes),
                     image_geometry,
                     transform,
+                    1.0 - shape.image_transparency,
                     Some(clip_id),
                     &image_meta,
                 );
