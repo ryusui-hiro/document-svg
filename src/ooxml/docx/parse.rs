@@ -1186,6 +1186,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 } else if name == "rStyle" {
                     if let Some(id) = attribute(&start, b"val") {
                         mark.apply_style(&self.styles.character(&id));
+                        mark.style_id = Some(id);
                     }
                 } else {
                     mark.apply(&start, &name);

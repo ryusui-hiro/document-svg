@@ -1132,7 +1132,10 @@ impl Layout<'_> {
         let counters = self.save_counters();
         let (region, y) = (self.region.clone(), self.y);
         let notes = std::mem::take(&mut self.pending_notes);
-        self.add_page_stories()?;
+        self.style_texts.settled = true;
+        let stories = self.add_page_stories();
+        self.style_texts.settled = false;
+        stories?;
         self.restore_counters(counters);
         self.pending_notes = notes;
         self.region = region;
