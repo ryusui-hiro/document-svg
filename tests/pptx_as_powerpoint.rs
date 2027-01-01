@@ -1621,8 +1621,12 @@ fn line_spacing_moves_the_baseline_as_powerpoint_does() {
                 r#"<a:r><a:rPr sz="2000"><a:latin typeface="Arial"/></a:rPr><a:t>{text}</a:t></a:r>"#
             )
         };
-        let paragraph =
-            |text| format!("<a:p><a:pPr><a:lnSpc>{spacing}</a:lnSpc></a:pPr>{}</a:p>", run(text));
+        let paragraph = |text| {
+            format!(
+                "<a:p><a:pPr><a:lnSpc>{spacing}</a:lnSpc></a:pPr>{}</a:p>",
+                run(text)
+            )
+        };
         let svg = slide(&text_box(
             [100.0, 100.0, 300.0, 200.0],
             &format!("{}{}", paragraph("one"), paragraph("two")),
@@ -1634,10 +1638,16 @@ fn line_spacing_moves_the_baseline_as_powerpoint_does() {
     // units above the baseline.
     let single = 24.0 * 1854.0 / 2288.0;
     let (first, pitch) = spaced(r#"<a:spcPct val="100000"/>"#);
-    assert!(close(first, single) && close(pitch, 24.0), "{first} {pitch}");
+    assert!(
+        close(first, single) && close(pitch, 24.0),
+        "{first} {pitch}"
+    );
     // A closer line loses its top.
     let (first, pitch) = spaced(r#"<a:spcPct val="80000"/>"#);
-    assert!(close(first, single - 4.8) && close(pitch, 19.2), "{first} {pitch}");
+    assert!(
+        close(first, single - 4.8) && close(pitch, 19.2),
+        "{first} {pitch}"
+    );
     // A wider one keeps a quarter below the baseline.
     let (first, pitch) = spaced(r#"<a:spcPct val="150000"/>"#);
     assert!(close(first, 27.0) && close(pitch, 36.0), "{first} {pitch}");
@@ -1719,7 +1729,9 @@ fn justified_lines_reach_the_edge_but_the_last_one_does_not() {
     assert!(lines.len() > 2, "{svg}");
     let (last, others) = lines.split_last().unwrap();
     // Letters placed one by one are the ones that were spread.
-    let placed = |line: &str| line.split('>').next().unwrap().contains("x=\"100 ") || line.contains("<tspan x=\"100 ");
+    let placed = |line: &str| {
+        line.split('>').next().unwrap().contains("x=\"100 ") || line.contains("<tspan x=\"100 ")
+    };
     assert!(others.iter().all(|line| placed(line)), "{others:?}");
     assert!(!placed(last), "{last}");
 }
@@ -1750,7 +1762,10 @@ fn a_tiled_picture_repeats_at_its_printed_size() {
             &shape([100.0, 50.0, 300.0, 200.0], fill, "<a:bodyPr/><a:p/>"),
             &[("ppt/media/image1.tiff", png)],
         );
-        let pattern = svg.split("<pattern ").nth(1).unwrap_or_else(|| panic!("{svg}"));
+        let pattern = svg
+            .split("<pattern ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{svg}"));
         let pattern = format!(" {}", pattern.split('>').next().unwrap());
         ["x", "y", "width", "height"].map(|name| attribute(&pattern, name).unwrap())
     };
@@ -1774,7 +1789,9 @@ fn crc32(bytes: &[u8]) -> u32 {
 #[test]
 fn letters_and_lines_keep_their_gradient_and_scaled_ones_their_angle() {
     let colors = r#"<a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst>"#;
-    let gradient = |scaled: u8| format!(r#"<a:gradFill>{colors}<a:lin ang="2700000" scaled="{scaled}"/></a:gradFill>"#);
+    let gradient = |scaled: u8| {
+        format!(r#"<a:gradFill>{colors}<a:lin ang="2700000" scaled="{scaled}"/></a:gradFill>"#)
+    };
     let svg = slide(&shape(
         [100.0, 100.0, 400.0, 100.0],
         &format!(
@@ -1798,7 +1815,10 @@ fn letters_and_lines_keep_their_gradient_and_scaled_ones_their_angle() {
         })
         .collect::<Vec<_>>();
     // 45 degrees of a square stretched to four times its height.
-    assert!(angles.contains(&76.0) && angles.contains(&45.0), "{angles:?}");
+    assert!(
+        angles.contains(&76.0) && angles.contains(&45.0),
+        "{angles:?}"
+    );
 }
 
 #[test]
@@ -1806,19 +1826,35 @@ fn patterns_have_the_dots_of_their_preset() {
     let pattern = |preset: &str| {
         let svg = slide(&shape(
             [100.0, 100.0, 60.0, 60.0],
-            &format!(r#"<a:prstGeom prst="rect"/><a:pattFill prst="{preset}"><a:fgClr><a:srgbClr val="112233"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill>"#),
+            &format!(
+                r#"<a:prstGeom prst="rect"/><a:pattFill prst="{preset}"><a:fgClr><a:srgbClr val="112233"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill>"#
+            ),
             "<a:bodyPr/><a:p/>",
         ));
-        let from = svg.find("<pattern").unwrap_or_else(|| panic!("{preset}: {svg}"));
+        let from = svg
+            .find("<pattern")
+            .unwrap_or_else(|| panic!("{preset}: {svg}"));
         svg[from..svg.find("</pattern>").unwrap()].to_owned()
     };
-    let seen = ["pct5", "pct50", "wave", "zigZag", "solidDmnd", "plaid", "sphere", "weave"]
-        .map(|preset| pattern(preset).split_once("<path").unwrap().1.to_owned());
+    let seen = [
+        "pct5",
+        "pct50",
+        "wave",
+        "zigZag",
+        "solidDmnd",
+        "plaid",
+        "sphere",
+        "weave",
+    ]
+    .map(|preset| pattern(preset).split_once("<path").unwrap().1.to_owned());
     for (index, one) in seen.iter().enumerate() {
         assert!(!seen[index + 1..].contains(one), "{one}");
     }
     let tile = pattern("horzBrick");
-    assert!(tile.contains("width=\"6\"") && tile.contains("height=\"6\""), "{tile}");
+    assert!(
+        tile.contains("width=\"6\"") && tile.contains("height=\"6\""),
+        "{tile}"
+    );
 }
 
 #[test]

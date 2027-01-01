@@ -1132,8 +1132,9 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             ),
         };
         let (before, after) = box_edges(&piece);
-        // Spaces at the end of the line stand past the stop.
-        let spaces = if pieces.peek().is_none() {
+        // Spaces at the end of the line stand past the stop, and at a stop on
+        // the right those before the next tab too.
+        let spaces = if kind == TabKind::Right || pieces.peek().is_none() {
             trailing_spaces(&piece)
         } else {
             0.0

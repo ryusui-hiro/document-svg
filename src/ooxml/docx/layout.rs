@@ -1699,7 +1699,9 @@ impl Layout<'_> {
             self.keep_with_next(&blocks[index..])?;
             match block {
                 Block::Paragraph(paragraph) => {
-                    if let Some(frame) = &paragraph.style.frame {
+                    // Word knows no frames in a text box.
+                    let in_box = matches!(self.region.kind, Kind::TextBox { .. });
+                    if let Some(frame) = paragraph.style.frame.as_ref().filter(|_| !in_box) {
                         let count = blocks[index..]
                             .iter()
                             .take_while(|block| {
