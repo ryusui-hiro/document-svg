@@ -255,7 +255,7 @@ fn a_shape_turned_on_its_side_covers_the_cells_of_its_anchor() {
         "{points:?}"
     );
     let transform = attribute(svg, "drawing-shape-1-1", "transform");
-    assert!(transform.starts_with("matrix(0 1 -1 0 66 "), "{transform}");
+    assert!(transform.starts_with("matrix(0 1 -1 0 66.12 "), "{transform}");
 }
 
 /// Shapes take the theme's fills, vertical text and shadows, as on a slide,
