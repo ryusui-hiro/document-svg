@@ -42,7 +42,7 @@
   <path id="pptx-slide-2-29" d="M308 236.32h38V352h-38Z" fill="#13807A" data-content-kind="vector" data-source-id="Bar Q3 FY26"/>
   <text id="pptx-slide-2-30-text-1-1" x="327" y="228.04378" text-anchor="middle" data-content-kind="text" data-source-id="Value Q3 FY26"><tspan font-size="10" font-weight="700" fill="#0B2545">48.2</tspan></text>
   <text id="pptx-slide-2-31-text-1-1" x="327" y="364.7514" text-anchor="middle" data-content-kind="text" data-source-id="Label Q3 FY26"><tspan font-size="9" fill="#5B6B7B">Q3 FY26</tspan></text>
-  <path id="pptx-slide-2-32" d="M400 184h284v192H400Z" fill="none" stroke="#D5DDE5" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="vector" data-source-id="Takeaways panel"/>
+  <path id="pptx-slide-2-32" d="M400 184h284v192H400Z" fill="none" stroke="#D5DDE5" stroke-width="0.75" stroke-linejoin="round" stroke-miterlimit="10" data-content-kind="vector" data-source-id="Takeaways panel"/>
   <text id="pptx-slide-2-33-text-1-1" x="414" y="205.66853" data-content-kind="text" data-source-id="Takeaways title"><tspan font-weight="700" fill="#1F2933">Key takeaways</tspan></text>
   <text id="pptx-slide-2-34-bullet-1-1" x="414" y="235.66853" data-content-kind="bullet" data-source-id="Takeaways"><tspan fill="#13807A">•</tspan></text>
   <text id="pptx-slide-2-34-text-1-2" x="432" y="235.66853" data-content-kind="text" data-source-id="Takeaways"><tspan fill="#1F2933">Enterprise renewals drove 64% of new ARR;</tspan></text>
