@@ -378,7 +378,14 @@ impl Glyphs {
                         None => (line(end, LineEnd::Paragraph), end),
                     };
                 }
-                let (end, next) = chance.unwrap_or((index, index));
+                // A number that fits nowhere loses its sign first.
+                let (end, next) = chance.unwrap_or_else(|| {
+                    let end = (from + 1..index)
+                        .rev()
+                        .find(|&end| self.list[end - 1].character == '-')
+                        .unwrap_or(index);
+                    (end, end)
+                });
                 return (line(end, LineEnd::Full), next);
             }
             cursor += seam + glyph.width;
