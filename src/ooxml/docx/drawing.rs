@@ -34,6 +34,7 @@ impl<R: Read + Seek> Parser<'_, R> {
     /// Reads a `w:drawing`, `w:pict` or `w:object` into the paragraph.
     /// Returns how many of its objects stand in the text.
     pub(super) fn drawing(&mut self, xml: &[u8], paragraph: &mut Paragraph) -> Result<usize> {
+        let xml = &*centred_gradients(xml);
         let (xml, boxes) = self.take_text_boxes(xml)?;
         let tree = Element::parse(&xml, self.max_events)?;
         let mut boxes = boxes;
@@ -448,6 +449,33 @@ fn with_frame(xml: &[u8], (width, height): (f64, f64), kept: bool) -> Cow<'_, [u
     );
     framed.extend_from_slice(&xml[at..]);
     Cow::Owned(framed)
+}
+
+/// Word sets a gradient that runs outwards as a circle around the middle of
+/// its shape, whatever `a:fillToRect` says.
+fn centred_gradients(xml: &[u8]) -> Cow<'_, [u8]> {
+    const START: &[u8] = b"path path=\"circle\"><a:fillToRect";
+    let find = |from: usize| {
+        xml[from..]
+            .windows(START.len())
+            .position(|window| window == START)
+            .map(|at| from + at + START.len())
+    };
+    let mut output = Vec::new();
+    let mut done = 0usize;
+    while let Some(at) = find(done) {
+        let Some(end) = xml[at..].iter().position(|byte| *byte == b'>') else {
+            break;
+        };
+        output.extend_from_slice(&xml[done..at]);
+        output.extend_from_slice(br#" l="50000" t="50000" r="50000" b="50000""#);
+        done = at + end - usize::from(end > 0 && xml[at + end - 1] == b'/');
+    }
+    if output.is_empty() {
+        return Cow::Borrowed(xml);
+    }
+    output.extend_from_slice(&xml[done..]);
+    Cow::Owned(output)
 }
 
 fn put(paragraph: &mut Paragraph, place: Place, object: Object) -> usize {

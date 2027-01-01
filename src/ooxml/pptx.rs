@@ -3480,6 +3480,72 @@ fn finalize_shape_pattern(page: &mut Page, shape: &mut Shape, id_namespace: &str
     };
 }
 
+/// A gradient whose colours run from its middle to the four sides, as
+/// rectangles in one another: one gradient from the top to the bottom, and
+/// over it, left and right of the middle, one from side to side.
+fn square_gradient(page: &mut Page, shape: &mut Shape, id_namespace: &str) {
+    let Paint::RadialGradient(gradient) = &shape.fill else {
+        return;
+    };
+    let (width, height) = (shape.width, shape.height);
+    if shape.gradient.kind != "rect" || width <= 0.0 || height <= 0.0 {
+        return;
+    }
+    let id = format!("{id_namespace}-gradient-{}", page.patterns.len() + 1);
+    let (x, y) = (gradient.cx - shape.x, gradient.cy - shape.y);
+    // Out from the middle both ways.
+    let both_ways = |middle: f64| {
+        let at = |share: f64, stop: &GradientStop| GradientStop {
+            offset: share.clamp(0.0, 1.0),
+            ..stop.clone()
+        };
+        let middle = middle.clamp(0.0, 1.0);
+        let back = gradient
+            .stops
+            .iter()
+            .rev()
+            .map(|stop| at(middle * (1.0 - stop.offset), stop));
+        let on = gradient
+            .stops
+            .iter()
+            .map(|stop| at(middle + (1.0 - middle) * stop.offset, stop));
+        back.chain(on).collect::<Vec<_>>()
+    };
+    let linear = |x2: f64, y2: f64, stops: Vec<GradientStop>| {
+        Paint::LinearGradient(Box::new(LinearGradient {
+            x1: 0.0,
+            y1: 0.0,
+            x2,
+            y2,
+            stops,
+        }))
+    };
+    let nodes = vec![
+        pattern_fill_node(
+            &id,
+            1,
+            format!("M 0 0 H {width} V {height} H 0 Z"),
+            linear(0.0, height, both_ways(y / height)),
+        ),
+        pattern_fill_node(
+            &id,
+            2,
+            format!("M 0 0 L {x} {y} L {width} 0 V {height} L {x} {y} L 0 {height} Z"),
+            linear(width, 0.0, both_ways(x / width)),
+        ),
+    ];
+    page.patterns.push(TilingPatternDefinition {
+        id: id.clone(),
+        x: shape.x,
+        y: shape.y,
+        width,
+        height,
+        transform: IDENTITY,
+        nodes,
+    });
+    shape.fill = Paint::PatternRef { id, opacity: 1.0 };
+}
+
 fn pattern_fill_node(id: &str, index: usize, d: String, fill: Paint) -> Node {
     Node::Path {
         id: format!("{id}-cell-{index}"),
@@ -4227,6 +4293,7 @@ fn append_shape_itself(
     take_group_scale(&mut shape);
     finalize_shape_gradient(&mut shape);
     finalize_shape_pattern(page, &mut shape, id_namespace);
+    square_gradient(page, &mut shape, id_namespace);
     let (center_x, center_y) = (shape.x + shape.width / 2.0, shape.y + shape.height / 2.0);
     // Text turns with the shape, but is never mirrored: PowerPoint writes it
     // upside down in a shape flipped top to bottom, and as usual in one
