@@ -514,6 +514,13 @@ struct PageCounts {
     /// The room that objects at fixed places of a page take from text before
     /// the paragraph that they hang on.
     ahead: Vec<(usize, Exclusion)>,
+    /// The objects that do so, by where they are in memory.
+    ahead_of: Vec<usize>,
+    /// Those that would push the paragraph that they hang on off their page:
+    /// both stand on the next one.
+    pushed: HashSet<usize>,
+    /// The page that each object at a fixed place is on.
+    stands: HashMap<usize, usize>,
 }
 
 /// Takes the pages of a document that is laid out to count them.
@@ -545,18 +552,45 @@ pub(super) fn render_document(
     } else {
         usize::from(document.counts_pages)
     };
-    for turn in 1..=tries {
+    let mut left = tries;
+    for _ in 0..3 * tries {
         // What cannot be laid out fails once more below, with its pages.
-        let Ok((_, found)) = render(known.clone(), &mut NoPages) else {
+        let Ok((_, mut found)) = render(known.clone(), &mut NoPages) else {
             break;
         };
+        let page_of = |counts: &PageCounts, object: usize| {
+            let at = counts.ahead_of.iter().position(|other| *other == object)?;
+            Some(counts.ahead.get(at)?.0)
+        };
+        // The first that the text before it pushes on is the one to move. It
+        // changes the pages after it.
+        let pushed = known.ahead_of.iter().copied().find(|object| {
+            let before = page_of(&known, *object);
+            !known.pushed.contains(object) && found.stands.get(object).copied() > before
+        });
         let settled = found.ahead == known.ahead;
+        found.pushed.clone_from(&known.pushed);
         known = found;
+        if let Some(pushed) = pushed {
+            known.pushed.insert(pushed);
+            let keeps = known
+                .ahead_of
+                .iter()
+                .map(|object| *object != pushed)
+                .collect::<Vec<_>>();
+            let mut keep = keeps.iter().copied();
+            known.ahead.retain(|_| keep.next().unwrap_or(true));
+            known.ahead_of.retain(|object| *object != pushed);
+            continue;
+        }
         if settled {
             break;
         }
-        if turn == tries {
+        left -= 1;
+        if left == 0 {
             known.ahead.clear();
+            known.ahead_of.clear();
+            break;
         }
     }
     render(known, sink).map(|(warnings, _)| warnings)
@@ -2572,7 +2606,20 @@ impl Layout<'_> {
                 && self.y + anchor.vertical.offset + object.height > self.body.1 + 0.05
                 && object.height <= self.body.1 - self.body.0
         };
-        if self.region.breaks && !self.at_page_top() && paragraph.floating.iter().any(aligned) {
+        let pushed = |(anchor, _): &(Anchor, Object)| {
+            !self.totals.pushed.is_empty()
+                && self
+                    .totals
+                    .pushed
+                    .contains(&(std::ptr::from_ref(&anchor.vertical) as usize))
+        };
+        if self.region.breaks
+            && !self.at_page_top()
+            && paragraph
+                .floating
+                .iter()
+                .any(|floating| aligned(floating) || pushed(floating))
+        {
             self.next_column()?;
             self.continued = false;
             before = 0.0;
@@ -3832,14 +3879,22 @@ impl Layout<'_> {
             );
             self.keeps_away(left, right);
             self.follow_outline(&anchor.outline, [x, y, size.0, size.1]);
-            self.tell_text_before(&anchor.vertical);
+            self.tell_text_before(
+                &anchor.vertical,
+                std::ptr::from_ref(&anchor.vertical) as usize,
+            );
         }
         Ok(())
     }
 
     /// Remembers the last room kept free for the text above the paragraph
     /// that the object hangs on, if that text stands in it.
-    pub(super) fn tell_text_before(&mut self, place: &Position) {
+    /// `key` is where the object is in memory: the document stays there from
+    /// one try to the next.
+    pub(super) fn tell_text_before(&mut self, place: &Position, key: usize) {
+        if self.region.kind == Kind::Body && place.is_fixed() {
+            self.counts.stands.insert(key, self.page.number);
+        }
         let Some(exclusion) = self.exclusions.last() else {
             return;
         };
@@ -3853,6 +3908,7 @@ impl Layout<'_> {
                 ..exclusion.clone()
             };
             self.counts.ahead.push((self.page.number, exclusion));
+            self.counts.ahead_of.push(key);
         }
     }
 
@@ -4784,10 +4840,13 @@ impl Layout<'_> {
                     && paragraph.runs.iter().all(|run| run.text.trim().is_empty())
             });
             if !empty || self.settings.compatibility_mode >= 15 {
-                self.tell_text_before(&Position {
-                    relative: frame.vertical.clone(),
-                    ..Position::default()
-                });
+                self.tell_text_before(
+                    &Position {
+                        relative: frame.vertical.clone(),
+                        ..Position::default()
+                    },
+                    std::ptr::from_ref(frame) as usize,
+                );
             }
             if frame.hangs_on_text() && frame.wrap == Wrap::TopAndBottom {
                 // It takes its part of a column like a line of text.

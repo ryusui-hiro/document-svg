@@ -274,7 +274,10 @@ impl Layout<'_> {
         if anchor.wrap != Wrap::TopAndBottom {
             self.keeps_away(left, right);
         }
-        self.tell_text_before(&anchor.vertical);
+        self.tell_text_before(
+            &anchor.vertical,
+            std::ptr::from_ref(&anchor.vertical) as usize,
+        );
         Ok(true)
     }
 
