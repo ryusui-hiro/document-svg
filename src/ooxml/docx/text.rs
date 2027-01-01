@@ -273,6 +273,11 @@ impl Glyphs {
         self.list.is_empty()
     }
 
+    /// Whether nothing stands behind the break that ends a line.
+    pub(super) fn ends_with(&self, line: &Line) -> bool {
+        line.range.end + 1 >= self.list.len()
+    }
+
     /// Whether there are only spaces, if anything.
     pub(super) fn is_without_text(&self) -> bool {
         self.list.iter().all(|glyph| glyph.character == ' ')

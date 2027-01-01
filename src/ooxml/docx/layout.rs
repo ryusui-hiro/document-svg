@@ -1499,7 +1499,13 @@ impl Layout<'_> {
         // do not follow one another: Word leaves the back of the sheet
         // between them blank.
         let last = isize::try_from(self.page.number).unwrap_or(0) - 1 + self.page_offset;
-        let odd = match setup.number_start {
+        // A section that starts on an odd page has an odd number there, the next
+        // one where the number that it names is even, and so for even pages.
+        let number_start = setup.number_start.map(|start| match setup.starts_odd {
+            Some(odd) if odd == start.is_multiple_of(2) => start.saturating_add(1),
+            _ => start,
+        });
+        let odd = match number_start {
             Some(start) => self
                 .settings
                 .two_sided()
@@ -1516,7 +1522,7 @@ impl Layout<'_> {
         self.upright.clear();
         self.story_references.clone_from(story_references);
         self.section_first_page = page_number;
-        if let Some(start) = setup.number_start {
+        if let Some(start) = number_start {
             self.page_offset = isize::try_from(start)
                 .unwrap_or(0)
                 .saturating_sub(isize::try_from(page_number).unwrap_or(0));
@@ -2431,7 +2437,14 @@ impl Layout<'_> {
                 .run_at(line)
                 .filter(|_| line.end != LineEnd::Paragraph)
                 .unwrap_or(&paragraph.mark);
-            let (height, ascent) = run.line_height(false);
+            let (mut height, mut ascent) = run.line_height(false);
+            if line.end == LineEnd::Page && glyphs.ends_with(line) {
+                // The mark of the paragraph stands behind the page break.
+                let mark = paragraph.mark.line_height(false);
+                if mark.0 > height {
+                    (height, ascent) = mark;
+                }
+            }
             (above, below) = (ascent, height - ascent);
             text = above;
             let tallest = object;
@@ -2921,7 +2934,13 @@ impl Layout<'_> {
                             0.0
                         };
                     let over = |foot: f64| foot + notes > self.bottom() + 0.01;
-                    let stays = !over(foot) || planned.line.is_page_break();
+                    // A page break without any text goes past the foot, though on a
+                    // page that is quite full it stands on the next one, which
+                    // stays empty.
+                    let room = self.bottom() + style.space_before.unwrap_or(0.0) - planned.top;
+                    let stays = !over(foot)
+                        || planned.line.is_page_break()
+                            && (room > 0.05 || planned.next < glyphs.len());
                     if let Some(last) = last.filter(|_| refers && over(foot.max(self.kept_until))) {
                         let left = self.bottom() - foot.max(self.kept_until);
                         let room = self.room_for_last(&references, (notes, left), &last)?;
