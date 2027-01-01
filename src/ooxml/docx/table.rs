@@ -222,13 +222,17 @@ impl Layout<'_> {
         if hangs && self.region.breaks && y + height > self.bottom() {
             // Where its first rows fit, it goes on over the pages like a table
             // in the text.
-            let wide = width > self.region.width - NARROWEST_GAP;
+            // One that stands higher than its place goes to the next page
+            // whole, and is as much higher there.
+            let higher = anchor.vertical.offset < 0.0 && height <= self.page_room();
+            let wide = !higher && width > self.region.width - NARROWEST_GAP;
             let mark = self.save_counters();
             let top = self.y + anchor.vertical.offset.max(0.0);
-            let starts = wide || {
-                let rows = self.lay_out_rows(table, widths)?;
-                top + kept_height(&rows) <= self.bottom()
-            };
+            let starts = wide
+                || !higher && {
+                    let rows = self.lay_out_rows(table, widths)?;
+                    top + kept_height(&rows) <= self.bottom()
+                };
             self.restore_counters(mark);
             if starts {
                 self.restore_counters(counters);
@@ -252,7 +256,7 @@ impl Layout<'_> {
                 return Ok(false);
             }
             self.next_column()?;
-            y = self.y + anchor.vertical.offset.max(0.0);
+            y = self.y + anchor.vertical.offset;
         }
         self.place(buffer, x, y);
         self.note_use();

@@ -204,14 +204,16 @@ fn class_of(character: char) -> Class {
     }
 }
 
-/// Whether there is a little room between two neighbours.
-fn stand_apart(before: Option<Class>, after: Class) -> bool {
+/// The room between two neighbours that are no operators.
+fn room_between(before: Option<Class>, after: Class) -> f64 {
     match (before, after) {
-        (Some(Class::Apart | Class::Named), Class::Ordinary | Class::Opening) => true,
-        (Some(Class::Ordinary | Class::Closing | Class::Apart), Class::Apart | Class::Named) => {
-            true
+        (Some(Class::Apart | Class::Named), Class::Ordinary | Class::Opening)
+        | (Some(Class::Ordinary | Class::Closing | Class::Apart), Class::Apart | Class::Named) => {
+            THIN
         }
-        _ => false,
+        (Some(Class::Apart | Class::Named), Class::Space)
+        | (Some(Class::Space), Class::Apart | Class::Named) => THIN / 2.0,
+        _ => 0.0,
     }
 }
 
@@ -240,9 +242,10 @@ fn lay_out_cell(list: &List, level: Level, before: Option<Class>) -> Equation {
         let size = level.size(level.base);
         return Equation {
             width: 0.918 * size,
-            ascent: 0.75 * size,
+            ascent: 0.66 * size,
             descent: 0.2 * size,
             room: LINE_ASCENT * size,
+            simple: true,
             ..Equation::default()
         };
     }
@@ -332,10 +335,8 @@ impl Row {
                         (_, true) => Class::Apart,
                         _ => Class::Ordinary,
                     };
-                    if stand_apart(self.before, class) {
-                        let space = self.space(THIN);
-                        self.add_space(space);
-                    }
+                    let space = self.space(room_between(self.before, class));
+                    self.add_space(space);
                     self.put(block, class);
                     self.open.simple = false;
                 }
@@ -393,10 +394,14 @@ impl Row {
                 self.open.width += std::mem::take(&mut self.open.lean);
                 if self.before.is_some() && self.before != Some(Class::Relation) {
                     self.add_space(around);
-                    self.end_piece();
+                    // An equation with a line to itself goes on in the next one
+                    // with the sign; one in the text, with what follows it.
+                    if self.level.display {
+                        self.end_piece();
+                    }
                 }
-            } else if stand_apart(self.before, class) {
-                let space = self.space(THIN);
+            } else {
+                let space = self.space(room_between(self.before, class));
                 self.add_space(space);
             }
             let (glyph, width, lean) = glyph(character, letters, look, size, self.level.depth);
@@ -438,6 +443,9 @@ impl Row {
                     self.add_space(space);
                 }
                 _ => {}
+            }
+            if matches!(class, Class::Operator | Class::Relation) && !self.level.display {
+                self.end_piece();
             }
             self.before = Some(class);
         }
@@ -1055,14 +1063,8 @@ fn scripts(
     }
     let gap = script_gap(&base);
     let closer = match &below {
-        Some(below)
-            if below
-                .reading
-                .starts_with(|first: char| first.is_ascii_digit()) =>
-        {
-            0.028
-        }
-        _ => 0.005,
+        Some(below) if below.reading.starts_with(|first: char| first == '1') => 0.02,
+        _ => 0.003,
     };
     let mut result = base;
     result.lean = 0.0;
@@ -1082,7 +1084,7 @@ fn scripts(
         end = end.max(x + script.whole_width());
         result.place(script, x, y);
     }
-    result.width = end + 0.038 * size;
+    result.width = end + 0.041 * size;
     result.simple = false;
     result.reading = reading;
     result
