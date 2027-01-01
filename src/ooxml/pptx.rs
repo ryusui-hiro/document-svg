@@ -1518,6 +1518,9 @@ struct PresentationTextStyles {
     title: Vec<PptxTextStyle>,
     body: Vec<PptxTextStyle>,
     other: Vec<PptxTextStyle>,
+    /// Whether the shapes are on an Excel sheet, where a line is as high as
+    /// its font makes it.
+    on_sheet: bool,
 }
 
 impl PresentationTextStyles {

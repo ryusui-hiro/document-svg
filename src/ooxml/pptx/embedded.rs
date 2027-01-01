@@ -164,6 +164,7 @@ pub(crate) fn draw_sheet_shape(
             font_size: 11.0,
             ..PptxTextStyle::default()
         }],
+        on_sheet: true,
         ..PresentationTextStyles::default()
     };
     let [x, y, width, height] = place;

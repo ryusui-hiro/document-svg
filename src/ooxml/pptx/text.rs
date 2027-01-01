@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::{FontMetrics, is_cjk, reach_of};
+use crate::ooxml::font_metrics::{FontMetrics, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
@@ -136,6 +136,51 @@ impl Line {
             .unwrap_or_else(|| reach_of(style.latin.as_deref().unwrap_or_default()));
         height - height / share * descent / (ascent + descent)
     }
+
+    /// How high a single-spaced line is on an Excel sheet, where the fonts
+    /// of its text say, and how far below its top the baseline is.
+    fn on_sheet(&self, style: &PptxTextStyle, theme: &Theme) -> (f64, f64) {
+        let (above, below) = self
+            .parts
+            .iter()
+            .flat_map(|(_, runs)| runs)
+            .map(|run| sheet_line(&run.run))
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .unwrap_or_else(|| {
+                sheet_line(&TextRun {
+                    font_family: style.latin.clone().unwrap_or(theme.minor_font.clone()),
+                    font_size: self.size,
+                    ..TextRun::default()
+                })
+            });
+        (above + below, above)
+    }
+}
+
+/// How far the line of a run reaches above its baseline and below it, in the
+/// fonts that its characters are set in.
+fn sheet_line(run: &TextRun) -> (f64, f64) {
+    let mut fonts = run.font_family.splitn(2, ',').map(str::trim);
+    let latin = fonts.next().unwrap_or_default();
+    let east_asian = fonts.next().unwrap_or(latin);
+    let reach = |font: &str| {
+        let (height, above) = line_of(font, run.bold, run.italic);
+        (above * run.font_size, (height - above) * run.font_size)
+    };
+    let (mut above, mut below) = (0.0_f64, 0.0_f64);
+    for (font, used) in [
+        (
+            latin,
+            run.text.is_empty() || run.text.chars().any(|c| !is_cjk(c)),
+        ),
+        (east_asian, run.text.chars().any(is_cjk)),
+    ] {
+        if used {
+            let (up, down) = reach(font);
+            (above, below) = (above.max(up), below.max(down));
+        }
+    }
+    (above, below)
 }
 
 #[derive(Clone, Debug)]
@@ -261,7 +306,18 @@ pub(super) fn lay_out_text(
             if index > 0 {
                 result.height += spacing(paragraph_spacing.before, size);
             }
-            result.height += line_height(size) + spacing(paragraph_spacing.after, size);
+            let share = if text_styles.on_sheet {
+                let run = TextRun {
+                    font_family: style.latin.clone().unwrap_or(theme.minor_font.clone()),
+                    font_size: 1.0,
+                    ..TextRun::default()
+                };
+                let (above, below) = sheet_line(&run);
+                (above + below) / PPTX_LINE_HEIGHT
+            } else {
+                1.0
+            };
+            result.height += line_height(size) * share + spacing(paragraph_spacing.after, size);
             continue;
         }
         let runs = paragraph
@@ -373,9 +429,22 @@ pub(super) fn lay_out_text(
             if line_index == 0 && index > 0 {
                 result.height += spacing(paragraph_spacing.before, line.size);
             }
-            let height = line_height(line.size);
             line.top = result.height;
-            line.baseline = line.top + line.rise(height, line_spacing, &style);
+            let height = if text_styles.on_sheet {
+                let (single, rise) = line.on_sheet(&style, theme);
+                let height = match line_spacing {
+                    Some(TextSpacing::Percent(share)) => single * share,
+                    Some(TextSpacing::Points(points)) => points,
+                    None => single,
+                };
+                // Closer and wider lines gain and lose at their top.
+                line.baseline = line.top + rise + height - single;
+                height
+            } else {
+                let height = line_height(line.size);
+                line.baseline = line.top + line.rise(height, line_spacing, &style);
+                height
+            };
             result.height += height;
         }
         let last_size = lines.last().map_or(style.font_size, |line| line.size);
