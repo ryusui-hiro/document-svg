@@ -36,7 +36,7 @@ pub(crate) fn is_fixed_ms_font(family: &str) -> bool {
 }
 
 /// How high a line of a font is on the screen and on paper.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Line {
     /// The MS fonts: as high as their size, three pixels apart.
     Ms,
@@ -121,6 +121,11 @@ fn first_name(family: &str) -> &str {
 pub(super) fn screen_line(family: &str, size: f64) -> f64 {
     let points = Line::of(family).on_screen(size, 96.0).map(|px| px * 0.75);
     points.map_or(SCREEN_LINE, |points| points / size.max(1.0))
+}
+
+/// Whether the height of a line of this font in Excel was measured.
+pub(super) fn is_line_known(family: &str) -> bool {
+    Line::of(family) != Line::Unknown
 }
 
 /// The same on paper.

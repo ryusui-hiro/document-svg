@@ -34,7 +34,8 @@ use crate::ooxml::xlsx_page::{
     parse_header_pictures, render_header_footer,
 };
 use crate::ooxml::xlsx_print::{
-    PRINTER_DOT, is_fixed_ms_font, measure, paper_line, printed_size, screen_digit, screen_line,
+    PRINTER_DOT, is_fixed_ms_font, is_line_known, measure, paper_line, printed_size, screen_digit,
+    screen_line,
 };
 use crate::ooxml::xlsx_rich::{
     CellRuns, RAISED_SIZE, RichRun, parse_rich_cells, parse_shared_rich_runs, raised_by,
@@ -91,14 +92,14 @@ fn rotation_about(angle: f64, cx: f64, cy: f64) -> [f64; 6] {
 }
 
 /// What is left between the text of a cell and its sides, in points.
-struct TextGaps {
+pub(crate) struct TextGaps {
     /// At the left, how far to the right of the middle centred text stands,
     /// and at the right.
-    across: (f64, f64, f64),
+    pub(crate) across: (f64, f64, f64),
     /// At the top, how far below the middle, and at the bottom.
-    down: Option<(f64, f64, f64)>,
+    pub(crate) down: Option<(f64, f64, f64)>,
     /// How much wider than its room a wrapped line may be.
-    slack: f64,
+    pub(crate) slack: f64,
 }
 
 impl TextGaps {
@@ -110,7 +111,7 @@ impl TextGaps {
 
     /// As measured in PDFs that Excel wrote at scales from 61% to 100%. Part
     /// of each gap is the same on paper at every scale.
-    fn on_paper(scale: f64) -> Self {
+    pub(crate) fn on_paper(scale: f64) -> Self {
         let scale = scale.max(0.01);
         Self {
             across: (1.05 + 1.3 / scale, 1.0, 1.0),
@@ -822,8 +823,8 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
             let indent = f64::from(style.indent) * 3.0 * font.size * text_advance_factor(' ');
             let width = (sheet.column_width(*column) - 6.0 - indent).max(font.size);
             line_height * wrap_cell_text(&cell.value, font.advances(None), width).len() as f64
-        } else if font.size <= normal_size {
-            // The default height has room for a line of the normal font.
+        } else if font.size <= normal_size && !is_line_known(&font.family) {
+            // The default height most likely has room for it.
             continue;
         } else {
             line_height

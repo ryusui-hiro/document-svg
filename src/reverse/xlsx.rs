@@ -25,6 +25,8 @@ use super::{
     write_common_properties,
 };
 use crate::error::Result;
+use crate::ooxml::font_metrics::reach_of;
+use crate::ooxml::xlsx::TextGaps;
 use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, screen_digit};
 
 mod page;
@@ -224,7 +226,8 @@ impl PrintSetup {
         // Centred content has equal gaps either side and more room than the
         // top margin; its true side margins are not on the page, and any
         // pair narrower than the gaps centres it in the same place.
-        let centered = (x - right_gap).abs() < 1.0 && x > y + 1.0;
+        // Excel sets it 1.4 points further left, before it is scaled.
+        let centered = (x + 2.8 * scale - right_gap).abs() < 1.0 && x > y + 1.0;
         let side = if centered { x.min(18.0) } else { x };
         Some(Self {
             paper,
@@ -676,8 +679,10 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
                 }
                 cell_box = Some((left, clip.1, box_right, clip.3));
             }
+            let scale = page.print.as_ref();
+            let scale = scale.map_or(1.0, |print| f64::from(print.scale) / 100.0);
             let (vertical, indent) = cell_box.map_or((None, 0), |cell_box| {
-                cell_placement(*node, cell_box, anchor, font.as_ref(), lines, root)
+                cell_placement(*node, cell_box, anchor, font.as_ref(), lines, root, scale)
             });
             let cell = page.cells.entry((row, column)).or_default();
             cell.style.font = font;
@@ -1003,10 +1008,9 @@ fn rectangle_of(data: &str) -> Option<(f64, f64, f64, f64)> {
 
 /// Where a cell's text sits in its cell `clip` (x0, y0, x1, y1), read back
 /// as Excel's vertical alignment and indent level. docsvg sets a block of
-/// lines 1.3 font sizes apart at the top, middle or bottom of the cell, each
-/// baseline half a line plus 0.36 font sizes below the line's top, and
-/// indents by three spaces (0.28 em each) of the sheet's normal font, which
-/// is the page's own font size, inside a 3 pt padding.
+/// lines at the top, middle or bottom of the cell with the gaps that Excel
+/// leaves at a print `scale`, and indents by three spaces (0.28 em each) of
+/// the sheet's normal font, which is the page's own font size.
 fn cell_placement(
     node: roxmltree::Node<'_, '_>,
     clip: (f64, f64, f64, f64),
@@ -1014,29 +1018,33 @@ fn cell_placement(
     font: Option<&Font>,
     lines: usize,
     root: roxmltree::Node<'_, '_>,
+    scale: f64,
 ) -> (Option<&'static str>, u32) {
     let number = |value: Option<&str>| value.and_then(|value| value.parse::<f64>().ok());
     let size = font.map_or(11.0, |font| font.size);
     let (x0, y0, x1, y1) = clip;
+    let gaps = TextGaps::on_paper(scale);
     let vertical = number(node.attribute("y")).and_then(|baseline| {
-        let line_height = size * 1.3;
-        let block = line_height * lines.max(1) as f64;
-        let top = baseline - (line_height + size * 0.72) / 2.0;
-        let height = y1 - y0;
+        let family = font.map_or("", |font| font.family.as_str());
+        let (above, below) = reach_of(family);
+        let between = size * 1.3 * (lines.max(1) - 1) as f64;
+        let (top, middle, bottom) = gaps.down.unwrap_or_default();
+        let first = y0 + above * size;
+        let spare = y1 - y0 - between - (above + below) * size;
         [
-            (None, y0 + height - block),
-            (Some("center"), y0 + (height - block) / 2.0),
-            (Some("top"), y0),
+            (None, first + spare - bottom),
+            (Some("center"), first + spare / 2.0 + middle),
+            (Some("top"), first + top),
         ]
         .into_iter()
-        .min_by(|a, b| (a.1 - top).abs().total_cmp(&(b.1 - top).abs()))
+        .min_by(|a, b| (a.1 - baseline).abs().total_cmp(&(b.1 - baseline).abs()))
         .map(|(vertical, _)| vertical)
     });
     let step = number(root.attribute("font-size")).unwrap_or(11.0) * 3.0 * 0.28;
     let indent = number(node.attribute("x")).map_or(0, |x| {
         let offset = match anchor {
-            "start" => x - x0 - 3.0,
-            "end" => x1 - 3.0 - x,
+            "start" => x - x0 - gaps.across.0,
+            "end" => x1 - gaps.across.2 - x,
             _ => 0.0,
         };
         let levels = (offset / step).round();
@@ -1837,8 +1845,8 @@ impl PrintedGrid {
     }
 
     fn rows(edges: &[f64], normal: &NormalFont) -> Self {
-        // Excel cuts a row to whole dots.
-        let cut = |dots: f64| (dots + 1e-6).floor();
+        // Excel cuts a row to whole dots, unless it is nearly one more.
+        let cut = |dots: f64| (dots + 0.1).floor();
         Self::new(edges, 0.75 * normal.printed_row, 0.75, cut)
     }
 
@@ -1849,15 +1857,13 @@ impl PrintedGrid {
         let mut placed = vec![at];
         let mut sizes = BTreeMap::new();
         for (index, edge) in edges.iter().enumerate().skip(1) {
-            let pixels = (edge - at) / printed;
+            let size = |pixels: f64| whole(pixels * printed / PRINTER_DOT) * PRINTER_DOT;
+            let mut pixels = ((edge - at) / printed).round().max(1.0);
             // The last one stays on the page.
-            let pixels = if index + 1 == edges.len() {
-                (pixels + 1e-6).floor()
-            } else {
-                pixels.round()
+            if index + 1 == edges.len() && pixels > 1.0 && at + size(pixels) > edge + 1e-6 {
+                pixels -= 1.0;
             }
-            .max(1.0);
-            at += whole(pixels * printed / PRINTER_DOT) * PRINTER_DOT;
+            at += size(pixels);
             placed.push(at);
             sizes.insert(index as u32, pixels * written);
         }

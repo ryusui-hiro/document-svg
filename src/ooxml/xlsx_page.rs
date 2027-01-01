@@ -709,6 +709,8 @@ pub(super) fn render_header_footer(
             } else {
                 page.height - margins.footer.max(EDGE) - FOOTER_GAP - total_height
             };
+            // Only text keeps a gap to the margin.
+            let gap = if is_header { HEADER_GAP } else { -FOOTER_GAP };
             for (line_index, (items, sizes, line)) in lines.into_iter().enumerate() {
                 let width = line.width;
                 let mut x = match section {
@@ -775,7 +777,7 @@ pub(super) fn render_header_footer(
                                     id,
                                     href: picture.picture.href.clone(),
                                     x,
-                                    y: top + line.height() - size.above,
+                                    y: top + line.height() - size.above - gap,
                                     width: size.width,
                                     height: size.above,
                                     transform: IDENTITY,
@@ -890,6 +892,7 @@ mod tests {
                     right: 36.0,
                     header: 18.0,
                     footer: 18.0,
+                    scale: 1.0,
                 },
             );
             let images = page

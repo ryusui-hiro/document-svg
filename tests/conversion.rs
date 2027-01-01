@@ -27560,7 +27560,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     );
     // A number aligned left on purpose stays on the left.
     let (x, _, tag) = text_origin(&svg, "4");
-    assert!((x - (5.52 + 3.0)).abs() < 0.01, "{x}");
+    assert!((x - (5.52 + 2.35)).abs() < 0.01, "{x}");
     // Start is SVG's default anchor, which the writer leaves out.
     assert!(!tag.contains("text-anchor"), "{tag}");
     // Drawing text keeps its spaces, alignment and weight; the outline is
