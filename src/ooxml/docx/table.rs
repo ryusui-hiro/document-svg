@@ -202,6 +202,9 @@ impl Layout<'_> {
         if self.reaches_out(table) && !table.framed && anchor.horizontal.align.is_none() {
             x -= table_margins(table)[1];
         }
+        if anchor.horizontal.align.is_none() {
+            x += self.line_shift(table);
+        }
         if matches!(self.region.kind, Kind::Cell { .. }) && width > self.region.width + 0.01 {
             // One that is wider than the cell starts at its edge.
             x = self.region.left - self.cell_margin;
@@ -276,6 +279,20 @@ impl Layout<'_> {
             && !matches!(self.region.kind, Kind::Cell { .. })
     }
 
+    /// From Word 2013 on, the line at the left edge of a table stands inside
+    /// of the margin: half of it moves the table to the right.
+    fn line_shift(&self, table: &Table) -> f64 {
+        if self.settings.compatibility_mode < 15 {
+            return 0.0;
+        }
+        table
+            .borders
+            .left
+            .as_ref()
+            .and_then(Option::as_ref)
+            .map_or(0.0, |line| line.extent() / 2.0)
+    }
+
     /// The height that a table needs on a page for the text above to stay
     /// with it.
     pub(super) fn table_start(&mut self, table: &Table) -> Result<f64> {
@@ -320,7 +337,7 @@ impl Layout<'_> {
             match table.alignment {
                 Some(TextAnchor::Middle) => free / 2.0,
                 Some(TextAnchor::End) => free,
-                _ => table.indent.unwrap_or(0.0) - outside,
+                _ => table.indent.unwrap_or(0.0) - outside + self.line_shift(table),
             }
         });
         let mut rows = self.lay_out_rows(table, widths)?;
