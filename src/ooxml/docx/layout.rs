@@ -208,6 +208,8 @@ pub(super) struct Buffer {
     pub(super) reach: f64,
     /// Whether it goes on over the page.
     pub(super) broken: bool,
+    /// Whether it is what went over the page.
+    pub(super) goes_on: bool,
     /// How far below the top of all the text this part of it started.
     pub(super) offset: f64,
 }
@@ -286,6 +288,7 @@ impl Buffer {
             height: first.height - start,
             reach: 0.0,
             broken: false,
+            goes_on: true,
             offset: first.offset + start,
         };
         first.broken = true;
@@ -699,6 +702,7 @@ impl Layout<'_> {
             height: self.y.max(floor),
             reach: std::mem::replace(&mut self.reach, reach),
             broken: false,
+            goes_on: false,
             offset: 0.0,
         };
         self.region = region;

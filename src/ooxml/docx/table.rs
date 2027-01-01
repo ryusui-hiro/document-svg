@@ -470,7 +470,8 @@ impl Layout<'_> {
                                 .zip(&above)
                                 .map(|(cell, text)| text.height + cell.padding())
                                 .fold(0.0, f64::max);
-                            (part.min(room), place.least_height())
+                            let least = place.least_height();
+                            (part.max(least).min(room), least)
                         };
                         let top = self.y;
                         self.draw_row(&rows, index, left, part, above, &mut carried);
@@ -940,7 +941,8 @@ impl Layout<'_> {
                 text = first.unwrap_or_default();
             }
             if !text.is_empty() {
-                self.draw_cell_text(place, text, (x0 + place.left, y), block, row.is_exact());
+                let (least, exact) = (row.least_height(), row.is_exact());
+                self.draw_cell_text(place, text, (x0 + place.left, y), (block, least), exact);
             }
         }
     }
@@ -1005,15 +1007,19 @@ impl Layout<'_> {
         place: &Place<'_>,
         text: Buffer,
         (x, y): (f64, f64),
-        height: f64,
+        (height, least): (f64, f64),
         exact: bool,
     ) {
         let [top, left, bottom, right] = place.margins;
         let flow = place.flow;
         if !flow.turned() {
-            let free = (height - top - bottom - text.height.max(text.reach)).max(0.0);
+            // Of a cell that goes over the page, the first part stands in the
+            // height that the row asks for, and the rest at the top.
+            let height_to_fill = if text.broken { least } else { height };
+            let used = top + bottom + text.height.max(text.reach);
+            let free = (height_to_fill - used).max(0.0);
             let offset = match place.cell.vertical_align {
-                _ if text.broken => 0.0,
+                _ if text.goes_on => 0.0,
                 CellAlign::Top => 0.0,
                 CellAlign::Center => free / 2.0,
                 CellAlign::Bottom => free,
