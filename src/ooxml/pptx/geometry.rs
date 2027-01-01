@@ -257,27 +257,45 @@ pub(super) fn custom_geometry_value(
     if !visiting.insert(token.to_owned()) {
         return None;
     }
-    let parts = formula.split_whitespace().collect::<Vec<_>>();
     let value =
-        evaluate_custom_geometry_formula(&parts, width, height, guides, visiting, depth + 1);
+        evaluate_custom_geometry_formula(formula, width, height, guides, visiting, depth + 1);
     visiting.remove(token);
     value
 }
 
+/// What one formula comes to, where the guides it uses are known.
+pub(super) fn guide_value(
+    formula: &str,
+    width: f64,
+    height: f64,
+    guides: &HashMap<String, String>,
+) -> Option<f64> {
+    evaluate_custom_geometry_formula(formula, width, height, guides, &mut HashSet::new(), 1)
+}
+
 fn evaluate_custom_geometry_formula(
-    parts: &[&str],
+    formula: &str,
     width: f64,
     height: f64,
     guides: &HashMap<String, String>,
     visiting: &mut HashSet<String>,
     depth: usize,
 ) -> Option<f64> {
+    let parts = formula.split_whitespace().collect::<Vec<_>>();
     let value = |index: usize, visiting: &mut HashSet<String>| {
         custom_geometry_value(parts.get(index)?, width, height, guides, visiting, depth)
     };
     match *parts.first()? {
         "val" => value(1, visiting),
-        "*/" => Some(value(1, visiting)? * value(2, visiting)? / value(3, visiting)?),
+        "*/" => {
+            let divisor = value(3, visiting)?;
+            let product = value(1, visiting)? * value(2, visiting)?;
+            Some(if divisor == 0.0 {
+                0.0
+            } else {
+                product / divisor
+            })
+        }
         "+-" => Some(value(1, visiting)? + value(2, visiting)? - value(3, visiting)?),
         "+/" => Some((value(1, visiting)? + value(2, visiting)?) / value(3, visiting)?),
         "?:" => Some(if value(1, visiting)? > 0.0 {
@@ -292,7 +310,14 @@ fn evaluate_custom_geometry_formula(
         "pin" => {
             let minimum = value(1, visiting)?;
             let maximum = value(3, visiting)?;
-            Some(value(2, visiting)?.clamp(minimum.min(maximum), minimum.max(maximum)))
+            let value = value(2, visiting)?;
+            Some(if value < minimum {
+                minimum
+            } else if value > maximum {
+                maximum
+            } else {
+                value
+            })
         }
         "mod" => Some(
             (value(1, visiting)?.powi(2)
@@ -317,9 +342,7 @@ fn evaluate_custom_geometry_formula(
 }
 
 pub(super) fn preset_path(shape: &Shape) -> (String, bool) {
-    if let Some(path) = defined_preset_path(shape) {
-        return (path, true);
-    }
+    // The simplest are written with the fewest commands.
     let x = shape.x;
     let y = shape.y;
     let width = shape.width;
@@ -373,15 +396,6 @@ pub(super) fn preset_path(shape: &Shape) -> (String, bool) {
                 fmt(y)
             )
         }
-        "round1Rect" => selective_round_rect_path(x, y, width, height, [true, false, false, false]),
-        "round2SameRect" => {
-            selective_round_rect_path(x, y, width, height, [true, true, false, false])
-        }
-        "round2DiagRect" => {
-            selective_round_rect_path(x, y, width, height, [true, false, true, false])
-        }
-        "snip2SameRect" => snip_two_same_rect_path(shape),
-        "corner" => corner_path(shape),
         "line" | "straightConnector1" => format!(
             "M {} {} L {} {}",
             fmt(x),
@@ -389,656 +403,14 @@ pub(super) fn preset_path(shape: &Shape) -> (String, bool) {
             fmt(x + width),
             fmt(y + height)
         ),
-        "arc" => arc_preset_path(shape),
-        "rtTriangle" => polygon_path(&[(x, y), (x + width, y + height), (x, y + height)]),
-        "diamond" => polygon_path(&[
-            (x + width / 2.0, y),
-            (x + width, y + height / 2.0),
-            (x + width / 2.0, y + height),
-            (x, y + height / 2.0),
-        ]),
-        "flowChartDecision" => polygon_path(&[
-            (x + width / 2.0, y),
-            (x + width, y + height / 2.0),
-            (x + width / 2.0, y + height),
-            (x, y + height / 2.0),
-        ]),
-        "flowChartManualInput" => {
-            let skew = (width * 0.22).min(height * 0.48);
-            polygon_path(&[
-                (x + skew, y),
-                (x + width, y),
-                (x + width, y + height),
-                (x, y + height),
-            ])
+        _ => {
+            return defined_preset_path(shape).map_or_else(
+                || (rectangle_path(x, y, width, height), false),
+                |path| (path, true),
+            );
         }
-        "flowChartExtract" => polygon_path(&[
-            (x + width / 2.0, y),
-            (x + width, y + height),
-            (x, y + height),
-        ]),
-        "flowChartCollate" => format!(
-            "M {} {} H {} L {} {} H {} Z",
-            fmt(x),
-            fmt(y),
-            fmt(x + width),
-            fmt(x),
-            fmt(y + height),
-            fmt(x + width)
-        ),
-        "flowChartDelay" => flow_chart_delay_path(shape),
-        "moon" => moon_path(shape),
-        "pentagon" => regular_polygon_path(x, y, width, height, 5, -90.0),
-        "octagon" => regular_polygon_path(x, y, width, height, 8, 22.5),
-        "curvedRightArrow" | "curvedLeftArrow" | "curvedUpArrow" | "curvedDownArrow" => {
-            curved_arrow_path(shape)
-        }
-        "circularArrow" => circular_arrow_path(shape),
-        "actionButtonForwardNext" => action_button_forward_path(shape),
-        "irregularSeal1" => irregular_seal_path(shape, false),
-        "irregularSeal2" => irregular_seal_path(shape, true),
-        "star5" => star_path(shape, 5, 19_098.0, 1.051_46, 1.105_57),
-        "star6" => star_path(shape, 6, 28_868.0, 1.154_7, 1.0),
-        "star7" => star_path(shape, 7, 34_601.0, 1.025_72, 1.052_1),
-        "star8" => star_path(shape, 8, 37_500.0, 1.0, 1.0),
-        "star10" => star_path(shape, 10, 42_533.0, 1.051_46, 1.0),
-        "star12" => star_path(shape, 12, 37_500.0, 1.0, 1.0),
-        "star16" => star_path(shape, 16, 37_500.0, 1.0, 1.0),
-        "star24" => star_path(shape, 24, 37_500.0, 1.0, 1.0),
-        "star32" => star_path(shape, 32, 37_500.0, 1.0, 1.0),
-        "wedgeRectCallout" => wedge_rect_callout_path(shape),
-        "wedgeRoundRectCallout" => wedge_round_rect_callout_path(shape),
-        "wedgeEllipseCallout" => wedge_ellipse_callout_path(shape),
-        _ => return (rectangle_path(x, y, width, height), false),
     };
     (result, true)
-}
-
-fn arc_preset_path(shape: &Shape) -> String {
-    let start_degrees = shape
-        .preset_adjustments
-        .get("adj1")
-        .copied()
-        .unwrap_or(16_200_000.0)
-        / 60_000.0;
-    let end_degrees = shape.preset_adjustments.get("adj2").copied().unwrap_or(0.0) / 60_000.0;
-    let sweep = (end_degrees - start_degrees).rem_euclid(360.0);
-    let start = start_degrees.to_radians();
-    let end = end_degrees.to_radians();
-    let radius_x = shape.width / 2.0;
-    let radius_y = shape.height / 2.0;
-    let center_x = shape.x + radius_x;
-    let center_y = shape.y + radius_y;
-    format!(
-        "M {} {} A {} {} 0 {} 1 {} {}",
-        fmt(center_x + radius_x * start.cos()),
-        fmt(center_y + radius_y * start.sin()),
-        fmt(radius_x),
-        fmt(radius_y),
-        usize::from(sweep > 180.0),
-        fmt(center_x + radius_x * end.cos()),
-        fmt(center_y + radius_y * end.sin())
-    )
-}
-
-fn flow_chart_delay_path(shape: &Shape) -> String {
-    let radius_x = shape.width * 0.48;
-    format!(
-        "M {} {} H {} A {} {} 0 0 1 {} {} H {} Z",
-        fmt(shape.x),
-        fmt(shape.y),
-        fmt(shape.x + shape.width - radius_x),
-        fmt(radius_x),
-        fmt(shape.height / 2.0),
-        fmt(shape.x + shape.width - radius_x),
-        fmt(shape.y + shape.height),
-        fmt(shape.x)
-    )
-}
-
-fn moon_path(shape: &Shape) -> String {
-    let adjustment = shape
-        .preset_adjustments
-        .get("adj")
-        .copied()
-        .unwrap_or(37_500.0)
-        .clamp(0.0, 100_000.0);
-    let start_x = shape.x + shape.width * 0.58;
-    let inner_radius_x = shape.width * (0.50 + adjustment / 200_000.0).clamp(0.5, 0.9);
-    format!(
-        "M {} {} A {} {} 0 1 0 {} {} A {} {} 0 0 1 {} {} Z",
-        fmt(start_x),
-        fmt(shape.y),
-        fmt(shape.width / 2.0),
-        fmt(shape.height / 2.0),
-        fmt(start_x),
-        fmt(shape.y + shape.height),
-        fmt(inner_radius_x),
-        fmt(shape.height * 0.53),
-        fmt(start_x),
-        fmt(shape.y)
-    )
-}
-
-fn snip_two_same_rect_path(shape: &Shape) -> String {
-    let short_side = shape.width.min(shape.height);
-    let left = short_side
-        * shape
-            .preset_adjustments
-            .get("adj1")
-            .copied()
-            .unwrap_or(18_000.0)
-            .clamp(0.0, 50_000.0)
-        / 100_000.0;
-    let right = short_side
-        * shape
-            .preset_adjustments
-            .get("adj2")
-            .copied()
-            .unwrap_or(18_000.0)
-            .clamp(0.0, 50_000.0)
-        / 100_000.0;
-    polygon_path(&[
-        (shape.x + left, shape.y),
-        (shape.x + shape.width - right, shape.y),
-        (shape.x + shape.width, shape.y + right),
-        (shape.x + shape.width, shape.y + shape.height),
-        (shape.x, shape.y + shape.height),
-        (shape.x, shape.y + left),
-    ])
-}
-
-fn corner_path(shape: &Shape) -> String {
-    let arm_x = shape.width
-        * shape
-            .preset_adjustments
-            .get("adj1")
-            .copied()
-            .unwrap_or(28_000.0)
-            .clamp(0.0, 100_000.0)
-        / 100_000.0;
-    let arm_y = shape.height
-        * shape
-            .preset_adjustments
-            .get("adj2")
-            .copied()
-            .unwrap_or(28_000.0)
-            .clamp(0.0, 100_000.0)
-        / 100_000.0;
-    polygon_path(&[
-        (shape.x, shape.y),
-        (shape.x + arm_x, shape.y),
-        (shape.x + arm_x, shape.y + shape.height - arm_y),
-        (shape.x + shape.width, shape.y + shape.height - arm_y),
-        (shape.x + shape.width, shape.y + shape.height),
-        (shape.x, shape.y + shape.height),
-    ])
-}
-
-/// A ribbon that bends round to an arrow head. ECMA-376 defines the arrow to
-/// the right, on two ellipses one ribbon's width apart; the others are that
-/// one mirrored or turned. The handles give the ribbon's width, the width of
-/// the head and its length.
-fn curved_arrow_path(shape: &Shape) -> String {
-    let upright = matches!(
-        shape.preset.as_str(),
-        "curvedRightArrow" | "curvedLeftArrow"
-    );
-    let (width, height) = if upright {
-        (shape.width, shape.height)
-    } else {
-        (shape.height, shape.width)
-    };
-    let side = width.min(height);
-    if side <= 0.0 {
-        return rectangle_path(shape.x, shape.y, shape.width, shape.height);
-    }
-    let handle = |name: &str, default: f64| {
-        side * shape
-            .preset_adjustments
-            .get(name)
-            .copied()
-            .unwrap_or(default)
-            .max(0.0)
-            / 100_000.0
-    };
-    let head_width = handle("adj2", 50_000.0).min(height / 2.0);
-    let band = handle("adj1", 25_000.0).min(head_width);
-    let radius = height / 2.0 - (band + head_width) / 4.0;
-    // Where the two ellipses cross, from the right edge.
-    let cross = (4.0 * radius * radius - band * band).max(0.0).sqrt() * width / (2.0 * radius);
-    let head = handle("adj3", 25_000.0).min(cross);
-    let drop = (width * width - head * head).max(0.0).sqrt() * radius / width;
-    let spread = (head_width - band) / 2.0;
-    let on = |center: f64, angle: f64| (width + width * angle.cos(), center + radius * angle.sin());
-    let arc = |center: f64, from: f64, to: f64| {
-        (0..=24).map(move |step| on(center, from + (to - from) * f64::from(step) / 24.0))
-    };
-    let end = (drop / radius).atan2(-head / width);
-    let mut front = arc(radius, PI, end).collect::<Vec<_>>();
-    front.extend([
-        (width - head, radius + drop - spread),
-        (width, height - head_width / 2.0),
-        (width - head, radius + drop + band + spread),
-    ]);
-    front.extend(arc(radius + band, end, PI));
-    let tilt = (band / (2.0 * radius)).asin();
-    let mut back = arc(radius + band, 1.5 * PI, PI + tilt).collect::<Vec<_>>();
-    back.extend(arc(radius, PI - tilt, 1.5 * PI));
-    let place = |points: Vec<(f64, f64)>| {
-        polygon_path(
-            &points
-                .into_iter()
-                .map(|(x, y)| match shape.preset.as_str() {
-                    "curvedLeftArrow" => (shape.x + width - x, shape.y + y),
-                    "curvedDownArrow" => (shape.x + y, shape.y + x),
-                    "curvedUpArrow" => (shape.x + y, shape.y + width - x),
-                    _ => (shape.x + x, shape.y + y),
-                })
-                .collect::<Vec<_>>(),
-        )
-    };
-    format!("{} {}", place(back), place(front))
-}
-
-/// An arc that ends in an arrow head. The handles give, in order, the
-/// thickness of the arc, the angle the head takes, the angles where the arrow
-/// ends and starts, and half the width of the head.
-fn circular_arrow_path(shape: &Shape) -> String {
-    let side = shape.width.min(shape.height);
-    let handle = |name: &str, default: f64| {
-        shape
-            .preset_adjustments
-            .get(name)
-            .copied()
-            .unwrap_or(default)
-    };
-    let half_head = side * handle("adj5", 12_500.0).clamp(0.0, 25_000.0) / 100_000.0;
-    let half_arc = (side * handle("adj1", 12_500.0).max(0.0) / 200_000.0).min(half_head);
-    let degrees = |name, default| handle(name, default).clamp(0.0, 21_599_999.0) / 60_000.0;
-    let end = degrees("adj3", 20_457_681.0);
-    let start = degrees("adj4", 10_800_000.0);
-    let sweep = (end - start).rem_euclid(360.0);
-    let head = (handle("adj2", 1_142_319.0) / 60_000.0).clamp(0.0, sweep);
-    let point = |angle: f64, offset: f64| {
-        let radius_x = (shape.width / 2.0 - half_head + offset).max(0.0);
-        let radius_y = (shape.height / 2.0 - half_head + offset).max(0.0);
-        let angle = angle.to_radians();
-        (
-            shape.x + shape.width / 2.0 + radius_x * angle.cos(),
-            shape.y + shape.height / 2.0 + radius_y * angle.sin(),
-        )
-    };
-    let shaft = sweep - head;
-    let steps = (shaft / 6.0).ceil().max(1.0) as usize;
-    let along = |offset: f64| {
-        (0..=steps).map(move |step| (start + shaft * step as f64 / steps as f64, offset))
-    };
-    let mut outline = along(half_arc).collect::<Vec<_>>();
-    outline.extend([
-        (start + shaft, half_head),
-        (end, 0.0),
-        (start + shaft, -half_head),
-    ]);
-    outline.extend(along(-half_arc).rev());
-    polygon_path(
-        &outline
-            .into_iter()
-            .map(|(angle, offset)| point(angle, offset))
-            .collect::<Vec<_>>(),
-    )
-}
-
-fn irregular_seal_path(shape: &Shape, alternate: bool) -> String {
-    let center_x = shape.x + shape.width / 2.0;
-    let center_y = shape.y + shape.height / 2.0;
-    let mut points = Vec::with_capacity(24);
-    for index in 0..24 {
-        let angle = -PI / 2.0 + index as f64 * 2.0 * PI / 24.0;
-        let radius = if alternate {
-            [1.0, 0.73, 0.92, 0.81][index % 4]
-        } else {
-            [1.0, 0.82, 0.95, 0.76][index % 4]
-        };
-        points.push((
-            center_x + shape.width / 2.0 * radius * angle.cos(),
-            center_y + shape.height / 2.0 * radius * angle.sin(),
-        ));
-    }
-    polygon_path(&points)
-}
-
-fn action_button_forward_path(shape: &Shape) -> String {
-    let radius = shape.width.min(shape.height) * 0.14;
-    format!(
-        "M {} {} H {} Q {} {} {} {} V {} Q {} {} {} {} H {} Q {} {} {} {} V {} Q {} {} {} {} Z M {} {} L {} {} L {} {} Z",
-        fmt(shape.x + radius),
-        fmt(shape.y),
-        fmt(shape.x + shape.width - radius),
-        fmt(shape.x + shape.width),
-        fmt(shape.y),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + radius),
-        fmt(shape.y + shape.height - radius),
-        fmt(shape.x + shape.width),
-        fmt(shape.y + shape.height),
-        fmt(shape.x + shape.width - radius),
-        fmt(shape.y + shape.height),
-        fmt(shape.x + radius),
-        fmt(shape.x),
-        fmt(shape.y + shape.height),
-        fmt(shape.x),
-        fmt(shape.y + shape.height - radius),
-        fmt(shape.y + radius),
-        fmt(shape.x),
-        fmt(shape.y),
-        fmt(shape.x + radius),
-        fmt(shape.y),
-        fmt(shape.x + shape.width * 0.32),
-        fmt(shape.y + shape.height * 0.22),
-        fmt(shape.x + shape.width * 0.72),
-        fmt(shape.y + shape.height / 2.0),
-        fmt(shape.x + shape.width * 0.32),
-        fmt(shape.y + shape.height * 0.78)
-    )
-}
-
-fn wedge_round_rect_callout_path(shape: &Shape) -> String {
-    let tip_x = shape.x
-        + shape.width / 2.0
-        + shape.width
-            * shape
-                .preset_adjustments
-                .get("adj1")
-                .copied()
-                .unwrap_or(-20_833.0)
-            / 100_000.0;
-    let tip_y = shape.y
-        + shape.height / 2.0
-        + shape.height
-            * shape
-                .preset_adjustments
-                .get("adj2")
-                .copied()
-                .unwrap_or(62_500.0)
-            / 100_000.0;
-    let radius = (shape.width.min(shape.height)
-        * shape
-            .preset_adjustments
-            .get("adj3")
-            .copied()
-            .unwrap_or(16_667.0)
-        / 100_000.0)
-        .clamp(0.0, shape.width.min(shape.height) / 2.0);
-    let dx = (tip_x - (shape.x + shape.width / 2.0)) / shape.width.max(1e-12);
-    let dy = (tip_y - (shape.y + shape.height / 2.0)) / shape.height.max(1e-12);
-    let right = shape.x + shape.width;
-    let bottom = shape.y + shape.height;
-    if dx.abs() > dy.abs() && dx < 0.0 {
-        let center = tip_y.clamp(shape.y + radius, bottom - radius);
-        let half = (shape.height * 0.1).min((center - shape.y).min(bottom - center));
-        format!(
-            "M {} {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} V {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} V {} L {} {} L {} {} Z",
-            fmt(shape.x),
-            fmt(shape.y + radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(shape.x + radius),
-            fmt(shape.y),
-            fmt(right - radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(right),
-            fmt(shape.y + radius),
-            fmt(bottom - radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(right - radius),
-            fmt(bottom),
-            fmt(shape.x + radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(shape.x),
-            fmt(bottom - radius),
-            fmt(center + half),
-            fmt(tip_x),
-            fmt(tip_y),
-            fmt(shape.x),
-            fmt(center - half)
-        )
-    } else if dx.abs() > dy.abs() {
-        let center = tip_y.clamp(shape.y + radius, bottom - radius);
-        let half = (shape.height * 0.1).min((center - shape.y).min(bottom - center));
-        format!(
-            "M {} {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} V {} L {} {} L {} {} V {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} Z",
-            fmt(shape.x),
-            fmt(shape.y + radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(shape.x + radius),
-            fmt(shape.y),
-            fmt(right - radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(right),
-            fmt(shape.y + radius),
-            fmt(center - half),
-            fmt(tip_x),
-            fmt(tip_y),
-            fmt(right),
-            fmt(center + half),
-            fmt(bottom - radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(right - radius),
-            fmt(bottom),
-            fmt(shape.x + radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(shape.x),
-            fmt(bottom - radius)
-        )
-    } else if dy < 0.0 {
-        let center = tip_x.clamp(shape.x + radius, right - radius);
-        let half = (shape.width * 0.1).min((center - shape.x).min(right - center));
-        format!(
-            "M {} {} A {} {} 0 0 1 {} {} H {} L {} {} L {} {} H {} A {} {} 0 0 1 {} {} V {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} Z",
-            fmt(shape.x),
-            fmt(shape.y + radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(shape.x + radius),
-            fmt(shape.y),
-            fmt(center - half),
-            fmt(tip_x),
-            fmt(tip_y),
-            fmt(center + half),
-            fmt(shape.y),
-            fmt(right - radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(right),
-            fmt(shape.y + radius),
-            fmt(bottom - radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(right - radius),
-            fmt(bottom),
-            fmt(shape.x + radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(shape.x),
-            fmt(bottom - radius)
-        )
-    } else {
-        let center = tip_x.clamp(shape.x + radius, right - radius);
-        let half = (shape.width * 0.1).min((center - shape.x).min(right - center));
-        format!(
-            "M {} {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} V {} A {} {} 0 0 1 {} {} H {} L {} {} L {} {} H {} A {} {} 0 0 1 {} {} Z",
-            fmt(shape.x),
-            fmt(shape.y + radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(shape.x + radius),
-            fmt(shape.y),
-            fmt(right - radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(right),
-            fmt(shape.y + radius),
-            fmt(bottom - radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(right - radius),
-            fmt(bottom),
-            fmt(center + half),
-            fmt(tip_x),
-            fmt(tip_y),
-            fmt(center - half),
-            fmt(bottom),
-            fmt(shape.x + radius),
-            fmt(radius),
-            fmt(radius),
-            fmt(shape.x),
-            fmt(bottom - radius)
-        )
-    }
-}
-
-fn wedge_ellipse_callout_path(shape: &Shape) -> String {
-    let dx = shape.width
-        * shape
-            .preset_adjustments
-            .get("adj1")
-            .copied()
-            .unwrap_or(-20_833.0)
-        / 100_000.0;
-    let dy = shape.height
-        * shape
-            .preset_adjustments
-            .get("adj2")
-            .copied()
-            .unwrap_or(62_500.0)
-        / 100_000.0;
-    let center_x = shape.x + shape.width / 2.0;
-    let center_y = shape.y + shape.height / 2.0;
-    let angle = (dy * shape.width).atan2(dx * shape.height);
-    let half = 11.0_f64.to_radians();
-    let radius_x = shape.width / 2.0;
-    let radius_y = shape.height / 2.0;
-    let start = angle + half;
-    let end = angle - half;
-    format!(
-        "M {} {} L {} {} A {} {} 0 1 1 {} {} Z",
-        fmt(center_x + dx),
-        fmt(center_y + dy),
-        fmt(center_x + radius_x * start.cos()),
-        fmt(center_y + radius_y * start.sin()),
-        fmt(radius_x),
-        fmt(radius_y),
-        fmt(center_x + radius_x * end.cos()),
-        fmt(center_y + radius_y * end.sin())
-    )
-}
-
-fn wedge_rect_callout_path(shape: &Shape) -> String {
-    let width = shape.width;
-    let height = shape.height;
-    let adjustment_x = shape
-        .preset_adjustments
-        .get("adj1")
-        .copied()
-        .unwrap_or(-20_833.0);
-    let adjustment_y = shape
-        .preset_adjustments
-        .get("adj2")
-        .copied()
-        .unwrap_or(62_500.0);
-    let dx_position = width * adjustment_x / 100_000.0;
-    let dy_position = height * adjustment_y / 100_000.0;
-    let x_position = width / 2.0 + dx_position;
-    let y_position = height / 2.0 + dy_position;
-    let diagonal_x = dx_position * height / width.max(1e-12);
-    let distance_difference = dy_position.abs() - diagonal_x.abs();
-    let x_group_1 = if dx_position > 0.0 { 7.0 } else { 2.0 };
-    let x_group_2 = if dx_position > 0.0 { 10.0 } else { 5.0 };
-    let x1 = width * x_group_1 / 12.0;
-    let x2 = width * x_group_2 / 12.0;
-    let y_group_1 = if dy_position > 0.0 { 7.0 } else { 2.0 };
-    let y_group_2 = if dy_position > 0.0 { 10.0 } else { 5.0 };
-    let y1 = height * y_group_1 / 12.0;
-    let y2 = height * y_group_2 / 12.0;
-    let left_tip_x = if dx_position > 0.0 { 0.0 } else { x_position };
-    let left_x = if distance_difference > 0.0 {
-        0.0
-    } else {
-        left_tip_x
-    };
-    let top_tip_x = if dy_position > 0.0 { x1 } else { x_position };
-    let top_x = if distance_difference > 0.0 {
-        top_tip_x
-    } else {
-        x1
-    };
-    let right_tip_x = if dx_position > 0.0 { x_position } else { width };
-    let right_x = if distance_difference > 0.0 {
-        width
-    } else {
-        right_tip_x
-    };
-    let bottom_tip_x = if dy_position > 0.0 { x_position } else { x1 };
-    let bottom_x = if distance_difference > 0.0 {
-        bottom_tip_x
-    } else {
-        x1
-    };
-    let left_tip_y = if dx_position > 0.0 { y1 } else { y_position };
-    let left_y = if distance_difference > 0.0 {
-        y1
-    } else {
-        left_tip_y
-    };
-    let top_tip_y = if dy_position > 0.0 { 0.0 } else { y_position };
-    let top_y = if distance_difference > 0.0 {
-        top_tip_y
-    } else {
-        0.0
-    };
-    let right_tip_y = if dx_position > 0.0 { y_position } else { y1 };
-    let right_y = if distance_difference > 0.0 {
-        y1
-    } else {
-        right_tip_y
-    };
-    let bottom_tip_y = if dy_position > 0.0 {
-        y_position
-    } else {
-        height
-    };
-    let bottom_y = if distance_difference > 0.0 {
-        bottom_tip_y
-    } else {
-        height
-    };
-    let point = |x: f64, y: f64| (shape.x + x, shape.y + y);
-    polygon_path(&[
-        point(0.0, 0.0),
-        point(x1, 0.0),
-        point(top_x, top_y),
-        point(x2, 0.0),
-        point(width, 0.0),
-        point(width, y1),
-        point(right_x, right_y),
-        point(width, y2),
-        point(width, height),
-        point(x2, height),
-        point(bottom_x, bottom_y),
-        point(x1, height),
-        point(0.0, height),
-        point(0.0, y2),
-        point(left_x, left_y),
-        point(0.0, y1),
-    ])
 }
 
 pub(super) fn rectangle_path(x: f64, y: f64, width: f64, height: f64) -> String {
@@ -1050,150 +422,4 @@ pub(super) fn rectangle_path(x: f64, y: f64, width: f64, height: f64) -> String 
         fmt(y + height),
         fmt(x)
     )
-}
-
-fn selective_round_rect_path(
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    rounded: [bool; 4],
-) -> String {
-    let radius = width.min(height) * 0.1;
-    let [top_left, top_right, bottom_right, bottom_left] = rounded;
-    format!(
-        "M {} {} H {} {} V {} {} H {} {} V {} {} Z",
-        fmt(if top_left { x + radius } else { x }),
-        fmt(y),
-        fmt(if top_right {
-            x + width - radius
-        } else {
-            x + width
-        }),
-        if top_right {
-            format!(
-                "A {} {} 0 0 1 {} {}",
-                fmt(radius),
-                fmt(radius),
-                fmt(x + width),
-                fmt(y + radius)
-            )
-        } else {
-            String::new()
-        },
-        fmt(if bottom_right {
-            y + height - radius
-        } else {
-            y + height
-        }),
-        if bottom_right {
-            format!(
-                "A {} {} 0 0 1 {} {}",
-                fmt(radius),
-                fmt(radius),
-                fmt(x + width - radius),
-                fmt(y + height)
-            )
-        } else {
-            String::new()
-        },
-        fmt(if bottom_left { x + radius } else { x }),
-        if bottom_left {
-            format!(
-                "A {} {} 0 0 1 {} {}",
-                fmt(radius),
-                fmt(radius),
-                fmt(x),
-                fmt(y + height - radius)
-            )
-        } else {
-            String::new()
-        },
-        fmt(if top_left { y + radius } else { y }),
-        if top_left {
-            format!(
-                "A {} {} 0 0 1 {} {}",
-                fmt(radius),
-                fmt(radius),
-                fmt(x + radius),
-                fmt(y)
-            )
-        } else {
-            String::new()
-        },
-    )
-}
-
-fn polygon_path(points: &[(f64, f64)]) -> String {
-    let Some((first, rest)) = points.split_first() else {
-        return String::new();
-    };
-    let mut path = format!("M {} {}", fmt(first.0), fmt(first.1));
-    for point in rest {
-        path.push_str(&format!(" L {} {}", fmt(point.0), fmt(point.1)));
-    }
-    path.push_str(" Z");
-    path
-}
-
-fn regular_polygon_path(
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    sides: usize,
-    angle_degrees: f64,
-) -> String {
-    let center_x = x + width / 2.0;
-    let center_y = y + height / 2.0;
-    let points = (0..sides)
-        .map(|index| {
-            let angle = (angle_degrees + index as f64 * 360.0 / sides as f64) * PI / 180.0;
-            (
-                center_x + angle.cos() * width / 2.0,
-                center_y + angle.sin() * height / 2.0,
-            )
-        })
-        .collect::<Vec<_>>();
-    polygon_path(&points)
-}
-
-/// A star on an ellipse `stretch_x` and `stretch_y` times the size of the
-/// shape, so that its points reach the sides of it. `adj` gives the inner
-/// corners their distance from the middle.
-fn star_path(
-    shape: &Shape,
-    points: u32,
-    default_adjustment: f64,
-    stretch_x: f64,
-    stretch_y: f64,
-) -> String {
-    let inner = shape
-        .preset_adjustments
-        .get("adj")
-        .copied()
-        .unwrap_or(default_adjustment)
-        .clamp(0.0, 50_000.0)
-        / 50_000.0;
-    let radius_x = shape.width / 2.0 * stretch_x;
-    let radius_y = shape.height / 2.0 * stretch_y;
-    let center_x = shape.x + shape.width / 2.0;
-    // An odd star stands on two points, not on the ellipse.
-    let center_y = shape.y
-        + if points.is_multiple_of(2) {
-            shape.height / 2.0
-        } else {
-            radius_y
-        };
-    let vertices = (0..points * 2)
-        .map(|index| {
-            let radius = if index % 2 == 0 { 1.0 } else { inner };
-            let angle = (f64::from(index) / f64::from(points) - 0.5) * PI;
-            (
-                center_x + angle.cos() * radius_x * radius,
-                center_y + angle.sin() * radius_y * radius,
-            )
-        })
-        .collect::<Vec<_>>();
-    polygon_path(&vertices)
 }

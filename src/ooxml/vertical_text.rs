@@ -4,6 +4,7 @@
 //! `eaVert` and Word's `tbRl` text direction both draw text this way.
 
 use crate::ir::{Matrix, Node, TextAnchor, TextRun, compose};
+use crate::ooxml::font_metrics::{FontMetrics, plain_name};
 use crate::ooxml::text_advance_factor;
 
 /// A quarter turn anticlockwise about (`center_x`, `center_y`), which stands a
@@ -114,7 +115,19 @@ fn has_group(runs: &[TextRun]) -> bool {
 /// about its own centre. Latin letters and digits stay turned with the line,
 /// as PowerPoint draws them.
 pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
-    split_line(line, true)
+    split_line(line, true, |_| ABOVE_BASELINE)
+}
+
+/// The same for a line of a shape, with the characters where PowerPoint has
+/// them across the line.
+pub(crate) fn stand_upright_in_shape(line: Node) -> Vec<Node> {
+    split_line(line, true, |run| {
+        let name = run.font_family.split(',').next().unwrap_or_default();
+        match plain_name(name).as_str() {
+            "meiryo" | "メイリオ" => (0.0, 0.567),
+            _ => (0.36, ABOVE_BASELINE.1),
+        }
+    })
 }
 
 /// Takes the marks of horizontal-in-vertical runs out of a line that is
@@ -122,10 +135,14 @@ pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
 /// it in horizontal text.
 pub(crate) fn settle_horizontal_in_vertical(line: Node) -> Vec<Node> {
     match &line {
-        Node::Text { runs, .. } if has_group(runs) => split_line(line, false),
+        Node::Text { runs, .. } if has_group(runs) => split_line(line, false, |_| ABOVE_BASELINE),
         _ => vec![line],
     }
 }
+
+/// How far the middle of an upright character is above the baseline of its
+/// line, and above its own, as shares of the font size.
+const ABOVE_BASELINE: (f64, f64) = (0.38, 0.38);
 
 /// The room that each piece of a run takes along the line: up to the next
 /// character where the layout gave every character its place.
@@ -136,11 +153,16 @@ fn advances(run: &TextRun, pieces: Vec<Piece>) -> Vec<(Piece, f64)> {
         && pieces
             .iter()
             .all(|piece| matches!(piece, Piece::Character(_)));
+    let metrics = FontMetrics::of(&run.font_family).bold(run.bold);
     pieces
         .into_iter()
         .enumerate()
         .map(|(index, piece)| {
             let natural = match &piece {
+                // Brackets and letters lie on their side, as wide as they are.
+                Piece::Character(character) if !stands_upright_in_vertical_text(*character) => {
+                    run.font_size * metrics.advance(*character)
+                }
                 Piece::Character(character) => run.font_size * text_advance_factor(*character),
                 Piece::Group(_) => run.font_size,
             };
@@ -157,7 +179,11 @@ fn advances(run: &TextRun, pieces: Vec<Piece>) -> Vec<(Piece, f64)> {
 /// the line is turned back a quarter about its own centre: kana, kanji and
 /// full-width forms when `stand_east_asian` is set, and every run set
 /// horizontally in vertical text (縦中横), which takes one em of the line.
-fn split_line(line: Node, stand_east_asian: bool) -> Vec<Node> {
+fn split_line(
+    line: Node,
+    stand_east_asian: bool,
+    above_baseline: fn(&TextRun) -> (f64, f64),
+) -> Vec<Node> {
     let Node::Text {
         id,
         x,
@@ -235,7 +261,7 @@ fn split_line(line: Node, stand_east_asian: bool) -> Vec<Node> {
             if upright(piece) {
                 flush(&mut nodes, &mut pending, pending_x);
                 // The middle of the piece's em box: its advance across, and
-                // about 0.38 em above the baseline. A full stop or comma sits
+                // somewhat above the baseline. A full stop or comma sits
                 // in the top right of its square in vertical text rather
                 // than the bottom left; along the turned line that is back
                 // and up by 0.6 em.
@@ -245,7 +271,8 @@ fn split_line(line: Node, stand_east_asian: bool) -> Vec<Node> {
                     0.0
                 };
                 let center_x = cursor + width / 2.0 - shift;
-                let center_y = y - run.font_size * 0.38 - shift;
+                let (from_line, own) = above_baseline(run);
+                let center_y = y - run.font_size * from_line - shift;
                 // Word does not press a wide run into its em (it ignores
                 // `vertCompress`); the run reaches across the column.
                 let text = match piece {
@@ -255,7 +282,7 @@ fn split_line(line: Node, stand_east_asian: bool) -> Vec<Node> {
                 nodes.push(Node::Text {
                     id: format!("{id}-{}", nodes.len() + 1),
                     x: center_x,
-                    y: y - shift,
+                    y: center_y + run.font_size * own,
                     runs: vec![TextRun {
                         text,
                         glyph_x_offsets: Vec::new(),

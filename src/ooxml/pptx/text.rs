@@ -14,7 +14,7 @@ use crate::ooxml::docx::format_list_number;
 use crate::ooxml::font_metrics::{FontMetrics, east_asian_of, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
-use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
+use crate::ooxml::vertical_text::stand_upright_in_shape;
 
 /// The distance of the tab stops a paragraph does not set itself.
 const DEFAULT_TAB: f64 = 72.0;
@@ -330,7 +330,8 @@ pub(super) fn lay_out_text(
             line_spacing.map_or(size * PPTX_LINE_HEIGHT, |spacing| spacing.line_height(size))
         };
         if paragraph.runs.is_empty() {
-            let size = (paragraph.end_font_size.unwrap_or(style.font_size) * text_scale).max(1.0);
+            let size = paragraph.end_font_size.unwrap_or(style.font_size);
+            let size = scaled_size(size, text_scale);
             if index > 0 {
                 result.height += spacing(paragraph_spacing.before, size);
             }
@@ -347,7 +348,9 @@ pub(super) fn lay_out_text(
             };
             result.height += line_height(size) * share;
             result.ends.push(result.height);
-            result.height += spacing(paragraph_spacing.after, size);
+            if index + 1 < shape.paragraphs.len() {
+                result.height += spacing(paragraph_spacing.after, size);
+            }
             continue;
         }
         let runs = paragraph
@@ -478,8 +481,11 @@ pub(super) fn lay_out_text(
             result.height += height;
             result.ends.push(result.height);
         }
-        let last_size = lines.last().map_or(style.font_size, |line| line.size);
-        result.height += spacing(paragraph_spacing.after, last_size);
+        // The space after the last paragraph is not part of the text.
+        if index + 1 < shape.paragraphs.len() {
+            let last_size = lines.last().map_or(style.font_size, |line| line.size);
+            result.height += spacing(paragraph_spacing.after, last_size);
+        }
         result.paragraphs.push(LaidOutParagraph {
             index,
             anchor,
@@ -496,6 +502,15 @@ pub(super) fn lay_out_text(
     result
 }
 
+/// The size of text that is shrunk to fit its box: whole points.
+fn scaled_size(size: f64, scale: f64) -> f64 {
+    if scale < 1.0 {
+        (size * scale).round().max(1.0)
+    } else {
+        size.max(1.0)
+    }
+}
+
 /// Applies the styles a run inherits. Small capitals become two sizes.
 fn style_run(
     source: &Run,
@@ -507,7 +522,7 @@ fn style_run(
     if run.font_size <= 0.0 {
         run.font_size = style.font_size;
     }
-    run.font_size *= text_scale;
+    run.font_size = scaled_size(run.font_size, text_scale);
     let latin = source.latin.as_ref().or(style.latin.as_ref());
     let east_asian = source.east_asian.as_ref().or(style.east_asian.as_ref());
     run.font_family = font_stack(
@@ -736,9 +751,7 @@ impl<'a> Wrapper<'a> {
                     '\n' | '\u{b}' => {
                         self.place_word(&mut word);
                         self.place_spaces();
-                        if let Some(size) = self.sizes.last_mut() {
-                            *size = size.max(source.run.font_size);
-                        }
+                        self.grow_line(source.run.font_size);
                         self.broken.push(self.lines.len() - 1);
                         self.new_line();
                         self.hard_start = true;
@@ -746,6 +759,7 @@ impl<'a> Wrapper<'a> {
                     '\t' => {
                         self.place_word(&mut word);
                         self.place_spaces();
+                        self.grow_line(source.run.font_size);
                         self.place_tab();
                     }
                     _ => {
@@ -765,6 +779,10 @@ impl<'a> Wrapper<'a> {
             }
         }
         self.place_word(&mut word);
+        // Spaces at the end of a paragraph count for the height of its line.
+        for space in std::mem::take(&mut self.spaces) {
+            self.grow_line(runs[space.run].run.font_size);
+        }
         self.settle_tab();
         self.finish(first_offset)
     }
@@ -801,10 +819,15 @@ impl<'a> Wrapper<'a> {
         if let Some((_, glyphs)) = self.lines.last_mut().and_then(|line| line.last_mut()) {
             glyphs.push(glyph);
         }
-        if let Some(size) = self.sizes.last_mut() {
-            *size = size.max(self.runs[glyph.run].run.font_size);
-        }
+        self.grow_line(self.runs[glyph.run].run.font_size);
         self.position += glyph.width;
+    }
+
+    /// Makes the line at least as high as text of this size.
+    fn grow_line(&mut self, font_size: f64) {
+        if let Some(size) = self.sizes.last_mut() {
+            *size = size.max(font_size);
+        }
     }
 
     fn place_spaces(&mut self) {
@@ -917,7 +940,13 @@ impl<'a> Wrapper<'a> {
                     for glyph in glyphs {
                         width += glyph.width;
                         match runs.last_mut() {
-                            Some((source, last)) if *source == glyph.run => {
+                            // The spaces a line starts with stand alone: in
+                            // another font, they are not as wide beside its
+                            // letters, and the letters would move.
+                            Some((source, last))
+                                if *source == glyph.run
+                                    && !starts_after_spaces(&last.run.text, glyph.character) =>
+                            {
                                 last.run.text.push(glyph.character);
                                 last.width += glyph.width;
                             }
@@ -957,10 +986,21 @@ impl<'a> Wrapper<'a> {
 }
 
 /// Joins neighbours that look the same: slides often split a word into runs.
+/// Whether `text` is nothing but ideographic spaces and `next` is not one.
+fn starts_after_spaces(text: &str, next: char) -> bool {
+    next != '\u{3000}' && !text.is_empty() && text.chars().all(|character| character == '\u{3000}')
+}
+
 fn merge_runs(runs: Vec<StyledRun>) -> Vec<StyledRun> {
     let mut merged = Vec::<StyledRun>::new();
     for next in runs {
         if let Some(last) = merged.last_mut()
+            && !next
+                .run
+                .text
+                .chars()
+                .next()
+                .is_some_and(|first| starts_after_spaces(&last.run.text, first))
             && last.highlight == next.highlight
             && (last.spacing - next.spacing).abs() < 1e-9
             && last.run.font_family == next.run.font_family
@@ -1093,7 +1133,7 @@ pub(super) fn draw_text(
                 let id = format!("{}-text-{}-{counter}", frame.id, paragraph.index + 1);
                 let node = node(id, x, runs, anchor, frame.kind);
                 if frame.upright {
-                    nodes.extend(stand_east_asian_characters_upright(node));
+                    nodes.extend(stand_upright_in_shape(node));
                 } else {
                     nodes.push(node);
                 }

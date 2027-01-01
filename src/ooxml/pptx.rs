@@ -7,7 +7,6 @@ mod style;
 mod table;
 mod table_style;
 mod text;
-mod text_rect;
 mod theme;
 
 use std::collections::HashMap;
@@ -42,7 +41,7 @@ use color::{
 };
 use frames::{parse_pptx_chart_frames, parse_pptx_embedded_frames, parse_pptx_smartart_frames};
 use geometry::{custom_geometry_path, preset_path, rectangle_path};
-use presets::shape_layers;
+use presets::{preset_shade, shape_layers, text_rectangle};
 use style::{
     ShapeStyle, StyleReference, apply_shape_style, apply_shape_style_event, apply_theme_fill,
     drawingml_color, transform_color,
@@ -50,7 +49,6 @@ use style::{
 use table::parse_pptx_table_frames;
 use table_style::TableStyles;
 use text::{Bullet, CellText, Run, TextFrame, draw_text, lay_out_text};
-use text_rect::text_rectangle;
 pub(crate) use theme::Theme;
 use theme::parse_master_text_styles;
 
@@ -840,6 +838,10 @@ struct Shape {
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
     duotone_color_index: usize,
+    /// The colour of a run before its link took it.
+    fill_before_link: Option<Paint>,
+    /// How much of the picture is seen through: 1 less `a:alphaModFix`.
+    image_transparency: f64,
     /// The line's `a:headEnd` and `a:tailEnd`.
     head_end: Option<LineEnd>,
     tail_end: Option<LineEnd>,
@@ -910,7 +912,10 @@ impl ImageTile {
                 },
             }],
         });
-        shape.fill = Paint::PatternRef { id, opacity: 1.0 };
+        shape.fill = Paint::PatternRef {
+            id,
+            opacity: 1.0 - shape.image_transparency,
+        };
     }
 }
 
@@ -2393,13 +2398,7 @@ fn apply_start(
                     unfilled: attribute(start, b"fill").as_deref() == Some("none"),
                     unstroked: attribute(start, b"stroke")
                         .is_some_and(|value| value == "0" || value == "false"),
-                    shade: match attribute(start, b"fill").as_deref() {
-                        Some("darken") => -0.4,
-                        Some("darkenLess") => -0.2,
-                        Some("lightenLess") => 0.2,
-                        Some("lighten") => 0.4,
-                        _ => 0.0,
-                    },
+                    shade: preset_shade(attribute(start, b"fill").as_deref().unwrap_or("")),
                     commands: Vec::new(),
                 });
             }
@@ -2887,6 +2886,13 @@ fn apply_start(
                 shape.image_tile = Some(ImageTile::read(start));
             }
         }
+        "alphaModFix" if stack.iter().any(|item| item == "blip") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let amount = attribute(start, b"amt").and_then(|value| value.parse::<f64>().ok());
+                shape.image_transparency =
+                    1.0 - (amount.unwrap_or(100_000.0) / 100_000.0).clamp(0.0, 1.0);
+            }
+        }
         "duotone" if stack.iter().any(|item| item == "blip") => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.image_effects.push(ImageColorEffect::Duotone {
@@ -3057,9 +3063,21 @@ fn apply_start(
                 paragraph.end_font_size = Some((size / 100.0).clamp(1.0, 4_000.0));
             }
         }
+        // A link that keeps the colour of its text.
+        "hlinkClr" if attribute(start, b"val").as_deref() == Some("tx") => {
+            if let Some(run) = current_run
+                && let Some(fill) = shape.and_then(|shape| shape.fill_before_link.take())
+            {
+                run.fill = fill;
+            }
+        }
         "hlinkClick" => {
             if let Some(run) = current_run {
+                if let Some(shape) = shape {
+                    shape.fill_before_link = Some(run.fill.clone());
+                }
                 run.fill = Paint::solid(theme.color("hlink"));
+                run.underline = true;
             }
         }
         _ => {}
@@ -3888,6 +3906,7 @@ struct ImageGeometry {
     width: f64,
     height: f64,
     cropped: bool,
+    opacity: f64,
 }
 
 fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, String> {
@@ -3898,6 +3917,7 @@ fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, S
             width: shape.width,
             height: shape.height,
             cropped: false,
+            opacity: 1.0 - shape.image_transparency,
         });
     };
     if [crop.left, crop.top, crop.right, crop.bottom]
@@ -3910,6 +3930,7 @@ fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, S
             width: shape.width,
             height: shape.height,
             cropped: false,
+            opacity: 1.0 - shape.image_transparency,
         });
     }
     if [crop.left, crop.top, crop.right, crop.bottom]
@@ -3929,6 +3950,7 @@ fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, S
         width: shape.width / visible_width,
         height: shape.height / visible_height,
         cropped: true,
+        opacity: 1.0 - shape.image_transparency,
     };
     if [geometry.x, geometry.y, geometry.width, geometry.height]
         .iter()
@@ -3965,7 +3987,7 @@ fn push_pptx_image_node(
                 width: geometry.width,
                 height: geometry.height,
                 transform,
-                opacity: 1.0,
+                opacity: geometry.opacity,
                 clip_id,
                 meta: source_meta,
             }],
@@ -3983,7 +4005,7 @@ fn push_pptx_image_node(
             width: geometry.width,
             height: geometry.height,
             transform,
-            opacity: 1.0,
+            opacity: geometry.opacity,
             clip_id,
             meta: meta.clone(),
         });
@@ -4131,6 +4153,7 @@ fn append_shape(
                     width: shape.width,
                     height: shape.height,
                     cropped: false,
+                    opacity: 1.0 - shape.image_transparency,
                 }
             }
         };
@@ -4331,6 +4354,7 @@ fn append_shape(
                             width: shape.width,
                             height: shape.height,
                             cropped: false,
+                            opacity: 1.0 - shape.image_transparency,
                         }
                     }
                 };

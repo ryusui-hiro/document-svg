@@ -200,8 +200,11 @@ pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_valu
             match operation {
                 "hueOff" => hue = (hue + raw_value / 60_000.0).rem_euclid(360.0),
                 "hueMod" => hue = (hue * factor).rem_euclid(360.0),
-                "satOff" => saturation = (saturation + factor).clamp(0.0, 1.0),
-                "satMod" => saturation = (saturation * factor).clamp(0.0, 1.0),
+                // More than all of the saturation there is takes the channels
+                // past their ends, and each is cut there: a 50% tint of
+                // #3E96D2 at 300% is #95D0FF in PowerPoint.
+                "satOff" => saturation = (saturation + factor).max(0.0),
+                "satMod" => saturation = (saturation * factor).max(0.0),
                 "lumOff" => lightness = (lightness + factor).clamp(0.0, 1.0),
                 "lumMod" => lightness = (lightness * factor).clamp(0.0, 1.0),
                 _ => return color.into(),
