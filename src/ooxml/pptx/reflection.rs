@@ -64,21 +64,13 @@ impl Reflection {
         };
         let mut mirrored = page.nodes[nodes..]
             .iter()
-            .filter(|node| match node {
-                Node::Path { .. } | Node::Image { .. } => true,
-                // A picture that is cropped and has an effect.
-                Node::Group { nodes, .. } => matches!(nodes.as_slice(), [Node::Image { .. }]),
-                Node::Text { .. } => false,
-            })
+            .filter(|node| is_drawn(node))
             .cloned()
             .collect::<Vec<_>>();
         for node in &mut mirrored {
             if let Node::Group { nodes, .. } = node {
                 for node in nodes {
-                    if let Node::Image { id, clip_id, .. } = node {
-                        id.push_str("-reflection");
-                        renamed(clip_id);
-                    }
+                    rename(node, &renamed);
                 }
             }
             let (Node::Path {
@@ -159,5 +151,29 @@ impl Reflection {
             transfer_values: Vec::new(),
         });
         page.nodes.splice(nodes..nodes, mirrored);
+    }
+}
+
+/// Whether it is a picture or an outline, or a group of them that has effects
+/// of its own. The place of a text box is an empty group.
+fn is_drawn(node: &Node) -> bool {
+    match node {
+        Node::Path { .. } | Node::Image { .. } => true,
+        Node::Group { nodes, .. } => !nodes.is_empty() && nodes.iter().all(is_drawn),
+        Node::Text { .. } => false,
+    }
+}
+
+fn rename(node: &mut Node, renamed: &impl Fn(&mut Option<String>)) {
+    let (Node::Path { id, clip_id, .. }
+    | Node::Text { id, clip_id, .. }
+    | Node::Image { id, clip_id, .. }
+    | Node::Group { id, clip_id, .. }) = node;
+    id.push_str("-reflection");
+    renamed(clip_id);
+    if let Node::Group { nodes, .. } = node {
+        for node in nodes {
+            rename(node, renamed);
+        }
     }
 }

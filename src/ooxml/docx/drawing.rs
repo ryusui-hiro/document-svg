@@ -671,6 +671,15 @@ pub(super) fn shift_node(node: &mut Node, x: f64, y: f64) {
             *left += x;
             *top += y;
         }
+        // The clips of what is in a group are moved by themselves, and the
+        // group's transform would move them once more.
+        Node::Group {
+            nodes, transform, ..
+        } if still(transform) && !nodes.is_empty() => {
+            for node in nodes {
+                shift_node(node, x, y);
+            }
+        }
         Node::Path { transform, .. }
         | Node::Text { transform, .. }
         | Node::Image { transform, .. }

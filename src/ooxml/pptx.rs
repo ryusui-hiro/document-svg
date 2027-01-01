@@ -3957,6 +3957,32 @@ struct ImageGeometry {
     opacity: f64,
 }
 
+/// Gives a picture and the line around it one shadow and one glow: they are
+/// those of both, not of the picture under the line.
+fn share_effects(page: &mut Page, first: usize, id: &str) {
+    let mut effects = SourceMeta::default();
+    for node in &mut page.nodes[first..] {
+        let (Node::Image { meta, .. } | Node::Group { meta, .. }) = node else {
+            continue;
+        };
+        if meta.outer_shadow.is_some() || meta.glow.is_some() {
+            effects.outer_shadow = meta.outer_shadow.take();
+            effects.glow = meta.glow.take();
+        }
+    }
+    if effects != SourceMeta::default() {
+        let nodes = page.nodes.split_off(first);
+        page.nodes.push(Node::Group {
+            id: format!("{id}-framed"),
+            nodes,
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: None,
+            meta: effects,
+        });
+    }
+}
+
 fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, String> {
     let mut whole = ImageGeometry {
         x: shape.x,
@@ -4294,6 +4320,7 @@ fn append_shape_itself(
                 ..SourceMeta::default()
             },
         };
+        let first = page.nodes.len();
         if !matches!(shape.fill, Paint::None) {
             page.nodes
                 .push(border("backdrop", shape.fill.clone(), Stroke::default()));
@@ -4407,6 +4434,7 @@ fn append_shape_itself(
         if let Some(border) = border {
             page.nodes
                 .extend(compound_line::split(border, &shape.compound_line));
+            share_effects(page, first, &shape.id);
         }
         return Ok(());
     }

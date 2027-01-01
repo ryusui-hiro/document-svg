@@ -519,8 +519,8 @@ struct PageCounts {
     /// Those that would push the paragraph that they hang on off their page:
     /// both stand on the next one.
     pushed: HashSet<usize>,
-    /// The page that each object at a fixed place is on.
-    stands: HashMap<usize, usize>,
+    /// The page that each object at a fixed place is on, in their order.
+    stands: Vec<(usize, usize)>,
 }
 
 /// Takes the pages of a document that is laid out to count them.
@@ -548,7 +548,7 @@ pub(super) fn render_document(
     // that stands at a fixed place of the page. Once the text has made room,
     // the paragraph can stand on another page, and so on.
     let tries = if document.blocks.iter().any(Block::holds_fixed) {
-        4
+        6
     } else {
         usize::from(document.counts_pages)
     };
@@ -562,16 +562,42 @@ pub(super) fn render_document(
             let at = counts.ahead_of.iter().position(|other| *other == object)?;
             Some(counts.ahead.get(at)?.0)
         };
-        // The first that the text before it pushes on is the one to move. It
-        // changes the pages after it.
-        let pushed = known.ahead_of.iter().copied().find(|object| {
-            let before = page_of(&known, *object);
-            !known.pushed.contains(object) && found.stands.get(object).copied() > before
+        let stands = |object: usize| {
+            let (_, page) = found.stands.iter().find(|(other, _)| *other == object)?;
+            Some(*page)
+        };
+        // The objects come onto a page one after the other, and the last one
+        // is what pushed the text on.
+        let crowded = known.ahead_of.iter().find_map(|object| {
+            let before = page_of(&known, *object)?;
+            (!known.pushed.contains(object) && stands(*object)? > before).then_some(before)
+        });
+        let pushed = crowded.and_then(|page| {
+            known
+                .ahead_of
+                .iter()
+                .copied()
+                .filter(|object| {
+                    page_of(&known, *object) == Some(page) && !known.pushed.contains(object)
+                })
+                .last()
         });
         let settled = found.ahead == known.ahead;
         found.pushed.clone_from(&known.pushed);
         known = found;
         if let Some(pushed) = pushed {
+            // What comes after it has to find its page again.
+            let order = |object: usize| known.stands.iter().position(|(other, _)| *other == object);
+            let at = order(pushed);
+            let later = known
+                .pushed
+                .iter()
+                .copied()
+                .filter(|object| order(*object) > at)
+                .collect::<Vec<_>>();
+            for object in later {
+                known.pushed.remove(&object);
+            }
             known.pushed.insert(pushed);
             let keeps = known
                 .ahead_of
@@ -3893,7 +3919,7 @@ impl Layout<'_> {
     /// one try to the next.
     pub(super) fn tell_text_before(&mut self, place: &Position, key: usize) {
         if self.region.kind == Kind::Body && place.is_fixed() {
-            self.counts.stands.insert(key, self.page.number);
+            self.counts.stands.push((key, self.page.number));
         }
         let Some(exclusion) = self.exclusions.last() else {
             return;

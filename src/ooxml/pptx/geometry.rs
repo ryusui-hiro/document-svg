@@ -236,7 +236,9 @@ pub(super) fn custom_geometry_value(
         "7cd8" => Some(18_900_000.0),
         _ => None,
     };
-    if builtin.is_some() {
+    // A guide of the file may have the name of one that every shape has.
+    let own = guides.contains_key(token) && !visiting.contains(token);
+    if builtin.is_some() && !own {
         return builtin;
     }
     for (prefix, value) in [

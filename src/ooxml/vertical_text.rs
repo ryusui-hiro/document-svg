@@ -334,6 +334,20 @@ fn split_line(
 /// side, and with `stand_upright` stands its kana and kanji back up one by
 /// one, as vertical East Asian text draws them.
 pub(crate) fn turn_node(mut node: Node, matrix: Matrix, stand_upright: bool) -> Vec<Node> {
+    // The clips of what is in a group are turned by themselves, and the
+    // group's transform would turn them once more.
+    if let Node::Group {
+        nodes, transform, ..
+    } = &mut node
+        && *transform == crate::ir::IDENTITY
+        && !nodes.is_empty()
+    {
+        *nodes = std::mem::take(nodes)
+            .into_iter()
+            .flat_map(|node| turn_node(node, matrix, stand_upright))
+            .collect();
+        return vec![node];
+    }
     let (Node::Path { transform, .. }
     | Node::Text { transform, .. }
     | Node::Image { transform, .. }
