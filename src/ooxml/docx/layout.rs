@@ -1046,6 +1046,8 @@ impl Layout<'_> {
     }
 
     fn add_page_stories(&mut self) -> Result<(f64, f64)> {
+        // What floats in the body of the page before does not stand here.
+        self.exclusions.clear();
         let first_page = self.page.number == self.section_first_page;
         let even_page = self.on_even_sheet();
         let references = &self.story_references;
