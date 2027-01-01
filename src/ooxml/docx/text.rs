@@ -250,6 +250,11 @@ impl Glyphs {
             .sum()
     }
 
+    /// How far into its line the glyph at `index` stands, in the first line.
+    pub(super) fn along(&self, index: usize) -> f64 {
+        self.width(0..index.min(self.list.len()))
+    }
+
     pub(super) fn len(&self) -> usize {
         self.list.len()
     }

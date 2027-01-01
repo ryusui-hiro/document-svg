@@ -185,6 +185,11 @@ impl Layout<'_> {
         {
             return Ok(());
         }
+        // What goes past the cell shows only where the table opens it.
+        let width = widths.iter().sum::<f64>();
+        if self.past_cell(self.region.left, width) && self.y > 0.01 {
+            return self.cut_at_cell(|layout| layout.table_rows(table, &widths, None));
+        }
         self.table_rows(table, &widths, None)
     }
 

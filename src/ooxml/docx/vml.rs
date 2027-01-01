@@ -961,6 +961,7 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
     );
     Anchor {
         outline: Vec::new(),
+        after: (0, 0),
         horizontal: Position {
             relative: relative("horizontal", "anchorx", "column"),
             offset: place.x,

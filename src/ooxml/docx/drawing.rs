@@ -521,7 +521,15 @@ fn is_plain(picture: &Element) -> bool {
 /// Reads the place of a `wp:anchor`.
 fn anchor(frame: &Element) -> Anchor {
     let position = |name: &str| {
-        let Some(position) = frame.child(name) else {
+        // A share of the page comes as an alternative to an offset.
+        let position = frame.child(name).or_else(|| {
+            frame
+                .children
+                .iter()
+                .filter(|child| child.name == "AlternateContent")
+                .find_map(|child| child.find(name))
+        });
+        let Some(position) = position else {
             return Position::default();
         };
         let text = |name: &str| {
@@ -602,6 +610,7 @@ fn anchor(frame: &Element) -> Anchor {
             .iter()
             .find_map(|name| frame.child(name)?.child("wrapPolygon"))
             .map_or_else(Vec::new, outline),
+        after: (0, 0),
     }
 }
 
