@@ -7296,9 +7296,12 @@ impl Sheet {
     }
 
     /// Make columns and rows whole dots of the printer at the print scale, as
-    /// Excel does; it cuts a row to whole dots before it scales it.
+    /// Excel does; it makes them whole dots before it scales them.
     fn fit_to_dots(&mut self, drawings: &[DrawingObject]) {
         let cut = |size: &mut f64| *size = (*size / PRINTER_DOT + 1e-6).floor() * PRINTER_DOT;
+        let near = |size: &mut f64| *size = (*size / PRINTER_DOT + 1e-6).round() * PRINTER_DOT;
+        near(&mut self.default_column_width);
+        self.column_widths.values_mut().for_each(near);
         cut(&mut self.default_row_height);
         self.row_heights.values_mut().for_each(cut);
         let (row, column) = self.drawing_extent(drawings);
