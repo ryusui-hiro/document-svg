@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
+use super::background::Background;
 use super::drawing::{shift_masks, shift_node};
 use super::equation::{Equation, Ink, Step};
 use super::model::{
@@ -437,6 +438,7 @@ pub(super) struct Layout<'a> {
     story_nodes: usize,
     /// The line that is being set is as tall as it says, whatever is in it.
     exact_line: bool,
+    background: Option<&'a Background>,
     /// Objects of this page that are placed on it, not by the text.
     on_page: HashSet<String>,
     /// How many clips, masks and patterns they have.
@@ -608,6 +610,7 @@ fn lay_out(
         story_nodes: 0,
         on_page: HashSet::new(),
         exact_line: false,
+        background: document.background.as_ref(),
         story_parts: [0; 3],
         used: false,
         style_texts: StyleTexts::new(document.referenced_styles.clone()),
@@ -1454,6 +1457,9 @@ impl Layout<'_> {
         self.add_page_borders();
         self.settle_horizontal_in_vertical();
         self.warn_of_fonts();
+        if let Some(background) = self.background {
+            background.draw(&mut self.page);
+        }
         self.page.warnings.clone_from(&self.warnings);
         let next_number = self.page.number + 1;
         let finished = std::mem::replace(
@@ -2538,12 +2544,11 @@ impl Layout<'_> {
         };
         // The mark of a section break takes no line of its own, unless it
         // is all there is of a section that the next one goes on below.
-        if blank
-            && (paragraph.hidden || (paragraph.ends_section && !self.goes_on))
-            && paragraph.floating.is_empty()
-        {
+        let no_line = blank && paragraph.ends_section && !self.goes_on;
+        if blank && (paragraph.hidden || no_line) && paragraph.floating.is_empty() {
             return Ok(());
         }
+        let first_height = if no_line { 0.0 } else { first_height };
         // An empty paragraph at the very end does not make a page of its own.
         let carried = !(blank && last && paragraph.floating.is_empty());
         if self.region.breaks
@@ -2562,10 +2567,9 @@ impl Layout<'_> {
         // An object that is aligned with the paragraph takes it along to the
         // next page where it does not fit on this one.
         let aligned = |(anchor, object): &(Anchor, Object)| {
-            anchor.vertical.align.is_some()
-                && matches!(anchor.vertical.relative.as_str(), "paragraph" | "line")
+            matches!(anchor.vertical.relative.as_str(), "paragraph" | "line")
                 && anchor.wrap != Wrap::None
-                && self.y + before + object.height > self.body.1
+                && self.y + anchor.vertical.offset + object.height > self.body.1 + 0.05
                 && object.height <= self.body.1 - self.body.0
         };
         if self.region.breaks && !self.at_page_top() && paragraph.floating.iter().any(aligned) {
@@ -2588,6 +2592,9 @@ impl Layout<'_> {
             .filter(|(anchor, _)| !anchor.behind)
         {
             self.floating_object(anchor, object)?;
+        }
+        if no_line {
+            return Ok(());
         }
         self.y += before;
         if !self.exclusions.is_empty() && first_height > 0.0 {
@@ -3787,10 +3794,10 @@ impl Layout<'_> {
         let (x, y) = if vertical {
             self.warn_paragraph_anchor(&anchor.vertical.relative);
             let setup = self.physical.clone();
-            self.float_place(anchor, size, &setup, setup.margin_top)
+            self.float_place(anchor, size, object.effects, &setup, setup.margin_top)
         } else {
             let setup = self.setup.clone();
-            self.float_place(anchor, size, &setup, self.y)
+            self.float_place(anchor, size, object.effects, &setup, self.y)
         };
         if !matches!(anchor.vertical.relative.as_str(), "page" | "margin") {
             self.reach = self.reach.max(y + size.1);
@@ -3940,6 +3947,8 @@ impl Layout<'_> {
         &self,
         anchor: &Anchor,
         (width, height): (f64, f64),
+        // What its effects add above, below, before and after it.
+        effects: [f64; 4],
         setup: &PageSetup,
         paragraph: f64,
     ) -> (f64, f64) {
@@ -3972,23 +3981,27 @@ impl Layout<'_> {
             _ => (paragraph, 0.0),
         };
         let even = self.on_even_sheet();
-        let place =
-            |position: &Position, (from, extent): (f64, f64), size: f64, even: bool| match position
-                .align
-                .as_deref()
-                .map(|align| on_sheet(align, even))
-            {
-                Some("center") => from + (extent - size) / 2.0,
-                Some("right" | "bottom") => from + extent - size,
-                Some(_) => from,
-                None => {
-                    from + position
-                        .share
-                        .map_or(position.offset, |share| share * extent)
-                }
-            };
-        let x = place(&anchor.horizontal, horizontal, width, even);
-        let mut y = place(&anchor.vertical, vertical, height, false);
+        let place = |position: &Position,
+                     (from, extent): (f64, f64),
+                     size: f64,
+                     (near, far): (f64, f64),
+                     even: bool| match position
+            .align
+            .as_deref()
+            .map(|align| on_sheet(align, even))
+        {
+            Some("center") => from + (extent - size + near - far) / 2.0,
+            Some("right" | "bottom") => from + extent - size - far,
+            Some(_) => from + near,
+            None => {
+                from + position
+                    .share
+                    .map_or(position.offset, |share| share * extent + near)
+            }
+        };
+        let [above, below, before, after] = effects;
+        let x = place(&anchor.horizontal, horizontal, width, (before, after), even);
+        let mut y = place(&anchor.vertical, vertical, height, (above, below), false);
         // Word keeps what hangs on a paragraph on the page, unless it lies
         // over or under the text.
         if !boxed

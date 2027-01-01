@@ -1,3 +1,4 @@
+mod background;
 mod columns;
 mod drawing;
 mod equation;
@@ -257,6 +258,16 @@ fn convert_package<R: Read + Seek>(
     }
     document.line_number = run::Run::line_number(&styles);
     document.counts_pages = reading.counts_pages;
+    if settings.shows_background {
+        document.background = background::Background::read(
+            &document_xml,
+            reading.package,
+            &relationships,
+            document_part,
+            &theme,
+            max_events,
+        )?;
+    }
     let settings = Settings {
         character_size: run::Run::normal(&styles).font_size,
         ..settings
@@ -372,6 +383,8 @@ fn text_properties(xml: &[u8], max_events: usize) -> HashMap<String, String> {
 
 /// What `settings.xml` says about the layout.
 struct Settings {
+    /// `<w:displayBackgroundShape>`: the page's background shows.
+    shows_background: bool,
     /// `<w:defaultTabStop>`, in points.
     default_tab: f64,
     even_and_odd_headers: bool,
@@ -419,6 +432,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            shows_background: false,
             default_tab: DEFAULT_TAB_STOP,
             even_and_odd_headers: false,
             mirror_margins: false,
@@ -491,6 +505,9 @@ impl Settings {
                             }
                         }
                         b"mirrorMargins" => settings.mirror_margins = toggle_value(&start),
+                        b"displayBackgroundShape" => {
+                            settings.shows_background = toggle_value(&start);
+                        }
                         b"evenAndOddHeaders" => {
                             settings.even_and_odd_headers = toggle_value(&start)
                         }

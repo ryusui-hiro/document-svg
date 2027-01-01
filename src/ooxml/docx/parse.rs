@@ -155,6 +155,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             stories: HashMap::new(),
             line_number: Run::default(),
             counts_pages: false,
+            background: None,
             referenced_styles: HashSet::new(),
             warnings: std::mem::take(&mut self.warnings),
         })

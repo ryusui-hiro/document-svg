@@ -937,7 +937,7 @@ fn char_of(text: &str) -> char {
 
 /// The size a picture is printed at, in points: by the resolution it states,
 /// or 96 dots to the inch.
-fn printed_size(bytes: &[u8]) -> Option<(f64, f64)> {
+pub(crate) fn printed_size(bytes: &[u8]) -> Option<(f64, f64)> {
     let (width, height) = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?

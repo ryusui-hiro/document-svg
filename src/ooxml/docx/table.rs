@@ -201,7 +201,7 @@ impl Layout<'_> {
         let buffer = self.capture(region, |layout| layout.table_rows(table, widths, Some(0.0)))?;
         let height = buffer.height;
         let setup = self.setup.clone();
-        let (mut x, mut y) = self.float_place(anchor, (width, height), &setup, self.y);
+        let (mut x, mut y) = self.float_place(anchor, (width, height), [0.0; 4], &setup, self.y);
         if self.reaches_out(table) && !table.framed && anchor.horizontal.align.is_none() {
             x -= table_margins(table)[1];
         }

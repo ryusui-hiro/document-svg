@@ -168,7 +168,8 @@ impl<R: Read + Seek> Parser<'_, R> {
         });
         let effects = frame.child("effectExtent").map_or([0.0; 4], |extent| {
             ["t", "b", "l", "r"].map(|side| {
-                (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(0.0, size.1.max(1.0))
+                let least = if frame.name == "anchor" { -size.1 } else { 0.0 };
+                (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(least, size.1.max(1.0))
             })
         });
         let Some(data) = frame

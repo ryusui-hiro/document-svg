@@ -714,7 +714,7 @@ fn picture_effects(image: &Element) -> String {
 }
 
 /// `#rrggbb`, `#rgb` or a name, with Word's palette index after it.
-fn color_value(value: &str) -> Option<String> {
+pub(super) fn color_value(value: &str) -> Option<String> {
     let value = value.split_whitespace().next()?;
     if let Some(hex) = value.strip_prefix('#') {
         return match hex.len() {

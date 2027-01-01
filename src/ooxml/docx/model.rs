@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
+use super::background::Background;
 use super::equation::Equation;
 use super::run::Run;
 use super::styles::{ParagraphStyle, Shading, TableStyle, apply_cell_margin};
@@ -1021,6 +1022,7 @@ pub(super) struct DocumentModel {
     pub(super) line_number: Run,
     /// Some field shows how many pages there are.
     pub(super) counts_pages: bool,
+    pub(super) background: Option<Background>,
     pub(super) warnings: Vec<String>,
 }
 
