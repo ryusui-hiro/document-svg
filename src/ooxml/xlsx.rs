@@ -15,7 +15,7 @@ use crate::ir::{
     TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, ChartSeries};
-use crate::ooxml::font_metrics::{FontMetrics, with_fallback};
+use crate::ooxml::font_metrics::{FontMetrics, reach_of, with_fallback};
 use crate::ooxml::line_break::breaks_between;
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill};
@@ -83,6 +83,32 @@ fn rotation_about(angle: f64, cx: f64, cy: f64) -> [f64; 6] {
         cx - cx * cos + cy * sin,
         cy - cx * sin - cy * cos,
     ]
+}
+
+/// What is left between the text of a cell and its sides, in points.
+struct TextGaps {
+    /// At the left, how far to the right of the middle centred text stands,
+    /// and at the right.
+    across: (f64, f64, f64),
+    /// At the top, how far below the middle, and at the bottom.
+    down: Option<(f64, f64, f64)>,
+}
+
+impl TextGaps {
+    const ON_SCREEN: Self = Self {
+        across: (3.0, 0.0, 3.0),
+        down: None,
+    };
+
+    /// As measured in PDFs that Excel wrote at scales from 61% to 100%. Part
+    /// of each gap is the same on paper at every scale.
+    fn on_paper(scale: f64) -> Self {
+        let scale = scale.max(0.01);
+        Self {
+            across: (1.05 + 1.3 / scale, 1.0, 1.0),
+            down: Some((1.0 / scale, 0.35 / scale, 0.2 / scale)),
+        }
+    }
 }
 
 /// Finds the cells of a sheet that stand at an angle.
@@ -7853,6 +7879,11 @@ impl Sheet {
                 rows: row_positions,
             });
         let mut crossings = Crossings::default();
+        let gaps = if self.print_setup.enabled {
+            TextGaps::on_paper(content_scale)
+        } else {
+            TextGaps::ON_SCREEN
+        };
         let cells_start = page.nodes.len();
         let [mut upright, mut slanting, mut leaning, mut merged] = [const { Vec::new() }; 4];
         for ((row, column), cell) in printed_cells {
@@ -8289,10 +8320,11 @@ impl Sheet {
                 } else {
                     style.anchor(numeric)
                 };
+                let (left, middle, right) = gaps.across;
                 let text_x = match anchor {
-                    TextAnchor::Start => x + 3.0 + indent + icon_width,
-                    TextAnchor::Middle => x + text_box_width / 2.0,
-                    TextAnchor::End => x + cell_width - 3.0 - indent,
+                    TextAnchor::Start => x + left + indent + icon_width,
+                    TextAnchor::Middle => x + text_box_width / 2.0 + middle,
+                    TextAnchor::End => x + cell_width - right - indent,
                 };
                 let angle = text_angle(style.rotation);
                 let stacked = style.rotation == STACKED_TEXT;
@@ -8321,17 +8353,33 @@ impl Sheet {
                         screen_line(&font.family, font.size)
                     };
                 let block_height = line_height * lines.len() as f64;
-                let block_top = match style.vertical {
-                    VerticalAlignment::Top => y,
-                    VerticalAlignment::Center => y + (cell_height - block_height) / 2.0,
-                    VerticalAlignment::Bottom => y + cell_height - block_height,
+                // Where the block starts: what is left of the cell's height, and
+                // how much of that stands above the block.
+                let spare = cell_height - block_height;
+                let block_top = y + match style.vertical {
+                    VerticalAlignment::Top => 0.0,
+                    VerticalAlignment::Center => spare / 2.0,
+                    VerticalAlignment::Bottom => spare,
                 };
                 // A line's baseline sits where it did when every cell was one
                 // centred line: half a line down plus a little under half the
                 // font size.
-                let baseline = |index: usize| {
-                    block_top + line_height * index as f64 + (line_height + font.size * 0.72) / 2.0
+                let first = match gaps.down.filter(|_| !stacked) {
+                    Some(down) => {
+                        let (above, below) = reach_of(&font.family);
+                        let (above, below) = (above * font.size, below * font.size);
+                        let between = line_height * (lines.len() as f64 - 1.0);
+                        let spare = cell_height - between - above - below;
+                        y + above
+                            + match style.vertical {
+                                VerticalAlignment::Top => down.0,
+                                VerticalAlignment::Center => spare / 2.0 + down.1,
+                                VerticalAlignment::Bottom => spare - down.2,
+                            }
+                    }
+                    None => block_top + (line_height + font.size * 0.72) / 2.0,
                 };
+                let baseline = |index: usize| first + line_height * index as f64;
                 // Excel lets text run into empty neighbours: rightwards when it
                 // is left-aligned, leftwards when right-aligned, both ways when
                 // centred. Numbers, wrapped text and merged cells stay inside.
