@@ -9,6 +9,7 @@ use crate::ooxml::pptx::transformed_drawingml_color;
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
 mod axes;
+mod extended;
 mod frame;
 mod look;
 mod marks;
@@ -18,6 +19,7 @@ mod radar;
 mod solid;
 mod trend;
 
+pub(crate) use extended::{choice_is_drawn, not_drawn, read_chart};
 pub(crate) use look::ChartTheme;
 use solid::{BarShape, ChartView};
 
@@ -242,6 +244,8 @@ pub(crate) struct ChartData {
     /// `c:bubbleScale`, as a share.
     pub bubble_scale: Option<f64>,
     look: Option<Box<look::ChartLook>>,
+    /// A chart of the kinds that came with Office 2016.
+    extended: Option<Box<extended::Extended>>,
     /// The box and the plot of a chart whose file says nothing of them.
     standard_area: look::Shape,
     standard_plot: look::Shape,
@@ -1327,6 +1331,16 @@ pub(crate) fn render_chart(
     id_prefix: &str,
 ) -> Vec<Node> {
     let mut nodes = Vec::new();
+    if let Some(extended) = chart.extended.as_deref() {
+        extended::render(
+            chart,
+            extended,
+            [x, y, width, height],
+            id_prefix,
+            &mut nodes,
+        );
+        return nodes;
+    }
     let Some(look) = chart.look.as_deref() else {
         return nodes;
     };

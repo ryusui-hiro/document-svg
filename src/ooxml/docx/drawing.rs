@@ -183,17 +183,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             return Ok(None);
         };
         let content = if let Some(chart) = data.child("chart") {
-            if data
-                .attribute("uri")
-                .is_some_and(|uri| uri.ends_with("/chartex"))
-            {
-                self.warn(
-                    "a chart uses an Office 2016 chart type (chartex), which is not rendered",
-                );
-                None
-            } else {
-                self.chart(chart.attribute("id").unwrap_or_default())?
-            }
+            self.chart(chart.attribute("id").unwrap_or_default())?
         } else if let Some(diagram) = data.child("relIds") {
             self.diagram(diagram, size, boxes)?
         } else if let Some(picture) = data.child("pic").filter(|picture| is_plain(picture)) {
@@ -257,9 +247,15 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("chart part {part} is missing"));
             return Ok(None);
         };
-        match crate::ooxml::chart::parse_chart(
+        if let Some(reason) = crate::ooxml::chart::not_drawn(&xml) {
+            self.warn(format!("a chart {reason}"));
+            return Ok(None);
+        }
+        match crate::ooxml::chart::read_chart(
+            &part,
             &xml,
             &crate::ooxml::chart::ChartTheme::of(self.theme, true, 10.0),
+            self.package,
             self.max_events,
         ) {
             Ok(chart) => {

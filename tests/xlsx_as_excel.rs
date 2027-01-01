@@ -284,3 +284,21 @@ fn shapes_are_drawn_as_on_a_slide() {
         assert!(svg.contains(character), "{svg}");
     }
 }
+
+#[test]
+fn shapes_take_the_fill_of_their_group() {
+    let shape = r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Head"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="635000"/></a:xfrm><a:prstGeom prst="ellipse"/><a:grpFill/></xdr:spPr></xdr:sp>"#;
+    let group = |fill: &str| {
+        let drawing = format!(
+            r#"<xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="1" name="Person"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="635000"/><a:chOff x="0" y="0"/><a:chExt cx="635000" cy="635000"/></a:xfrm>{fill}</xdr:grpSpPr>{shape}</xdr:grpSp><xdr:clientData/></xdr:twoCellAnchor>"#
+        );
+        convert(CALIBRI, &format!("<sheetData/>{PAPER}"), &drawing)
+            .0
+            .remove(0)
+    };
+    let orange = group(r#"<a:solidFill><a:srgbClr val="EE7700"/></a:solidFill>"#);
+    assert_eq!(attribute(&orange, "drawing-shape-1-1", "fill"), "#EE7700");
+    for plain in [group("<a:noFill/>"), group("")] {
+        assert!(!plain.contains("#EE7700") && !plain.contains("fill=\"#4472C4\""));
+    }
+}
