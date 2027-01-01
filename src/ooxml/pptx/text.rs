@@ -216,9 +216,36 @@ pub(super) struct LaidOutText {
     /// A paragraph wrapped past `MAX_PPTX_PARAGRAPH_LINES`.
     pub(super) truncated: bool,
     width: f64,
+    /// Where each line ends, those of empty paragraphs too.
+    ends: Vec<f64>,
 }
 
 impl LaidOutText {
+    /// Leaves out the lines that do not fit in `room`, but for the first one,
+    /// and returns whether any of them has text.
+    pub(super) fn cut(&mut self, room: f64) -> bool {
+        let fits = |end: &f64| *end <= room + 0.05;
+        if self.ends.last().is_none_or(fits) {
+            return false;
+        }
+        let first = self.ends[0];
+        self.height = self
+            .ends
+            .iter()
+            .copied()
+            .take_while(|end| fits(end))
+            .last()
+            .unwrap_or(first);
+        let mut cut = false;
+        for paragraph in &mut self.paragraphs {
+            let count = paragraph.lines.len();
+            paragraph.lines.retain(|line| line.top < self.height - 0.05);
+            cut |= paragraph.lines.len() < count;
+        }
+        self.paragraphs
+            .retain(|paragraph| !paragraph.lines.is_empty());
+        cut
+    }
     /// Makes the box as narrow as its longest line and returns how much
     /// narrower that is.
     pub(super) fn gather(&mut self) -> f64 {
@@ -264,6 +291,7 @@ pub(super) fn lay_out_text(
         height: 0.0,
         truncated: false,
         width,
+        ends: Vec::new(),
     };
     let mut numbers = Numbers::default();
     let text_scale = shape.text_scale.unwrap_or(1.0);
@@ -317,7 +345,9 @@ pub(super) fn lay_out_text(
             } else {
                 1.0
             };
-            result.height += line_height(size) * share + spacing(paragraph_spacing.after, size);
+            result.height += line_height(size) * share;
+            result.ends.push(result.height);
+            result.height += spacing(paragraph_spacing.after, size);
             continue;
         }
         let runs = paragraph
@@ -446,6 +476,7 @@ pub(super) fn lay_out_text(
                 height
             };
             result.height += height;
+            result.ends.push(result.height);
         }
         let last_size = lines.last().map_or(style.font_size, |line| line.size);
         result.height += spacing(paragraph_spacing.after, last_size);

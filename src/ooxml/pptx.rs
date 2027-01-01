@@ -795,6 +795,8 @@ struct Shape {
     vertical_anchor: String,
     /// `<a:bodyPr vert>`: `vert`, `vert270` or `eaVert` for vertical text.
     text_vertical: String,
+    /// `<a:bodyPr vertOverflow="clip">`.
+    text_clipped: bool,
     gradient: GradientFill,
     line_gradient: GradientFill,
     group_transform: Option<Matrix>,
@@ -3536,6 +3538,7 @@ fn text_margins(start: &quick_xml::events::BytesStart<'_>) -> [Option<f64>; 4] {
 /// `wrap`, `anchorCtr`, `numCol` and `spcCol` of an `<a:bodyPr>`.
 fn read_text_flow(shape: &mut Shape, start: &quick_xml::events::BytesStart<'_>) {
     shape.no_wrap = attribute(start, b"wrap").map(|wrap| wrap == "none");
+    shape.text_clipped = attribute(start, b"vertOverflow").as_deref() == Some("clip");
     let centered = attribute(start, b"anchorCtr");
     shape.centered_block = centered.map(|value| is_true(Some(value)));
     shape.text_columns = attribute(start, b"numCol").map(|columns| {
@@ -4560,6 +4563,15 @@ fn append_shape(
         left += text.gather() / 2.0;
     }
     let room = text_height - top_inset - bottom_inset;
+    // Excel draws no line that is cut, and makes a box that fits its text
+    // high enough.
+    let cuts = text_styles.on_sheet && shape.text_clipped && !shape.fits_text;
+    if cuts && columns.is_none() && text.cut(room) {
+        page.warn(format!(
+            "shape {} is too low for its text: the lines that do not fit are left out, as Excel leaves them out",
+            shape.name
+        ));
+    }
     let top = match shape.vertical_anchor.as_str() {
         _ if columns.is_some() => text_y + top_inset,
         "ctr" => text_y + top_inset + (room - text.height) / 2.0,
