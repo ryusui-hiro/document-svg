@@ -530,7 +530,18 @@ impl Glyphs {
                 .iter()
                 .take_while(|glyph| !is_tab(glyph.character) && break_of(glyph.character).is_none())
                 .count();
-            self.width(index + 1..index + 1 + count)
+            let mut end = index + 1 + count;
+            // Spaces at the end of a line stand past the stop.
+            if !self
+                .list
+                .get(end)
+                .is_some_and(|glyph| is_tab(glyph.character))
+            {
+                while end > index + 1 && is_space(self.list[end - 1].character) {
+                    end -= 1;
+                }
+            }
+            self.width(index + 1..end)
         };
         let (stop, kind) = match self.list[index].character {
             CENTER_TAB => (room.width / 2.0, TabKind::Center),
@@ -1072,7 +1083,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             leader: None,
         });
     }
-    let mut pieces = split_runs_at_tabs(runs).into_iter();
+    let mut pieces = split_runs_at_tabs(runs).into_iter().peekable();
     let mut segments = Vec::new();
     let start = place.start.filter(|_| share > 0.0).unwrap_or(place.x);
     let mut cursor = start;
@@ -1090,7 +1101,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             leader: None,
         });
     }
-    for (tab, piece) in pieces {
+    while let Some((tab, piece)) = pieces.next() {
         let (stop, kind, leader) = match tab {
             CENTER_TAB => (
                 (place.span.0 + place.span.1) / 2.0,
@@ -1107,7 +1118,13 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             ),
         };
         let (before, after) = box_edges(&piece);
-        let width = before + runs_width(&piece) + after;
+        // Spaces at the end of the line stand past the stop.
+        let spaces = if pieces.peek().is_none() {
+            trailing_spaces(&piece)
+        } else {
+            0.0
+        };
+        let width = before + runs_width(&piece) + after - spaces;
         // Where the piece ends if the stop can be honoured; a right, centre or
         // decimal stop the text would overrun falls back to the cursor.
         let end = match kind {
@@ -1134,8 +1151,8 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             (cursor + width, cursor, TextAnchor::Start)
         } else {
             match kind {
-                TabKind::Right | TabKind::Decimal => (end, end, TextAnchor::End),
-                TabKind::Center => (end, stop, TextAnchor::Middle),
+                TabKind::Right | TabKind::Decimal => (end, end + spaces, TextAnchor::End),
+                TabKind::Center => (end, stop + spaces / 2.0, TextAnchor::Middle),
                 TabKind::Left | TabKind::Clear => (end, stop, TextAnchor::Start),
             }
         };
