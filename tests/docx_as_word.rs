@@ -693,6 +693,28 @@ fn the_bottom_margin_of_a_cell_comes_on_top_of_an_exact_row_height() {
 }
 
 #[test]
+fn a_shaded_row_does_not_hide_the_line_over_it() {
+    let line =
+        r#"<w:tcBorders><w:bottom w:val="single" w:sz="12" w:color="0000FF"/></w:tcBorders>"#;
+    let shading = r#"<w:shd w:val="clear" w:fill="FFFF00"/>"#;
+    let rows = "<w:tr>".to_owned()
+        + &cell(line, "<w:p/>").repeat(2)
+        + "</w:tr><w:tr>"
+        + &cell(shading, "<w:p/>").repeat(2)
+        + "</w:tr>";
+    let svg = &arial_pages(&two_columns("", &rows), &[])[0];
+    // The fill starts below the line, whose middle is 0.75 further up.
+    let down = |sign: &str| {
+        let end = svg.find(sign).unwrap();
+        let path = attribute(&svg[svg[..end].rfind("<path ").unwrap()..], "d").unwrap();
+        let place = path.split([' ', 'h', 'H']).nth(1).unwrap();
+        place.parse::<f64>().unwrap()
+    };
+    let gap = down(r##"fill="#FFFF00""##) - down(r##"stroke="#0000FF""##);
+    assert!(close(gap, 0.75), "{gap}");
+}
+
+#[test]
 fn what_two_kinds_of_style_make_bold_is_not() {
     let styles = arial(
         "<w:pPrDefault/>",
@@ -739,7 +761,8 @@ fn the_first_column_of_a_table_style_has_its_own_line_on_the_right() {
         r#"<w:style w:type="table" w:styleId="Grid"><w:tblStylePr w:type="firstCol"><w:tcPr><w:tcBorders><w:right w:val="single" w:sz="8" w:color="0000FF"/></w:tcBorders></w:tcPr></w:tblStylePr><w:tblStylePr w:type="band1Horz"><w:tcPr><w:tcBorders><w:right w:val="single" w:sz="8" w:color="FF0000"/><w:insideV w:val="nil"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style>"#,
     );
     let row = "<w:tr>".to_owned() + &cell("", "<w:p/>").repeat(2) + "</w:tr>";
-    let look = r#"<w:tblStyle w:val="Grid"/><w:tblLook w:firstColumn="1" w:noHBand="0"/>"#;
+    let look =
+        r#"<w:tblStyle w:val="Grid"/><w:tblLook w:firstRow="0" w:firstColumn="1" w:noHBand="0"/>"#;
     let body = two_columns(look, &row);
     let svg = &pages_with(&body, "", &[("word/styles.xml", styles.as_bytes())])[0];
     for color in ["#0000FF", "#FF0000"] {
@@ -774,6 +797,7 @@ fn a_horizontal_line_stands_on_a_line_of_its_own() {
         .collect::<Vec<_>>();
     // The first has lighter edges below and at the right.
     assert_eq!(rules.len(), 4, "{rules:?}");
+    assert!(rules[0].contains(r##"fill="#112233""##), "{rules:?}");
     // From margin to margin, and half as wide at the right.
     let across = |element: &str| {
         let d = attribute(element, "d").unwrap();

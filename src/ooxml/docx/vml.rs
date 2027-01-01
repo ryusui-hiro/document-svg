@@ -550,7 +550,7 @@ fn rule(shape: &Element, place: &Place) -> Option<Rule> {
         color: shape
             .attribute("fillcolor")
             .and_then(color_value)
-            .unwrap_or_else(|| "#A0A0A0".into()),
+            .map_or_else(|| "#A0A0A0".into(), |color| format!("#{color}")),
         shaded: !own("hrnoshade").is_some_and(is_true),
     })
 }

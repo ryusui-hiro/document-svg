@@ -858,6 +858,25 @@ impl Layout<'_> {
             self.drawn_row
                 .is_some_and(|(drawn, end)| drawn == above && (end - y).abs() < 0.01)
         });
+        // Two cells share the line between them, and the row above has drawn
+        // the one between the rows.
+        let above = index
+            .checked_sub(1)
+            .filter(|above| {
+                self.drawn_row
+                    .is_some_and(|(drawn, end)| drawn == *above && (end - y).abs() < 0.01)
+            })
+            .map(|above| &rows[above]);
+        let drawn_above = |place: &Place<'_>| {
+            above.is_some_and(|row| {
+                row.cells.iter().any(|cell| {
+                    cell.edges[2].is_some()
+                        && !cell.goes_on
+                        && cell.left <= place.left + 0.01
+                        && cell.left + cell.width >= place.left + place.width - 0.01
+                })
+            })
+        };
         // The top cell of a merged block has painted all of it, and its text
         // stands there.
         let covered = |place: &Place<'_>| place.rows == 0 && goes_on;
@@ -886,12 +905,18 @@ impl Layout<'_> {
                         (place.width - left - right).max(0.0),
                         (tall - top - bottom).max(0.0),
                     ),
-                    None => rectangle(
-                        x0 + place.left,
-                        y,
-                        place.width + over(place.left + place.width < end - 0.01),
-                        tall + over(index + 1 < rows.len()),
-                    ),
+                    None => {
+                        // It starts below the line that the row above has
+                        // drawn.
+                        let line = place.edges[0].as_ref().filter(|_| drawn_above(place));
+                        let line = line.map_or(0.0, BorderLine::extent);
+                        rectangle(
+                            x0 + place.left,
+                            y + line,
+                            place.width + over(place.left + place.width < end - 0.01),
+                            tall - line + over(index + 1 < rows.len()),
+                        )
+                    }
                 },
                 fill_rule: "nonzero".into(),
                 fill,
@@ -912,25 +937,6 @@ impl Layout<'_> {
             });
         }
         let border_kind = format!("{prefix}table-border");
-        // Two cells share the line between them, and the row above has drawn
-        // the one between the rows.
-        let above = index
-            .checked_sub(1)
-            .filter(|above| {
-                self.drawn_row
-                    .is_some_and(|(drawn, end)| drawn == *above && (end - y).abs() < 0.01)
-            })
-            .map(|above| &rows[above]);
-        let drawn_above = |place: &Place<'_>| {
-            above.is_some_and(|row| {
-                row.cells.iter().any(|cell| {
-                    cell.edges[2].is_some()
-                        && !cell.goes_on
-                        && cell.left <= place.left + 0.01
-                        && cell.left + cell.width >= place.left + place.width - 0.01
-                })
-            })
-        };
         if row.cells.iter().any(|place| place.gaps.is_some()) {
             self.spaced_edges(rows, index, [x0, y, end, height], &border_kind);
         }
