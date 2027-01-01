@@ -2024,8 +2024,14 @@ impl Layout<'_> {
 
     /// The left edge and the width between a paragraph's indents.
     fn text_span(&self, style: &ParagraphStyle) -> (f64, f64) {
-        let left = style.left_indent.unwrap_or(0.0);
-        let right = style.right_indent.unwrap_or(0.0);
+        let (mut left, mut right) = (
+            style.left_indent.unwrap_or(0.0),
+            style.right_indent.unwrap_or(0.0),
+        );
+        if style.right_to_left() {
+            // `w:left` means the side where the lines start.
+            std::mem::swap(&mut left, &mut right);
+        }
         (
             self.region.left + left,
             (self.region.width - self.beside_grid() - left - right).max(12.0),

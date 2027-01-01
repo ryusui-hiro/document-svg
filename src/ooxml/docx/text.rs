@@ -1006,9 +1006,10 @@ fn next_tab_stop(
         .min_by(|left, right| left.0.total_cmp(&right.0));
     if let Some(hanging) = hanging
         && hanging > cursor + EPSILON
-        && best
-            .as_ref()
-            .is_none_or(|(position, _, _)| hanging < *position)
+        && best.as_ref().is_none_or(|(position, kind, _)| {
+            // A right stop in the same place leaves no room for the text.
+            hanging < *position || (*kind == TabKind::Right && hanging < position + EPSILON)
+        })
     {
         best = Some((hanging, TabKind::Left, TabLeader::None));
     }

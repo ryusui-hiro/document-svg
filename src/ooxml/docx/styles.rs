@@ -418,10 +418,14 @@ impl ParagraphStyle {
     /// How far the shading and borders reach left and right of the page's
     /// or cell's text area: from the leftmost line to the right indent.
     pub(super) fn decorated_indents(&self) -> (f64, f64) {
-        (
-            self.left_indent.unwrap_or(0.0) + self.first_line_indent.unwrap_or(0.0).min(0.0),
-            self.right_indent.unwrap_or(0.0),
-        )
+        let start =
+            self.left_indent.unwrap_or(0.0) + self.first_line_indent.unwrap_or(0.0).min(0.0);
+        let end = self.right_indent.unwrap_or(0.0);
+        if self.right_to_left() {
+            (end, start)
+        } else {
+            (start, end)
+        }
     }
 
     pub(super) fn same_decoration(&self, other: &Self) -> bool {
