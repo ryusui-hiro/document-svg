@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use super::super::Settings;
 use super::super::model::{DocumentModel, NoteNumbers, NoteRestart};
 use super::super::styles::format_list_number;
-use super::{Buffer, Layout, Mark, NoteReference, past_columns};
+use super::{Buffer, Layout, Mark, NOTE_GOES_ON, NoteReference, past_columns};
 use crate::error::Result;
 
 /// The number of each note, and the section that refers to it.
@@ -124,6 +124,37 @@ impl Layout<'_> {
             _ => number,
         };
         format_list_number(number, &format)
+    }
+
+    /// What the document has Word say below a part of a note that goes on on
+    /// the next page.
+    pub(super) fn continuation_notice(&mut self) -> Option<Buffer> {
+        if !self.settings.own_separators.0 || !self.notes.footnotes.contains_key(NOTE_GOES_ON) {
+            return None;
+        }
+        let notice = NoteReference {
+            kind: 'F',
+            id: NOTE_GOES_ON.into(),
+        };
+        let buffer = self.note_buffer(&notice).ok().flatten()?;
+        (!buffer.nodes.is_empty()).then_some(buffer)
+    }
+
+    /// Splits a note as [`Buffer::split`] does, with the notice that it goes on
+    /// below its first part.
+    pub(super) fn split_note(
+        &mut self,
+        buffer: Buffer,
+        room: f64,
+    ) -> (Option<Buffer>, Option<Buffer>) {
+        let Some(notice) = self.continuation_notice() else {
+            return buffer.split(room);
+        };
+        let (mut first, rest) = buffer.split(room - notice.height);
+        if let (Some(first), Some(_)) = (&mut first, &rest) {
+            first.append(notice);
+        }
+        (first, rest)
     }
 
     /// Counts a note that the text on this page refers to, where each page

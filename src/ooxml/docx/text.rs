@@ -3,7 +3,8 @@
 use std::ops::Range;
 
 use super::model::{
-    CLEAR_BREAK, COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH,
+    CLEAR_BREAK, CLEAR_LEFT_BREAK, CLEAR_RIGHT_BREAK, COLUMN_BREAK, Content, LineSpacing, OBJECT,
+    Object, PAGE_BREAK, RULE_WIDTH,
 };
 use super::run::{Measure, Ruby, RubyAlign, Run, is_shared_symbol};
 use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
@@ -39,6 +40,13 @@ struct Glyph {
     is_equation: bool,
 }
 
+/// A side of the text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Beside {
+    Left,
+    Right,
+}
+
 /// What ends a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LineEnd {
@@ -46,8 +54,8 @@ pub(super) enum LineEnd {
     Full,
     /// `<w:br/>`.
     Break,
-    /// `<w:br w:clear="all"/>`.
-    Clear,
+    /// `<w:br w:clear="all"/>`, or the side that it names.
+    Clear(Option<Beside>),
     Page,
     Column,
     Paragraph,
@@ -82,8 +90,9 @@ pub(super) struct LineRoom<'a> {
     /// `None` counts a tab as the width of a space.
     pub(super) tabs: Option<(&'a [TabStop], Option<f64>, f64)>,
     /// A full stop or a comma may stand past the end of the line. Word lets
-    /// it in justified text; elsewhere the character before goes with it to
-    /// the next line.
+    /// it in justified text, and up to Word 2010 in any that doesn't set its
+    /// punctuation closer; elsewhere the character before goes with it to the
+    /// next line.
     pub(super) hangs: bool,
     /// The spaces of a justified line may shrink to take one more word.
     pub(super) narrows: bool,
@@ -676,7 +685,7 @@ impl Glyphs {
             && line.range.start > 0
             && !matches!(
                 self.list[line.range.start - 1].character,
-                '\n' | CLEAR_BREAK
+                '\n' | CLEAR_BREAK | CLEAR_LEFT_BREAK | CLEAR_RIGHT_BREAK
             )
         {
             while let Some((first, rest)) = glyphs.split_first()
@@ -808,7 +817,9 @@ fn is_space(character: char) -> bool {
 fn break_of(character: char) -> Option<LineEnd> {
     match character {
         '\n' => Some(LineEnd::Break),
-        CLEAR_BREAK => Some(LineEnd::Clear),
+        CLEAR_BREAK => Some(LineEnd::Clear(None)),
+        CLEAR_LEFT_BREAK => Some(LineEnd::Clear(Some(Beside::Left))),
+        CLEAR_RIGHT_BREAK => Some(LineEnd::Clear(Some(Beside::Right))),
         PAGE_BREAK => Some(LineEnd::Page),
         COLUMN_BREAK => Some(LineEnd::Column),
         _ => None,
@@ -1632,7 +1643,8 @@ pub(super) fn line_room<'a>(
             (indent < 0.0).then_some(left),
             settings.default_tab,
         )),
-        hangs: style.justified.is_some(),
+        hangs: style.justified.is_some()
+            || (settings.compatibility_mode < 15 && !settings.compressed_punctuation),
         squeezes: settings.squeezes_punctuation(style.justified),
         passes: settings.compatibility_mode < 15,
         narrows: (settings.compatibility_mode >= 15

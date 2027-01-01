@@ -137,8 +137,10 @@ impl ParagraphBorders {
             }
             _ => return,
         };
+        // `nil` takes the space away with the line; `none` leaves it.
         self.space[side] = Some(
             attribute(start, b"space")
+                .filter(|_| attribute(start, b"val").as_deref() != Some("nil"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .filter(|value| value.is_finite())
                 .map_or(0.0, |value| value.clamp(0.0, 31.0)),
@@ -152,6 +154,16 @@ impl ParagraphBorders {
         }
         for (own, other) in self.space.iter_mut().zip(other.space) {
             *own = other.or(*own);
+        }
+    }
+
+    /// What `none` with a space keeps free above (0) or below (2) the text.
+    pub(super) fn unpainted(&self, side: usize) -> f64 {
+        let line = [&self.lines.top, &None, &self.lines.bottom][side];
+        if matches!(line, Some(None)) {
+            self.space[side].unwrap_or(0.0)
+        } else {
+            0.0
         }
     }
 
@@ -419,6 +431,11 @@ impl ParagraphStyle {
     /// Whether the paragraph has shading or borders of its own to draw.
     pub(super) fn decorated(&self) -> bool {
         matches!(self.shading, Some(Some(_))) || self.borders.sides().iter().any(Option::is_some)
+    }
+
+    /// Whether its borders take room, drawn or not.
+    pub(super) fn bordered(&self) -> bool {
+        self.decorated() || self.borders.unpainted(0) > 0.0 || self.borders.unpainted(2) > 0.0
     }
 
     /// How far the shading and borders reach left and right of the page's

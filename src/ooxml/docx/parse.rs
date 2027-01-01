@@ -9,12 +9,13 @@ use std::rc::Rc;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::layout::NOTE_SEPARATOR;
+use super::layout::{NOTE_GOES_ON, NOTE_SEPARATOR};
 use super::model::{
-    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, Content,
-    DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object, PAGE_BREAK, PageSetup,
-    Paragraph, Position, SectionRange, Side, StoryReferences, Table, TableBorders, TableCell,
-    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line, past,
+    Anchor, Block, BorderLine, CLEAR_BREAK, CLEAR_LEFT_BREAK, CLEAR_RIGHT_BREAK, COLUMN_BREAK,
+    CellAlign, Columns, Content, DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object,
+    PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side, StoryReferences, Table,
+    TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap,
+    border_line, past,
 };
 use super::references::StyleField;
 use super::run::{Ruby, RubyAlign, Run};
@@ -198,6 +199,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                         .min(xml.len());
                     let id = match attribute(&start, b"type").as_deref() {
                         Some("separator") => NOTE_SEPARATOR.into(),
+                        Some("continuationNotice") => NOTE_GOES_ON.into(),
                         None | Some("normal") if id.parse::<u64>().is_ok() => id,
                         _ => {
                             buffer.clear();
@@ -337,8 +339,8 @@ impl<R: Read + Seek> Parser<'_, R> {
             else {
                 continue;
             };
-            if above.style.decorated()
-                && below.style.decorated()
+            if above.style.bordered()
+                && below.style.bordered()
                 && above.style.same_decoration(&below.style)
             {
                 above.joined.1 = true;
@@ -688,10 +690,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let character = match attribute(start, b"type").as_deref() {
                     Some("page") => PAGE_BREAK,
                     Some("column") => COLUMN_BREAK,
-                    _ if attribute(start, b"clear").is_some_and(|side| side != "none") => {
-                        CLEAR_BREAK
-                    }
-                    _ => '\n',
+                    _ => match attribute(start, b"clear").as_deref() {
+                        Some("all") => CLEAR_BREAK,
+                        Some("left") => CLEAR_LEFT_BREAK,
+                        Some("right") => CLEAR_RIGHT_BREAK,
+                        _ => '\n',
+                    },
                 };
                 self.open_run(story).text.push(character);
             }

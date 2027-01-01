@@ -21,9 +21,13 @@ const PAGE: &str = r#"<w:pgSz w:w="8000" w:h="6000"/><w:pgMar w:top="1000" w:rig
 fn pages(body: &str, notes: &str, settings: &str) -> Vec<String> {
     let document = format!(r#"<w:document xmlns:w="w"><w:body>{body}</w:body></w:document>"#);
     let notes = format!(r#"<w:footnotes xmlns:w="w">{notes}</w:footnotes>"#);
-    let settings = format!(
-        r#"<w:settings xmlns:w="w">{settings}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
-    );
+    let mode = r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>"#;
+    let mode = if settings.contains("compatibilityMode") {
+        ""
+    } else {
+        mode
+    };
+    let settings = format!(r#"<w:settings xmlns:w="w">{settings}{mode}</w:settings>"#);
     let relationships = ["styles", "footnotes", "settings"]
         .map(|part| {
             format!(r#"<Relationship Id="{part}" Type="{OFFICE}/{part}" Target="{part}.xml"/>"#)
@@ -281,4 +285,160 @@ fn a_page_break_below_a_full_page_leaves_an_empty_one() {
     let body =
         small + r#"<w:p><w:r><w:br w:type="page"/><w:t>end</w:t></w:r></w:p>"# + &section("");
     assert_eq!(pages(&body, "", "").len(), 2);
+}
+
+#[test]
+fn footnotes_are_counted_anew_on_each_page_or_in_each_section() {
+    let notes = (1..=4)
+        .map(|id| note(id, &format!("note{id}"), 1))
+        .collect::<String>();
+    let page_break = r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#;
+    let page = r#"<w:footnotePr><w:numFmt w:val="upperLetter"/><w:numRestart w:val="eachPage"/></w:footnotePr>"#;
+    let body = refers("a", 1)
+        + &refers("b", 2)
+        + page_break
+        + &refers("c", 3)
+        + &refers("d", 4)
+        + &section(page);
+    let all = pages(&body, &notes, "");
+    assert_eq!(all.len(), 2);
+    for svg in &all {
+        assert!(svg.contains(">A</tspan>") && svg.contains(">B</tspan>"));
+        assert!(!svg.contains(">C</tspan>"), "{svg}");
+    }
+    // In each section, from the number that it names.
+    let each =
+        r#"<w:footnotePr><w:numStart w:val="5"/><w:numRestart w:val="eachSect"/></w:footnotePr>"#;
+    let ends = format!("<w:p><w:pPr>{}</w:pPr></w:p>", section(each));
+    let body = refers("a", 1) + &refers("b", 2) + &ends + &refers("c", 3) + &section(each);
+    let all = pages(&body, &notes, "");
+    assert!(all[0].contains(">6</tspan>") && !all[0].contains(">7</tspan>"));
+    assert!(all[1].contains(">5</tspan>"), "{}", all[1]);
+}
+
+#[test]
+fn an_indent_of_22_inches_stands_for_one_in_characters() {
+    let body = format!(
+        r#"<w:p><w:pPr><w:ind w:left="31680" w:hangingChars="400" w:firstLine="31680"/></w:pPr><w:r><w:t>first</w:t><w:br/><w:t>second</w:t></w:r></w:p>{}"#,
+        section("")
+    );
+    let svg = &pages(&body, "", "")[0];
+    assert!(close(place(svg, "first").0, 50.0));
+    let (x, ..) = place(svg, "second");
+    assert!((x - 90.0).abs() < 10.0, "{x}");
+}
+
+/// A shape of 100 by 50 points at `left` points from the margin, with text
+/// beside it.
+fn shape(left: u32) -> String {
+    let left = left * 12700;
+    format!(
+        r#"<w:r><w:drawing><wp:anchor xmlns:wp="wp" xmlns:a="a" xmlns:wps="wps" distT="0" distB="0" distL="0" distR="0" relativeHeight="1" behindDoc="0"><wp:positionH relativeFrom="margin"><wp:posOffset>{left}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="635000"/><wp:wrapSquare wrapText="bothSides"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="rect"/></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#
+    )
+}
+
+#[test]
+fn a_break_goes_past_the_objects_on_the_side_that_it_names() {
+    let after = |left: u32, side: &str| {
+        let shape = shape(left);
+        let body = format!(
+            r#"<w:p>{shape}<w:r><w:t>before</w:t><w:br w:clear="{side}"/><w:t>after</w:t></w:r></w:p>{}"#,
+            section("")
+        );
+        let svg = &pages(&body, "", "")[0];
+        let (before, after) = (place(svg, "before"), place(svg, "after"));
+        (after.0, after.1 - before.1)
+    };
+    let same = |(x, y): (f64, f64), (at, down): (f64, f64)| {
+        assert!(close(x, at) && close(y, down), "{x} {y}");
+    };
+    // The object stands on the left.
+    same(after(0, "left"), (50.0, 50.0));
+    same(after(0, "all"), (50.0, 50.0));
+    same(after(0, "right"), (150.0, 12.0));
+    // On the right.
+    same(after(200, "right"), (50.0, 50.0));
+    same(after(200, "left"), (50.0, 12.0));
+    // In between: nothing on the left of the line ends there.
+    same(after(100, "left"), (250.0, 0.0));
+}
+
+#[test]
+fn borders_of_no_line_keep_their_space_free() {
+    let bordered = |line: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pBdr><w:top w:val="{line}" w:sz="0" w:space="8"/><w:bottom w:val="{line}" w:sz="0" w:space="6"/></w:pBdr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let heights = |line: &str| {
+        let body = paragraph("top")
+            + &bordered(line, "one")
+            + &bordered(line, "two")
+            + &paragraph("end")
+            + &section("");
+        let svg = &pages(&body, "", "")[0];
+        ["top", "one", "two", "end"].map(|text| place(svg, text).1 - 59.6)
+    };
+    for (line, expected) in [
+        ("none", [0.0, 20.0, 32.0, 50.0]),
+        ("nil", [0.0, 12.0, 24.0, 36.0]),
+    ] {
+        let heights = heights(line);
+        assert!(
+            heights.iter().zip(expected).all(|(a, b)| close(*a, b)),
+            "{line}: {heights:?}"
+        );
+    }
+}
+
+#[test]
+fn up_to_word_2010_a_full_stop_may_hang_out_of_any_line() {
+    let lines = |settings: &str| {
+        // 30 characters fill a line.
+        let body = paragraph(&("あ".repeat(30) + "。次")) + &section("");
+        let svg = pages(&body, "", settings).remove(0);
+        svg.contains(&format!("{}。</tspan>", "あ".repeat(30)))
+    };
+    let old = r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="14"/></w:compat>"#;
+    assert!(!lines(""));
+    assert!(lines(old));
+    let close = r#"<w:characterSpacingControl w:val="compressPunctuation"/>"#;
+    assert!(!lines(&(close.to_owned() + old)));
+}
+
+#[test]
+fn a_note_ends_before_the_next_section_starts() {
+    let ends = format!(
+        r#"<w:p><w:pPr>{}</w:pPr><w:r><w:t>last</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>"#,
+        section("")
+    );
+    let body = lines("line", 8) + &ends + &paragraph("next") + &section("");
+    let all = pages(&body, &note(1, "note", 12), "");
+    assert_eq!(all.len(), 3);
+    assert!(all[0].contains(">last</tspan>") && all[0].contains(">note 0</tspan>"));
+    assert!(all[1].contains(">note 11</tspan>") && !all[1].contains(">next</tspan>"));
+    assert!(all[2].contains(">next</tspan>"));
+}
+
+#[test]
+fn the_notice_of_a_note_that_goes_on_stands_below_its_first_part() {
+    let notice = r#"<w:footnote w:type="continuationNotice" w:id="0"><w:p><w:r><w:t>goes on</w:t></w:r></w:p></w:footnote>"#;
+    let notes = notice.to_owned() + &note(1, "note", 20);
+    let body = refers("refers", 1) + &section("");
+    let first = |settings: &str| {
+        let all = pages(&body, &notes, settings);
+        assert!(!all[1].contains(">goes on</tspan>"));
+        let lines = all[0].matches(">note ").count();
+        let at = all[0]
+            .contains(">goes on</tspan>")
+            .then(|| place(&all[0], "goes on").1);
+        (lines, at, all[0].clone())
+    };
+    let (lines, at, _) = first("");
+    assert_eq!(at, None);
+    let listed = r#"<w:footnotePr><w:footnote w:id="0"/></w:footnotePr>"#;
+    let (fewer, at, svg) = first(listed);
+    assert_eq!(fewer + 1, lines);
+    let last = place(&svg, &format!("note {}", fewer - 1)).1;
+    assert!(close(at.unwrap() - last, 12.0));
 }
