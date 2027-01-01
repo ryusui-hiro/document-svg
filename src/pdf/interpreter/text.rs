@@ -12,10 +12,13 @@ use crate::ir::{
 };
 use crate::pdf::cmap::bytes_to_u32;
 use crate::pdf::font::{Type3Font, build_resource_font_decoders};
-use crate::pdf::font_name::{pdf_font_stack, should_outline_pdf_text, stable_pdf_symbol_fallback};
+use crate::pdf::font_name::{
+    displayed_text, needs_embedded_glyphs, pdf_font_stack, should_outline_pdf_text,
+    stable_pdf_symbol_fallback, with_generic_family,
+};
 use crate::pdf::{
     Interpreter, MAX_PDF_PAGE_TEXT_BYTES, NESTED_CONTENT_COST, PathBuilder, PendingTextClip,
-    TextState, matrix_maximum_scale, number, rebase_pattern_paint, string_bytes,
+    TextState, matrix_maximum_scale, number, rebase_pattern_paint, rectangle_path, string_bytes,
 };
 
 impl Interpreter<'_, '_> {
@@ -115,7 +118,11 @@ impl Interpreter<'_, '_> {
                 self.text.text_matrix = compose(self.text.text_matrix, turn);
             }
             self.show_text_run(code);
-            let word_spacing = if code == b" " {
+            let is_space = self
+                .fonts
+                .get(&self.text.font_name)
+                .is_some_and(|decoder| decoder.is_word_space(code));
+            let word_spacing = if is_space {
                 self.text.word_spacing
             } else {
                 0.0
@@ -208,7 +215,10 @@ impl Interpreter<'_, '_> {
             .map(|decoder| decoder.family.clone())
             .unwrap_or_else(|| "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into());
         let stable_symbol = stable_pdf_symbol_fallback(&font_family, &text);
-        font_family = pdf_font_stack(&font_family);
+        font_family = with_generic_family(
+            pdf_font_stack(&font_family),
+            decoder.and_then(|decoder| decoder.generic_family),
+        );
         if stable_symbol.is_some() {
             font_family = "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into();
         }
@@ -243,7 +253,9 @@ impl Interpreter<'_, '_> {
                     // Where the file does not say which character a code is,
                     // the embedded glyph is all there is to show.
                     should_outline_pdf_text(
-                        decoder.requires_outline || (replacement && decoder.font_data.is_some()),
+                        decoder.requires_outline
+                            || (decoder.font_data.is_some()
+                                && (replacement || needs_embedded_glyphs(&text))),
                         decoder.font_data.is_some(),
                         self.outline_embedded_pdf_text,
                     ) && stable_symbol.is_none()
@@ -296,19 +308,16 @@ impl Interpreter<'_, '_> {
             // keep their size and phase instead of growing with the font.
             let glyph_space = compose(self.state.ctm, compose(self.text.text_matrix, glyph_matrix));
             let fill = if has_fill {
-                rebase_pattern_paint(
-                    &mut self.page.patterns,
-                    &self.state.fill,
-                    self.state.ctm,
-                    glyph_space,
-                )
+                let fill = self.shown_fill();
+                rebase_pattern_paint(&mut self.page.patterns, &fill, self.state.ctm, glyph_space)
             } else {
                 Paint::None
             };
             let stroke_paint = if has_stroke {
+                let stroke = self.shown_stroke();
                 rebase_pattern_paint(
                     &mut self.page.patterns,
-                    &self.state.stroke,
+                    &stroke,
                     self.state.ctm,
                     glyph_space,
                 )
@@ -377,9 +386,27 @@ impl Interpreter<'_, '_> {
         }
         if self.text.rendering_mode > 3 {
             self.page.warn(format!(
-                "PDF text rendering mode {} requires an unavailable glyph-outline clip",
+                "PDF text rendering mode {} requires an unavailable glyph-outline clip; the box of the text stands in for it",
                 self.text.rendering_mode
             ));
+            let em = self.text.font_size;
+            let advance = self.fonts.get(&self.text.font_name).map_or(em, |decoder| {
+                decoder.width(bytes) * em
+                    + decoder.code_count(bytes) as f64 * self.text.character_spacing
+            });
+            self.text.pending_clips.push(PendingTextClip {
+                d: rectangle_path(0.0, self.text.rise - 0.25 * em, advance, 1.2 * em),
+                transform: compose(
+                    self.page_matrix,
+                    compose(
+                        self.state.ctm,
+                        compose(
+                            self.text.text_matrix,
+                            [self.text.horizontal_scale, 0.0, 0.0, 1.0, 0.0, 0.0],
+                        ),
+                    ),
+                ),
+            });
             if self.text.rendering_mode == 7 {
                 self.advance_text_bytes(bytes, &text);
                 return;
@@ -391,7 +418,7 @@ impl Interpreter<'_, '_> {
         let glyph_width = decoder.map_or(bytes.len() as f64 * 0.5, |decoder| decoder.width(bytes));
         let character_count =
             decoder.map_or(bytes.len(), |decoder| decoder.code_count(bytes)) as f64;
-        let spaces = text.chars().filter(|character| *character == ' ').count() as f64;
+        let spaces = decoder.map_or(0, |decoder| decoder.word_space_count(bytes)) as f64;
         let target_advance = glyph_width * self.text.font_size
             + (character_count * self.text.character_spacing + spaces * self.text.word_spacing)
                 / horizontal_scale;
@@ -399,22 +426,14 @@ impl Interpreter<'_, '_> {
         // paints are rebased onto it to keep their page-space tiling.
         let text_space = compose(self.state.ctm, compose(self.text.text_matrix, compensation));
         let text_fill = if has_fill {
-            rebase_pattern_paint(
-                &mut self.page.patterns,
-                &self.state.fill,
-                self.state.ctm,
-                text_space,
-            )
+            let fill = self.shown_fill();
+            rebase_pattern_paint(&mut self.page.patterns, &fill, self.state.ctm, text_space)
         } else {
             Paint::None
         };
         let text_stroke = if has_stroke {
-            rebase_pattern_paint(
-                &mut self.page.patterns,
-                &self.state.stroke,
-                self.state.ctm,
-                text_space,
-            )
+            let stroke = self.shown_stroke();
+            rebase_pattern_paint(&mut self.page.patterns, &stroke, self.state.ctm, text_space)
         } else {
             Paint::None
         };
@@ -427,7 +446,7 @@ impl Interpreter<'_, '_> {
             x: 0.0,
             y: 0.0,
             runs: vec![TextRun {
-                text: stable_symbol.unwrap_or(&text).to_owned(),
+                text: displayed_text(stable_symbol.unwrap_or(&text)).into_owned(),
                 font_family,
                 font_size: self.text.font_size,
                 bold: decoder.is_some_and(|decoder| decoder.bold),
@@ -508,6 +527,16 @@ impl Interpreter<'_, '_> {
             if font.glyphs.contains_key(code) && !self.charge_operations(NESTED_CONTENT_COST) {
                 break;
             }
+            let word_spacing = if *code == b' ' {
+                self.text.word_spacing / self.text.font_size.max(1e-12)
+            } else {
+                0.0
+            };
+            let advance = code_width(*code)
+                + self.text.character_spacing / self.text.font_size.max(1e-12)
+                + word_spacing;
+            let start = x_offset;
+            x_offset += advance;
             let Some(stream) = font.glyphs.get(code) else {
                 if !char::from(*code).is_whitespace() {
                     self.page.warn(format!(
@@ -515,7 +544,6 @@ impl Interpreter<'_, '_> {
                         String::from_utf8_lossy(&self.text.font_name)
                     ));
                 }
-                x_offset += code_width(*code);
                 continue;
             };
             let glyph_matrix = [
@@ -526,7 +554,7 @@ impl Interpreter<'_, '_> {
                 0.0,
                 self.text.rise,
             ];
-            let placement = [1.0, 0.0, 0.0, 1.0, x_offset, 0.0];
+            let placement = [1.0, 0.0, 0.0, 1.0, start, 0.0];
             let total = compose(
                 self.page_matrix,
                 compose(
@@ -638,14 +666,6 @@ impl Interpreter<'_, '_> {
                     self.page.warn(format!("Type3 glyph: {warning}"));
                 }
             }
-            let word_spacing = if *code == b' ' {
-                self.text.word_spacing / self.text.font_size.max(1e-12)
-            } else {
-                0.0
-            };
-            x_offset += code_width(*code)
-                + self.text.character_spacing / self.text.font_size.max(1e-12)
-                + word_spacing;
         }
         if glyph_nodes.is_empty() {
             return;
@@ -745,7 +765,10 @@ impl Interpreter<'_, '_> {
         let glyph_width = decoder.map_or(bytes.len() as f64 * 0.5, |decoder| decoder.width(bytes));
         let character_count =
             decoder.map_or(bytes.len(), |decoder| decoder.code_count(bytes)) as f64;
-        let spaces = text.chars().filter(|character| *character == ' ').count() as f64;
+        let spaces = decoder.map_or_else(
+            || text.chars().filter(|character| *character == ' ').count(),
+            |decoder| decoder.word_space_count(bytes),
+        ) as f64;
         let advance = glyph_width * self.text.font_size * self.text.horizontal_scale
             + character_count * self.text.character_spacing
             + spaces * self.text.word_spacing;

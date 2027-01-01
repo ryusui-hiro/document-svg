@@ -6,7 +6,7 @@ use base64::Engine;
 use lopdf::{Object, Stream};
 
 use crate::error::{Error, Result};
-use crate::ir::{Node, SourceMeta, compose};
+use crate::ir::{Node, Paint, SourceMeta, compose};
 use crate::jpeg2000::jpx_media_type;
 use crate::pdf::codec::{
     ccitt_spec_from_stream, color_key_alpha, decode_jbig2_image, decode_pdf_jpeg_content,
@@ -15,14 +15,53 @@ use crate::pdf::codec::{
 use crate::pdf::color::{
     components_to_rgb, expand_single_ink_tints, pdf_color_component_count, rgb_to_bytes,
 };
+use crate::pdf::content::decoded_content;
 use crate::pdf::image::{
-    MAX_PDF_IMAGE_PADDING_BYTES, cmyk_samples_to_rgb, decode_predicted_content,
-    decode_stencil_image, image_sample_bytes, normalize_image_samples, resample_image_with_alpha,
-    unblend_jpx_matte_samples, unpremultiply_matte,
+    MAX_PDF_IMAGE_PADDING_BYTES, cmyk_samples_to_rgb, decode_stencil_image, image_sample_bytes,
+    normalize_image_samples, resample_image_with_alpha, unblend_jpx_matte_samples,
+    unpremultiply_matte,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use crate::pdf::jpx::decode_jpx;
-use crate::pdf::{Interpreter, JpxSampleLayout, MAX_PDF_JPX_PNG_BYTES, numbers, object_bytes};
+use crate::pdf::{
+    Interpreter, JpxSampleLayout, MAX_PDF_JPX_PNG_BYTES, numbers, object_bytes, rectangle_path,
+};
+
+/// Whether a JPEG holds red, green and blue as they are instead of brightness
+/// and colour difference: its components are then named `R`, `G` and `B`, and
+/// no Adobe or JFIF marker says otherwise. Not every renderer knows this.
+fn jpeg_is_stored_as_rgb(data: &[u8]) -> bool {
+    let mut position = 2;
+    while let Some([0xFF, marker, high, low, rest @ ..]) = data.get(position..) {
+        match marker {
+            0xE0 | 0xEE => return false,
+            0xC0..=0xC2 => {
+                return matches!(rest, [_, _, _, _, _, 3, b'R', _, _, b'G', _, _, b'B', ..]);
+            }
+            0xDA | 0xD9 => return false,
+            _ => position += 2 + usize::from(u16::from_be_bytes([*high, *low])),
+        }
+    }
+    false
+}
+
+/// Gray pixels, with alpha or without, as coloured ones.
+fn gray_to_rgb(color_type: png::ColorType, pixels: &[u8]) -> Option<(png::ColorType, Vec<u8>)> {
+    match color_type {
+        png::ColorType::Grayscale => Some((
+            png::ColorType::Rgb,
+            pixels.iter().flat_map(|gray| [*gray; 3]).collect(),
+        )),
+        png::ColorType::GrayscaleAlpha => Some((
+            png::ColorType::Rgba,
+            pixels
+                .chunks_exact(2)
+                .flat_map(|pixel| [pixel[0], pixel[0], pixel[0], pixel[1]])
+                .collect(),
+        )),
+        _ => None,
+    }
+}
 
 impl Interpreter<'_, '_> {
     /// Draw one image XObject or inline image.
@@ -110,6 +149,8 @@ impl Interpreter<'_, '_> {
         let jpeg_passthrough = has_dct
             && stream.dict.get(b"SMask").is_err()
             && stream.dict.get(b"Decode").is_err()
+            && self.state.transfer.is_none()
+            && !jpeg_is_stored_as_rgb(&image_codec_content(stream, self.content_limit)?)
             && jpeg_color_space.as_ref().is_none_or(|color_space| {
                 matches!(
                     color_space,
@@ -120,6 +161,12 @@ impl Interpreter<'_, '_> {
                             || value == b"RGB"
                 )
             });
+        let is_mask = stream
+            .dict
+            .get(b"ImageMask")
+            .and_then(Object::as_bool)
+            .unwrap_or(false);
+        let mut painted_through = false;
         let (mime, bytes) = if jpeg_passthrough {
             (
                 "image/jpeg",
@@ -173,7 +220,7 @@ impl Interpreter<'_, '_> {
                         ))
                     })?
             } else {
-                decode_predicted_content(self.document, stream, self.content_limit)?
+                decoded_content(stream, self.content_limit)?
             };
             let bits = if ccitt || jbig2 || has_dct {
                 8
@@ -207,15 +254,16 @@ impl Interpreter<'_, '_> {
                 .get(b"ImageMask")
                 .and_then(Object::as_bool)
                 .unwrap_or(false);
-            let (color_type, output_pixels, width, height) = if image_mask {
-                let Some(decoded) = decode_stencil_image(
-                    stream,
-                    &pixels,
-                    width,
-                    height,
-                    bits as usize,
-                    &self.state.fill,
-                ) else {
+            let (mut color_type, mut output_pixels, width, height) = if image_mask {
+                // A solid colour goes into the picture itself. A pattern or
+                // gradient is painted through it, which is then white.
+                let fill = self.shown_fill();
+                let solid = matches!(fill, Paint::Solid { .. } | Paint::None);
+                painted_through = !solid;
+                let paint = if solid { fill } else { Paint::solid("#FFFFFF") };
+                let Some(decoded) =
+                    decode_stencil_image(stream, &pixels, width, height, bits as usize, &paint)
+                else {
                     self.page.warn(format!(
                         "PDF stencil image {} has invalid packed samples and was skipped",
                         String::from_utf8_lossy(name)
@@ -258,6 +306,16 @@ impl Interpreter<'_, '_> {
                 };
                 self.decode_image_samples(stream, pixels, width, height, name)?
             };
+            if let Some(transfer) = &self.state.transfer
+                && !image_mask
+            {
+                if !transfer.keeps_gray()
+                    && let Some((colored, pixels)) = gray_to_rgb(color_type, &output_pixels)
+                {
+                    (color_type, output_pixels) = (colored, pixels);
+                }
+                transfer.apply(&mut output_pixels, color_type.samples());
+            }
             if has_dct
                 && width <= u16::MAX as usize
                 && height <= u16::MAX as usize
@@ -294,34 +352,99 @@ impl Interpreter<'_, '_> {
         self.node_counter += 1;
         let image_flip = [1.0, 0.0, 0.0, -1.0, 0.0, 1.0];
         let placement = compose(self.page_matrix, compose(self.state.ctm, image_flip));
-        self.page.nodes.push(Node::Image {
-            id: format!("pdf-image-{}-{}", self.page.number, self.node_counter),
-            href: format!(
-                "data:{mime};base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(bytes)
+        let id = format!("pdf-image-{}-{}", self.page.number, self.node_counter);
+        let href = format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        );
+        // The soft mask of an image takes the place of the current one
+        // (ISO 32000-1 8.9.5.1, Table 89).
+        let has_soft_mask = !is_mask && stream.dict.get(b"SMask").is_ok();
+        let mask_id = if has_soft_mask {
+            None
+        } else {
+            self.state.mask_id.clone()
+        };
+        let meta = SourceMeta {
+            kind: "image".into(),
+            source_id: format!(
+                "page:{}:xobject:{}",
+                self.page.number,
+                String::from_utf8_lossy(name)
             ),
+            blend_mode: self.state.blend_mode.clone(),
+            mask_id: mask_id.unwrap_or_default(),
+            alpha_is_shape: self.state.alpha_is_shape,
+            image_rendering: image_rendering_hint(interpolate, width, height, placement),
+            ..SourceMeta::default()
+        };
+        let picture = Node::Image {
+            id: id.clone(),
+            href,
             x: 0.0,
             y: 0.0,
             width: 1.0,
             height: 1.0,
             transform: placement,
-            opacity: 1.0,
-            clip_id: self.state.clip_id.clone(),
+            // The colour of a mask carries the opacity already.
+            opacity: if is_mask { 1.0 } else { self.state.fill_alpha },
+            clip_id: if painted_through {
+                None
+            } else {
+                self.state.clip_id.clone()
+            },
+            meta: if painted_through {
+                SourceMeta {
+                    image_rendering: meta.image_rendering.clone(),
+                    ..SourceMeta::default()
+                }
+            } else {
+                meta.clone()
+            },
+        };
+        if painted_through {
+            self.paint_through_stencil(id, picture, meta);
+        } else {
+            self.page.nodes.push(picture);
+        }
+        Ok(())
+    }
+
+    /// Paints the current pattern or gradient where a stencil is open. The
+    /// stencil is a white picture that becomes an SVG mask.
+    fn paint_through_stencil(&mut self, id: String, stencil: Node, meta: SourceMeta) {
+        self.mask_counter += 1;
+        let stencil_id = format!("pdf-stencil-{}-{}", self.page.number, self.mask_counter);
+        self.page.masks.push(crate::ir::MaskDefinition {
+            id: stencil_id.clone(),
+            mask_type: "luminance".into(),
+            nodes: vec![stencil],
+            transfer_values: Vec::new(),
+        });
+        let pattern_clip = self.selected_pattern_clip(true, false);
+        let clip_id = self.install_pattern_bbox_clip(pattern_clip);
+        let area = Node::Path {
+            id: format!("{id}-paint"),
+            d: rectangle_path(0.0, 0.0, 1.0, 1.0),
+            fill_rule: "nonzero".into(),
+            fill: self.shown_fill(),
+            stroke: crate::ir::Stroke::default(),
+            transform: compose(self.page_matrix, self.state.ctm),
+            clip_id,
             meta: SourceMeta {
-                kind: "image".into(),
-                source_id: format!(
-                    "page:{}:xobject:{}",
-                    self.page.number,
-                    String::from_utf8_lossy(name)
-                ),
-                blend_mode: self.state.blend_mode.clone(),
-                mask_id: self.state.mask_id.clone().unwrap_or_default(),
-                alpha_is_shape: self.state.alpha_is_shape,
-                image_rendering: image_rendering_hint(interpolate, width, height, placement),
+                mask_id: stencil_id,
                 ..SourceMeta::default()
             },
+        };
+        // The current soft mask, if any, goes around the stencil.
+        self.page.nodes.push(Node::Group {
+            id,
+            nodes: vec![area],
+            transform: crate::ir::IDENTITY,
+            opacity: 1.0,
+            clip_id: None,
+            meta,
         });
-        Ok(())
     }
 
     /// A JPEG 2000 image as PNG, with its masks applied. `None` is one that

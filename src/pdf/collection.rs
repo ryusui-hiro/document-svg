@@ -229,6 +229,11 @@ impl PredefinedCMap {
         })
     }
 
+    /// Whether ASCII letters, and so the space, are codes of one byte.
+    pub(super) fn has_single_byte_codes(&self) -> bool {
+        matches!(self.codes, Codes::Legacy(_) | Codes::Utf8)
+    }
+
     /// The CIDs of the codes in `bytes`, each as two bytes. A code that the
     /// collection has no character for is CID 0.
     pub(super) fn translate(&self, bytes: &[u8]) -> Vec<u8> {

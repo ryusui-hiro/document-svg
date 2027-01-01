@@ -153,8 +153,12 @@ struct ConvertArgs {
     #[arg(long)]
     outline_embedded_pdf_text: bool,
 
-    /// Keep a copy of the draw.io source in each SVG so it can be opened as an
-    /// editable diagram again, in draw.io or with `docsvg reverse`.
+    /// Password of an encrypted PDF.
+    #[arg(long, value_name = "PASSWORD")]
+    password: Option<String>,
+
+    /// Keep the draw.io source in each SVG, to edit again in draw.io or with
+    /// `docsvg reverse`.
     #[arg(long)]
     embed_drawio_source: bool,
 
@@ -191,6 +195,7 @@ impl ConvertArgs {
             precision: self.precision.min(12),
             jobs: self.jobs,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
+            password: self.password,
             embed_drawio_source: self.embed_drawio_source,
             raster_tones: self.raster_tones,
             raster_fidelity: document_svg::RasterFidelity::from_name(&self.raster_fidelity)
