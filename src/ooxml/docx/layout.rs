@@ -391,6 +391,9 @@ pub(super) struct Layout<'a> {
     note_rest: Vec<(NoteReference, Buffer)>,
     /// How far down the lines reach that stay with the paragraph before them.
     kept_until: f64,
+    /// How many of the last lines of this paragraph go to the next page with
+    /// what follows.
+    held_lines: usize,
     /// Laid out for a line that did not fit any more.
     note_buffers: HashMap<NoteReference, Buffer>,
     note_numbers: HashMap<NoteReference, usize>,
@@ -527,6 +530,7 @@ fn lay_out(
         page_notes: Vec::new(),
         note_rest: Vec::new(),
         kept_until: 0.0,
+        held_lines: 0,
         note_buffers: HashMap::new(),
         note_numbers: HashMap::new(),
         endnotes: Vec::new(),
@@ -1771,6 +1775,7 @@ impl Layout<'_> {
             return Ok(());
         }
         self.kept_until = 0.0;
+        self.held_lines = 0;
         let kept = blocks
             .iter()
             .take_while(|block| {
@@ -1784,6 +1789,24 @@ impl Layout<'_> {
         if kept == 0 || kept == blocks.len() {
             return Ok(());
         }
+        // A page may end inside a paragraph that is kept with the next: what
+        // stands above it needs its first lines only, and its last lines go
+        // along with what follows.
+        let mut parts = |block: &Block| match block {
+            Block::Paragraph(paragraph) if paragraph.style.keep_lines != Some(true) => {
+                let least = if paragraph.style.widow_control == Some(false) {
+                    1
+                } else {
+                    2
+                };
+                (self.line_heights(paragraph).len() >= 2 * least).then_some(least)
+            }
+            _ => None,
+        };
+        let tail = parts(&blocks[0]);
+        let kept = (1..kept)
+            .find(|index| parts(&blocks[*index]).is_some())
+            .unwrap_or(kept);
         let mut height = 0.0;
         let mut references = Vec::new();
         let mut over_notes = 0.0;
@@ -1865,6 +1888,10 @@ impl Layout<'_> {
             && height + notes < self.body.1 - self.body.0
             && !self.at_page_top()
         {
+            if let Some(lines) = tail {
+                self.held_lines = lines;
+                return Ok(());
+            }
             self.next_column()?;
         }
         self.kept_until = self.y + height;
@@ -2456,6 +2483,10 @@ impl Layout<'_> {
                     fit += 1;
                 }
                 let ends = matches!(end.1, LineEnd::Paragraph);
+                let held = std::mem::take(&mut self.held_lines);
+                if held > 0 && ends && at == 0 && fit == planned.len() && fit >= 2 * held {
+                    fit -= held;
+                }
                 if fit < planned.len() && ends {
                     let left_over = planned.len() - fit;
                     let controlled = style.widow_control != Some(false);
