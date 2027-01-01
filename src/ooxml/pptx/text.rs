@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::{FontMetrics, is_cjk, line_of, reach_of};
+use crate::ooxml::font_metrics::{FontMetrics, east_asian_of, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
@@ -160,9 +160,6 @@ impl Line {
 /// How far the line of a run reaches above its baseline and below it, in the
 /// fonts that its characters are set in.
 fn sheet_line(run: &TextRun) -> (f64, f64) {
-    let mut fonts = run.font_family.splitn(2, ',').map(str::trim);
-    let latin = fonts.next().unwrap_or_default();
-    let east_asian = fonts.next().unwrap_or(latin);
     let reach = |font: &str| {
         let (height, above) = line_of(font, run.bold, run.italic);
         (above * run.font_size, (height - above) * run.font_size)
@@ -170,10 +167,13 @@ fn sheet_line(run: &TextRun) -> (f64, f64) {
     let (mut above, mut below) = (0.0_f64, 0.0_f64);
     for (font, used) in [
         (
-            latin,
+            run.font_family.as_str(),
             run.text.is_empty() || run.text.chars().any(|c| !is_cjk(c)),
         ),
-        (east_asian, run.text.chars().any(is_cjk)),
+        (
+            east_asian_of(&run.font_family),
+            run.text.chars().any(is_cjk),
+        ),
     ] {
         if used {
             let (up, down) = reach(font);

@@ -480,6 +480,21 @@ pub(crate) struct FontMetrics {
     italic: bool,
 }
 
+/// The font of a list that sets Japanese, Chinese and Korean text: the first
+/// one that is such a font, or else the first one of all.
+pub(crate) fn east_asian_of(font_family: &str) -> &str {
+    let mut names = font_family.split(',').map(str::trim);
+    names
+        .clone()
+        .find(|name| match metrics(name) {
+            Some(Metrics::Known(family)) => family.east_asian,
+            Some(Metrics::EastAsian) => true,
+            None => false,
+        })
+        .or_else(|| names.next())
+        .unwrap_or_default()
+}
+
 impl FontMetrics {
     pub(crate) fn of(font_family: &str) -> Self {
         let mut names = font_family.split(',').map(metrics);
