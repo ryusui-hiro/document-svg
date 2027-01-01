@@ -244,7 +244,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
 | PAGE / NUMPAGES / SECTIONPAGES / STYLEREF / IF / DOCPROPERTY field | 生成したページ番号と総ページ数を、fieldの書式（`\* roman`など）で入れる。header/footerの`STYLEREF`は、そのページの見出し（`\l`は最後、`\n`は番号）に置き換え、`IF`と文字列の`DOCPROPERTY`はページごとに計算する。本文の`IF`とほかのfieldはファイルに保存された結果を表示 |
 | hidden paragraph mark | 段落記号が`w:vanish`・`w:specVanish`または変更履歴で削除済み（`w:del`）の段落は、次の段落と続けて1段落に組む |
-| `w:altChunk` | 未対応。省いたことをwarningで報告 |
+| `w:altChunk` | HTML・MHT・Word文書・plain textを、Wordと同じく本文の段落・表・リスト・画像・脚注として組む。`w:matchSrc`に従い、同じ名前のstyleは元の文書のものを使う。CSSはtag・class・idと子孫のselectorまで。RTFなどほかの形式は省いてwarningで報告 |
 | floating image（page/margin/column/paragraph offset、`wp:align`） | 対応。`wrapSquare`・`wrapTight`・`wrapThrough`・`wrapTopAndBottom`は本文を避けさせる（輪郭ではなく外枠で避ける）。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
 | picture bullet（`w:numPicBullet`） | 文字の大きさの0.9倍の画像をbaselineの上に描く |
 | numbering.xml list | multi-level decimal、letter、Roman、丸数字、漢数字、甲乙、壱弐、bullet、lvlText、indentに対応。SymbolとWingdingsのbullet（Wordの既定の`U+F0B7`、Wingdingsの`§`・`Ø`・`ü`など）と`<w:sym>`、これらのfontとWebdingsを指定した本文の文字（`F0xx`のcodeも）は、そのfontが描く文字（`•`、`▪`、`➢`、`✓`）に置き換える |

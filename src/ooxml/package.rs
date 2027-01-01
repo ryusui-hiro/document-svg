@@ -77,6 +77,8 @@ pub(crate) struct ZipPackage<R: Read + Seek> {
     limits: ZipLimits,
     /// Bytes the entries read so far expanded to.
     expanded_bytes: u64,
+    /// Parts that stand in place of those in the archive.
+    replaced: HashMap<String, Vec<u8>>,
 }
 
 /// Compound File Binary signature. Office wraps a password-protected document
@@ -144,6 +146,7 @@ impl<R: Read + Seek> ZipPackage<R> {
             archive,
             limits,
             expanded_bytes: 0,
+            replaced: HashMap::new(),
         })
     }
 
@@ -219,7 +222,13 @@ impl<R: Read + Seek> ZipPackage<R> {
     /// be read: an encrypted or oddly compressed part is present, and reading
     /// it then says why it cannot be used rather than calling it missing.
     pub fn contains(&mut self, name: &str) -> bool {
-        self.archive.index_for_name(name).is_some()
+        self.replaced.contains_key(name) || self.archive.index_for_name(name).is_some()
+    }
+
+    /// Puts a part in the place of the archive's own, or beside its parts.
+    /// It is read from then on, without counting towards the limits.
+    pub fn put(&mut self, name: String, bytes: Vec<u8>) {
+        self.replaced.insert(name, bytes);
     }
 
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>> {
@@ -238,6 +247,9 @@ impl<R: Read + Seek> ZipPackage<R> {
     }
 
     pub fn read_optional_limited(&mut self, name: &str, max_bytes: u64) -> Result<Option<Vec<u8>>> {
+        if let Some(bytes) = self.replaced.get(name) {
+            return Ok(Some(bytes.clone()));
+        }
         let limit = self.limits.entry_bytes.min(max_bytes);
         let total_left = self.limits.total_bytes.saturating_sub(self.expanded_bytes);
         let entry = match self.archive.by_name(name) {
@@ -470,6 +482,25 @@ impl Relationships {
             return None;
         }
         resolve_part_target(owner_part, &relationship.target).ok()
+    }
+
+    /// The id, the type and the target of each, and whether it lies outside
+    /// the package, in the order of their ids.
+    pub fn all(&self) -> Vec<(&str, &str, &str, bool)> {
+        let mut all: Vec<_> = self
+            .by_id
+            .iter()
+            .map(|(id, own)| {
+                (
+                    id.as_str(),
+                    own.relationship_type.as_str(),
+                    own.target.as_str(),
+                    own.external,
+                )
+            })
+            .collect();
+        all.sort_unstable();
+        all
     }
 
     pub fn external_target(&self, id: &str) -> Option<&str> {

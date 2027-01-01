@@ -602,7 +602,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         match name {
             "AlternateContent" => story.alternatives.push(false),
             "altChunk" => self.warn(
-                "DOCX text stored as another document (altChunk), which Word reads in when it opens the file, is left out",
+                "DOCX text stored as another document (altChunk) of a kind that is not read, such as RTF, is left out",
             ),
             "sectPr" => {
                 story.page = story.page.next_section();

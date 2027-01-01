@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Documents stored in a Word document (`w:altChunk`) are laid out in their place, as Word does when it opens the file: web pages (HTML), web archives (MHT), other Word documents and plain text. Programs that make Word files often put the whole text there, and docsvg drew an empty page with a warning. Their styles, lists, tables, pictures and notes come along. Tried against the PDF that Word exported from a published document of 8 pages that is one such web page: all of its 278 lines stand within 1 point of their place. RTF is still left out, and the warning stays for it.
 - Fonts that a Word document holds itself (*Embed fonts in the file*) are used: their widths and line heights place the text, so that lines break and stand where they do in Word; until now such text was set as in Calibri. `--outline-embedded-pdf-text` draws the letters of these fonts too. **Coordinates in the SVG change** for documents with embedded fonts that most computers lack.
 - Line charts whose file says nothing of markers have them, as in Excel.
 - Word documents with vertical text, notes in columns or sections for odd and even pages look more as in Word. Pictures of the pages of 1,616 documents were laid beside those of the PDFs that Word exported. **Coordinates in the SVG change** for documents with these things.

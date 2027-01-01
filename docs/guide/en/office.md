@@ -112,7 +112,7 @@ Paragraphs are laid out onto pages using the document's page size, margins, styl
 - **Footnotes, forms and page counts**: a long footnote goes on at the foot of the next page, notes stand in the columns of their section and are counted anew on each page or in each section where the file says so, the check boxes of a form are drawn ticked or empty, and a total such as "page 1 of 12" is the number of pages that docsvg made.
 - **Right-to-left languages**: Arabic and Hebrew have the font, size and weight the document gives for them. The first column of such a table stands at the right, and tab stops and indents count from there, with the bullets and numbers of lists.
 - **Fonts embedded in the document** (*Embed fonts in the file* in Word) give the widths and line heights of their text, so lines break where they do in Word. With `--outline-embedded-pdf-text` their letters are drawn too.
-- **Not drawn**: content kept inside the file in another format (`altChunk`), which a warning names.
+- **Documents stored in the document** (`altChunk`), which programs that make Word files often use: web pages, web archives, other Word files and plain text are laid out in their place, with their styles, lists, tables, pictures and notes. Other kinds, such as RTF, are left out, and a warning says so.
 
 Line breaks are computed by docsvg rather than by Word, so a line can break at a different word and a page can end a line earlier or later. Check the report for anything else that was approximated.
 

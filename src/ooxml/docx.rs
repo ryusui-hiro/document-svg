@@ -1,4 +1,5 @@
 mod background;
+mod chunk;
 mod columns;
 mod drawing;
 mod equation;
@@ -158,6 +159,13 @@ fn convert_package<R: Read + Seek>(
         ));
     }
     let max_events = options.max_xml_events;
+    let brought = chunk::take_in(
+        &mut package,
+        &chunk::Limits {
+            entry_bytes: options.max_zip_entry_bytes,
+            events: max_events,
+        },
+    )?;
     // Held until the last page is written.
     let (_held, faces) =
         fonts::held_fonts(&mut package, max_events, options.outline_embedded_pdf_text)?;
@@ -221,6 +229,7 @@ fn convert_package<R: Read + Seek>(
     let (mut document, _) = reading.part(document_part, &document_xml, |parser, xml| {
         parser.document(xml)
     })?;
+    document.warnings.extend(brought);
     let notes = Notes {
         footnotes: reading.notes("word/footnotes.xml", "footnote", &mut document.warnings)?,
         endnotes: reading.notes("word/endnotes.xml", "endnote", &mut document.warnings)?,
