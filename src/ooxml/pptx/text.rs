@@ -14,7 +14,7 @@ use crate::ooxml::docx::format_list_number;
 use crate::ooxml::font_metrics::{FontMetrics, east_asian_of, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
-use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
+use crate::ooxml::vertical_text::stand_upright_in_shape;
 
 /// The distance of the tab stops a paragraph does not set itself.
 const DEFAULT_TAB: f64 = 72.0;
@@ -1093,7 +1093,7 @@ pub(super) fn draw_text(
                 let id = format!("{}-text-{}-{counter}", frame.id, paragraph.index + 1);
                 let node = node(id, x, runs, anchor, frame.kind);
                 if frame.upright {
-                    nodes.extend(stand_east_asian_characters_upright(node));
+                    nodes.extend(stand_upright_in_shape(node));
                 } else {
                     nodes.push(node);
                 }
