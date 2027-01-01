@@ -1009,3 +1009,74 @@ fn upright_characters_stand_in_the_middle_of_their_line() {
         "{second:?}"
     );
 }
+
+/// A shape of 100 by 50 points at (20, 30).
+fn outlined(geometry: &str, line: &str, more: &str) -> String {
+    slide(&format!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="s"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="254000" y="381000"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="{geometry}"/>{line}</p:spPr>{more}</p:sp>"#
+    ))
+}
+
+const RED: &str = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+
+fn red_line(svg: &str) -> &str {
+    let at = svg.find("stroke=\"#FF0000\"").unwrap();
+    let start = svg[..at].rfind('<').unwrap();
+    &svg[start..start + svg[start..].find('>').unwrap()]
+}
+
+#[test]
+fn a_line_ends_where_its_arrowhead_begins() {
+    let line = |kind: &str| {
+        let svg = outlined(
+            "rect",
+            &format!(r#"<a:ln w="127000">{RED}<a:tailEnd type="{kind}"/></a:ln>"#),
+            "",
+        );
+        svg
+    };
+    // A rectangle has no ends.
+    assert!(line("triangle").contains("M20 30"));
+    let arrow = |kind: &str| {
+        let svg = slide(&format!(
+            r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="s"/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="254000" y="381000"/><a:ext cx="1270000" cy="0"/></a:xfrm><a:prstGeom prst="line"/><a:ln w="127000">{RED}<a:tailEnd type="{kind}"/></a:ln></p:spPr></p:cxnSp>"#
+        ));
+        red_line(&svg).to_owned()
+    };
+    // 30 points of triangle, of which the line goes 5 in.
+    assert!(
+        arrow("triangle").contains("M20 30h75"),
+        "{}",
+        arrow("triangle")
+    );
+    // To the notch of a stealth arrow, and to the middle of a circle.
+    assert!(
+        arrow("stealth").contains("M20 30h82"),
+        "{}",
+        arrow("stealth")
+    );
+    assert!(arrow("oval").contains("M20 30h100"), "{}", arrow("oval"));
+}
+
+#[test]
+fn lines_turn_and_end_as_their_shape_or_its_style_says() {
+    let line = |attributes: &str, join: &str| {
+        let svg = outlined(
+            "rect",
+            &format!(r#"<a:ln w="76200"{attributes}>{RED}{join}</a:ln>"#),
+            "",
+        );
+        red_line(&svg).to_owned()
+    };
+    assert!(line("", "").contains("stroke-linejoin=\"round\""));
+    assert!(!line("", r#"<a:miter lim="800000"/>"#).contains("stroke-linejoin"));
+    assert!(line("", "<a:bevel/>").contains("stroke-linejoin=\"bevel\""));
+    assert!(!line("", "").contains("stroke-linecap"));
+    assert!(line(r#" cap="rnd""#, "").contains("stroke-linecap=\"round\""));
+    assert!(line(r#" cap="sq""#, "").contains("stroke-linecap=\"square\""));
+    // Round dots are as far apart as square ones.
+    let dots = r#"<a:prstDash val="sysDot"/>"#;
+    assert!(line("", dots).contains("stroke-dasharray=\"6 6\""));
+    let round = line(r#" cap="rnd""#, dots);
+    assert!(round.contains("stroke-dasharray=\"0.01 11.99\""), "{round}");
+}

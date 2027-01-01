@@ -4493,7 +4493,7 @@ impl Layout<'_> {
                     },
                 });
                 if anchor.is_none() && (self.exact_line || self.past_cell(x, object.width)) {
-                    self.cut_effects(start, self.page.clips.len(), true);
+                    self.cut_effects(start, self.page.clips.len(), true, true);
                 }
             }
             Content::Drawing(drawing) => {
@@ -4502,7 +4502,7 @@ impl Layout<'_> {
                 if anchor.is_none() {
                     let whole =
                         drawing.is_picture && (self.exact_line || self.past_cell(x, object.width));
-                    self.cut_effects(start, clips, whole);
+                    self.cut_effects(start, clips, drawing.is_picture, whole);
                 }
             }
             Content::Rule(rule) => self.horizontal_line(rule, y + object.height),
@@ -4540,11 +4540,11 @@ impl Layout<'_> {
         Ok(())
     }
 
-    /// What an effect adds around a picture in the text shows no further than
+    /// What an effect or a border adds around a picture in the text shows no further than
     /// the picture's paragraph reaches, or its cell or text box. How far that
     /// is gets known later: see [`bound_effects`]. The `whole` picture is cut
     /// so in a line that is not as tall as it.
-    fn cut_effects(&mut self, nodes: usize, clips: usize, whole: bool) {
+    fn cut_effects(&mut self, nodes: usize, clips: usize, picture: bool, whole: bool) {
         let mut name = None;
         for index in nodes..self.page.nodes.len() {
             let (Node::Path { clip_id, meta, .. }
@@ -4553,7 +4553,9 @@ impl Layout<'_> {
             else {
                 continue;
             };
+            let border = picture && meta.kind == "vector";
             if !whole
+                && !border
                 && meta.outer_shadow.is_none()
                 && meta.glow.is_none()
                 && meta.kind != "reflection"

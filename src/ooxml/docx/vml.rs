@@ -274,7 +274,7 @@ impl ShapeTypes {
             };
             let effects = picture_effects(image);
             let border = if shape.attribute("stroked").is_some_and(is_true) {
-                self.outline(shape, setting("strokecolor"), setting("strokeweight"))
+                self.outline(shape, kind, setting("strokecolor"), setting("strokeweight"))
             } else {
                 String::new()
             };
@@ -311,7 +311,7 @@ impl ShapeTypes {
                 .is_none_or(is_true)
             && !shape.has("textpath");
         let outline = if stroked {
-            self.outline(shape, setting("strokecolor"), setting("strokeweight"))
+            self.outline(shape, kind, setting("strokecolor"), setting("strokeweight"))
         } else {
             "<a:ln><a:noFill/></a:ln>".into()
         };
@@ -442,7 +442,13 @@ impl ShapeTypes {
         preset("rect", String::new())
     }
 
-    fn outline(&self, shape: &Element, color: Option<&str>, weight: Option<&str>) -> String {
+    fn outline(
+        &self,
+        shape: &Element,
+        kind: Option<&Element>,
+        color: Option<&str>,
+        weight: Option<&str>,
+    ) -> String {
         let stroke = shape.child("stroke");
         let width = stroke
             .and_then(|stroke| stroke.attribute("weight"))
@@ -479,6 +485,25 @@ impl ShapeTypes {
             "thickBetweenThin" => "tri",
             _ => "sng",
         };
+        // The corners of a rectangle stay sharp, those of most shapes are as
+        // their type says.
+        let join = match stroke
+            .and_then(|stroke| stroke.attribute("joinstyle"))
+            .or_else(|| kind?.child("stroke")?.attribute("joinstyle"))
+        {
+            Some("miter") => r#"<a:miter lim="800000"/>"#,
+            Some("bevel") => "<a:bevel/>",
+            None if shape.name == "rect" => r#"<a:miter lim="800000"/>"#,
+            _ => "<a:round/>",
+        };
+        let cap = match stroke
+            .and_then(|stroke| stroke.attribute("endcap"))
+            .unwrap_or_default()
+        {
+            "round" => "rnd",
+            "square" => "sq",
+            _ => "flat",
+        };
         let end = |name: &str, element: &str| {
             let kind = match stroke.and_then(|stroke| stroke.attribute(name))? {
                 "block" => "triangle",
@@ -491,7 +516,7 @@ impl ShapeTypes {
             Some(format!(r#"<a:{element} type="{kind}"/>"#))
         };
         format!(
-            r#"<a:ln w="{:.0}" cmpd="{compound}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:prstDash val="{dash}"/>{}{}</a:ln>"#,
+            r#"<a:ln w="{:.0}" cap="{cap}" cmpd="{compound}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:prstDash val="{dash}"/>{join}{}{}</a:ln>"#,
             width * EMU_PER_POINT,
             end("startarrow", "headEnd").unwrap_or_default(),
             end("endarrow", "tailEnd").unwrap_or_default(),

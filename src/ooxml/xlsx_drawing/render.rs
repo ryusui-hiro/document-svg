@@ -6,7 +6,7 @@ use crate::ir::{
     ClipPath, IDENTITY, Matrix, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
 };
 use crate::ooxml::chart::render_chart;
-use crate::ooxml::line_end::end_shapes;
+use crate::ooxml::line_end::{end_shapes, without_ends};
 use crate::ooxml::pptx::preset_outline;
 
 /// `translate(c) · rotate(θ) · scale(sx, sy) · translate(−c)`.
@@ -201,9 +201,12 @@ pub(in crate::ooxml) fn render_object(
                 ));
                 rectangle_path([x, y, width, height])
             });
+            let [head, tail] = &shape.line_ends;
+            let open = matches!(shape.fill, Paint::None)
+                .then(|| without_ends(&outline, &shape.stroke, head.as_ref(), tail.as_ref()));
             nodes.push(Node::Path {
                 id: id.into(),
-                d: outline.clone(),
+                d: open.flatten().unwrap_or_else(|| outline.clone()),
                 fill_rule: "nonzero".into(),
                 fill: place_paint(&shape.fill, x, y, width, height),
                 stroke: shape.stroke.clone(),
@@ -216,7 +219,6 @@ pub(in crate::ooxml) fn render_object(
                     ..SourceMeta::default()
                 },
             });
-            let [head, tail] = &shape.line_ends;
             let ends = end_shapes(&outline, &shape.stroke, head.as_ref(), tail.as_ref());
             for (index, end) in ends.into_iter().enumerate() {
                 nodes.push(Node::Path {

@@ -20,7 +20,7 @@ const LINE: f64 = 13.0;
 
 fn pages_with(body: &str, section: &str, extra: &[(&str, &str)]) -> Vec<String> {
     let document = format!(
-        r#"<w:document xmlns:w="w" xmlns:w14="w14" xmlns:wp="wp" xmlns:a="a" xmlns:pic="pic" xmlns:wps="wps" xmlns:dgm="dgm" xmlns:v="v" xmlns:o="o" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{body}<w:sectPr>{PAGE}{section}</w:sectPr></w:body></w:document>"#
+        r#"<w:document xmlns:w="w" xmlns:w14="w14" xmlns:wp="wp" xmlns:wp14="wp14" xmlns:mc="mc" xmlns:a="a" xmlns:pic="pic" xmlns:wps="wps" xmlns:dgm="dgm" xmlns:v="v" xmlns:o="o" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{body}<w:sectPr>{PAGE}{section}</w:sectPr></w:body></w:document>"#
     );
     let document = if document.contains("<w:body>") {
         document
@@ -734,4 +734,240 @@ fn nonsense_in_effects_does_no_harm() {
     }
     let filled = r#"<w:p><w:r><w:pict><v:rect style="width:60pt;height:30pt"><v:fill r:id="none" type="frame"/></v:rect></w:pict></w:r></w:p>"#;
     assert!(page(filled).contains("<svg"));
+}
+
+const TOP_AND_BOTTOM: &str = "<wp:wrapTopAndBottom/>";
+
+fn floats(place: &str, height: u32) -> String {
+    floating("", place, NO_EFFECTS, "<wp:wrapNone/>", height)
+}
+
+fn at(horizontal: &str, vertical: &str) -> String {
+    format!(
+        r#"<wp:positionH relativeFrom="margin">{horizontal}</wp:positionH><wp:positionV {vertical}</wp:positionV>"#
+    )
+}
+
+const LEFT: &str = "<wp:posOffset>0</wp:posOffset>";
+
+#[test]
+fn a_drawing_after_a_page_break_is_on_the_next_page() {
+    let broken = |text: &str| {
+        let svgs = pages(&format!(
+            r#"<w:p><w:r><w:t>before</w:t></w:r><w:r><w:br w:type="page"/></w:r>{}<w:r><w:t>{text}</w:t></w:r></w:p>{}"#,
+            floats(AT_PARAGRAPH, 20),
+            paragraph("last")
+        ));
+        assert_eq!(svgs.len(), 2);
+        svgs.iter().position(|svg| svg.contains("#12BFD8")).unwrap()
+    };
+    assert_eq!(broken("after"), 1);
+    // With nothing after it, it stays with the text before the break.
+    assert_eq!(broken(""), 0);
+}
+
+#[test]
+fn a_hidden_paragraph_of_drawings_takes_no_line() {
+    let hidden = format!(
+        r#"<w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr>{}</w:p>"#,
+        floats(AT_PARAGRAPH, 20)
+    );
+    let svg = page(&format!("{}{hidden}{}", paragraph("one"), paragraph("two")));
+    let (one, two) = (position(&svg, "one").1, position(&svg, "two").1);
+    assert!(close(two - one, LINE), "{one} {two}");
+    // And it goes along to the page of the next paragraph.
+    let svgs = pages(&format!(
+        "{}{hidden}{}",
+        paragraphs("line", 15),
+        paragraph("two")
+    ));
+    assert!(svgs[1].contains("#12BFD8"), "{}", svgs[0]);
+}
+
+#[test]
+fn paragraphs_kept_together_count_the_drawings_between_them() {
+    let kept = |place: &str, wrap: &str| {
+        let svgs = pages(&format!(
+            r#"{}<w:p><w:pPr><w:keepNext/></w:pPr>{}<w:r><w:t>heading</w:t></w:r></w:p>{}"#,
+            paragraphs("line", 11),
+            floating("", place, NO_EFFECTS, wrap, 30),
+            paragraph("text")
+        ));
+        svgs[0].contains(">heading<")
+    };
+    // 57 points are left for a line, 30 points of drawing and a line.
+    assert!(kept(AT_PARAGRAPH, TOP_AND_BOTTOM));
+    let below = at(
+        LEFT,
+        r#"relativeFrom="paragraph"><wp:posOffset>254000</wp:posOffset>"#,
+    );
+    assert!(kept(&below, "<wp:wrapNone/>"));
+    assert!(!kept(&below, TOP_AND_BOTTOM));
+}
+
+#[test]
+fn a_drawing_on_the_inner_side_changes_edges_with_the_page() {
+    let inside = at(LEFT, r#"relativeFrom="page"><wp:align>inside</wp:align>"#);
+    let svgs = pages(&format!(
+        r#"<w:p>{0}<w:r><w:t>one</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr>{0}<w:r><w:t>two</w:t></w:r></w:p>"#,
+        floats(&inside, 20)
+    ));
+    // Half as far from the edge as the header and the footer.
+    assert!(close(shape(&svgs[0]).1, 5.0), "{}", shape(&svgs[0]).1);
+    assert!(
+        close(shape(&svgs[1]).1, 300.0 - 5.0 - 20.0),
+        "{}",
+        shape(&svgs[1]).1
+    );
+}
+
+#[test]
+fn a_place_in_hundredths_of_the_page_is_read() {
+    let choice = r#"<mc:AlternateContent><mc:Choice Requires="wp14"><wp:positionV relativeFrom="page"><wp14:pctPosVOffset>20000</wp14:pctPosVOffset></wp:positionV></mc:Choice><mc:Fallback><wp:positionV relativeFrom="page"><wp:posOffset>127000</wp:posOffset></wp:positionV></mc:Fallback></mc:AlternateContent>"#;
+    let place = format!(r#"<wp:positionH relativeFrom="margin">{LEFT}</wp:positionH>{choice}"#);
+    let svg = page(&format!(
+        "<w:p>{}<w:r><w:t>one</w:t></w:r></w:p>",
+        floats(&place, 20)
+    ));
+    assert!(close(shape(&svg).1, 60.0), "{}", shape(&svg).1);
+}
+
+fn table(width: u32, content: &str) -> String {
+    format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="{width}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="{width}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{content}</w:tc></w:tr></w:tbl>"#
+    )
+}
+
+#[test]
+fn a_drawing_in_a_cell_does_not_rise_above_it() {
+    let placed = |vertical: &str| {
+        let drawing = floating(
+            r#"layoutInCell="1""#,
+            &at(LEFT, vertical),
+            NO_EFFECTS,
+            "<wp:wrapNone/>",
+            20,
+        );
+        let svg = page(&format!(
+            "{}{}{}",
+            paragraphs("line", 5),
+            table(
+                4000,
+                &format!("<w:p>{drawing}<w:r><w:t>cell</w:t></w:r></w:p>")
+            ),
+            paragraph("last")
+        ));
+        shape(&svg).1
+    };
+    let top = 50.0 + 5.0 * LINE - 0.15;
+    let found = placed(r#"relativeFrom="margin"><wp:align>top</wp:align>"#);
+    assert!(close(found, top), "{found}");
+}
+
+#[test]
+fn a_picture_wider_than_its_cell_is_cut_there() {
+    let cut = |width: u32| {
+        page(&format!(
+            "{}{}",
+            table(width, &format!("<w:p>{}</w:p>", inline(&picture("", "")))),
+            paragraph("last")
+        ))
+        .contains("clip-path=\"url(#docx-effects-")
+    };
+    assert!(cut(600));
+    assert!(!cut(2000));
+}
+
+#[test]
+fn a_picture_has_its_border_around_it() {
+    let bordered = |more: &str| {
+        let svg = page(&format!(
+            "{}<w:p>{}</w:p>",
+            paragraph("one"),
+            inline(&picture(
+                "",
+                &format!(
+                    r#"<a:ln w="76200"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>{more}"#
+                )
+            ))
+        ));
+        (
+            svg.contains("<g clip-path=\"url(#docx-effects-"),
+            element(&svg, "#123456").to_owned(),
+        )
+    };
+    // Its middle runs 3 points outside the picture.
+    let (cut, flat) = bordered("");
+    assert!(flat.contains(" d=\"M-3 -3L43 -3L43 43L-3 43Z\""), "{flat}");
+    assert!(flat.contains("stroke-linejoin=\"round\""), "{flat}");
+    // And what is above its paragraph is cut.
+    assert!(cut, "{flat}");
+    // That of a raised one lies over its edge.
+    let (_, raised) = bordered(r#"<a:sp3d><a:bevelT w="25400" h="25400"/></a:sp3d>"#);
+    assert!(raised.contains(" d=\"M0 0"), "{raised}");
+}
+
+#[test]
+fn a_gradient_to_the_sides_runs_in_rectangles() {
+    let filled = |path: &str| {
+        let graphic = picture("", "").replace(
+            "<pic:blipFill><a:blip r:embed=\"rId2\"></a:blip></pic:blipFill>",
+            "",
+        );
+        let shape = graphic.replace("pic:pic", "wps:wsp").replace(
+            r#"<a:prstGeom prst="rect"/>"#,
+            &format!(
+                r#"<a:prstGeom prst="rect"/><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:path path="{path}"><a:fillToRect l="0" t="0" r="100000" b="100000"/></a:path></a:gradFill>"#
+            ),
+        );
+        let shape = shape.replace("pic:spPr", "wps:spPr");
+        page(&format!("<w:p>{}</w:p>", inline(&shape)))
+    };
+    let rectangles = filled("rect");
+    assert!(rectangles.contains("<pattern "), "{rectangles}");
+    assert!(!rectangles.contains("<radialGradient"), "{rectangles}");
+    // Word runs circles from the middle, wherever they are to start.
+    let circles = filled("circle");
+    assert!(circles.contains("<radialGradient"), "{circles}");
+    let gradient = element(&circles, "<radialGradient");
+    let middle = |name| attribute(gradient, name).unwrap();
+    assert_eq!(
+        (middle("cx"), middle("cy")),
+        ("20".to_owned(), "20".to_owned()),
+        "{gradient}"
+    );
+}
+
+fn old_shape(kind: &str, shape: &str) -> String {
+    page(&format!(
+        r##"<w:p><w:r><w:pict>{kind}<v:shape {shape} style="position:absolute;margin-left:0;margin-top:0;width:100pt;height:50pt;z-index:1" fillcolor="#12BFD8" strokecolor="#123456" strokeweight="2pt"/></w:pict></w:r><w:r><w:t>one</w:t></w:r></w:p>"##
+    ))
+}
+
+#[test]
+fn a_shape_of_old_word_follows_the_formulas_of_its_type() {
+    let kind = r##"<v:shapetype id="_x0000_t999" coordsize="21600,21600" adj="5400" path="m@0,l21600,10800,@0,21600,,10800xe"><v:stroke joinstyle="miter"/><v:formulas><v:f eqn="val #0"/></v:formulas></v:shapetype>"##;
+    let corners = |more: &str| {
+        let svg = old_shape(kind, &format!(r##"type="#_x0000_t999" {more}"##));
+        attribute(element(&svg, "#12BFD8"), "d").unwrap()
+    };
+    // The top corner is a quarter of the way along, or as the shape says.
+    let usual = corners("");
+    assert!(usual.starts_with("M25 0"), "{usual}");
+    let own = corners(r#"adj="16200""#);
+    assert!(own.starts_with("M75 0"), "{own}");
+}
+
+#[test]
+fn a_line_of_old_word_turns_corners_as_its_type_says() {
+    let kind = |join: &str| {
+        format!(
+            r#"<v:shapetype id="_x0000_t998" coordsize="21600,21600" path="m,l,21600r21600,l21600,xe">{join}</v:shapetype>"#
+        )
+    };
+    let round = |join: &str| {
+        old_shape(&kind(join), r##"type="#_x0000_t998""##).contains("stroke-linejoin=\"round\"")
+    };
+    assert!(round(""));
+    assert!(!round(r#"<v:stroke joinstyle="miter"/>"#));
 }
