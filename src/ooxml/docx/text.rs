@@ -327,7 +327,8 @@ impl Glyphs {
                 if index == from || !is_space(self.list[index - 1].character) {
                     spaced = cursor;
                 }
-                cursor += glyph.width;
+                // The edge of a box can come before a space as well.
+                cursor += glyph.width + if index > from { self.seam(index) } else { 0.0 };
                 index += 1;
                 if index > label && !self.in_bracket(from, index) {
                     chance = Some((index, index));
