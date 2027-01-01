@@ -1551,6 +1551,7 @@ fn frame_anchor(frame: &super::styles::Frame) -> Anchor {
     };
     let (across, down) = frame.space;
     Anchor {
+        outline: Vec::new(),
         horizontal: place(
             &frame.horizontal,
             "column",
@@ -1613,6 +1614,7 @@ fn table_anchor(start: &BytesStart<'_>) -> Anchor {
         .to_owned()
     };
     Anchor {
+        outline: Vec::new(),
         horizontal: Position {
             relative: relative(b"horzAnchor", "column"),
             offset: twips(b"tblpX"),
