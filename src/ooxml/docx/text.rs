@@ -1479,8 +1479,15 @@ pub(super) fn distribute(segments: &mut [LineSegment], width: f64) {
 /// for another anchor, is measured from there. The characters of a spaced
 /// run each get a place of their own.
 pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>) {
-    let spaced = segment.runs.iter().any(|run| {
-        run.measure().is_spaced()
+    // Letters that are read from the right join and change places when they
+    // are drawn, so they can't be put one by one.
+    let backwards = segment
+        .runs
+        .iter()
+        .any(|run| run.text.chars().any(reads_backwards));
+    let spaced = !backwards
+        && segment.runs.iter().any(|run| {
+            run.measure().is_spaced()
             || run.look.half_spaces
             || run.grid_space != (0.0, 0.0)
             || run.compressed
@@ -1495,7 +1502,7 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
                     .chars()
                     .any(|character| takes_gap(run, character) != (character == ' ')
                         || character == '\u{a0}'))
-    });
+        });
     if !spaced {
         let runs = segment
             .runs
@@ -1504,8 +1511,8 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
                 let width = run_width(run);
                 let particular = run.measure().is_particular();
                 let mut text = run.clone().into_text_run();
-                if run.gap != 0.0 && text.text.contains(' ') {
-                    text.word_spacing = run.gap;
+                if run.gap != 0.0 && text.text.contains([' ', '\u{a0}']) {
+                    text.word_spacing = gap(run);
                 }
                 if particular && width > 0.0 && text.text.chars().any(|c| !c.is_whitespace()) {
                     text.target_advance = Some(width);
@@ -1535,6 +1542,21 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         })
         .collect();
     (left, TextAnchor::Start, runs)
+}
+
+/// What `word-spacing` adds to each space and no-break space so that the run
+/// grows as much as Word makes it grow by widening the spaces alone.
+#[allow(clippy::cast_precision_loss)]
+fn gap(run: &Run) -> f64 {
+    let count = |space: char| run.text.chars().filter(|&other| other == space).count() as f64;
+    let (spaces, kept) = (count(' '), count('\u{a0}'));
+    run.gap * spaces / (spaces + kept).max(1.0)
+}
+
+/// Whether a letter is Hebrew, Arabic or of another script that is read from
+/// the right.
+fn reads_backwards(character: char) -> bool {
+    matches!(character, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
 }
 
 /// Where a paragraph's lines start and how long they are.
