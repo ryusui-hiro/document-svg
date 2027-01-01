@@ -868,6 +868,16 @@ impl Styles {
                     *kept = indent.take().or(*kept);
                 }
             }
+            // Taken off the list of the style below it, a style loses the
+            // indents too.
+            let listed = |id: &String| id != "0";
+            if style.numbering_id.as_deref() == Some("0")
+                && result.numbering_id.as_ref().is_some_and(listed)
+            {
+                result.below_list = [None, None];
+                result.left_indent = None;
+                result.first_line_indent = None;
+            }
             result.merge(style);
         }
         result

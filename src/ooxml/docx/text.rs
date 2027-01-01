@@ -1132,8 +1132,9 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             ),
         };
         let (before, after) = box_edges(&piece);
-        // Spaces at the end of the line stand past the stop.
-        let spaces = if pieces.peek().is_none() {
+        // Spaces at the end of the line stand past the stop, and at a stop on
+        // the right those before the next tab too.
+        let spaces = if kind == TabKind::Right || pieces.peek().is_none() {
             trailing_spaces(&piece)
         } else {
             0.0
@@ -1361,7 +1362,12 @@ pub(super) fn squeeze_into(segments: &mut [LineSegment], room: f64) {
 /// Makes a line end at `end`, as `w:jc="both"` does: the spaces share the
 /// difference and, in a line of Japanese, the gaps after its characters too.
 /// The last line of a paragraph is only ever made shorter.
-pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeezes: bool) {
+pub(super) fn justify(
+    segments: &mut [LineSegment],
+    (end, backwards): (f64, bool),
+    last: bool,
+    squeezes: bool,
+) {
     let after_tab = segments.len() > 1;
     let Some(segment) = segments.last_mut() else {
         return;
@@ -1371,8 +1377,9 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     }
     let room = match segment.anchor {
         TextAnchor::Start => end - segment.x,
-        // Right-to-left text starts at the right.
-        TextAnchor::End if !after_tab => segment.x - end,
+        // Right-to-left text starts at the right. Any other that ends at a
+        // place stands at a tab stop.
+        TextAnchor::End if !after_tab && backwards => segment.x - end,
         _ => return,
     };
     let missing = room - runs_width(&segment.runs) - box_edges(&segment.runs).1;

@@ -515,8 +515,30 @@ fn anchor(frame: &Element) -> Anchor {
             distance("distB", "b"),
             distance("distR", "r"),
         ],
+        outline: ["wrapTight", "wrapThrough"]
+            .iter()
+            .find_map(|name| frame.child(name)?.child("wrapPolygon"))
+            .map_or_else(Vec::new, outline),
     }
 }
+
+/// The corners of a `wp:wrapPolygon`, which counts a side as 21,600.
+fn outline(polygon: &Element) -> Vec<(f64, f64)> {
+    let corners = polygon
+        .children
+        .iter()
+        .take(MAX_OUTLINE)
+        .filter_map(|point| Some((point.number("x")? / 21_600.0, point.number("y")? / 21_600.0)))
+        .filter(|(x, y)| x.abs() <= 100.0 && y.abs() <= 100.0)
+        .collect::<Vec<_>>();
+    if corners.len() < 3 {
+        return Vec::new();
+    }
+    corners
+}
+
+/// The most corners of an outline that are read.
+const MAX_OUTLINE: usize = 4_096;
 
 impl Drawing {
     pub(super) fn shift(&mut self, x: f64, y: f64) {

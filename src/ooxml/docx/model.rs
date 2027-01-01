@@ -433,6 +433,9 @@ pub(super) struct Anchor {
     pub(super) wrap: Wrap,
     /// How far the text keeps away: top, left, bottom, right.
     pub(super) distance: [f64; 4],
+    /// `wp:wrapPolygon`: the outline that text follows instead of the box, in
+    /// shares of its width and height.
+    pub(super) outline: Vec<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, Default)]

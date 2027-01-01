@@ -884,6 +884,7 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
         .and_then(|value| value.parse::<f64>().ok())
         .unwrap_or(0.0) as i64;
     Anchor {
+        outline: Vec::new(),
         horizontal: Position {
             relative: relative("horizontal", "anchorx", "column"),
             offset: place.x,

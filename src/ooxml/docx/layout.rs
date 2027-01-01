@@ -179,7 +179,7 @@ pub(super) struct Region {
 }
 
 /// The room a floating object takes from the text around it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Exclusion {
     left: f64,
     top: f64,
@@ -191,6 +191,41 @@ struct Exclusion {
     away: (f64, f64),
     /// A floating table takes it.
     table: bool,
+    /// The corners of the outline that the text follows, if it does.
+    outline: Vec<(f64, f64)>,
+}
+
+impl Exclusion {
+    /// How far it reaches to the left and the right between `top` and
+    /// `bottom`.
+    fn reach(&self, top: f64, bottom: f64) -> Option<(f64, f64)> {
+        if self.outline.is_empty() {
+            return Some((self.left, self.right));
+        }
+        let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+        let ends = self.outline.iter().cycle().skip(1);
+        for (&(x0, y0), &(x1, y1)) in self.outline.iter().zip(ends) {
+            if y0.max(y1) < top || y0.min(y1) > bottom {
+                continue;
+            }
+            let at = |y: f64| {
+                if (y1 - y0).abs() < 1e-9 {
+                    x0
+                } else {
+                    x0 + (x1 - x0) * ((y - y0) / (y1 - y0)).clamp(0.0, 1.0)
+                }
+            };
+            for x in [at(top), at(bottom)] {
+                left = left.min(x);
+                right = right.max(x);
+            }
+            if (y1 - y0).abs() < 1e-9 {
+                left = left.min(x1);
+                right = right.max(x1);
+            }
+        }
+        (left < right).then_some((left - self.away.0, right + self.away.1))
+    }
 }
 
 /// What was laid out apart from the page, from (0, 0) on.
@@ -1699,7 +1734,9 @@ impl Layout<'_> {
             self.keep_with_next(&blocks[index..])?;
             match block {
                 Block::Paragraph(paragraph) => {
-                    if let Some(frame) = &paragraph.style.frame {
+                    // Word knows no frames in a text box.
+                    let in_box = matches!(self.region.kind, Kind::TextBox { .. });
+                    if let Some(frame) = paragraph.style.frame.as_ref().filter(|_| !in_box) {
                         let count = blocks[index..]
                             .iter()
                             .take_while(|block| {
@@ -2193,12 +2230,12 @@ impl Layout<'_> {
     fn free_spans(
         &self,
         y: f64,
-        height: f64,
+        (height, step): (f64, f64),
         (left, width): (f64, f64),
         without_text: bool,
     ) -> (f64, Vec<(f64, f64)>) {
         let mut y = y;
-        for _ in 0..64 {
+        for _ in 0..1_024 {
             let near = self.exclusions.iter().filter(|exclusion| {
                 exclusion.top < y + height - 0.5
                     && exclusion.bottom > y + 0.01
@@ -2210,13 +2247,22 @@ impl Layout<'_> {
             // Beside a table in a cell, less will do.
             let mut tables = matches!(self.region.kind, Kind::Cell { .. });
             for exclusion in near {
+                let Some((from_left, to_right)) = exclusion.reach(y + 0.01, y + height - 0.5)
+                else {
+                    continue;
+                };
                 tables &= exclusion.table;
-                next = next.min(exclusion.bottom);
+                // Past an outline, Word tries one line after the other.
+                next = next.min(if exclusion.outline.is_empty() {
+                    exclusion.bottom + 0.01
+                } else {
+                    y + step.max(1.0)
+                });
                 let Wrap::Square(side) = exclusion.wrap else {
                     gaps.clear();
                     continue;
                 };
-                let more_on_the_left = exclusion.left - left >= left + width - exclusion.right;
+                let more_on_the_left = from_left - left >= left + width - to_right;
                 let (before, after) = match side {
                     Side::Both => (true, true),
                     Side::Left => (true, false),
@@ -2227,8 +2273,8 @@ impl Layout<'_> {
                     .into_iter()
                     .flat_map(|(from, to)| {
                         [
-                            before.then_some((from, to.min(exclusion.left))),
-                            after.then_some((from.max(exclusion.right), to)),
+                            before.then_some((from, to.min(from_left))),
+                            after.then_some((from.max(to_right), to)),
                         ]
                     })
                     .flatten()
@@ -2249,7 +2295,7 @@ impl Layout<'_> {
                 let spans = gaps.iter().map(|(from, to)| (*from, to - from));
                 return (y, spans.collect());
             }
-            y = next + 0.01;
+            y = next;
         }
         (y, vec![(left, width)])
     }
@@ -2400,7 +2446,7 @@ impl Layout<'_> {
             let free = self
                 .free_spans(
                     self.y,
-                    first_height + after,
+                    (first_height + after, first_height),
                     self.text_span(style),
                     glyphs.is_without_text(),
                 )
@@ -2429,7 +2475,7 @@ impl Layout<'_> {
             self.used |= self.region.kind == Kind::Body;
             let (height, ascent) = self.blank_line(paragraph);
             self.y = self
-                .free_spans(self.y, height, self.text_span(style), true)
+                .free_spans(self.y, (height, height), self.text_span(style), true)
                 .0;
             let top = self.y;
             self.number_line(style, 0.0, top + ascent);
@@ -2630,7 +2676,8 @@ impl Layout<'_> {
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
             if !self.exclusions.is_empty() {
-                let (free_y, spans) = self.free_spans(y, size.0, span, glyphs.is_without_text());
+                let (free_y, spans) =
+                    self.free_spans(y, (size.0, size.0 - size.2), span, glyphs.is_without_text());
                 if free_y != y || spans[0] != span {
                     top = free_y;
                     // The text goes on past an object on the same line. The
@@ -2804,7 +2851,7 @@ impl Layout<'_> {
                     };
                     justify(
                         &mut segments,
-                        if backwards { left } else { left + width },
+                        (if backwards { left } else { left + width }, backwards),
                         last,
                         self.settings.compressed_punctuation,
                     );
@@ -2812,7 +2859,7 @@ impl Layout<'_> {
                 Some(Justified::All) if !backwards => distribute(&mut segments, room),
                 None if self.settings.compresses_spaces() => {
                     let end = if backwards { left } else { left + width };
-                    justify(&mut segments, end, true, false);
+                    justify(&mut segments, (end, backwards), true, false);
                 }
                 _ => {}
             }
@@ -3436,6 +3483,7 @@ impl Layout<'_> {
                 anchor.wrap,
             );
             self.keeps_away(left, right);
+            self.follow_outline(&anchor.outline, [x, y, size.0, size.1]);
         }
         Ok(())
     }
@@ -3449,6 +3497,7 @@ impl Layout<'_> {
             wrap,
             away: (0.0, 0.0),
             table: false,
+            outline: Vec::new(),
         });
     }
 
@@ -3457,6 +3506,29 @@ impl Layout<'_> {
         if let Some(exclusion) = self.exclusions.last_mut() {
             exclusion.away = (left, right);
         }
+    }
+
+    /// Lets the text follow the outline of what stands at
+    /// `[left, top, width, height]`, from above and below without distance.
+    fn follow_outline(&mut self, outline: &[(f64, f64)], [x, y, width, height]: [f64; 4]) {
+        let Some(exclusion) = self.exclusions.last_mut().filter(|_| !outline.is_empty()) else {
+            return;
+        };
+        exclusion.outline = outline
+            .iter()
+            .map(|(across, down)| (x + across * width, y + down * height))
+            .collect();
+        let range = |value: fn(&(f64, f64)) -> f64| {
+            let values = || exclusion.outline.iter().map(value);
+            (
+                values().fold(f64::INFINITY, f64::min),
+                values().fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
+        let ((left, right), (top, bottom)) = (range(|point| point.0), range(|point| point.1));
+        exclusion.left = left - exclusion.away.0;
+        exclusion.right = right + exclusion.away.1;
+        (exclusion.top, exclusion.bottom) = (top, bottom);
     }
 
     /// The same for a floating table, which has text on both sides.
@@ -3553,8 +3625,10 @@ impl Layout<'_> {
             };
         let x = place(&anchor.horizontal, horizontal, width, even);
         let mut y = place(&anchor.vertical, vertical, height, false);
-        // Word keeps what hangs on a paragraph on the page.
+        // Word keeps what hangs on a paragraph on the page, unless it lies
+        // over or under the text.
         if !boxed
+            && anchor.wrap != Wrap::None
             && matches!(anchor.vertical.relative.as_str(), "paragraph" | "line" | "")
             && y + height > setup.height
         {
