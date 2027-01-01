@@ -34,7 +34,10 @@ use crate::ooxml::xlsx_page::{
     parse_header_pictures, render_header_footer,
 };
 use crate::ooxml::xlsx_print::{PRINTER_DOT, measure, paper_line, screen_digit, screen_line};
-use crate::ooxml::xlsx_rich::{CellRuns, parse_rich_cells, parse_shared_rich_runs, runs_of_lines};
+use crate::ooxml::xlsx_rich::{
+    CellRuns, RAISED_SIZE, RichRun, parse_rich_cells, parse_shared_rich_runs, raised_by,
+    runs_of_lines,
+};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::xlsx_table_style::{Look, Table, TableStyles};
 use crate::ooxml::xlsx_turned::{Crossings, Slant, TurnedText, Upright, slope};
@@ -1732,6 +1735,8 @@ struct FontStyle {
     italic: bool,
     underline: bool,
     strike: bool,
+    /// How far a superscript stands above the line, as a share of its size.
+    raised: f64,
 }
 
 impl FontStyle {
@@ -1750,6 +1755,63 @@ impl FontStyle {
         (self.metrics().is_particular() && text.chars().any(|c| !c.is_whitespace()))
             .then(|| self.width(text))
     }
+
+    /// The size its text is drawn in.
+    fn size_on_line(&self) -> f64 {
+        if self.raised == 0.0 {
+            self.size
+        } else {
+            self.size * RAISED_SIZE
+        }
+    }
+
+    /// The font of a run in a cell of this one, with the cell's scaled by
+    /// `scale`.
+    fn of_run(&self, run: &RichRun, scale: f64) -> Self {
+        Self {
+            family: run.family.clone().unwrap_or_else(|| self.family.clone()),
+            size: run.size.map_or(self.size, |size| size * scale),
+            bold: run.bold.unwrap_or(self.bold),
+            italic: run.italic.unwrap_or(self.italic),
+            underline: run.underline.unwrap_or(self.underline),
+            strike: run.strike.unwrap_or(self.strike),
+            raised: run.raised.unwrap_or(self.raised),
+            ..self.clone()
+        }
+    }
+
+    /// Where the baselines of rich lines are below the top of the first one,
+    /// and how high all of them are. Two lines in this font would be
+    /// `line_height` apart; larger and raised text takes more.
+    fn rich_baselines(
+        &self,
+        lines: &[Vec<RichRun>],
+        scale: f64,
+        line_height: f64,
+    ) -> (Vec<f64>, f64) {
+        let (above, below) = reach_of(&self.family);
+        let between = line_height - (above + below) * self.size;
+        let mut used = 0.0_f64;
+        let mut baselines = Vec::with_capacity(lines.len());
+        for (index, line) in lines.iter().enumerate() {
+            let (above, below) = line
+                .iter()
+                .map(|run| {
+                    let font = self.of_run(run, scale);
+                    let (above, below) = reach_of(&font.family);
+                    let (size, raised) = (font.size_on_line(), font.raised * font.size);
+                    (above * size + raised, below * size - raised)
+                })
+                .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+                .unwrap_or((above * self.size, below * self.size));
+            if index > 0 {
+                used += between;
+            }
+            baselines.push(used + above);
+            used += above + below;
+        }
+        (baselines, used)
+    }
 }
 
 impl Default for FontStyle {
@@ -1763,6 +1825,7 @@ impl Default for FontStyle {
             italic: false,
             underline: false,
             strike: false,
+            raised: 0.0,
         }
     }
 }
@@ -3268,6 +3331,11 @@ fn style_event(
         "u" if in_fonts => {
             if let Some(font) = font.as_mut() {
                 font.underline = attribute(start, b"val").as_deref() != Some("none");
+            }
+        }
+        "vertAlign" if in_fonts => {
+            if let Some(font) = font.as_mut() {
+                font.raised = raised_by(start);
             }
         }
         "strike" if in_fonts => {
@@ -8346,6 +8414,10 @@ impl Sheet {
                         font.size,
                         (text_box_width - left - right - indent).max(font.size),
                     )
+                } else if style.wrap_text {
+                    // A wrapped number has no room for the space at its end
+                    // that its format leaves.
+                    vec![shown.trim_end().to_string()]
                 } else {
                     vec![shown.to_string()]
                 };
@@ -8514,6 +8586,24 @@ impl Sheet {
                         let lines = drawn.iter().map(|(_, (line, _))| line.clone());
                         runs_of_lines(runs, &lines.collect::<Vec<_>>())
                     });
+                if let Some(lines) = rich_lines.as_deref().filter(|_| angle.is_none())
+                    && let Some(down) = gaps.down
+                {
+                    let baselines = font.rich_baselines(lines, font_scale, line_height);
+                    let (baselines, used) = baselines;
+                    let spare = cell_height - used;
+                    let top = y + match style.vertical {
+                        VerticalAlignment::Top => down.0,
+                        VerticalAlignment::Center => spare / 2.0 + down.1,
+                        VerticalAlignment::Bottom => spare - down.2,
+                    };
+                    // Excel moves the lines of a cell up as far as its own
+                    // font is raised.
+                    let raised = font.raised * font.size;
+                    for ((_, (_, place)), baseline) in drawn.iter_mut().zip(baselines) {
+                        place.1 = top + baseline - raised;
+                    }
+                }
                 let mut copied_clip = false;
                 for (line_index, (line, (line_x, line_y, line_anchor, line_transform))) in &drawn {
                     let line_index = *line_index;
@@ -8523,14 +8613,16 @@ impl Sheet {
                         .unwrap_or(&font.color);
                     let rich = rich_lines.as_ref().and_then(|lines| lines.get(line_index));
                     let plain_run = |text: String| TextRun {
-                        target_advance: font.target_advance(&text),
+                        target_advance: font
+                            .target_advance(&text)
+                            .map(|advance| advance * font.size_on_line() / font.size),
                         text,
                         font_family: font.family.clone(),
-                        font_size: font.size,
+                        font_size: font.size_on_line(),
                         bold: font.bold,
                         italic: font.italic,
                         fill: Paint::solid(cell_color),
-                        baseline_shift: 0.0,
+                        baseline_shift: font.raised * font.size,
                         glyph_x_offsets: Vec::new(),
                         underline: font.underline,
                         line_through: font.strike,
@@ -8547,31 +8639,25 @@ impl Sheet {
                         Some(runs) => runs
                             .iter()
                             .take(MAX_CELL_TEXT_PIECES)
-                            .map(|run| TextRun {
-                                target_advance: FontStyle {
-                                    family: run
-                                        .family
-                                        .clone()
-                                        .unwrap_or_else(|| font.family.clone()),
-                                    size: run.size.map_or(font.size, |size| size * font_scale),
-                                    bold: run.bold.unwrap_or(font.bold),
-                                    ..FontStyle::default()
+                            .map(|run| {
+                                let font = font.of_run(run, font_scale);
+                                let size = font.size_on_line();
+                                TextRun {
+                                    target_advance: font
+                                        .target_advance(&run.text)
+                                        .map(|advance| advance * size / font.size),
+                                    text: run.text.clone(),
+                                    font_size: size,
+                                    bold: font.bold,
+                                    italic: font.italic,
+                                    fill: Paint::solid(run.color.as_deref().unwrap_or(cell_color)),
+                                    baseline_shift: font.raised * font.size,
+                                    glyph_x_offsets: Vec::new(),
+                                    underline: font.underline,
+                                    line_through: font.strike,
+                                    font_family: font.family,
+                                    ..TextRun::default()
                                 }
-                                .target_advance(&run.text),
-                                text: run.text.clone(),
-                                font_family: run
-                                    .family
-                                    .clone()
-                                    .unwrap_or_else(|| font.family.clone()),
-                                font_size: run.size.map_or(font.size, |size| size * font_scale),
-                                bold: run.bold.unwrap_or(font.bold),
-                                italic: run.italic.unwrap_or(font.italic),
-                                fill: Paint::solid(run.color.as_deref().unwrap_or(cell_color)),
-                                baseline_shift: 0.0,
-                                glyph_x_offsets: Vec::new(),
-                                underline: run.underline.unwrap_or(font.underline),
-                                line_through: run.strike.unwrap_or(font.strike),
-                                ..TextRun::default()
                             })
                             .chain(rest.filter(|rest| !rest.is_empty()).map(|rest| {
                                 plain_run(rest.iter().map(|run| run.text.as_str()).collect())
