@@ -332,6 +332,17 @@ impl ParagraphStyle {
         self.bidi == Some(true)
     }
 
+    /// The properties that two kinds of style switch off together.
+    fn toggles(&mut self) -> [&mut Option<bool>; 5] {
+        [
+            &mut self.bold,
+            &mut self.italic,
+            &mut self.strike,
+            &mut self.hidden,
+            &mut self.caps,
+        ]
+    }
+
     pub(super) fn merge(&mut self, other: &Self) {
         macro_rules! inherit {
             ($field:ident) => {
@@ -694,6 +705,17 @@ impl TableStyle {
         }
     }
 
+    /// The lines of all cells and of those that `kinds` name, in that order.
+    pub(super) fn borders_of<'a>(
+        &'a self,
+        kinds: &'a [&str],
+    ) -> impl Iterator<Item = (&'a str, &'a TableBorders)> {
+        let parts = kinds
+            .iter()
+            .filter_map(|kind| Some((*kind, &self.parts.get(*kind)?.borders)));
+        std::iter::once(("", &self.whole.borders)).chain(parts)
+    }
+
     /// The look of the cells that `kinds` name, the first ones weakest.
     pub(super) fn cells(&self, kinds: &[&str]) -> TablePart {
         let mut result = self.whole.clone();
@@ -955,7 +977,11 @@ impl Styles {
             };
             current = parent;
         }
+        let mut own = ParagraphStyle::default();
         for style in chain.into_iter().rev() {
+            if table.is_some() {
+                own.merge(style);
+            }
             if style.numbering_level.is_some()
                 || style.numbering_id.as_ref().is_some_and(|id| id != "0")
             {
@@ -975,6 +1001,15 @@ impl Styles {
                 result.first_line_indent = None;
             }
             result.merge(style);
+        }
+        if let Some(table) = table {
+            // What the table's style and the paragraph's both switch on is off.
+            for (at, toggle) in result.toggles().into_iter().enumerate() {
+                let on = |style: &ParagraphStyle| *style.clone().toggles()[at] == Some(true);
+                if on(table) && on(&own) && !on(&self.default) {
+                    *toggle = Some(false);
+                }
+            }
         }
         result
     }

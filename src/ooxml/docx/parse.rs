@@ -563,7 +563,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             (story.run.as_mut(), attribute(start, b"val"))
                             && !(contents && self.styles.is_hyperlink(&id))
                         {
-                            run.apply_style(&self.styles.character(&id));
+                            run.apply_character_style(&self.styles.character(&id));
                             run.style_id = Some(id);
                         }
                     } else if let Some(run) = story.run.as_mut() {
@@ -1245,7 +1245,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     finished.joins = Some(Join::Deleted);
                 } else if name == "rStyle" {
                     if let Some(id) = attribute(&start, b"val") {
-                        mark.apply_style(&self.styles.character(&id));
+                        mark.apply_character_style(&self.styles.character(&id));
                         mark.style_id = Some(id);
                     }
                 } else {
@@ -1474,25 +1474,30 @@ impl OpenTable {
         if cell.fill.is_none() {
             cell.fill.clone_from(&part.fill);
         }
-        // Inside a banded row or a heading row the lines between its cells
-        // are its inside ones.
-        let mut borders = TableBorders {
-            top: part.borders.top.clone(),
-            bottom: part.borders.bottom.clone(),
-            falling: part.borders.falling.clone(),
-            rising: part.borders.rising.clone(),
-            ..TableBorders::default()
-        };
-        borders.left = if column == 0 {
-            part.borders.left.clone()
-        } else {
-            part.borders.inside_vertical.clone()
-        };
-        borders.right = if last_column {
-            part.borders.right.clone()
-        } else {
-            part.borders.inside_vertical.clone()
-        };
+        let mut borders = TableBorders::default();
+        for (kind, part) in style.borders_of(&kinds) {
+            // A column or a corner has sides of its own. Inside a banded row or
+            // a heading row, the lines between its cells are its inside ones.
+            let upright = ["Col", "Vert", "Cell"]
+                .iter()
+                .any(|end| kind.ends_with(end));
+            let side = |at_edge: bool, edge: &Option<Option<BorderLine>>| {
+                if upright || at_edge {
+                    edge.clone()
+                } else {
+                    part.inside_vertical.clone()
+                }
+            };
+            borders.merge(&TableBorders {
+                top: part.top.clone(),
+                bottom: part.bottom.clone(),
+                falling: part.falling.clone(),
+                rising: part.rising.clone(),
+                left: side(column == 0, &part.left),
+                right: side(last_column, &part.right),
+                ..TableBorders::default()
+            });
+        }
         borders.merge(&cell.borders);
         cell.borders = borders;
         self.part = Some(part);

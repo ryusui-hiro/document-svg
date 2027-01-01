@@ -693,6 +693,65 @@ fn the_bottom_margin_of_a_cell_comes_on_top_of_an_exact_row_height() {
 }
 
 #[test]
+fn what_two_kinds_of_style_make_bold_is_not() {
+    let styles = arial(
+        "<w:pPrDefault/>",
+        r#"<w:style w:type="paragraph" w:styleId="Head"><w:rPr><w:b/></w:rPr></w:style><w:style w:type="character" w:styleId="Strong"><w:rPr><w:b/></w:rPr></w:style><w:style w:type="table" w:styleId="Grid"><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>"#,
+    );
+    let text = |style: &str, run: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr>{style}</w:pPr><w:r><w:rPr>{run}</w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let head = r#"<w:pStyle w:val="Head"/>"#;
+    let strong = r#"<w:rStyle w:val="Strong"/>"#;
+    let row = "<w:tr>".to_owned()
+        + &cell("", &(text("", "", "one") + &text(head, "", "two")))
+        + &cell("", &text(head, strong, "three"))
+        + "</w:tr>";
+    let look = r#"<w:tblStyle w:val="Grid"/><w:tblLook w:firstRow="1"/>"#;
+    let body = text(head, "", "four")
+        + &text("", strong, "five")
+        + &text(head, strong, "six")
+        + &text(head, &format!("{strong}<w:b/>"), "seven")
+        + &two_columns(look, &row);
+    let svg = &pages_with(&body, "", &[("word/styles.xml", styles.as_bytes())])[0];
+    for (text, bold) in [
+        ("one", true),
+        ("two", false),
+        ("three", true),
+        ("four", true),
+        ("five", true),
+        ("six", false),
+        ("seven", true),
+    ] {
+        let end = svg.find(&format!(">{text}</tspan>")).unwrap();
+        let start = svg[..end].rfind("<text ").unwrap();
+        let is = svg[start..end].contains(r#"font-weight="700""#);
+        assert_eq!(is, bold, "{text}");
+    }
+}
+
+#[test]
+fn the_first_column_of_a_table_style_has_its_own_line_on_the_right() {
+    let styles = arial(
+        "<w:pPrDefault/>",
+        r#"<w:style w:type="table" w:styleId="Grid"><w:tblStylePr w:type="firstCol"><w:tcPr><w:tcBorders><w:right w:val="single" w:sz="8" w:color="0000FF"/></w:tcBorders></w:tcPr></w:tblStylePr><w:tblStylePr w:type="band1Horz"><w:tcPr><w:tcBorders><w:right w:val="single" w:sz="8" w:color="FF0000"/><w:insideV w:val="nil"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style>"#,
+    );
+    let row = "<w:tr>".to_owned() + &cell("", "<w:p/>").repeat(2) + "</w:tr>";
+    let look = r#"<w:tblStyle w:val="Grid"/><w:tblLook w:firstColumn="1" w:noHBand="0"/>"#;
+    let body = two_columns(look, &row);
+    let svg = &pages_with(&body, "", &[("word/styles.xml", styles.as_bytes())])[0];
+    for color in ["#0000FF", "#FF0000"] {
+        assert_eq!(
+            svg.matches(&format!(r#"stroke="{color}""#)).count(),
+            1,
+            "{svg}"
+        );
+    }
+}
+
+#[test]
 fn a_horizontal_line_stands_on_a_line_of_its_own() {
     let rule = |attributes: &str| {
         format!(
