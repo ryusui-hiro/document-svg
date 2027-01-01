@@ -5,7 +5,7 @@
 //! comparing with PDFs that Word exported.
 
 use super::layout::Layout;
-use super::model::{Block, Table, TableCell, TableRow, TableWidth, TextFlow};
+use super::model::{Block, OBJECT, Table, TableCell, TableRow, TableWidth, TextFlow};
 use super::table::{cell_margins, table_margins};
 
 /// How close the widths kept in the file have to be to the ones worked out
@@ -346,7 +346,7 @@ fn short(block: &Block, width: f64) -> bool {
         + style.first_line_indent.unwrap_or(0.0).max(0.0);
     let (mut word, mut longest) = (0.0f64, 0.0f64);
     for run in &paragraph.runs {
-        if run.object.is_some() {
+        if run.text.contains(OBJECT) {
             return false;
         }
         let spacing = run.look.spacing.unwrap_or(0.0).max(0.0);
@@ -442,12 +442,13 @@ fn spread_text(within: &mut [Column], (least, most): (f64, f64), given: Option<f
     if lacks > 0.0 {
         // As long as the columns are wide enough together, none has to be
         // wider than it asks to be.
-        let loose = total - within.iter().map(|column| column.least).sum::<f64>();
+        let words = within.iter().map(|column| column.least).sum::<f64>();
         for column in &mut *within {
-            column.least += if total >= least {
-                lacks * (size(column) - column.least) / loose
+            column.least = if total >= least {
+                column.least + lacks * (size(column) - column.least) / (total - words)
             } else {
-                lacks * size(column) / total
+                // Its words count once more beside what it asks for.
+                least * (size(column) + column.least) / (total + words)
             };
         }
     }
