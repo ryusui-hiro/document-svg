@@ -830,6 +830,8 @@ struct Shape {
     no_wrap: Option<bool>,
     /// `<a:spAutoFit>`: the shape is as tall as its text.
     fits_text: bool,
+    /// The text is stretched over its box, as most WordArt is.
+    text_stretched: bool,
     /// `numCol` and `spcCol` of `<a:bodyPr>`; one column is said too, as it
     /// overrides those of a layout.
     text_columns: Option<(usize, f64)>,
@@ -2499,6 +2501,15 @@ fn apply_start(
                 shape.text_margin_top = top;
                 shape.text_margin_bottom = bottom;
                 read_text_flow(shape, start);
+            }
+        }
+        "prstTxWarp" => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let warp = attribute(start, b"prst").unwrap_or_default();
+                // The others set the letters along a curve.
+                shape.text_stretched = !["NoShape", "Arch", "Circle", "Button", "Ring"]
+                    .iter()
+                    .any(|kind| warp.starts_with(&format!("text{kind}")));
             }
         }
         "spAutoFit" => {

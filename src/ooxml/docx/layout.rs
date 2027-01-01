@@ -435,6 +435,8 @@ pub(super) struct Layout<'a> {
     /// How many nodes the header and the footer have. All of the body stands
     /// in front of them.
     story_nodes: usize,
+    /// The line that is being set is as tall as it says, whatever is in it.
+    exact_line: bool,
     /// Objects of this page that are placed on it, not by the text.
     on_page: HashSet<String>,
     /// How many clips, masks and patterns they have.
@@ -605,6 +607,7 @@ fn lay_out(
         layers: HashMap::new(),
         story_nodes: 0,
         on_page: HashSet::new(),
+        exact_line: false,
         story_parts: [0; 3],
         used: false,
         style_texts: StyleTexts::new(document.referenced_styles.clone()),
@@ -2955,6 +2958,7 @@ impl Layout<'_> {
     /// Draws one line.
     fn place_text(&mut self, paragraph: &Paragraph, glyphs: &Glyphs, planned: &Planned) {
         let style = &paragraph.style;
+        self.exact_line = matches!(style.line_spacing, Some(LineSpacing::Exact(_)));
         let runs = glyphs.runs(&planned.line);
         let (left, width) = planned.span;
         let first_indent = if planned.line.first {
@@ -4237,12 +4241,16 @@ impl Layout<'_> {
                         ..SourceMeta::default()
                     },
                 });
+                if anchor.is_none() && self.exact_line {
+                    self.cut_effects(start, self.page.clips.len(), true);
+                }
             }
             Content::Drawing(drawing) => {
                 let clips = self.page.clips.len();
                 self.drawing(drawing, &object.alt_text, x, y);
                 if anchor.is_none() {
-                    self.cut_effects(start, clips);
+                    let whole = drawing.is_picture && self.exact_line;
+                    self.cut_effects(start, clips, whole);
                 }
             }
             Content::Rule(rule) => self.horizontal_line(rule, y + object.height),
@@ -4257,8 +4265,9 @@ impl Layout<'_> {
 
     /// What an effect adds around a picture in the text shows no further than
     /// the picture's paragraph reaches, or its cell or text box. How far that
-    /// is gets known later: see [`bound_effects`].
-    fn cut_effects(&mut self, nodes: usize, clips: usize) {
+    /// is gets known later: see [`bound_effects`]. The `whole` picture is cut
+    /// so in a line that is not as tall as it.
+    fn cut_effects(&mut self, nodes: usize, clips: usize, whole: bool) {
         let mut name = None;
         for index in nodes..self.page.nodes.len() {
             let (Node::Path { clip_id, meta, .. }
@@ -4267,7 +4276,11 @@ impl Layout<'_> {
             else {
                 continue;
             };
-            if meta.outer_shadow.is_none() && meta.glow.is_none() && meta.kind != "reflection" {
+            if !whole
+                && meta.outer_shadow.is_none()
+                && meta.glow.is_none()
+                && meta.kind != "reflection"
+            {
                 continue;
             }
             let own = clip_id.take();
@@ -4384,12 +4397,14 @@ impl Layout<'_> {
         let room = (width - inset_left - inset_right).max(6.0);
         let mut along = room;
         let mut start = 0.0;
-        if place.no_wrap {
+        let mut widest = 0.0f64;
+        if place.no_wrap || place.stretched {
             for block in blocks {
                 let Block::Paragraph(paragraph) = block else {
                     continue;
                 };
                 let natural = self.natural_width(paragraph) + 0.1;
+                widest = widest.max(natural);
                 if natural > along {
                     along = natural;
                     start = match paragraph.style.anchor() {
@@ -4415,6 +4430,16 @@ impl Layout<'_> {
         let Ok(mut buffer) = buffer else {
             return;
         };
+        if place.stretched {
+            let box_height = if place.fits_text {
+                buffer.height
+            } else {
+                height - inset_top - inset_bottom
+            };
+            let room = [left + inset_left, top + inset_top, room, box_height];
+            self.stretched_text(buffer, room, widest, place.no_wrap, matrix);
+            return;
+        }
         let cut = if place.fits_text {
             0.0
         } else {
@@ -4448,6 +4473,82 @@ impl Layout<'_> {
         } else {
             self.place_turned(buffer, matrix, place.upright);
         }
+    }
+
+    /// WordArt: what is seen of the letters fills the box.
+    fn stretched_text(
+        &mut self,
+        mut buffer: Buffer,
+        [left, top, width, height]: [f64; 4],
+        wide: f64,
+        own_width: bool,
+        matrix: Matrix,
+    ) {
+        buffer.notes.clear();
+        let (mut ink, mut start) = ((f64::INFINITY, f64::NEG_INFINITY), f64::INFINITY);
+        for node in &buffer.nodes {
+            let Node::Text {
+                x, y, runs, anchor, ..
+            } = node
+            else {
+                continue;
+            };
+            start = start.min(match anchor {
+                TextAnchor::Start => *x,
+                TextAnchor::Middle => x - wide / 2.0,
+                TextAnchor::End => x - wide,
+            });
+            for run in runs {
+                let any = |letters: &dyn Fn(char) -> bool| run.text.chars().any(letters);
+                let over = if any(&|letter| !"acegmnopqrsuvwxyz.,-_ ".contains(letter)) {
+                    0.72
+                } else {
+                    0.52
+                };
+                let under = if any(&|letter| "gjpqy,;Q_()[]{}".contains(letter)) {
+                    0.21
+                } else {
+                    0.0
+                };
+                ink.0 = ink.0.min(y - run.font_size * over);
+                ink.1 = ink.1.max(y + run.font_size * under);
+            }
+        }
+
+        if !(ink.1 > ink.0 && wide > 0.0 && width > 0.0 && height > 0.0) {
+            self.place_turned(buffer, matrix, false);
+            return;
+        }
+        let across = if own_width { 1.0 } else { width / wide };
+        let down = height / (ink.1 - ink.0);
+        let left = if own_width {
+            left + (width - wide) / 2.0
+        } else {
+            left
+        };
+        // Lines and shadows stay as they are.
+        let size = (across * down).sqrt();
+        for node in &mut buffer.nodes {
+            if let Node::Text { stroke, meta, .. } = node {
+                stroke.width /= size;
+                if let Some(shadow) = &mut meta.outer_shadow {
+                    shadow.distance /= size;
+                    shadow.blur_radius /= size;
+                }
+                if let Some(glow) = &mut meta.glow {
+                    glow.radius /= size;
+                }
+            }
+        }
+        let stretch = [
+            across,
+            0.0,
+            0.0,
+            down,
+            left - start * across,
+            top - ink.0 * down,
+        ];
+        self.place_turned(buffer, compose(matrix, stretch), false);
     }
 
     /// A vertical section places Word's anchored pictures, text boxes and

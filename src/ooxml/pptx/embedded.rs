@@ -54,6 +54,8 @@ pub(crate) struct TextBoxPlace {
     pub(crate) no_wrap: bool,
     /// The box is as tall as its text, and with `no_wrap` as wide.
     pub(crate) fits_text: bool,
+    /// The letters fill the box.
+    pub(crate) stretched: bool,
 }
 
 pub(super) fn text_box_place(
@@ -76,6 +78,7 @@ pub(super) fn text_box_place(
         name: shape.name.clone(),
         no_wrap: shape.no_wrap == Some(true),
         fits_text: shape.fits_text,
+        stretched: shape.text_stretched,
     };
     Node::Group {
         id: format!("{}-text-box", shape.id),

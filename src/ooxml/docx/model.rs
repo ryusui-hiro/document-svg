@@ -431,6 +431,8 @@ pub(super) const RULE_WIDTH: f64 = 1e7;
 /// stand among `nodes`.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Drawing {
+    /// It is a picture, not a shape.
+    pub(super) is_picture: bool,
     pub(super) nodes: Vec<Node>,
     pub(super) clips: Vec<ClipPath>,
     pub(super) masks: Vec<MaskDefinition>,

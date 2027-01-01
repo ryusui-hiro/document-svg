@@ -213,7 +213,11 @@ impl<R: Read + Seek> Parser<'_, R> {
                 .and_then(|place| place.number("rot"))
                 .is_some_and(|angle| angle != 0.0);
             let kept = turned || data.child("wpc").is_some();
-            self.shapes(xml, size, origin, kept, boxes)?
+            let mut content = self.shapes(xml, size, origin, kept, boxes)?;
+            if let Some(Content::Drawing(drawing)) = &mut content {
+                drawing.is_picture = data.child("pic").is_some();
+            }
+            content
         } else if data.find("blip").is_some() {
             self.picture(data)?
         } else {
@@ -373,6 +377,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(warning);
         }
         let mut drawing = Drawing {
+            is_picture: false,
             nodes: page
                 .nodes
                 .into_iter()
