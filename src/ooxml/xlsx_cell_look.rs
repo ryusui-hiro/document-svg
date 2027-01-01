@@ -67,6 +67,25 @@ impl BorderLine {
             double: style == Some("double"),
         })
     }
+
+    /// How light the colour is, from 0 to 255.
+    fn luminance(&self) -> u32 {
+        let channel = |start| {
+            let digits = self.color.get(start..start + 2);
+            digits.and_then(|digits| u32::from_str_radix(digits, 16).ok())
+        };
+        let [red, green, blue] = [1, 3, 5].map(|start| channel(start).unwrap_or(0));
+        (red * 299 + green * 587 + blue * 114) / 1000
+    }
+
+    /// Where the cells on both sides of an edge give it a line, Excel draws
+    /// the wider one, or else the darker one.
+    fn yields(own: Option<&Self>, other: Option<&Self>) -> bool {
+        own.zip(other).is_some_and(|(own, other)| {
+            other.width > own.width
+                || (other.width - own.width).abs() < 0.01 && other.luminance() < own.luminance()
+        })
+    }
 }
 
 impl CellBorder {
@@ -116,12 +135,15 @@ impl CellBorder {
     }
 
     /// Whether the line at the left gives way to that at the right of the cell
-    /// `before`, which Excel draws where the two differ.
+    /// before this one.
     pub(super) fn left_yields(&self, before: &Self) -> bool {
-        match (&self.left, &before.right) {
-            (Some(own), Some(other)) => own != other && other.width >= own.width,
-            _ => false,
-        }
+        BorderLine::yields(self.left.as_ref(), before.right.as_ref())
+    }
+
+    /// Whether the line at the top gives way to that at the foot of the cell
+    /// above this one.
+    pub(super) fn top_yields(&self, above: &Self) -> bool {
+        BorderLine::yields(self.top.as_ref(), above.bottom.as_ref())
     }
 
     pub(super) fn has(&self, side: &str) -> bool {

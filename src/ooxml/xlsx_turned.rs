@@ -24,9 +24,10 @@ pub(super) fn slope(angle: Option<f64>) -> Option<f64> {
 pub(super) struct Slant {
     /// Left, right, top and bottom.
     pub(super) slopes: [Option<f64>; 4],
-    /// The left or the right side is left out: a slanted line crosses it, or
-    /// it would itself reach over merged cells.
-    pub(super) hidden: [bool; 2],
+    /// An edge is left out: a slanted line crosses it, it would itself reach
+    /// over merged cells, or the cell beside it has a line there that counts
+    /// for more.
+    pub(super) hidden: [bool; 4],
 }
 
 impl Slant {
@@ -141,7 +142,14 @@ impl TurnedText<'_> {
         // How far the text goes from there.
         let over = half * sin + above * cos + 0.2 * self.size * sin;
         let under = half * sin + below * cos + 0.17 * self.size * sin;
-        let middle = match self.upright {
+        // Of steep text that is longer than the cell is high, the start shows.
+        let steep = self.angle.abs() >= 45.0;
+        let upright = match (up, steep && over + under > height) {
+            (_, false) => self.upright,
+            (true, true) => Upright::Bottom,
+            (false, true) => Upright::Top,
+        };
+        let middle = match upright {
             Upright::Top => y + 1.7 - 0.09 * self.size + over,
             Upright::Middle => y + height / 2.0 + (above - below) / 2.0 * cos + 1.1,
             Upright::Bottom => y + height - under + 0.7 + 0.055 * self.size,
@@ -177,5 +185,13 @@ impl TurnedText<'_> {
             }
         };
         (center, middle)
+    }
+
+    /// How far to the right the text goes in a cell.
+    pub(super) fn end(&self, place: [f64; 4]) -> f64 {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        let (above, below, _) = turned_reach(self.family);
+        let side = if sin > 0.0 { below } else { above };
+        self.place(place).0 + self.width / 2.0 * cos + side * self.size * sin.abs()
     }
 }
