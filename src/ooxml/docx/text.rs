@@ -35,6 +35,8 @@ struct Glyph {
     character: char,
     run: usize,
     width: f64,
+    /// A piece of an equation.
+    is_equation: bool,
 }
 
 /// What ends a line.
@@ -133,6 +135,7 @@ impl Glyphs {
                     character,
                     run: result.runs.len(),
                     width: ruby.width(),
+                    is_equation: false,
                 });
                 result.runs.push(run.with_text(""));
                 continue;
@@ -156,6 +159,9 @@ impl Glyphs {
                         character,
                         run: result.runs.len(),
                         width,
+                        is_equation: objects
+                            .get(object - 1)
+                            .is_some_and(|object| matches!(object.content, Content::Equation(_))),
                     });
                     result.runs.push(holder);
                     index = result.runs.len();
@@ -168,6 +174,7 @@ impl Glyphs {
                     character,
                     run: index,
                     width,
+                    is_equation: false,
                 });
             }
         }
@@ -393,7 +400,12 @@ impl Glyphs {
     /// Whether a line from `from` may end before the glyph at `index`, which
     /// is not a space.
     fn may_break(&self, from: usize, index: usize) -> bool {
-        let (before, character) = (self.list[index - 1].character, self.list[index].character);
+        let (last, next) = (&self.list[index - 1], &self.list[index]);
+        if last.is_equation || next.is_equation {
+            // Between the pieces of one, but not before the full stop after it.
+            return last.is_equation && next.is_equation;
+        }
+        let (before, character) = (last.character, next.character);
         !is_space(before)
             && (word_breaks_between(before, character, self.strict)
                 || before == OBJECT

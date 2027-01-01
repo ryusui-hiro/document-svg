@@ -109,6 +109,13 @@ impl Element {
             .map(|(_, value)| value.as_str())
     }
 
+    /// The names, prefixes included, and values of all attributes.
+    pub(in crate::ooxml) fn attributes(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.attributes
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+    }
+
     pub(in crate::ooxml) fn number(&self, name: &str) -> Option<f64> {
         self.attribute(name)?
             .trim()
