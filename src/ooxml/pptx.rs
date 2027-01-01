@@ -3906,6 +3906,7 @@ struct ImageGeometry {
     width: f64,
     height: f64,
     cropped: bool,
+    opacity: f64,
 }
 
 fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, String> {
@@ -3916,6 +3917,7 @@ fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, S
             width: shape.width,
             height: shape.height,
             cropped: false,
+            opacity: 1.0 - shape.image_transparency,
         });
     };
     if [crop.left, crop.top, crop.right, crop.bottom]
@@ -3928,6 +3930,7 @@ fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, S
             width: shape.width,
             height: shape.height,
             cropped: false,
+            opacity: 1.0 - shape.image_transparency,
         });
     }
     if [crop.left, crop.top, crop.right, crop.bottom]
@@ -3947,6 +3950,7 @@ fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, S
         width: shape.width / visible_width,
         height: shape.height / visible_height,
         cropped: true,
+        opacity: 1.0 - shape.image_transparency,
     };
     if [geometry.x, geometry.y, geometry.width, geometry.height]
         .iter()
@@ -3963,7 +3967,6 @@ fn push_pptx_image_node(
     href: String,
     geometry: ImageGeometry,
     transform: Matrix,
-    opacity: f64,
     clip_id: Option<String>,
     meta: &SourceMeta,
 ) {
@@ -3984,7 +3987,7 @@ fn push_pptx_image_node(
                 width: geometry.width,
                 height: geometry.height,
                 transform,
-                opacity,
+                opacity: geometry.opacity,
                 clip_id,
                 meta: source_meta,
             }],
@@ -4002,7 +4005,7 @@ fn push_pptx_image_node(
             width: geometry.width,
             height: geometry.height,
             transform,
-            opacity,
+            opacity: geometry.opacity,
             clip_id,
             meta: meta.clone(),
         });
@@ -4150,6 +4153,7 @@ fn append_shape(
                     width: shape.width,
                     height: shape.height,
                     cropped: false,
+                    opacity: 1.0 - shape.image_transparency,
                 }
             }
         };
@@ -4222,7 +4226,6 @@ fn append_shape(
                                     ),
                                     image_geometry,
                                     transform,
-                                    1.0 - shape.image_transparency,
                                     crop_clip_id,
                                     &metafile_meta,
                                 );
@@ -4249,7 +4252,6 @@ fn append_shape(
                         browser_image(&part, bytes),
                         image_geometry,
                         transform,
-                        1.0 - shape.image_transparency,
                         crop_clip_id,
                         &meta,
                     );
@@ -4352,6 +4354,7 @@ fn append_shape(
                             width: shape.width,
                             height: shape.height,
                             cropped: false,
+                            opacity: 1.0 - shape.image_transparency,
                         }
                     }
                 };
@@ -4365,7 +4368,6 @@ fn append_shape(
                     browser_image(&part, bytes),
                     image_geometry,
                     transform,
-                    1.0 - shape.image_transparency,
                     Some(clip_id),
                     &image_meta,
                 );
