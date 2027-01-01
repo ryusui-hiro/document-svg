@@ -501,7 +501,16 @@ fn share_out(columns: &[Column], given: Option<f64>, room: f64) -> Vec<f64> {
             room
         }
     });
-    // Shares count only up to the whole.
+    // Shares count only up to the whole, and less of them is the whole where
+    // no column asks for anything else.
+    let asked = columns
+        .iter()
+        .map(|column| match column.wish {
+            Wish::Share(share) => share,
+            _ => 1.0,
+        })
+        .sum::<f64>();
+    let whole = if asked > 0.0 { asked.min(1.0) } else { 1.0 };
     let mut rest = 1.0f64;
     let mut widths = columns
         .iter()
@@ -510,7 +519,7 @@ fn share_out(columns: &[Column], given: Option<f64>, room: f64) -> Vec<f64> {
                 Wish::Text => column.most,
                 Wish::Points(width) => width,
                 Wish::Share(share) => {
-                    let share = share.min(rest);
+                    let share = (share / whole).min(rest);
                     rest -= share;
                     share * total
                 }
