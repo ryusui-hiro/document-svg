@@ -154,7 +154,8 @@ static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
             .split(' ')
             .filter_map(|pair| {
                 let mut rest = pair.chars();
-                let (first, second) = (rest.next()?, rest.next()?);
+                let mut next = || rest.next().map(|sign| if sign == '␣' { ' ' } else { sign });
+                let (first, second) = (next()?, next()?);
                 let change = rest.as_str().parse::<f64>().ok()?;
                 Some(((first, second), change / 2_048.0))
             })
