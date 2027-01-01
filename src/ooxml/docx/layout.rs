@@ -1,9 +1,9 @@
 //! Lays a Word document out on pages.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
-use super::drawing::shift_node;
+use super::drawing::{shift_masks, shift_node};
 use super::equation::{Equation, Ink, Step};
 use super::model::{
     Anchor, Block, BorderKind, BorderLine, COLUMN_BREAK, Content, DocumentModel, Drawing,
@@ -239,7 +239,7 @@ impl Exclusion {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Buffer {
     nodes: Vec<Node>,
-    clips: Vec<ClipPath>,
+    pub(super) clips: Vec<ClipPath>,
     masks: Vec<MaskDefinition>,
     patterns: Vec<TilingPatternDefinition>,
     /// The lines and other pieces between which it may be split.
@@ -368,6 +368,7 @@ impl Buffer {
         for clip in &mut self.clips {
             clip.transform = compose([1.0, 0.0, 0.0, 1.0, x, y], clip.transform);
         }
+        shift_masks(&mut self.masks, x, y);
     }
 }
 
@@ -434,6 +435,8 @@ pub(super) struct Layout<'a> {
     /// How many nodes the header and the footer have. All of the body stands
     /// in front of them.
     story_nodes: usize,
+    /// Objects of this page that are placed on it, not by the text.
+    on_page: HashSet<String>,
     /// How many clips, masks and patterns they have.
     story_parts: [usize; 3],
     /// Something of the body is on the page.
@@ -601,6 +604,7 @@ fn lay_out(
         continued: false,
         layers: HashMap::new(),
         story_nodes: 0,
+        on_page: HashSet::new(),
         story_parts: [0; 3],
         used: false,
         style_texts: StyleTexts::new(document.referenced_styles.clone()),
@@ -833,6 +837,11 @@ impl Layout<'_> {
         }
         for clip in &mut buffer.clips {
             clip.transform = compose(matrix, clip.transform);
+        }
+        for node in buffer.masks.iter_mut().flat_map(|mask| &mut mask.nodes) {
+            if let Node::Path { transform, .. } = node {
+                *transform = compose(matrix, *transform);
+            }
         }
         self.page.clips.append(&mut buffer.clips);
         self.page.masks.append(&mut buffer.masks);
@@ -1424,6 +1433,7 @@ impl Layout<'_> {
         self.count_page();
         self.refresh_stories()?;
         self.column_separators();
+        self.align_page();
         self.add_page_notes();
         self.turn_page();
         if !self.layers.is_empty() {
@@ -1453,12 +1463,38 @@ impl Layout<'_> {
             ),
         );
         self.upright.clear();
+        self.on_page.clear();
         self.sink.consume(finished)?;
         self.pages_emitted += 1;
         if create_next {
             self.start_page()?;
         }
         Ok(())
+    }
+
+    /// Moves the text of a page that it does not fill to the middle or the
+    /// foot, `<w:vAlign>`, and leaves what has its place on the page.
+    fn align_page(&mut self) {
+        let share = self.physical.vertical_align;
+        if share == 0.0 || self.physical.vertical() {
+            return;
+        }
+        let free = (self.bottom().min(self.body.1) - self.deepest.max(self.y)) * share;
+        if free < 0.01 {
+            return;
+        }
+        let start = self.story_nodes.min(self.page.nodes.len());
+        for node in &mut self.page.nodes[start..] {
+            if !self.on_page.contains(node_id(node)) {
+                shift_node(node, 0.0, free);
+            }
+        }
+        let clips = self.story_parts[0].min(self.page.clips.len());
+        for clip in &mut self.page.clips[clips..] {
+            clip.transform = compose([1.0, 0.0, 0.0, 1.0, 0.0, free], clip.transform);
+        }
+        let masks = self.story_parts[1].min(self.page.masks.len());
+        shift_masks(&mut self.page.masks[masks..], 0.0, free);
     }
 
     /// Names the fonts of the page whose widths are not known, as the lines
@@ -2580,6 +2616,8 @@ impl Layout<'_> {
             joined: paragraph.joined,
             first: true,
             node: self.page.nodes.len(),
+            clip: self.page.clips.len(),
+            above: paragraph_top,
             top: if paragraph.joined.0 {
                 paragraph_top
             } else {
@@ -3106,6 +3144,14 @@ impl Layout<'_> {
             }
             self.run_grounds(&segment, top, height);
             self.emphasis_marks(&segment, &id_prefix, &meta, y);
+            if segment
+                .runs
+                .iter()
+                .any(|run| run.look.effects.drawn.is_some())
+            {
+                self.push_drawn_text(&segment, &id_prefix, &meta, y);
+                continue;
+            }
             let (x, anchor, runs) = text_runs(&segment);
             let id = self.next_id();
             self.push(Node::Text {
@@ -3120,6 +3166,110 @@ impl Layout<'_> {
                 clip_id: None,
                 meta: meta.clone(),
             });
+        }
+    }
+
+    /// Text that has effects, each piece with the same ones by itself.
+    fn push_drawn_text(
+        &mut self,
+        segment: &LineSegment,
+        id_prefix: &str,
+        meta: &SourceMeta,
+        y: f64,
+    ) {
+        let mut x = super::text::left_edge(segment);
+        for runs in segment
+            .runs
+            .chunk_by(|a, b| a.look.effects.drawn == b.look.effects.drawn)
+        {
+            let width = runs.iter().map(run_width).sum::<f64>();
+            let (left, _, mut text) = text_runs(&LineSegment {
+                x,
+                anchor: TextAnchor::Start,
+                runs: runs.to_vec(),
+                leader: None,
+            });
+            x += width;
+            let (mut stroke, mut copies) = (Stroke::default(), Vec::new());
+            let mut meta = meta.clone();
+            if let Some(drawn) = runs.first().and_then(|run| run.look.effects.drawn.clone()) {
+                let size = runs.iter().map(|run| run.font_size).fold(0.0, f64::max);
+                let place = [left, y - size * 0.9, width, size * 1.15];
+                if let Some(color) = drawn.color() {
+                    for run in &mut text {
+                        run.fill = color.clone();
+                    }
+                }
+                let own = text.first().map_or(Paint::None, |run| run.fill.clone());
+                stroke = drawn.stroke(&own);
+                copies = drawn
+                    .copies
+                    .iter()
+                    .map(|copy| {
+                        let mut text = text.clone();
+                        if let Some((color, opacity)) = &copy.color {
+                            for run in &mut text {
+                                run.fill = Paint::Solid {
+                                    color: color.clone(),
+                                    opacity: *opacity,
+                                };
+                            }
+                        }
+                        let center = (
+                            place[0] + place[2] * copy.center.0,
+                            place[1] + place[3] * copy.center.1,
+                        );
+                        let transform = [
+                            copy.scale.0,
+                            0.0,
+                            0.0,
+                            copy.scale.1,
+                            copy.offset.0 + center.0 * (1.0 - copy.scale.0),
+                            copy.offset.1 + center.1 * (1.0 - copy.scale.1),
+                        ];
+                        (copy.front, text, transform)
+                    })
+                    .collect();
+                if let Some(paint) = drawn.paint(place) {
+                    for run in &mut text {
+                        run.fill = paint.clone();
+                    }
+                }
+                meta.outer_shadow.clone_from(&drawn.shadow);
+                meta.glow.clone_from(&drawn.glow);
+            }
+            let own = (true, text, IDENTITY);
+            let (front, behind): (Vec<_>, Vec<_>) = copies.into_iter().partition(|copy| copy.0);
+            let at = behind.len();
+            for (index, (_, runs, transform)) in
+                behind.into_iter().chain([own]).chain(front).enumerate()
+            {
+                let id = self.next_id();
+                self.push(Node::Text {
+                    id: format!("{id_prefix}-{id}"),
+                    x: left,
+                    y,
+                    runs,
+                    anchor: TextAnchor::Start,
+                    transform,
+                    opacity: 1.0,
+                    stroke: if index == at {
+                        stroke.clone()
+                    } else {
+                        Stroke::default()
+                    },
+                    clip_id: None,
+                    meta: if index == at {
+                        meta.clone()
+                    } else {
+                        SourceMeta {
+                            // Nobody is to read it twice.
+                            actual_text: Some(String::new()),
+                            ..decoration("text-effect")
+                        }
+                    },
+                });
+            }
         }
     }
 
@@ -3350,6 +3500,12 @@ impl Layout<'_> {
     /// Draws a paragraph's shading and borders behind its text, down to
     /// `bottom` on this page. `last` says the paragraph ends here.
     fn decorate(&mut self, band: &Band<'_>, bottom: f64, last: bool) {
+        if !matches!(self.region.kind, Kind::Cell { .. } | Kind::TextBox { .. }) {
+            let (top, bottom) = (band.above, if last { self.y } else { bottom });
+            if let Some(clips) = self.page.clips.get_mut(band.clip..) {
+                bound_effects(clips, [-1e5, top, 2e5, bottom - top]);
+            }
+        }
         let top = band.top;
         if !band.style.decorated() || bottom <= top {
             return;
@@ -3637,6 +3793,15 @@ impl Layout<'_> {
         }
         let start = self.page.nodes.len();
         self.object(object, x, y, Some(anchor));
+        if matches!(anchor.vertical.relative.as_str(), "page" | "margin")
+            && self.physical.vertical_align > 0.0
+        {
+            self.on_page.extend(
+                self.page.nodes[start..]
+                    .iter()
+                    .map(|node| node_id(node).to_owned()),
+            );
+        }
         let layer = (anchor.behind, anchor.level);
         self.layers.extend(
             self.page.nodes[start..]
@@ -4073,7 +4238,13 @@ impl Layout<'_> {
                     },
                 });
             }
-            Content::Drawing(drawing) => self.drawing(drawing, &object.alt_text, x, y),
+            Content::Drawing(drawing) => {
+                let clips = self.page.clips.len();
+                self.drawing(drawing, &object.alt_text, x, y);
+                if anchor.is_none() {
+                    self.cut_effects(start, clips);
+                }
+            }
             Content::Rule(rule) => self.horizontal_line(rule, y + object.height),
             Content::CheckBox(ticked) => self.check_box(*ticked, x, y, object.width),
             // Drawn with the text of its line.
@@ -4081,6 +4252,64 @@ impl Layout<'_> {
         }
         if vertical {
             self.keep_upright(start);
+        }
+    }
+
+    /// What an effect adds around a picture in the text shows no further than
+    /// the picture's paragraph reaches, or its cell or text box. How far that
+    /// is gets known later: see [`bound_effects`].
+    fn cut_effects(&mut self, nodes: usize, clips: usize) {
+        let mut name = None;
+        for index in nodes..self.page.nodes.len() {
+            let (Node::Path { clip_id, meta, .. }
+            | Node::Image { clip_id, meta, .. }
+            | Node::Group { clip_id, meta, .. }) = &mut self.page.nodes[index]
+            else {
+                continue;
+            };
+            if meta.outer_shadow.is_none() && meta.glow.is_none() && meta.kind != "reflection" {
+                continue;
+            }
+            let own = clip_id.take();
+            let id = name
+                .get_or_insert_with(|| {
+                    self.node_counter += 1;
+                    format!("{EFFECT_CLIP}{}", self.node_counter)
+                })
+                .clone();
+            let outermost = own.as_ref().and_then(|own| {
+                let mut at = self.page.clips[clips..]
+                    .iter()
+                    .position(|clip| clip.id == *own)?;
+                // A chain of clips is never longer than their number.
+                for _ in clips..self.page.clips.len() {
+                    let Some(parent) = &self.page.clips[clips + at].parent_id else {
+                        break;
+                    };
+                    at = self.page.clips[clips..]
+                        .iter()
+                        .position(|clip| clip.id == *parent)?;
+                }
+                Some(clips + at)
+            });
+            if let Some(outermost) = outermost {
+                if self.page.clips[outermost].parent_id.is_none() {
+                    self.page.clips[outermost].parent_id = Some(id);
+                }
+                *clip_id = own;
+            } else {
+                *clip_id = own.or(Some(id));
+            }
+        }
+        if let Some(id) = name {
+            self.page.clips.push(ClipPath {
+                id,
+                d: rectangle(-1e5, -1e5, 2e5, 2e5),
+                transform: IDENTITY,
+                fill_rule: "nonzero".into(),
+                parent_id: None,
+                additional_paths: Vec::new(),
+            });
         }
     }
 
@@ -4200,6 +4429,15 @@ impl Layout<'_> {
         // Notes cannot hang on a text box.
         buffer.notes.clear();
         buffer.shift(left + inset_left + start, top + inset_top + offset);
+        bound_effects(
+            &mut buffer.clips,
+            [
+                left + inset_left,
+                top + inset_top,
+                width - inset_left - inset_right,
+                height - inset_top - inset_bottom,
+            ],
+        );
         if matrix[..4] == IDENTITY[..4] && !place.upright {
             if cut > 2.0 {
                 let frame = [left + matrix[4], top + matrix[5], width, height];
@@ -4663,6 +4901,22 @@ fn note_references(glyphs: &Glyphs, line: &Line, layout: &Layout<'_>) -> Vec<Not
     references
 }
 
+/// How the clips start that cut the effects of pictures in the text, as long
+/// as nothing says where.
+const EFFECT_CLIP: &str = "docx-effects-";
+
+/// Cuts the effects of the pictures in some text at this box.
+pub(super) fn bound_effects(clips: &mut [ClipPath], [x, y, width, height]: [f64; 4]) {
+    for clip in clips {
+        if clip.id.starts_with(EFFECT_CLIP) && clip.fill_rule == "nonzero" {
+            clip.d = rectangle(x, y, width, height);
+            clip.transform = IDENTITY;
+            // Nothing further out cuts them again.
+            clip.fill_rule = "evenodd".into();
+        }
+    }
+}
+
 /// A paragraph's shading and borders while its lines are laid out.
 struct Band<'a> {
     style: &'a ParagraphStyle,
@@ -4672,6 +4926,10 @@ struct Band<'a> {
     first: bool,
     /// Where the page's nodes stood before the text.
     node: usize,
+    /// And its clips.
+    clip: usize,
+    /// Where it starts with the space above it.
+    above: f64,
     top: f64,
     left: f64,
     width: f64,
@@ -4682,6 +4940,8 @@ impl Band<'_> {
     fn restart(&mut self, layout: &Layout<'_>) {
         self.first = false;
         self.node = layout.page.nodes.len();
+        self.clip = layout.page.clips.len();
+        self.above = layout.y;
         self.top = layout.y;
         self.left = layout.region.left;
         self.width = layout.region.width;

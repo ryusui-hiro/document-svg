@@ -3,6 +3,7 @@ pub(super) mod embedded;
 mod frames;
 mod geometry;
 mod presets;
+mod reflection;
 mod style;
 mod table;
 mod table_style;
@@ -26,6 +27,7 @@ use crate::ir::{
     LinearGradient, Matrix, Node, OuterShadow, Page, Paint, RadialGradient, SourceMeta, Stroke,
     TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
+use crate::ooxml::compound_line;
 use crate::ooxml::font_metrics::with_fallback;
 use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::{LineEnd, end_shapes};
@@ -42,6 +44,7 @@ use color::{
 use frames::{parse_pptx_chart_frames, parse_pptx_embedded_frames, parse_pptx_smartart_frames};
 use geometry::{custom_geometry_path, preset_path, rectangle_path};
 use presets::{preset_shade, shape_layers, text_rectangle};
+use reflection::Reflection;
 use style::{
     ShapeStyle, StyleReference, apply_shape_style, apply_shape_style_event, apply_theme_fill,
     drawingml_color, transform_color,
@@ -801,6 +804,8 @@ struct Shape {
     outer_shadow: Option<ShapeShadow>,
     text_outer_shadow: Option<OuterShadow>,
     glow: Option<GlowEffect>,
+    soft_edge: Option<f64>,
+    reflection: Option<Reflection>,
     text_glow: Option<GlowEffect>,
     has_direct_shape_effects: bool,
     /// `<p:style>`: the theme fill, line and text colour that stand in for
@@ -834,6 +839,9 @@ struct Shape {
     /// What a table's style gives the text of the cell this stands for.
     cell_text: Option<CellText>,
     image_crop: Option<ImageCrop>,
+    /// `<a:fillRect>`: how far inside of the shape the edges of its picture
+    /// are, or outside.
+    image_place: Option<ImageCrop>,
     image_tile: Option<ImageTile>,
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
@@ -844,6 +852,8 @@ struct Shape {
     image_transparency: f64,
     /// The line's `a:headEnd` and `a:tailEnd`.
     head_end: Option<LineEnd>,
+    /// `cmpd` of its `<a:ln>`: a line of two or three strokes.
+    compound_line: String,
     tail_end: Option<LineEnd>,
 }
 
@@ -2516,6 +2526,7 @@ fn apply_start(
                 let width = attribute(start, b"w");
                 shape.has_direct_line_width = width.is_some();
                 shape.stroke.width = parse_i64(width, 12_700) as f64 / EMU_PER_POINT;
+                shape.compound_line = attribute(start, b"cmpd").unwrap_or_default();
             }
         }
         "custDash" if target == PaintTarget::ShapeStroke => {
@@ -2574,6 +2585,20 @@ fn apply_start(
         {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.has_direct_shape_effects = true;
+            }
+        }
+        "softEdge" | "reflection"
+            if stack.iter().any(|item| item == "effectLst")
+                && stack.iter().any(|item| item == "spPr")
+                && !stack.iter().any(|item| item == "hiddenEffects") =>
+        {
+            if let Some(shape) = shape.as_deref_mut() {
+                if name == "softEdge" {
+                    let radius = parse_i64(attribute(start, b"rad"), 0) as f64 / EMU_PER_POINT;
+                    shape.soft_edge = (radius > 0.0).then_some(radius);
+                } else {
+                    shape.reflection = Some(Reflection::read(start));
+                }
             }
         }
         "outerShdw"
@@ -2933,9 +2958,14 @@ fn apply_start(
                 });
             }
         }
-        "srcRect" if stack.iter().any(|item| item == "blipFill") => {
+        "srcRect" | "fillRect" if stack.iter().any(|item| item == "blipFill") => {
             if let Some(shape) = shape.as_deref_mut() {
-                shape.image_crop = Some(ImageCrop {
+                let place = if name == "srcRect" {
+                    &mut shape.image_crop
+                } else {
+                    &mut shape.image_place
+                };
+                *place = Some(ImageCrop {
                     left: parse_i64(attribute(start, b"l"), 0) as f64 / 100_000.0,
                     top: parse_i64(attribute(start, b"t"), 0) as f64 / 100_000.0,
                     right: parse_i64(attribute(start, b"r"), 0) as f64 / 100_000.0,
@@ -3917,28 +3947,42 @@ struct ImageGeometry {
 }
 
 fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, String> {
+    let mut whole = ImageGeometry {
+        x: shape.x,
+        y: shape.y,
+        width: shape.width,
+        height: shape.height,
+        cropped: false,
+        opacity: 1.0 - shape.image_transparency,
+    };
+    if let Some(place) = shape.image_place {
+        let sides = [place.left, place.top, place.right, place.bottom];
+        let (across, down) = (
+            1.0 - place.left - place.right,
+            1.0 - place.top - place.bottom,
+        );
+        if sides
+            .iter()
+            .all(|value| value.is_finite() && value.abs() <= 10.0)
+            && sides.iter().any(|value| value.abs() > 1e-12)
+            && across > 1e-4
+            && down > 1e-4
+        {
+            whole.x += shape.width * place.left;
+            whole.y += shape.height * place.top;
+            whole.width *= across;
+            whole.height *= down;
+            whole.cropped = sides.iter().any(|value| *value < 0.0);
+        }
+    }
     let Some(crop) = shape.image_crop else {
-        return Ok(ImageGeometry {
-            x: shape.x,
-            y: shape.y,
-            width: shape.width,
-            height: shape.height,
-            cropped: false,
-            opacity: 1.0 - shape.image_transparency,
-        });
+        return Ok(whole);
     };
     if [crop.left, crop.top, crop.right, crop.bottom]
         .iter()
         .all(|value| value.abs() <= 1e-12)
     {
-        return Ok(ImageGeometry {
-            x: shape.x,
-            y: shape.y,
-            width: shape.width,
-            height: shape.height,
-            cropped: false,
-            opacity: 1.0 - shape.image_transparency,
-        });
+        return Ok(whole);
     }
     if [crop.left, crop.top, crop.right, crop.bottom]
         .iter()
@@ -3952,10 +3996,10 @@ fn resolve_image_geometry(shape: &Shape) -> std::result::Result<ImageGeometry, S
         return Err("srcRect leaves less than 0.01% visible image area".into());
     }
     let geometry = ImageGeometry {
-        x: shape.x - shape.width * crop.left / visible_width,
-        y: shape.y - shape.height * crop.top / visible_height,
-        width: shape.width / visible_width,
-        height: shape.height / visible_height,
+        x: whole.x - whole.width * crop.left / visible_width,
+        y: whole.y - whole.height * crop.top / visible_height,
+        width: whole.width / visible_width,
+        height: whole.height / visible_height,
         cropped: true,
         opacity: 1.0 - shape.image_transparency,
     };
@@ -3977,12 +4021,15 @@ fn push_pptx_image_node(
     clip_id: Option<String>,
     meta: &SourceMeta,
 ) {
-    let has_effect =
-        meta.outer_shadow.is_some() || meta.glow.is_some() || !meta.image_effects.is_empty();
+    let has_effect = meta.outer_shadow.is_some()
+        || meta.glow.is_some()
+        || meta.soft_edge.is_some()
+        || !meta.image_effects.is_empty();
     if clip_id.is_some() && has_effect {
         let mut source_meta = meta.clone();
         source_meta.outer_shadow = None;
         source_meta.glow = None;
+        source_meta.soft_edge = None;
         source_meta.image_effects.clear();
         page.nodes.push(Node::Group {
             id: id.into(),
@@ -4045,8 +4092,53 @@ fn apply_default_placeholder_geometry(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn append_shape(
+    page: &mut Page,
+    shape: Shape,
+    relationships: &Relationships,
+    slide_part: &str,
+    package: &mut ZipPackage<impl Read + Seek>,
+    theme: &Theme,
+    text_styles: &PresentationTextStyles,
+    id_namespace: &str,
+) -> Result<()> {
+    let reflection = shape.reflection.clone().map(|reflection| {
+        let turned = compose(
+            shape.group_transform.unwrap_or(IDENTITY),
+            rotation_matrix(
+                shape.rotation,
+                shape.x + shape.width / 2.0,
+                shape.y + shape.height / 2.0,
+            ),
+        );
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| {
+            crate::ir::transform_point(
+                turned,
+                shape.x + shape.width * x,
+                shape.y + shape.height * y,
+            )
+        });
+        (reflection, corners, shape.id.clone())
+    });
+    let (nodes, clips) = (page.nodes.len(), page.clips.len());
+    append_shape_itself(
+        page,
+        shape,
+        relationships,
+        slide_part,
+        package,
+        theme,
+        text_styles,
+        id_namespace,
+    )?;
+    if let Some((reflection, corners, id)) = reflection {
+        reflection.draw(page, (nodes, clips), corners, &id);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_shape_itself(
     page: &mut Page,
     mut shape: Shape,
     relationships: &Relationships,
@@ -4141,6 +4233,7 @@ fn append_shape(
         meta.outer_shadow = Some(shadow);
     }
     meta.glow.clone_from(&shape.glow);
+    meta.soft_edge = shape.soft_edge;
     meta.image_effects.clone_from(&shape.image_effects);
     if shape.kind == ShapeKind::Picture {
         if shape.embedded_object_preview {
@@ -4300,7 +4393,10 @@ fn append_shape(
                 append_static_media_placeholder(page, &shape, transform, &meta);
             }
         }
-        page.nodes.extend(border);
+        if let Some(border) = border {
+            page.nodes
+                .extend(compound_line::split(border, &shape.compound_line));
+        }
         return Ok(());
     }
     if !shape.picture_relationship_id.is_empty() {
@@ -4368,6 +4464,7 @@ fn append_shape(
                 let image_id = format!("{}-image", shape.id);
                 let image_has_effect = image_meta.outer_shadow.is_some()
                     || image_meta.glow.is_some()
+                    || image_meta.soft_edge.is_some()
                     || !image_meta.image_effects.is_empty();
                 push_pptx_image_node(
                     page,
@@ -4381,6 +4478,7 @@ fn append_shape(
                 if image_has_effect {
                     meta.outer_shadow = None;
                     meta.glow = None;
+                    meta.soft_edge = None;
                     meta.image_effects.clear();
                 }
                 shape.fill = Paint::None;
@@ -4457,6 +4555,7 @@ fn append_shape(
                 ..meta.clone()
             },
         };
+        let outlined = |node| compound_line::split(node, &shape.compound_line);
         let mut layers = shape_layers(&shape);
         if layers.filled.as_deref() == Some("") {
             shape.fill = Paint::None;
@@ -4464,12 +4563,12 @@ fn append_shape(
         if layers.shades.is_empty()
             && (layers.outline.is_none() || matches!(shape.fill, Paint::None))
         {
-            page.nodes.push(node(
+            page.nodes.extend(outlined(node(
                 "",
                 layers.outline.take().unwrap_or(path_data),
                 shape.fill.clone(),
                 shape.stroke.clone(),
-            ));
+            )));
         } else {
             page.nodes.push(node(
                 "",
@@ -4489,12 +4588,12 @@ fn append_shape(
                 }
             }
             if !matches!(shape.stroke.paint, Paint::None) {
-                page.nodes.push(node(
+                page.nodes.extend(outlined(node(
                     "-outline",
                     layers.outline.unwrap_or(path_data),
                     Paint::None,
                     shape.stroke.clone(),
-                ));
+                )));
             }
         }
         for (index, end) in ends.into_iter().enumerate() {

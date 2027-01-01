@@ -67,6 +67,9 @@ pub(super) struct PageSetup {
     /// `w:offsetFrom="page"`: that distance is from the edge of the page,
     /// not from the text.
     pub(super) borders_from_page: bool,
+    /// `<w:vAlign>`: where the text stands on a page that it does not fill,
+    /// from 0 for the top to 1 for the bottom.
+    pub(super) vertical_align: f64,
     /// `<w:pgNumType>`: the number of the section's first page, and the form
     /// of the numbers.
     pub(super) number_start: Option<usize>,
@@ -222,6 +225,7 @@ impl Default for PageSetup {
             mirrored: false,
             borders: Default::default(),
             borders_from_page: false,
+            vertical_align: 0.0,
             number_start: None,
             number_format: None,
             line_numbers: None,

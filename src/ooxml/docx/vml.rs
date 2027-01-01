@@ -437,6 +437,16 @@ impl ShapeTypes {
             "shortdashdotdot" => "sysDashDotDot",
             _ => "solid",
         };
+        let compound = match stroke
+            .and_then(|stroke| stroke.attribute("linestyle"))
+            .unwrap_or_default()
+        {
+            "thinThin" => "dbl",
+            "thinThick" => "thinThick",
+            "thickThin" => "thickThin",
+            "thickBetweenThin" => "tri",
+            _ => "sng",
+        };
         let end = |name: &str, element: &str| {
             let kind = match stroke.and_then(|stroke| stroke.attribute(name))? {
                 "block" => "triangle",
@@ -449,7 +459,7 @@ impl ShapeTypes {
             Some(format!(r#"<a:{element} type="{kind}"/>"#))
         };
         format!(
-            r#"<a:ln w="{:.0}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:prstDash val="{dash}"/>{}{}</a:ln>"#,
+            r#"<a:ln w="{:.0}" cmpd="{compound}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:prstDash val="{dash}"/>{}{}</a:ln>"#,
             width * EMU_PER_POINT,
             end("startarrow", "headEnd").unwrap_or_default(),
             end("endarrow", "tailEnd").unwrap_or_default(),
@@ -772,6 +782,28 @@ fn fill(shape: &Element, color: Option<&str>) -> String {
             paint(&color),
             paint(&second),
         );
+    }
+    if let Some(fill) = element
+        && let Some(kind @ ("frame" | "tile")) = fill.attribute("type")
+        && let Some(id) = fill
+            .attribute("r:id")
+            .or_else(|| fill.attribute("relid"))
+            .or_else(|| fill.attribute("id"))
+    {
+        let id = escape(id);
+        let seen = element
+            .and_then(|fill| fill.attribute("opacity"))
+            .and_then(fraction)
+            .filter(|opacity| *opacity < 1.0)
+            .map_or_else(String::new, |opacity| {
+                format!(r#"<a:alphaModFix amt="{:.0}"/>"#, opacity * 100_000.0)
+            });
+        let way = if kind == "tile" {
+            "<a:tile/>"
+        } else {
+            "<a:stretch><a:fillRect/></a:stretch>"
+        };
+        return format!(r#"<a:blipFill><a:blip r:embed="{id}">{seen}</a:blip>{way}</a:blipFill>"#);
     }
     format!("<a:solidFill>{}</a:solidFill>", paint(&color))
 }

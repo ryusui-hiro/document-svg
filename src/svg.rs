@@ -540,7 +540,30 @@ fn write_drawingml_effect_definitions<W: Write>(
                 number(bottom - top + padding * 2.0, precision),
             )?;
             let image_input = write_image_color_effects(output, &meta.image_effects, precision)?;
-            let alpha_input = if meta.image_effects.is_empty() {
+            let image_input = if let Some(radius) = meta.soft_edge {
+                // Measured in pictures that Word exported: half is seen 0.92
+                // of the radius inside the edge.
+                let radius = radius.clamp(0.0, 512.0);
+                writeln!(
+                    output,
+                    "      <feMorphology in=\"SourceAlpha\" operator=\"erode\" radius=\"{}\" result=\"soft-body\"/>",
+                    number(radius * 0.92, precision)
+                )?;
+                writeln!(
+                    output,
+                    "      <feGaussianBlur in=\"soft-body\" stdDeviation=\"{}\" result=\"soft-alpha\"/>",
+                    number(radius / 3.0, precision)
+                )?;
+                writeln!(
+                    output,
+                    "      <feComposite in=\"{}\" in2=\"soft-alpha\" operator=\"in\" result=\"soft-edged\"/>",
+                    image_input
+                )?;
+                "soft-edged".to_owned()
+            } else {
+                image_input
+            };
+            let alpha_input = if meta.image_effects.is_empty() && meta.soft_edge.is_none() {
                 "SourceAlpha"
             } else {
                 image_input.as_str()
@@ -779,6 +802,13 @@ fn drawingml_filter_prefix(meta: &crate::ir::SourceMeta) -> Option<&'static str>
     let shadow = meta.outer_shadow.is_some();
     let glow = meta.glow.is_some();
     let image = !meta.image_effects.is_empty();
+    if meta.soft_edge.is_some() {
+        return Some(if shadow || glow || image {
+            "drawingml-effects"
+        } else {
+            "soft-edge"
+        });
+    }
     match (shadow, glow, image) {
         (false, false, false) => None,
         (true, false, false) => Some("outer-shadow"),

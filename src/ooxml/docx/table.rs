@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use super::layout::{Buffer, Counters, Kind, Layout, NARROWEST_GAP, Region, rectangle};
+use super::layout::{
+    Buffer, Counters, Kind, Layout, NARROWEST_GAP, Region, bound_effects, rectangle,
+};
 use super::model::{
     Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
     VerticalMerge, Wrap,
@@ -1052,8 +1054,9 @@ impl Layout<'_> {
                 CellAlign::Bottom => free,
             };
             let place_at = (x + left, y + top + offset);
+            let mut text = text;
+            bound_effects(&mut text.clips, [-left, -top - offset, place.width, height]);
             if flow == TextFlow::HorizontalTurnedEastAsian {
-                let mut text = text;
                 text.shift(place_at.0, place_at.1);
                 self.place_turned(text, IDENTITY, true);
             } else if exact && text.height + top > height + 0.5 {

@@ -8,6 +8,7 @@ use quick_xml::events::BytesStart;
 
 use super::layout::NoteReference;
 use super::styles::{ParagraphStyle, Shading, Styles, shading_fill};
+use super::text_effects::TextEffects;
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
@@ -254,6 +255,7 @@ pub(super) struct Look {
     pub(super) complex_italic: Option<bool>,
     /// `<w14:numSpacing>`: whether digits are as wide as they look.
     pub(super) proportional_digits: Option<bool>,
+    pub(super) effects: TextEffects,
     /// What a full-width character has after it besides `spacing`.
     pub(super) wide_spacing: f64,
     /// The spaces are half an em wide, whatever the font has.
@@ -272,12 +274,16 @@ impl Look {
         inherit!(
             highlight, shading, border, emphasis, spacing, scale, raised, fit
         );
+        self.effects.merge(&other.effects);
         inherit!(small_capitals, kerning, proportional_digits);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
     /// Reads a child of `<w:rPr>`. Returns whether it is one of these.
     pub(super) fn apply(&mut self, start: &BytesStart<'_>, name: &str) -> bool {
+        if self.effects.apply(start, name) {
+            return true;
+        }
         let value = || attribute(start, b"val").unwrap_or_default();
         match name {
             "smallCaps" => self.small_capitals = Some(toggle_value(start)),
@@ -666,6 +672,7 @@ impl Run {
         }
         self.font_family = self.fonts.stack();
         let size = self.font_size;
+        self.look.effects.settle(theme, size);
         match std::mem::take(&mut self.vertical_alignment) {
             VerticalAlignment::Baseline => {}
             VerticalAlignment::Superscript => self.raise(),

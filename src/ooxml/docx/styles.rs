@@ -8,6 +8,7 @@ use quick_xml::events::Event;
 
 use super::model::{Side, Wrap};
 use super::run::{Fonts, Look, Stands};
+use super::text_effects::is_effect;
 use super::{
     BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow, border_line,
     in_paragraph_mark, toggle_value, underline_value,
@@ -1614,6 +1615,13 @@ pub(super) fn apply_style_property(
 ) {
     if stack.last().is_some_and(|item| item == "rPr") {
         apply_text_property(start, name, stack, style);
+        return;
+    }
+    // What is inside of `<w14:textOutline>` and the others.
+    if stack.iter().any(|item| item == "rPr") && is_effect(start) {
+        if !in_paragraph_mark(stack) {
+            style.look.effects.apply(start, name);
+        }
         return;
     }
     match name {

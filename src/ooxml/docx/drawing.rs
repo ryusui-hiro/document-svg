@@ -15,11 +15,11 @@ use super::model::{
 use super::parse::Parser;
 use super::run::Run;
 use crate::error::Result;
-use crate::ir::{Matrix, Node, compose};
+use crate::ir::{MaskDefinition, Matrix, Node, compose};
 use crate::ooxml::element::Element;
-use crate::ooxml::local_name;
 use crate::ooxml::pptx::embedded::{TEXT_BOX_ELEMENT, draw_shapes};
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
+use crate::ooxml::{Relationships, local_name};
 
 /// Text boxes hold paragraphs that may hold text boxes; Word nests none.
 pub(super) const MAX_TEXT_BOX_DEPTH: usize = 4;
@@ -323,7 +323,9 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("SmartArt cached drawing {part} is missing"));
             return Ok(None);
         };
-        self.shapes(&xml, size, (0.0, 0.0), true, boxes)
+        // Its pictures are its own.
+        let relationships = self.package.relationships(&part, self.max_events)?;
+        self.shapes_of((&relationships, &part), &xml, size, (0.0, 0.0), true, boxes)
     }
 
     /// Draws DrawingML shapes, moving `origin` to (0, 0). The size that the
@@ -336,13 +338,33 @@ impl<R: Read + Seek> Parser<'_, R> {
         kept: bool,
         boxes: &mut [Option<TextBox>],
     ) -> Result<Option<Content>> {
+        self.shapes_of(
+            (self.relationships, self.part),
+            xml,
+            size,
+            origin,
+            kept,
+            boxes,
+        )
+    }
+
+    /// As [`Self::shapes`], of a part with these relationships.
+    fn shapes_of(
+        &mut self,
+        (relationships, part): (&Relationships, &str),
+        xml: &[u8],
+        size: (f64, f64),
+        origin: (f64, f64),
+        kept: bool,
+        boxes: &mut [Option<TextBox>],
+    ) -> Result<Option<Content>> {
         *self.drawing_counter += 1;
         let page = draw_shapes(
             &with_frame(xml, size, kept),
             (size.0.max(1.0), size.1.max(1.0)),
             self.theme,
-            self.relationships,
-            self.part,
+            relationships,
+            part,
             self.package,
             self.max_events,
             &format!("drawing-{}", self.drawing_counter),
@@ -603,6 +625,14 @@ impl Drawing {
         for clip in &mut self.clips {
             clip.transform = compose([1.0, 0.0, 0.0, 1.0, x, y], clip.transform);
         }
+        shift_masks(&mut self.masks, x, y);
+    }
+}
+
+/// Moves masks along with the nodes that they are for.
+pub(super) fn shift_masks(masks: &mut [MaskDefinition], x: f64, y: f64) {
+    for node in masks.iter_mut().flat_map(|mask| &mut mask.nodes) {
+        shift_node(node, x, y);
     }
 }
 

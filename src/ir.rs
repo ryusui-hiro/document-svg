@@ -69,6 +69,9 @@ pub struct SourceMeta {
     pub outer_shadow: Option<OuterShadow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub glow: Option<GlowEffect>,
+    /// How far into the object its edges fade, `<a:softEdge>`, in points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soft_edge: Option<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub image_effects: Vec<ImageColorEffect>,
 }
