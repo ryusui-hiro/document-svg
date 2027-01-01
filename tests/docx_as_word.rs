@@ -3234,3 +3234,23 @@ fn a_picture_widens_its_column() {
     let wider = first(PICTURE) - first("<w:r><w:t>a</w:t></w:r>");
     assert!(wider > 25.0, "{wider}");
 }
+
+#[test]
+fn a_table_that_is_a_share_of_an_unsized_cell_keeps_its_picture_whole() {
+    let nested = |properties: &str| {
+        format!(
+            r#"<w:tbl><w:tblPr>{properties}<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="700"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p>{PICTURE}</w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        )
+    };
+    let cut = |properties: &str| {
+        let body = format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="1750"/></w:tblGrid><w:tr><w:tc><w:tcPr/>{}</w:tc></w:tr></w:tbl><w:p/>"#,
+            nested(properties)
+        );
+        let picture = png();
+        pages_with(&body, "", &[("word/media/image1.png", &picture)])[0]
+            .contains("clip-path=\"url(#docx-effects-")
+    };
+    assert!(!cut(r#"<w:tblW w:w="2000" w:type="pct"/>"#));
+    assert!(cut(r#"<w:tblW w:w="700" w:type="dxa"/>"#));
+}
