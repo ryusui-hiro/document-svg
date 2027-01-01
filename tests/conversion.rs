@@ -7151,8 +7151,9 @@ fn lays_out_docx_section_directions_as_word_does() {
             "<w:p><w:r><w:t>Plain</w:t></w:r></w:p>",
             &format!(r#"<w:textDirection w:val="{direction}"/>"#),
         );
-        assert!(
-            direction_warnings(&report).is_empty(),
+        assert_eq!(
+            direction_warnings(&report).len(),
+            usize::from(direction.ends_with('V')),
             "{:?}",
             report.warnings
         );

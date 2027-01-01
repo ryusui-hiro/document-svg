@@ -874,6 +874,10 @@ impl<R: Read + Seek> Parser<'_, R> {
         let value = attribute(start, b"val").unwrap_or_default();
         if TextFlow::from_value(&value).is_none() {
             self.warn(unknown_direction(&value, place));
+        } else if place == "section" && matches!(&*value, "tbLrV" | "lrV" | "tbRlV" | "rlV") {
+            self.warn(format!(
+                "DOCX section text direction {value} is laid out horizontally; Word sets its lines top to bottom, one to the right of the other"
+            ));
         }
     }
 

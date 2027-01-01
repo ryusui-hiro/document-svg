@@ -330,14 +330,32 @@ impl Row {
                     let named = matches!(part.kind, Kind::Function { .. } | Kind::Nary { .. });
                     let mut block = self.level.part(part);
                     block.line = block.line.max(self.level.size(self.level.base));
+                    // An arrow with text stands apart as an arrow alone does.
+                    let relation = matches!(
+                        part.kind,
+                        Kind::Stretched { sign, .. } if class_of(sign) == Class::Relation
+                    );
                     let class = match (named, block.apart) {
+                        _ if relation => Class::Relation,
                         (true, _) => Class::Named,
                         (_, true) => Class::Apart,
                         _ => Class::Ordinary,
                     };
-                    let space = self.space(room_between(self.before, class));
+                    let around = self.space(AROUND_RELATIONS);
+                    let space = match self.before {
+                        None | Some(Class::Relation | Class::Space) if relation => 0.0,
+                        _ if relation => around,
+                        before => self.space(room_between(before, class)),
+                    };
                     self.add_space(space);
                     self.put(block, class);
+                    let space_follows = list.get(index + 1).is_some_and(|next| {
+                        matches!(&next.kind, Kind::Text { text, .. }
+                            if text.starts_with(char::is_whitespace))
+                    });
+                    if relation && has_more && !space_follows {
+                        self.add_space(around);
+                    }
                     self.open.simple = false;
                 }
             }
@@ -763,7 +781,9 @@ impl Level {
                 sign_on_line,
                 base,
             } => {
-                let base = lay_out_list(base, self);
+                // What stands over or under a sign on the line is a label.
+                let style = if *sign_on_line { self.script() } else { self };
+                let base = lay_out_list(base, style);
                 stretched(*sign, *above, *sign_on_line, base, look, size)
             }
             Kind::Framed { sides, base } => {
@@ -1170,6 +1190,16 @@ fn delimited(
     let mut result = Equation::default();
     let sign = |character: Option<char>, result: &mut Equation| {
         if let Some(character) = character.filter(|character| !character.is_whitespace()) {
+            // A comma or a semicolon between the items does not grow.
+            let height = if character.is_ascii_punctuation()
+                && !matches!(
+                    character,
+                    '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/' | '\\'
+                ) {
+                0.0
+            } else {
+                height
+            };
             result.append(bracket(character, look, size, height));
         }
     };
@@ -1497,7 +1527,7 @@ fn stretched(
     } else {
         base_width
     };
-    let (height, gap) = (0.3 * size, 0.1 * size);
+    let (height, gap) = (0.3 * size, if sign_on_line { 0.19 } else { 0.1 } * size);
     // Where the edge of the sign that is next to the base is.
     let edge = if above {
         -(base.ascent + gap)

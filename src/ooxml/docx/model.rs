@@ -962,9 +962,11 @@ impl TextFlow {
     }
 
     /// The direction of a section. Word sets only `tbRl` (Strict `rl`) as
-    /// vertical writing and `lrTbV` (`tbV`) at section level; it does not
-    /// respect `btLr`, `rlV` (`tbRlV`) or `lrV` (`tbLrV`) there and lays such
-    /// a section out horizontally ([MS-OI29500] on §17.18.93, notes b to d).
+    /// vertical writing and `lrTbV` (`tbV`) at section level; for `btLr`,
+    /// `rlV` (`tbRlV`) and `lrV` (`tbLrV`) [MS-OI29500] says (on §17.18.93,
+    /// notes b to d) that it lays such a section out horizontally. Word 365
+    /// writes the last two with lines from left to right, which is not done
+    /// here; a warning says so.
     pub(super) fn of_section(value: &str) -> Self {
         match value {
             "tbRl" | "rl" => Self::Downward,
