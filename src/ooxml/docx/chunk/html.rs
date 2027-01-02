@@ -849,7 +849,9 @@ impl Writer<'_> {
         };
         if let Some(align) = align {
             let _ = write!(properties, r#"<w:jc w:val="{align}"/>"#);
-        } else if lines.left > 0.0 {
+        } else if lines.left > 0.0 || collapses {
+            // Cells without room between them reach out of the margin, as in a
+            // table that names its indent.
             let _ = write!(
                 properties,
                 r#"<w:tblInd w:w="{:.0}" w:type="dxa"/>"#,

@@ -2931,7 +2931,7 @@ impl Layout<'_> {
                     self.y,
                     (first_height + after, first_height + after, first_height),
                     self.text_span(style),
-                    glyphs.is_without_text(),
+                    glyphs.is_without_text(0),
                     0.0,
                 )
                 .0;
@@ -3056,7 +3056,7 @@ impl Layout<'_> {
                         } else {
                             0.0
                         };
-                    let over = |foot: f64| foot + notes > self.bottom() + 0.01;
+                    let over = |foot: f64| foot + notes > self.bottom() + 0.002;
                     // A page break without any text goes past the foot, though on a
                     // page that is quite full it stands on the next one, which
                     // stays empty.
@@ -3199,7 +3199,7 @@ impl Layout<'_> {
                     y,
                     (size.0, size.0 - size.2, size.0 - size.2),
                     span,
-                    glyphs.is_without_text(),
+                    glyphs.is_without_text(at),
                     span.1 - room.width + glyphs.word_from(at),
                 );
                 if free_y != y || spans[0] != span {

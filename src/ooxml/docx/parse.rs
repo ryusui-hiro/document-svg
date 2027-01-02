@@ -842,6 +842,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                     ("tcMar", _) => cell.margin(start, name),
                     (_, "tcW") => {
                         cell.width = table_width(start);
+                        cell.asks_nothing = attribute(start, b"w").as_deref() == Some("0")
+                            && attribute(start, b"type").as_deref() == Some("dxa");
                     }
                     (_, "noWrap") => cell.keeps_line = toggle_value(start),
                     (_, "gridSpan") => {
@@ -1584,6 +1586,11 @@ fn finish_table(mut table: Table) -> Table {
                 *own = own.or(row);
             }
         }
+    }
+    let mut cells = table.rows.iter().flat_map(|row| &row.cells).peekable();
+    if cells.peek().is_some() && cells.all(|cell| cell.asks_nothing) {
+        // Word leaves the columns as `<w:tblGrid>` has them.
+        table.fixed = true;
     }
     table.indent = table.indent.or(table.style.indent);
     table.alignment = table.alignment.or(table.style.centered);

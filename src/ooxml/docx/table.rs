@@ -516,7 +516,7 @@ impl Layout<'_> {
                         // rest is as tall as the row asks to be again. A
                         // block merged over several rows goes to the foot.
                         let merged = place.cells.iter().any(|cell| cell.rows != 1);
-                        let (part, more) = if merged {
+                        let (part, more) = if merged && !carried.is_empty() {
                             (room, height - room)
                         } else {
                             let part = place
@@ -975,10 +975,13 @@ impl Layout<'_> {
                 edges[0] = None;
             }
             // Cells merged down several rows draw no line between them.
-            if place.rows == 0 && !self.at_top() {
+            if place.rows == 0 && (goes_on || !self.at_top()) {
                 edges[0] = None;
             }
-            if place.goes_on && index + 1 < rows.len() {
+            // The foot of a page closes them.
+            let (block, more) = block_of(place);
+            let ends_here = more && block <= height + 0.01;
+            if place.goes_on && index + 1 < rows.len() && !ends_here {
                 edges[2] = None;
             }
             // The lines over and under a row stand below its edges.
@@ -1235,6 +1238,19 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                     .flatten()
             })
     };
+    // A cell without a line may stand under several that have one.
+    let line_over = |row: usize, (column, span): (usize, usize)| {
+        let Some(above) = row.checked_sub(1) else {
+            return 0.0;
+        };
+        placed[above]
+            .iter()
+            .zip(&edges[above])
+            .filter(|((start, length), _)| *start < column + span && column < start + length)
+            .filter_map(|(_, edges)| edges[2].as_ref())
+            .map(BorderLine::extent)
+            .fold(0.0, f64::max)
+    };
     let total = widths.iter().sum::<f64>();
     let mut merged = HashMap::<usize, Option<Shading>>::new();
     table
@@ -1290,7 +1306,10 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                         }
                     } else {
                         // The line over a row takes room from it.
-                        margins[0] += own[0].as_ref().map_or(0.0, BorderLine::extent);
+                        margins[0] += match &own[0] {
+                            Some(line) => line.extent(),
+                            None => line_over(index, place),
+                        };
                     }
                     // A merged block has the shading of its top cell.
                     let fill = if spans[index][cell_index] == 0 {

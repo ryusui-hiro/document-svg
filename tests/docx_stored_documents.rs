@@ -139,6 +139,19 @@ fn lists_and_tables_of_a_page_are_lists_and_tables() {
 }
 
 #[test]
+fn a_table_of_a_page_without_room_between_its_cells_reaches_out_of_the_margin() {
+    let start = |style: &str| {
+        let page = format!(
+            r#"<p>text</p><table style="{style}" cellspacing=0 cellpadding=0 border=0><tr><td style="padding:0 6pt">cell</table>"#
+        );
+        let svg = holding("page.html", page.as_bytes());
+        number(element(&svg, "cell"), "x") - number(element(&svg, "text"), "x")
+    };
+    assert!(start("border-collapse:collapse").abs() < 0.1);
+    assert!((start("") - 6.0).abs() < 0.1, "{}", start(""));
+}
+
+#[test]
 fn a_web_archive_brings_its_pictures() {
     use base64::Engine;
     let picture = base64::engine::general_purpose::STANDARD.encode(PNG);

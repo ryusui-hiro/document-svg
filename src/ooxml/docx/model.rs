@@ -918,6 +918,8 @@ pub(super) struct TableCell {
     pub(super) blocks: Vec<Block>,
     /// `<w:tcW>`.
     pub(super) width: Option<TableWidth>,
+    /// It asks for a width of no points, and not for one that Word finds.
+    pub(super) asks_nothing: bool,
     /// `<w:noWrap>`: the column does not get narrower than the text.
     pub(super) keeps_line: bool,
     /// `<w:shd>`: `Some(None)` takes the one of the table's style off.

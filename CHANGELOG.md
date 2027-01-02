@@ -22,6 +22,16 @@
 - The header and the footer of Word files that programs write with other XML prefixes, such as Python's ElementTree, are drawn. They were left out without a word.
 - The number of a footnote is drawn where it stands in a table, and a first line that hangs by less than a tenth of a point has its tab stop.
 - En spaces, which fill the empty fields of Word forms, are as wide as in Word. They had little more than half of their width, and the boxes around such fields were as small.
+- Text in Work Sans, Montserrat, Lato, Nunito, Raleway, Merriweather, Playfair Display, Inter, Oswald, PT Sans, Ubuntu, Source Sans 3 and Noto Serif is as wide as Office sets it, with the pairs of letters that these fonts set closer, also where a letter has an accent.
+- Raised and lowered text in Word documents has the size that its font asks for: three fifths in Aptos, Palatino Linotype, the Noto fonts and most fonts of Google, where it had 65 percent, and it stands as high as in Word in Calibri and Palatino Linotype.
+- Tables in Word documents:
+  - Merged cells of a floating table have no lines between their rows, and close at the foot of a page where a row beside them goes on to the next one. What is left of such a row is as high as the row asks to be.
+  - A table whose cells all ask for a width of no points has the columns of its grid, and a column that asks for a width keeps it beside one that asks for none.
+  - A cell without a line of its own that stands under several cells has room for the lines of those.
+  - A table in a web page that is stored in a document, with cells that share their lines, reaches out of the margin as in Word.
+- The text after the number of a list item stands at a tab stop that the number reaches right up to, as `1.` does in Times New Roman with the stop that older Word files set. It went on to the next one.
+- A paragraph that ends beside a picture, with a line break and no more text, ends there. It took a line below the picture, and could take the picture's title to the next page.
+- Word 2010 and older documents that set punctuation closer set spaces closer by a fifth at most to take one more word. It was a quarter.
 - Bold Meiryo and Microsoft YaHei, slanted bold Georgia, DengXian Light, STKaiti and Arial Nova have the widths that Office gives them.
 - On Linux computers with the IPA fonts, text in ＭＳ Ｐゴシック, ＭＳ Ｐ明朝 and the HGP fonts is shown in IPAPGothic or IPAPMincho where the Noto fonts are missing. Brackets lay over the character after them.
 - Brackets in ＭＳ Ｐゴシック, ＭＳ Ｐ明朝 and the HGP fonts can be read on computers without these fonts. `「` and `（` stood half under the character after them, in browsers and in PNG files. The SVG now asks for the narrow shapes of the font that is shown (`font-feature-settings:'palt'`), and PNG output moves the characters to match.
