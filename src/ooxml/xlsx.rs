@@ -597,6 +597,9 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 )));
             }
+            if starts_print_job(&mut package, &relationships, &sheet_part) {
+                next_page_number = 1;
+            }
             next_page_number = sheet.number_pages(next_page_number) + 1;
             let page = sheet.render_chart_sheet(output_page_number, &styles, &drawing_objects);
             warnings.extend(page.warnings.iter().cloned());
@@ -688,6 +691,9 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 ))
             })?;
+        if starts_print_job(&mut package, &relationships, &sheet_part) {
+            next_page_number = 1;
+        }
         next_page_number = sheet.number_pages(next_page_number) + regions.len() as i64;
         // Built once per sheet: rebuilding it for every printed page made a
         // sheet of many merged ranges cost pages x merges.
@@ -7122,6 +7128,30 @@ struct PrintRegion {
 struct MergeContinuation {
     text: Vec<Node>,
     clips: Vec<crate::ir::ClipPath>,
+}
+
+/// Whether Excel prints a sheet as a job of its own, whose pages count from 1.
+/// The settings of the printer tell, a Windows `DEVMODEW`: in 75 workbooks it
+/// did so for those that say nothing of colour matching, and for no others.
+fn starts_print_job<R: Read + Seek>(
+    package: &mut ZipPackage<R>,
+    relationships: &Relationships,
+    sheet_part: &str,
+) -> bool {
+    const FIELDS: std::ops::Range<usize> = 72..76;
+    const COLOR_MATCHING: u32 = 0x0080_0000 | 0x0100_0000;
+    let part = relationships
+        .ids_of_type("/printerSettings")
+        .find_map(|(id, _)| relationships.target(id, sheet_part));
+    let Some(part) = part else {
+        return false;
+    };
+    let settings = package.read_optional_limited(&part, 1 << 20).ok().flatten();
+    let fields = settings
+        .as_deref()
+        .and_then(|settings| settings.get(FIELDS)?.try_into().ok())
+        .map_or(0, u32::from_le_bytes);
+    fields != 0 && fields & COLOR_MATCHING == 0
 }
 
 impl Sheet {

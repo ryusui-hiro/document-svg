@@ -436,6 +436,35 @@ fn legends_sit_where_the_chart_puts_them() {
 }
 
 #[test]
+fn a_sheet_that_is_a_print_job_of_its_own_counts_its_pages_from_one() {
+    let page = |fields: u32| {
+        let cover = text_sheet("Cover");
+        let sheet = text_sheet("Body").replace(
+            "</worksheet>",
+            r#"<pageSetup paperSize="9"/><headerFooter><oddFooter>&amp;C- &amp;P -</oddFooter></headerFooter></worksheet>"#,
+        );
+        let relationships = br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/printerSettings" Target="../printerSettings/printerSettings1.bin"/></Relationships>"#;
+        let mut settings = vec![0u8; 220];
+        settings[72..76].copy_from_slice(&fields.to_le_bytes());
+        let (_, pages) = convert(
+            &[("Front", "", &cover), ("Body", "", &sheet)],
+            &[
+                (
+                    "xl/worksheets/_rels/sheet2.xml.rels",
+                    relationships.to_vec(),
+                ),
+                ("xl/printerSettings/printerSettings1.bin", settings),
+            ],
+        );
+        pages[1].clone()
+    };
+    // Of two printers; the second has settings for matching colours.
+    let (own, same) = (page(0x0001_2f03), page(0x0780_df0f));
+    assert!(own.contains(">- 1 -<"), "{own}");
+    assert!(same.contains(">- 2 -<"), "{same}");
+}
+
+#[test]
 fn xlsx_page_order_routes_parallel_merge_continuations_to_their_own_columns() {
     for (name, attr, order) in [
         ("default", "", [0, 2, 1, 3]),

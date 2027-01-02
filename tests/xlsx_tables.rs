@@ -143,7 +143,7 @@ fn an_accounting_format_has_its_currency_at_the_left_of_the_cell() {
         rest.split('"').next().unwrap().parse().unwrap()
     };
     assert!(
-        width(&lead) < width(&number).max(1.0) / 3.0,
+        width(lead) < width(number).max(1.0) / 3.0,
         "{lead} {number}"
     );
     // Any other character is repeated.
