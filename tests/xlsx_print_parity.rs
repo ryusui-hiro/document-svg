@@ -465,6 +465,49 @@ fn a_sheet_that_is_a_print_job_of_its_own_counts_its_pages_from_one() {
 }
 
 #[test]
+fn a_merged_cell_over_a_page_break_has_its_lines_on_both_pages() {
+    let rows = (1..=14)
+        .map(|row| {
+            let style = if (5..=12).contains(&row) { 1 } else { 0 };
+            format!(
+                r#"<row r="{row}"><c r="A{row}"><v>{row}</v></c><c r="B{row}" s="{style}"/></row>"#
+            )
+        })
+        .collect::<String>();
+    let sheet = format!(
+        r#"<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData>{rows}</sheetData><mergeCells><mergeCell ref="B5:B12"/></mergeCells><pageSetup orientation="portrait"/><rowBreaks><brk id="8" man="1"/></rowBreaks></worksheet>"#
+    );
+    let line = |side: &str| format!(r#"<{side} style="thin"/>"#);
+    let box_lines = ["left", "right", "top", "bottom"].map(line).concat();
+    let styles = format!(
+        r#"<styleSheet><fonts><font><sz val="11"/></font></fonts><fills><fill/><fill/><fill><patternFill patternType="solid"><fgColor rgb="FFDDEEFF"/></patternFill></fill></fills><borders><border/><border>{box_lines}</border></borders><cellXfs><xf/><xf fillId="2" borderId="1" applyFill="1" applyBorder="1"/></cellXfs></styleSheet>"#
+    );
+    let (report, pages) = convert(
+        &[("Grid", "", &sheet)],
+        &[("xl/styles.xml", styles.into_bytes())],
+    );
+    assert_eq!(report.page_count, 2);
+    // Left, right and top on the first page, left, right and bottom on the
+    // next: no line closes the cell where the page cuts it.
+    let sides = |svg: &str, row: usize| {
+        (0..4)
+            .filter(|side| svg.contains(&format!("id=\"cell-border-{row}-2-{side}\"")))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sides(&pages[0], 5), [0, 1, 2], "{}", pages[0]);
+    assert_eq!(sides(&pages[1], 9), [0, 1, 3], "{}", pages[1]);
+    // Four of the eight rows stand on each page.
+    for (page, row) in [(0, 5), (1, 9)] {
+        let fill = path_numbers(element(&pages[page], &format!("cell-fill-{row}-2")));
+        let y = fill.iter().skip(1).step_by(2);
+        let (top, bottom) = y.fold((f64::MAX, f64::MIN), |(top, bottom), y| {
+            (top.min(*y), bottom.max(*y))
+        });
+        assert!((bottom - top - 60.0).abs() < 4.0, "{row}: {fill:?}");
+    }
+}
+
+#[test]
 fn xlsx_page_order_routes_parallel_merge_continuations_to_their_own_columns() {
     for (name, attr, order) in [
         ("default", "", [0, 2, 1, 3]),

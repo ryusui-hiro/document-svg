@@ -38,6 +38,7 @@ pub(super) struct Run {
     pub(super) raised: f64,
     /// `spc`: points added after each character.
     pub(super) spacing: Option<f64>,
+    pub(super) kerned_from: Option<f64>,
     pub(super) highlight: Option<Paint>,
 }
 
@@ -59,6 +60,7 @@ impl Default for Run {
             capitals: None,
             raised: 0.0,
             spacing: None,
+            kerned_from: None,
             highlight: None,
         }
     }
@@ -188,6 +190,7 @@ struct StyledRun {
     run: TextRun,
     /// Points added after each character.
     spacing: f64,
+    kerned: bool,
     highlight: Option<Paint>,
     width: f64,
 }
@@ -545,7 +548,9 @@ fn style_run(
         run.baseline_shift = run.font_size * source.raised;
         run.font_size *= 2.0 / 3.0;
     }
+    let kerned_from = source.kerned_from.or(style.kerned_from).unwrap_or(0.0);
     let styled = |run: TextRun| StyledRun {
+        kerned: run.font_size >= kerned_from - 0.01,
         run,
         spacing: source.spacing.or(style.letter_spacing).unwrap_or(0.0),
         highlight: source.highlight.clone(),
@@ -711,8 +716,12 @@ impl<'a> Wrapper<'a> {
             metrics: runs.iter().map(|run| metrics_of(&run.run)).collect(),
             width,
             // Pairs of Latin letters stand closer than the sum of their widths,
-            // by a little more than half a hundredth in running text.
-            kerning: if runs.iter().any(|run| run.run.text.chars().any(is_cjk)) {
+            // by a little more than half a hundredth in running text, in a
+            // font whose pairs are not known.
+            kerning: if runs
+                .iter()
+                .any(|run| run.run.text.chars().any(is_cjk) || metrics_of(&run.run).knows_pairs())
+            {
                 1.0
             } else {
                 1.006
@@ -737,7 +746,8 @@ impl<'a> Wrapper<'a> {
         let runs = self.runs;
         let mut word = Vec::new();
         'runs: for (run, source) in runs.iter().enumerate() {
-            for character in source.run.text.chars() {
+            let mut characters = source.run.text.chars().peekable();
+            while let Some(character) = characters.next() {
                 // Past the cap the caller drops the rest; wrapping it is waste.
                 if self.lines.len() > MAX_PPTX_PARAGRAPH_LINES {
                     word.clear();
@@ -762,7 +772,12 @@ impl<'a> Wrapper<'a> {
                         let glyph = Glyph {
                             character,
                             run,
-                            width: advance(source, self.metrics[run], character),
+                            width: advance(
+                                source,
+                                self.metrics[run],
+                                character,
+                                characters.peek().copied(),
+                            ),
                         };
                         if character.is_whitespace() && character != '\u{3000}' {
                             self.place_word(&mut word);
@@ -1208,30 +1223,32 @@ fn place_characters(runs: &mut [StyledRun], mut x: f64, gap: f64, spread: Spread
     let mut joints = joints(runs, spread);
     for run in runs {
         let metrics = metrics_of(&run.run);
-        run.run.target_advance = None;
-        run.run.glyph_x_offsets = run
-            .run
-            .text
-            .chars()
+        let mut followers = run.run.text.chars().skip(1);
+        let offsets = (run.run.text.chars())
             .map(|character| {
                 let origin = x;
-                x += advance(run, metrics, character);
+                x += advance(run, metrics, character, followers.next());
                 if joints.next() == Some(true) {
                     x += gap;
                 }
                 origin
             })
             .collect();
+        run.run.target_advance = None;
+        run.run.glyph_x_offsets = offsets;
     }
 }
 
 /// How far a character moves the one after it.
-fn advance(run: &StyledRun, metrics: FontMetrics, character: char) -> f64 {
+fn advance(run: &StyledRun, metrics: FontMetrics, character: char, next: Option<char>) -> f64 {
     let natural = run.run.font_size * metrics.advance(character);
+    let pair = next
+        .filter(|_| run.kerned)
+        .map_or(0.0, |next| metrics.kerning(character, next));
     if natural <= 0.0 {
         0.0
     } else {
-        (natural + run.spacing).max(0.0)
+        (natural + run.run.font_size * pair + run.spacing).max(0.0)
     }
 }
 

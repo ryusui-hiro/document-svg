@@ -1285,6 +1285,8 @@ struct LevelOverride {
     bullet_size: Option<BulletSize>,
     spacing: ParagraphSpacing,
     letter_spacing: Option<f64>,
+    /// From what size on pairs of letters are kerned.
+    kerned_from: Option<f64>,
 }
 
 impl LevelOverride {
@@ -1337,6 +1339,7 @@ impl LevelOverride {
         }
         self.spacing = self.spacing.or(base.spacing);
         self.letter_spacing = self.letter_spacing.or(base.letter_spacing);
+        self.kerned_from = self.kerned_from.or(base.kerned_from);
     }
 
     fn apply_to(&self, style: &mut PptxTextStyle) {
@@ -1388,6 +1391,7 @@ impl LevelOverride {
         }
         style.spacing = self.spacing.or(style.spacing);
         style.letter_spacing = self.letter_spacing.or(style.letter_spacing);
+        style.kerned_from = self.kerned_from.or(style.kerned_from);
     }
 }
 
@@ -1576,6 +1580,8 @@ struct PptxTextStyle {
     bullet_size: Option<BulletSize>,
     spacing: ParagraphSpacing,
     letter_spacing: Option<f64>,
+    /// From what size on pairs of letters are kerned.
+    kerned_from: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -3109,6 +3115,7 @@ fn apply_start(
                     run.capitals = Some(capitals);
                 }
                 run.spacing = letter_spacing(start).or(run.spacing);
+                run.kerned_from = kerned_from(start).or(run.kerned_from);
                 if let Some(raised) = attribute(start, b"baseline") {
                     run.raised =
                         parse_i64(Some(raised), 0).clamp(-100_000, 100_000) as f64 / 100_000.0;
@@ -3841,6 +3848,13 @@ fn letter_spacing(start: &quick_xml::events::BytesStart<'_>) -> Option<f64> {
     points.is_finite().then(|| points.clamp(-4_000.0, 4_000.0))
 }
 
+/// `kern` of `<a:rPr>` or `<a:defRPr>`: the size in points from which on pairs
+/// of letters are kerned. Text that says nothing of it always is.
+fn kerned_from(start: &quick_xml::events::BytesStart<'_>) -> Option<f64> {
+    let hundredths = attribute(start, b"kern")?.parse::<f64>().ok()?;
+    hundredths.is_finite().then_some(hundredths / 100.0)
+}
+
 /// `<a:buAutoNum type startAt>`.
 fn auto_number(start: &quick_xml::events::BytesStart<'_>) -> Bullet {
     Bullet::Number {
@@ -3913,6 +3927,7 @@ fn apply_list_style_event(
             }
             style.capitals = attribute(start, b"cap").or(style.capitals.take());
             style.letter_spacing = letter_spacing(start).or(style.letter_spacing);
+            style.kerned_from = kerned_from(start).or(style.kerned_from);
         }
         _ => {
             let paint = if stack.iter().any(|item| item == "buClr") {

@@ -3327,6 +3327,50 @@ fn proportional_digits_are_as_wide_as_they_look() {
 }
 
 #[test]
+fn highlights_and_boxes_are_as_high_as_the_text_of_their_line() {
+    let run = |look: &str, text: &str| {
+        format!(r#"<w:r><w:rPr>{look}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+    };
+    let yellow = r#"<w:highlight w:val="yellow"/>"#;
+    let line = |spacing: &str, runs: &str| {
+        let body = format!(r#"<w:p><w:pPr><w:spacing {spacing}/></w:pPr>{runs}</w:p><w:p/><w:p/>"#);
+        arial_pages(&body, &[]).remove(0)
+    };
+    let heights = |svg: &str| {
+        svg.split(r#"<path id="docx-highlight"#)
+            .skip(1)
+            .map(|mark| {
+                let path = attribute(mark, "d").unwrap();
+                let (_, rest) = path.split_once('v').unwrap();
+                let height = rest.split(|c: char| c.is_ascii_alphabetic()).next();
+                height.unwrap().parse::<f64>().unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    // The room between the lines stays white.
+    let double = line(r#"w:line="480""#, &run(yellow, "text"));
+    assert!(close(heights(&double)[0], ARIAL_LINE), "{double}");
+    // All of the line is as high as its largest text, marked or not.
+    let mixed = [run(yellow, "small"), run(r#"<w:sz w:val="40"/>"#, "large")].concat();
+    let mixed = line(r#"w:line="480""#, &mixed);
+    assert!(close(heights(&mixed)[0], 2.0 * ARIAL_LINE), "{mixed}");
+    // A line of a set height has no room for more.
+    let exact = line(r#"w:line="160" w:lineRule="exact""#, &run(yellow, "text"));
+    assert!(close(heights(&exact)[0], 8.0), "{exact}");
+    // One box goes around runs that differ in something else.
+    let border = r#"<w:bdr w:val="single" w:sz="8" w:space="0" w:color="auto"/>"#;
+    let boxed = [
+        run(border, "one"),
+        run(&format!("{border}{yellow}"), "box"),
+        run("", "after"),
+    ]
+    .concat();
+    let boxed = line(r#"w:line="240""#, &boxed);
+    let edges = boxed.matches(r#"data-content-kind="text-border""#);
+    assert_eq!(edges.count(), 4, "{boxed}");
+}
+
+#[test]
 fn a_number_that_fits_nowhere_loses_its_sign_first() {
     let table = r#"<w:tbl><w:tblPr><w:tblW w:w="440" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="440"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>-2.16</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
     let svg = arial_pages(table, &[]).remove(0);

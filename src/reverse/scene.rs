@@ -1335,7 +1335,10 @@ impl<'a, 'input> Builder<'a, 'input> {
                 style.font_size = size;
             }
         }
-        if let Some(value) = get("font-weight") {
+        // Beside this, the weight is that of a font to stand in for a missing
+        // one, and the text is not bold.
+        let stands_in = get("font-synthesis").is_some_and(|value| value == "none");
+        if let Some(value) = get("font-weight").filter(|_| !stands_in) {
             style.bold = match value.as_str() {
                 "bold" | "bolder" => true,
                 "normal" | "lighter" => false,
