@@ -18,6 +18,9 @@
 - The bullets `•` of Symbol and `■`, `●` and `▪` of Wingdings are as large and as high in Word and PowerPoint files as those fonts draw them. They had the size of the text font, which differs from computer to computer: a dot too small, a square that filled the line or half of it.
 - Text in the header or the footer of a Word document goes around a picture that hangs on a later paragraph and reaches above it. The two lay over each other.
 - A Word document in a Chinese font that is missing has the font that Word shows instead, going by what the file tells of it: Microsoft YaHei, or SimSun for one with serifs. Lines were lower than in Word.
+- Arabic and Persian text has the widths of its joined letters, in Arial, Times New Roman, Dubai and Sakkal Majalla as Office has them, so that far more lines break where Word breaks them: 213 instead of 146 of 272 in two long documents. Each letter counted as if it stood alone. A font that is missing is measured as Arial, which Word shows for it, and lines of several runs keep their width on computers without the fonts.
+- The header and the footer of Word files that programs write with other XML prefixes, such as Python's ElementTree, are drawn. They were left out without a word.
+- The number of a footnote is drawn where it stands in a table, and a first line that hangs by less than a tenth of a point has its tab stop.
 - En spaces, which fill the empty fields of Word forms, are as wide as in Word. They had little more than half of their width, and the boxes around such fields were as small.
 - Bold Meiryo and Microsoft YaHei, slanted bold Georgia, DengXian Light, STKaiti and Arial Nova have the widths that Office gives them.
 - On Linux computers with the IPA fonts, text in ＭＳ Ｐゴシック, ＭＳ Ｐ明朝 and the HGP fonts is shown in IPAPGothic or IPAPMincho where the Noto fonts are missing. Brackets lay over the character after them.

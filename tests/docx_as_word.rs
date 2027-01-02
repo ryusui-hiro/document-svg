@@ -3959,3 +3959,74 @@ fn bullets_are_as_large_as_in_the_symbol_fonts() {
         assert!(y >= plain - 0.01, "{y} {plain}");
     }
 }
+
+/// How wide the highlight behind a run with these properties and text is.
+fn marked_width(properties: &str, text: &str) -> f64 {
+    let body = format!(
+        r#"<w:p><w:r><w:rPr>{properties}<w:highlight w:val="yellow"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+    );
+    let table =
+        r#"<w:fonts xmlns:w="w"><w:font w:name="B Zar"><w:charset w:val="B2"/></w:font></w:fonts>"#;
+    let svg = arial_pages(&body, &[("word/fontTable.xml", table.as_bytes())]).remove(0);
+    let (_, mark) = svg.split_once("docx-highlight").unwrap();
+    let path = attribute(mark, "d").unwrap();
+    let (_, path) = path.split_once('h').unwrap();
+    let wide = path.split(|c: char| c.is_ascii_alphabetic()).next();
+    wide.unwrap().parse().unwrap()
+}
+
+#[test]
+fn arabic_letters_are_as_wide_as_they_are_joined() {
+    let arial = r#"<w:rFonts w:cs="Arial"/><w:rtl/>"#;
+    let wide = |text: &str| marked_width(arial, text);
+    // The shapes at the start and inside of a word are narrow in Arial, the
+    // one at its end is not.
+    assert!(close(wide("ببب"), 12.01), "{}", wide("ببب"));
+    assert!(close(wide("ب"), 7.13), "{}", wide("ب"));
+    // Lam and alef are one sign.
+    assert!(close(wide("لا"), 5.44), "{}", wide("لا"));
+    // Word shows Arial for a font that the computer lacks.
+    let missing = marked_width(r#"<w:rFonts w:cs="B Zar"/><w:rtl/>"#, "ببب");
+    assert!(close(missing, 12.01), "{missing}");
+}
+
+#[test]
+fn the_number_of_a_note_can_stand_in_a_table() {
+    let cell = |run: &str| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/></w:tcPr><w:p>{run}</w:p></w:tc>"#)
+    };
+    let notes = format!(
+        r#"<w:footnotes xmlns:w="w"><w:footnote w:id="1"><w:p/><w:tbl><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl><w:p/></w:footnote></w:footnotes>"#,
+        cell("<w:r><w:footnoteRef/></w:r>"),
+        cell("<w:r><w:t>note</w:t></w:r>")
+    );
+    let body = r#"<w:p><w:r><w:t>text</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>"#;
+    let svg = arial_pages(body, &[("word/footnotes.xml", notes.as_bytes())]).remove(0);
+    let (number, note) = (position(&svg, "1"), position(&svg, "note"));
+    assert!(number.0 < note.0, "{svg}");
+    assert_eq!(svg.matches(">1<").count(), 2, "{svg}");
+}
+
+#[test]
+fn an_indent_that_hangs_by_a_twip_is_a_tab_stop() {
+    let tab = |indent: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="1000"/></w:tabs><w:ind w:left="0" {indent}/></w:pPr><w:r><w:tab/><w:t>text</w:t></w:r></w:p>"#
+        );
+        position(&arial_pages(&body, &[])[0], "text").0
+    };
+    assert!(close(tab(""), tab(r#"w:hanging="2""#) + 50.0));
+}
+
+#[test]
+fn a_header_is_found_by_any_prefix_of_the_relationships() {
+    // Python's ElementTree writes `ns1:id` for `r:id`.
+    let header = format!(r#"<w:hdr xmlns:w="w">{}</w:hdr>"#, paragraph("above"));
+    let svg = pages_with(
+        &paragraph("text"),
+        r#"<w:headerReference w:type="default" xmlns:ns1="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ns1:id="header"/>"#,
+        &[("word/header.xml", header.as_bytes())],
+    )
+    .remove(0);
+    assert!(svg.contains("above"), "{svg}");
+}

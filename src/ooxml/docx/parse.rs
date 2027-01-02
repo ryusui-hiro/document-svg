@@ -36,7 +36,6 @@ use crate::ooxml::pptx::Theme;
 use crate::ooxml::vertical_text::{HORIZONTAL_IN_VERTICAL_END, HORIZONTAL_IN_VERTICAL_START};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, parse_f64, parse_i64,
-    qualified_attribute,
 };
 
 /// Tables in the cells of tables, past which a file is cut off.
@@ -1841,7 +1840,7 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         }
         (_, "titlePg") => story.section_stories.title_page = toggle_value(start),
         (_, "headerReference" | "footerReference") => {
-            let Some(id) = qualified_attribute(start, b"r:id") else {
+            let Some(id) = attribute(start, b"id") else {
                 return;
             };
             let kind = attribute(start, b"type");

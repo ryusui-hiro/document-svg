@@ -5499,8 +5499,8 @@ impl Layout<'_> {
                 let mut number = first.with_text(format!("{} ", self.current_note));
                 number.raise();
                 output.push(number);
+                self.current_note.clear();
             }
-            self.current_note.clear();
         }
         let mut ahead = 0usize;
         for source in runs {

@@ -1219,7 +1219,15 @@ impl Measure {
     }
 
     pub(super) fn text(&self, text: &str) -> f64 {
-        text.chars().map(|character| self.advance(character)).sum()
+        self.joined(text)
+            .into_iter()
+            .map(|character| self.advance(character))
+            .sum()
+    }
+
+    /// As [`FontMetrics::joined`].
+    pub(super) fn joined(&self, text: &str) -> Vec<char> {
+        self.metrics.joined(text)
     }
 
     /// Whether another font would set the text at another width.

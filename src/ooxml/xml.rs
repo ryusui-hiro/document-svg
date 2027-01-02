@@ -35,14 +35,6 @@ pub(crate) fn attribute(start: &BytesStart<'_>, name: &[u8]) -> Option<String> {
         .find_map(|item| (local_name(item.key.as_ref()) == name).then(|| attribute_text(&item)))
 }
 
-pub(crate) fn qualified_attribute(start: &BytesStart<'_>, name: &[u8]) -> Option<String> {
-    start
-        .attributes()
-        .with_checks(false)
-        .flatten()
-        .find_map(|item| (item.key.as_ref() == name).then(|| attribute_text(&item)))
-}
-
 /// An attribute in the OOXML relationships namespace, such as `r:id`, found
 /// by namespace and local name rather than by its prefix.
 ///

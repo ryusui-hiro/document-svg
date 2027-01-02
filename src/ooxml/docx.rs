@@ -364,6 +364,14 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
                 b"charset" if attribute(&start, b"val").as_deref() == Some("02") => {
                     table.device_fonts.insert(font.clone());
                 }
+                // Arabic and Hebrew.
+                b"charset"
+                    if matches!(attribute(&start, b"val").as_deref(), Some("B1" | "B2"))
+                        && !is_known(&font) =>
+                {
+                    let other = table.other_names.entry(font.clone());
+                    other.or_insert_with(|| "Arial".to_owned());
+                }
                 b"charset" if attribute(&start, b"val").as_deref() == Some("86") => {
                     if !is_known(&font) || is_gone(&plain_name(&font)) {
                         chinese.entry(font.clone()).or_default();

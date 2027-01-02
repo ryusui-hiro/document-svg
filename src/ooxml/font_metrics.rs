@@ -17,7 +17,7 @@ use skrifa::raw::TableProvider;
 use skrifa::{FontRef, MetadataProvider};
 use unicode_normalization::UnicodeNormalization;
 
-use super::text_advance_factor;
+use super::{arabic, text_advance_factor};
 
 /// The widths, one face a line; the file says how it is written.
 const WIDTHS: &str = include_str!("font_widths.txt");
@@ -912,6 +912,11 @@ impl FontMetrics {
             let held = Known::Held(self.held.filter(|_| !wide)?);
             held.with(|family| family.face(self.bold, self.italic).advance(character))
         });
+        // Office takes these letters from Arial where the font has none.
+        let known = known.or_else(|| {
+            let arial = built("arial").filter(|_| !wide && arabic::is_letter(character))?;
+            arial.face(self.bold, false).advance(character)
+        });
         let known = known.or_else(|| match self.latin {
             Some(Metrics::Known(family)) if !wide && character < '\u{530}' => {
                 family.with(|family| family.face(self.bold, self.italic).estimate(character))
@@ -1036,7 +1041,26 @@ impl FontMetrics {
 
     /// The width of `text` at a font size of 1.
     pub(crate) fn width(self, text: &str) -> f64 {
-        text.chars().map(|character| self.advance(character)).sum()
+        self.joined(text)
+            .into_iter()
+            .map(|character| self.advance(character))
+            .sum()
+    }
+
+    /// The characters to measure for those of `text`: Arabic letters as they
+    /// are joined, as far as the widths of those shapes are known.
+    pub(crate) fn joined(self, text: &str) -> Vec<char> {
+        if arabic::joins(text) {
+            let own = self.latin_holds('\u{628}');
+            let arial = built("arial").filter(|_| !own);
+            arabic::joined(text, |shape| {
+                self.latin_holds(shape)
+                    || arial
+                        .is_some_and(|arial| arial.face(self.bold, false).advance(shape).is_some())
+            })
+        } else {
+            text.chars().collect()
+        }
     }
 
     /// Whether the font is an East Asian one that gives each letter half an em.
