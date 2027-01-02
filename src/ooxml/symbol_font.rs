@@ -54,6 +54,37 @@ pub(crate) fn symbol_font_bullet(font: Option<&str>, text: &str) -> String {
     text.to_owned()
 }
 
+/// What a sign of a symbol font is drawn with.
+pub(crate) struct Drawn {
+    pub(crate) font_family: &'static str,
+    /// How much larger than in the symbol font the text is.
+    pub(crate) scale: f64,
+    /// How far it is raised, as a share of the size in the symbol font.
+    pub(crate) raised: f64,
+}
+
+/// How to draw `shown`, the character that stands for a sign of `font`, as
+/// large and as high as that font has it. Arial has these signs, and so has
+/// Liberation Sans in the same size; those of other fonts differ much.
+pub(crate) fn drawn_as(font: &str, shown: &str) -> Option<Drawn> {
+    // The side of the sign and its middle above the baseline, and the same in
+    // Arial, as shares of the font size.
+    let ((side, middle), (side_in_arial, middle_in_arial)) =
+        match (normalized_font(font).as_str(), shown) {
+            ("symbol", "•") => ((0.357, 0.282), (0.271, 0.332)),
+            ("wingdings", "■") => ((0.579, 0.361), (0.484, 0.299)),
+            ("wingdings", "●") => ((0.579, 0.361), (0.430, 0.282)),
+            ("wingdings", "▪") => ((0.290, 0.361), (0.248, 0.311)),
+            _ => return None,
+        };
+    let scale = side / side_in_arial;
+    Some(Drawn {
+        font_family: "Arial, 'Liberation Sans', sans-serif",
+        scale,
+        raised: middle - middle_in_arial * scale,
+    })
+}
+
 fn normalized_font(font: &str) -> String {
     font.chars()
         .filter(|character| !character.is_whitespace() && *character != '-')
@@ -452,6 +483,17 @@ fn wingdings_2_character(code: u32) -> Option<char> {
         0xE8 => '✶',
         0xE9 => '✴',
         0xEA => '✹',
+        0xEB => '✷',
+        0xEC => '✷',
+        0xED => '✹',
+        0xEE => '✹',
+        0xEF => '✦',
+        0xF0 => '✦',
+        0xF1 => '✯',
+        0xF2 => '✶',
+        0xF3 => '✹',
+        0xF6 => '※',
+        0xF7 => '⁂',
         _ => return None,
     })
 }

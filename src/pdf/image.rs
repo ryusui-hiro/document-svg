@@ -26,6 +26,33 @@ pub(super) fn cmyk_samples_to_rgb(samples: &[u8]) -> Vec<u8> {
     rgb
 }
 
+/// A JPEG in the four inks of a press as one in the colours that they make on
+/// a screen, which programs that show SVG otherwise work out each in its own
+/// way. `None` for any other picture, and for one that cannot be read.
+pub(crate) fn screen_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_max_decoding_buffer_size(MAX_INK_JPEG_BYTES);
+    decoder.read_info().ok()?;
+    let info = decoder.info()?;
+    if info.pixel_format != jpeg_decoder::PixelFormat::CMYK32 {
+        return None;
+    }
+    let pixels = cmyk_samples_to_rgb(&decoder.decode().ok()?);
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92)
+        .encode(
+            &pixels,
+            u32::from(info.width),
+            u32::from(info.height),
+            image::ExtendedColorType::Rgb8,
+        )
+        .ok()?;
+    Some(jpeg)
+}
+
+/// The most memory that a JPEG in inks may take when unpacked.
+const MAX_INK_JPEG_BYTES: usize = 256 * 1024 * 1024;
+
 /// Most bytes of padding added to image data that stops short, so a tiny
 /// file cannot make docsvg build a large image out of nothing; past it the
 /// image is skipped, as before padding was added.

@@ -9,12 +9,13 @@ use std::rc::Rc;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::layout::NOTE_SEPARATOR;
+use super::layout::{NOTE_GOES_ON, NOTE_SEPARATOR};
 use super::model::{
-    Anchor, Block, BorderLine, CLEAR_BREAK, COLUMN_BREAK, CellAlign, Columns, Content,
-    DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object, PAGE_BREAK, PageSetup,
-    Paragraph, Position, SectionRange, Side, StoryReferences, Table, TableBorders, TableCell,
-    TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap, border_line,
+    Anchor, Block, BorderLine, CLEAR_BREAK, CLEAR_LEFT_BREAK, CLEAR_RIGHT_BREAK, COLUMN_BREAK,
+    CellAlign, Columns, Content, DocumentModel, Join, LineNumbers, LineRestart, OBJECT, Object,
+    PAGE_BREAK, PageSetup, Paragraph, Position, SectionRange, Side, StoryReferences, Table,
+    TableBorders, TableCell, TableLook, TableRow, TableWidth, TextFlow, VerticalMerge, Wrap,
+    border_line, past,
 };
 use super::references::StyleField;
 use super::run::{Ruby, RubyAlign, Run};
@@ -22,6 +23,7 @@ use super::styles::{
     Numbering, ParagraphStyle, Styles, TablePart, apply_cell_margin, apply_style_property,
     shading_fill, table_alignment, table_points,
 };
+use super::text_effects::is_effect;
 use super::vml::ShapeTypes;
 use super::{
     CENTER_TAB, COUNT_FIELD_END, COUNT_FIELD_START, NOTE_FIELD_END, NOTE_FIELD_START, NOTE_NUMBER,
@@ -29,11 +31,11 @@ use super::{
 };
 use super::{MAX_PAGE_POINTS, Settings};
 use crate::error::{Error, Result};
+use crate::ir::TextAnchor;
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::vertical_text::{HORIZONTAL_IN_VERTICAL_END, HORIZONTAL_IN_VERTICAL_START};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, parse_f64, parse_i64,
-    qualified_attribute,
 };
 
 /// Tables in the cells of tables, past which a file is cut off.
@@ -106,6 +108,9 @@ struct Story {
     section_stories: StoryReferences,
     section_after_paragraph: Option<(PageSetup, StoryReferences)>,
     sections: Vec<SectionRange>,
+    /// The open paragraph has an equation with a line to itself, which
+    /// stands there.
+    equation: Option<TextAnchor>,
     /// For each open `mc:AlternateContent`, whether a branch was read.
     alternatives: Vec<bool>,
 }
@@ -150,6 +155,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             stories: HashMap::new(),
             line_number: Run::default(),
             counts_pages: false,
+            background: None,
             referenced_styles: HashSet::new(),
             warnings: std::mem::take(&mut self.warnings),
         })
@@ -192,6 +198,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                         .min(xml.len());
                     let id = match attribute(&start, b"type").as_deref() {
                         Some("separator") => NOTE_SEPARATOR.into(),
+                        Some("continuationNotice") => NOTE_GOES_ON.into(),
                         None | Some("normal") if id.parse::<u64>().is_ok() => id,
                         _ => {
                             buffer.clear();
@@ -234,7 +241,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 Event::Start(start) => {
                     let name =
                         String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                    if self.is_skipped(&start, &name, &mut story) {
+                    if self.is_skipped(
+                        &start,
+                        &name,
+                        &xml[position(&reader).min(xml.len())..],
+                        &mut story,
+                    ) {
                         let end = start.to_end().into_owned();
                         reader.read_to_end_into(end.name(), &mut Vec::new())?;
                     } else if matches!(name.as_str(), "drawing" | "pict" | "object") {
@@ -242,6 +254,11 @@ impl<R: Read + Seek> Parser<'_, R> {
                         reader.read_to_end_into(end.name(), &mut Vec::new())?;
                         let to = position(&reader).min(xml.len());
                         self.read_drawing(&xml[from.min(to)..to], &mut story)?;
+                    } else if matches!(name.as_str(), "oMath" | "oMathPara") {
+                        let end = start.to_end().into_owned();
+                        reader.read_to_end_into(end.name(), &mut Vec::new())?;
+                        let to = position(&reader).min(xml.len());
+                        self.read_equation(&xml[from.min(to)..to], &mut story)?;
                     } else {
                         self.start(&start, &name, &mut story);
                         story.stack.push(name);
@@ -250,7 +267,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                 Event::Empty(start) => {
                     let name =
                         String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                    if !self.is_skipped(&start, &name, &mut story) {
+                    if !self.is_skipped(&start, &name, &[], &mut story) {
                         self.start(&start, &name, &mut story);
                         story.stack.push(name.clone());
                         self.end(&name, &mut story);
@@ -321,12 +338,15 @@ impl<R: Read + Seek> Parser<'_, R> {
             else {
                 continue;
             };
-            if above.style.decorated()
-                && below.style.decorated()
+            if above.style.bordered()
+                && below.style.bordered()
                 && above.style.same_decoration(&below.style)
             {
                 above.joined.1 = true;
                 below.joined.0 = true;
+                below.between.0 =
+                    above.style.borders.sides()[4].map(|(line, space)| (line.clone(), space));
+                above.between.1 = below.style.borders.sides()[4].map_or(0.0, |(_, space)| space);
             }
             // There is none between the items of one list either.
             if !above.numbering_id.is_empty()
@@ -341,6 +361,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                     below.style.space_before = Some(0.0);
                 }
             }
+            // What the one above leaves out still counts for the next.
+            let shared = above.style.space_after.unwrap_or(0.0);
             if above.style_id == below.style_id {
                 if above.style.contextual_spacing == Some(true) {
                     above.style.space_after = Some(0.0);
@@ -354,7 +376,6 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             // The space after one and the space before the next share their room:
             // the larger of the two parts them.
-            let shared = above.style.space_after.unwrap_or(0.0);
             if let Some(space) = &mut below.style.space_before {
                 *space = (*space - shared).max(0.0);
             }
@@ -380,8 +401,14 @@ impl<R: Read + Seek> Parser<'_, R> {
 
     /// Whether an element is left unread: text that a revision took out, the
     /// properties before a change, and the branch of `mc:AlternateContent`
-    /// that is not taken.
-    fn is_skipped(&mut self, start: &BytesStart<'_>, name: &str, story: &mut Story) -> bool {
+    /// that is not taken. `rest` is what follows the start of the element.
+    fn is_skipped(
+        &mut self,
+        start: &BytesStart<'_>,
+        name: &str,
+        rest: &[u8],
+        story: &mut Story,
+    ) -> bool {
         match name {
             "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tcPrChange"
             | "trPrChange" | "tblGridChange" | "tblPrExChange" | "moveFrom" | "sdtPr"
@@ -396,9 +423,18 @@ impl<R: Read + Seek> Parser<'_, R> {
                     matches!(namespace, "wps" | "wpg" | "wpc" | "wp14")
                         || namespace.starts_with("w1")
                 });
+                let known = known
+                    || requires.starts_with("cx")
+                        && crate::ooxml::chart::choice_is_drawn(
+                            rest,
+                            0,
+                            self.relationships,
+                            self.part,
+                            self.package,
+                        );
                 if !known && requires.starts_with("cx") {
                     self.warn(
-                        "a chart uses an Office 2016 chart type (chartex), which is not rendered",
+                        "a chart uses an Office 2016 chart type (chartex) that needs map data or is not known; its fallback was drawn instead",
                     );
                 }
                 match story.alternatives.last_mut() {
@@ -416,11 +452,38 @@ impl<R: Read + Seek> Parser<'_, R> {
     }
 
     fn read_drawing(&mut self, xml: &[u8], story: &mut Story) -> Result<()> {
+        let open = story.run.as_ref().map_or("", |run| run.text.as_str());
         let paragraph = story.paragraph.get_or_insert_with(Paragraph::default);
+        let known = paragraph.floating.len();
         let in_text = self.drawing(xml, paragraph)?;
+        if paragraph.floating.len() > known {
+            let text = paragraph.runs.iter().map(|run| run.text.as_str());
+            let after = text.chain([open]).fold((0, 0), past);
+            for (anchor, _) in &mut paragraph.floating[known..] {
+                anchor.after = after;
+            }
+        }
         if in_text > 0 {
             let objects = OBJECT.to_string().repeat(in_text);
             self.open_run(story).text.push_str(&objects);
+        }
+        Ok(())
+    }
+
+    fn read_equation(&mut self, xml: &[u8], story: &mut Story) -> Result<()> {
+        if story.fields.in_code() || story.fields.hides_text() {
+            return Ok(());
+        }
+        self.end_run(story);
+        let normal = self.new_run(story);
+        let paragraph = story.paragraph.get_or_insert_with(Paragraph::default);
+        // With text before it, it stands in the line like any other.
+        let alone = paragraph
+            .runs
+            .last()
+            .is_none_or(|run| run.text.ends_with('\n') || story.equation.is_some());
+        if let Some(anchor) = self.equation(xml, &normal, alone, paragraph)? {
+            story.equation = Some(anchor);
         }
         Ok(())
     }
@@ -452,7 +515,6 @@ impl<R: Read + Seek> Parser<'_, R> {
     fn start(&mut self, start: &BytesStart<'_>, name: &str, story: &mut Story) {
         let parent = story.stack.last().cloned().unwrap_or_default();
         let parent = parent.as_str();
-        let in_math = story.is_inside("oMath") || story.is_inside("oMathPara");
         if matches!(name, "drawing" | "pict" | "object" | "br" | "sym")
             || (name == "tab" && parent == "r")
         {
@@ -464,6 +526,17 @@ impl<R: Read + Seek> Parser<'_, R> {
                 self.check_direction(start, "section");
             }
             return;
+        }
+        if parent != "rPr" && story.is_inside("rPr") && is_effect(start) {
+            if let Some(run) = story.run.as_mut() {
+                run.look.effects.apply(start, name);
+            }
+            return;
+        }
+        if name == "checkBox"
+            && let Some(field) = story.fields.open.last_mut()
+        {
+            field.boxed = true;
         }
         match parent {
             "checkBox" => {
@@ -495,7 +568,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                             (story.run.as_mut(), attribute(start, b"val"))
                             && !(contents && self.styles.is_hyperlink(&id))
                         {
-                            run.apply_style(&self.styles.character(&id));
+                            run.apply_character_style(&self.styles.character(&id));
                             run.style_id = Some(id);
                         }
                     } else if let Some(run) = story.run.as_mut() {
@@ -534,7 +607,7 @@ impl<R: Read + Seek> Parser<'_, R> {
         match name {
             "AlternateContent" => story.alternatives.push(false),
             "altChunk" => self.warn(
-                "DOCX text stored as another document (altChunk), which Word reads in when it opens the file, is left out",
+                "DOCX text stored as another document (altChunk) of a kind that is not read, such as RTF, is left out",
             ),
             "sectPr" => {
                 story.page = story.page.next_section();
@@ -622,10 +695,12 @@ impl<R: Read + Seek> Parser<'_, R> {
                 let character = match attribute(start, b"type").as_deref() {
                     Some("page") => PAGE_BREAK,
                     Some("column") => COLUMN_BREAK,
-                    _ if attribute(start, b"clear").is_some_and(|side| side != "none") => {
-                        CLEAR_BREAK
-                    }
-                    _ => '\n',
+                    _ => match attribute(start, b"clear").as_deref() {
+                        Some("all") => CLEAR_BREAK,
+                        Some("left") => CLEAR_LEFT_BREAK,
+                        Some("right") => CLEAR_RIGHT_BREAK,
+                        _ => '\n',
+                    },
                 };
                 self.open_run(story).text.push(character);
             }
@@ -691,17 +766,6 @@ impl<R: Read + Seek> Parser<'_, R> {
             "footnoteRef" | "endnoteRef" | "annotationRef" => {
                 self.open_run(story).text.push(NOTE_NUMBER);
             }
-            "rad" if in_math => self.math_marker(story, "√("),
-            "d" if in_math => self.math_marker(story, "("),
-            "num" if parent == "f" => self.math_marker(story, "("),
-            "acc" | "bar" | "box" | "eqArr" | "func" | "groupChr" | "limLow" | "limUpp" | "m"
-            | "nary"
-                if in_math =>
-            {
-                self.warn(format!(
-                    "DOCX OMML element {name} is rendered as linear text"
-                ));
-            }
             _ => {}
         }
     }
@@ -729,7 +793,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             ("tblPr", "bidiVisual") => table.right_to_left = toggle_value(start),
             ("tblPr", "tblInd") => table.indent = table_points(start),
             ("tblPr", "tblCellSpacing") => {
-                table.spacing = table_points(start).filter(|spacing| *spacing > 0.0);
+                table.spacing = table_points(start).filter(|spacing| *spacing >= 0.0);
             }
             ("tblPr", "tblLook") => table.look = TableLook::read(start),
             ("tblPr", "tblLayout") => {
@@ -779,6 +843,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                     ("tcMar", _) => cell.margin(start, name),
                     (_, "tcW") => {
                         cell.width = table_width(start);
+                        cell.asks_nothing = attribute(start, b"w").as_deref() == Some("0")
+                            && attribute(start, b"type").as_deref() == Some("dxa");
                     }
                     (_, "noWrap") => cell.keeps_line = toggle_value(start),
                     (_, "gridSpan") => {
@@ -815,17 +881,11 @@ impl<R: Read + Seek> Parser<'_, R> {
         let value = attribute(start, b"val").unwrap_or_default();
         if TextFlow::from_value(&value).is_none() {
             self.warn(unknown_direction(&value, place));
+        } else if place == "section" && matches!(&*value, "tbLrV" | "lrV" | "tbRlV" | "rlV") {
+            self.warn(format!(
+                "DOCX section text direction {value} is laid out horizontally; Word sets its lines top to bottom, one to the right of the other"
+            ));
         }
-    }
-
-    fn math_marker(&mut self, story: &mut Story, text: &str) {
-        let mut marker = self.new_run(story).with_text(text);
-        marker.settle(self.theme);
-        story
-            .paragraph
-            .get_or_insert_with(Paragraph::default)
-            .runs
-            .push(marker);
     }
 
     fn push_page_field(&mut self, number: &str, story: &mut Story) {
@@ -873,7 +933,9 @@ impl<R: Read + Seek> Parser<'_, R> {
         if let Some(paragraph) = story.paragraph.as_mut()
             && !run.hidden
         {
-            paragraph.runs.push(run.with_text(field.marker()));
+            let mut run = run.with_text(field.marker());
+            run.settle(self.theme);
+            paragraph.runs.push(run);
         }
         if let Some(styles) = &mut self.referenced_styles
             && !field.style.is_empty()
@@ -950,7 +1012,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                     return;
                 }
                 if field.is_check_box() {
-                    if !fields.hides_text() {
+                    // Without the data of a box, Word shows nothing.
+                    if field.boxed && !fields.hides_text() {
                         self.push_check_box(&field, story);
                     }
                     return;
@@ -985,13 +1048,6 @@ impl<R: Read + Seek> Parser<'_, R> {
     }
 
     fn end(&mut self, name: &str, story: &mut Story) {
-        let parent = story
-            .stack
-            .iter()
-            .rev()
-            .nth(1)
-            .map_or("", String::as_str)
-            .to_owned();
         match name {
             "AlternateContent" => {
                 story.alternatives.pop();
@@ -1066,11 +1122,6 @@ impl<R: Read + Seek> Parser<'_, R> {
                 }
             }
             "p" => self.end_paragraph(story),
-            "num" if parent == "f" => self.math_marker(story, ")/("),
-            "den" if parent == "f" => self.math_marker(story, ")"),
-            "rad" | "d" if story.is_inside("oMath") || story.is_inside("oMathPara") => {
-                self.math_marker(story, ")");
-            }
             "tc" => {
                 if let Some(open) = story.tables.last_mut() {
                     open.settle_part();
@@ -1186,6 +1237,16 @@ impl<R: Read + Seek> Parser<'_, R> {
                 finished.runs = Run::balanced(finished.runs);
             }
             let mut resolved = self.paragraph_style(story);
+            if let Some(anchor) = story.equation.take()
+                && finished
+                    .runs
+                    .iter()
+                    .flat_map(|run| run.text.chars())
+                    .all(|character| character == OBJECT || character.is_whitespace())
+            {
+                resolved.alignment = Some(anchor);
+                resolved.justified = None;
+            }
             let width = Run::character_width(&finished.runs);
             resolved.settle_indents(width, self.character_space);
             let mut mark = Run::of(self.styles, &resolved);
@@ -1194,7 +1255,7 @@ impl<R: Read + Seek> Parser<'_, R> {
                     finished.joins = Some(Join::Deleted);
                 } else if name == "rStyle" {
                     if let Some(id) = attribute(&start, b"val") {
-                        mark.apply_style(&self.styles.character(&id));
+                        mark.apply_character_style(&self.styles.character(&id));
                         mark.style_id = Some(id);
                     }
                 } else {
@@ -1262,6 +1323,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                     // Nothing is left of a paragraph that is hidden whole.
                     finished.runs.clear();
                 }
+            }
+            if resolved.right_to_left()
+                && mark.look.complex.is_none()
+                && let Some(size) = mark.look.complex_size
+            {
+                // An empty line there has the size of Arabic and Hebrew.
+                mark.font_size = size;
             }
             mark.settle(self.theme);
             finished.mark = mark;
@@ -1416,25 +1484,30 @@ impl OpenTable {
         if cell.fill.is_none() {
             cell.fill.clone_from(&part.fill);
         }
-        // Inside a banded row or a heading row the lines between its cells
-        // are its inside ones.
-        let mut borders = TableBorders {
-            top: part.borders.top.clone(),
-            bottom: part.borders.bottom.clone(),
-            falling: part.borders.falling.clone(),
-            rising: part.borders.rising.clone(),
-            ..TableBorders::default()
-        };
-        borders.left = if column == 0 {
-            part.borders.left.clone()
-        } else {
-            part.borders.inside_vertical.clone()
-        };
-        borders.right = if last_column {
-            part.borders.right.clone()
-        } else {
-            part.borders.inside_vertical.clone()
-        };
+        let mut borders = TableBorders::default();
+        for (kind, part) in style.borders_of(&kinds) {
+            // A column or a corner has sides of its own. Inside a banded row or
+            // a heading row, the lines between its cells are its inside ones.
+            let upright = ["Col", "Vert", "Cell"]
+                .iter()
+                .any(|end| kind.ends_with(end));
+            let side = |at_edge: bool, edge: &Option<Option<BorderLine>>| {
+                if upright || at_edge {
+                    edge.clone()
+                } else {
+                    part.inside_vertical.clone()
+                }
+            };
+            borders.merge(&TableBorders {
+                top: part.top.clone(),
+                bottom: part.bottom.clone(),
+                falling: part.falling.clone(),
+                rising: part.rising.clone(),
+                left: side(column == 0, &part.left),
+                right: side(last_column, &part.right),
+                ..TableBorders::default()
+            });
+        }
         borders.merge(&cell.borders);
         cell.borders = borders;
         self.part = Some(part);
@@ -1517,6 +1590,11 @@ fn finish_table(mut table: Table) -> Table {
             }
         }
     }
+    let mut cells = table.rows.iter().flat_map(|row| &row.cells).peekable();
+    if cells.peek().is_some() && cells.all(|cell| cell.asks_nothing) {
+        // Word leaves the columns as `<w:tblGrid>` has them.
+        table.fixed = true;
+    }
     table.indent = table.indent.or(table.style.indent);
     table.alignment = table.alignment.or(table.style.centered);
     // A table whose text is in a frame stands in that frame.
@@ -1548,6 +1626,9 @@ fn frame_anchor(frame: &super::styles::Frame) -> Anchor {
     };
     let (across, down) = frame.space;
     Anchor {
+        outline: Vec::new(),
+        after: (0, 0),
+        on_its_side: false,
         horizontal: place(
             &frame.horizontal,
             "column",
@@ -1601,33 +1682,32 @@ fn character_space(xml: &[u8]) -> f64 {
 /// `<w:tblpPr>`.
 fn table_anchor(start: &BytesStart<'_>) -> Anchor {
     let twips = |key: &[u8]| parse_f64(attribute(start, key), 0.0) / TWIPS_PER_POINT;
-    let relative = |key: &[u8], text: &str| {
+    let relative = |key: &[u8], text: &str, usual: &str| {
         match attribute(start, key).as_deref() {
             Some("page") => "page",
             Some("margin") => "margin",
-            _ => text,
+            Some("text") => text,
+            _ => usual,
         }
         .to_owned()
     };
     Anchor {
+        outline: Vec::new(),
+        after: (0, 0),
+        on_its_side: false,
         horizontal: Position {
-            relative: relative(b"horzAnchor", "column"),
+            relative: relative(b"horzAnchor", "column", "column"),
             offset: twips(b"tblpX"),
             align: attribute(start, b"tblpXSpec"),
             share: None,
         },
         vertical: Position {
-            relative: relative(b"vertAnchor", "paragraph"),
+            relative: relative(b"vertAnchor", "paragraph", "margin"),
             offset: twips(b"tblpY"),
             // Beside the text, a table has no top or bottom to stand at.
             align: attribute(start, b"tblpYSpec")
                 .filter(|align| align != "inline")
-                .filter(|_| {
-                    matches!(
-                        attribute(start, b"vertAnchor").as_deref(),
-                        Some("page" | "margin")
-                    )
-                }),
+                .filter(|_| attribute(start, b"vertAnchor").as_deref() != Some("text")),
             share: None,
         },
         behind: false,
@@ -1676,6 +1756,14 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         }
         (_, "pgBorders") => {
             page.borders_from_page = attribute(start, b"offsetFrom").as_deref() == Some("page");
+        }
+        ("footnotePr" | "endnotePr", "numFmt" | "numStart" | "numRestart") => {
+            let kind = usize::from(parent == "endnotePr");
+            let value = attribute(start, b"val").unwrap_or_default();
+            page.note_numbers[kind].read(name, &value);
+        }
+        (_, "footnoteColumns") => {
+            page.note_columns = parse_i64(attribute(start, b"val"), 0).clamp(0, 45) as usize;
         }
         (_, "cols") => {
             page.columns = Columns {
@@ -1735,6 +1823,14 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
             page.header = twips(b"header", 720);
             page.footer = twips(b"footer", 720);
         }
+        (_, "vAlign") => {
+            page.vertical_align = match attribute(start, b"val").as_deref() {
+                Some("center") => 0.5,
+                Some("bottom") => 1.0,
+                // `both` spreads the paragraphs over the page.
+                _ => 0.0,
+            };
+        }
         (_, "docGrid") => {
             let kind = attribute(start, b"type");
             let kind = kind.as_deref();
@@ -1754,7 +1850,7 @@ fn section_property(start: &BytesStart<'_>, name: &str, parent: &str, story: &mu
         }
         (_, "titlePg") => story.section_stories.title_page = toggle_value(start),
         (_, "headerReference" | "footerReference") => {
-            let Some(id) = qualified_attribute(start, b"r:id") else {
+            let Some(id) = attribute(start, b"id") else {
                 return;
             };
             let kind = attribute(start, b"type");
@@ -1825,6 +1921,8 @@ struct ComplexField {
     style: Option<StyleField>,
     separated: bool,
     page: bool,
+    /// Whether it has the data of a check box.
+    boxed: bool,
     /// The size of a `FORMCHECKBOX`, unless it is that of the text, and
     /// whether it is ticked.
     check_size: Option<f64>,

@@ -303,7 +303,7 @@ Visio VSDXはOPC packageとして読み、internal relationshipからdocument、
 - DOCXのsection rangeは用紙設定とheader/footer relationship setを保持し、first/even/default storyをpage生成時に選びます。段落途中のpage breakはrun markerで分割し、break後のfieldを新page番号でmaterializeします。
 - DOCX styleはdocDefaultsから最大32段の`basedOn` chainを基底順にmergeし、paragraph direct property、run direct propertyで上書きします。run fontはascii/hAnsiをLatin先頭family、eastAsiaをfallback familyとして保持します。
 - DOCX/PPTXのword-aware wrapは空白区切りtokenを行末で分断せず、token自体がavailable widthを超える場合だけscript-aware文字幅で分割します。
-- DOCX OMMLはdocument streamを追加DOM化せず、fraction numerator/denominatorへ`(num)/(den)` marker、radicalへ`√(expr)` marker、sub/supへbaseline-shift runを挿入します。matrix、n-ary、limit等の未知構造だけreview警告を残します。
+- DOCX OMMLは`src/ooxml/docx/math.rs`が部品の木に読み、`src/ooxml/docx/equation.rs`がWordのPDFから測った寸法（数式の軸、添字の上げ下げ、記号の前後の空き）で組みます。結果は幅と高さを持つ1個の文字として行に入り、行の途中では演算子と関係記号の後ろでだけ行が変わります。入れ子は24段までで、超えた分は警告します。
 - CAD (DXF): 外部GPL/Cライブラリを一切使わず、Pure Rustかつ安全なストリーミングASCII DXFパーサーを自作実装しています。Windows-1252/ANSIフォールバック付きデコードにより、実世界の角度記号（°）や欧州特殊文字を含む図面も安全にパースします。AutoCAD Color Index (ACI 1〜255) および TrueColor、レイヤー（非表示/フリーズ）、線種（LTYPE: 点線/破線）、ブロック定義と再帰参照（INSERT: 深度上限16）、軽量ポリライン（LWPOLYLINE: バルジ円弧計算）、円弧・楕円・スプライン・文字（TEXT/MTEXT: 制御文字整形）に対応し、図面のバウンディングボックスから用紙へのアスペクト比維持フィットスケーリングとY軸反転正規化を行ってPage IRへマッピングします。
 - CAD (Gerber RS-274X): プリント基板（PCB）製造CAMデータに対応。アパーチャ定義（円形、矩形、長円/楕円、多角形）、フラッシュ（D03）、補間（D01/D02）、およびG36/G37ポリゴン輪郭塗りつぶしをパースし、基板外形と銅箔配線（Copper Layer）のPage IRへ変換します。
 - CAD (HP-GL / HP-GL/2): プロッター言語に対応。ペン選択（SP）、絶対/相対座標プロット（PA, PR, PD, PU）、円弧（AA）、円（CI）、ペン幅設定（PW）を8色ペンパレットでベクター描画します。

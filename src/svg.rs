@@ -34,6 +34,7 @@ pub use reader::{
     extract_embedded_source, parse_svg_elements,
 };
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 
@@ -540,7 +541,30 @@ fn write_drawingml_effect_definitions<W: Write>(
                 number(bottom - top + padding * 2.0, precision),
             )?;
             let image_input = write_image_color_effects(output, &meta.image_effects, precision)?;
-            let alpha_input = if meta.image_effects.is_empty() {
+            let image_input = if let Some(radius) = meta.soft_edge {
+                // Measured in pictures that Word exported: half is seen 0.92
+                // of the radius inside the edge.
+                let radius = radius.clamp(0.0, 512.0);
+                writeln!(
+                    output,
+                    "      <feMorphology in=\"SourceAlpha\" operator=\"erode\" radius=\"{}\" result=\"soft-body\"/>",
+                    number(radius * 0.92, precision)
+                )?;
+                writeln!(
+                    output,
+                    "      <feGaussianBlur in=\"soft-body\" stdDeviation=\"{}\" result=\"soft-alpha\"/>",
+                    number(radius / 3.0, precision)
+                )?;
+                writeln!(
+                    output,
+                    "      <feComposite in=\"{}\" in2=\"soft-alpha\" operator=\"in\" result=\"soft-edged\"/>",
+                    image_input
+                )?;
+                "soft-edged".to_owned()
+            } else {
+                image_input
+            };
+            let alpha_input = if meta.image_effects.is_empty() && meta.soft_edge.is_none() {
                 "SourceAlpha"
             } else {
                 image_input.as_str()
@@ -572,11 +596,17 @@ fn write_drawingml_effect_definitions<W: Write>(
                 )?;
             }
             if let Some(glow) = &meta.glow {
+                // Office fills half of the radius and lets the rest fade.
                 writeln!(
                     output,
-                    "      <feGaussianBlur in=\"{}\" stdDeviation=\"{}\" result=\"glow-blur\"/>",
+                    "      <feMorphology in=\"{}\" operator=\"dilate\" radius=\"{}\" result=\"glow-body\"/>",
                     alpha_input,
                     number(glow_radius / 2.0, precision)
+                )?;
+                writeln!(
+                    output,
+                    "      <feGaussianBlur in=\"glow-body\" stdDeviation=\"{}\" result=\"glow-blur\"/>",
+                    number(glow_radius / 6.0, precision)
                 )?;
                 writeln!(
                     output,
@@ -652,22 +682,44 @@ fn write_image_color_effects<W: Write>(
                     input, result
                 )?;
             }
+            ImageColorEffect::Threshold { level } => {
+                let gray = format!("{result}-gray");
+                writeln!(
+                    output,
+                    "      <feColorMatrix in=\"{}\" type=\"matrix\" values=\"0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0\" result=\"{}\"/>",
+                    input, gray
+                )?;
+                let intercept = number(0.5 - 255.0 * level.clamp(0.0, 1.0), precision);
+                let channel = |name| {
+                    format!(
+                        "<feFunc{name} type=\"linear\" slope=\"255\" intercept=\"{intercept}\"/>"
+                    )
+                };
+                writeln!(
+                    output,
+                    "      <feComponentTransfer in=\"{}\" result=\"{}\">{}{}{}</feComponentTransfer>",
+                    gray,
+                    result,
+                    channel("R"),
+                    channel("G"),
+                    channel("B")
+                )?;
+            }
             ImageColorEffect::Luminance {
                 brightness,
                 contrast,
             } => {
-                let contrast = contrast.clamp(-0.999, 0.999);
-                let (contrast_slope, contrast_intercept) = if contrast >= 0.0 {
-                    let slope = 1.0 / (1.0 - contrast);
-                    (slope, 0.5 - slope * 0.5)
-                } else {
-                    let slope = 1.0 + contrast;
-                    (slope, 0.5 - slope * 0.5)
-                };
+                // Read off pictures that Office exported with -70%, 0 and
+                // 30% contrast. At 100% only black and white are left.
+                let contrast = contrast.clamp(-1.0, 0.999);
                 let brightness = brightness.clamp(-1.0, 1.0);
-                let brightness_slope = 1.0 - brightness.abs();
-                let slope = contrast_slope * brightness_slope;
-                let intercept = contrast_intercept * brightness_slope + brightness.max(0.0);
+                let (slope, lift) = if contrast > 0.0 {
+                    let slope = (1.0 + contrast) / (1.0 - contrast.powi(4));
+                    (slope, slope)
+                } else {
+                    (1.0 + contrast, 1.0 + contrast / 2.0)
+                };
+                let intercept = 0.5 - slope * 0.5 + brightness * lift;
                 writeln!(
                     output,
                     "      <feComponentTransfer in=\"{}\" result=\"{}\"><feFuncR type=\"linear\" slope=\"{}\" intercept=\"{}\"/><feFuncG type=\"linear\" slope=\"{}\" intercept=\"{}\"/><feFuncB type=\"linear\" slope=\"{}\" intercept=\"{}\"/></feComponentTransfer>",
@@ -751,6 +803,13 @@ fn drawingml_filter_prefix(meta: &crate::ir::SourceMeta) -> Option<&'static str>
     let shadow = meta.outer_shadow.is_some();
     let glow = meta.glow.is_some();
     let image = !meta.image_effects.is_empty();
+    if meta.soft_edge.is_some() {
+        return Some(if shadow || glow || image {
+            "drawingml-effects"
+        } else {
+            "soft-edge"
+        });
+    }
     match (shadow, glow, image) {
         (false, false, false) => None,
         (true, false, false) => Some("outer-shadow"),
@@ -980,6 +1039,25 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
+            let parts = (context.text.in_pieces)
+                .then(|| half_width_parts(runs).or_else(|| parts_at_commas(runs)))
+                .flatten();
+            let (runs, places) = parts
+                .as_ref()
+                .map_or((runs, &[][..]), |(runs, places)| (runs, places.as_slice()));
+            let whole = joined_width(runs);
+            let (starts, anchor) = match run_starts(*x, anchor, runs) {
+                _ if whole.is_some() => (None, anchor),
+                Some(starts) => (Some(starts), &TextAnchor::Start),
+                None => match backward_starts(*x, anchor, runs) {
+                    Some(starts) => (Some(starts), &TextAnchor::End),
+                    None => (None, anchor),
+                },
+            };
+            let x = starts
+                .as_ref()
+                .and_then(|starts| starts.first())
+                .unwrap_or(x);
             let x_value = number(*x, precision);
             let y_value = number(*y, precision);
             write_indent(output, content_depth)?;
@@ -990,6 +1068,13 @@ fn write_node<W: Write>(
                 TextAnchor::Start => {}
                 TextAnchor::Middle => write!(output, " text-anchor=\"middle\"")?,
                 TextAnchor::End => write!(output, " text-anchor=\"end\"")?,
+            }
+            if let Some(whole) = whole {
+                let whole = number(whole, precision);
+                write!(
+                    output,
+                    " textLength=\"{whole}\" lengthAdjust=\"spacingAndGlyphs\""
+                )?;
             }
             write_transform(output, *transform, precision)?;
             write_unless_default(
@@ -1003,10 +1088,17 @@ fn write_node<W: Write>(
             // A list of positions counts the spaces that `xml:space` keeps.
             // resvg counts by the element's own `xml:space`, not the
             // `<tspan>`'s: a run that starts with a space had every glyph in
-            // its neighbour's place.
-            let preserved = runs
-                .iter()
-                .any(|run| has_position_list(run) && needs_preserved_space(&run.text, false));
+            // its neighbour's place. It also drops a space at the start or the
+            // end of the text by the element's own, and with it what follows
+            // an equation moved to the left.
+            let at_the_edge = |run: Option<&crate::ir::TextRun>, edge: fn(&str) -> bool| {
+                run.is_some_and(|run| edge(&run.text))
+            };
+            let preserved = at_the_edge(runs.first(), |text| text.starts_with(' '))
+                || at_the_edge(runs.last(), |text| text.ends_with(' '))
+                || runs
+                    .iter()
+                    .any(|run| has_position_list(run) && needs_preserved_space(&run.text, false));
             if preserved {
                 write!(output, " xml:space=\"preserve\"")?;
             }
@@ -1018,19 +1110,35 @@ fn write_node<W: Write>(
             write!(output, ">")?;
             let glyph_precision =
                 compact::local_precision(precision, scale * compact::matrix_scale(*transform));
-            for run in runs {
+            for (index, run) in runs.iter().enumerate() {
                 let positioned = has_glyph_positions(run);
                 let one_list = has_position_list(run);
+                let half_width = places.get(index).copied().flatten();
                 write!(output, "<tspan")?;
+                if let Some(start) = half_width {
+                    write!(output, " x=\"{}\"", number(start, glyph_precision))?;
+                } else if let Some(start) = starts.as_ref().and_then(|starts| starts.get(index))
+                    && index > 0
+                {
+                    write!(output, " x=\"{}\"", number(*start, precision))?;
+                }
                 if !preserved && needs_preserved_space(&run.text, positioned && !one_list) {
                     write!(output, " xml:space=\"preserve\"")?;
                 }
                 if context.text.font_family != Some(run.font_family.as_str()) {
-                    write!(output, " font-family=\"{}\"", escape_attr(&run.font_family))?;
+                    write!(
+                        output,
+                        " font-family=\"{}\"",
+                        escape_attr(&quoted_families(&run.font_family))
+                    )?;
                 }
                 let font_size = number(run.font_size, precision);
                 if context.text.font_size.as_deref() != Some(font_size.as_str()) {
                     write!(output, " font-size=\"{font_size}\"")?;
+                }
+                let style = stand_in_style(run, half_width.is_some());
+                if !style.is_empty() {
+                    write!(output, " style=\"{style}\"")?;
                 }
                 if run.bold {
                     write!(output, " font-weight=\"700\"")?;
@@ -1060,8 +1168,13 @@ fn write_node<W: Write>(
                 }
                 if let Some(target_advance) = run
                     .target_advance
+                    .filter(|_| whole.is_none())
                     .filter(|value| value.is_finite() && *value > 0.0)
                     .filter(|_| run.glyph_x_offsets.is_empty())
+                    // What follows a space has a place of its own.
+                    .filter(|_| starts.is_none() || !run.text.trim().is_empty())
+                    // A dot stretched to the width of another is an ellipse.
+                    .filter(|_| !is_one_sign(&run.text))
                 {
                     write!(
                         output,
@@ -1262,6 +1375,70 @@ struct PageContext<'a> {
     text: &'a TextDefaults<'a>,
 }
 
+/// A list of font families with quotes around those that CSS cannot read
+/// without, such as `Source Sans 3` or `Helvetica 45 Light`: a word of a bare
+/// name must not start with a digit. One bad name makes a browser pass over
+/// the whole list, the fallback included. The fonts that are as wide as one of
+/// Office's follow it.
+fn quoted_families(list: &str) -> Cow<'_, str> {
+    let mut quote = None;
+    let names = list
+        .split(|character| {
+            match quote {
+                Some(open) if character == open => quote = None,
+                None if matches!(character, '\'' | '"') => quote = Some(character),
+                _ => {}
+            }
+            character == ',' && quote.is_none()
+        })
+        .collect::<Vec<_>>();
+    let is_plain = |name: &str| {
+        let name = name.trim();
+        name.starts_with(['\'', '"']) || name.split_whitespace().all(is_css_identifier)
+    };
+    let stand_ins = |name: &str| {
+        let name = name.trim().trim_matches(['\'', '"']);
+        STAND_INS
+            .iter()
+            .find(|(office, _)| office.eq_ignore_ascii_case(name))
+            .map_or([].as_slice(), |(_, others)| others)
+    };
+    let is_named = |other: &str| names.iter().any(|name| name.trim() == other);
+    if names
+        .iter()
+        .all(|name| is_plain(name) && stand_ins(name).iter().all(|other| is_named(other)))
+    {
+        return Cow::Borrowed(list);
+    }
+    let mut written = Vec::with_capacity(names.len() + 1);
+    for name in &names {
+        written.push(if is_plain(name) {
+            Cow::Borrowed(name.trim())
+        } else {
+            let name = name.trim().replace('\\', "\\\\").replace('\'', "\\'");
+            Cow::Owned(format!("'{name}'"))
+        });
+        for other in stand_ins(name) {
+            if !is_named(other) && !written.contains(&Cow::Borrowed(*other)) {
+                written.push(Cow::Borrowed(other));
+            }
+        }
+    }
+    Cow::Owned(written.join(", "))
+}
+
+/// Whether CSS reads a word as a name.
+fn is_css_identifier(word: &str) -> bool {
+    let starts = |character: char| {
+        character.is_ascii_alphabetic() || character == '_' || !character.is_ascii()
+    };
+    let rest = word.strip_prefix('-').unwrap_or(word);
+    (rest.starts_with(starts) || word.starts_with("--"))
+        && rest
+            .chars()
+            .all(|character| starts(character) || character.is_ascii_digit() || character == '-')
+}
+
 /// The font family and size most runs on a page use, written once on the
 /// root `<svg>` and inherited by every run that uses them. A worksheet
 /// repeated a 73-byte font list on each of its cells.
@@ -1269,13 +1446,18 @@ struct PageContext<'a> {
 struct TextDefaults<'a> {
     font_family: Option<&'a str>,
     font_size: Option<String>,
+    /// Text of a PDF page stays in one piece.
+    in_pieces: bool,
 }
 
 impl TextDefaults<'_> {
     fn root_attributes(&self) -> String {
         let mut attributes = String::new();
         if let Some(family) = self.font_family {
-            attributes.push_str(&format!(" font-family=\"{}\"", escape_attr(family)));
+            attributes.push_str(&format!(
+                " font-family=\"{}\"",
+                escape_attr(&quoted_families(family))
+            ));
         }
         if let Some(size) = &self.font_size {
             attributes.push_str(&format!(" font-size=\"{size}\""));
@@ -1344,6 +1526,7 @@ fn text_defaults(page: &Page, precision: usize) -> TextDefaults<'_> {
     // own default, so then every run keeps its own.
     let family_everywhere = families.iter().all(|(family, _)| !family.is_empty());
     TextDefaults {
+        in_pieces: page.source_format != "pdf",
         font_family: most_common(families).filter(|_| family_everywhere),
         font_size: most_common(sizes),
     }
@@ -1598,7 +1781,289 @@ fn write_stroke_attributes<W: Write>(
     Ok(())
 }
 
+/// Whether the text is a bullet or another sign of its own.
+fn is_one_sign(text: &str) -> bool {
+    let mut characters = text.trim().chars();
+    characters
+        .next()
+        .is_some_and(|first| !first.is_alphanumeric())
+        && characters.next().is_none()
+}
+
 /// Whether a run says where each of its characters goes.
+/// Where each run of a text starts, if all of them have a width to keep: where
+/// a program sets a run closer or wider to fill that, it may leave the next one
+/// where the run would have ended without (resvg does).
+fn run_starts(x: f64, anchor: &TextAnchor, runs: &[crate::ir::TextRun]) -> Option<Vec<f64>> {
+    if runs.len() < 2 {
+        return None;
+    }
+    let mut at = 0.0;
+    let mut starts = Vec::with_capacity(runs.len());
+    for run in runs {
+        starts.push(at);
+        // Runs that are read from the right follow each other the other way.
+        let forwards = !run.text.chars().any(
+            |character| matches!(character, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}'),
+        );
+        at += run
+            .target_advance
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .filter(|_| forwards && run.glyph_x_offsets.is_empty())?;
+    }
+    let left = match anchor {
+        TextAnchor::Start => x,
+        TextAnchor::Middle => x - at / 2.0,
+        TextAnchor::End => x - at,
+    };
+    starts.iter_mut().for_each(|start| *start += left);
+    Some(starts)
+}
+
+/// Whether text has only letters that are read from the right, and signs and
+/// digits between them.
+pub(crate) fn is_all_backward(text: &str) -> bool {
+    let backward = |character: char| matches!(character, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}');
+    text.chars().any(backward)
+        && text
+            .chars()
+            .all(|character| backward(character) || !character.is_alphabetic())
+}
+
+/// How wide a line with Arabic letters is, if all its runs have a width to
+/// keep and have to keep it together: words in another direction change the
+/// order of the runs, and letters that join can't be moved apart to make room
+/// for wider spaces.
+fn joined_width(runs: &[crate::ir::TextRun]) -> Option<f64> {
+    let joins = |run: &crate::ir::TextRun| crate::ooxml::arabic::joins(&run.text);
+    let one_by_one = |run: &crate::ir::TextRun| {
+        run.word_spacing == 0.0 && (runs.len() == 1 || is_all_backward(&run.text))
+    };
+    if !runs.iter().any(joins) || runs.iter().all(one_by_one) {
+        return None;
+    }
+    runs.iter()
+        .map(|run| {
+            run.target_advance
+                .filter(|width| width.is_finite() && *width > 0.0)
+                .filter(|_| run.glyph_x_offsets.is_empty())
+        })
+        .sum::<Option<f64>>()
+}
+
+/// Where each run of a line that is read from the right ends at its right, if
+/// all of them have a width to keep and none has words in another direction.
+fn backward_starts(x: f64, anchor: &TextAnchor, runs: &[crate::ir::TextRun]) -> Option<Vec<f64>> {
+    if runs.len() < 2 || !runs.iter().all(|run| is_all_backward(&run.text)) {
+        return None;
+    }
+    let widths = runs
+        .iter()
+        .map(|run| {
+            run.target_advance
+                .filter(|width| width.is_finite() && *width > 0.0)
+                .filter(|_| run.glyph_x_offsets.is_empty())
+        })
+        .collect::<Option<Vec<f64>>>()?;
+    let whole = widths.iter().sum::<f64>();
+    let mut at = match anchor {
+        TextAnchor::Start => x + whole,
+        TextAnchor::Middle => x + whole / 2.0,
+        TextAnchor::End => x,
+    };
+    Some(
+        widths
+            .iter()
+            .map(|width| {
+                let right = at;
+                at -= width;
+                right
+            })
+            .collect(),
+    )
+}
+
+/// Fonts that set every letter as wide as one of Office's, which computers
+/// without Office may have. Arial, Times New Roman and Courier New need none:
+/// what a program draws for `sans-serif`, `serif` and `monospace` is as wide.
+const STAND_INS: [(&str, &[&str]); 5] = [
+    ("arial narrow", &["'Liberation Sans Narrow'"]),
+    ("calibri", &["Carlito"]),
+    ("calibri light", &["Calibri", "Carlito"]),
+    ("cambria", &["Caladea"]),
+    ("georgia", &["Gelasio"]),
+];
+
+/// What the font that is shown in place of a missing one needs to look like
+/// it. The font itself has no such shapes and weights, and stays as it is:
+/// `font-synthesis` keeps browsers from making it heavier still.
+fn stand_in_style(run: &crate::ir::TextRun, half_width: bool) -> String {
+    use crate::ooxml::font_metrics::{east_asian_of, is_cjk, weight_of};
+
+    let mut style = String::new();
+    if is_set_closer(run) {
+        style.push_str(crate::reverse::closer::CLOSER);
+    } else if half_width {
+        style.push_str("font-feature-settings:'hwid'");
+    }
+    let font = if run.text.chars().any(is_cjk) {
+        east_asian_of(&run.font_family)
+    } else {
+        run.font_family.split(',').next().unwrap_or_default()
+    };
+    if !run.bold
+        && let Some(weight) = weight_of(font)
+    {
+        if !style.is_empty() {
+            style.push(';');
+        }
+        style.push_str(&format!(
+            "font-weight:{weight};{}",
+            crate::reverse::closer::AS_IS
+        ));
+    }
+    style
+}
+
+/// Whether a run is filled with a gradient: these are numbered run by run, so
+/// no run may be taken apart.
+fn has_gradient_text(runs: &[crate::ir::TextRun]) -> bool {
+    runs.iter().any(|run| {
+        matches!(
+            run.fill,
+            Paint::LinearGradient(_) | Paint::RadialGradient(_)
+        )
+    })
+}
+
+/// Runs with a place for each character in a font that gives every letter half
+/// an em (ＭＳ ゴシック), taken apart at their words, and where these start.
+/// Where that font is missing, a letter of another one is as much as twice as
+/// wide and lay over the next, so each word gets a width to fill instead.
+#[allow(clippy::type_complexity)]
+fn half_width_parts(
+    runs: &[crate::ir::TextRun],
+) -> Option<(Vec<crate::ir::TextRun>, Vec<Option<f64>>)> {
+    use crate::ooxml::font_metrics::FontMetrics;
+
+    let sets_half = |run: &crate::ir::TextRun| {
+        has_position_list(run)
+            && run.text.contains(|c: char| c.is_ascii_alphabetic())
+            && FontMetrics::of(&run.font_family).is_half_width()
+    };
+    if !runs.iter().any(sets_half) || has_gradient_text(runs) {
+        return None;
+    }
+    let (mut parts, mut places) = (Vec::new(), Vec::new());
+    for run in runs {
+        if !sets_half(run) {
+            parts.push(run.clone());
+            places.push(None);
+            continue;
+        }
+        let half = run.font_size / 2.0;
+        let text = run.text.chars().collect::<Vec<_>>();
+        let offsets = &run.glyph_x_offsets;
+        let mut from = 0;
+        while from < text.len() {
+            // A word, or what stands between two.
+            let is_word = text[from].is_ascii_graphic();
+            let to = text[from..]
+                .iter()
+                .position(|character| character.is_ascii_graphic() != is_word)
+                .map_or(text.len(), |length| from + length);
+            let word = &text[from..to];
+            // Letters set wider apart have room enough.
+            let fills = is_word
+                && word.iter().any(char::is_ascii_alphabetic)
+                && offsets[from..to]
+                    .windows(2)
+                    .all(|pair| (pair[1] - pair[0] - half).abs() < half * 0.04);
+            let mut part = run.clone();
+            part.text = word.iter().collect();
+            if fills {
+                part.glyph_x_offsets = Vec::new();
+                part.target_advance = Some(offsets[to - 1] - offsets[from] + half);
+                part.word_spacing = 0.0;
+            } else {
+                part.glyph_x_offsets = offsets[from..to].to_vec();
+            }
+            // What needs no width of its own stays in one piece.
+            match (parts.last_mut(), places.last()) {
+                (Some(last), Some(None)) if !fills && from > 0 => {
+                    let last: &mut crate::ir::TextRun = last;
+                    last.text.push_str(&part.text);
+                    last.glyph_x_offsets.extend(part.glyph_x_offsets);
+                }
+                _ => {
+                    places.push(fills.then(|| offsets[from]));
+                    parts.push(part);
+                }
+            }
+            from = to;
+        }
+    }
+    Some((parts, places))
+}
+
+/// Runs with a width to fill in a font that sets Japanese close, taken apart
+/// at their commas and full stops. That font leaves room behind these which
+/// the close shapes of another do not have: all the text of the line moved up
+/// and was drawn wider instead. Each part says where it starts, so this is for
+/// text whose runs all have a width.
+#[allow(clippy::type_complexity)]
+fn parts_at_commas(
+    runs: &[crate::ir::TextRun],
+) -> Option<(Vec<crate::ir::TextRun>, Vec<Option<f64>>)> {
+    use crate::ooxml::font_metrics::FontMetrics;
+
+    let is_comma = |character: char| matches!(character, '、' | '。' | '，' | '．');
+    let has_room = |run: &crate::ir::TextRun| {
+        let inner = run.text.trim_end_matches(is_comma);
+        inner.contains(is_comma) && FontMetrics::of(&run.font_family).is_proportional()
+    };
+    if !runs.iter().any(has_room)
+        || has_gradient_text(runs)
+        || (runs.iter()).any(|run| run.target_advance.is_none() || has_glyph_positions(run))
+    {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for run in runs {
+        if !has_room(run) {
+            parts.push(run.clone());
+            continue;
+        }
+        let metrics = (FontMetrics::of(&run.font_family).bold(run.bold)).italic(run.italic);
+        // What makes the run wider than its characters is shared out.
+        let natural = metrics.width(&run.text);
+        let share = run.target_advance.unwrap_or_default() / natural.max(f64::EPSILON);
+        for text in run.text.split_inclusive(is_comma) {
+            let words = text.trim_end_matches(is_comma);
+            for text in [words, &text[words.len()..]] {
+                if !text.is_empty() {
+                    let mut part = run.clone();
+                    part.text = text.to_owned();
+                    part.target_advance = Some(metrics.width(text) * share);
+                    parts.push(part);
+                }
+            }
+        }
+    }
+    let places = vec![None; parts.len()];
+    Some((parts, places))
+}
+
+/// Whether the text is meant for a font that gives kana and brackets less
+/// room than an em. Where that font is missing, one that has such shapes too
+/// should use them.
+fn is_set_closer(run: &crate::ir::TextRun) -> bool {
+    use crate::ooxml::font_metrics::FontMetrics;
+
+    run.text.chars().any(|character| character >= '\u{2010}')
+        && FontMetrics::of(&run.font_family).is_proportional()
+}
+
 fn has_glyph_positions(run: &crate::ir::TextRun) -> bool {
     !run.glyph_x_offsets.is_empty()
         && run.text.chars().count() == run.glyph_x_offsets.len()
@@ -2035,6 +2500,41 @@ mod tests {
     use crate::ir::{IDENTITY, Node, Page, SourceMeta, TextRun};
 
     #[test]
+    fn families_that_css_cannot_read_bare_stand_in_quotes() {
+        for (list, written) in [
+            ("Arial, sans-serif", "Arial, sans-serif"),
+            (
+                "Calibri, Carlito, sans-serif",
+                "Calibri, Carlito, sans-serif",
+            ),
+            (
+                "Calibri Light, sans-serif",
+                "Calibri Light, Calibri, Carlito, sans-serif",
+            ),
+            ("'Cambria', serif", "'Cambria', Caladea, serif"),
+            (
+                "ＭＳ 明朝, 'Yu Mincho', serif",
+                "ＭＳ 明朝, 'Yu Mincho', serif",
+            ),
+            (
+                "Helvetica 45 Light, sans-serif",
+                "'Helvetica 45 Light', sans-serif",
+            ),
+            ("Source Sans 3", "'Source Sans 3'"),
+            (
+                "Franklin Gothic (Body), 'A, 3', x",
+                "'Franklin Gothic (Body)', 'A, 3', x",
+            ),
+            ("ABCDEF+Arial", "'ABCDEF+Arial'"),
+            ("-apple-system, Exo2", "-apple-system, Exo2"),
+            ("Joe's 3", r"'Joe\'s 3'"),
+            ("", ""),
+        ] {
+            assert_eq!(quoted_families(list), written);
+        }
+    }
+
+    #[test]
     fn a_view_box_away_from_the_origin_is_placed_on_the_page() {
         assert_eq!(
             root_view_box_transform(r#"<svg viewBox="100 50 200 100"/>"#, 200.0, 100.0),
@@ -2415,6 +2915,153 @@ mod tests {
     }
 
     #[test]
+    fn a_font_that_stands_in_for_a_missing_one_has_its_shapes_and_weight() {
+        let style = |family: &str, text: &str, bold: bool| {
+            let mut page = Page::new(1, 100.0, 50.0, "test");
+            let run = TextRun {
+                text: text.to_owned(),
+                font_family: family.to_owned(),
+                bold,
+                ..TextRun::default()
+            };
+            page.nodes.push(Node::Text {
+                id: "a".into(),
+                x: 0.0,
+                y: 10.0,
+                runs: vec![run],
+                anchor: TextAnchor::Start,
+                transform: IDENTITY,
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta::default(),
+            });
+            let mut output = Vec::new();
+            write_page(&page, &mut output, SvgOptions::default()).unwrap();
+            let svg = String::from_utf8(output).unwrap();
+            let style = svg.split(" style=\"").nth(1)?;
+            style.split('"').next().map(str::to_owned)
+        };
+        let style = |family, text, bold| style(family, text, bold).unwrap_or_default();
+        let closer = "font-feature-settings:'palt'";
+        assert_eq!(
+            style("ＭＳ Ｐゴシック, sans-serif", "「図」", false),
+            closer
+        );
+        // Not Latin text, nor a font that gives each character an em.
+        assert_eq!(style("ＭＳ Ｐゴシック, sans-serif", "Total 1", false), "");
+        assert_eq!(style("ＭＳ ゴシック, sans-serif", "「図」", false), "");
+        // The weight is that of the font which sets the text.
+        let heavy = "font-weight:700;font-synthesis:none";
+        let list = "Arial, HGPｺﾞｼｯｸE, sans-serif";
+        assert_eq!(style(list, "「図」", false), format!("{closer};{heavy}"));
+        assert_eq!(style(list, "Total 1", false), "");
+        assert_eq!(style("ＨＧ明朝Ｅ, serif", "図", false), heavy);
+        assert_eq!(
+            style("Calibri Light, sans-serif", "Total 1", false),
+            "font-weight:300;font-synthesis:none"
+        );
+        // Bold text says so itself.
+        assert_eq!(style(list, "「図」", true), closer);
+    }
+
+    #[test]
+    fn a_word_in_a_font_of_half_width_letters_fills_its_width() {
+        let written = |family: &str, text: &str| {
+            let mut page = Page::new(1, 100.0, 50.0, "test");
+            let mut x = 10.0;
+            let offsets = text.chars().map(|character| {
+                let start = x;
+                x += if character.is_ascii() { 5.0 } else { 10.0 };
+                start
+            });
+            let run = TextRun {
+                glyph_x_offsets: offsets.collect(),
+                text: text.to_owned(),
+                font_family: family.to_owned(),
+                font_size: 10.0,
+                ..TextRun::default()
+            };
+            page.nodes.push(Node::Text {
+                id: "a".into(),
+                x: 10.0,
+                y: 10.0,
+                runs: vec![run],
+                anchor: TextAnchor::Start,
+                transform: IDENTITY,
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta::default(),
+            });
+            let mut output = Vec::new();
+            write_page(&page, &mut output, SvgOptions::default()).unwrap();
+            let svg = String::from_utf8(output).unwrap();
+            svg.split("<tspan").skip(1).map(str::to_owned).collect()
+        };
+        let gothic = "ＭＳ ゴシック, sans-serif";
+        let parts: Vec<String> = written(gothic, "平成H19年 5月");
+        assert_eq!(parts.len(), 3, "{parts:?}");
+        assert!(parts[0].contains(r#" x="10 20">平成<"#), "{parts:?}");
+        for part in [r#" x="30""#, "'hwid'", r#" textLength="15""#, ">H19<"] {
+            assert!(parts[1].contains(part), "{part} {parts:?}");
+        }
+        assert!(
+            parts[2].contains(r#" x="45 55 60 65">年 5月<"#),
+            "{parts:?}"
+        );
+        // Digits fit as they are, and other fonts have other letters.
+        let whole: Vec<String> = written(gothic, "平成19年");
+        assert_eq!(whole.len(), 1, "{whole:?}");
+        let other: Vec<String> = written("Arial, sans-serif", "H19");
+        assert_eq!(other.len(), 1, "{other:?}");
+    }
+
+    #[test]
+    fn a_sign_of_its_own_is_not_stretched() {
+        for (text, one) in [
+            ("•", true),
+            (" ● ", true),
+            ("••", false),
+            ("a", false),
+            ("", false),
+        ] {
+            assert_eq!(is_one_sign(text), one, "{text}");
+        }
+    }
+
+    #[test]
+    fn commas_keep_their_room_in_a_font_that_sets_japanese_close() {
+        let run = |family: &str, text: &str, width: f64| TextRun {
+            text: text.to_owned(),
+            font_family: family.to_owned(),
+            font_size: 10.0,
+            target_advance: Some(width),
+            ..TextRun::default()
+        };
+        let parts = |runs: &[TextRun]| -> Option<Vec<(String, f64)>> {
+            let (parts, _) = parts_at_commas(runs)?;
+            let width = |part: &TextRun| (part.target_advance.unwrap() * 100.0).round() / 100.0;
+            Some((parts.iter().map(|part| (part.text.clone(), width(part)))).collect())
+        };
+        let close = "ＭＳ Ｐゴシック, sans-serif";
+        // Two kanji, a comma of 170 / 256 em, two kanji and a full stop.
+        let line = run(close, "今日、明日。", 53.28);
+        let wanted = [("今日", 20.0), ("、", 6.64), ("明日", 20.0), ("。", 6.64)];
+        let wanted = wanted.map(|(text, width)| (text.to_owned(), width));
+        assert_eq!(parts(std::slice::from_ref(&line)).unwrap(), wanted);
+        // Nothing follows the only sign, or the font gives it a full em.
+        assert!(parts(&[run(close, "今日。", 26.6)]).is_none());
+        assert!(parts(&[run("ＭＳ ゴシック, sans-serif", "今日、明日", 50.0)]).is_none());
+        // The places of all runs have to be known.
+        let open = TextRun {
+            target_advance: None,
+            ..line.clone()
+        };
+        assert!(parts(&[line, open]).is_none());
+    }
+
+    #[test]
     fn the_common_font_is_written_once_and_spaces_are_preserved_only_where_they_matter() {
         let run = |text: &str, family: &str, size: f64| TextRun {
             text: text.into(),
@@ -2454,7 +3101,7 @@ mod tests {
 
         assert!(
             svg.contains(
-                " font-family=\"Calibri, &apos;Yu Gothic&apos;, sans-serif\" font-size=\"11\">"
+                " font-family=\"Calibri, Carlito, &apos;Yu Gothic&apos;, sans-serif\" font-size=\"11\">"
             ),
             "{svg}"
         );
@@ -2469,12 +3116,12 @@ mod tests {
         );
         assert!(
             svg.contains(
-                "<tspan xml:space=\"preserve\" font-size=\"14\" fill=\"#000000\">  indented</tspan>"
+                " xml:space=\"preserve\"><tspan font-size=\"14\" fill=\"#000000\">  indented</tspan>"
             ),
             "{svg}"
         );
         assert!(
-            svg.contains("<tspan font-family=\"Georgia\" fill=\"#000000\">Title</tspan>"),
+            svg.contains("<tspan font-family=\"Georgia, Gelasio\" fill=\"#000000\">Title</tspan>"),
             "{svg}"
         );
         assert!(

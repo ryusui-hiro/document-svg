@@ -79,7 +79,7 @@ fn pages_of(name: &str, bytes: &[u8]) -> document_svg::Result<Vec<String>> {
 | `max_xml_events` | `5_000_000` | 每个部件最多的 XML 解析步数。 |
 | `include_metadata` | `true` | 在每个 SVG 中写入来源元数据。 |
 | `precision` | `5` | 坐标的小数位数。 |
-| `outline_embedded_pdf_text` | `false` | 把 PDF 嵌入字体绘制为轮廓。 |
+| `outline_embedded_pdf_text` | `false` | 把 PDF 和 Word 文件的嵌入字体绘制为轮廓。 |
 | `embed_drawio_source` | `false` | 在每个 SVG 中保留 draw.io 源数据。 |
 | `raster_tones` | `8` | 描摹图像时的灰度级数。 |
 | `raster_fidelity` | `RasterFidelity::Standard` | `RasterFidelity::High` 描摹得更贴近。 |

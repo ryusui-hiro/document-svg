@@ -4,9 +4,12 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::element::Element;
-use super::super::font_metrics::{FontMetrics, reach_of, with_fallback};
+use super::super::font_metrics::{FontMetrics, reach_of, stack_of, with_fallback};
 use super::super::gradient::blended_stops;
-use super::super::pptx::{Theme, drawingml_preset_color, preset_dash, transformed_drawingml_color};
+use super::super::pptx::{
+    Theme, drawingml_preset_color, line_cap, preset_dash, shorten_dashes, start_color,
+    transformed_color, transformed_drawingml_color,
+};
 use super::{CHART_COLORS, palette_color};
 use crate::error::Result;
 use crate::ir::{GradientStop, LineCap, LineJoin, LinearGradient, Paint, Stroke, TextRun};
@@ -99,7 +102,7 @@ impl Font {
     pub fn run(&self, text: String) -> TextRun {
         let metrics = self.metrics();
         let target_advance = metrics
-            .is_particular()
+            .gives_width(&text)
             .then(|| metrics.width(&text) * self.size)
             .filter(|width| *width > 0.0);
         TextRun {
@@ -382,11 +385,8 @@ impl ChartLook {
     /// The thin line of the theme around something of `color`.
     pub(super) fn fine_line(&self, color: &str) -> Stroke {
         if self.theme_2007 {
-            let darker = transformed_drawingml_color(color, "shade", 95_000.0);
-            plain_stroke(
-                &transformed_drawingml_color(&darker, "satMod", 105_000.0),
-                0.75,
-            )
+            let fine = [("shade", 95_000.0), ("satMod", 105_000.0)];
+            plain_stroke(&transformed_color(color, &fine), 0.75)
         } else {
             plain_stroke(color, 0.5)
         }
@@ -405,25 +405,22 @@ impl ChartLook {
         };
         Shape {
             fill: Some(Paint::solid(color("lt1", "#FFFFFF"))),
-            line: Some(plain_stroke(
-                &transformed_drawingml_color(&color("dk1", "#000000"), "tint", 75_000.0),
-                0.75,
-            )),
+            line: Some(plain_stroke(&lighter(&color("dk1", "#000000")), 0.75)),
             line_width: None,
         }
     }
 }
 
-struct Reader<'a> {
+pub(super) struct Reader<'a> {
     theme: &'a ChartTheme<'a>,
-    /// `c:clrMapOvr` of the chart.
-    colors: HashMap<String, String>,
-    text: Font,
+    /// `c:clrMapOvr` of the chart, and colours of its own.
+    pub colors: HashMap<String, String>,
+    pub text: Font,
     /// The chart has depth, and is drawn in the full colour of the text.
     depth: bool,
 }
 
-fn flag(element: Option<&Element>) -> Option<bool> {
+pub(super) fn flag(element: Option<&Element>) -> Option<bool> {
     element.map(|element| {
         element
             .attribute("val")
@@ -486,38 +483,11 @@ pub(super) fn read(xml: &[u8], theme: &ChartTheme<'_>, max_events: usize) -> Res
     let empty = Element::default();
     let chart = space.child("chart").unwrap_or(&empty);
     let area = chart.child("plotArea").unwrap_or(&empty);
-    let family = match (theme.latin.trim(), theme.east_asian.trim()) {
-        ("", east_asian) => east_asian.to_owned(),
-        (latin, "") => latin.to_owned(),
-        (latin, east_asian) => stack(latin, east_asian),
-    };
-    let mut reader = Reader {
-        theme,
-        depth: area
-            .children
-            .iter()
-            .any(|child| child.name.ends_with("3DChart")),
-        colors: HashMap::new(),
-        text: Font {
-            family,
-            size: theme.text_size,
-            bold: false,
-            italic: false,
-            fill: Paint::solid("#000000"),
-        },
-    };
-    if let Some(map) = space
-        .child("clrMapOvr")
-        .map(|map| map.child("overrideClrMapping").unwrap_or(map))
-    {
-        for name in ["bg1", "tx1", "bg2", "tx2"] {
-            if let Some(color) = map.attribute(name) {
-                reader.colors.insert(name.into(), color.into());
-            }
-        }
-    }
-    let color = reader.scheme("tx1").unwrap_or_else(|| "#000000".into());
-    reader.text.fill = Paint::solid(color);
+    let mut reader = Reader::of(theme, space);
+    reader.depth = area
+        .children
+        .iter()
+        .any(|child| child.name.ends_with("3DChart"));
     let font = reader.font(space.child("txPr"), &reader.text);
     reader.text = font.clone();
     let style = space
@@ -646,13 +616,6 @@ fn index(parent: &Element, name: &str) -> Option<usize> {
     (0.0..1e6).contains(&value).then_some(value as usize)
 }
 
-fn stack(latin: &str, east_asian: &str) -> String {
-    let latin = latin
-        .trim_end_matches(", sans-serif")
-        .trim_end_matches(", serif");
-    format!("{latin}, {}", with_fallback(east_asian))
-}
-
 /// The place that a `c:layout` gives a part.
 fn place(parent: &Element) -> Option<Place> {
     let layout = parent.child("layout")?.child("manualLayout")?;
@@ -669,9 +632,69 @@ fn place(parent: &Element) -> Option<Place> {
     (place.x.is_some() || place.y.is_some() || place.width.is_some()).then_some(place)
 }
 
+impl<'a> Reader<'a> {
+    /// A reader of the `chartSpace` element `space`.
+    pub fn of(theme: &'a ChartTheme<'a>, space: &Element) -> Self {
+        let family = match (theme.latin.trim(), theme.east_asian.trim()) {
+            ("", east_asian) => east_asian.to_owned(),
+            (latin, "") => latin.to_owned(),
+            (latin, east_asian) => stack_of(latin, east_asian),
+        };
+        let mut reader = Self {
+            theme,
+            depth: false,
+            colors: HashMap::new(),
+            text: Font {
+                family,
+                size: theme.text_size,
+                bold: false,
+                italic: false,
+                fill: Paint::solid("#000000"),
+            },
+        };
+        if let Some(map) = space
+            .child("clrMapOvr")
+            .map(|map| map.child("overrideClrMapping").unwrap_or(map))
+        {
+            for name in ["bg1", "tx1", "bg2", "tx2"] {
+                if let Some(color) = map.attribute(name) {
+                    reader.colors.insert(name.into(), color.into());
+                }
+            }
+        }
+        let color = reader.scheme("tx1").unwrap_or_else(|| "#000000".into());
+        reader.text.fill = Paint::solid(color);
+        reader
+    }
+}
+
+/// The colour of the text a quarter lighter, as the lines of charts have it.
+/// Office has a grey of its own for black.
+fn lighter(text: &str) -> String {
+    if text == "#000000" {
+        "#868686".into()
+    } else {
+        transformed_color(text, &[("tint", 75_000.0)])
+    }
+}
+
+/// Stands for the colour of a series (`phClr`) until it is known.
+pub(super) const SERIES_COLOR: &str = "#SERIES";
+
 impl Reader<'_> {
-    fn scheme(&self, name: &str) -> Option<String> {
+    /// The colour of text with only `share` of it left, as the charts of
+    /// Office lighten it.
+    pub fn faded(&self, share: f64) -> String {
+        let color = self.scheme("tx1").unwrap_or_else(|| "#000000".into());
+        let rest = (1.0 - share) * 100_000.0;
+        transformed_color(&color, &[("lumMod", share * 100_000.0), ("lumOff", rest)])
+    }
+
+    pub fn scheme(&self, name: &str) -> Option<String> {
         let name = self.colors.get(name).map_or(name, String::as_str);
+        if name == SERIES_COLOR {
+            return Some(name.to_owned());
+        }
         let name = match name {
             "tx1" => "dk1",
             "bg1" => "lt1",
@@ -691,7 +714,7 @@ impl Reader<'_> {
     }
 
     /// The colour of a `solidFill` and the like, with its opacity.
-    fn color(&self, parent: &Element) -> Option<(String, f64)> {
+    pub fn color(&self, parent: &Element) -> Option<(String, f64)> {
         let element = parent.children.iter().find(|child| {
             matches!(
                 child.name.as_str(),
@@ -724,6 +747,7 @@ impl Reader<'_> {
             }
         };
         let mut opacity = 1.0;
+        start_color();
         for change in &element.children {
             let Some(amount) = change.number("val") else {
                 continue;
@@ -798,7 +822,7 @@ impl Reader<'_> {
         })))
     }
 
-    fn shape(&self, element: Option<&Element>) -> Shape {
+    pub fn shape(&self, element: Option<&Element>) -> Shape {
         self.shape_with(element, 0.75)
     }
 
@@ -818,7 +842,7 @@ impl Reader<'_> {
     }
 
     /// An `a:ln` that says what its paint is.
-    fn line(&self, line: &Element, width: f64) -> Option<Stroke> {
+    pub fn line(&self, line: &Element, width: f64) -> Option<Stroke> {
         let paint = self.fill(line)?;
         if paint == Paint::None {
             return Some(Stroke::default());
@@ -831,14 +855,10 @@ impl Reader<'_> {
             paint => paint,
         };
         let width = line.number("w").map_or(width, |width| width / EMU);
-        Some(Stroke {
+        let mut stroke = Stroke {
             paint,
             width,
-            line_cap: match line.attribute("cap") {
-                Some("rnd") => LineCap::Round,
-                Some("sq") => LineCap::Square,
-                _ => LineCap::Butt,
-            },
+            line_cap: line.attribute("cap").map_or(LineCap::Butt, line_cap),
             line_join: if line.child("miter").is_some() {
                 LineJoin::Miter
             } else {
@@ -851,10 +871,12 @@ impl Reader<'_> {
                 width,
             ),
             ..Stroke::default()
-        })
+        };
+        shorten_dashes(&mut stroke);
+        Some(stroke)
     }
 
-    fn stroke(&self, shape: Option<&Element>, standard: &Stroke) -> Stroke {
+    pub fn stroke(&self, shape: Option<&Element>, standard: &Stroke) -> Stroke {
         let Some(line) = shape.and_then(|shape| shape.child("ln")) else {
             return standard.clone();
         };
@@ -875,7 +897,7 @@ impl Reader<'_> {
         if self.depth {
             return plain_stroke(&color, 0.75);
         }
-        plain_stroke(&transformed_drawingml_color(&color, "tint", 75_000.0), 0.75)
+        plain_stroke(&lighter(&color), 0.75)
     }
 
     fn typeface(&self, properties: &Element, name: &str) -> Option<String> {
@@ -890,7 +912,7 @@ impl Reader<'_> {
     }
 
     /// The font of an `a:defRPr` or `a:rPr`.
-    fn run_font(&self, properties: Option<&Element>, base: &Font) -> Font {
+    pub fn run_font(&self, properties: Option<&Element>, base: &Font) -> Font {
         let Some(properties) = properties else {
             return base.clone();
         };
@@ -904,13 +926,13 @@ impl Reader<'_> {
             self.typeface(properties, "ea"),
         ) {
             (Some(latin), Some(east_asian)) if !east_asian.is_empty() && latin != east_asian => {
-                stack(&latin, &east_asian)
+                stack_of(&latin, &east_asian)
             }
             (Some(latin), _) => {
                 if self.theme.east_asian.trim().is_empty() || latin == self.theme.east_asian {
                     latin
                 } else {
-                    stack(&latin, self.theme.east_asian)
+                    stack_of(&latin, self.theme.east_asian)
                 }
             }
             (None, _) => base.family.clone(),
@@ -929,7 +951,7 @@ impl Reader<'_> {
     }
 
     /// The font of a `c:txPr`, or of the first paragraph of a `c:rich`.
-    fn font(&self, text: Option<&Element>, base: &Font) -> Font {
+    pub fn font(&self, text: Option<&Element>, base: &Font) -> Font {
         self.run_font(
             text.and_then(|text| text.child("p"))
                 .and_then(|paragraph| paragraph.child("pPr"))
@@ -938,7 +960,7 @@ impl Reader<'_> {
         )
     }
 
-    fn lines(&self, rich: &Element, base: &Font) -> Vec<Vec<(Font, String)>> {
+    pub fn lines(&self, rich: &Element, base: &Font) -> Vec<Vec<(Font, String)>> {
         let mut lines = Vec::new();
         for paragraph in rich.children.iter().filter(|child| child.name == "p") {
             let font = self.run_font(
@@ -1258,7 +1280,8 @@ impl Reader<'_> {
             gap: percent(group, "gapWidth").map(|gap| gap.clamp(0.0, 5.0)),
             overlap: percent(group, "overlap").map(|overlap| overlap.clamp(-1.0, 1.0)),
             labels: group.child("dLbls").map(|labels| self.labels(labels)),
-            markers: flag(group.child("marker")).unwrap_or(false)
+            // Excel marks the points of a line chart that does not say.
+            markers: flag(group.child("marker")).unwrap_or(group.name == "lineChart")
                 || value(group, "radarStyle") == Some("marker"),
             drop_lines: line("dropLines"),
             high_low: line("hiLowLines"),
@@ -1291,7 +1314,8 @@ pub(super) fn style_color(palette: &[String], style: usize, index: usize, count:
         return color;
     }
     #[allow(clippy::cast_precision_loss)]
-    let amount = -70.0 + 140.0 * (cycle + 1) as f64 / (cycles + 1) as f64;
+    // In whole percents.
+    let amount = (-70.0 + 140.0 * (cycle + 1) as f64 / (cycles + 1) as f64).floor();
     let name = if amount < 0.0 { "shade" } else { "tint" };
-    transformed_drawingml_color(&color, name, (100.0 - amount.abs()) * 1000.0)
+    transformed_color(&color, &[(name, (100.0 - amount.abs()) * 1000.0)])
 }

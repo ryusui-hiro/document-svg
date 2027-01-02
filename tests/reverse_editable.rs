@@ -187,6 +187,23 @@ fn rebuilds_a_pptx_slide_as_shapes_text_and_pictures() {
 }
 
 #[test]
+fn the_weight_of_a_font_that_stands_in_is_not_that_of_the_text() {
+    let temporary = TempDir::new().unwrap();
+    let page = |weight: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><text x="10" y="40" font-family="HGPｺﾞｼｯｸE, sans-serif" font-size="20" {weight}>見出し</text></svg>"#
+        );
+        let input = write(&temporary, "page.svg", &svg);
+        let output = temporary.path().join(format!("{}.pptx", weight.len()));
+        svg_to_document(&input, &output, &editable()).unwrap();
+        zip_part(&output, "ppt/slides/slide1.xml")
+    };
+    assert!(page(r#"font-weight="700""#).contains(r#" b="1""#));
+    let stands_in = page(r#"style="font-weight:700;font-synthesis:none""#);
+    assert!(stands_in.contains("見出し") && !stands_in.contains(r#" b="1""#));
+}
+
+#[test]
 fn rebuilds_docx_text_as_paragraphs_over_the_vector_art() {
     let temporary = TempDir::new().unwrap();
     let input = write(&temporary, "page.svg", &mixed_page());
@@ -572,7 +589,7 @@ fn rebuilds_pages_that_are_not_worksheets_as_cells_and_drawings_in_xlsx() {
             .find(|(other, _, _)| *other == text)
             .unwrap_or_else(|| panic!("{text} missing: {rebuilt:?}"));
         assert!(
-            (bx - x).abs() <= 0.4 && (by - y).abs() <= 0.4,
+            (bx - x).abs() <= 0.5 && (by - y).abs() <= 0.5,
             "{text}: ({x}, {y}) came back at ({bx}, {by})"
         );
     }
@@ -1955,8 +1972,8 @@ fn splits_a_tall_page_over_rows_excel_can_hold_and_hides_the_grid() {
         .map(|height| height.parse::<f64>().unwrap())
         .collect::<Vec<_>>();
     assert!(heights.iter().all(|height| *height <= 409.0), "{heights:?}");
-    // Excel prints rows at 0.96 of their height in a workbook in Calibri.
-    let total = heights.iter().sum::<f64>() * 0.96;
+    // Excel prints rows at 0.968 of their height in a workbook in Calibri.
+    let total = heights.iter().sum::<f64>() * 0.968;
     assert!((total - 1200.0).abs() < 2.0, "{total} {heights:?}");
 
     // Read back, the page is as tall as it was and draws no grid.

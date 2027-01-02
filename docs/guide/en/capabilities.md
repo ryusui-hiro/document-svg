@@ -56,7 +56,7 @@ out/
 ```
 
 - **Self-contained SVG.** Images and gradients are inside the file; text names ordinary font families. The SVG has no scripts, event handlers or outside references, so it is safe to show.
-- **Text stays text.** You can search and select it, and a screen reader can read it (PDF text can be outlined instead with `--outline-embedded-pdf-text`).
+- **Text stays text.** You can search and select it, and a screen reader can read it (text in the fonts embedded in a PDF or Word file can be outlined instead with `--outline-embedded-pdf-text`).
 - **An honest report.** `conversion.json` lists, per page, what was approximated or skipped. See [Reading conversion reports](reports.md).
 - **Stable output.** The same input, options and version give the same bytes, so the pages diff well in Git.
 - **Smaller files on request.** `--svgz` writes gzip-compressed pages, and `--no-metadata` drops the provenance block.

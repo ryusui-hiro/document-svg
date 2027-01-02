@@ -8,6 +8,7 @@ use quick_xml::events::Event;
 
 use super::model::{Side, Wrap};
 use super::run::{Fonts, Look, Stands};
+use super::text_effects::is_effect;
 use super::{
     BorderLine, LineSpacing, MAX_TAB_STOPS, TWIPS_PER_POINT, TableBorders, TextFlow, border_line,
     in_paragraph_mark, toggle_value, underline_value,
@@ -76,7 +77,7 @@ pub(super) struct ParagraphStyle {
     /// the `<w:numPr>` give. Those of the list come before them.
     pub(super) below_list: [Option<f64>; 2],
     /// `<w:shd>` of the paragraph: `Some(None)` takes an inherited one off.
-    pub(super) shading: Option<Option<String>>,
+    pub(super) shading: Option<Option<Shading>>,
     /// `<w:pBdr>`.
     pub(super) borders: ParagraphBorders,
     /// `<w:sz>` of the paragraph mark, which an empty line is as tall as.
@@ -103,6 +104,9 @@ pub(super) struct ParagraphStyle {
     /// apart from Latin letters, and from digits.
     pub(super) apart_from_letters: Option<bool>,
     pub(super) apart_from_digits: Option<bool>,
+    /// `<w:overflowPunct>`: whether a full stop or a comma may stand past the
+    /// end of a line.
+    pub(super) overflows: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,8 +140,10 @@ impl ParagraphBorders {
             }
             _ => return,
         };
+        // `nil` takes the space away with the line; `none` leaves it.
         self.space[side] = Some(
             attribute(start, b"space")
+                .filter(|_| attribute(start, b"val").as_deref() != Some("nil"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .filter(|value| value.is_finite())
                 .map_or(0.0, |value| value.clamp(0.0, 31.0)),
@@ -151,6 +157,16 @@ impl ParagraphBorders {
         }
         for (own, other) in self.space.iter_mut().zip(other.space) {
             *own = other.or(*own);
+        }
+    }
+
+    /// What `none` with a space keeps free above (0) or below (2) the text.
+    pub(super) fn unpainted(&self, side: usize) -> f64 {
+        let line = [&self.lines.top, &None, &self.lines.bottom][side];
+        if matches!(line, Some(None)) {
+            self.space[side].unwrap_or(0.0)
+        } else {
+            0.0
         }
     }
 
@@ -229,7 +245,7 @@ impl Frame {
                 _ => Some((twips("h"), false)),
             },
             horizontal: value("hAnchor").unwrap_or("text").into(),
-            vertical: value("vAnchor").unwrap_or("text").into(),
+            vertical: value("vAnchor").unwrap_or("margin").into(),
             horizontal_align: value("xAlign").map(str::to_owned),
             vertical_align: value("yAlign")
                 .filter(|value| *value != "inline")
@@ -253,7 +269,12 @@ impl Frame {
             && value("wrap").is_none()
             && matches!(frame.horizontal_align.as_deref(), None | Some("left"))
             && frame.vertical_align.is_none();
-        (!names_nothing).then_some(frame)
+        // How Word writes that a paragraph is not in the frame of its style.
+        let cancels = value("w") == Some("0")
+            && value("hRule") == Some("auto")
+            && value("wrap") == Some("auto")
+            && (value("yAlign") == Some("inline") || frame.y == 0.0);
+        (!names_nothing && !cancels).then_some(frame)
     }
 }
 
@@ -265,6 +286,14 @@ pub(super) struct TabStop {
     pub(super) position: f64,
     pub(super) kind: TabKind,
     pub(super) leader: TabLeader,
+}
+
+/// The tab stop that a hanging indent gives the first line.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HangingStop {
+    pub(super) position: f64,
+    /// The default stops before it hold too.
+    pub(super) after_steps: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,6 +343,17 @@ impl ParagraphStyle {
         self.bidi == Some(true)
     }
 
+    /// The properties that two kinds of style switch off together.
+    fn toggles(&mut self) -> [&mut Option<bool>; 5] {
+        [
+            &mut self.bold,
+            &mut self.italic,
+            &mut self.strike,
+            &mut self.hidden,
+            &mut self.caps,
+        ]
+    }
+
     pub(super) fn merge(&mut self, other: &Self) {
         macro_rules! inherit {
             ($field:ident) => {
@@ -358,6 +398,7 @@ impl ParagraphStyle {
         inherit!(contextual_spacing);
         inherit!(stands);
         inherit!(apart_from_letters);
+        inherit!(overflows);
         inherit!(apart_from_digits);
         self.borders.merge(&other.borders);
         // An indent in characters and one in points replace each other.
@@ -415,18 +456,29 @@ impl ParagraphStyle {
         matches!(self.shading, Some(Some(_))) || self.borders.sides().iter().any(Option::is_some)
     }
 
+    /// Whether its borders take room, drawn or not.
+    pub(super) fn bordered(&self) -> bool {
+        self.decorated() || self.borders.unpainted(0) > 0.0 || self.borders.unpainted(2) > 0.0
+    }
+
     /// How far the shading and borders reach left and right of the page's
     /// or cell's text area: from the leftmost line to the right indent.
     pub(super) fn decorated_indents(&self) -> (f64, f64) {
-        (
-            self.left_indent.unwrap_or(0.0) + self.first_line_indent.unwrap_or(0.0).min(0.0),
-            self.right_indent.unwrap_or(0.0),
-        )
+        let start =
+            self.left_indent.unwrap_or(0.0) + self.first_line_indent.unwrap_or(0.0).min(0.0);
+        let end = self.right_indent.unwrap_or(0.0);
+        if self.right_to_left() {
+            (end, start)
+        } else {
+            (start, end)
+        }
     }
 
+    /// Whether one box stands around both. Their shading and the line between
+    /// them may differ.
     pub(super) fn same_decoration(&self, other: &Self) -> bool {
-        self.shading == other.shading
-            && self.borders == other.borders
+        self.borders.lines == other.borders.lines
+            && self.borders.space[..4] == other.borders.space[..4]
             && self.frame == other.frame
             && {
                 let (one, two) = (self.decorated_indents(), other.decorated_indents());
@@ -473,25 +525,85 @@ fn toggle_attribute(value: Option<&str>) -> bool {
     matches!(value, Some("1" | "true" | "on"))
 }
 
-/// The colour of a `<w:shd>`: its fill, with the pattern's colour mixed in
-/// by the share of the area a `pctNN` pattern covers. `None` for a clear one.
-pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<String> {
+/// What a `<w:shd>` puts behind a text.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Shading {
+    /// Its fill, with the pattern's colour mixed in by the share of the area
+    /// that the pattern covers.
+    pub(super) color: String,
+    pub(super) hatch: Option<Hatch>,
+}
+
+/// Stripes: eight rows of eight dots, the first dot in the highest bit.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Hatch {
+    pub(super) rows: u64,
+    pub(super) front: String,
+    pub(super) back: Option<String>,
+}
+
+/// The stripes of a `<w:shd>`. The thin ones cover two dots of eight and the
+/// others four.
+fn hatch(pattern: &str) -> Option<u64> {
+    const ROW: u64 = 0x0101_0101_0101_0101;
+    /// Turns a row of dots by one dot for each row below.
+    fn slant(row: u8, rising: bool) -> u64 {
+        u64::from_be_bytes(std::array::from_fn(|index| {
+            let by = u32::try_from(index).unwrap_or_default();
+            if rising {
+                row.rotate_left(by)
+            } else {
+                row.rotate_right(by)
+            }
+        }))
+    }
+    let (kind, thin) = match pattern.strip_prefix("thin") {
+        Some(kind) => (kind, true),
+        None => (pattern, false),
+    };
+    let dots: u8 = if thin { 0b11 } else { 0b1111 };
+    let level = if thin {
+        0xffff_0000_0000_0000
+    } else {
+        0xffff_ffff_0000_0000
+    };
+    let upright = ROW * u64::from(dots);
+    let [rising, falling] = [slant(dots, true), slant(dots.reverse_bits(), false)];
+    Some(match kind.to_ascii_lowercase().as_str() {
+        "horzstripe" => level,
+        "vertstripe" => upright,
+        "diagstripe" => rising,
+        "reversediagstripe" => falling,
+        "horzcross" => level | upright,
+        "diagcross" => rising | falling,
+        _ => return None,
+    })
+}
+
+/// What a `<w:shd>` says, or `None` for a clear one.
+pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<Shading> {
     let color = |key: &[u8]| {
         attribute(start, key)
             .filter(|value| value != "auto")
             .and_then(|value| crate::svg::color::parse_rrggbb(value.trim()))
     };
-    let share = match attribute(start, b"val").as_deref() {
-        Some("solid") => 1.0,
-        Some(value) => value
+    let hex = |[red, green, blue]: [u8; 3]| format!("#{red:02X}{green:02X}{blue:02X}");
+    let pattern = attribute(start, b"val").unwrap_or_default();
+    let rows = hatch(&pattern);
+    let share = match rows {
+        Some(rows) => f64::from(rows.count_ones()) / 64.0,
+        None if pattern == "solid" => 1.0,
+        None => pattern
             .strip_prefix("pct")
             .and_then(|percent| percent.parse::<f64>().ok())
             .map_or(0.0, |percent| (percent / 100.0).clamp(0.0, 1.0)),
-        None => 0.0,
     };
     let fill = color(b"fill");
     if share == 0.0 {
-        return fill.map(|[red, green, blue]| format!("#{red:02X}{green:02X}{blue:02X}"));
+        return fill.map(|fill| Shading {
+            color: hex(fill),
+            hatch: None,
+        });
     }
     let front = color(b"color").unwrap_or([0, 0, 0]);
     let back = fill.unwrap_or([255, 255, 255]);
@@ -499,7 +611,14 @@ pub(super) fn shading_fill(start: &quick_xml::events::BytesStart<'_>) -> Option<
         (f64::from(back[index]) + (f64::from(front[index]) - f64::from(back[index])) * share)
             .round() as u8
     };
-    Some(format!("#{:02X}{:02X}{:02X}", mix(0), mix(1), mix(2)))
+    Some(Shading {
+        color: hex([mix(0), mix(1), mix(2)]),
+        hatch: rows.map(|rows| Hatch {
+            rows,
+            front: hex(front),
+            back: fill.map(hex),
+        }),
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -542,7 +661,7 @@ pub(super) struct TableStyle {
 pub(super) struct TablePart {
     pub(super) text: ParagraphStyle,
     /// `<w:shd>` of the cells: `Some(None)` for none.
-    pub(super) fill: Option<Option<String>>,
+    pub(super) fill: Option<Option<Shading>>,
     pub(super) borders: TableBorders,
 }
 
@@ -596,6 +715,17 @@ impl TableStyle {
             (Some("tblPr"), "jc") => self.centered = table_alignment(start),
             _ => self.whole.apply(start, name, stack),
         }
+    }
+
+    /// The lines of all cells and of those that `kinds` name, in that order.
+    pub(super) fn borders_of<'a>(
+        &'a self,
+        kinds: &'a [&str],
+    ) -> impl Iterator<Item = (&'a str, &'a TableBorders)> {
+        let parts = kinds
+            .iter()
+            .filter_map(|kind| Some((*kind, &self.parts.get(*kind)?.borders)));
+        std::iter::once(("", &self.whole.borders)).chain(parts)
     }
 
     /// The look of the cells that `kinds` name, the first ones weakest.
@@ -662,6 +792,11 @@ impl Default for Styles {
                 font_size: Some(12.0),
                 space_after: Some(8.0),
                 line_spacing: Some(LineSpacing::Multiple(1.0)),
+                look: Look {
+                    kerning: Some(1.0),
+                    complex_size: Some(12.0),
+                    ..Look::default()
+                },
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
@@ -733,6 +868,7 @@ impl Styles {
                             // A file that names its defaults starts from Word's
                             // own: 10 points and no space after a paragraph.
                             styles.default.fonts = Fonts::default();
+                            styles.default.look = Look::default();
                             styles.default.font_size = Some(10.0);
                             styles.default.space_after = Some(0.0);
                         }
@@ -859,7 +995,11 @@ impl Styles {
             };
             current = parent;
         }
+        let mut own = ParagraphStyle::default();
         for style in chain.into_iter().rev() {
+            if table.is_some() {
+                own.merge(style);
+            }
             if style.numbering_level.is_some()
                 || style.numbering_id.as_ref().is_some_and(|id| id != "0")
             {
@@ -868,7 +1008,26 @@ impl Styles {
                     *kept = indent.take().or(*kept);
                 }
             }
+            // Taken off the list of the style below it, a style loses the
+            // indents too.
+            let listed = |id: &String| id != "0";
+            if style.numbering_id.as_deref() == Some("0")
+                && result.numbering_id.as_ref().is_some_and(listed)
+            {
+                result.below_list = [None, None];
+                result.left_indent = None;
+                result.first_line_indent = None;
+            }
             result.merge(style);
+        }
+        if let Some(table) = table {
+            // What the table's style and the paragraph's both switch on is off.
+            for (at, toggle) in result.toggles().into_iter().enumerate() {
+                let on = |style: &ParagraphStyle| *style.clone().toggles()[at] == Some(true);
+                if on(table) && on(&own) && !on(&self.default) {
+                    *toggle = Some(false);
+                }
+            }
         }
         result
     }
@@ -923,6 +1082,18 @@ pub(super) struct Numbering {
     /// `<w:pStyle>` of a level: the level a style's `<w:numPr>` stands for
     /// when it names none.
     style_levels: HashMap<(String, String), usize>,
+    /// `<w:numPicBullet>`, by its number.
+    pub(super) pictures: HashMap<String, PictureBullet>,
+}
+
+/// A picture that stands before the paragraphs of a list.
+#[derive(Clone, Debug, Default)]
+pub(super) struct PictureBullet {
+    pub(super) relationship: String,
+    /// Its width over its height.
+    pub(super) ratio: f64,
+    /// Once it is read.
+    pub(super) href: String,
 }
 
 /// Where each list stands while a document is laid out.
@@ -957,6 +1128,11 @@ pub(super) struct NumberLevel {
     /// `<w:lvlJc>`: how much of the number stands left of the indent, from 0
     /// to 1.
     pub(super) back: f64,
+    /// `<w:lvlPicBulletId>`.
+    picture: Option<String>,
+    /// `<w:lvlRestart>`: a number counts anew after one of this many levels
+    /// from the first. Without it, it does after one of any level before it.
+    restart: Option<usize>,
 }
 
 impl Default for NumberLevel {
@@ -972,11 +1148,53 @@ impl Default for NumberLevel {
             text_style: ParagraphStyle::default(),
             suffix: "\t",
             back: 0.0,
+            picture: None,
+            restart: None,
+        }
+    }
+}
+
+impl PictureBullet {
+    fn read(&mut self, start: &quick_xml::events::BytesStart<'_>) {
+        let id = match local_name(start.name().as_ref()) {
+            b"imagedata" => attribute(start, b"id"),
+            b"blip" => attribute(start, b"embed"),
+            b"shape" => {
+                let style = attribute(start, b"style").unwrap_or_default();
+                let length = |name: &str| {
+                    style.split(';').find_map(|part| {
+                        let (key, value) = part.split_once(':')?;
+                        let value = value.trim().strip_suffix("pt")?;
+                        (key.trim() == name).then(|| value.parse::<f64>().ok())?
+                    })
+                };
+                if let (Some(width), Some(height)) = (length("width"), length("height"))
+                    && width > 0.0
+                    && height > 0.0
+                {
+                    self.ratio = (width / height).clamp(0.05, 20.0);
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(id) = id
+            && self.relationship.is_empty()
+        {
+            self.relationship = id;
         }
     }
 }
 
 impl Numbering {
+    /// The picture that stands before a paragraph at this level.
+    pub(super) fn picture(&self, number_id: &str, level: usize) -> Option<&PictureBullet> {
+        let id = self.level(number_id, level)?.picture.as_ref()?;
+        self.pictures
+            .get(id)
+            .filter(|picture| !picture.href.is_empty())
+    }
+
     pub(super) fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut reader = Reader::from_reader(xml);
         reader.config_mut().trim_text(true);
@@ -991,6 +1209,7 @@ impl Numbering {
         let mut linked = HashMap::<String, String>::new();
         let mut styled = HashMap::<String, String>::new();
         let mut in_run_properties = false;
+        let mut picture = None::<(String, PictureBullet)>;
         let mut events = 0usize;
         loop {
             events += 1;
@@ -1011,8 +1230,20 @@ impl Numbering {
                             &mut level.text_style,
                         );
                     }
+                    if let Some((_, picture)) = picture.as_mut() {
+                        picture.read(&start);
+                    }
                     match local_name(start.name().as_ref()) {
                         b"rPr" => in_run_properties = true,
+                        b"numPicBullet" => {
+                            picture = attribute(&start, b"numPicBulletId")
+                                .map(|id| (id, PictureBullet::default()));
+                        }
+                        b"lvlPicBulletId" => {
+                            if let Some((_, level)) = level.as_mut() {
+                                level.picture = attribute(&start, b"val");
+                            }
+                        }
                         b"abstractNum" => abstract_id = attribute(&start, b"abstractNumId"),
                         b"lvl" => {
                             level = Some((
@@ -1023,7 +1254,7 @@ impl Numbering {
                         b"start" => {
                             if let Some((_, level)) = level.as_mut() {
                                 level.start =
-                                    parse_i64(attribute(&start, b"val"), 1).max(1) as usize;
+                                    parse_i64(attribute(&start, b"val"), 1).max(0) as usize;
                             }
                         }
                         b"numFmt" => {
@@ -1049,8 +1280,17 @@ impl Numbering {
                         }
                         b"rFonts" => {
                             if let Some((_, level)) = level.as_mut() {
-                                level.font = attribute(&start, b"ascii")
-                                    .or_else(|| attribute(&start, b"hAnsi"));
+                                let fonts = [b"ascii".as_slice(), b"hAnsi".as_slice()]
+                                    .map(|name| attribute(&start, name));
+                                let [ascii, beyond] = fonts;
+                                // A bullet like “·” is no letter of ASCII.
+                                let is_beyond =
+                                    |character| ('\u{a1}'..='\u{ff}').contains(&character);
+                                level.font = if level.text.chars().any(is_beyond) {
+                                    beyond.or(ascii)
+                                } else {
+                                    ascii.or(beyond)
+                                };
                             }
                         }
                         b"lvlJc" => {
@@ -1060,6 +1300,12 @@ impl Numbering {
                                     Some("right" | "end") => 1.0,
                                     _ => 0.0,
                                 };
+                            }
+                        }
+                        b"lvlRestart" => {
+                            if let Some((_, level)) = level.as_mut() {
+                                level.restart =
+                                    attribute(&start, b"val").and_then(|value| value.parse().ok());
                             }
                         }
                         b"suff" => {
@@ -1119,6 +1365,7 @@ impl Numbering {
                 }
                 Event::End(end) => match local_name(end.name().as_ref()) {
                     b"rPr" => in_run_properties = false,
+                    b"numPicBullet" => result.pictures.extend(picture.take()),
                     b"lvl" => {
                         if let Some((index, level)) = level.take() {
                             if let Some(id) = &abstract_id {
@@ -1195,14 +1442,19 @@ impl Numbering {
         {
             counters
                 .values
-                .insert((list.clone(), level), start.saturating_sub(1));
+                .insert((list.clone(), level), start.wrapping_sub(1));
         }
         let counters = &mut counters.values;
-        counters.retain(|(id, item_level), _| id != list || *item_level <= level);
+        counters.retain(|(id, item_level), _| {
+            let restart = self
+                .level(number_id, *item_level)
+                .and_then(|item| item.restart);
+            id != list || *item_level <= level || restart.is_some_and(|levels| level >= levels)
+        });
         let counter = counters
             .entry((list.clone(), level))
-            .or_insert(specification.start.saturating_sub(1));
-        *counter += 1;
+            .or_insert(specification.start.wrapping_sub(1));
+        *counter = counter.wrapping_add(1);
         if specification.format == "bullet" {
             return Some(symbol_font_bullet(
                 specification.font.as_deref(),
@@ -1435,7 +1687,10 @@ fn apply_text_property(
         "sz" => style.font_size = Some(half_points(start)),
         "b" => style.bold = Some(toggle_value(start)),
         "i" => style.italic = Some(toggle_value(start)),
-        "u" => style.underline = Some(underline_value(start)),
+        "u" => {
+            style.underline = underline_value(start).or(style.underline);
+            style.look.apply(start, name);
+        }
         "strike" | "dstrike" => style.strike = Some(toggle_value(start)),
         "vanish" => style.hidden = Some(toggle_value(start)),
         "caps" => style.caps = Some(toggle_value(start)),
@@ -1459,6 +1714,13 @@ pub(super) fn apply_style_property(
 ) {
     if stack.last().is_some_and(|item| item == "rPr") {
         apply_text_property(start, name, stack, style);
+        return;
+    }
+    // What is inside of `<w14:textOutline>` and the others.
+    if stack.iter().any(|item| item == "rPr") && is_effect(start) {
+        if !in_paragraph_mark(stack) {
+            style.look.effects.apply(start, name);
+        }
         return;
     }
     match name {
@@ -1603,21 +1865,25 @@ pub(super) fn apply_style_property(
                 _ => Stands::Baseline,
             });
         }
+        "overflowPunct" => style.overflows = Some(toggle_value(start)),
         "autoSpaceDE" => style.apart_from_letters = Some(toggle_value(start)),
         "autoSpaceDN" => style.apart_from_digits = Some(toggle_value(start)),
         "snapToGrid" if stack.last().is_some_and(|item| item == "pPr") => {
             style.snap_to_grid = Some(toggle_value(start));
         }
         "ind" => {
-            style.left_indent = attribute(start, b"left")
+            // Word writes 22 inches where the indent hangs on the characters.
+            const UNKNOWN: f64 = 31_680.0 / TWIPS_PER_POINT;
+            let left = attribute(start, b"left")
                 .or_else(|| attribute(start, b"start"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value / TWIPS_PER_POINT);
+            style.left_indent = left.filter(|value| *value < UNKNOWN);
             style.right_indent = attribute(start, b"right")
                 .or_else(|| attribute(start, b"end"))
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value / TWIPS_PER_POINT);
-            style.first_line_indent = first_line_twips(start);
+            style.first_line_indent = first_line_twips(start).filter(|value| value.abs() < UNKNOWN);
             // Word writes an indent in characters beside the twips it came
             // to, and goes by the characters. They are in hundredths, and 0
             // stands for "not in characters".
@@ -1632,6 +1898,14 @@ pub(super) fn apply_style_property(
             style.first_line_chars = characters(b"hangingChars")
                 .map(|value| -value)
                 .or_else(|| characters(b"firstLineChars"));
+            if left.is_some()
+                && style.left_indent.is_none()
+                && style.left_chars.is_none()
+                && style.first_line_chars.is_some_and(|value| value < 0.0)
+            {
+                // The first line starts at the margin then.
+                style.left_chars = Some(0.0);
+            }
         }
         _ => {}
     }

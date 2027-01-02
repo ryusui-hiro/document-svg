@@ -1,6 +1,8 @@
 //! VML, the drawings of Word 2007 and before (`w:pict`, `w:object`), put
 //! into the DrawingML that Word writes for the same shape today.
 
+mod outline;
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -8,6 +10,7 @@ use super::EMU_PER_POINT;
 use super::model::{Anchor, Position, Rule, Side, Wrap};
 use crate::ir::TextAnchor;
 use crate::ooxml::element::Element;
+use crate::ooxml::vml::{PictureLook, color_value, fraction, is_true};
 
 /// The preset shape of each `_x0000_tNNN` shape type.
 const PRESETS: &[(usize, &str)] = &[
@@ -264,25 +267,16 @@ impl ShapeTypes {
                 .or_else(|| image.attribute("relid"))
                 .or_else(|| image.attribute("id"))
         {
-            let crop = |side: &str| {
-                image
-                    .attribute(side)
-                    .and_then(fraction)
-                    .map_or(0.0, |share| share * 100_000.0)
-            };
+            let look = PictureLook::read(|name| image.attribute(name).map(str::to_owned));
             let border = if shape.attribute("stroked").is_some_and(is_true) {
-                self.outline(shape, setting("strokecolor"), setting("strokeweight"))
+                self.outline(shape, kind, setting("strokecolor"), setting("strokeweight"))
             } else {
                 String::new()
             };
             let _ = write!(
                 xml,
-                r#"<p:pic><p:nvPicPr><p:cNvPr id="1" name="{name}"/></p:nvPicPr><p:blipFill><a:blip r:embed="{}"/><a:srcRect l="{:.0}" t="{:.0}" r="{:.0}" b="{:.0}"/></p:blipFill><p:spPr>{transform}<a:prstGeom prst="rect"/>{border}</p:spPr></p:pic>"#,
-                escape(id),
-                crop("cropleft"),
-                crop("croptop"),
-                crop("cropright"),
-                crop("cropbottom"),
+                r#"<p:pic><p:nvPicPr><p:cNvPr id="1" name="{name}"/></p:nvPicPr><p:blipFill>{}</p:blipFill><p:spPr>{transform}<a:prstGeom prst="rect"/>{border}</p:spPr></p:pic>"#,
+                look.fill(id),
             );
             return;
         }
@@ -308,7 +302,7 @@ impl ShapeTypes {
                 .is_none_or(is_true)
             && !shape.has("textpath");
         let outline = if stroked {
-            self.outline(shape, setting("strokecolor"), setting("strokeweight"))
+            self.outline(shape, kind, setting("strokecolor"), setting("strokeweight"))
         } else {
             "<a:ln><a:noFill/></a:ln>".into()
         };
@@ -317,7 +311,24 @@ impl ShapeTypes {
             r#"<p:sp><p:nvSpPr><p:cNvPr id="1" name="{name}"/></p:nvSpPr><p:spPr>{transform}{geometry}{fill}{outline}{}</p:spPr>"#,
             shadow(shape)
         );
-        write_text(shape, &style, place, unit, xml);
+        // The place of the text in the shape.
+        let margins = kind
+            .filter(|_| unit > 1.0 && geometry.starts_with("<a:custGeom>"))
+            .and_then(|kind| {
+                let size = shape
+                    .attribute("coordsize")
+                    .or_else(|| kind.attribute("coordsize"));
+                outline::text_margins(shape, kind, pair(size)?)
+            })
+            .map_or([0.0; 4], |[left, top, right, bottom]| {
+                [
+                    left * place.width,
+                    top * place.height,
+                    right * place.width,
+                    bottom * place.height,
+                ]
+            });
+        write_text(shape, &style, place, (unit, margins), xml);
         xml.push_str("</p:sp>");
     }
 
@@ -371,6 +382,26 @@ impl ShapeTypes {
             }
             _ => {}
         }
+        // What a file draws itself, or by the formulas of its type.
+        let own = shape.attribute("path");
+        let plain =
+            number.is_some_and(|number| matches!(number, 1 | 20 | 32..=40 | 75 | 136..=175 | 202));
+        let typed = kind.and_then(|kind| kind.attribute("path"));
+        if let Some(path) = own.or(typed.filter(|_| !plain)) {
+            let given = |name: &str| {
+                pair(
+                    shape
+                        .attribute(name)
+                        .or_else(|| kind.and_then(|kind| kind.attribute(name))),
+                )
+            };
+            let size = given("coordsize").unwrap_or((1_000.0, 1_000.0));
+            let origin = given("coordorigin").unwrap_or((0.0, 0.0));
+            let values = outline::Values::of(shape, kind, size);
+            if let Some(paths) = outline::geometry(path, &values, origin, size) {
+                return format!("<a:custGeom><a:pathLst>{paths}</a:pathLst></a:custGeom>");
+            }
+        }
         if let Some(name) = number.and_then(|number| {
             PRESETS
                 .iter()
@@ -390,26 +421,25 @@ impl ShapeTypes {
                     guide("adj1", 1.0 - 2.0 * side.unwrap_or(5_400.0) / 21_600.0)
                         + &guide("adj2", (1.0 - head / 21_600.0) * place.width / short)
                 }
+                (Some(85..=88), first, _) => {
+                    let short = place.width.min(place.height).max(0.01);
+                    let round = first.unwrap_or(1_800.0) / 21_600.0 * place.height / short;
+                    guide(if number < Some(87) { "adj" } else { "adj1" }, round)
+                }
                 _ => String::new(),
             };
             return preset(name, guides);
         }
-        let path = shape
-            .attribute("path")
-            .or_else(|| kind.and_then(|kind| kind.attribute("path")));
-        let size = pair(
-            shape
-                .attribute("coordsize")
-                .or_else(|| kind.and_then(|kind| kind.attribute("coordsize"))),
-        )
-        .unwrap_or((1_000.0, 1_000.0));
-        let origin = pair(shape.attribute("coordorigin")).unwrap_or((0.0, 0.0));
-        path.filter(|path| !path.contains('@'))
-            .and_then(|path| custom_path(path, origin, size))
-            .unwrap_or_else(|| preset("rect", String::new()))
+        preset("rect", String::new())
     }
 
-    fn outline(&self, shape: &Element, color: Option<&str>, weight: Option<&str>) -> String {
+    fn outline(
+        &self,
+        shape: &Element,
+        kind: Option<&Element>,
+        color: Option<&str>,
+        weight: Option<&str>,
+    ) -> String {
         let stroke = shape.child("stroke");
         let width = stroke
             .and_then(|stroke| stroke.attribute("weight"))
@@ -436,6 +466,35 @@ impl ShapeTypes {
             "shortdashdotdot" => "sysDashDotDot",
             _ => "solid",
         };
+        let compound = match stroke
+            .and_then(|stroke| stroke.attribute("linestyle"))
+            .unwrap_or_default()
+        {
+            "thinThin" => "dbl",
+            "thinThick" => "thinThick",
+            "thickThin" => "thickThin",
+            "thickBetweenThin" => "tri",
+            _ => "sng",
+        };
+        // The corners of a rectangle stay sharp, those of most shapes are as
+        // their type says.
+        let join = match stroke
+            .and_then(|stroke| stroke.attribute("joinstyle"))
+            .or_else(|| kind?.child("stroke")?.attribute("joinstyle"))
+        {
+            Some("miter") => r#"<a:miter lim="800000"/>"#,
+            Some("bevel") => "<a:bevel/>",
+            None if shape.name == "rect" => r#"<a:miter lim="800000"/>"#,
+            _ => "<a:round/>",
+        };
+        let cap = match stroke
+            .and_then(|stroke| stroke.attribute("endcap"))
+            .unwrap_or_default()
+        {
+            "round" => "rnd",
+            "square" => "sq",
+            _ => "flat",
+        };
         let end = |name: &str, element: &str| {
             let kind = match stroke.and_then(|stroke| stroke.attribute(name))? {
                 "block" => "triangle",
@@ -448,7 +507,7 @@ impl ShapeTypes {
             Some(format!(r#"<a:{element} type="{kind}"/>"#))
         };
         format!(
-            r#"<a:ln w="{:.0}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:prstDash val="{dash}"/>{}{}</a:ln>"#,
+            r#"<a:ln w="{:.0}" cap="{cap}" cmpd="{compound}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:prstDash val="{dash}"/>{join}{}{}</a:ln>"#,
             width * EMU_PER_POINT,
             end("startarrow", "headEnd").unwrap_or_default(),
             end("endarrow", "tailEnd").unwrap_or_default(),
@@ -482,7 +541,7 @@ fn rule(shape: &Element, place: &Place) -> Option<Rule> {
         color: shape
             .attribute("fillcolor")
             .and_then(color_value)
-            .unwrap_or_else(|| "#A0A0A0".into()),
+            .map_or_else(|| "#A0A0A0".into(), |color| format!("#{color}")),
         shaded: !own("hrnoshade").is_some_and(is_true),
     })
 }
@@ -492,10 +551,6 @@ fn is_shape(element: &Element) -> bool {
         element.name.as_str(),
         "shape" | "rect" | "roundrect" | "oval" | "line" | "polyline" | "group" | "arc" | "image"
     )
-}
-
-fn is_true(value: &str) -> bool {
-    !matches!(value, "f" | "false" | "0" | "no")
 }
 
 /// The declarations of a `style` attribute.
@@ -650,59 +705,6 @@ fn pair(value: Option<&str>) -> Option<(f64, f64)> {
     Some((number(x)?, number(y)?))
 }
 
-/// `.2`, `20%` or `13107f`, 65,536ths.
-fn fraction(value: &str) -> Option<f64> {
-    let value = value.trim();
-    let share = if let Some(value) = value.strip_suffix('f') {
-        value.parse::<f64>().ok()? / 65_536.0
-    } else if let Some(value) = value.strip_suffix('%') {
-        value.parse::<f64>().ok()? / 100.0
-    } else {
-        value.parse::<f64>().ok()?
-    };
-    share.is_finite().then(|| share.clamp(-1.0, 1.0))
-}
-
-/// `#rrggbb`, `#rgb` or a name, with Word's palette index after it.
-fn color_value(value: &str) -> Option<String> {
-    let value = value.split_whitespace().next()?;
-    if let Some(hex) = value.strip_prefix('#') {
-        return match hex.len() {
-            6 if hex.is_ascii() => Some(hex.to_ascii_uppercase()),
-            3 if hex.is_ascii() => Some(
-                hex.chars()
-                    .flat_map(|digit| [digit, digit])
-                    .collect::<String>()
-                    .to_ascii_uppercase(),
-            ),
-            _ => None,
-        };
-    }
-    Some(
-        match value.to_ascii_lowercase().as_str() {
-            "black" | "windowtext" => "000000",
-            "white" | "window" => "FFFFFF",
-            "red" => "FF0000",
-            "lime" => "00FF00",
-            "green" => "008000",
-            "blue" => "0000FF",
-            "navy" => "000080",
-            "yellow" => "FFFF00",
-            "olive" => "808000",
-            "aqua" | "cyan" => "00FFFF",
-            "teal" => "008080",
-            "fuchsia" | "magenta" => "FF00FF",
-            "purple" => "800080",
-            "maroon" => "800000",
-            "silver" => "C0C0C0",
-            "gray" | "grey" => "808080",
-            "orange" => "FFA500",
-            _ => return None,
-        }
-        .into(),
-    )
-}
-
 fn fill(shape: &Element, color: Option<&str>) -> String {
     let element = shape.child("fill");
     let alpha = element
@@ -733,6 +735,28 @@ fn fill(shape: &Element, color: Option<&str>) -> String {
             paint(&second),
         );
     }
+    if let Some(fill) = element
+        && let Some(kind @ ("frame" | "tile")) = fill.attribute("type")
+        && let Some(id) = fill
+            .attribute("r:id")
+            .or_else(|| fill.attribute("relid"))
+            .or_else(|| fill.attribute("id"))
+    {
+        let id = escape(id);
+        let seen = element
+            .and_then(|fill| fill.attribute("opacity"))
+            .and_then(fraction)
+            .filter(|opacity| *opacity < 1.0)
+            .map_or_else(String::new, |opacity| {
+                format!(r#"<a:alphaModFix amt="{:.0}"/>"#, opacity * 100_000.0)
+            });
+        let way = if kind == "tile" {
+            "<a:tile/>"
+        } else {
+            "<a:stretch><a:fillRect/></a:stretch>"
+        };
+        return format!(r#"<a:blipFill><a:blip r:embed="{id}">{seen}</a:blip>{way}</a:blipFill>"#);
+    }
     format!("<a:solidFill>{}</a:solidFill>", paint(&color))
 }
 
@@ -760,7 +784,13 @@ fn shadow(shape: &Element) -> String {
 }
 
 /// The place of the shape's text box, or the words of a WordArt.
-fn write_text(shape: &Element, style: &Style<'_>, place: &Place, unit: f64, xml: &mut String) {
+fn write_text(
+    shape: &Element,
+    style: &Style<'_>,
+    place: &Place,
+    (unit, margins): (f64, [f64; 4]),
+    xml: &mut String,
+) {
     if let Some(words) = shape
         .find("textpath")
         .and_then(|path| Some((path, path.attribute("string")?)))
@@ -818,6 +848,9 @@ fn write_text(shape: &Element, style: &Style<'_>, place: &Place, unit: f64, xml:
                 *inset = value.max(0.0);
             }
         }
+    }
+    for (inset, margin) in insets.iter_mut().zip(margins) {
+        *inset += margin;
     }
     let anchor = match style.get("v-text-anchor").unwrap_or_default() {
         anchor if anchor.starts_with("middle") => "ctr",
@@ -883,7 +916,14 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
         .get("z-index")
         .and_then(|value| value.parse::<f64>().ok())
         .unwrap_or(0.0) as i64;
+    let wraps = matches!(
+        wrap.and_then(|wrap| wrap.attribute("type")),
+        Some("square" | "tight" | "through" | "topAndBottom")
+    );
     Anchor {
+        outline: Vec::new(),
+        after: (0, 0),
+        on_its_side: false,
         horizontal: Position {
             relative: relative("horizontal", "anchorx", "column"),
             offset: place.x,
@@ -896,8 +936,14 @@ fn anchor(shape: &Element, style: &Style<'_>, place: &Place) -> Anchor {
             align: align("vertical"),
             share: None,
         },
-        behind: level < 0,
-        level,
+        // What the text goes round is never behind it.
+        behind: level < 0 && !wraps,
+        // Where DrawingML says that it is, this counts from the other end.
+        level: if level < 0 && wraps {
+            level + 503_316_480
+        } else {
+            level
+        },
         wrap: match wrap.and_then(|wrap| wrap.attribute("type")) {
             Some("square" | "tight" | "through") => Wrap::Square(Side::Both),
             Some("topAndBottom") => Wrap::TopAndBottom,
@@ -940,155 +986,6 @@ fn polyline(points: &str, place: &Place) -> String {
         (place.width * 100.0).max(1.0),
         (place.height * 100.0).max(1.0)
     )
-}
-
-/// The outline of a drawn shape: `m`, `l`, `c` and their relative kinds,
-/// quarter ellipses, `x` and `e`. Other commands end the outline.
-fn custom_path(path: &str, origin: (f64, f64), size: (f64, f64)) -> Option<String> {
-    let mut steps = String::new();
-    let mut current = (0.0, 0.0);
-    let point =
-        |(x, y): (f64, f64)| format!(r#"<a:pt x="{:.0}" y="{:.0}"/>"#, x - origin.0, y - origin.1);
-    let mut rest = path;
-    let mut drawn = false;
-    while !rest.is_empty() {
-        let letters = rest
-            .find(|character: char| !character.is_ascii_alphabetic())
-            .unwrap_or(rest.len());
-        let (command, after) = rest.split_at(letters);
-        let end = after
-            .find(|character: char| character.is_ascii_alphabetic())
-            .unwrap_or(after.len());
-        let (arguments, next) = after.split_at(end);
-        rest = next;
-        if command.is_empty() && arguments.is_empty() {
-            break;
-        }
-        let numbers = numbers(arguments);
-        // `x`, `e`, `nf` and `ns` take no numbers, and may run into the next
-        // command: `xe`, `xem`.
-        let mut command = command;
-        loop {
-            if let Some(after) = command.strip_prefix('x') {
-                if drawn {
-                    steps.push_str("<a:close/>");
-                }
-                command = after;
-            } else if let Some(after) = command
-                .strip_prefix('e')
-                .or_else(|| command.strip_prefix("nf"))
-                .or_else(|| command.strip_prefix("ns"))
-            {
-                command = after;
-            } else {
-                break;
-            }
-        }
-        let pairs = || {
-            numbers
-                .chunks(2)
-                .map(|pair| (pair[0], pair.get(1).copied().unwrap_or(0.0)))
-        };
-        match command {
-            "" => {}
-            "m" | "t" => {
-                let (x, y) = pairs().next().unwrap_or((0.0, 0.0));
-                current = if command == "t" {
-                    (current.0 + x, current.1 + y)
-                } else {
-                    (x, y)
-                };
-                let _ = write!(steps, "<a:moveTo>{}</a:moveTo>", point(current));
-            }
-            "l" | "r" => {
-                for (x, y) in pairs() {
-                    current = if command == "r" {
-                        (current.0 + x, current.1 + y)
-                    } else {
-                        (x, y)
-                    };
-                    drawn = true;
-                    let _ = write!(steps, "<a:lnTo>{}</a:lnTo>", point(current));
-                }
-            }
-            "c" | "v" => {
-                let points: Vec<_> = pairs().collect();
-                for curve in points.chunks_exact(3) {
-                    let start = if command == "v" { current } else { (0.0, 0.0) };
-                    let place = |(x, y): (f64, f64)| (start.0 + x, start.1 + y);
-                    let _ = write!(
-                        steps,
-                        "<a:cubicBezTo>{}{}{}</a:cubicBezTo>",
-                        point(place(curve[0])),
-                        point(place(curve[1])),
-                        point(place(curve[2]))
-                    );
-                    current = place(curve[2]);
-                    drawn = true;
-                }
-            }
-            "qx" | "qy" => {
-                const ROUND: f64 = 0.552_284_75;
-                let mut sideways = command == "qx";
-                for end in pairs() {
-                    let (dx, dy) = (end.0 - current.0, end.1 - current.1);
-                    let (first, second) = if sideways {
-                        (
-                            (current.0 + dx * ROUND, current.1),
-                            (end.0, end.1 - dy * ROUND),
-                        )
-                    } else {
-                        (
-                            (current.0, current.1 + dy * ROUND),
-                            (end.0 - dx * ROUND, end.1),
-                        )
-                    };
-                    let _ = write!(
-                        steps,
-                        "<a:cubicBezTo>{}{}{}</a:cubicBezTo>",
-                        point(first),
-                        point(second),
-                        point(end)
-                    );
-                    current = end;
-                    drawn = true;
-                    sideways = !sideways;
-                }
-            }
-            _ => return None,
-        }
-        if steps.len() > 1 << 20 {
-            return None;
-        }
-    }
-    drawn.then(|| {
-        format!(
-            r#"<a:custGeom><a:pathLst><a:path w="{:.0}" h="{:.0}">{steps}</a:path></a:pathLst></a:custGeom>"#,
-            size.0.max(1.0),
-            size.1.max(1.0)
-        )
-    })
-}
-
-/// Numbers with commas between them, where nothing stands for 0.
-fn numbers(arguments: &str) -> Vec<f64> {
-    let arguments = arguments.trim();
-    if arguments.is_empty() {
-        return Vec::new();
-    }
-    arguments
-        .split(',')
-        .flat_map(|part| {
-            let part = part.trim();
-            if part.is_empty() {
-                vec![0.0]
-            } else {
-                part.split_whitespace()
-                    .map(|value| value.parse::<f64>().unwrap_or(0.0))
-                    .collect()
-            }
-        })
-        .collect()
 }
 
 fn escape(value: &str) -> String {

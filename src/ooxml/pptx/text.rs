@@ -11,10 +11,10 @@ use super::{
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::{FontMetrics, is_cjk, reach_of};
+use crate::ooxml::font_metrics::{FontMetrics, before, east_asian_of, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
-use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
-use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
+use crate::ooxml::symbol_font::{drawn_as, symbol_font_bullet, symbol_font_text};
+use crate::ooxml::vertical_text::stand_upright_in_shape;
 
 /// The distance of the tab stops a paragraph does not set itself.
 const DEFAULT_TAB: f64 = 72.0;
@@ -38,6 +38,7 @@ pub(super) struct Run {
     pub(super) raised: f64,
     /// `spc`: points added after each character.
     pub(super) spacing: Option<f64>,
+    pub(super) kerned_from: Option<f64>,
     pub(super) highlight: Option<Paint>,
 }
 
@@ -59,6 +60,7 @@ impl Default for Run {
             capitals: None,
             raised: 0.0,
             spacing: None,
+            kerned_from: None,
             highlight: None,
         }
     }
@@ -136,6 +138,51 @@ impl Line {
             .unwrap_or_else(|| reach_of(style.latin.as_deref().unwrap_or_default()));
         height - height / share * descent / (ascent + descent)
     }
+
+    /// How high a single-spaced line is on an Excel sheet, where the fonts
+    /// of its text say, and how far below its top the baseline is.
+    fn on_sheet(&self, style: &PptxTextStyle, theme: &Theme) -> (f64, f64) {
+        let (above, below) = self
+            .parts
+            .iter()
+            .flat_map(|(_, runs)| runs)
+            .map(|run| sheet_line(&run.run))
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .unwrap_or_else(|| {
+                sheet_line(&TextRun {
+                    font_family: style.latin.clone().unwrap_or(theme.minor_font.clone()),
+                    font_size: self.size,
+                    ..TextRun::default()
+                })
+            });
+        (above + below, above)
+    }
+}
+
+/// How far the line of a run reaches above its baseline and below it, in the
+/// fonts that its characters are set in.
+fn sheet_line(run: &TextRun) -> (f64, f64) {
+    let reach = |font: &str| {
+        let (height, above) = line_of(font, run.bold, run.italic);
+        (above * run.font_size, (height - above) * run.font_size)
+    };
+    let (mut above, mut below) = (0.0_f64, 0.0_f64);
+    for (font, used) in [
+        (
+            run.font_family.as_str(),
+            run.text.is_empty() || run.text.chars().any(|c| !is_cjk(c)),
+        ),
+        (
+            east_asian_of(&run.font_family),
+            run.text.chars().any(is_cjk),
+        ),
+    ] {
+        if used {
+            let (up, down) = reach(font);
+            (above, below) = (above.max(up), below.max(down));
+        }
+    }
+    (above, below)
 }
 
 #[derive(Clone, Debug)]
@@ -143,6 +190,7 @@ struct StyledRun {
     run: TextRun,
     /// Points added after each character.
     spacing: f64,
+    kerned: bool,
     highlight: Option<Paint>,
     width: f64,
 }
@@ -171,9 +219,36 @@ pub(super) struct LaidOutText {
     /// A paragraph wrapped past `MAX_PPTX_PARAGRAPH_LINES`.
     pub(super) truncated: bool,
     width: f64,
+    /// Where each line ends, those of empty paragraphs too.
+    ends: Vec<f64>,
 }
 
 impl LaidOutText {
+    /// Leaves out the lines that do not fit in `room`, but for the first one,
+    /// and returns whether any of them has text.
+    pub(super) fn cut(&mut self, room: f64) -> bool {
+        let fits = |end: &f64| *end <= room + 0.05;
+        if self.ends.last().is_none_or(fits) {
+            return false;
+        }
+        let first = self.ends[0];
+        self.height = self
+            .ends
+            .iter()
+            .copied()
+            .take_while(|end| fits(end))
+            .last()
+            .unwrap_or(first);
+        let mut cut = false;
+        for paragraph in &mut self.paragraphs {
+            let count = paragraph.lines.len();
+            paragraph.lines.retain(|line| line.top < self.height - 0.05);
+            cut |= paragraph.lines.len() < count;
+        }
+        self.paragraphs
+            .retain(|paragraph| !paragraph.lines.is_empty());
+        cut
+    }
     /// Makes the box as narrow as its longest line and returns how much
     /// narrower that is.
     pub(super) fn gather(&mut self) -> f64 {
@@ -219,6 +294,7 @@ pub(super) fn lay_out_text(
         height: 0.0,
         truncated: false,
         width,
+        ends: Vec::new(),
     };
     let mut numbers = Numbers::default();
     let text_scale = shape.text_scale.unwrap_or(1.0);
@@ -257,11 +333,27 @@ pub(super) fn lay_out_text(
             line_spacing.map_or(size * PPTX_LINE_HEIGHT, |spacing| spacing.line_height(size))
         };
         if paragraph.runs.is_empty() {
-            let size = (paragraph.end_font_size.unwrap_or(style.font_size) * text_scale).max(1.0);
+            let size = paragraph.end_font_size.unwrap_or(style.font_size);
+            let size = scaled_size(size, text_scale);
             if index > 0 {
                 result.height += spacing(paragraph_spacing.before, size);
             }
-            result.height += line_height(size) + spacing(paragraph_spacing.after, size);
+            let share = if text_styles.on_sheet {
+                let run = TextRun {
+                    font_family: style.latin.clone().unwrap_or(theme.minor_font.clone()),
+                    font_size: 1.0,
+                    ..TextRun::default()
+                };
+                let (above, below) = sheet_line(&run);
+                (above + below) / PPTX_LINE_HEIGHT
+            } else {
+                1.0
+            };
+            result.height += line_height(size) * share;
+            result.ends.push(result.height);
+            if index + 1 < shape.paragraphs.len() {
+                result.height += spacing(paragraph_spacing.after, size);
+            }
             continue;
         }
         let runs = paragraph
@@ -290,7 +382,19 @@ pub(super) fn lay_out_text(
             }
         };
         // Wingdings draws these smaller than a text font does.
+        let drawn = match source {
+            Bullet::Character(character) if *character != bullet => drawn_as(
+                paragraph
+                    .bullet_font
+                    .as_deref()
+                    .or(style.bullet_font.as_deref())
+                    .unwrap_or("Symbol"),
+                &bullet,
+            ),
+            _ => None,
+        };
         let bullet_scale = match source {
+            _ if drawn.is_some() => 1.0,
             Bullet::Character(character)
                 if *character != bullet && matches!(bullet.as_str(), "●" | "■" | "◆") =>
             {
@@ -322,7 +426,7 @@ pub(super) fn lay_out_text(
                 .bullet_size
                 .or(style.bullet_size)
                 .map_or(size, |share| share.points(size));
-            let run = TextRun {
+            let mut run = TextRun {
                 font_family: bullet_font.unwrap_or_else(|| {
                     first.map_or_else(String::new, |run| run.run.font_family.clone())
                 }),
@@ -340,6 +444,11 @@ pub(super) fn lay_out_text(
                 text: bullet,
                 ..TextRun::default()
             };
+            if let Some(drawn) = &drawn {
+                drawn.font_family.clone_into(&mut run.font_family);
+                run.baseline_shift = size * drawn.raised;
+                run.font_size = size * drawn.scale;
+            }
             let metrics = metrics_of(&run);
             let width = run.font_size
                 * run
@@ -373,13 +482,30 @@ pub(super) fn lay_out_text(
             if line_index == 0 && index > 0 {
                 result.height += spacing(paragraph_spacing.before, line.size);
             }
-            let height = line_height(line.size);
             line.top = result.height;
-            line.baseline = line.top + line.rise(height, line_spacing, &style);
+            let height = if text_styles.on_sheet {
+                let (single, rise) = line.on_sheet(&style, theme);
+                let height = match line_spacing {
+                    Some(TextSpacing::Percent(share)) => single * share,
+                    Some(TextSpacing::Points(points)) => points,
+                    None => single,
+                };
+                // Closer and wider lines gain and lose at their top.
+                line.baseline = line.top + rise + height - single;
+                height
+            } else {
+                let height = line_height(line.size);
+                line.baseline = line.top + line.rise(height, line_spacing, &style);
+                height
+            };
             result.height += height;
+            result.ends.push(result.height);
         }
-        let last_size = lines.last().map_or(style.font_size, |line| line.size);
-        result.height += spacing(paragraph_spacing.after, last_size);
+        // The space after the last paragraph is not part of the text.
+        if index + 1 < shape.paragraphs.len() {
+            let last_size = lines.last().map_or(style.font_size, |line| line.size);
+            result.height += spacing(paragraph_spacing.after, last_size);
+        }
         result.paragraphs.push(LaidOutParagraph {
             index,
             anchor,
@@ -396,6 +522,15 @@ pub(super) fn lay_out_text(
     result
 }
 
+/// The size of text that is shrunk to fit its box: whole points.
+fn scaled_size(size: f64, scale: f64) -> f64 {
+    if scale < 1.0 {
+        (size * scale).round().max(1.0)
+    } else {
+        size.max(1.0)
+    }
+}
+
 /// Applies the styles a run inherits. Small capitals become two sizes.
 fn style_run(
     source: &Run,
@@ -407,7 +542,7 @@ fn style_run(
     if run.font_size <= 0.0 {
         run.font_size = style.font_size;
     }
-    run.font_size *= text_scale;
+    run.font_size = scaled_size(run.font_size, text_scale);
     let latin = source.latin.as_ref().or(style.latin.as_ref());
     let east_asian = source.east_asian.as_ref().or(style.east_asian.as_ref());
     run.font_family = font_stack(
@@ -430,7 +565,9 @@ fn style_run(
         run.baseline_shift = run.font_size * source.raised;
         run.font_size *= 2.0 / 3.0;
     }
+    let kerned_from = source.kerned_from.or(style.kerned_from).unwrap_or(0.0);
     let styled = |run: TextRun| StyledRun {
+        kerned: run.font_size >= kerned_from - 0.01,
         run,
         spacing: source.spacing.or(style.letter_spacing).unwrap_or(0.0),
         highlight: source.highlight.clone(),
@@ -496,11 +633,7 @@ fn font_stack(latin: &str, east_asian: &str) -> String {
     } else if latin.is_empty() {
         east_asian.to_owned()
     } else {
-        // The generic name that ends the Latin stack would stop the search.
-        let latin = latin
-            .trim_end_matches(", sans-serif")
-            .trim_end_matches(", serif");
-        format!("{latin}, {east_asian}")
+        before(latin, east_asian)
     }
 }
 
@@ -600,8 +733,12 @@ impl<'a> Wrapper<'a> {
             metrics: runs.iter().map(|run| metrics_of(&run.run)).collect(),
             width,
             // Pairs of Latin letters stand closer than the sum of their widths,
-            // by a little more than half a hundredth in running text.
-            kerning: if runs.iter().any(|run| run.run.text.chars().any(is_cjk)) {
+            // by a little more than half a hundredth in running text, in a
+            // font whose pairs are not known.
+            kerning: if runs
+                .iter()
+                .any(|run| run.run.text.chars().any(is_cjk) || metrics_of(&run.run).knows_pairs())
+            {
                 1.0
             } else {
                 1.006
@@ -626,7 +763,8 @@ impl<'a> Wrapper<'a> {
         let runs = self.runs;
         let mut word = Vec::new();
         'runs: for (run, source) in runs.iter().enumerate() {
-            for character in source.run.text.chars() {
+            let mut characters = source.run.text.chars().peekable();
+            while let Some(character) = characters.next() {
                 // Past the cap the caller drops the rest; wrapping it is waste.
                 if self.lines.len() > MAX_PPTX_PARAGRAPH_LINES {
                     word.clear();
@@ -636,9 +774,7 @@ impl<'a> Wrapper<'a> {
                     '\n' | '\u{b}' => {
                         self.place_word(&mut word);
                         self.place_spaces();
-                        if let Some(size) = self.sizes.last_mut() {
-                            *size = size.max(source.run.font_size);
-                        }
+                        self.grow_line(source.run.font_size);
                         self.broken.push(self.lines.len() - 1);
                         self.new_line();
                         self.hard_start = true;
@@ -646,13 +782,19 @@ impl<'a> Wrapper<'a> {
                     '\t' => {
                         self.place_word(&mut word);
                         self.place_spaces();
+                        self.grow_line(source.run.font_size);
                         self.place_tab();
                     }
                     _ => {
                         let glyph = Glyph {
                             character,
                             run,
-                            width: advance(source, self.metrics[run], character),
+                            width: advance(
+                                source,
+                                self.metrics[run],
+                                character,
+                                characters.peek().copied(),
+                            ),
                         };
                         if character.is_whitespace() && character != '\u{3000}' {
                             self.place_word(&mut word);
@@ -665,6 +807,10 @@ impl<'a> Wrapper<'a> {
             }
         }
         self.place_word(&mut word);
+        // Spaces at the end of a paragraph count for the height of its line.
+        for space in std::mem::take(&mut self.spaces) {
+            self.grow_line(runs[space.run].run.font_size);
+        }
         self.settle_tab();
         self.finish(first_offset)
     }
@@ -701,10 +847,15 @@ impl<'a> Wrapper<'a> {
         if let Some((_, glyphs)) = self.lines.last_mut().and_then(|line| line.last_mut()) {
             glyphs.push(glyph);
         }
-        if let Some(size) = self.sizes.last_mut() {
-            *size = size.max(self.runs[glyph.run].run.font_size);
-        }
+        self.grow_line(self.runs[glyph.run].run.font_size);
         self.position += glyph.width;
+    }
+
+    /// Makes the line at least as high as text of this size.
+    fn grow_line(&mut self, font_size: f64) {
+        if let Some(size) = self.sizes.last_mut() {
+            *size = size.max(font_size);
+        }
     }
 
     fn place_spaces(&mut self) {
@@ -773,7 +924,7 @@ impl<'a> Wrapper<'a> {
         };
         let spaces = self.spaces.iter().map(|space| space.width).sum::<f64>();
         // Widths are added up in the order of the text: allow for rounding.
-        let limit = self.width * self.kerning + 0.01;
+        let limit = self.width * self.kerning + 0.002;
         if needed <= limit {
             if self.position + spaces + needed > limit && !self.line_is_empty() {
                 self.new_line();
@@ -817,7 +968,13 @@ impl<'a> Wrapper<'a> {
                     for glyph in glyphs {
                         width += glyph.width;
                         match runs.last_mut() {
-                            Some((source, last)) if *source == glyph.run => {
+                            // The spaces a line starts with stand alone: in
+                            // another font, they are not as wide beside its
+                            // letters, and the letters would move.
+                            Some((source, last))
+                                if *source == glyph.run
+                                    && !starts_after_spaces(&last.run.text, glyph.character) =>
+                            {
                                 last.run.text.push(glyph.character);
                                 last.width += glyph.width;
                             }
@@ -829,11 +986,14 @@ impl<'a> Wrapper<'a> {
                             }
                         }
                     }
-                    for (source, run) in &mut runs {
-                        // Without the font, the text keeps the room it takes
-                        // with it.
-                        if self.metrics[*source].is_proportional() && !run.run.text.is_ascii() {
-                            run.run.target_advance = Some(run.width);
+                    // Without the font, the text keeps the room it takes with
+                    // it, and what stands beside it its place.
+                    if runs
+                        .iter()
+                        .any(|(source, run)| self.metrics[*source].gives_width(&run.run.text))
+                    {
+                        for (_, run) in &mut runs {
+                            run.run.target_advance = Some(run.width).filter(|width| *width > 0.0);
                         }
                     }
                     end = start + width;
@@ -857,10 +1017,21 @@ impl<'a> Wrapper<'a> {
 }
 
 /// Joins neighbours that look the same: slides often split a word into runs.
+/// Whether `text` is nothing but ideographic spaces and `next` is not one.
+fn starts_after_spaces(text: &str, next: char) -> bool {
+    next != '\u{3000}' && !text.is_empty() && text.chars().all(|character| character == '\u{3000}')
+}
+
 fn merge_runs(runs: Vec<StyledRun>) -> Vec<StyledRun> {
     let mut merged = Vec::<StyledRun>::new();
     for next in runs {
         if let Some(last) = merged.last_mut()
+            && !next
+                .run
+                .text
+                .chars()
+                .next()
+                .is_some_and(|first| starts_after_spaces(&last.run.text, first))
             && last.highlight == next.highlight
             && (last.spacing - next.spacing).abs() < 1e-9
             && last.run.font_family == next.run.font_family
@@ -993,7 +1164,7 @@ pub(super) fn draw_text(
                 let id = format!("{}-text-{}-{counter}", frame.id, paragraph.index + 1);
                 let node = node(id, x, runs, anchor, frame.kind);
                 if frame.upright {
-                    nodes.extend(stand_east_asian_characters_upright(node));
+                    nodes.extend(stand_upright_in_shape(node));
                 } else {
                     nodes.push(node);
                 }
@@ -1069,30 +1240,32 @@ fn place_characters(runs: &mut [StyledRun], mut x: f64, gap: f64, spread: Spread
     let mut joints = joints(runs, spread);
     for run in runs {
         let metrics = metrics_of(&run.run);
-        run.run.target_advance = None;
-        run.run.glyph_x_offsets = run
-            .run
-            .text
-            .chars()
+        let mut followers = run.run.text.chars().skip(1);
+        let offsets = (run.run.text.chars())
             .map(|character| {
                 let origin = x;
-                x += advance(run, metrics, character);
+                x += advance(run, metrics, character, followers.next());
                 if joints.next() == Some(true) {
                     x += gap;
                 }
                 origin
             })
             .collect();
+        run.run.target_advance = None;
+        run.run.glyph_x_offsets = offsets;
     }
 }
 
 /// How far a character moves the one after it.
-fn advance(run: &StyledRun, metrics: FontMetrics, character: char) -> f64 {
+fn advance(run: &StyledRun, metrics: FontMetrics, character: char, next: Option<char>) -> f64 {
     let natural = run.run.font_size * metrics.advance(character);
+    let pair = next
+        .filter(|_| run.kerned)
+        .map_or(0.0, |next| metrics.kerning(character, next));
     if natural <= 0.0 {
         0.0
     } else {
-        (natural + run.spacing).max(0.0)
+        (natural + run.run.font_size * pair + run.spacing).max(0.0)
     }
 }
 

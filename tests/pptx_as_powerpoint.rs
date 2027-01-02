@@ -5,6 +5,9 @@
 use std::fs::{self, File};
 use std::io::Write;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConvertOptions, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -134,6 +137,22 @@ fn a_line_break_is_as_high_as_its_own_run_properties_say() {
     // Two lines of 1.2 times 12 points, not of the default 18.
     assert!(close(third.1 - first.1, 28.8), "{first:?} {third:?}");
     assert!(close(first.0, 107.2), "{first:?}");
+}
+
+#[test]
+fn what_the_selection_pane_hides_is_not_drawn() {
+    let shown = shape(
+        [100.0, 100.0, 300.0, 200.0],
+        "",
+        &format!("<a:bodyPr/><a:p>{}</a:p>", run(12, "shown")),
+    );
+    let hidden = shown
+        .replace(r#"name="s"/>"#, r#"name="s" hidden="1"/>"#)
+        .replace("shown", "hidden");
+    assert!(hidden.contains(r#"hidden="1""#));
+    let svg = slide(&format!("{shown}{hidden}"));
+    assert!(svg.contains(">shown<"), "{svg}");
+    assert!(!svg.contains(">hidden<"), "{svg}");
 }
 
 #[test]
@@ -784,4 +803,491 @@ fn text_boxes_have_the_text_style_of_the_presentation() {
         ("ppt/slideMasters/slideMaster1.xml", &master),
     ]);
     assert!(element(&svg, "text").contains(r#"font-size="14""#), "{svg}");
+}
+
+#[test]
+fn dashes_follow_the_width_that_the_style_gives_the_line() {
+    let theme = r#"<a:theme xmlns:a="a"><a:themeElements><a:clrScheme name="t"><a:accent1><a:srgbClr val="5F6062"/></a:accent1></a:clrScheme><a:fmtScheme name="t"><a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst></a:fmtScheme></a:themeElements></a:theme>"#;
+    let line = r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="1" name="c"/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="0"/></a:xfrm><a:prstGeom prst="line"/><a:ln><a:prstDash val="dash"/></a:ln></p:spPr><p:style><a:lnRef idx="2"><a:schemeClr val="accent1"/></a:lnRef></p:style></p:cxnSp>"#;
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let svg = deck_of(&[
+        (
+            "ppt/presentation.xml",
+            r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            &format!(
+                r#"<Relationships><Relationship Id="rId1" Type="{office}/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="{office}/theme" Target="theme/theme1.xml"/></Relationships>"#
+            ),
+        ),
+        ("ppt/theme/theme1.xml", theme),
+        (
+            "ppt/slides/slide1.xml",
+            &format!(
+                r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>{line}</p:spTree></p:cSld></p:sld>"#
+            ),
+        ),
+    ]);
+    assert!(
+        svg.contains(r#"stroke-width="2""#) && svg.contains(r#"stroke-dasharray="8 6""#),
+        "{svg}"
+    );
+}
+
+#[test]
+fn preset_shapes_have_the_outline_of_the_standard() {
+    let drawn = |preset: &str| {
+        outline(&slide(&shape(
+            [0.0, 0.0, 216.0, 216.0],
+            &format!(
+                r#"<a:prstGeom prst="{preset}"/><a:solidFill><a:srgbClr val="AABBCC"/></a:solidFill>"#
+            ),
+            "<a:bodyPr/>",
+        )))
+    };
+    // An explosion has the points that PowerPoint gives it, not a regular star.
+    let explosion = drawn("irregularSeal1");
+    assert!(explosion.starts_with("M108 58l37.22-58"), "{explosion}");
+    // Shapes that were drawn as a box.
+    for preset in ["gear6", "swooshArrow", "funnel", "leftRightCircularArrow"] {
+        assert!(!drawn(preset).contains("h216v216"), "{preset}");
+    }
+}
+
+#[test]
+fn a_shape_holds_its_text_where_the_standard_says() {
+    // The text of a stack of documents stands on the front one.
+    let svg = slide(&shape(
+        [50.0, 0.0, 216.0, 216.0],
+        r#"<a:prstGeom prst="flowChartMultidocument"/>"#,
+        &format!(
+            r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/><a:p>{}</a:p>"#,
+            run(10, "front")
+        ),
+    ));
+    let (x, y) = position(&svg, "front");
+    assert!(
+        close(x, 50.0) && y > 216.0 * 3_675.0 / 21_600.0 + 9.0,
+        "{x} {y}"
+    );
+}
+
+#[test]
+fn more_saturation_than_there_is_cuts_the_channels() {
+    // #95D0FF in the PDF of PowerPoint.
+    let svg = slide(&shape(
+        [0.0, 0.0, 100.0, 100.0],
+        r#"<a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="3E96D2"><a:tint val="50000"/><a:satMod val="300000"/></a:srgbClr></a:solidFill>"#,
+        "<a:bodyPr/>",
+    ));
+    assert!(svg.contains(r##"fill="#95D0FF""##), "{svg}");
+}
+
+#[test]
+fn a_partly_transparent_picture_shows_what_is_behind_it() {
+    let svg = slide_with(
+        r#"<p:pic><p:nvPicPr><p:cNvPr id="1" name="p"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId1"><a:alphaModFix amt="35000"/></a:blip></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:pic>"#,
+        &[("ppt/media/image1.tiff", &common::cmyk_jpeg_sample())],
+    );
+    let image = svg.split("<image ").nth(1).unwrap();
+    assert!(
+        attribute(&format!(" {image}"), "opacity").as_deref() == Some("0.35"),
+        "{svg}"
+    );
+    // Written in the colours of a screen: a JPEG in inks looks different in
+    // each program.
+    let data = image.split("base64,").nth(1).unwrap();
+    let data = base64::Engine::decode(
+        &base64::engine::general_purpose::STANDARD,
+        data.split('"').next().unwrap(),
+    )
+    .unwrap();
+    let picture = image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .unwrap();
+    let decoder = picture.into_decoder().unwrap();
+    assert_eq!(
+        image::ImageDecoder::original_color_type(&decoder),
+        image::ExtendedColorType::Rgb8
+    );
+}
+
+#[test]
+fn a_link_is_underlined_and_may_keep_its_colour() {
+    let link = |inside: &str, text: &str| {
+        format!(
+            r#"<a:p><a:r><a:rPr sz="1200"><a:solidFill><a:srgbClr val="123456"/></a:solidFill><a:hlinkClick r:id="rId9">{inside}</a:hlinkClick></a:rPr><a:t>{text}</a:t></a:r></a:p>"#
+        )
+    };
+    let svg = slide(&shape(
+        [0.0, 0.0, 300.0, 100.0],
+        "",
+        &format!(
+            "<a:bodyPr/>{}{}",
+            link("", "blue"),
+            link(
+                r#"<a:extLst><a:ext uri="u"><ahyp:hlinkClr xmlns:ahyp="h" val="tx"/></a:ext></a:extLst>"#,
+                "own"
+            )
+        ),
+    ));
+    let (blue, own) = (element(&svg, "blue"), element(&svg, "own"));
+    assert!(
+        blue.contains("underline") && blue.contains("#0563C1"),
+        "{blue}"
+    );
+    assert!(
+        own.contains("underline") && own.contains("#123456"),
+        "{own}"
+    );
+}
+
+#[test]
+fn shrunk_text_has_a_size_in_whole_points() {
+    let body = |last: &str| {
+        format!(
+            r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0" anchor="b"><a:normAutofit fontScale="92500"/></a:bodyPr><a:p>{}</a:p><a:p><a:pPr><a:spcAft>{last}</a:spcAft></a:pPr>{}</a:p>"#,
+            run(20, "first"),
+            run(20, "last")
+        )
+    };
+    let drawn = |last: &str| slide(&shape([50.0, 0.0, 300.0, 200.0], "", &body(last)));
+    let svg = drawn("");
+    // 92.5% of 20 points.
+    assert!(
+        svg.contains(r#"font-size="19""#) || svg.contains(r#"font-size="18""#),
+        "{svg}"
+    );
+    // Nothing comes after the last paragraph, so its space does not lift it.
+    let spaced = drawn(r#"<a:spcPts val="1200"/>"#);
+    assert_eq!(position(&svg, "last"), position(&spaced, "last"));
+}
+
+#[test]
+fn the_spaces_before_a_text_stand_apart_from_it() {
+    let svg = slide(&text_box(
+        [50.0, 0.0, 400.0, 100.0],
+        &format!(
+            r#"<a:p><a:r><a:rPr sz="2000"><a:ea typeface="ＭＳ Ｐゴシック"/></a:rPr><a:t>{}作業プロセス</a:t></a:r></a:p>"#,
+            "\u{3000}".repeat(3)
+        ),
+    ));
+    assert!(
+        svg.contains(&format!(">{}</tspan>", "\u{3000}".repeat(3))),
+        "{svg}"
+    );
+    assert!(svg.contains(">作業プロセス</tspan>"), "{svg}");
+}
+
+#[test]
+fn a_space_in_a_larger_size_makes_its_line_higher() {
+    let drawn = |space: u32| {
+        let svg = slide(&text_box(
+            [50.0, 0.0, 400.0, 100.0],
+            &format!(
+                "<a:p>{}{}</a:p><a:p>{}</a:p>",
+                run(12, "one"),
+                run(space, " "),
+                run(12, "two")
+            ),
+        ));
+        position(&svg, "two").1 - position(&svg, "one").1
+    };
+    assert!(drawn(36) > drawn(12) + 5.0, "{} {}", drawn(36), drawn(12));
+}
+
+#[test]
+fn upright_characters_stand_in_the_middle_of_their_line() {
+    let svg = slide(&shape(
+        [100.0, 100.0, 60.0, 300.0],
+        "",
+        r#"<a:bodyPr vert="eaVert" lIns="0" tIns="0" rIns="0" bIns="0"/><a:p><a:r><a:rPr lang="ja-JP" sz="2000"><a:ea typeface="ＭＳ Ｐゴシック"/></a:rPr><a:t>縦書き</a:t></a:r></a:p>"#,
+    ));
+    let place = |text: &str| {
+        let element = element(&svg, text);
+        let moved = attribute(element, "transform").unwrap();
+        let moved = moved
+            .trim_start_matches("translate(")
+            .trim_end_matches(')')
+            .split(' ')
+            .map(|value| value.parse::<f64>().unwrap())
+            .collect::<Vec<_>>();
+        let (x, y) = position(&svg, text);
+        (x + moved[0], y + moved[1])
+    };
+    let (first, second) = (place("縦"), place("書"));
+    // A line of 24 points at the right edge, and one character of 20 below
+    // another.
+    assert!((first.0 - 148.0).abs() < 0.5, "{first:?}");
+    assert!(
+        close(second.0, first.0) && close(second.1 - first.1, 20.0),
+        "{second:?}"
+    );
+}
+
+/// A shape of 100 by 50 points at (20, 30).
+fn outlined(geometry: &str, line: &str, more: &str) -> String {
+    slide(&format!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="s"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="254000" y="381000"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="{geometry}"/>{line}</p:spPr>{more}</p:sp>"#
+    ))
+}
+
+const RED: &str = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+
+fn red_line(svg: &str) -> &str {
+    let at = svg.find("stroke=\"#FF0000\"").unwrap();
+    let start = svg[..at].rfind('<').unwrap();
+    &svg[start..start + svg[start..].find('>').unwrap()]
+}
+
+#[test]
+fn a_line_ends_where_its_arrowhead_begins() {
+    // A rectangle has no ends.
+    let closed = outlined(
+        "rect",
+        &format!(r#"<a:ln w="127000">{RED}<a:tailEnd type="triangle"/></a:ln>"#),
+        "",
+    );
+    assert!(closed.contains("M20 30"));
+    let arrow = |kind: &str| {
+        let svg = slide(&format!(
+            r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="s"/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="254000" y="381000"/><a:ext cx="1270000" cy="0"/></a:xfrm><a:prstGeom prst="line"/><a:ln w="127000">{RED}<a:tailEnd type="{kind}"/></a:ln></p:spPr></p:cxnSp>"#
+        ));
+        red_line(&svg).to_owned()
+    };
+    // 30 points of triangle, of which the line goes 5 in.
+    assert!(
+        arrow("triangle").contains("M20 30h75"),
+        "{}",
+        arrow("triangle")
+    );
+    // To the notch of a stealth arrow, and to the middle of a circle.
+    assert!(
+        arrow("stealth").contains("M20 30h82"),
+        "{}",
+        arrow("stealth")
+    );
+    assert!(arrow("oval").contains("M20 30h100"), "{}", arrow("oval"));
+}
+
+#[test]
+fn lines_turn_and_end_as_their_shape_or_its_style_says() {
+    let line = |attributes: &str, join: &str| {
+        let svg = outlined(
+            "rect",
+            &format!(r#"<a:ln w="76200"{attributes}>{RED}{join}</a:ln>"#),
+            "",
+        );
+        red_line(&svg).to_owned()
+    };
+    assert!(line("", "").contains("stroke-linejoin=\"round\""));
+    assert!(!line("", r#"<a:miter lim="800000"/>"#).contains("stroke-linejoin"));
+    assert!(line("", "<a:bevel/>").contains("stroke-linejoin=\"bevel\""));
+    assert!(!line("", "").contains("stroke-linecap"));
+    assert!(line(r#" cap="rnd""#, "").contains("stroke-linecap=\"round\""));
+    assert!(line(r#" cap="sq""#, "").contains("stroke-linecap=\"square\""));
+    // Round dots are as far apart as square ones.
+    let dots = r#"<a:prstDash val="sysDot"/>"#;
+    assert!(line("", dots).contains("stroke-dasharray=\"6 6\""));
+    let round = line(r#" cap="rnd""#, dots);
+    assert!(round.contains("stroke-dasharray=\"0.01 11.99\""), "{round}");
+}
+
+#[test]
+fn a_shape_turned_in_depth_is_drawn_as_its_camera_sees_it() {
+    let camera = |name: &str| {
+        format!(
+            r#"<a:scene3d><a:camera prst="{name}"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>"#
+        )
+    };
+    // The transforms of the outline and of the text.
+    let drawn = |of_shape: &str, of_text: &str| {
+        let svg = slide(&shape(
+            [100.0, 100.0, 200.0, 100.0],
+            &format!(
+                r#"<a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="112233"/></a:solidFill>{of_shape}"#
+            ),
+            &format!(
+                r#"<a:bodyPr>{of_text}</a:bodyPr><a:p>{}</a:p>"#,
+                run(18, "Aij")
+            ),
+        ));
+        ["fill=\"#112233\"", ">Aij<"].map(|mark| {
+            let at = svg.rfind(mark).unwrap();
+            let element = svg[..at].rfind('\n').unwrap();
+            let element = &svg[element..at];
+            attribute(element, "transform").unwrap_or_default()
+        })
+    };
+    let flat = drawn("", "");
+    assert_eq!(flat, ["", ""]);
+    let right = camera("isometricRightUp");
+    let [outline, text] = drawn(&right, "");
+    assert!(outline.starts_with("matrix(.7071"), "{outline}");
+    assert_eq!(outline, text);
+    // A camera for the text alone leaves the shape as it is, and one for the
+    // shape counts for both.
+    let alone = drawn("", &right);
+    assert_eq!(alone, [String::new(), text]);
+    assert_eq!(drawn(&camera("perspectiveFront"), &right), flat);
+    assert_ne!(
+        drawn(&camera("isometricTopUp"), ""),
+        [outline.clone(), outline]
+    );
+}
+
+#[test]
+fn a_placeholder_takes_the_picture_and_the_shadow_of_its_layout() {
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let relationships = |entries: &[(&str, &str, &str)]| {
+        let entries = entries.iter().map(|(id, kind, target)| {
+            format!(r#"<Relationship Id="{id}" Type="{office}/{kind}" Target="{target}"/>"#)
+        });
+        format!(
+            "<Relationships>{}</Relationships>",
+            entries.collect::<String>()
+        )
+    };
+    let presentation = r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#;
+    let slot = |properties: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slot"/><p:nvPr><p:ph type="body" idx="10"/></p:nvPr></p:nvSpPr><p:spPr>{properties}</p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>text</a:t></a:r></a:p></p:txBody></p:sp>"#
+        )
+    };
+    let drawn = |of_layout: &str, of_slide: &str| {
+        let place = r#"<a:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="1270000"/></a:xfrm>"#;
+        let page = |name: &str, shapes: &str| {
+            format!(
+                r#"<p:{name} xmlns:p="p" xmlns:a="a" xmlns:r="{office}"><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:{name}>"#
+            )
+        };
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(4, 4)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let of_presentation = relationships(&[("rId1", "slide", "slides/slide1.xml")]);
+        let slide = page("sld", &slot(of_slide));
+        let layout = page("sldLayout", &slot(&format!("{place}{of_layout}")));
+        let to_layout =
+            relationships(&[("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")]);
+        let to_picture = relationships(&[("rId7", "image", "../media/layout.png")]);
+        converted(&[
+            ("ppt/presentation.xml", presentation.as_bytes()),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                of_presentation.as_bytes(),
+            ),
+            ("ppt/slides/slide1.xml", slide.as_bytes()),
+            ("ppt/slides/_rels/slide1.xml.rels", to_layout.as_bytes()),
+            ("ppt/slideLayouts/slideLayout1.xml", layout.as_bytes()),
+            (
+                "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+                to_picture.as_bytes(),
+            ),
+            ("ppt/media/layout.png", png.get_ref()),
+        ])
+    };
+    let picture = |mode: &str| {
+        format!(
+            r#"<a:prstGeom prst="rect"/><a:blipFill><a:blip r:embed="rId7"/>{mode}</a:blipFill><a:effectLst><a:outerShdw blurRad="50800" dist="50800"><a:srgbClr val="0A0B0C"/></a:outerShdw></a:effectLst>"#
+        )
+    };
+    let stretched = drawn(&picture("<a:stretch><a:fillRect/></a:stretch>"), "");
+    assert!(stretched.contains("<image "), "{stretched}");
+    assert!(stretched.contains("#0A0B0C"), "{stretched}");
+    assert!(!stretched.contains("<pattern "), "{stretched}");
+    // A picture that is neither stretched nor tiled is tiled.
+    assert!(drawn(&picture(""), "").contains("<pattern "));
+    // What the slide says itself counts.
+    let own = drawn(
+        &picture("<a:stretch/>"),
+        r#"<a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill><a:effectLst/>"#,
+    );
+    assert!(own.contains("#ABCDEF") && !own.contains("<image "), "{own}");
+    assert!(!own.contains("#0A0B0C"), "{own}");
+    // One that has no shape anywhere has no fill either.
+    let shapeless = drawn(
+        "",
+        r#"<a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill>"#,
+    );
+    assert!(
+        shapeless.contains(">text<") && !shapeless.contains("#ABCDEF"),
+        "{shapeless}"
+    );
+}
+
+#[test]
+fn pairs_of_letters_are_kerned_from_the_size_on_that_the_slide_names() {
+    let width = |kern: &str, spacing: &str| {
+        let body = format!(
+            r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/><a:p><a:r><a:rPr sz="2000" {kern} {spacing}><a:latin typeface="Calibri"/></a:rPr><a:t>Te</a:t></a:r><a:r><a:rPr sz="2000"/><a:t>.</a:t></a:r></a:p>"#
+        );
+        let svg = slide(&shape([100.0, 100.0, 300.0, 40.0], "", &body));
+        let end = svg.find(">Te</tspan>").unwrap();
+        let run = &svg[svg[..end].rfind("<tspan").unwrap()..end];
+        attribute(run, "textLength").map_or_else(
+            || attribute(run, "x").unwrap(),
+            |length| format!("{:.2}", length.parse::<f64>().unwrap()),
+        )
+    };
+    // A T and an e of Calibri are 19.7 points wide, and stand 1.78 closer.
+    assert_eq!(width(r#"kern="2400""#, ""), "19.70");
+    assert_eq!(width(r#"kern="2000""#, ""), "17.92");
+    // Where nothing is said of it, and where no size is too small.
+    assert_eq!(width("", ""), "17.92");
+    assert_eq!(width(r#"kern="0""#, ""), "17.92");
+    // The places of letters that are set apart have it too.
+    assert!(width("", r#"spc="100""#).starts_with("100 108.9"));
+}
+
+#[test]
+fn text_in_a_font_that_is_missing_keeps_its_width_and_its_kind() {
+    let run = |latin: &str, text: &str| {
+        format!(
+            r#"<a:r><a:rPr sz="2000"><a:latin typeface="{latin}"/><a:ea typeface="ＭＳ 明朝"/></a:rPr><a:t>{text}</a:t></a:r>"#
+        )
+    };
+    let svg = slide(&shape(
+        [100.0, 100.0, 300.0, 40.0],
+        "",
+        &format!(
+            r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/><a:p>{}{}</a:p>"#,
+            run("Calibri", "Price list"),
+            run("Arial", "and more")
+        ),
+    ));
+    let span = |text: &str| {
+        let end = svg.find(&format!(">{text}</tspan>")).unwrap();
+        &svg[svg[..end].rfind("<tspan").unwrap()..end]
+    };
+    let number = |span: &str, name| -> f64 { attribute(span, name).unwrap().parse().unwrap() };
+    let first = number(span("Price list"), "textLength");
+    assert!(close(first + 100.0, number(span("and more"), "x")), "{svg}");
+    // Arial is not followed by a font with serifs.
+    assert!(
+        svg.contains("Arial, &apos;Liberation Sans&apos;, ＭＳ 明朝"),
+        "{svg}"
+    );
+}
+
+#[test]
+fn bullets_are_as_large_as_in_wingdings() {
+    let item = |code: &str| {
+        let bullet = format!(r#"<a:buFont typeface="Wingdings"/><a:buChar char="{code}"/>"#);
+        // The page has the size that most of its text has.
+        let text = format!(r#"<a:p>{}</a:p>"#, run(10, "text")).repeat(4);
+        let item = format!(r#"<a:p><a:pPr>{bullet}</a:pPr>{}</a:p>"#, run(10, "item"));
+        slide(&text_box([100.0, 100.0, 300.0, 200.0], &(text + &item)))
+    };
+    for (code, character, size) in [("n", '■', 11.96), ("l", '●', 13.47), ("\u{a7}", '▪', 11.69)]
+    {
+        let svg = item(code);
+        let at = svg.find(&format!(">{character}<")).unwrap();
+        let bullet = &svg[svg[..at].rfind("<tspan").unwrap()..at];
+        let drawn = attribute(bullet, "font-size").unwrap().parse::<f64>();
+        assert!(close(drawn.unwrap(), size), "{svg}");
+        // Arial and Liberation Sans have the sign in the same size.
+        assert!(bullet.contains("Arial"), "{svg}");
+    }
 }

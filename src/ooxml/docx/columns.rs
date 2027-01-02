@@ -4,9 +4,9 @@
 //! widths that the cells ask for and from their text. The rules were found by
 //! comparing with PDFs that Word exported.
 
-use super::layout::Layout;
-use super::model::{Block, Table, TableCell, TableRow, TableWidth, TextFlow};
-use super::table::{cell_margins, table_margins};
+use super::layout::{Kind, Layout};
+use super::model::{Block, OBJECT, Table, TableCell, TableRow, TableWidth, TextFlow};
+use super::table::{cell_margins, edge_margins};
 
 /// How close the widths kept in the file have to be to the ones worked out
 /// here to be used in their place. Word has measured them with the real
@@ -72,8 +72,7 @@ impl Layout<'_> {
             .spacing
             .map_or(0.0, |gap| gap * 2.0 * (count + 1) as f64);
         let room = if self.reaches_out(table) {
-            let margins = table_margins(table);
-            room + margins[1] + margins[3]
+            room + edge_margins(table).iter().sum::<f64>()
         } else {
             room
         };
@@ -89,7 +88,8 @@ impl Layout<'_> {
         let grid = (table.grid_widths.len() >= count
             && table.grid_widths.iter().take(count).sum::<f64>() > 1.0)
             .then(|| &table.grid_widths[..count]);
-        if table.fixed {
+        let nested = matches!(self.region.kind, Kind::Cell { .. });
+        if table.fixed && !(nested && follows_contents(table)) {
             return fixed_widths(table, count, grid, given, room);
         }
         let rows = table
@@ -97,11 +97,33 @@ impl Layout<'_> {
             .iter()
             .map(|row| spots(row, count))
             .collect::<Vec<_>>();
-        let columns = self.columns(table, &rows, count, grid, given);
+        let columns = self.columns(table, &rows, count, grid, (given, room));
         let widths = share_out(&columns, given, room);
+        // Word writes the widths of the columns with their gaps.
+        let gap = table.spacing.unwrap_or(0.0);
+        let grid = grid.map(|grid| {
+            let last = count - 1;
+            (grid.iter().enumerate())
+                .map(|(column, width)| {
+                    let edges = f64::from(u8::from(column == 0) + u8::from(column == last));
+                    (width - gap * (2.0 + edges)).max(0.0)
+                })
+                .collect::<Vec<_>>()
+        });
         match grid {
-            Some(grid) if is_result(grid, &widths, &columns, given.unwrap_or(room)) => {
-                grid.to_vec()
+            // What the cells ask for needs no measuring.
+            _ if gap > 0.0
+                && (columns.iter()).all(|column| matches!(column.wish, Wish::Points(_))) =>
+            {
+                widths
+            }
+            Some(mut grid) if is_result(&grid, &widths, &columns, given.unwrap_or(room)) => {
+                if let Some(given) = given.filter(|_| gap > 0.0) {
+                    // They can add up to some more than the table asks for.
+                    let share = given / grid.iter().sum::<f64>().max(1.0);
+                    grid.iter_mut().for_each(|width| *width *= share);
+                }
+                grid
             }
             _ => widths,
         }
@@ -114,7 +136,7 @@ impl Layout<'_> {
         rows: &[Vec<Spot<'_>>],
         count: usize,
         grid: Option<&[f64]>,
-        given: Option<f64>,
+        (given, room): (Option<f64>, f64),
     ) -> Vec<Column> {
         let mut columns = vec![Column::default(); count];
         for spot in rows.iter().flatten().filter(|spot| spot.span == 1) {
@@ -142,17 +164,23 @@ impl Layout<'_> {
                 Wish::Points(width) => Some(sum + width),
                 _ => None,
             });
-        let settled =
-            asked.is_some_and(|asked| given.is_none_or(|given| (given - asked).abs() < 0.5));
+        let settled = asked.is_some_and(|asked| match given {
+            Some(given) => (given - asked).abs() < 0.5,
+            None => asked < room + 0.5,
+        });
+        // Where they ask for more, none gets what it asks for.
+        let crowded = given.is_none() && asked.is_some_and(|asked| asked >= room + 0.5);
         for spot in rows.iter().flatten().filter(|spot| spot.span == 1) {
-            if let Some((least, most)) = self.cell_widths(table, spot, &columns, settled) {
+            if let Some((least, most)) = self.cell_widths(table, spot, &columns, (settled, crowded))
+            {
                 let column = &mut columns[spot.column];
                 column.least = column.least.max(least);
                 column.most = column.most.max(most);
             }
         }
         for spot in rows.iter().flatten().filter(|spot| spot.span > 1) {
-            if let Some((least, most)) = self.cell_widths(table, spot, &columns, settled) {
+            if let Some((least, most)) = self.cell_widths(table, spot, &columns, (settled, crowded))
+            {
                 spread_text(
                     &mut columns[spot.column..spot.column + spot.span],
                     (least, most),
@@ -170,7 +198,7 @@ impl Layout<'_> {
         table: &Table,
         spot: &Spot<'_>,
         columns: &[Column],
-        settled: bool,
+        (settled, crowded): (bool, bool),
     ) -> Option<(f64, f64)> {
         let within = &columns[spot.column..spot.column + spot.span];
         // The width of a table that has none hangs on the text of the columns
@@ -219,7 +247,7 @@ impl Layout<'_> {
         if spot.cell.keeps_line {
             least = match spot.cell.width {
                 // Though never narrower than its longest word.
-                Some(TableWidth::Points(width)) => (width - around).max(least),
+                Some(TableWidth::Points(width)) if !crowded => (width - around).max(least),
                 _ => most,
             };
         }
@@ -267,7 +295,7 @@ impl Layout<'_> {
             Some(TableWidth::Points(width)) => Some(width),
             _ => None,
         };
-        if table.fixed {
+        if table.fixed && !follows_contents(table) {
             let width = own.unwrap_or_else(|| {
                 fixed_widths(table, count, grid, None, f64::INFINITY)
                     .iter()
@@ -280,7 +308,7 @@ impl Layout<'_> {
             .iter()
             .map(|row| spots(row, count))
             .collect::<Vec<_>>();
-        let columns = self.columns(table, &rows, count, grid, own);
+        let columns = self.columns(table, &rows, count, grid, (own, f64::INFINITY));
         let least = columns.iter().map(|column| column.least).sum::<f64>();
         let most = columns
             .iter()
@@ -340,7 +368,7 @@ fn short(block: &Block, width: f64) -> bool {
         + style.first_line_indent.unwrap_or(0.0).max(0.0);
     let (mut word, mut longest) = (0.0f64, 0.0f64);
     for run in &paragraph.runs {
-        if run.object.is_some() {
+        if run.text.contains(OBJECT) {
             return false;
         }
         let spacing = run.look.spacing.unwrap_or(0.0).max(0.0);
@@ -436,12 +464,13 @@ fn spread_text(within: &mut [Column], (least, most): (f64, f64), given: Option<f
     if lacks > 0.0 {
         // As long as the columns are wide enough together, none has to be
         // wider than it asks to be.
-        let loose = total - within.iter().map(|column| column.least).sum::<f64>();
+        let words = within.iter().map(|column| column.least).sum::<f64>();
         for column in &mut *within {
-            column.least += if total >= least {
-                lacks * (size(column) - column.least) / loose
+            column.least = if total >= least {
+                column.least + lacks * (size(column) - column.least) / (total - words)
             } else {
-                lacks * size(column) / total
+                // Its words count once more beside what it asks for.
+                least * (size(column) + column.least) / (total + words)
             };
         }
     }
@@ -484,7 +513,11 @@ fn is_result(grid: &[f64], widths: &[f64], columns: &[Column], total: f64) -> bo
                     *kept <= width.max(column.least) + CLOSE
                         && (crowded || *kept >= column.least - CLOSE)
                 }
-                _ => false,
+                // Its text wraps.
+                Wish::Text => {
+                    !crowded && *kept >= column.least - CLOSE && *kept <= column.most + CLOSE
+                }
+                Wish::Share(_) => false,
             });
     close || shrunk
 }
@@ -501,7 +534,16 @@ fn share_out(columns: &[Column], given: Option<f64>, room: f64) -> Vec<f64> {
             room
         }
     });
-    // Shares count only up to the whole.
+    // Shares count only up to the whole, and less of them is the whole where
+    // no column asks for anything else.
+    let asked = columns
+        .iter()
+        .map(|column| match column.wish {
+            Wish::Share(share) => share,
+            _ => 1.0,
+        })
+        .sum::<f64>();
+    let whole = if asked > 0.0 { asked.min(1.0) } else { 1.0 };
     let mut rest = 1.0f64;
     let mut widths = columns
         .iter()
@@ -510,7 +552,7 @@ fn share_out(columns: &[Column], given: Option<f64>, room: f64) -> Vec<f64> {
                 Wish::Text => column.most,
                 Wish::Points(width) => width,
                 Wish::Share(share) => {
-                    let share = share.min(rest);
+                    let share = (share / whole).min(rest);
                     rest -= share;
                     share * total
                 }
@@ -551,22 +593,24 @@ fn share_out(columns: &[Column], given: Option<f64>, room: f64) -> Vec<f64> {
         }
         return widths;
     }
-    // First the columns that do not ask for a share shrink, each by its part
-    // of what they can do without.
+    // First the columns that ask for nothing shrink, then those that ask for
+    // points, each by its part of what they can do without.
     let mut over = sum - total;
     let slack = |index: usize, widths: &[f64]| (widths[index] - columns[index].least).max(0.0);
-    let loose = (0..columns.len())
-        .filter(|index| !is_share(*index))
-        .map(|index| slack(index, &widths))
-        .sum::<f64>();
-    if loose > 0.0 && over > 0.0 {
-        let part = (over / loose).min(1.0);
-        for index in 0..columns.len() {
-            if !is_share(index) {
+    for texts in [true, false] {
+        let shrinks =
+            |index: &usize| !is_share(*index) && (columns[*index].wish == Wish::Text) == texts;
+        let loose = (0..columns.len())
+            .filter(shrinks)
+            .map(|index| slack(index, &widths))
+            .sum::<f64>();
+        if loose > 0.0 && over > 0.0 {
+            let part = (over / loose).min(1.0);
+            for index in (0..columns.len()).filter(shrinks) {
                 widths[index] -= slack(index, &widths) * part;
             }
+            over -= loose * part;
         }
-        over -= loose * part;
     }
     // Then the others, all by as much.
     while over > 0.01 {
@@ -608,6 +652,18 @@ fn shared_total(columns: &[Column], room: f64) -> f64 {
         });
     }
     total.min(room)
+}
+
+/// A table in a cell that is a share of a width not known yet, with cells
+/// that ask for none: for Word it is as wide as its contents need, though its
+/// columns are fixed.
+fn follows_contents(table: &Table) -> bool {
+    matches!(table.width, Some(TableWidth::Share(_)))
+        && table
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .all(|cell| cell.width.is_none())
 }
 
 /// The columns of a table with `<w:tblLayout w:type="fixed">`.

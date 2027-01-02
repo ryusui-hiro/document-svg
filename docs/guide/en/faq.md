@@ -18,7 +18,7 @@ No. Every format is read by docsvg's own code. Nothing else is installed or star
 
 ## Why does the text look slightly different from the original? {#fonts}
 
-The SVG names the fonts the document uses, and the viewer draws the text with the fonts it has. If a font is missing, a similar one is used, so lines can be a little wider or narrower. The positions come from the document, so the layout holds. See [Fonts](office.md#fonts) for when to outline text instead.
+The SVG names the fonts the document uses, and the viewer draws the text with the fonts it has. If a font is missing, a similar one is used, so the letters look different and some lines can be a little wider or narrower. The positions come from the document, so the layout holds. See [Fonts](office.md#fonts) for when to outline text instead.
 
 ## Can it read scanned documents? {#scans}
 

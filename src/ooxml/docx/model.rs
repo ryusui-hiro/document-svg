@@ -4,8 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
+use super::background::Background;
+use super::equation::Equation;
 use super::run::Run;
-use super::styles::{ParagraphStyle, TableStyle, apply_cell_margin};
+use super::styles::{ParagraphStyle, Shading, TableStyle, apply_cell_margin};
 use super::{DEFAULT_PAGE_HEIGHT, DEFAULT_PAGE_WIDTH, MAX_PAGE_POINTS};
 use crate::ir::{
     ClipPath, IDENTITY, MaskDefinition, Matrix, Node, TextAnchor, TilingPatternDefinition,
@@ -18,9 +20,11 @@ pub(super) const OBJECT: char = '\u{11}';
 /// `<w:br w:type="page">` and `<w:br w:type="column">` in the text.
 pub(super) const PAGE_BREAK: char = '\u{5}';
 pub(super) const COLUMN_BREAK: char = '\u{6}';
-/// Stands in the text for a line break with `w:clear`: the text goes on below
-/// the floating objects beside it.
+/// Stand in the text for a line break with `w:clear`: the text goes on below
+/// the floating objects beside it, all of them or those on one side.
 pub(super) const CLEAR_BREAK: char = '\u{15}';
+pub(super) const CLEAR_LEFT_BREAK: char = '\u{16}';
+pub(super) const CLEAR_RIGHT_BREAK: char = '\u{17}';
 
 #[derive(Clone, Debug)]
 pub(super) struct PageSetup {
@@ -54,6 +58,11 @@ pub(super) struct PageSetup {
     /// Whether the `<w:docGrid>` has characters.
     pub(super) character_grid: bool,
     pub(super) columns: Columns,
+    /// `<w:footnotePr>` and `<w:endnotePr>` of the section.
+    pub(super) note_numbers: [NoteNumbers; 2],
+    /// `<w15:footnoteColumns>`: how many columns the notes at the foot of a
+    /// page stand in, or 0 for as many as the text.
+    pub(super) note_columns: usize,
     /// `<w:type w:val="continuous">`: the section goes on where the one
     /// before it ended.
     pub(super) continuous: bool,
@@ -66,6 +75,9 @@ pub(super) struct PageSetup {
     /// `w:offsetFrom="page"`: that distance is from the edge of the page,
     /// not from the text.
     pub(super) borders_from_page: bool,
+    /// `<w:vAlign>`: where the text stands on a page that it does not fill,
+    /// from 0 for the top to 1 for the bottom.
+    pub(super) vertical_align: f64,
     /// `<w:pgNumType>`: the number of the section's first page, and the form
     /// of the numbers.
     pub(super) number_start: Option<usize>,
@@ -216,11 +228,14 @@ impl Default for PageSetup {
             character_space: 0.0,
             character_grid: false,
             columns: Columns::default(),
+            note_numbers: Default::default(),
+            note_columns: 0,
             continuous: false,
             starts_odd: None,
             mirrored: false,
             borders: Default::default(),
             borders_from_page: false,
+            vertical_align: 0.0,
             number_start: None,
             number_format: None,
             line_numbers: None,
@@ -297,6 +312,9 @@ pub(super) struct Paragraph {
     /// Whether the paragraph above, and the one below, share this one's
     /// shading and borders, which then run on without a gap.
     pub(super) joined: (bool, bool),
+    /// The line to the joined paragraph above, which is that one's, with the
+    /// space below it, and the space above the line to the one below.
+    pub(super) between: Between,
     /// The formatting of the paragraph mark, which an empty line is as tall
     /// as.
     pub(super) mark: Run,
@@ -313,6 +331,10 @@ pub(super) struct Paragraph {
     pub(super) ends_section: bool,
 }
 
+/// The line between two paragraphs in one box and its distance from the text,
+/// and the room below the first of them.
+pub(super) type Between = (Option<(BorderLine, f64)>, f64);
+
 /// Why there is no line break between a paragraph and the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Join {
@@ -323,9 +345,30 @@ pub(super) enum Join {
     Deleted,
 }
 
+/// Counts on the characters and the page breaks of some text.
+pub(super) fn past((characters, breaks): (usize, usize), text: &str) -> (usize, usize) {
+    (
+        characters + text.chars().count(),
+        breaks + text.matches(PAGE_BREAK).count(),
+    )
+}
+
 impl Paragraph {
+    /// A hidden paragraph that is there for what hangs on it.
+    pub(super) fn only_holds_drawings(&self) -> bool {
+        self.hidden && self.runs.is_empty() && !self.floating.is_empty()
+    }
+
     /// Puts the text of `first`, whose mark does not show, before this one's.
     pub(super) fn join(&mut self, first: Self, join: Join) {
+        let before = first
+            .runs
+            .iter()
+            .fold((0, 0), |before, run| past(before, &run.text));
+        for (anchor, _) in &mut self.floating {
+            anchor.after.0 += before.0;
+            anchor.after.1 += before.1;
+        }
         self.runs.splice(0..0, first.runs);
         self.objects.splice(0..0, first.objects);
         self.floating.splice(0..0, first.floating);
@@ -366,6 +409,24 @@ impl Object {
         self.height + self.effects[0] + self.effects[1]
     }
 
+    /// Swaps its width and height around its middle. What is drawn in it is
+    /// turned already.
+    pub(super) fn lay_on_its_side(&mut self) {
+        let wider = (self.height - self.width) / 2.0;
+        if let Content::Drawing(drawing) = &mut self.content {
+            drawing.shift(wider, -wider);
+        }
+        std::mem::swap(&mut self.width, &mut self.height);
+        // Word counts what the turn needs as room for effects.
+        let [top, bottom, left, right] = &mut self.effects;
+        for side in [top, bottom] {
+            *side = (*side + wider).clamp(0.0, side.max(0.0));
+        }
+        for side in [left, right] {
+            *side = (*side - wider).clamp(0.0, side.max(0.0));
+        }
+    }
+
     /// How much of a line it takes.
     pub(super) fn line_width(&self) -> f64 {
         self.width + self.effects[2] + self.effects[3]
@@ -379,6 +440,8 @@ pub(super) enum Content {
     /// Drawn from its cached values.
     Chart(Box<crate::ooxml::chart::ChartData>),
     Drawing(Box<Drawing>),
+    /// A piece of an equation, which stands on the baseline like text.
+    Equation(Box<Equation>),
     Rule(Rule),
     /// The box of a `FORMCHECKBOX` field, and whether it is ticked. It stands
     /// in the line as a character of its run.
@@ -406,6 +469,8 @@ pub(super) const RULE_WIDTH: f64 = 1e7;
 /// stand among `nodes`.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Drawing {
+    /// It is a picture, not a shape.
+    pub(super) is_picture: bool,
     pub(super) nodes: Vec<Node>,
     pub(super) clips: Vec<ClipPath>,
     pub(super) masks: Vec<MaskDefinition>,
@@ -430,6 +495,13 @@ pub(super) struct Anchor {
     pub(super) wrap: Wrap,
     /// How far the text keeps away: top, left, bottom, right.
     pub(super) distance: [f64; 4],
+    /// `wp:wrapPolygon`: the outline that text follows instead of the box, in
+    /// shares of its width and height.
+    pub(super) outline: Vec<(f64, f64)>,
+    /// How many characters and page breaks of its paragraph stand before it.
+    pub(super) after: (usize, usize),
+    /// It is turned so far that it is wide where it was high.
+    pub(super) on_its_side: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -441,6 +513,13 @@ pub(super) struct Position {
     pub(super) align: Option<String>,
     /// `<wp14:pctPosHOffset>`: the offset as a share of what it is from.
     pub(super) share: Option<f64>,
+}
+
+impl Position {
+    /// Whether it is a place of the page, wherever the text stands.
+    pub(super) fn is_fixed(&self) -> bool {
+        !matches!(self.relative.as_str(), "paragraph" | "line" | "text" | "")
+    }
 }
 
 /// `wrapText`: where the text goes on beside a floating object.
@@ -569,7 +648,7 @@ pub(super) struct BorderLine {
     pub(super) color: String,
     pub(super) width: f64,
     pub(super) kind: BorderKind,
-    /// `wave` and `doubleWave`, which take more room than they are wide.
+    /// `wave` and `doubleWave`, which are as high whatever their width.
     pub(super) waves: bool,
     /// How far the line stands from what it goes around, in points.
     pub(super) space: f64,
@@ -590,6 +669,8 @@ pub(super) enum BorderKind {
     },
     Dotted,
     Dashed,
+    /// `dashSmallGap`.
+    DashedClose,
     DotDash,
     DotDotDash,
 }
@@ -612,6 +693,7 @@ impl BorderLine {
             | BorderKind::Thick { .. } => Vec::new(),
             BorderKind::Dotted => vec![unit, unit],
             BorderKind::Dashed => vec![unit * 4.0, unit * 3.0],
+            BorderKind::DashedClose => vec![unit * 4.0, unit],
             BorderKind::DotDash => vec![unit * 4.0, unit * 2.0, unit, unit * 2.0],
             BorderKind::DotDotDash => {
                 vec![unit * 4.0, unit * 2.0, unit, unit * 2.0, unit, unit * 2.0]
@@ -619,10 +701,16 @@ impl BorderLine {
         }
     }
 
+    /// How high a wave is, as Word prints it.
+    pub(super) const WAVE: f64 = 3.5;
+
     /// How much room the line takes across.
     pub(super) fn extent(&self) -> f64 {
-        let across = self.stripes().iter().sum::<f64>();
-        if self.waves { across * 2.5 } else { across }
+        match (self.waves, self.kind) {
+            (true, BorderKind::Double) => Self::WAVE * 1.5,
+            (true, _) => Self::WAVE,
+            _ => self.stripes().iter().sum::<f64>(),
+        }
     }
 
     /// The widths of the lines side by side and of the gaps between them, in
@@ -684,7 +772,8 @@ pub(super) fn border_line(start: &BytesStart<'_>) -> Option<BorderLine> {
             },
         },
         "dotted" => BorderKind::Dotted,
-        "dashed" | "dashSmallGap" | "dashDotStroked" => BorderKind::Dashed,
+        "dashed" | "dashDotStroked" => BorderKind::Dashed,
+        "dashSmallGap" => BorderKind::DashedClose,
         "dotDash" => BorderKind::DotDash,
         "dotDotDash" => BorderKind::DotDotDash,
         _ => BorderKind::Single,
@@ -829,10 +918,12 @@ pub(super) struct TableCell {
     pub(super) blocks: Vec<Block>,
     /// `<w:tcW>`.
     pub(super) width: Option<TableWidth>,
+    /// It asks for a width of no points, and not for one that Word finds.
+    pub(super) asks_nothing: bool,
     /// `<w:noWrap>`: the column does not get narrower than the text.
     pub(super) keeps_line: bool,
     /// `<w:shd>`: `Some(None)` takes the one of the table's style off.
-    pub(super) fill: Option<Option<String>>,
+    pub(super) fill: Option<Option<Shading>>,
     pub(super) grid_span: usize,
     /// `<w:tcBorders>`, which win over the table's own borders.
     pub(super) borders: TableBorders,
@@ -889,9 +980,11 @@ impl TextFlow {
     }
 
     /// The direction of a section. Word sets only `tbRl` (Strict `rl`) as
-    /// vertical writing and `lrTbV` (`tbV`) at section level; it does not
-    /// respect `btLr`, `rlV` (`tbRlV`) or `lrV` (`tbLrV`) there and lays such
-    /// a section out horizontally ([MS-OI29500] on §17.18.93, notes b to d).
+    /// vertical writing and `lrTbV` (`tbV`) at section level; for `btLr`,
+    /// `rlV` (`tbRlV`) and `lrV` (`tbLrV`) [MS-OI29500] says (on §17.18.93,
+    /// notes b to d) that it lays such a section out horizontally. Word 365
+    /// writes the last two with lines from left to right, which is not done
+    /// here; a warning says so.
     pub(super) fn of_section(value: &str) -> Self {
         match value {
             "tbRl" | "rl" => Self::Downward,
@@ -949,6 +1042,70 @@ pub(super) enum Block {
     Table(Box<Table>),
 }
 
+impl Block {
+    /// Whether an object here has text around it.
+    pub(super) fn holds_wrapped(&self) -> bool {
+        matches!(self, Self::Paragraph(paragraph)
+            if paragraph.floating.iter().any(|(anchor, _)| anchor.wrap != Wrap::None))
+    }
+
+    /// Whether something stands at a fixed place of the page here with the
+    /// text around it.
+    pub(super) fn holds_fixed(&self) -> bool {
+        match self {
+            Self::Paragraph(paragraph) => {
+                paragraph
+                    .floating
+                    .iter()
+                    .any(|(anchor, _)| anchor.wrap != Wrap::None && anchor.vertical.is_fixed())
+                    || paragraph
+                        .style
+                        .frame
+                        .as_ref()
+                        .is_some_and(|frame| frame.vertical != "text")
+            }
+            Self::Table(table) => table
+                .anchor
+                .as_ref()
+                .is_some_and(|anchor| anchor.vertical.is_fixed()),
+        }
+    }
+}
+
+/// How notes are numbered, as far as the file says so.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NoteNumbers {
+    pub(super) format: Option<String>,
+    pub(super) start: Option<usize>,
+    pub(super) restart: Option<NoteRestart>,
+}
+
+impl NoteNumbers {
+    /// Reads a `<w:numFmt>`, a `<w:numStart>` or a `<w:numRestart>`.
+    pub(super) fn read(&mut self, name: &str, value: &str) {
+        match name {
+            "numFmt" => self.format = Some(value.to_owned()),
+            "numStart" => self.start = value.parse().ok(),
+            "numRestart" => {
+                self.restart = Some(match value {
+                    "eachPage" => NoteRestart::Page,
+                    "eachSect" => NoteRestart::Section,
+                    _ => NoteRestart::Never,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum NoteRestart {
+    #[default]
+    Never,
+    Page,
+    Section,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct DocumentModel {
     /// The styles that headers and footers show the text of.
@@ -960,7 +1117,22 @@ pub(super) struct DocumentModel {
     pub(super) line_number: Run,
     /// Some field shows how many pages there are.
     pub(super) counts_pages: bool,
+    pub(super) background: Option<Background>,
     pub(super) warnings: Vec<String>,
+}
+
+impl DocumentModel {
+    /// Whether tables may hang beside text that stands before them, as they
+    /// do in vertical text.
+    pub(super) fn tables_hang(&self) -> bool {
+        self.section_ranges
+            .iter()
+            .any(|section| section.setup.vertical())
+            && self
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::Table(_)))
+    }
 }
 
 #[derive(Clone, Debug)]

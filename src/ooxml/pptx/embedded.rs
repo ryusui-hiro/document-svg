@@ -54,6 +54,8 @@ pub(crate) struct TextBoxPlace {
     pub(crate) no_wrap: bool,
     /// The box is as tall as its text, and with `no_wrap` as wide.
     pub(crate) fits_text: bool,
+    /// The letters fill the box.
+    pub(crate) stretched: bool,
 }
 
 pub(super) fn text_box_place(
@@ -76,6 +78,7 @@ pub(super) fn text_box_place(
         name: shape.name.clone(),
         no_wrap: shape.no_wrap == Some(true),
         fits_text: shape.fits_text,
+        stretched: shape.text_stretched,
     };
     Node::Group {
         id: format!("{}-text-box", shape.id),
@@ -148,6 +151,7 @@ pub(crate) fn draw_shapes(
 pub(crate) fn draw_sheet_shape(
     xml: &[u8],
     place: [f64; 4],
+    turn: (f64, bool, bool),
     theme: &Theme,
     relationships: &Relationships,
     part: &str,
@@ -155,7 +159,7 @@ pub(crate) fn draw_sheet_shape(
     max_events: usize,
     id_namespace: &str,
 ) -> Result<Option<Page>> {
-    let Some(xml) = placed(xml, place, max_events)? else {
+    let Some(xml) = placed(xml, place, turn, max_events)? else {
         return Ok(None);
     };
     // Text that names no size is as large as the cells' in a new workbook.
@@ -164,6 +168,7 @@ pub(crate) fn draw_sheet_shape(
             font_size: 11.0,
             ..PptxTextStyle::default()
         }],
+        on_sheet: true,
         ..PresentationTextStyles::default()
     };
     let [x, y, width, height] = place;
@@ -190,8 +195,15 @@ pub(crate) fn draw_sheet_shape(
 fn placed(
     xml: &[u8],
     [x, y, width, height]: [f64; 4],
+    (rotation, flip_horizontal, flip_vertical): (f64, bool, bool),
     max_events: usize,
 ) -> Result<Option<Vec<u8>>> {
+    let turned = format!(
+        "rot=\"{}\" flipH=\"{}\" flipV=\"{}\"",
+        (rotation * 60_000.0).round(),
+        u8::from(flip_horizontal),
+        u8::from(flip_vertical)
+    );
     let emu = |points: f64| (points * EMU_PER_POINT).round();
     let offset = format!("off x=\"{}\" y=\"{}\"", emu(x), emu(y));
     let extent = format!("ext cx=\"{}\" cy=\"{}\"", emu(width), emu(height));
@@ -221,7 +233,7 @@ fn placed(
         let close = if empty { "/" } else { "" };
         match (parent, name.as_slice()) {
             // Without a transform, one goes first in the properties.
-            (b"sp" | b"cxnSp", b"spPr") if !empty => {
+            (b"sp" | b"cxnSp" | b"pic", b"spPr") if !empty => {
                 let mut ahead = xml[to..]
                     .iter()
                     .skip_while(|byte| byte.is_ascii_whitespace());
@@ -233,11 +245,17 @@ fn placed(
                 if !tag.ends_with(b"xfrm") {
                     result.extend_from_slice(&xml[copied..to]);
                     result.extend_from_slice(
-                        format!("<xfrm><{offset}/><{extent}/></xfrm>").as_bytes(),
+                        format!("<xfrm {turned}><{offset}/><{extent}/></xfrm>").as_bytes(),
                     );
                     copied = to;
                 }
                 done = true;
+            }
+            (b"spPr", b"xfrm") if stack.len() == 2 && !empty => {
+                result.extend_from_slice(&xml[copied..from]);
+                let name = String::from_utf8_lossy(start.name().as_ref()).into_owned();
+                result.extend_from_slice(format!("<{name} {turned}>").as_bytes());
+                copied = to;
             }
             (b"xfrm", b"off") if stack.len() == 3 => {
                 result.extend_from_slice(&xml[copied..from]);

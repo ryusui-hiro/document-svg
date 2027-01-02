@@ -170,18 +170,22 @@ fn merged_cells_have_the_lines_of_every_cell_on_their_edge() {
         "",
     );
     let svg = &pages[0];
-    // The right side is that of C1; B1 has no line above or below.
-    assert_eq!(numbers(attribute(svg, "cell-border-1-1-1", "d"))[0], 154.8);
-    assert_eq!(attribute(svg, "cell-border-1-1-2", "d"), "M 0 0 L 51.6 0");
+    // Excel prints lines half a point beyond the edges of the cells. The right
+    // side is that of C1; B1 has no line above or below.
+    assert_eq!(numbers(attribute(svg, "cell-border-1-1-1", "d"))[0], 155.3);
+    assert_eq!(
+        attribute(svg, "cell-border-1-1-2", "d"),
+        "M 0.5 0.5 L 52.1 0.5"
+    );
     assert_eq!(
         attribute(svg, "cell-border-1-3-2", "d"),
-        "M 103.2 0 L 154.8 0"
+        "M 103.7 0.5 L 155.3 0.5"
     );
     // A file with the first cell alone has its lines all around.
     let (pages, _) = convert(CALIBRI, &sheet(r#"<c r="A1" s="1"><v>1</v></c>"#), "");
     assert_eq!(
         attribute(&pages[0], "cell-border-1-1-2", "d"),
-        "M 0 0 L 154.8 0"
+        "M 0.5 0.5 L 155.3 0.5"
     );
 }
 
@@ -217,11 +221,11 @@ fn shapes_and_connectors_have_their_own_outlines() {
     // Excel draws the ends of thin lines as if they were two points wide.
     let line = attribute(&svg, "drawing-shape-1-1", "d");
     assert!(
-        line.contains("51.6 0") && line.contains("51.6 28.8"),
+        line.contains("51.6 0") && line.contains("51.6 29.04"),
         "{line}"
     );
     let head = attribute(&svg, "drawing-shape-1-1-arrowhead-1", "d");
-    assert_eq!(head, "M 97.2 31.8 L 103.2 28.8 L 97.2 25.8");
+    assert_eq!(head, "M 96.456 32.54 L 102.456 29.04 L 96.456 25.54");
     let (_, warnings) = outline("notAShape", filled);
     assert!(
         warnings.iter().any(|text| text
@@ -242,7 +246,7 @@ fn a_shape_turned_on_its_side_covers_the_cells_of_its_anchor() {
     );
     let (pages, _) = convert(CALIBRI, &sheet, &turned);
     let svg = &pages[0];
-    // 103.2 by 28.8 points of cells, turned about their middle.
+    // 103.2 by 29.04 points of cells, turned about their middle.
     let points = numbers(attribute(svg, "drawing-shape-1-1", "d"));
     let (left, right) = points
         .iter()
@@ -251,11 +255,14 @@ fn a_shape_turned_on_its_side_covers_the_cells_of_its_anchor() {
             (low.min(*x), high.max(*x))
         });
     assert!(
-        (left - 37.2).abs() < 0.01 && (right - 66.0).abs() < 0.01,
+        (left - 37.08).abs() < 0.01 && (right - 66.12).abs() < 0.01,
         "{points:?}"
     );
     let transform = attribute(svg, "drawing-shape-1-1", "transform");
-    assert!(transform.starts_with("matrix(0 1 -1 0 66 "), "{transform}");
+    assert!(
+        transform.starts_with("matrix(0 1 -1 0 66.12 "),
+        "{transform}"
+    );
 }
 
 /// Shapes take the theme's fills, vertical text and shadows, as on a slide,
@@ -279,5 +286,23 @@ fn shapes_are_drawn_as_on_a_slide() {
     assert!(!svg.contains(">縦書き<"), "{svg}");
     for character in ["縦", "書", "き"] {
         assert!(svg.contains(character), "{svg}");
+    }
+}
+
+#[test]
+fn shapes_take_the_fill_of_their_group() {
+    let shape = r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Head"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="635000"/></a:xfrm><a:prstGeom prst="ellipse"/><a:grpFill/></xdr:spPr></xdr:sp>"#;
+    let group = |fill: &str| {
+        let drawing = format!(
+            r#"<xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="1" name="Person"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="635000"/><a:chOff x="0" y="0"/><a:chExt cx="635000" cy="635000"/></a:xfrm>{fill}</xdr:grpSpPr>{shape}</xdr:grpSp><xdr:clientData/></xdr:twoCellAnchor>"#
+        );
+        convert(CALIBRI, &format!("<sheetData/>{PAPER}"), &drawing)
+            .0
+            .remove(0)
+    };
+    let orange = group(r#"<a:solidFill><a:srgbClr val="EE7700"/></a:solidFill>"#);
+    assert_eq!(attribute(&orange, "drawing-shape-1-1", "fill"), "#EE7700");
+    for plain in [group("<a:noFill/>"), group("")] {
+        assert!(!plain.contains("#EE7700") && !plain.contains("fill=\"#4472C4\""));
     }
 }

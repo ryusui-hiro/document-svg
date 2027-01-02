@@ -3,14 +3,17 @@
 use std::ops::Range;
 
 use super::model::{
-    CLEAR_BREAK, COLUMN_BREAK, Content, LineSpacing, OBJECT, Object, PAGE_BREAK, RULE_WIDTH,
+    CLEAR_BREAK, CLEAR_LEFT_BREAK, CLEAR_RIGHT_BREAK, COLUMN_BREAK, Content, LineSpacing, OBJECT,
+    Object, PAGE_BREAK, RULE_WIDTH,
 };
 use super::run::{Measure, Ruby, RubyAlign, Run, is_shared_symbol};
-use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
+use super::styles::{HangingStop, Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
+use crate::ooxml::arabic;
 use crate::ooxml::font_metrics::is_cjk;
 use crate::ooxml::line_break::{hangs, word_breaks_between};
+use crate::svg::is_all_backward;
 
 /// How far down an exact line its baseline is, whatever the size of the text.
 const EXACT_LINE_ASCENT: f64 = 0.8;
@@ -35,6 +38,15 @@ struct Glyph {
     character: char,
     run: usize,
     width: f64,
+    /// A piece of an equation.
+    is_equation: bool,
+}
+
+/// A side of the text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Beside {
+    Left,
+    Right,
 }
 
 /// What ends a line.
@@ -44,8 +56,8 @@ pub(super) enum LineEnd {
     Full,
     /// `<w:br/>`.
     Break,
-    /// `<w:br w:clear="all"/>`.
-    Clear,
+    /// `<w:br w:clear="all"/>`, or the side that it names.
+    Clear(Option<Beside>),
     Page,
     Column,
     Paragraph,
@@ -78,13 +90,18 @@ pub(super) struct LineRoom<'a> {
     pub(super) margin: f64,
     /// The tab stops, the one of a hanging indent and the default step.
     /// `None` counts a tab as the width of a space.
-    pub(super) tabs: Option<(&'a [TabStop], Option<f64>, f64)>,
+    pub(super) tabs: Option<(&'a [TabStop], Option<HangingStop>, f64)>,
     /// A full stop or a comma may stand past the end of the line. Word lets
-    /// it in justified text; elsewhere the character before goes with it to
-    /// the next line.
+    /// it in justified text, and up to Word 2010 in any that doesn't set its
+    /// punctuation closer; elsewhere the character before goes with it to the
+    /// next line.
     pub(super) hangs: bool,
-    /// The spaces of a justified line may shrink to take one more word.
-    pub(super) narrows: bool,
+    /// So may those of Latin text, which Word lets only where a paragraph or
+    /// its style asks for it.
+    pub(super) hangs_latin: bool,
+    /// How much of their width the spaces of a line may lose to take one more
+    /// word, where they may.
+    pub(super) narrows: Option<f64>,
     /// Its full-width punctuation may, to take one more character.
     pub(super) squeezes: bool,
     /// Up to Word 2010, text goes on past the right margin behind a tab that
@@ -100,7 +117,8 @@ impl LineRoom<'_> {
             margin: width,
             tabs: None,
             hangs: false,
-            narrows: false,
+            hangs_latin: false,
+            narrows: None,
             squeezes: false,
             passes: false,
         }
@@ -109,14 +127,15 @@ impl LineRoom<'_> {
 
 impl Glyphs {
     /// `extra` is what the section's character grid adds to each full-width
-    /// and to each narrower character; `compressed` sets punctuation next to punctuation closer.
+    /// and to each narrower character; `pairs` lets marks next to
+    /// each other share an em.
     /// `apart` tells whether kana and kanji stand apart from Latin letters,
     /// and from digits.
     pub(super) fn new(
         runs: &[Run],
         objects: &[Object],
         extra: (f64, f64),
-        compressed: bool,
+        pairs: bool,
         apart: (bool, bool),
     ) -> Self {
         let mut result = Self {
@@ -133,6 +152,7 @@ impl Glyphs {
                     character,
                     run: result.runs.len(),
                     width: ruby.width(),
+                    is_equation: false,
                 });
                 result.runs.push(run.with_text(""));
                 continue;
@@ -141,7 +161,7 @@ impl Glyphs {
             let mut index = result.runs.len();
             result.runs.push(run.with_text(""));
             let mut before = None;
-            for character in run.text.chars() {
+            for (character, shape) in run.text.chars().zip(measure.joined(&run.text)) {
                 if let Some(before) = before.replace(character)
                     && let Some(glyph) = result.list.last_mut()
                 {
@@ -156,24 +176,26 @@ impl Glyphs {
                         character,
                         run: result.runs.len(),
                         width,
+                        is_equation: objects
+                            .get(object - 1)
+                            .is_some_and(|object| matches!(object.content, Content::Equation(_))),
                     });
                     result.runs.push(holder);
                     index = result.runs.len();
                     result.runs.push(run.with_text(""));
                     continue;
                 }
-                let width = measure.advance(character);
+                let width = measure.advance(shape);
                 let width = on_grid(width, character, &measure, extra);
                 result.list.push(Glyph {
                     character,
                     run: index,
                     width,
+                    is_equation: false,
                 });
             }
         }
-        if compressed {
-            result.compress_punctuation();
-        }
+        result.close_pairs_up(pairs);
         for run in &mut result.runs {
             run.grid_space = extra;
             run.apart = apart;
@@ -186,19 +208,29 @@ impl Glyphs {
         self.strict = strict;
     }
 
-    /// Two marks that each fill half of their em share one: 」「 or 。」.
-    fn compress_punctuation(&mut self) {
+    /// Two marks that each fill half of their em share one: 」「 or 。」. Word
+    /// counts this as kerning, which both have to ask for.
+    fn close_pairs_up(&mut self, pairs: bool) {
+        for run in &mut self.runs {
+            run.closes_up = pairs && run.is_kerned();
+        }
         for index in 1..self.list.len() {
-            let (before, after) = (self.list[index - 1], self.list[index]);
-            let size = self.runs[before.run].font_size;
-            if before.width >= size * 0.9
-                && closes(before.character)
-                && (closes(after.character) || opens(after.character))
-            {
-                self.list[index - 1].width -= size * 0.5;
-                self.runs[before.run].compressed = true;
+            if self.shares_em(index) {
+                let run = self.list[index - 1].run;
+                self.list[index - 1].width -= self.runs[run].font_size * 0.5;
+                self.runs[run].compressed = true;
             }
         }
+    }
+
+    /// Whether the mark at `index` stands in the em of the one before it.
+    fn shares_em(&self, index: usize) -> bool {
+        let (before, after) = (self.list[index - 1], self.list[index]);
+        let run = &self.runs[before.run];
+        run.closes_up
+            && self.runs[after.run].closes_up
+            && run.pairs().share_em(before.character, after.character)
+            && run.measure().advance(before.character) >= run.font_size * 0.9
     }
 
     /// The room that Word leaves before the glyph at `index`, a quarter of
@@ -243,6 +275,11 @@ impl Glyphs {
             .sum()
     }
 
+    /// How far into its line the glyph at `index` stands, in the first line.
+    pub(super) fn along(&self, index: usize) -> f64 {
+        self.width(0..index.min(self.list.len()))
+    }
+
     pub(super) fn len(&self) -> usize {
         self.list.len()
     }
@@ -261,9 +298,17 @@ impl Glyphs {
         self.list.is_empty()
     }
 
-    /// Whether there are only spaces, if anything.
-    pub(super) fn is_without_text(&self) -> bool {
-        self.list.iter().all(|glyph| glyph.character == ' ')
+    /// Whether nothing stands behind the break that ends a line.
+    pub(super) fn ends_with(&self, line: &Line) -> bool {
+        line.range.end + 1 >= self.list.len()
+    }
+
+    /// Whether there are only spaces, if anything, in the line from `at`.
+    pub(super) fn is_without_text(&self, at: usize) -> bool {
+        self.list[at..]
+            .iter()
+            .take_while(|glyph| at == 0 || break_of(glyph.character).is_none())
+            .all(|glyph| glyph.character == ' ')
     }
 
     /// Tells that the first run is the number of the paragraph, which stands
@@ -276,6 +321,13 @@ impl Glyphs {
             .take_while(|glyph| glyph.run == 0 && !is_space(glyph.character))
             .count();
         self.back = share * self.width(0..count);
+    }
+
+    /// Whether a line from `from` is the first of its paragraph, with at most
+    /// page breaks before it.
+    pub(super) fn is_first(&self, from: usize) -> bool {
+        let breaks = |glyph: &Glyph| break_of(glyph.character) == Some(LineEnd::Page);
+        self.list[..from].iter().all(breaks)
     }
 
     /// Where a line from `from` starts, from its indent.
@@ -300,7 +352,7 @@ impl Glyphs {
         let line = |end: usize, kind: LineEnd| Line {
             range: from..end,
             end: kind,
-            first: from == 0,
+            first: self.is_first(from),
         };
         while let Some(&glyph) = self.list.get(index) {
             if let Some(kind) = break_of(glyph.character) {
@@ -348,7 +400,8 @@ impl Glyphs {
             if cursor + seam + glyph.width + self.edge(index) > limit + slack
                 && index > from
                 && !(room.hangs
-                    && hangs(glyph.character)
+                    && (hangs(glyph.character)
+                        || (room.hangs_latin && matches!(glyph.character, ',' | '.')))
                     && (cursor <= limit
                         || (room.squeezes
                             && self.squeezed(from, index - 1, cursor - limit, f64::INFINITY))))
@@ -361,9 +414,10 @@ impl Glyphs {
                     ))
             {
                 let chance = chance.filter(|(end, _)| *end > from);
-                if room.narrows
+                if let Some(most) = room.narrows
                     && let Some((end, _)) = chance.filter(|(end, _)| *end > tabbed.0)
-                    && let Some(end) = self.narrowed(tabbed.0, end, index, room.width - tabbed.1)
+                    && let Some(end) =
+                        self.narrowed(tabbed.0, end, index, (room.width - tabbed.1, most))
                 {
                     return match self.list.get(end).map(|glyph| break_of(glyph.character)) {
                         Some(Some(kind)) => (line(end, kind), end + 1),
@@ -371,7 +425,14 @@ impl Glyphs {
                         None => (line(end, LineEnd::Paragraph), end),
                     };
                 }
-                let (end, next) = chance.unwrap_or((index, index));
+                // A number that fits nowhere loses its sign first.
+                let (end, next) = chance.unwrap_or_else(|| {
+                    let end = (from + 1..index)
+                        .rev()
+                        .find(|&end| self.list[end - 1].character == '-')
+                        .unwrap_or(index);
+                    (end, end)
+                });
                 return (line(end, LineEnd::Full), next);
             }
             cursor += seam + glyph.width;
@@ -393,7 +454,12 @@ impl Glyphs {
     /// Whether a line from `from` may end before the glyph at `index`, which
     /// is not a space.
     fn may_break(&self, from: usize, index: usize) -> bool {
-        let (before, character) = (self.list[index - 1].character, self.list[index].character);
+        let (last, next) = (&self.list[index - 1], &self.list[index]);
+        if last.is_equation || next.is_equation {
+            // Between the pieces of one, but not before the full stop after it.
+            return last.is_equation && next.is_equation;
+        }
+        let (before, character) = (last.character, next.character);
         !is_space(before)
             && (word_breaks_between(before, character, self.strict)
                 || before == OBJECT
@@ -405,12 +471,27 @@ impl Glyphs {
                     && (character.is_alphanumeric()
                         || matches!(character, '«' | '“' | '(' | '\u{a0}')))
                 || (before == '-'
-                    && (character.is_alphabetic()
+                    && (character == '-'
+                        || character.is_alphabetic()
                         || matches!(character, '«' | '“' | '(')
                         // Not the sign of a number.
                         || (character.is_numeric()
                             && index > from + 1
                             && !is_space(self.list[index - 2].character)))))
+    }
+
+    /// The width of the piece from `from` that no line may end in.
+    pub(super) fn word_from(&self, from: usize) -> f64 {
+        let count = (from..self.list.len())
+            .take_while(|&index| {
+                let character = self.list[index].character;
+                break_of(character).is_none()
+                    && !is_tab(character)
+                    && !is_space(character)
+                    && (index == from || !self.may_break(from, index))
+            })
+            .count();
+        self.width(from..from + count)
     }
 
     /// The width of the longest piece that no line may end in, with `first`
@@ -478,10 +559,16 @@ impl Glyphs {
 
     /// Where a justified line ends that takes the word around `index` too,
     /// which passes its end, by setting its spaces closer. Word does so where
-    /// they lose a quarter of their width at most, and where they would gain
+    /// they lose no more than `most` of their width, and where they would gain
     /// twice as much at least were the word to go to the next line, which
     /// starts at `end`.
-    fn narrowed(&self, from: usize, end: usize, index: usize, width: f64) -> Option<usize> {
+    fn narrowed(
+        &self,
+        from: usize,
+        end: usize,
+        index: usize,
+        (width, most): (f64, f64),
+    ) -> Option<usize> {
         let space = |glyph: &Glyph| glyph.character == ' ';
         let spaces = |glyphs: &[Glyph]| {
             glyphs
@@ -513,7 +600,7 @@ impl Glyphs {
         let loss = (self.width(long) - width) / spaces(glyphs);
         let gain = (width - self.width(short.clone())) / spaces(&self.list[short]);
         // `gain` is infinite for a line of one word.
-        if !((0.0..=0.2501).contains(&loss) && gain >= loss * 1.998) {
+        if !((0.0..=most + 0.0001).contains(&loss) && gain >= loss * 1.998) {
             return None;
         }
         Some(
@@ -526,24 +613,26 @@ impl Glyphs {
     /// How wide the tab at `index` is, and, where it leads to a stop that
     /// the text ends at, that stop from the start of the line.
     fn tab(&self, index: usize, cursor: f64, room: &LineRoom<'_>) -> (f64, Option<f64>) {
-        let following = || -> f64 {
-            let count = self.list[index + 1..]
+        // `tabs` more that follow at once have no room of their own.
+        let following = |tabs: usize| -> f64 {
+            let count = self.list[index + 1 + tabs..]
                 .iter()
                 .take_while(|glyph| !is_tab(glyph.character) && break_of(glyph.character).is_none())
                 .count();
-            let mut end = index + 1 + count;
+            let mut end = index + 1 + tabs + count;
             // Spaces at the end of a line stand past the stop.
             if !self
                 .list
                 .get(end)
                 .is_some_and(|glyph| is_tab(glyph.character))
             {
-                while end > index + 1 && is_space(self.list[end - 1].character) {
+                while end > index + 1 + tabs && is_space(self.list[end - 1].character) {
                     end -= 1;
                 }
             }
-            self.width(index + 1..end)
+            self.width(index + 1 + tabs..end)
         };
+        let mut more = 0;
         let (stop, kind) = match self.list[index].character {
             CENTER_TAB => (room.width / 2.0, TabKind::Center),
             RIGHT_TAB => (room.width, TabKind::Right),
@@ -557,24 +646,40 @@ impl Glyphs {
                     stops,
                     hanging,
                     step,
+                    index + 1 == self.label,
                 );
                 if room.passes
                     && kind == TabKind::Left
-                    && stop > room.margin + 0.01
+                    && stop > room.start + room.width + 0.01
                     && stops
                         .iter()
                         .any(|own| own.kind == kind && own.position == stop)
                 {
                     let stop = stop - room.start;
-                    return (stop - cursor, Some(stop + following()));
+                    return (stop - cursor, Some(stop + following(0)));
+                }
+                // Behind the last stop, a tab that would lead past the margin
+                // leaves the text where the stop before it has it end.
+                if kind == TabKind::Right {
+                    let (next, _, _) =
+                        next_tab_stop(stop, (0.0, room.margin), stops, hanging, step, false);
+                    if next > room.margin + 0.01 {
+                        more = self.list[index + 1..]
+                            .iter()
+                            .take_while(|glyph| is_tab(glyph.character))
+                            .count();
+                    }
                 }
                 (stop - room.start, kind)
             }
         };
         let text = match kind {
             TabKind::Left | TabKind::Clear => 0.0,
-            TabKind::Center => following() / 2.0,
-            TabKind::Right | TabKind::Decimal => following(),
+            TabKind::Center => following(0) / 2.0,
+            // Text that has no room before the stop takes the last of them to
+            // the next line.
+            TabKind::Right if following(more) > stop - room.start - cursor => following(0),
+            TabKind::Right | TabKind::Decimal => following(more),
         };
         let held = matches!(kind, TabKind::Right | TabKind::Center | TabKind::Decimal);
         (
@@ -633,7 +738,7 @@ impl Glyphs {
             && line.range.start > 0
             && !matches!(
                 self.list[line.range.start - 1].character,
-                '\n' | CLEAR_BREAK
+                '\n' | CLEAR_BREAK | CLEAR_LEFT_BREAK | CLEAR_RIGHT_BREAK
             )
         {
             while let Some((first, rest)) = glyphs.split_first()
@@ -657,6 +762,9 @@ impl Glyphs {
                         && let Some(run) = runs.last_mut()
                     {
                         run.seam = self.seam(index);
+                        if self.shares_em(index) {
+                            run.seam -= run.font_size * 0.5;
+                        }
                     }
                     runs.push(next.clone());
                 }
@@ -677,7 +785,7 @@ impl Glyphs {
         &'a self,
         line: &'a Line,
     ) -> impl Iterator<Item = (&'a Run, char)> + 'a {
-        let mut last = (usize::MAX, false);
+        let mut last = (usize::MAX, false, false, false);
         let runs = &self.runs;
         self.list[line.range.clone()]
             .iter()
@@ -687,6 +795,8 @@ impl Glyphs {
                 let key = (
                     glyph.run,
                     runs[glyph.run].fonts.draws_east_asian(glyph.character),
+                    is_tab(glyph.character),
+                    arabic::is_letter(glyph.character),
                 );
                 std::mem::replace(&mut last, key) != key
             })
@@ -764,7 +874,9 @@ fn is_space(character: char) -> bool {
 fn break_of(character: char) -> Option<LineEnd> {
     match character {
         '\n' => Some(LineEnd::Break),
-        CLEAR_BREAK => Some(LineEnd::Clear),
+        CLEAR_BREAK => Some(LineEnd::Clear(None)),
+        CLEAR_LEFT_BREAK => Some(LineEnd::Clear(Some(Beside::Left))),
+        CLEAR_RIGHT_BREAK => Some(LineEnd::Clear(Some(Beside::Right))),
         PAGE_BREAK => Some(LineEnd::Page),
         COLUMN_BREAK => Some(LineEnd::Column),
         _ => None,
@@ -775,7 +887,7 @@ pub(super) fn is_tab(character: char) -> bool {
     matches!(character, '\t' | CENTER_TAB | RIGHT_TAB)
 }
 
-fn closes(character: char) -> bool {
+pub(super) fn closes(character: char) -> bool {
     matches!(
         character,
         '、' | '。' | '，' | '．' | '」' | '』' | '）' | '】' | '〕' | '］' | '｝' | '〉' | '》'
@@ -787,7 +899,7 @@ fn is_squeezable(character: char) -> bool {
     closes(character) || opens(character) || character == '・'
 }
 
-fn opens(character: char) -> bool {
+pub(super) fn opens(character: char) -> bool {
     matches!(
         character,
         '「' | '『' | '（' | '【' | '〔' | '［' | '｛' | '〈' | '《'
@@ -803,6 +915,8 @@ pub(super) fn line_metrics(
     (natural, ascent): (f64, f64),
     grid: Option<f64>,
 ) -> (f64, f64) {
+    // At least nothing leaves the line its own height on a grid too.
+    let grid = grid.filter(|_| !matches!(spacing, LineSpacing::AtLeast(..=0.0)));
     if let (Some(pitch), LineSpacing::Multiple(_) | LineSpacing::AtLeast(_)) = (grid, spacing) {
         // The line takes as many lines of the grid as it needs, times its
         // spacing, with the text in the middle.
@@ -879,7 +993,7 @@ fn on_grid(width: f64, character: char, measure: &Measure, extra: (f64, f64)) ->
 }
 
 /// The width of each character of a run on its line.
-fn character_widths(run: &Run) -> Vec<f64> {
+pub(super) fn character_widths(run: &Run) -> Vec<f64> {
     let measure = run.measure();
     if let Some(ruby) = &run.ruby {
         // One character stands in the text for all of it.
@@ -893,11 +1007,10 @@ fn character_widths(run: &Run) -> Vec<f64> {
         let gap = if grows { run.gap } else { 0.0 };
         return vec![ruby.width() + spread + gap + run.seam];
     }
-    let mut widths = run
-        .text
-        .chars()
-        .map(|character| {
-            let width = measure.advance(character);
+    let mut widths = (run.text.chars())
+        .zip(measure.joined(&run.text))
+        .map(|(character, shape)| {
+            let width = measure.advance(shape);
             let width = on_grid(width, character, &measure, run.grid_space);
             let width = if run.gap != 0.0 && takes_gap(run, character) {
                 width + run.gap
@@ -926,12 +1039,13 @@ fn character_widths(run: &Run) -> Vec<f64> {
     if let Some(last) = widths.last_mut() {
         *last += run.seam;
     }
-    if run.compressed {
+    if run.closes_up {
         let characters = run.text.chars().collect::<Vec<_>>();
         for index in 1..characters.len() {
             if widths[index - 1] >= run.font_size * 0.9
-                && closes(characters[index - 1])
-                && (closes(characters[index]) || opens(characters[index]))
+                && run
+                    .pairs()
+                    .share_em(characters[index - 1], characters[index])
             {
                 widths[index - 1] -= run.font_size * 0.5;
             }
@@ -982,23 +1096,37 @@ fn next_tab_stop(
     cursor: f64,
     (origin, margin): (f64, f64),
     stops: &[TabStop],
-    hanging: Option<f64>,
+    hanging: Option<HangingStop>,
     default_tab: f64,
+    after_number: bool,
 ) -> (f64, TabKind, TabLeader) {
     const EPSILON: f64 = 0.1;
+    // The number of a list item may reach right up to a stop.
+    let least = if after_number { -0.002 } else { EPSILON };
+    let step = default_tab.max(1.0);
     let custom = stops.iter().filter(|stop| stop.kind != TabKind::Clear);
     let mut best = custom
         .clone()
         .map(|stop| (origin + stop.position, stop.kind, stop.leader))
-        .filter(|(position, _, _)| *position > cursor + EPSILON)
+        .filter(|(position, _, _)| *position > cursor + least)
         .min_by(|left, right| left.0.total_cmp(&right.0));
-    if let Some(hanging) = hanging
-        && hanging > cursor + EPSILON
-        && best
-            .as_ref()
-            .is_none_or(|(position, _, _)| hanging < *position)
+    if let Some(HangingStop {
+        position: hanging,
+        after_steps,
+    }) = hanging
+        // One twip is enough.
+        && hanging > cursor + 0.01
+        && best.as_ref().is_none_or(|(position, kind, _)| {
+            // A right stop in the same place leaves no room for the text.
+            hanging < *position || (*kind == TabKind::Right && hanging < position + EPSILON)
+        })
     {
-        best = Some((hanging, TabKind::Left, TabLeader::None));
+        let next = if after_steps && best.is_none() {
+            origin + (((cursor - origin + EPSILON) / step).floor() + 1.0) * step
+        } else {
+            hanging
+        };
+        best = Some((hanging.min(next), TabKind::Left, TabLeader::None));
     }
     if let Some((stop, kind, leader)) = best {
         let stop = if kind == TabKind::Right {
@@ -1011,7 +1139,6 @@ fn next_tab_stop(
     let last_custom = custom
         .map(|stop| origin + stop.position)
         .fold(cursor, f64::max);
-    let step = default_tab.max(1.0);
     let steps = ((last_custom - origin) / step + EPSILON / step).floor() + 1.0;
     (origin + steps * step, TabKind::Left, TabLeader::None)
 }
@@ -1046,7 +1173,7 @@ pub(super) struct LinePlace<'a> {
     /// The right margin.
     pub(super) margin: f64,
     pub(super) stops: &'a [TabStop],
-    pub(super) hanging: Option<f64>,
+    pub(super) hanging: Option<HangingStop>,
     pub(super) default_tab: f64,
 }
 
@@ -1078,6 +1205,19 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             })
             .collect::<Vec<_>>();
         let (before, after) = box_edges(&runs);
+        // A line that is wider than its room, as with a large picture, starts
+        // at the left all the same.
+        if let Some(start) = place.start.filter(|_| share > 0.0)
+            && runs.iter().any(|run| run.object.is_some())
+            && place.x + ends - share * (before + runs_width(&runs) + after) < start
+        {
+            return split_at_objects(LineSegment {
+                x: start + before,
+                anchor: TextAnchor::Start,
+                runs,
+                leader: None,
+            });
+        }
         return split_at_objects(LineSegment {
             x: place.x + between_edges(place.anchor, before, after) + ends,
             anchor: place.anchor,
@@ -1089,12 +1229,14 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
     let mut segments = Vec::new();
     let start = place.start.filter(|_| share > 0.0).unwrap_or(place.x);
     let mut cursor = start;
+    let mut after_number = false;
     let mut last_fill = Paint::solid("#000000");
     if let Some((_, first)) = pieces.next()
         && !first.is_empty()
     {
         let (before, after) = box_edges(&first);
         cursor += before + runs_width(&first) + after;
+        after_number = first.iter().all(|run| run.is_number);
         last_fill = first.last().map_or(last_fill, |run| run.fill.clone());
         segments.push(LineSegment {
             x: start + before,
@@ -1103,7 +1245,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             leader: None,
         });
     }
-    while let Some((tab, piece)) = pieces.next() {
+    while let Some((tab, mut piece)) = pieces.next() {
         let (stop, kind, leader) = match tab {
             CENTER_TAB => (
                 (place.span.0 + place.span.1) / 2.0,
@@ -1117,11 +1259,31 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
                 place.stops,
                 place.hanging,
                 place.default_tab,
+                std::mem::take(&mut after_number),
             ),
         };
+        // Tabs that would lead past the margin from there have no room.
+        while kind == TabKind::Right
+            && piece.is_empty()
+            && pieces.peek().is_some()
+            && !matches!(tab, CENTER_TAB | RIGHT_TAB)
+            && next_tab_stop(
+                stop,
+                (place.origin, place.margin),
+                place.stops,
+                place.hanging,
+                place.default_tab,
+                false,
+            )
+            .0 > place.margin + 0.01
+        {
+            piece = pieces.next().map(|(_, piece)| piece).unwrap_or_default();
+        }
         let (before, after) = box_edges(&piece);
-        // Spaces at the end of the line stand past the stop.
-        let spaces = if pieces.peek().is_none() {
+        // Spaces at the end of the line stand past the stop, and at a stop on
+        // the right or in the middle those before the next tab too.
+        let spaces = if matches!(kind, TabKind::Right | TabKind::Center) || pieces.peek().is_none()
+        {
             trailing_spaces(&piece)
         } else {
             0.0
@@ -1172,7 +1334,8 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
                 leader,
             });
         }
-        cursor = end;
+        // What follows has to keep clear of those spaces.
+        cursor = end + if pieces.peek().is_some() { spaces } else { 0.0 };
     }
     let shift = (place.span.1 - cursor) * share + ends;
     for segment in &mut segments {
@@ -1205,6 +1368,32 @@ fn trailing_spaces(runs: &[Run]) -> f64 {
         }
     }
     0.0
+}
+
+/// Takes the line under the spaces at the end of a line of text away.
+pub(super) fn without_last_underline(mut runs: Vec<Run>) -> Vec<Run> {
+    if trailing_spaces(&runs) == 0.0 {
+        return runs;
+    }
+    let mut spaces = Vec::new();
+    while let Some(mut run) = runs.pop() {
+        let length = run.text.trim_end_matches(' ').len();
+        if length == 0 {
+            run.underline = false;
+            spaces.push(run);
+            continue;
+        }
+        if run.underline && length < run.text.len() {
+            let mut end = run.with_text(&run.text[length..]);
+            end.underline = false;
+            spaces.push(end);
+            run.text.truncate(length);
+        }
+        runs.push(run);
+        break;
+    }
+    runs.extend(spaces.into_iter().rev());
+    runs
 }
 
 /// How wide the edges of the boxes are that the first and the last run of
@@ -1349,7 +1538,12 @@ pub(super) fn squeeze_into(segments: &mut [LineSegment], room: f64) {
 /// Makes a line end at `end`, as `w:jc="both"` does: the spaces share the
 /// difference and, in a line of Japanese, the gaps after its characters too.
 /// The last line of a paragraph is only ever made shorter.
-pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeezes: bool) {
+pub(super) fn justify(
+    segments: &mut [LineSegment],
+    (end, backwards): (f64, bool),
+    last: bool,
+    squeezes: bool,
+) {
     let after_tab = segments.len() > 1;
     let Some(segment) = segments.last_mut() else {
         return;
@@ -1359,8 +1553,9 @@ pub(super) fn justify(segments: &mut [LineSegment], end: f64, last: bool, squeez
     }
     let room = match segment.anchor {
         TextAnchor::Start => end - segment.x,
-        // Right-to-left text starts at the right.
-        TextAnchor::End if !after_tab => segment.x - end,
+        // Right-to-left text starts at the right. Any other that ends at a
+        // place stands at a tab stop.
+        TextAnchor::End if !after_tab && backwards => segment.x - end,
         _ => return,
     };
     let missing = room - runs_width(&segment.runs) - box_edges(&segment.runs).1;
@@ -1459,9 +1654,30 @@ pub(super) fn distribute(segments: &mut [LineSegment], width: f64) {
 /// for another anchor, is measured from there. The characters of a spaced
 /// run each get a place of their own.
 pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>) {
-    let spaced = segment.runs.iter().any(|run| {
-        run.measure().is_spaced()
+    // Letters that are read from the right join and change places when they
+    // are drawn, so they can't be put one by one.
+    let backwards = segment
+        .runs
+        .iter()
+        .any(|run| run.text.chars().any(reads_backwards));
+    // Where one run is given its width, those beside it are too, so that each
+    // can be written where it starts.
+    let kept = (segment.runs.iter()).any(|run| run.measure().gives_width(&run.text))
+        && (!backwards
+            || segment.runs.len() == 1
+            || (segment.runs.iter()).all(|run| is_all_backward(&run.text)));
+    // Few of the fonts that stand in for others have Arabic letters, and
+    // those of another font would run over the margin.
+    let joined = |run: &Run| arabic::joins(&run.text);
+    let kept = kept
+        || ((segment.runs.iter()).any(joined)
+            && (segment.runs.iter()).all(|run| !joined(run) || run.joins_as_known()));
+    let spaced = !backwards
+        && segment.runs.iter().any(|run| {
+            run.measure().is_spaced()
             || run.look.half_spaces
+            || (run.look.proportional_digits == Some(true)
+                && run.text.contains(|character: char| character.is_ascii_digit()))
             || run.grid_space != (0.0, 0.0)
             || run.compressed
             || run.squeeze != 0.0
@@ -1475,19 +1691,32 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
                     .chars()
                     .any(|character| takes_gap(run, character) != (character == ' ')
                         || character == '\u{a0}'))
-    });
+        });
+    // A run that is given its width as a whole loses what its spaces are wider
+    // by: resvg shares that among its letters.
+    let spread = kept
+        && !backwards
+        && (segment.runs.iter()).any(|run| run.gap != 0.0 && run.text.contains(' '));
+    if !spaced
+        && spread
+        && (segment.runs.iter()).any(|run| run.measure().is_far_apart())
+        && (segment.runs.iter()).all(|run| !(run.underline || run.line_through))
+    {
+        let runs = segment.runs.iter().flat_map(words).collect();
+        return (left_edge(segment), TextAnchor::Start, runs);
+    }
+    let spaced = spaced || spread;
     if !spaced {
         let runs = segment
             .runs
             .iter()
             .map(|run| {
                 let width = run_width(run);
-                let particular = run.measure().is_particular();
                 let mut text = run.clone().into_text_run();
-                if run.gap != 0.0 && text.text.contains(' ') {
-                    text.word_spacing = run.gap;
+                if run.gap != 0.0 && text.text.contains([' ', '\u{a0}']) {
+                    text.word_spacing = gap(run);
                 }
-                if particular && width > 0.0 && text.text.chars().any(|c| !c.is_whitespace()) {
+                if kept && width > 0.0 {
                     text.target_advance = Some(width);
                 }
                 text
@@ -1517,6 +1746,45 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
     (left, TextAnchor::Start, runs)
 }
 
+/// The words of a run and the spaces between them, each with its own width, so
+/// that another font can be drawn narrower or wider in the place of its own.
+fn words(run: &Run) -> Vec<TextRun> {
+    let plain = run.clone().into_text_run();
+    let mut words: Vec<TextRun> = Vec::new();
+    let mut after_space = None;
+    for (character, width) in run.text.chars().zip(character_widths(run)) {
+        let space = character == ' ';
+        if after_space != Some(space) {
+            words.push(TextRun {
+                text: String::new(),
+                target_advance: Some(0.0),
+                ..plain.clone()
+            });
+            after_space = Some(space);
+        }
+        if let Some(word) = words.last_mut() {
+            word.text.push(character);
+            word.target_advance = word.target_advance.map(|all| all + width);
+        }
+    }
+    words
+}
+
+/// What `word-spacing` adds to each space and no-break space so that the run
+/// grows as much as Word makes it grow by widening the spaces alone.
+#[allow(clippy::cast_precision_loss)]
+fn gap(run: &Run) -> f64 {
+    let count = |space: char| run.text.chars().filter(|&other| other == space).count() as f64;
+    let (spaces, kept) = (count(' '), count('\u{a0}'));
+    run.gap * spaces / (spaces + kept).max(1.0)
+}
+
+/// Whether a letter is Hebrew, Arabic or of another script that is read from
+/// the right.
+fn reads_backwards(character: char) -> bool {
+    matches!(character, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
+}
+
 /// Where a paragraph's lines start and how long they are.
 pub(super) fn line_room<'a>(
     style: &'a ParagraphStyle,
@@ -1530,20 +1798,26 @@ pub(super) fn line_room<'a>(
     } else {
         0.0
     };
+    let hangs = style.overflows != Some(false)
+        && (style.justified.is_some()
+            || (settings.compatibility_mode < 15 && !settings.compressed_punctuation));
     LineRoom {
         width: (width - indent).max(6.0),
         start: left + indent,
         margin: left + width + style.right_indent.unwrap_or(0.0),
         tabs: (!style.right_to_left()).then_some((
             style.tabs.as_slice(),
-            (indent < 0.0).then_some(left),
+            (indent < 0.0).then(|| settings.hanging_stop(style, left)),
             settings.default_tab,
         )),
-        hangs: style.justified.is_some(),
+        hangs,
+        hangs_latin: hangs && style.overflows == Some(true),
         squeezes: settings.squeezes_punctuation(style.justified),
         passes: settings.compatibility_mode < 15,
-        narrows: (settings.compatibility_mode >= 15
-            && style.justified == Some(Justified::AllButLast))
-            || (settings.compresses_spaces() && style.justified != Some(Justified::All)),
+        narrows: match style.justified {
+            Some(Justified::AllButLast) if settings.compatibility_mode >= 15 => Some(0.25),
+            Some(Justified::All) => None,
+            _ => settings.compresses_spaces().then_some(0.2),
+        },
     }
 }

@@ -17,32 +17,35 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
 use crate::ir::{
-    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, MaskDefinition,
-    Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
+    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LineJoin, LinearGradient,
+    MaskDefinition, Node, Paint, RadialGradient, Stroke, TextAnchor, TextRun,
+    TilingPatternDefinition,
 };
-use crate::ooxml::chart::{ChartData, ChartTheme, parse_chart};
+use crate::ooxml::chart::{ChartData, ChartTheme, choice_is_drawn, not_drawn, read_chart};
 use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::LineEnd;
 use crate::ooxml::pptx::embedded::draw_sheet_shape;
-use crate::ooxml::pptx::{Theme, transformed_drawingml_color};
+use crate::ooxml::pptx::{Theme, line_cap, start_color, transformed_drawingml_color};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, text_advance_factor,
 };
 
 mod cell_images;
+mod controls;
 mod embedded;
 mod picture;
 mod render;
+mod vml;
 
 pub(super) use cell_images::{CellImage, parse_cell_images};
-pub(super) use embedded::embedded_objects;
+pub(super) use embedded::EmbeddedObjects;
 pub(super) use picture::{LoadedPicture, PictureCache, picture_from_bytes};
 #[cfg(test)]
 use picture::{pixel_size, rgb_display_profile};
-#[cfg(test)]
 use render::about_centre;
-pub(super) use render::render_object;
+pub(super) use render::{rectangle_path, render_object};
+pub(super) use vml::legacy_objects;
 
 const EMU_PER_POINT: f64 = 12_700.0;
 const MAX_METAFILE_BYTES: usize = 12 * 1024 * 1024;
@@ -244,9 +247,10 @@ pub(super) enum DrawingContent {
         picture: LoadedPicture,
         /// `<a:srcRect>` as fractions of the picture: left, top, right, bottom.
         crop: Option<[f64; 4]>,
-        /// The picture's own border, `<a:ln>` in its `spPr`, drawn over
-        /// its edge.
-        outline: Option<Stroke>,
+        /// The picture's own border, `<a:ln>` in its `spPr`, drawn around
+        /// it, or over its edge where that is raised.
+        outline: Option<Box<Stroke>>,
+        raised: bool,
         /// Recolouring from its `a:blip`.
         effects: Vec<ImageColorEffect>,
         /// `a:alphaModFix`.
@@ -307,6 +311,7 @@ impl DrawingObject {
         let page = draw_sheet_shape(
             &raw,
             place,
+            (self.rotation, self.flip_horizontal, self.flip_vertical),
             theme,
             relationships,
             part,
@@ -387,6 +392,11 @@ struct Transform {
 }
 
 impl Transform {
+    /// Whether it turns or mirrors what it is of.
+    fn turns(&self) -> bool {
+        self.rotation.abs() > 1e-9 || self.flip_horizontal || self.flip_vertical
+    }
+
     fn rectangle(&self) -> Option<[f64; 4]> {
         let (x, y) = self.offset?;
         let (width, height) = self.extent.unwrap_or((0.0, 0.0));
@@ -431,6 +441,9 @@ struct PendingColor {
 
 struct ObjectBuilder {
     raw: Option<Vec<u8>>,
+    /// A picture in another shape than a rectangle, with an effect, a fill of
+    /// its own or a camera that looks at it from the side.
+    styled: bool,
     kind: ObjectKind,
     name: String,
     alt_text: String,
@@ -457,6 +470,12 @@ struct ObjectBuilder {
     adjustments: HashMap<String, f64>,
     dash: Vec<f64>,
     line_cap: LineCap,
+    /// Round unless the file says otherwise.
+    line_join: LineJoin,
+    /// `<a:scene3d>`, and an `<a:sp3d>` whose edges are raised or have a
+    /// contour.
+    lit: bool,
+    raised: bool,
     vertical: TextAnchor,
     insets: [f64; 4],
     font_family: Option<String>,
@@ -483,6 +502,7 @@ impl ObjectBuilder {
     fn new(kind: ObjectKind) -> Self {
         Self {
             raw: None,
+            styled: false,
             kind,
             name: String::new(),
             alt_text: String::new(),
@@ -510,6 +530,9 @@ impl ObjectBuilder {
             adjustments: HashMap::new(),
             dash: Vec::new(),
             line_cap: LineCap::Butt,
+            line_join: LineJoin::Round,
+            lit: false,
+            raised: false,
             vertical: TextAnchor::Start,
             insets: [7.2, 3.6, 7.2, 3.6],
             font_family: None,
@@ -571,6 +594,9 @@ struct Group {
     name: String,
     hidden: bool,
     transform: Transform,
+    /// Where its own fill stands in the file, for the shapes that ask for it
+    /// with `a:grpFill`.
+    fill: Option<(usize, usize)>,
 }
 
 #[derive(Default)]
@@ -617,6 +643,28 @@ fn text_alignment(value: Option<String>) -> TextAnchor {
     }
 }
 
+/// The shape `raw` with the fill of the nearest group that has one of its own
+/// in place of `a:grpFill`.
+fn with_group_fill(raw: &[u8], xml: &[u8], groups: &[Group]) -> Vec<u8> {
+    let fill = groups
+        .iter()
+        .rev()
+        .find_map(|group| group.fill)
+        .and_then(|(from, to)| xml.get(from..to));
+    let place = raw
+        .windows(9)
+        .position(|bytes| bytes == b":grpFill/")
+        .and_then(|at| {
+            let from = raw[..at].iter().rposition(|byte| *byte == b'<')?;
+            let to = at + raw[at..].iter().position(|byte| *byte == b'>')? + 1;
+            Some((from, to))
+        });
+    match (fill, place) {
+        (Some(fill), Some((from, to))) => [&raw[..from], fill, &raw[to..]].concat(),
+        _ => raw.to_vec(),
+    }
+}
+
 /// Read every anchored object in a drawing part.
 pub(super) fn parse_drawing(
     xml: &[u8],
@@ -637,6 +685,7 @@ pub(super) fn parse_drawing(
     let mut pending_color = None::<PendingColor>;
     let mut alternate = Vec::<AlternateContentState>::new();
     let mut raw_start = None::<usize>;
+    let mut group_fill = None::<usize>;
     let mut skipped_choice_name = None::<String>;
     let mut skipped_choice_chart = false;
     let mut objects = Vec::new();
@@ -667,8 +716,17 @@ pub(super) fn parse_drawing(
                     // take the Fallback.
                     "Choice" => {
                         if let Some(state) = alternate.last_mut() {
-                            state.branch_active = false;
-                            if state.parent_active {
+                            state.branch_active = state.parent_active
+                                && !state.selected
+                                && choice_is_drawn(
+                                    xml,
+                                    to,
+                                    relationships,
+                                    drawing_part,
+                                    context.package,
+                                );
+                            state.selected |= state.branch_active;
+                            if state.parent_active && !state.branch_active {
                                 skipped_choice_name = Some(String::new());
                                 skipped_choice_chart =
                                     attribute(&start, b"Requires").is_some_and(|value| {
@@ -682,6 +740,13 @@ pub(super) fn parse_drawing(
                             state.branch_active = state.parent_active && !state.selected;
                             state.selected |= state.branch_active;
                         }
+                    }
+                    "solidFill" | "gradFill" | "blipFill" | "pattFill"
+                        if active
+                            && object.is_none()
+                            && stack.last().is_some_and(|parent| parent == "grpSpPr") =>
+                    {
+                        group_fill = Some(from);
                     }
                     _ if !active => {
                         if name == "cNvPr"
@@ -706,7 +771,7 @@ pub(super) fn parse_drawing(
                         true,
                     ),
                 }
-                if active && matches!(name.as_str(), "sp" | "cxnSp") {
+                if active && matches!(name.as_str(), "sp" | "cxnSp" | "pic") {
                     raw_start = Some(from);
                 }
                 stack.push(name);
@@ -719,6 +784,13 @@ pub(super) fn parse_drawing(
                         && skipped.is_empty()
                     {
                         *skipped = attribute(&start, b"name").unwrap_or_default();
+                    }
+                } else if name == "noFill"
+                    && object.is_none()
+                    && stack.last().is_some_and(|parent| parent == "grpSpPr")
+                {
+                    if let Some(group) = groups.last_mut() {
+                        group.fill = Some((from, to));
                     }
                 } else {
                     handle_start(
@@ -789,9 +861,19 @@ pub(super) fn parse_drawing(
                         skipped_choice_chart = false;
                     }
                     _ if !active => {}
-                    "sp" | "cxnSp" if raw_start.is_some() && object.is_some() => {
+                    "solidFill" | "gradFill" | "blipFill" | "pattFill"
+                        if object.is_none()
+                            && stack.last().is_some_and(|parent| parent == "grpSpPr") =>
+                    {
+                        if let Some(group) = groups.last_mut() {
+                            group.fill = group_fill.take().map(|from| (from, to));
+                        }
+                    }
+                    "sp" | "cxnSp" | "pic" if raw_start.is_some() && object.is_some() => {
                         if let (Some(start), Some(object)) = (raw_start.take(), object.as_mut()) {
-                            object.raw = xml.get(start..to).map(<[u8]>::to_vec);
+                            object.raw = xml
+                                .get(start..to)
+                                .map(|raw| with_group_fill(raw, xml, &groups));
                         }
                     }
                     _ => {}
@@ -928,6 +1010,22 @@ fn handle_start(
     let Some(object) = object.as_mut() else {
         return;
     };
+    if object.kind == ObjectKind::Picture {
+        object.styled |= match parent {
+            "spPr" => match name {
+                "prstGeom" => attribute(start, b"prst").is_some_and(|preset| preset != "rect"),
+                "custGeom" | "solidFill" | "gradFill" | "pattFill" => true,
+                _ => false,
+            },
+            "effectLst" => true,
+            "scene3d" => {
+                name == "camera"
+                    && attribute(start, b"prst").is_some_and(|preset| preset != "orthographicFront")
+            }
+            "camera" => name == "rot",
+            _ => false,
+        };
+    }
     match name {
         "cNvPr" => {
             object.name = attribute(start, b"name").unwrap_or_default();
@@ -999,12 +1097,12 @@ fn handle_start(
                 object.stroke_width =
                     Some(parse_i64(Some(width), 9_525).max(0) as f64 / EMU_PER_POINT);
             }
-            object.line_cap = match attribute(start, b"cap").as_deref() {
-                Some("rnd") => LineCap::Round,
-                Some("sq") => LineCap::Square,
-                _ => LineCap::Butt,
-            };
+            object.line_cap = attribute(start, b"cap").map_or(LineCap::Butt, |cap| line_cap(&cap));
         }
+        "miter" if parent == "ln" => object.line_join = LineJoin::Miter,
+        "bevel" if parent == "ln" => object.line_join = LineJoin::Bevel,
+        "scene3d" if parent == "spPr" => object.lit = true,
+        "bevelT" | "bevelB" | "contourClr" if parent == "sp3d" => object.raised = true,
         "custDash" if parent == "ln" => object.dash.clear(),
         // Dash and gap lengths in 100000ths of the line width.
         "ds" if parent == "custDash" && object.dash.len() < MAX_DASH_STOPS => {
@@ -1079,6 +1177,7 @@ fn handle_start(
                     "prstClr" => preset_color(attribute(start, b"val").as_deref()).into(),
                     _ => "#000000".into(),
                 };
+                start_color();
                 let pending = PendingColor {
                     target,
                     color,
@@ -1197,6 +1296,11 @@ fn handle_start(
         }
         "grayscl" if stack.iter().any(|item| item == "blip") => {
             object.image_effects.push(ImageColorEffect::Grayscale);
+        }
+        "biLevel" if stack.iter().any(|item| item == "blip") => {
+            object.image_effects.push(ImageColorEffect::Threshold {
+                level: parse_f64(attribute(start, b"thresh"), 50_000.0) / 100_000.0,
+            });
         }
         "lum" if stack.iter().any(|item| item == "blip") => {
             let share =
@@ -1551,22 +1655,22 @@ fn handle_end(
             }
         }
         "grpSp" if object.is_none() => {
-            if let Some(group) = groups.pop() {
-                if (group.transform.rotation.abs() > 1e-9
-                    || group.transform.flip_horizontal
-                    || group.transform.flip_vertical)
-                    && !group.hidden
-                {
-                    warnings.push(format!(
-                        "group {} is rotated or flipped; its members were drawn unrotated",
-                        group.name
-                    ));
-                }
-                if groups.is_empty()
-                    && let Some(anchor) = anchor.as_mut()
-                {
-                    anchor.frame = group.transform.rectangle();
-                }
+            if let Some(group) = groups.pop()
+                && groups.is_empty()
+                && let Some(anchor) = anchor.as_mut()
+            {
+                // As for a shape, the cells are those that a group covers
+                // once it is turned.
+                let on_its_side =
+                    (45.0..135.0).contains(&group.transform.rotation.rem_euclid(180.0));
+                anchor.frame = group.transform.rectangle().map(|[x, y, width, height]| {
+                    if on_its_side && anchor.kind == "twoCellAnchor" {
+                        let (x, y) = (x + width / 2.0, y + height / 2.0);
+                        [x - height / 2.0, y - width / 2.0, height, width]
+                    } else {
+                        [x, y, width, height]
+                    }
+                });
             }
         }
         "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor" => {
@@ -1578,6 +1682,47 @@ fn handle_end(
         _ => {}
     }
     Ok(())
+}
+
+/// Turn and mirror a rectangle on the sheet with the groups that it is in, the
+/// innermost first, and add to `own` what that turns and mirrors it itself.
+fn turn_with_groups(
+    [x, y, width, height]: [f64; 4],
+    groups: &[Group],
+    own: &mut Transform,
+) -> [f64; 4] {
+    let mut centre = (x + width / 2.0, y + height / 2.0);
+    for (index, group) in groups.iter().enumerate().rev() {
+        let turn = &group.transform;
+        if !turn.turns() {
+            continue;
+        }
+        let Some(of_group) = turn.rectangle() else {
+            continue;
+        };
+        let of_group = to_sheet_space(of_group, &groups[..index]);
+        let scale = |flip: bool| if flip { -1.0 } else { 1.0 };
+        let matrix = about_centre(
+            of_group,
+            turn.rotation,
+            scale(turn.flip_horizontal),
+            scale(turn.flip_vertical),
+        );
+        centre = crate::ir::transform_point(matrix, centre.0, centre.1);
+        // Seen in a mirror, a turn goes the other way round.
+        if turn.flip_horizontal != turn.flip_vertical {
+            own.rotation = -own.rotation;
+        }
+        own.rotation += turn.rotation;
+        own.flip_horizontal ^= turn.flip_horizontal;
+        own.flip_vertical ^= turn.flip_vertical;
+    }
+    [
+        centre.0 - width / 2.0,
+        centre.1 - height / 2.0,
+        width,
+        height,
+    ]
 }
 
 /// Map a rectangle from a group's child space out to the sheet.
@@ -1668,7 +1813,10 @@ fn finish_object(
         finished.transform.extent = Some((width, height));
     }
     let own = finished.transform.rectangle();
-    let sheet_rectangle = own.map(|rectangle| to_sheet_space(rectangle, groups));
+    let sheet_rectangle = own.map(|rectangle| {
+        let rectangle = to_sheet_space(rectangle, groups);
+        turn_with_groups(rectangle, groups, &mut finished.transform)
+    });
     if groups.is_empty() {
         anchor.frame = sheet_rectangle;
     }
@@ -1720,12 +1868,17 @@ fn finish_object(
                         .stroke_paint
                         .clone()
                         .filter(|paint| *paint != Paint::None)
-                        .map(|paint| Stroke {
-                            paint,
-                            width: finished.stroke_width.unwrap_or(0.75),
-                            miter_limit: 10.0,
-                            ..Stroke::default()
+                        .map(|paint| {
+                            Box::new(Stroke {
+                                paint,
+                                width: finished.stroke_width.unwrap_or(0.75),
+                                line_cap: finished.line_cap,
+                                line_join: finished.line_join,
+                                miter_limit: 10.0,
+                                ..Stroke::default()
+                            })
                         }),
+                    raised: finished.lit && finished.raised,
                     effects: finished.image_effects.clone(),
                     opacity: finished.image_opacity,
                 },
@@ -1755,16 +1908,6 @@ fn finish_object(
                 ));
                 return Ok(());
             }
-            if relationships
-                .relationship_type(&finished.chart_relationship)
-                .is_some_and(|kind| kind.ends_with("/chartEx"))
-            {
-                warnings.push(format!(
-                    "chart {} uses an Excel 2016 chart type (chartex), which is not rendered",
-                    finished.name
-                ));
-                return Ok(());
-            }
             let Some(chart_part) = relationships.target(&finished.chart_relationship, drawing_part)
             else {
                 warnings.push(format!(
@@ -1777,9 +1920,15 @@ fn finish_object(
                 warnings.push(format!("chart part {chart_part} is missing"));
                 return Ok(());
             };
-            let chart = parse_chart(
+            if let Some(reason) = not_drawn(&chart_xml) {
+                warnings.push(format!("chart {} {reason}", finished.name));
+                return Ok(());
+            }
+            let chart = read_chart(
+                &chart_part,
                 &chart_xml,
                 &ChartTheme::of(context.shape_theme, true, 10.0),
+                context.package,
                 context.max_events,
             )?;
             warnings.extend(chart.warning());
@@ -1842,6 +1991,7 @@ fn finish_object(
                     paint: stroke_paint,
                     width: finished.stroke_width.unwrap_or(0.75),
                     line_cap: finished.line_cap,
+                    line_join: finished.line_join,
                     dash_array: finished.dash,
                     miter_limit: 10.0,
                     ..Stroke::default()
@@ -1875,8 +2025,12 @@ fn finish_object(
             flip_vertical: finished.transform.flip_vertical,
             name: finished.name,
             alt_text: finished.alt_text,
+            // A plain picture needs no more than its place.
+            raw: finished.raw.filter(|_| {
+                finished.kind != ObjectKind::Picture
+                    || finished.styled && matches!(content, DrawingContent::Picture { .. })
+            }),
             content,
-            raw: finished.raw,
             drawn: None,
         },
         sheet_rectangle,

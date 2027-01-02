@@ -2906,8 +2906,8 @@ fn converts_pptx_connector_glow_to_bounded_svg_filter() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert_eq!(svg.matches("filter=\"url(#glow-").count(), 1);
     assert!(svg.contains("id=\"glow-pptx-slide-1-1\""));
-    assert!(svg.contains("stdDeviation=\"2.5\" result=\"glow-blur\""));
-    assert!(svg.contains("flood-color=\"#FF7A1F\""));
+    assert!(svg.contains("stdDeviation=\"0.83333\" result=\"glow-blur\""));
+    assert!(svg.contains("flood-color=\"#FF7000\""));
     assert!(svg.contains("flood-opacity=\"0.7\" result=\"glow-color\""));
     assert!(svg.contains("<feMergeNode in=\"glow\"/>"));
 }
@@ -3476,7 +3476,7 @@ fn converts_pptx_image_color_effects_and_composes_crop_shadow() {
     assert!(svg.contains("id=\"pptx-slide-1-1-source\""));
     assert!(svg.contains("id=\"image-effects-pptx-slide-1-2\""));
     assert!(svg.contains("id=\"image-effects-pptx-slide-1-3\""));
-    assert!(svg.contains("slope=\"1.1\" intercept=\"0.01\""));
+    assert!(svg.contains("slope=\"1.2019231\" intercept=\"0.0432692\""));
     assert!(svg.contains("id=\"image-effects-pptx-slide-1-4\""));
     assert!(svg.contains("mode=\"difference\""));
     assert!(svg.contains("flood-color=\"#FFFFFF\" flood-opacity=\"0\""));
@@ -3589,10 +3589,10 @@ fn converts_high_frequency_pptx_preset_geometries() {
     assert!(svg.contains("data-source-id=\"Left brace\""));
     assert!(svg.contains(&common::path("M 160 10 A 50 40 0 0 1 210 50")));
     assert!(svg.contains(&common::path("M 230 10 L 255 10 L 255 90 L 330 90")));
-    assert!(svg.contains(&common::path("M 372 10 L 450 10 L 450 90 L 350 90 Z")));
+    assert!(svg.contains(&common::path("M 350 26 L 450 10 L 450 90 L 350 90 Z")));
     assert!(svg.contains("data-source-id=\"Cylinder\""));
-    assert!(svg.contains(&common::path("M 620 10 L 660 50 L 620 90 L 580 50 Z")));
-    assert!(svg.contains(&common::path("M 60 150 L 110 230 L 10 230 Z")));
+    assert!(svg.contains(&common::path("M 580 50 L 620 10 L 660 50 L 620 90 Z")));
+    assert!(svg.contains(&common::path("M 10 230 L 60 150 L 110 230 Z")));
     assert!(!svg.contains("transform=\"scale("));
 }
 
@@ -6788,7 +6788,7 @@ fn preserves_docx_words_and_script_font_fallbacks_when_wrapping() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("font-family=\"Times New Roman, SimSun"));
+    assert!(svg.contains("font-family=\"Times New Roman, &apos;Liberation Serif&apos;, SimSun"));
     assert!(svg.contains(">Alpha Beta</tspan>"));
     assert!(svg.contains(">Gamma</tspan>"));
     assert!(!svg.contains(">Alpha Beta G"));
@@ -7151,8 +7151,9 @@ fn lays_out_docx_section_directions_as_word_does() {
             "<w:p><w:r><w:t>Plain</w:t></w:r></w:p>",
             &format!(r#"<w:textDirection w:val="{direction}"/>"#),
         );
-        assert!(
-            direction_warnings(&report).is_empty(),
+        assert_eq!(
+            direction_warnings(&report).len(),
+            usize::from(direction.ends_with('V')),
             "{:?}",
             report.warnings
         );
@@ -7296,7 +7297,7 @@ fn renders_docx_superscript_and_subscript_runs() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains(">x</tspan>"));
-    assert!(svg.contains("font-size=\"6.5\""));
+    assert!(svg.contains("font-size=\"6\""));
     assert!(svg.contains("baseline-shift=\"3.5\""));
     assert!(svg.contains("baseline-shift=\"-1\""));
 }
@@ -7341,10 +7342,15 @@ fn renders_docx_omml_fraction_scripts_and_radical() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("(a)/(b)+x"));
-    assert!(svg.contains("baseline-shift=\"4\""));
-    assert!(svg.contains("baseline-shift=\"-1\""));
-    assert!(svg.contains("√(z)"));
+    // The parts stand where they are read, and the whole says how it reads.
+    for letter in ["a", "b", "x", "i", "y", "2", "z"] {
+        assert!(
+            svg.contains(&format!(">{letter}</tspan>")),
+            "{letter}: {svg}"
+        );
+    }
+    assert!(svg.contains('√'), "{svg}");
+    assert!(!svg.contains("(a)/(b)"), "{svg}");
 }
 
 #[test]
@@ -7847,7 +7853,8 @@ fn repeats_docx_table_header_rows_on_each_continued_page() {
             index + 1
         );
         assert!(
-            svg.contains("font-weight=\"700\" fill=\"#000000\">INSPECTION_ID<"),
+            svg.contains("font-weight=\"700\" textLength=")
+                && svg.contains("fill=\"#000000\">INSPECTION_ID<"),
             "page {} lost the header's bold text",
             index + 1
         );
@@ -27555,7 +27562,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     );
     // A number aligned left on purpose stays on the left.
     let (x, _, tag) = text_origin(&svg, "4");
-    assert!((x - (5.52 + 3.0)).abs() < 0.01, "{x}");
+    assert!((x - (5.52 + 2.35)).abs() < 0.01, "{x}");
     // Start is SVG's default anchor, which the writer leaves out.
     assert!(!tag.contains("text-anchor"), "{tag}");
     // Drawing text keeps its spaces, alignment and weight; the outline is
@@ -27568,7 +27575,7 @@ fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
     assert!(label[label.rfind("<tspan").unwrap()..].contains(r#"font-weight="700""#));
     let shape = &svg[svg.find(r#"id="drawing-shape-1-1""#).unwrap()..];
     let shape = &shape[..shape.find("/>").unwrap()];
-    assert!(shape.contains(r#"d="M5.52 0 0 7.5""#), "{shape}");
+    assert!(shape.contains(r#"d="M5.52 0 0 7.26""#), "{shape}");
     assert!(shape.contains(r#"fill="none""#), "{shape}");
     assert!(shape.contains(r#"stroke-opacity="0.5""#), "{shape}");
     assert!(svg.contains(r##"flood-color="#0000FF""##), "{svg}");

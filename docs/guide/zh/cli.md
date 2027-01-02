@@ -45,7 +45,7 @@ docsvg formats "visio" --lang ja
 | `--json` | 由脚本读取结果。完整报告既输出到标准输出，也写入 `conversion.json`。 |
 | `--stencils shapes.xml` | draw.io 图表使用了自定义形状库。没有该库时，这类形状会绘制为带标签的方框。 |
 | `--embed-drawio-source` | 希望之后在 draw.io 中把该 SVG 作为可编辑图表再次打开。 |
-| `--outline-embedded-pdf-text` | PDF 的嵌入字体必须显示得完全准确，且文字不需要可选中。请确认字体许可允许这样做。 |
+| `--outline-embedded-pdf-text` | PDF 或 Word 文件的嵌入字体必须显示得完全准确，且文字不需要可选中。请确认字体许可允许这样做。 |
 | `--password PASSWORD` | PDF 需要密码才能打开。命令运行期间，同一台机器上的其他用户可以看到命令行。 |
 
 安全上限（`--max-input-mib`、`--max-entry-mib`、`--max-xml-events`）用于阻止过大或恶意的文件。处理不受信任的上传文件时请调低它们；不要只为了让某个难处理的文件通过而调高它们。
@@ -210,7 +210,7 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 > **调高安全上限不是解决办法。** `--max-input-mib`、`--max-entry-mib` 和 `--max-xml-events` 用于拦下超大或恶意的文件。对不可信的上传文件请调低它们，只有对你信任的文件才调高其中某一项。
 
 > [!WARNING]
-> **`--outline-embedded-pdf-text` 会把文本变成形状。** 页面看起来与 PDF 完全一致，但其中的文本无法再被选中。请确认字体许可允许这样做。
+> **`--outline-embedded-pdf-text` 会把文本变成形状。** PDF 的页面看起来完全一致，Word 文件中使用嵌入字体的文字也保持原来的字形，但这些文本无法再被选中。请确认字体许可允许这样做。
 
 > [!WARNING]
 > **`reverse` 不会重建 Office 文档。** 在 PowerPoint、Word 和 Excel 输出中，每一页都是一张矢量图片；原来的版式、段落和公式不会被重建。参见[把 SVG 写回其他格式](#reverse)。

@@ -5,10 +5,11 @@ use quick_xml::events::Event;
 
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
-use crate::ooxml::pptx::transformed_drawingml_color;
+use crate::ooxml::pptx::{start_color, transformed_color, transformed_drawingml_color};
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
 mod axes;
+mod extended;
 mod frame;
 mod look;
 mod marks;
@@ -18,6 +19,7 @@ mod radar;
 mod solid;
 mod trend;
 
+pub(crate) use extended::{choice_is_drawn, not_drawn, read_chart};
 pub(crate) use look::ChartTheme;
 use solid::{BarShape, ChartView};
 
@@ -242,6 +244,8 @@ pub(crate) struct ChartData {
     /// `c:bubbleScale`, as a share.
     pub bubble_scale: Option<f64>,
     look: Option<Box<look::ChartLook>>,
+    /// A chart of the kinds that came with Office 2016.
+    extended: Option<Box<extended::Extended>>,
     /// The box and the plot of a chart whose file says nothing of them.
     standard_area: look::Shape,
     standard_plot: look::Shape,
@@ -1108,6 +1112,7 @@ fn color_value(
     theme: &HashMap<String, String>,
 ) -> Option<String> {
     let value = attribute(start, b"val")?;
+    start_color();
     match local_name(start.name().as_ref()) {
         b"srgbClr" if value.len() == 6 => Some(format!("#{}", value.to_ascii_uppercase())),
         b"schemeClr" => {
@@ -1327,6 +1332,16 @@ pub(crate) fn render_chart(
     id_prefix: &str,
 ) -> Vec<Node> {
     let mut nodes = Vec::new();
+    if let Some(extended) = chart.extended.as_deref() {
+        extended::render(
+            chart,
+            extended,
+            [x, y, width, height],
+            id_prefix,
+            &mut nodes,
+        );
+        return nodes;
+    }
     let Some(look) = chart.look.as_deref() else {
         return nodes;
     };
@@ -1467,11 +1482,8 @@ fn palette_color(palette: &[String], index: usize) -> String {
     let color = &palette[index % palette.len()];
     match index / palette.len() % 3 {
         0 => color.clone(),
-        1 => transformed_drawingml_color(color, "lumMod", 60_000.0),
-        _ => {
-            let darker = transformed_drawingml_color(color, "lumMod", 80_000.0);
-            transformed_drawingml_color(&darker, "lumOff", 20_000.0)
-        }
+        1 => transformed_color(color, &[("lumMod", 60_000.0)]),
+        _ => transformed_color(color, &[("lumMod", 80_000.0), ("lumOff", 20_000.0)]),
     }
 }
 

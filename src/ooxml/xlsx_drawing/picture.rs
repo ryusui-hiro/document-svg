@@ -86,6 +86,10 @@ pub(in crate::ooxml) fn picture_from_bytes(
             Some(png) => ("image/png", png),
             None => (mime, bytes),
         }
+    } else if mime == "image/jpeg"
+        && let Some(jpeg) = crate::pdf::screen_jpeg(&bytes)
+    {
+        (mime, jpeg)
     } else {
         (mime, bytes)
     };

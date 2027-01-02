@@ -16,7 +16,7 @@ use crate::ir::{
     ClipPath, IDENTITY, MaskDefinition, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
     TilingPatternDefinition,
 };
-use crate::ooxml::chart::{ChartTheme, parse_chart, render_chart};
+use crate::ooxml::chart::{ChartTheme, not_drawn, read_chart, render_chart};
 use crate::ooxml::{Relationships, ZipPackage, attribute, local_name, parse_i64};
 
 #[derive(Default)]
@@ -84,10 +84,18 @@ pub(super) fn parse_pptx_chart_frames(
                         relationships.target(&frame.relationship_id, slide_part)
                     {
                         if let Some(chart_xml) = package.read_optional(&chart_part)? {
-                            let chart = parse_chart(
+                            if let Some(reason) = not_drawn(&chart_xml) {
+                                warnings.push(format!("chart {} {reason}", frame.name));
+                                stack.pop();
+                                buffer.clear();
+                                continue;
+                            }
+                            let chart = read_chart(
+                                &chart_part,
                                 &chart_xml,
                                 // Text with no size of its own is that of a text box.
                                 &ChartTheme::of(theme, false, 18.0),
+                                package,
                                 max_events,
                             )?;
                             warnings.extend(chart.warning());

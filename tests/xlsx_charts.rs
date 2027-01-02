@@ -312,6 +312,20 @@ fn pie_labels_show_percentages_and_smoothed_lines_are_curves() {
     assert!((numbers(d)[0] - axis[0]).abs() < 0.01);
 }
 
+#[test]
+fn a_line_chart_that_says_nothing_of_markers_has_them() {
+    let marked = |marker: &str| {
+        let chart = format!(
+            r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>{}{marker}<c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#,
+            series(0, "Trend", &MONTHS, &["3", "7", "2", "6"], "")
+        );
+        chart_pages(&chart)[0].contains(&format!("id=\"{PREFIX}-line-point-0-3\""))
+    };
+    assert!(marked(""));
+    assert!(marked(r#"<c:marker val="1"/>"#));
+    assert!(!marked(r#"<c:marker val="0"/>"#));
+}
+
 const COMMENTS: &str = r#"<comments><authors><author>Reviewer</author></authors><commentList><comment ref="B3" authorId="0"><text><r><t>Reviewer:</t></r><r><t xml:space="preserve">
 Estimate; the final figure is due in April.</t></r></text></comment><comment ref="A2" authorId="0"><text><t>Checked.</t></text></comment></commentList></comments>"#;
 
@@ -402,9 +416,9 @@ fn the_business_fixture_prints_its_outline_comments_charts_and_drawings() {
     assert!(!charts.contains("not supported"));
     // Drawings: the picture fills the merged range B3:D8 from its offset,
     // and the group's members are scaled from 480 by 320 child units into
-    // F3:I13. On paper a column of 48 points is 51.6 and a row of 15 is 14.4.
+    // F3:I13. On paper a column of 48 points is 51.6 and a row of 15 is 14.52.
     let drawings = &pages[7];
-    let (across, down) = (51.6 / 48.0, 0.96);
+    let (across, down) = (51.6 / 48.0, 0.968);
     let picture = element(drawings, "drawing-image-8-1");
     let box_of = |tag: &str| ["x", "y", "width", "height"].map(|name| number(tag, name));
     let [x, y, width, height] = box_of(picture);

@@ -172,7 +172,10 @@ fn pptx_complex_script_font_does_not_replace_the_latin_font() {
     let svg = pptx(
         r#"<a:p><a:r><a:rPr sz="1200"><a:latin typeface="Georgia"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Theme</a:t></a:r><a:r><a:rPr sz="1200"><a:latin typeface="Georgia"/><a:cs typeface="Arial"/></a:rPr><a:t> named</a:t></a:r></a:p>"#,
     );
-    assert!(svg.contains(r#"font-family="Georgia, serif""#), "{svg}");
+    assert!(
+        svg.contains(r#"font-family="Georgia, Gelasio, serif""#),
+        "{svg}"
+    );
     assert!(!svg.contains("+mn-cs"), "{svg}");
     assert!(!svg.contains(r#"font-family="Arial"#), "{svg}");
 }
@@ -417,10 +420,9 @@ fn underline_and_strikethrough_reach_the_svg_from_word_powerpoint_and_excel() {
     assert_eq!(decoration(&word, "plain "), None);
     assert_eq!(decoration(&word, "under").as_deref(), Some("underline"));
     assert_eq!(decoration(&word, "struck").as_deref(), Some("line-through"));
-    assert_eq!(
-        decoration(&word, "both").as_deref(),
-        Some("underline line-through")
-    );
+    assert_eq!(decoration(&word, "both").as_deref(), Some("line-through"));
+    // A double underline is drawn as two lines.
+    assert!(word.contains(r#"data-content-kind="text-line""#), "{word}");
     assert_eq!(decoration(&word, "none"), None);
 
     let slide = pptx(

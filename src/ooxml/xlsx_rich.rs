@@ -23,6 +23,20 @@ pub(super) struct RichRun {
     pub family: Option<String>,
     pub underline: Option<bool>,
     pub strike: Option<bool>,
+    /// How far it stands above the line, as a share of its size.
+    pub raised: Option<f64>,
+}
+
+/// How much smaller raised and lowered text is.
+pub(super) const RAISED_SIZE: f64 = 2.0 / 3.0;
+
+/// How far a `vertAlign` raises text, as a share of its size.
+pub(super) fn raised_by(start: &BytesStart<'_>) -> f64 {
+    match attribute(start, b"val").as_deref() {
+        Some("superscript") => 0.5,
+        Some("subscript") => -0.14,
+        _ => 0.0,
+    }
 }
 
 /// The runs of a text as its `lines` break it, or nothing where the lines
@@ -76,6 +90,7 @@ impl RichRun {
             && self.family == other.family
             && self.underline == other.underline
             && self.strike == other.strike
+            && self.raised == other.raised
     }
 }
 
@@ -107,6 +122,7 @@ impl RunCollector {
                     run.italic = Some(false);
                     run.underline = Some(false);
                     run.strike = Some(false);
+                    run.raised = Some(0.0);
                 }
             }
             b"t" if !self.in_phonetic => self.in_text = true,
@@ -166,6 +182,7 @@ impl RunCollector {
                     || run.family.is_some()
                     || run.underline.is_some()
                     || run.strike.is_some()
+                    || run.raised.is_some()
             })
             .then_some(runs)
     }
@@ -179,6 +196,7 @@ fn apply_property(run: &mut RichRun, name: &[u8], start: &BytesStart<'_>, palett
         // Every underline but `none`: single, double and the accounting ones.
         b"u" => run.underline = Some(attribute(start, b"val").as_deref() != Some("none")),
         b"strike" => run.strike = Some(on()),
+        b"vertAlign" => run.raised = Some(raised_by(start)),
         b"sz" => run.size = attribute(start, b"val").and_then(|value| value.parse().ok()),
         b"rFont" => {
             run.family = attribute(start, b"val")

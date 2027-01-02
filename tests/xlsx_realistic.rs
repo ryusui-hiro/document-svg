@@ -354,6 +354,18 @@ fn a_picture_draws_its_own_border() {
     assert_eq!(attribute(outline, "stroke"), "#1F4E79");
     assert_eq!(attribute(outline, "stroke-width"), "3");
     assert_eq!(attribute(outline, "fill"), "none");
+    // It runs around the picture, and turns its corners round.
+    assert_eq!(attribute(outline, "stroke-linejoin"), "round");
+    let number = |name| -> f64 {
+        attribute(element(&svg, "drawing-image-1-1"), name)
+            .parse()
+            .unwrap()
+    };
+    let corner = format!("M{} {}", number("x") - 1.5, number("y") - 1.5);
+    assert!(
+        attribute(outline, "d").starts_with(&corner),
+        "{outline} {corner}"
+    );
     assert!(svg.contains("id=\"drawing-image-1-2\""));
     assert!(!svg.contains("drawing-image-1-2-outline"));
 }
@@ -392,7 +404,7 @@ fn the_realistic_fixture_prints_its_invoice_dashboard_terms_and_ledger() {
     // F is 16 characters and H 12, at 5.64 points each on paper.
     let signature = element(&pages[0], "drawing-image-1-3");
     assert_eq!(attribute(signature, "width"), "157.93548");
-    assert_eq!(attribute(signature, "height"), "57.80645");
+    assert_eq!(attribute(signature, "height"), "58.32258");
 
     // Dashboard: Excel 2007 bars start at the cell edge, the lowest score
     // (-40, Team E) included; the ellipse keeps its gradient.

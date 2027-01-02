@@ -1,13 +1,21 @@
+mod background;
+mod chunk;
 mod columns;
 mod drawing;
+mod equation;
+mod fonts;
 mod layout;
+mod math;
 mod model;
+mod outlines;
 mod parse;
 mod references;
 mod run;
 mod styles;
 mod table;
 mod text;
+mod text_effects;
+mod underline;
 mod vml;
 
 use std::collections::{HashMap, HashSet};
@@ -20,8 +28,9 @@ use quick_xml::events::Event;
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ooxml::element::Element;
-use crate::ooxml::font_metrics::is_known;
+use crate::ooxml::font_metrics::{is_gone, is_held, is_known, plain_name};
 use crate::ooxml::pptx::Theme;
+use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
 use layout::{Notes, render_document};
 use model::{Block, BorderLine, LineSpacing, TableBorders, TextFlow, border_line};
@@ -151,16 +160,46 @@ fn convert_package<R: Read + Seek>(
         ));
     }
     let max_events = options.max_xml_events;
+    let brought = chunk::take_in(
+        &mut package,
+        &chunk::Limits {
+            entry_bytes: options.max_zip_entry_bytes,
+            events: max_events,
+        },
+    )?;
+    // Held until the last page is written.
+    let (_held, faces) =
+        fonts::held_fonts(&mut package, max_events, options.outline_embedded_pdf_text)?;
+    let mut outliner;
+    let sink: &mut dyn PageConsumer = if faces.is_empty() {
+        sink
+    } else {
+        outliner = outlines::Outliner { faces, sink };
+        &mut outliner
+    };
     let styles = package
         .read_optional("word/styles.xml")?
         .map(|xml| Styles::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
-    let numbering = package
+    let mut numbering = package
         .read_optional("word/numbering.xml")?
         .map(|xml| Numbering::parse(&xml, max_events))
         .transpose()?
         .unwrap_or_default();
+    if !numbering.pictures.is_empty() {
+        let part = "word/numbering.xml";
+        let relationships = package.relationships(part, max_events)?;
+        for picture in numbering.pictures.values_mut() {
+            // Without its picture the level still has a character.
+            if let Some(target) = relationships.target(&picture.relationship, part)
+                && let Some(bytes) = package.read_optional(&target)?
+                && let Ok(loaded) = picture_from_bytes(&target, bytes)
+            {
+                picture.href = loaded.href;
+            }
+        }
+    }
     let settings = package
         .read_optional("word/settings.xml")?
         .map(|xml| Settings::parse(&xml, max_events))
@@ -191,6 +230,7 @@ fn convert_package<R: Read + Seek>(
     let (mut document, _) = reading.part(document_part, &document_xml, |parser, xml| {
         parser.document(xml)
     })?;
+    document.warnings.extend(brought);
     let notes = Notes {
         footnotes: reading.notes("word/footnotes.xml", "footnote", &mut document.warnings)?,
         endnotes: reading.notes("word/endnotes.xml", "endnote", &mut document.warnings)?,
@@ -240,6 +280,16 @@ fn convert_package<R: Read + Seek>(
     }
     document.line_number = run::Run::line_number(&styles);
     document.counts_pages = reading.counts_pages;
+    if settings.shows_background {
+        document.background = background::Background::read(
+            &document_xml,
+            reading.package,
+            &relationships,
+            document_part,
+            &theme,
+            max_events,
+        )?;
+    }
     let settings = Settings {
         character_size: run::Run::normal(&styles).font_size,
         ..settings
@@ -270,6 +320,7 @@ fn theme<R: Read + Seek>(
         let fonts = other_font_names(&xml, max_events)?;
         theme.other_names = fonts.other_names;
         theme.device_fonts = fonts.device_fonts;
+        theme.missing_complex = fonts.missing_complex;
     }
     if let Some(script) = settings.east_asian_script {
         theme.use_east_asian_fonts(script);
@@ -284,6 +335,8 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
     let mut buffer = Vec::new();
     let mut table = FontTable::default();
     let mut font = String::new();
+    // The Chinese fonts that are not known, and whether they have serifs.
+    let mut chinese: HashMap<String, bool> = HashMap::new();
     for _ in 0..max_events {
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) | Event::Empty(start) => match local_name(start.name().as_ref()) {
@@ -297,7 +350,8 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
                         table.device_fonts.remove(&font);
                     }
                 }
-                b"altName" => {
+                // Word takes the document's own font before one of another name.
+                b"altName" if !is_held(&font) => {
                     let others = attribute(&start, b"val").unwrap_or_default();
                     if let Some(other) =
                         others.split(',').map(str::trim).find(|name| is_known(name))
@@ -311,12 +365,40 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
                 b"charset" if attribute(&start, b"val").as_deref() == Some("02") => {
                     table.device_fonts.insert(font.clone());
                 }
+                // Arabic and Hebrew.
+                b"charset"
+                    if matches!(attribute(&start, b"val").as_deref(), Some("B1" | "B2"))
+                        && !is_known(&font) =>
+                {
+                    let other = table.other_names.entry(font.clone());
+                    other.or_insert_with(|| "Arial".to_owned());
+                    table.missing_complex.insert(font.clone());
+                }
+                b"charset" if attribute(&start, b"val").as_deref() == Some("86") => {
+                    if !is_known(&font) || is_gone(&plain_name(&font)) {
+                        chinese.entry(font.clone()).or_default();
+                    }
+                }
+                b"family" if attribute(&start, b"val").as_deref() == Some("roman") => {
+                    if let Some(has_serifs) = chinese.get_mut(&font) {
+                        *has_serifs = true;
+                    }
+                }
                 _ => {}
             },
             Event::Eof => break,
             _ => {}
         }
         buffer.clear();
+    }
+    // What Word shows instead where it knows no more of a font.
+    for (font, has_serifs) in chinese {
+        let other = if has_serifs {
+            "SimSun"
+        } else {
+            "Microsoft YaHei"
+        };
+        table.other_names.entry(font).or_insert(other.to_owned());
     }
     Ok(table)
 }
@@ -329,6 +411,8 @@ struct FontTable {
     /// Those of a printer, those with signs, and those that it tells nothing
     /// of the look of.
     device_fonts: HashSet<String>,
+    /// Those for Arabic and Hebrew that the computer lacks.
+    missing_complex: HashSet<String>,
 }
 
 /// The properties that someone gave the document, by their names in lower
@@ -355,6 +439,8 @@ fn text_properties(xml: &[u8], max_events: usize) -> HashMap<String, String> {
 
 /// What `settings.xml` says about the layout.
 struct Settings {
+    /// `<w:displayBackgroundShape>`: the page's background shows.
+    shows_background: bool,
     /// `<w:defaultTabStop>`, in points.
     default_tab: f64,
     even_and_odd_headers: bool,
@@ -371,6 +457,8 @@ struct Settings {
     /// `<w:characterSpacingControl>`: punctuation next to punctuation is set
     /// closer.
     compressed_punctuation: bool,
+    /// `<w:noPunctuationKerning>`: kerning is for Latin letters only.
+    spares_punctuation: bool,
     /// `<w:balanceSingleByteDoubleByteWidth>`: the character grid adds to a
     /// narrow character half of what it adds to one that fills an em.
     balances_widths: bool,
@@ -383,6 +471,12 @@ struct Settings {
     /// `<w:doNotExpandShiftReturn>`: a justified line that ends in a line
     /// break is not spread.
     loose_line_breaks: bool,
+    /// `<w:ulTrailSpace>`: the line under a text goes on under the spaces that
+    /// its line ends in.
+    underlines_last_spaces: bool,
+    /// The default tab stops before a hanging indent hold for the tab after a
+    /// number too (`w:doNotUseIndentAsNumberingTabStop`).
+    numbers_pass_indent: bool,
     /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
     /// the space before the next add up, where the larger one is enough.
     spacing_adds_up: bool,
@@ -392,14 +486,19 @@ struct Settings {
     /// What `DOCPROPERTY` fields show: the properties of the document that
     /// are text.
     properties: HashMap<String, String>,
-    /// The form of the numbers of footnotes and endnotes.
-    footnote_format: String,
-    endnote_format: String,
+    /// The numbers of footnotes and endnotes.
+    /// Whether the rules over the footnotes and the endnotes are those of the
+    /// file, which the settings name then.
+    own_separators: (bool, bool),
+    note_numbers: [model::NoteNumbers; 2],
+    /// `<m:mathPr>`: where the limits of large operators go.
+    math_limits: math::Limits,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            shows_background: false,
             default_tab: DEFAULT_TAB_STOP,
             even_and_odd_headers: false,
             mirror_margins: false,
@@ -407,20 +506,32 @@ impl Default for Settings {
             compatibility_mode: 12,
             grid_in_tables: false,
             compressed_punctuation: false,
+            spares_punctuation: false,
             balances_widths: false,
             strict_line_ends: false,
             break_before_mark: false,
             loose_line_breaks: false,
+            underlines_last_spaces: false,
+            numbers_pass_indent: false,
             spacing_adds_up: false,
             properties: HashMap::new(),
             character_size: 10.0,
-            footnote_format: "decimal".into(),
-            endnote_format: "lowerRoman".into(),
+            own_separators: (false, false),
+            note_numbers: Default::default(),
+            math_limits: math::Limits::default(),
         }
     }
 }
 
 impl Settings {
+    /// The tab stop that a hanging indent to `left` gives the first line.
+    fn hanging_stop(&self, style: &styles::ParagraphStyle, left: f64) -> styles::HangingStop {
+        styles::HangingStop {
+            position: left,
+            after_steps: self.numbers_pass_indent && style.numbering_id.is_some(),
+        }
+    }
+
     /// Whether the pages are the fronts and backs of sheets.
     fn two_sided(&self) -> bool {
         self.even_and_odd_headers || self.mirror_margins
@@ -430,8 +541,7 @@ impl Settings {
     fn squeezes_punctuation(&self, justified: Option<styles::Justified>) -> bool {
         self.compressed_punctuation
             && match justified {
-                Some(styles::Justified::AllButLast) => true,
-                Some(styles::Justified::All) => false,
+                Some(styles::Justified::AllButLast | styles::Justified::All) => true,
                 // Only Word 2010 does so in other lines.
                 None | Some(styles::Justified::No) => self.compatibility_mode == 14,
             }
@@ -456,13 +566,12 @@ impl Settings {
                     match local_name(start.name().as_ref()) {
                         b"footnotePr" => endnotes = false,
                         b"endnotePr" => endnotes = true,
-                        b"numFmt" => {
-                            let format = value.unwrap_or_else(|| "decimal".into());
-                            if endnotes {
-                                settings.endnote_format = format;
-                            } else {
-                                settings.footnote_format = format;
-                            }
+                        b"footnote" => settings.own_separators.0 = true,
+                        b"endnote" => settings.own_separators.1 = true,
+                        name @ (b"numFmt" | b"numStart" | b"numRestart") => {
+                            let name = String::from_utf8_lossy(name);
+                            settings.note_numbers[usize::from(endnotes)]
+                                .read(&name, &value.unwrap_or_default());
                         }
                         b"defaultTabStop" => {
                             let points = parse_f64(value, 0.0) / TWIPS_PER_POINT;
@@ -471,6 +580,9 @@ impl Settings {
                             }
                         }
                         b"mirrorMargins" => settings.mirror_margins = toggle_value(&start),
+                        b"displayBackgroundShape" => {
+                            settings.shows_background = toggle_value(&start);
+                        }
                         b"evenAndOddHeaders" => {
                             settings.even_and_odd_headers = toggle_value(&start)
                         }
@@ -489,8 +601,14 @@ impl Settings {
                         b"adjustLineHeightInTable" => {
                             settings.grid_in_tables = toggle_value(&start)
                         }
+                        b"doNotUseIndentAsNumberingTabStop" => {
+                            settings.numbers_pass_indent = toggle_value(&start);
+                        }
                         b"splitPgBreakAndParaMark" => {
                             settings.break_before_mark = toggle_value(&start);
+                        }
+                        b"ulTrailSpace" => {
+                            settings.underlines_last_spaces = toggle_value(&start);
                         }
                         b"doNotExpandShiftReturn" => {
                             settings.loose_line_breaks = toggle_value(&start);
@@ -498,11 +616,22 @@ impl Settings {
                         b"doNotUseHTMLParagraphAutoSpacing" => {
                             settings.spacing_adds_up = toggle_value(&start);
                         }
+                        b"intLim" => {
+                            settings.math_limits.integrals_stacked =
+                                value.as_deref() == Some("undOvr");
+                        }
+                        b"naryLim" => {
+                            settings.math_limits.others_stacked =
+                                value.as_deref() != Some("subSup");
+                        }
                         b"balanceSingleByteDoubleByteWidth" => {
                             settings.balances_widths = toggle_value(&start);
                         }
                         b"strictFirstAndLastChars" => {
                             settings.strict_line_ends = toggle_value(&start);
+                        }
+                        b"noPunctuationKerning" => {
+                            settings.spares_punctuation = toggle_value(&start);
                         }
                         b"characterSpacingControl" => {
                             settings.compressed_punctuation =
@@ -539,10 +668,10 @@ fn in_paragraph_mark(stack: &[String]) -> bool {
         .is_some_and(|item| item == "pPr")
 }
 
-/// `<w:u w:val="…">`: every kind of line underlines but `none`. With no
-/// value Word draws a single line.
-fn underline_value(start: &quick_xml::events::BytesStart<'_>) -> bool {
-    attribute(start, b"val").as_deref() != Some("none")
+/// `<w:u w:val="…">`: every kind of line underlines but `none`. Without a kind
+/// (`<w:u w:color="000000"/>`) Word draws none.
+fn underline_value(start: &quick_xml::events::BytesStart<'_>) -> Option<bool> {
+    attribute(start, b"val").map(|kind| kind != "none")
 }
 
 fn toggle_value(start: &quick_xml::events::BytesStart<'_>) -> bool {

@@ -1,12 +1,17 @@
 //! Lays out the tables of a Word document.
 
+mod upright;
+
 use std::collections::HashMap;
 
-use super::layout::{Buffer, Counters, Kind, Layout, NARROWEST_GAP, Region, rectangle};
+use super::layout::{
+    Buffer, Counters, Kind, Layout, NARROWEST_GAP, Region, bound_effects, rectangle,
+};
 use super::model::{
     Anchor, Block, BorderLine, CellAlign, Table, TableBorders, TableCell, TableRow, TextFlow,
     VerticalMerge, Wrap,
 };
+use super::styles::Shading;
 use crate::error::Result;
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
 
@@ -15,6 +20,9 @@ use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
 const CELL_MARGIN: f64 = 0.5;
 /// The least height of a row.
 const LEAST_ROW: f64 = 1.5;
+/// Text that runs up or down a cell may be this much longer than the cell is
+/// high before it wraps.
+const TURNED_SLACK: f64 = 0.6;
 
 /// Where a cell stands, and what goes into it.
 #[derive(Clone)]
@@ -35,7 +43,7 @@ struct Place<'t> {
     margins: [f64; 4],
     /// Top, right, bottom, left.
     edges: [Option<BorderLine>; 4],
-    fill: Option<String>,
+    fill: Option<Shading>,
     /// What `<w:tblCellSpacing>` leaves around the cell: top, left, bottom,
     /// right. The margins and the lines at its sides stand inside.
     gaps: Option<[f64; 4]>,
@@ -49,6 +57,12 @@ impl Place<'_> {
     /// The room that the margins leave across the lines of the text.
     fn inner_width(&self) -> f64 {
         (self.width - self.margins[1] - self.margins[3]).max(6.0)
+    }
+
+    /// How much room the first piece of `text` takes in the cell, over a line
+    /// that stands under the row.
+    fn first_part(&self, text: &Buffer, line: f64) -> f64 {
+        text.first_room(self.margins[2] + line) + self.padding() + line
     }
 
     fn padding(&self) -> f64 {
@@ -104,8 +118,8 @@ impl Row<'_> {
             && self.cells.iter().all(|cell| {
                 !cell.turned()
                     && (cell.rows == 0
-                        || cell.text.is_empty()
-                        || cell.text.first_height() + cell.padding() + self.line_under() <= room)
+                        || cell.text.has_no_pieces()
+                        || cell.first_part(&cell.text, self.line_under()) <= room)
             })
     }
 
@@ -116,8 +130,8 @@ impl Row<'_> {
         let texts = self.cells.iter().zip(texts);
         splits.then(|| {
             texts
-                .filter(|(cell, text)| cell.rows > 0 && !text.is_empty())
-                .map(|(cell, text)| text.first_height() + cell.padding() + self.line_under())
+                .filter(|(cell, text)| cell.rows > 0 && !text.has_no_pieces())
+                .map(|(cell, text)| cell.first_part(text, self.line_under()))
                 .fold(self.least_height(), f64::max)
         })
     }
@@ -169,6 +183,9 @@ type Carried = HashMap<usize, Buffer>;
 
 impl Layout<'_> {
     pub(super) fn table(&mut self, table: &Table) -> Result<()> {
+        if self.holds_tables_upright() {
+            return self.upright_table(table);
+        }
         let widths = self.column_widths(table, self.region.width);
         if widths.is_empty() {
             return Ok(());
@@ -181,6 +198,14 @@ impl Layout<'_> {
             && self.floating_table(table, anchor, &widths)?
         {
             return Ok(());
+        }
+        // What goes past the cell shows only where the table opens it.
+        let width = widths.iter().sum::<f64>();
+        if matches!(self.region.kind, Kind::Cell { .. })
+            && self.past_cell(self.region.left, width)
+            && self.y > 0.01
+        {
+            return self.cut_at_cell(|layout| layout.table_rows(table, &widths, None));
         }
         self.table_rows(table, &widths, None)
     }
@@ -198,9 +223,9 @@ impl Layout<'_> {
         let buffer = self.capture(region, |layout| layout.table_rows(table, widths, Some(0.0)))?;
         let height = buffer.height;
         let setup = self.setup.clone();
-        let (mut x, mut y) = self.float_place(anchor, (width, height), &setup, self.y);
+        let (mut x, mut y) = self.float_place(anchor, (width, height), [0.0; 4], &setup, self.y);
         if self.reaches_out(table) && !table.framed && anchor.horizontal.align.is_none() {
-            x -= table_margins(table)[1];
+            x -= edge_margins(table)[0];
         }
         if anchor.horizontal.align.is_none() {
             x += self.line_shift(table);
@@ -222,13 +247,17 @@ impl Layout<'_> {
         if hangs && self.region.breaks && y + height > self.bottom() {
             // Where its first rows fit, it goes on over the pages like a table
             // in the text.
-            let wide = width > self.region.width - NARROWEST_GAP;
+            // One that stands higher than its place goes to the next page
+            // whole, and is as much higher there.
+            let higher = anchor.vertical.offset < 0.0 && height <= self.page_room();
+            let wide = !higher && width > self.region.width - NARROWEST_GAP;
             let mark = self.save_counters();
             let top = self.y + anchor.vertical.offset.max(0.0);
-            let starts = wide || {
-                let rows = self.lay_out_rows(table, widths)?;
-                top + kept_height(&rows) <= self.bottom()
-            };
+            let starts = wide
+                || !higher && {
+                    let rows = self.lay_out_rows(table, widths)?;
+                    top + kept_height(&rows) <= self.bottom()
+                };
             self.restore_counters(mark);
             if starts {
                 self.restore_counters(counters);
@@ -252,7 +281,7 @@ impl Layout<'_> {
                 return Ok(false);
             }
             self.next_column()?;
-            y = self.y + anchor.vertical.offset.max(0.0);
+            y = self.y + anchor.vertical.offset;
         }
         self.place(buffer, x, y);
         self.note_use();
@@ -267,6 +296,10 @@ impl Layout<'_> {
         if anchor.wrap != Wrap::TopAndBottom {
             self.keeps_away(left, right);
         }
+        self.tell_text_before(
+            &anchor.vertical,
+            std::ptr::from_ref(&anchor.vertical) as usize,
+        );
         Ok(true)
     }
 
@@ -285,10 +318,9 @@ impl Layout<'_> {
         if self.settings.compatibility_mode < 15 {
             return 0.0;
         }
-        table
-            .borders
-            .left
-            .as_ref()
+        let first = table.rows.first().and_then(|row| row.cells.first());
+        (first.and_then(|cell| cell.borders.left.as_ref()))
+            .or(table.borders.left.as_ref())
             .and_then(Option::as_ref)
             .map_or(0.0, |line| line.extent() / 2.0)
     }
@@ -305,6 +337,11 @@ impl Layout<'_> {
             rows: table.rows.iter().take(count + 1).cloned().collect(),
             ..table.clone()
         };
+        if self.holds_tables_upright() {
+            let room = self.physical.text_width();
+            let widths = self.on_the_sheet(|layout| layout.column_widths(table, room));
+            return Ok(widths.iter().sum());
+        }
         let widths = self.column_widths(table, self.region.width);
         let counters = self.save_counters();
         let rows = self.lay_out_rows(&head, &widths)?;
@@ -322,7 +359,7 @@ impl Layout<'_> {
             // Up to Word 2010, the text of the first column stands at the
             // margin and its border outside of it.
             let outside = if self.reaches_out(table) {
-                table_margins(table)[1]
+                edge_margins(table)[0]
             } else {
                 0.0
             };
@@ -426,7 +463,7 @@ impl Layout<'_> {
                     && place.cells.iter().zip(&texts).all(|(cell, text)| {
                         text.is_empty()
                             || cell.rows == 0
-                            || text.first_height() + cell.padding() + line <= room
+                            || cell.first_part(text, line) <= room
                     });
                 if fits {
                     let mut above = Vec::with_capacity(texts.len());
@@ -478,7 +515,7 @@ impl Layout<'_> {
                         // rest is as tall as the row asks to be again. A
                         // block merged over several rows goes to the foot.
                         let merged = place.cells.iter().any(|cell| cell.rows != 1);
-                        let (part, more) = if merged {
+                        let (part, more) = if merged && !carried.is_empty() {
                             (room, height - room)
                         } else {
                             let part = place
@@ -507,6 +544,11 @@ impl Layout<'_> {
                 pushed = false;
                 self.next_column()?;
                 self.clear_continued();
+                // A picture of the header may reach into the text.
+                if table.anchor.is_none() {
+                    let from = self.region.left + left;
+                    self.y = self.clear_of([from, self.y, from + total, self.y + LEAST_ROW]);
+                }
                 // Header rows taller than the page are not repeated, as in
                 // Word, so they cannot push every row off its page.
                 let header_height = headers.iter().map(|row| row.height).sum::<f64>();
@@ -637,6 +679,12 @@ impl Layout<'_> {
                 .map(|(_, length)| *length)
                 .fold(LEAST_ROW, f64::max);
             row.height = match row.row.height {
+                // The bottom margin comes on top of an exact height too, though
+                // the top one does not.
+                Some((height, true)) if table.spacing.is_none() => {
+                    let margins = row.cells.iter().map(|place| place.margins[2]);
+                    height + margins.fold(0.0, f64::max)
+                }
                 Some((height, true)) => height,
                 _ => content.max(row.least_height()),
             };
@@ -723,8 +771,20 @@ impl Layout<'_> {
             kind,
             breaks: false,
             cuts: cuts.to_vec(),
+            downward: match place.flow {
+                TextFlow::Horizontal => self.region.downward,
+                flow => matches!(flow, TextFlow::Downward | TextFlow::DownwardLeftToRight),
+            },
+            slack: match place.flow {
+                TextFlow::Horizontal => 0.0,
+                _ => TURNED_SLACK,
+            },
         };
-        let ground = place.fill.clone().or_else(|| self.ground.clone());
+        let ground = place
+            .fill
+            .as_ref()
+            .map(|fill| fill.color.clone())
+            .or_else(|| self.ground.clone());
         let ground = std::mem::replace(&mut self.ground, ground);
         let fitted;
         let blocks = if place.cell.fitted {
@@ -815,60 +875,6 @@ impl Layout<'_> {
             self.drawn_row
                 .is_some_and(|(drawn, end)| drawn == above && (end - y).abs() < 0.01)
         });
-        // The top cell of a merged block has painted all of it, and its text
-        // stands there.
-        let covered = |place: &Place<'_>| place.rows == 0 && goes_on;
-        for place in &row.cells {
-            let id = self.next_id();
-            let source_id = format!("R{}C{}", index + 1, place.column + 1);
-            let covered = covered(place);
-            let tall = if covered { height } else { block_of(place).0 };
-            // A fill reaches a quarter point into the next cell and row,
-            // which paint over it, so anti-aliasing leaves no light seam
-            // between two shaded cells.
-            let over = |inside: bool| if inside { 0.25 } else { 0.0 };
-            self.push(Node::Path {
-                id: match story {
-                    Some(_) => format!("docx-story-table-cell-{id}"),
-                    None => format!("docx-table-cell-{id}"),
-                },
-                d: match place.gaps {
-                    Some([top, left, bottom, right]) => rectangle(
-                        x0 + place.left + left,
-                        y + top,
-                        (place.width - left - right).max(0.0),
-                        (tall - top - bottom).max(0.0),
-                    ),
-                    None => rectangle(
-                        x0 + place.left,
-                        y,
-                        place.width + over(place.left + place.width < end - 0.01),
-                        tall + over(index + 1 < rows.len()),
-                    ),
-                },
-                fill_rule: "nonzero".into(),
-                fill: place
-                    .fill
-                    .as_deref()
-                    .filter(|_| !covered)
-                    .map_or(Paint::None, Paint::solid),
-                stroke: Stroke::default(),
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: format!("{prefix}table-cell"),
-                    source_id,
-                    semantic_role: if story.is_some() {
-                        "repeating-story-cell"
-                    } else {
-                        "cell"
-                    }
-                    .into(),
-                    ..SourceMeta::default()
-                },
-            });
-        }
-        let border_kind = format!("{prefix}table-border");
         // Two cells share the line between them, and the row above has drawn
         // the one between the rows.
         let above = index
@@ -888,6 +894,67 @@ impl Layout<'_> {
                 })
             })
         };
+        // The top cell of a merged block has painted all of it, and its text
+        // stands there.
+        let covered = |place: &Place<'_>| place.rows == 0 && goes_on;
+        for place in &row.cells {
+            let id = self.next_id();
+            let source_id = format!("R{}C{}", index + 1, place.column + 1);
+            let covered = covered(place);
+            let tall = if covered { height } else { block_of(place).0 };
+            // A fill reaches a quarter point into the next cell and row,
+            // which paint over it, so anti-aliasing leaves no light seam
+            // between two shaded cells.
+            let over = |inside: bool| if inside { 0.25 } else { 0.0 };
+            let fill = match &place.fill {
+                Some(shading) if !covered => self.shade(shading),
+                _ => Paint::None,
+            };
+            self.push(Node::Path {
+                id: match story {
+                    Some(_) => format!("docx-story-table-cell-{id}"),
+                    None => format!("docx-table-cell-{id}"),
+                },
+                d: match place.gaps {
+                    Some([top, left, bottom, right]) => rectangle(
+                        x0 + place.left + left,
+                        y + top,
+                        (place.width - left - right).max(0.0),
+                        (tall - top - bottom).max(0.0),
+                    ),
+                    None => {
+                        // It starts below the line that the row above has
+                        // drawn.
+                        let hides = place.fill.is_some() && drawn_above(place);
+                        let line = place.edges[0].as_ref().filter(|_| hides);
+                        let line = line.map_or(0.0, BorderLine::extent);
+                        rectangle(
+                            x0 + place.left,
+                            y + line,
+                            place.width + over(place.left + place.width < end - 0.01),
+                            tall - line + over(index + 1 < rows.len()),
+                        )
+                    }
+                },
+                fill_rule: "nonzero".into(),
+                fill,
+                stroke: Stroke::default(),
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: format!("{prefix}table-cell"),
+                    source_id,
+                    semantic_role: if story.is_some() {
+                        "repeating-story-cell"
+                    } else {
+                        "cell"
+                    }
+                    .into(),
+                    ..SourceMeta::default()
+                },
+            });
+        }
+        let border_kind = format!("{prefix}table-border");
         if row.cells.iter().any(|place| place.gaps.is_some()) {
             self.spaced_edges(rows, index, [x0, y, end, height], &border_kind);
         }
@@ -907,10 +974,13 @@ impl Layout<'_> {
                 edges[0] = None;
             }
             // Cells merged down several rows draw no line between them.
-            if place.rows == 0 && !self.at_top() {
+            if place.rows == 0 && (goes_on || !self.at_top()) {
                 edges[0] = None;
             }
-            if place.goes_on && index + 1 < rows.len() {
+            // The foot of a page closes them.
+            let (block, more) = block_of(place);
+            let ends_here = more && block <= height + 0.01;
+            if place.goes_on && index + 1 < rows.len() && !ends_here {
                 edges[2] = None;
             }
             // The lines over and under a row stand below its edges.
@@ -1042,8 +1112,9 @@ impl Layout<'_> {
                 CellAlign::Bottom => free,
             };
             let place_at = (x + left, y + top + offset);
+            let mut text = text;
+            bound_effects(&mut text.clips, [-left, -top - offset, place.width, height]);
             if flow == TextFlow::HorizontalTurnedEastAsian {
-                let mut text = text;
                 text.shift(place_at.0, place_at.1);
                 self.place_turned(text, IDENTITY, true);
             } else if exact && text.height + top > height + 0.5 {
@@ -1090,6 +1161,18 @@ pub(super) fn table_margins(table: &Table) -> [f64; 4] {
             .unwrap_or(if side % 2 == 1 { CELL_MARGIN } else { 0.0 })
             .clamp(0.0, 1_000.0)
     })
+}
+
+/// How far the text of the first row stands from the edges of its table, which
+/// reach out of the text by that much up to Word 2010.
+pub(super) fn edge_margins(table: &Table) -> [f64; 2] {
+    let margins = table_margins(table);
+    let row = table.rows.first().filter(|_| !table.right_to_left);
+    let own = |cell: Option<&TableCell>, side: usize| {
+        cell.map_or(margins[side], |cell| cell_margins(cell, table)[side])
+    };
+    let cells = row.map(|row| row.cells.as_slice()).unwrap_or_default();
+    [own(cells.first(), 1), own(cells.last(), 3)]
 }
 
 /// The margins of a cell, which may have its own.
@@ -1166,8 +1249,21 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                     .flatten()
             })
     };
+    // A cell without a line may stand under several that have one.
+    let line_over = |row: usize, (column, span): (usize, usize)| {
+        let Some(above) = row.checked_sub(1) else {
+            return 0.0;
+        };
+        placed[above]
+            .iter()
+            .zip(&edges[above])
+            .filter(|((start, length), _)| *start < column + span && column < start + length)
+            .filter_map(|(_, edges)| edges[2].as_ref())
+            .map(BorderLine::extent)
+            .fold(0.0, f64::max)
+    };
     let total = widths.iter().sum::<f64>();
-    let mut merged = HashMap::<usize, Option<String>>::new();
+    let mut merged = HashMap::<usize, Option<Shading>>::new();
     table
         .rows
         .iter()
@@ -1221,7 +1317,10 @@ fn place_cells<'t>(table: &'t Table, widths: &[f64], vertical_section: bool) -> 
                         }
                     } else {
                         // The line over a row takes room from it.
-                        margins[0] += own[0].as_ref().map_or(0.0, BorderLine::extent);
+                        margins[0] += match &own[0] {
+                            Some(line) => line.extent(),
+                            None => line_over(index, place),
+                        };
                     }
                     // A merged block has the shading of its top cell.
                     let fill = if spans[index][cell_index] == 0 {
@@ -1294,8 +1393,8 @@ fn kept_height(rows: &[Row<'_>]) -> f64 {
             height += row
                 .cells
                 .iter()
-                .filter(|place| place.rows > 0 && !place.text.is_empty())
-                .map(|place| place.text.first_height() + place.padding())
+                .filter(|place| place.rows > 0 && !place.text.has_no_pieces())
+                .map(|place| place.first_part(&place.text, 0.0))
                 .fold(row.least_height(), f64::max)
                 .min(row.height);
         }

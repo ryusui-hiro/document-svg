@@ -11,8 +11,8 @@ use super::text::Bullet;
 use super::{
     BulletSize, EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow, Spread,
     TabStops, apply_glow_color_transform, apply_paint_event, auto_number, drawingml_glow,
-    drawingml_outer_shadow, letter_spacing, office_font_stack, run_typeface, text_level,
-    transformed_alpha, transformed_drawingml_color,
+    drawingml_outer_shadow, kerned_from, letter_spacing, office_font_stack, run_typeface,
+    start_color, text_level, transformed_alpha, transformed_drawingml_color,
 };
 use crate::error::{Error, Result};
 use crate::ir::{GlowEffect, TextAnchor};
@@ -42,6 +42,8 @@ pub(crate) struct Theme {
     /// The fonts of a Word document that are no TrueType fonts for
     /// text, as far as it tells.
     pub(crate) device_fonts: HashSet<String>,
+    /// Those for Arabic and Hebrew that the computer lacks.
+    pub(crate) missing_complex: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -80,6 +82,7 @@ impl Default for Theme {
             effect_styles: Vec::new(),
             other_names: HashMap::new(),
             device_fonts: HashSet::new(),
+            missing_complex: HashSet::new(),
         }
     }
 }
@@ -252,6 +255,7 @@ impl Theme {
     }
 
     pub(crate) fn color(&self, name: &str) -> String {
+        start_color();
         let mapped = self.color_map.get(name).map_or(name, String::as_str);
         let resolved = match mapped {
             "tx1" => "dk1",
@@ -498,6 +502,7 @@ fn apply_master_text_style_event(
                 attribute(start, b"i").is_some_and(|value| value == "1" || value == "true");
             style.capitals = attribute(start, b"cap");
             style.letter_spacing = letter_spacing(start);
+            style.kerned_from = kerned_from(start);
         }
         "tab" => style.tabs.push(start),
         "latin" => style.latin = run_typeface(name, start, theme).or(style.latin.take()),

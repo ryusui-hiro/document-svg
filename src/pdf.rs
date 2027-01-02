@@ -46,6 +46,8 @@ mod syntax;
 mod transfer;
 mod truetype;
 
+pub(crate) use image::screen_jpeg;
+
 use blend::isolate_blended_page_content;
 #[cfg(test)]
 use codec::{InlineImageSpec, ccitt_spec_from_stream};

@@ -20,7 +20,7 @@
   <path id="docx-table-border-26" d="M186.7 180.2574h351.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
   <text id="docx-table-text-8" x="57.2" y="176.73833" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">SOW reference</tspan></text>
   <text id="docx-table-text-9" x="187.2" y="176.73833" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">NWA-SOW-2026-118 under Master Services Agreement MSA-2024-031</tspan></text>
-  <path id="docx-table-cell-27" d="M56.7 180.0074h130.25v13.3989H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
+  <path id="docx-table-cell-27" d="M56.7 180.5074h130.25v12.8989H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
   <path id="docx-table-cell-28" d="M186.7 180.0074h351.9v13.3989H186.7Z" fill="none" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
   <path id="docx-table-border-29" d="M186.7 180.2574v13.1489" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
   <path id="docx-table-border-30" d="M56.7 193.4063h130" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
@@ -29,7 +29,7 @@
   <path id="docx-table-border-33" d="M186.7 193.4063h351.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
   <text id="docx-table-text-10" x="57.2" y="189.88726" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">Client</tspan></text>
   <text id="docx-table-text-11" x="187.2" y="189.88726" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Harbor &amp; Pine Logistics, Inc.</tspan></text>
-  <path id="docx-table-cell-34" d="M56.7 193.1563h130.25v13.3989H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
+  <path id="docx-table-cell-34" d="M56.7 193.6563h130.25v12.8989H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
   <path id="docx-table-cell-35" d="M186.7 193.1563h351.9v13.3989H186.7Z" fill="none" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
   <path id="docx-table-border-36" d="M186.7 193.4063v13.1489" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
   <path id="docx-table-border-37" d="M56.7 206.5552h130" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
@@ -38,7 +38,7 @@
   <path id="docx-table-border-40" d="M186.7 206.5552h351.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
   <text id="docx-table-text-12" x="57.2" y="203.03618" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">Supplier</tspan></text>
   <text id="docx-table-text-13" x="187.2" y="203.03618" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Northwind Analytics Ltd.</tspan></text>
-  <path id="docx-table-cell-41" d="M56.7 206.3052h130.25v13.399H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
+  <path id="docx-table-cell-41" d="M56.7 206.8052h130.25v12.899H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
   <path id="docx-table-cell-42" d="M186.7 206.3052h351.9v13.399H186.7Z" fill="none" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
   <path id="docx-table-border-43" d="M186.7 206.5552v13.149" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
   <path id="docx-table-border-44" d="M56.7 219.7042h130" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
@@ -47,7 +47,7 @@
   <path id="docx-table-border-47" d="M186.7 219.7042h351.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
   <text id="docx-table-text-14" x="57.2" y="216.18511" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">Term</tspan></text>
   <text id="docx-table-text-15" x="187.2" y="216.18511" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">2 November 2026 to 26 February 2027 (17 weeks)</tspan></text>
-  <path id="docx-table-cell-48" d="M56.7 219.4542h130.25v13.1489H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
+  <path id="docx-table-cell-48" d="M56.7 219.9542h130.25v12.6489H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
   <path id="docx-table-cell-49" d="M186.7 219.4542h351.9v13.1489H186.7Z" fill="none" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
   <path id="docx-table-border-50" d="M186.7 219.7042v13.1489" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
   <path id="docx-table-border-51" d="M56.7 232.8531h130" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>

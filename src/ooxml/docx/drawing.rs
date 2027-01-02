@@ -15,11 +15,11 @@ use super::model::{
 use super::parse::Parser;
 use super::run::Run;
 use crate::error::Result;
-use crate::ir::{Matrix, Node, compose};
+use crate::ir::{MaskDefinition, Matrix, Node, compose};
 use crate::ooxml::element::Element;
-use crate::ooxml::local_name;
 use crate::ooxml::pptx::embedded::{TEXT_BOX_ELEMENT, draw_shapes};
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
+use crate::ooxml::{Relationships, local_name};
 
 /// Text boxes hold paragraphs that may hold text boxes; Word nests none.
 pub(super) const MAX_TEXT_BOX_DEPTH: usize = 4;
@@ -34,6 +34,7 @@ impl<R: Read + Seek> Parser<'_, R> {
     /// Reads a `w:drawing`, `w:pict` or `w:object` into the paragraph.
     /// Returns how many of its objects stand in the text.
     pub(super) fn drawing(&mut self, xml: &[u8], paragraph: &mut Paragraph) -> Result<usize> {
+        let xml = &*centred_gradients(xml);
         let (xml, boxes) = self.take_text_boxes(xml)?;
         let tree = Element::parse(&xml, self.max_events)?;
         let mut boxes = boxes;
@@ -44,10 +45,27 @@ impl<R: Read + Seek> Parser<'_, R> {
                     for frame in &element.children {
                         let place = match frame.name.as_str() {
                             "inline" => Place::InText,
-                            "anchor" => Place::Floating(Box::new(anchor(frame))),
+                            // The selection pane hides it.
+                            "anchor" if is_hidden(frame) => continue,
+                            // Word lets no picture float in a text box.
+                            "anchor" if self.text_box_depth > 0 && frame.find("pic").is_some() => {
+                                Place::InText
+                            }
+                            "anchor" => {
+                                let mut anchor = anchor(frame);
+                                anchor.on_its_side = self.settings.compatibility_mode >= 15
+                                    && stands_on_its_side(frame);
+                                Place::Floating(Box::new(anchor))
+                            }
                             _ => continue,
                         };
-                        if let Some(object) = self.frame(frame, &xml, &mut boxes)? {
+                        if let Some(mut object) = self.frame(frame, &xml, &mut boxes)? {
+                            if matches!(place, Place::InText)
+                                && self.settings.compatibility_mode >= 15
+                                && stands_on_its_side(frame)
+                            {
+                                object.lay_on_its_side();
+                            }
                             in_text += put(paragraph, place, object);
                         }
                     }
@@ -70,8 +88,13 @@ impl<R: Read + Seek> Parser<'_, R> {
                             continue;
                         }
                         let size = (drawing.width, drawing.height);
-                        let Some(content) =
-                            self.shapes(drawing.xml.as_bytes(), size, (0.0, 0.0), &mut boxes)?
+                        let Some(content) = self.shapes(
+                            drawing.xml.as_bytes(),
+                            size,
+                            (0.0, 0.0),
+                            true,
+                            &mut boxes,
+                        )?
                         else {
                             continue;
                         };
@@ -157,7 +180,8 @@ impl<R: Read + Seek> Parser<'_, R> {
         });
         let effects = frame.child("effectExtent").map_or([0.0; 4], |extent| {
             ["t", "b", "l", "r"].map(|side| {
-                (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(0.0, size.1.max(1.0))
+                let least = if frame.name == "anchor" { -size.1 } else { 0.0 };
+                (extent.number(side).unwrap_or(0.0) / EMU_PER_POINT).clamp(least, size.1.max(1.0))
             })
         });
         let Some(data) = frame
@@ -167,17 +191,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             return Ok(None);
         };
         let content = if let Some(chart) = data.child("chart") {
-            if data
-                .attribute("uri")
-                .is_some_and(|uri| uri.ends_with("/chartex"))
-            {
-                self.warn(
-                    "a chart uses an Office 2016 chart type (chartex), which is not rendered",
-                );
-                None
-            } else {
-                self.chart(chart.attribute("id").unwrap_or_default())?
-            }
+            self.chart(chart.attribute("id").unwrap_or_default())?
         } else if let Some(diagram) = data.child("relIds") {
             self.diagram(diagram, size, boxes)?
         } else if let Some(picture) = data.child("pic").filter(|picture| is_plain(picture)) {
@@ -197,7 +211,16 @@ impl<R: Read + Seek> Parser<'_, R> {
                     )
                 })
             };
-            self.shapes(xml, size, origin, boxes)?
+            let turned = data
+                .find("xfrm")
+                .and_then(|place| place.number("rot"))
+                .is_some_and(|angle| angle != 0.0);
+            let kept = turned || data.child("wpc").is_some();
+            let mut content = self.shapes(xml, size, origin, kept, boxes)?;
+            if let Some(Content::Drawing(drawing)) = &mut content {
+                drawing.is_picture = data.child("pic").is_some();
+            }
+            content
         } else if data.find("blip").is_some() {
             self.picture(data)?
         } else {
@@ -232,9 +255,15 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("chart part {part} is missing"));
             return Ok(None);
         };
-        match crate::ooxml::chart::parse_chart(
+        if let Some(reason) = crate::ooxml::chart::not_drawn(&xml) {
+            self.warn(format!("a chart {reason}"));
+            return Ok(None);
+        }
+        match crate::ooxml::chart::read_chart(
+            &part,
             &xml,
             &crate::ooxml::chart::ChartTheme::of(self.theme, true, 10.0),
+            self.package,
             self.max_events,
         ) {
             Ok(chart) => {
@@ -307,24 +336,48 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(format!("SmartArt cached drawing {part} is missing"));
             return Ok(None);
         };
-        self.shapes(&xml, size, (0.0, 0.0), boxes)
+        // Its pictures are its own.
+        let relationships = self.package.relationships(&part, self.max_events)?;
+        self.shapes_of((&relationships, &part), &xml, size, (0.0, 0.0), true, boxes)
     }
 
-    /// Draws DrawingML shapes, moving `origin` to (0, 0).
+    /// Draws DrawingML shapes, moving `origin` to (0, 0). The size that the
+    /// first one names is `kept`, or it fills the frame.
     fn shapes(
         &mut self,
         xml: &[u8],
         size: (f64, f64),
         origin: (f64, f64),
+        kept: bool,
+        boxes: &mut [Option<TextBox>],
+    ) -> Result<Option<Content>> {
+        self.shapes_of(
+            (self.relationships, self.part),
+            xml,
+            size,
+            origin,
+            kept,
+            boxes,
+        )
+    }
+
+    /// As [`Self::shapes`], of a part with these relationships.
+    fn shapes_of(
+        &mut self,
+        (relationships, part): (&Relationships, &str),
+        xml: &[u8],
+        size: (f64, f64),
+        origin: (f64, f64),
+        kept: bool,
         boxes: &mut [Option<TextBox>],
     ) -> Result<Option<Content>> {
         *self.drawing_counter += 1;
         let page = draw_shapes(
-            &with_frame(xml, size),
+            &with_frame(xml, size, kept),
             (size.0.max(1.0), size.1.max(1.0)),
             self.theme,
-            self.relationships,
-            self.part,
+            relationships,
+            part,
             self.package,
             self.max_events,
             &format!("drawing-{}", self.drawing_counter),
@@ -333,6 +386,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             self.warn(warning);
         }
         let mut drawing = Drawing {
+            is_picture: false,
             nodes: page
                 .nodes
                 .into_iter()
@@ -356,8 +410,9 @@ impl<R: Read + Seek> Parser<'_, R> {
 }
 
 /// The drawing with a place for its shape where it names none: the whole of
-/// the frame, which Word fills with it.
-fn with_frame(xml: &[u8], (width, height): (f64, f64)) -> Cow<'_, [u8]> {
+/// the frame, which Word fills with it. A size that it names is replaced too
+/// unless it is to be `kept`.
+fn with_frame(xml: &[u8], (width, height): (f64, f64), kept: bool) -> Cow<'_, [u8]> {
     let find = |needle: &[u8], from: usize| {
         xml.get(from..)?
             .windows(needle.len())
@@ -368,8 +423,24 @@ fn with_frame(xml: &[u8], (width, height): (f64, f64)) -> Cow<'_, [u8]> {
         let end = find(b">", properties)?;
         (xml.get(end - 1) != Some(&b'/')).then_some(end + 1)
     };
-    if find(b"xfrm", 0).is_some() {
-        return Cow::Borrowed(xml);
+    if let Some(place) = find(b"xfrm", 0) {
+        // The size of the frame counts, whatever the shape in it says.
+        let own = find(b"ext ", place).and_then(|at| Some((at, find(b">", at)?)));
+        let (Some((at, end)), false) = (own, kept) else {
+            return Cow::Borrowed(xml);
+        };
+        let mut framed = xml[..at].to_vec();
+        framed.extend_from_slice(
+            format!(
+                "ext cx=\"{:.0}\" cy=\"{:.0}\"{}",
+                width * EMU_PER_POINT,
+                height * EMU_PER_POINT,
+                if xml[end - 1] == b'/' { "/" } else { "" }
+            )
+            .as_bytes(),
+        );
+        framed.extend_from_slice(&xml[end..]);
+        return Cow::Owned(framed);
     }
     let Some(at) = find(b":spPr", 0).and_then(place) else {
         return Cow::Borrowed(xml);
@@ -387,6 +458,33 @@ fn with_frame(xml: &[u8], (width, height): (f64, f64)) -> Cow<'_, [u8]> {
     Cow::Owned(framed)
 }
 
+/// Word sets a gradient that runs outwards as a circle around the middle of
+/// its shape, whatever `a:fillToRect` says.
+fn centred_gradients(xml: &[u8]) -> Cow<'_, [u8]> {
+    const START: &[u8] = b"path path=\"circle\"><a:fillToRect";
+    let find = |from: usize| {
+        xml[from..]
+            .windows(START.len())
+            .position(|window| window == START)
+            .map(|at| from + at + START.len())
+    };
+    let mut output = Vec::new();
+    let mut done = 0usize;
+    while let Some(at) = find(done) {
+        let Some(end) = xml[at..].iter().position(|byte| *byte == b'>') else {
+            break;
+        };
+        output.extend_from_slice(&xml[done..at]);
+        output.extend_from_slice(br#" l="50000" t="50000" r="50000" b="50000""#);
+        done = at + end - usize::from(end > 0 && xml[at + end - 1] == b'/');
+    }
+    if output.is_empty() {
+        return Cow::Borrowed(xml);
+    }
+    output.extend_from_slice(&xml[done..]);
+    Cow::Owned(output)
+}
+
 fn put(paragraph: &mut Paragraph, place: Place, object: Object) -> usize {
     match place {
         Place::InText => {
@@ -398,6 +496,25 @@ fn put(paragraph: &mut Paragraph, place: Place, object: Object) -> usize {
             0
         }
     }
+}
+
+/// Whether a floating object is one that the selection pane hides.
+fn is_hidden(frame: &Element) -> bool {
+    frame
+        .child("docPr")
+        .and_then(|properties| properties.attribute("hidden"))
+        .is_some_and(|value| matches!(value, "1" | "true" | "on"))
+}
+
+/// Whether what a frame holds is turned so far that it is wide where it was
+/// high. From Word 2013 on, it takes the room in the text that it then needs.
+fn stands_on_its_side(frame: &Element) -> bool {
+    let turned = frame
+        .find("xfrm")
+        .and_then(|transform| transform.number("rot"))
+        .unwrap_or(0.0)
+        / 60_000.0;
+    (45.0..135.0).contains(&turned.rem_euclid(180.0))
 }
 
 /// Whether a picture is shown whole and upright in a plain frame, so that it
@@ -419,6 +536,15 @@ fn is_plain(picture: &Element) -> bool {
                     .is_some_and(|value| matches!(value, "1" | "true"))
             })
     });
+    let viewed = shape
+        .child("scene3d")
+        .and_then(|scene| scene.child("camera"))
+        .is_some_and(|camera| {
+            camera.child("rot").is_some()
+                || camera
+                    .attribute("prst")
+                    .is_some_and(|preset| preset != "orthographicFront")
+        });
     let outlined = shape.child("ln").is_some_and(|line| {
         line.children
             .iter()
@@ -437,13 +563,21 @@ fn is_plain(picture: &Element) -> bool {
                 .iter()
                 .any(|child| !matches!(child.name.as_str(), "extLst"))
         });
-    !(cropped || turned || outlined || shaped || effects)
+    !(cropped || turned || viewed || outlined || shaped || effects)
 }
 
 /// Reads the place of a `wp:anchor`.
 fn anchor(frame: &Element) -> Anchor {
     let position = |name: &str| {
-        let Some(position) = frame.child(name) else {
+        // A share of the page comes as an alternative to an offset.
+        let position = frame.child(name).or_else(|| {
+            frame
+                .children
+                .iter()
+                .filter(|child| child.name == "AlternateContent")
+                .find_map(|child| child.find(name))
+        });
+        let Some(position) = position else {
             return Position::default();
         };
         let text = |name: &str| {
@@ -494,10 +628,15 @@ fn anchor(frame: &Element) -> Anchor {
         let more = effects.and_then(|extent| extent.number(side));
         (frame.number(name).unwrap_or(0.0).max(0.0) + more.unwrap_or(0.0).max(0.0)) / EMU_PER_POINT
     };
+    let wraps = ["wrapTopAndBottom", "wrapSquare", "wrapTight", "wrapThrough"]
+        .iter()
+        .any(|name| frame.child(name).is_some());
     Anchor {
         horizontal,
         vertical,
-        behind: is_on("behindDoc"),
+        // What the text goes round is never behind it, whatever the file
+        // says.
+        behind: is_on("behindDoc") && !wraps,
         level: frame.number("relativeHeight").unwrap_or(0.0) as i64,
         wrap: if frame.child("wrapTopAndBottom").is_some() {
             Wrap::TopAndBottom
@@ -515,8 +654,32 @@ fn anchor(frame: &Element) -> Anchor {
             distance("distB", "b"),
             distance("distR", "r"),
         ],
+        outline: ["wrapTight", "wrapThrough"]
+            .iter()
+            .find_map(|name| frame.child(name)?.child("wrapPolygon"))
+            .map_or_else(Vec::new, outline),
+        after: (0, 0),
+        on_its_side: false,
     }
 }
+
+/// The corners of a `wp:wrapPolygon`, which counts a side as 21,600.
+fn outline(polygon: &Element) -> Vec<(f64, f64)> {
+    let corners = polygon
+        .children
+        .iter()
+        .take(MAX_OUTLINE)
+        .filter_map(|point| Some((point.number("x")? / 21_600.0, point.number("y")? / 21_600.0)))
+        .filter(|(x, y)| x.abs() <= 100.0 && y.abs() <= 100.0)
+        .collect::<Vec<_>>();
+    if corners.len() < 3 {
+        return Vec::new();
+    }
+    corners
+}
+
+/// The most corners of an outline that are read.
+const MAX_OUTLINE: usize = 4_096;
 
 impl Drawing {
     pub(super) fn shift(&mut self, x: f64, y: f64) {
@@ -526,6 +689,14 @@ impl Drawing {
         for clip in &mut self.clips {
             clip.transform = compose([1.0, 0.0, 0.0, 1.0, x, y], clip.transform);
         }
+        shift_masks(&mut self.masks, x, y);
+    }
+}
+
+/// Moves masks along with the nodes that they are for.
+pub(super) fn shift_masks(masks: &mut [MaskDefinition], x: f64, y: f64) {
+    for node in masks.iter_mut().flat_map(|mask| &mut mask.nodes) {
+        shift_node(node, x, y);
     }
 }
 
@@ -557,6 +728,15 @@ pub(super) fn shift_node(node: &mut Node, x: f64, y: f64) {
         } if still(transform) => {
             *left += x;
             *top += y;
+        }
+        // The clips of what is in a group are moved by themselves, and the
+        // group's transform would move them once more.
+        Node::Group {
+            nodes, transform, ..
+        } if still(transform) && !nodes.is_empty() => {
+            for node in nodes {
+                shift_node(node, x, y);
+            }
         }
         Node::Path { transform, .. }
         | Node::Text { transform, .. }
